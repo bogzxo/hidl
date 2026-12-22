@@ -325,3 +325,63 @@ fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
             .any(|fix| fix.title.contains("Attach behaviour"))
     );
 }
+
+#[test]
+fn a_prefab_named_by_its_file_is_the_same_prefab() {
+    let mut app = project();
+    app.set_file(SCENE, ARENA.replace("prefabs.player", "\"prefabs/player.prefab.hor\"")).unwrap();
+    assert_eq!(app.diagnostics(SCENE).unwrap(), []);
+    assert_eq!(app.prefab_schema(SCENE).unwrap().unwrap()["Hero"].components["sprite"].ty, "Sprite2D");
+    // Its overrides are found, and it opens the file wherever one clicks.
+    assert_eq!(app.goto(SCENE, pos(&app, SCENE, "Muzzle", 1)).unwrap().unwrap().path, PREFAB);
+    for offset in [0, 10, 27] {
+        let found = app.goto(SCENE, pos(&app, SCENE, "\"prefabs/", offset)).unwrap().unwrap();
+        assert_eq!(found.path, PREFAB);
+    }
+    let used = app.references(SCRIPT, pos(&app, SCRIPT, "prefabs.player", 10)).unwrap();
+    assert!(used.iter().any(|place| place.path == SCENE), "{used:?}");
+    // The entity is renamed in it as before, and the name of the file is not an entity.
+    let edit = app.rename(SCRIPT, pos(&app, SCRIPT, "nodes.Muzzle", 8), "Barrel").unwrap().unwrap();
+    assert_eq!(edit.changes.len(), 3);
+    assert!(app.rename(SCENE, pos(&app, SCENE, "\"prefabs/", 4), "Barrel").unwrap().is_none());
+
+    app.set_file("prefabs/old.prefab.hor", "let prefab = { name: \"Old\" };").unwrap();
+    for (file, issues) in [("player", 1), ("prefabs.player", 0), ("prefabs/old.prefab.hor", 0), ("scenes/arena.scene.hor", 1), ("gone", 1)] {
+        app.set_file("scenes/other.scene.hor", format!("scene 2d\nentity A : \"{file}\" {{}}")).unwrap();
+        let found = app.diagnostics("scenes/other.scene.hor").unwrap();
+        assert_eq!(found.len(), issues, "{file} {found:?}");
+    }
+    // Beside the document comes first.
+    app.set_file("scenes/player.prefab.hor", "prefab\nentity Player { Light2D glow {} }").unwrap();
+    app.set_file("scenes/other.scene.hor", "scene 2d\nentity A : \"player.prefab.hor\" {}").unwrap();
+    assert!(app.prefab_schema("scenes/other.scene.hor").unwrap().unwrap()["A"].components.contains_key("glow"));
+}
+
+#[test]
+fn a_quoted_name_is_renamed_with_its_quotes() {
+    let mut app = project();
+    app.set_file(PREFAB, PLAYER.replace("entity HealthBar", "entity \"Health Bar\"")).unwrap();
+    app.set_file(SCENE, ARENA.replace("Muzzle.pose", "\"Health Bar\".art.at: (1, 1)\n Muzzle.pose")).unwrap();
+    app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.at")).unwrap();
+    assert_eq!(app.diagnostics(SCENE).unwrap(), []);
+    let at = pos(&app, SCENE, "\"Health Bar\"", 4);
+    let (range, name) = app.prepare_rename(SCENE, at).unwrap().unwrap();
+    assert_eq!((range.end.character - range.start.character, name.as_str()), (12, "Health Bar"));
+    for (new, written) in [("Life", "Life"), ("Life Bar", "\"Life Bar\""), ("a \"b\"", "\"a \\\"b\\\"\"")] {
+        let edit = app.rename(SCENE, at, new).unwrap().unwrap();
+        assert_eq!(edit.changes.keys().collect::<Vec<_>>(), [PREFAB, SCENE]);
+        assert!(edit.changes.values().flatten().all(|edit| edit.new_text == written && edit.range.end.character - edit.range.start.character == 12));
+    }
+    for refused in ["", " ", "a.b", "Muzzle", "a\nb"] {
+        assert!(app.rename(SCENE, at, refused).unwrap().is_none(), "{refused:?}");
+    }
+    // A script could not name it any more.
+    assert!(app.rename(SCRIPT, pos(&app, SCRIPT, "nodes.Muzzle", 8), "My Muzzle").unwrap().is_none());
+
+    // A script isn't offered what it can't write, and a document gets the quotes.
+    assert!(!completes(&app, SCRIPT, "nodes.").keys().any(|name| name.contains("Health")));
+    let scene = ARENA.replace("    Muzzle.pose", "    \n    Muzzle.pose");
+    app.set_file(SCENE, scene).unwrap();
+    let offered = completes(&app, SCENE, "prefabs.player {\n    ");
+    assert!(offered.contains_key("\"Health Bar\""), "{offered:?}");
+}
