@@ -292,6 +292,43 @@ impl Analysis {
             }
         }
         let start = prefix_start(text, byte);
+        let dot = before(ast, start).filter(|s| matches!(s.text(text), Some("." | "?.")));
+        if let Some(dot) = dot
+            && !queries::is_document(path)
+            && let Some(members) = self.member_completions(file, dot.start, byte)
+        {
+            let prefix = &text[start..byte];
+            let replacement = Range {
+                start: self.position(path, start)?,
+                end: position,
+            };
+            let mut items: Vec<_> = members
+                .into_iter()
+                .filter_map(|(candidate, symbol, definition)| {
+                    let mut score = fuzzy(prefix, &candidate.label)?;
+                    if let Some(&seq) = self.ranking.recent.get(&candidate.label) {
+                        score += 80 - (self.ranking.sequence - seq).min(80) as i64;
+                    }
+                    Some(Completion {
+                        candidate,
+                        replacement,
+                        context: Context::Member,
+                        score,
+                        provider: usize::MAX,
+                        revision: self.rev,
+                        session: self.session.clone(),
+                        symbol,
+                        definition,
+                    })
+                })
+                .collect();
+            items.sort_by(|a, b| {
+                b.score
+                    .cmp(&a.score)
+                    .then(a.candidate.label.cmp(&b.candidate.label))
+            });
+            return Ok(items);
+        }
         if let Some(options) = self.world_completions(path, byte, start) {
             let prefix = &text[options.start..byte];
             let replacement = Range {
@@ -304,16 +341,7 @@ impl Analysis {
                     continue;
                 };
                 let mut candidate = Candidate::new(&label);
-                use world::WorldKind::*;
-                candidate.kind = match member.kind {
-                    Entity => CompletionKind::Reference,
-                    Component => CompletionKind::Struct,
-                    Prefab | Asset => CompletionKind::File,
-                    Event => CompletionKind::Event,
-                    Method => CompletionKind::Function,
-                    Field => CompletionKind::Field,
-                    Namespace => CompletionKind::Module,
-                };
+                candidate.kind = receiver::world_kind(member.kind);
                 candidate.ty = Some(member.ty.clone());
                 candidate.documentation = member.documentation();
                 if member.partial {
@@ -325,7 +353,7 @@ impl Analysis {
                 } else {
                     candidate.detail = Some(member.signature());
                 }
-                if options.insert_colon && member.kind == Field {
+                if options.insert_colon && member.kind == world::WorldKind::Field {
                     candidate.insert_text = Some(format!("{label}: "));
                 }
                 result.push(Completion {
@@ -449,7 +477,7 @@ impl Analysis {
             }
         }
 
-        let cat = self.detect_catalogue_context(
+        let mut cat = self.detect_catalogue_context(
             ast,
             byte,
             start,
@@ -458,6 +486,11 @@ impl Analysis {
             expected,
             model,
         );
+        if context == Context::Member && matches!(cat, catalogue::CatalogueContext::CallArg { .. })
+        {
+            // The name of an argument can't stand after a dot.
+            cat = catalogue::CatalogueContext::Standard;
+        }
         let in_string = ast
             .tokens
             .get(token)

@@ -93,6 +93,26 @@ impl Member {
         Self::new("namespace", WorldKind::Namespace, None)
     }
 
+    /// A name of the engine with these members below it.
+    pub(super) fn of_engine(members: impl Iterator<Item = &'static EngineMember>) -> Self {
+        let mut namespace = Self::namespace();
+        namespace.children.extend(members.map(|engine| {
+            let kind = match engine.kind {
+                MemberKind::Field => WorldKind::Field,
+                MemberKind::Method => WorldKind::Method,
+                MemberKind::Event => WorldKind::Event,
+            };
+            let mut member = Self::new(engine.ty, kind, None);
+            member.engine = Some(engine);
+            (engine.name.to_owned(), member)
+        }));
+        namespace
+    }
+
+    pub(super) fn children(&self) -> &BTreeMap<String, Member> {
+        &self.children
+    }
+
     /// Its type, and the parameters of a function.
     pub fn signature(&self) -> String {
         self.engine.map_or_else(|| self.ty.clone(), EngineMember::signature)
@@ -100,25 +120,10 @@ impl Member {
 
     /// What the engine says about it.
     pub fn documentation(&self) -> Option<String> {
-        let mut text = self.engine.map_or(self.doc, |engine| engine.doc).to_owned();
-        if let Some(engine) = self.engine {
-            let mut add = |line: String| {
-                if !text.is_empty() {
-                    text.push_str("\n\n");
-                }
-                text.push_str(&line);
-            };
-            if !engine.values.is_empty() {
-                add(format!("One of {}.", engine.values.join(", ")));
-            }
-            if !engine.default.is_empty() {
-                add(format!("Default: `{}`", engine.default));
-            }
-            if engine.kind == MemberKind::Field && !engine.writable {
-                add("Can only be read.".into());
-            }
+        match self.engine {
+            Some(engine) => engine_documentation(engine),
+            None => (!self.doc.is_empty()).then(|| self.doc.to_owned()),
         }
-        (!text.is_empty()).then_some(text)
     }
 
     pub(super) fn location(&self, db: &dyn Db, workspace: Workspace) -> Option<Location> {
@@ -126,6 +131,24 @@ impl Member {
             .as_ref()
             .map(|origin| origin.location(db, workspace))
     }
+}
+
+/// What the engine's table says about a member, with what it can be set to.
+pub(super) fn engine_documentation(engine: &EngineMember) -> Option<String> {
+    let mut parts = Vec::new();
+    if !engine.doc.is_empty() {
+        parts.push(engine.doc.to_owned());
+    }
+    if !engine.values.is_empty() {
+        parts.push(format!("One of {}.", engine.values.join(", ")));
+    }
+    if !engine.default.is_empty() {
+        parts.push(format!("Default: `{}`", engine.default));
+    }
+    if engine.kind == MemberKind::Field && !engine.writable {
+        parts.push("Can only be read.".into());
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1623,6 +1646,41 @@ impl Analysis {
         let at = hits.partition_point(|hit| hit.span.start <= byte);
         hits.get(at.checked_sub(1)?)
             .filter(|hit| byte <= hit.span.end)
+    }
+
+    /// What a name of the world, such as `me` or `assets`, has below it at `byte`.
+    pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
+        let project = project_world(&self.db, self.workspace);
+        let mut namespace = Member::namespace();
+        namespace.children = if name == "assets" && !self.knowledge.assets.is_empty() {
+            self.project_namespaces().remove(name)?.children
+        } else {
+            roots(
+                project,
+                scope(&self.db, self.source(path).ok()?, project, byte),
+                name,
+            )?
+            .clone()
+        };
+        Some(namespace)
+    }
+
+    /// The components of all entities of the project's documents, for an entity that can be any of them.
+    pub(super) fn world_parts(&self) -> Members {
+        let project = project_world(&self.db, self.workspace);
+        let mut parts = Members::new();
+        for (name, part) in project
+            .effective
+            .values()
+            .flat_map(|entity| &entity.components)
+        {
+            let known = parts.entry(name.clone()).or_insert_with(|| part.clone());
+            known.partial = true;
+            if known.origin != part.origin {
+                known.origin = None;
+            }
+        }
+        parts
     }
 
     /// The world member named at `byte`, whether or not it has an authored definition.
