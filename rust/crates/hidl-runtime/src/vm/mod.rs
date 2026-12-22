@@ -11,7 +11,7 @@ mod gameplay;
 mod math;
 mod measures;
 pub mod native;
-pub use native::{NativeOutcome, NativeTier};
+pub use native::{Broken, NativeOutcome, NativeTier};
 pub use measures::UnitContext;
 mod ops;
 pub mod spatial;

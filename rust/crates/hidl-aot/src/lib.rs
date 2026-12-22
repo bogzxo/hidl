@@ -625,8 +625,7 @@ impl LoadedAotImage {
     }
 
     /// Let `vm`, made from [`Self::program`], run compiled functions natively
-    /// whenever it reaches one. Returns whether it does; only Release programs
-    /// can.
+    /// whenever it reaches one. Returns whether it does.
     pub fn install(&self, vm: &mut Vm) -> bool {
         self.native_functions > 0
             && vm.install_native(Arc::new(Tier::new(self.program.clone(), self.code.clone())))
@@ -659,6 +658,10 @@ impl LoadedAotImage {
         match self.code.call(vm, fn_id, args, None) {
             NativeOutcome::Value(v) => Ok(v),
             NativeOutcome::Fault(reason, site) => Err(fault(&self.program, reason, site)),
+            NativeOutcome::Left => {
+                let result = vm.finish_left();
+                finish(vm, result)
+            }
             NativeOutcome::Declined => {
                 let result = vm.call(fn_id, args);
                 finish(vm, result)

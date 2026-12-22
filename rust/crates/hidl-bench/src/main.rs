@@ -10,6 +10,8 @@ fn main() {
             && let Ok(n) = val.parse::<usize>()
         {
             cfg.samples = n.max(1);
+        } else if arg == "--dev" {
+            cfg.profile = hidl_compiler::Profile::Dev;
         } else if arg == "--smoke" {
             cfg = BenchConfig::smoke();
         } else if !arg.starts_with('-') {
@@ -20,11 +22,12 @@ fn main() {
     if filter.as_deref().is_none_or(|f| f == "compile") {
         for t in bench_compile(&cfg, 250) {
             println!(
-                "compile {:<6} {:>6} lines  dev {:>9.2} ms  release {:>9.2} ms  jit {:>9.2} ms",
+                "compile {:<6} {:>6} lines  dev {:>9.2} ms  release {:>9.2} ms  jit dev {:>9.2} ms  jit release {:>9.2} ms",
                 t.name,
                 t.lines,
                 t.dev.median_ns / 1e6,
                 t.release.median_ns / 1e6,
+                t.jit_dev.median_ns / 1e6,
                 t.jit.median_ns / 1e6,
             );
         }

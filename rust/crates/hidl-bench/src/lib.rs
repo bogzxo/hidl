@@ -213,6 +213,8 @@ pub struct ColdLaunchComparison {
 /// Configuration controlling problem sizes and sample counts.
 #[derive(Clone, Copy, Debug)]
 pub struct BenchConfig {
+    /// What the VM and compiled code run. Release, or how a game is developed.
+    pub profile: Profile,
     /// Number of paired samples (default 9 for benchmark runs, >= 1 for tests).
     pub samples: usize,
     pub int_hash_n: i64,
@@ -231,6 +233,7 @@ pub struct BenchConfig {
 impl Default for BenchConfig {
     fn default() -> Self {
         Self {
+            profile: Profile::Release,
             samples: 9,
             int_hash_n: 200_000,
             mandel_size: 32,
@@ -251,6 +254,7 @@ impl BenchConfig {
     /// Lightweight configuration for fast CI/unit-test verification.
     pub fn smoke() -> Self {
         Self {
+            profile: Profile::Release,
             samples: 3,
             int_hash_n: 2_000,
             mandel_size: 16,
@@ -276,12 +280,15 @@ fn bench_limits() -> Limits {
 }
 
 fn compile_source(src: &str) -> Program {
+    compile_in(src, Profile::Release)
+}
+fn compile_in(src: &str, profile: Profile) -> Program {
     let program = compile(
         &[Module {
             path: "bench.hor",
             source: src,
         }],
-        Profile::Release,
+        profile,
     );
     assert!(
         program.error().is_none(),
@@ -300,16 +307,16 @@ struct Machines {
 }
 
 impl Machines {
-    fn new(src: &str) -> Self {
-        Self::of(compile_source(src))
+    fn new(src: &str, profile: Profile) -> Self {
+        Self::of(compile_in(src, profile))
     }
     /// For a source under `typing: checked`.
-    fn checked(src: &str) -> Self {
+    fn checked(src: &str, profile: Profile) -> Self {
         let sources = [Module {
             path: "bench.hor",
             source: src,
         }];
-        let output = compile_report(&sources, Profile::Release, TypingMode::Checked);
+        let output = compile_report(&sources, profile, TypingMode::Checked);
         let program = output.program;
         Self::of(program.unwrap_or_else(|| panic!("compile errors: {:?}", output.diagnostics)))
     }
@@ -491,7 +498,7 @@ pub fn bench_int_hash(cfg: &BenchConfig) -> PairedComparison {
             h
         }
     "#;
-    let program = Rc::new(compile_source(SRC));
+    let program = Rc::new(compile_in(SRC, cfg.profile));
     let entry = program.lookup("bench.hor", "run").expect("run");
     let jit = JitModule::compile(program.clone()).expect("jit compile");
     assert!(
@@ -603,7 +610,7 @@ pub fn bench_mandel_f64(cfg: &BenchConfig) -> PairedComparison {
             return total;
         }
     "#;
-    let program = Rc::new(compile_source(SRC));
+    let program = Rc::new(compile_in(SRC, cfg.profile));
     let entry = program.lookup("bench.hor", "run").expect("run");
     let jit = JitModule::compile(program.clone()).expect("jit compile");
     assert!(
@@ -728,7 +735,7 @@ pub fn bench_vec2_integrate(cfg: &BenchConfig) -> PairedComparison {
             p.x + p.y
         }
     "#;
-    let mut m = Machines::new(SRC);
+    let mut m = Machines::new(SRC, cfg.profile);
     let n = cfg.vec2_n;
 
     measure_paired_with_aot(
@@ -790,7 +797,7 @@ pub fn bench_class_fields(cfg: &BenchConfig) -> PairedComparison {
             acc
         }
     "#;
-    let mut m = Machines::new(SRC);
+    let mut m = Machines::new(SRC, cfg.profile);
     let n = cfg.class_fields_n;
 
     struct Body {
@@ -849,7 +856,7 @@ pub fn bench_shape_alloc(cfg: &BenchConfig) -> PairedComparison {
             acc
         }
     "#;
-    let mut m = Machines::new(SRC);
+    let mut m = Machines::new(SRC, cfg.profile);
     let n = cfg.shape_alloc_n;
 
     #[derive(Clone, Copy)]
@@ -921,7 +928,7 @@ pub fn bench_enum_switch(cfg: &BenchConfig) -> PairedComparison {
             acc
         }
     "#;
-    let mut m = Machines::new(SRC);
+    let mut m = Machines::new(SRC, cfg.profile);
     let n = cfg.enum_switch_n;
 
     enum Action {
@@ -977,7 +984,7 @@ pub fn bench_enum_switch(cfg: &BenchConfig) -> PairedComparison {
     )
 }
 
-/// Suite (c): `mover_10k` — behaviour `fixed_tick` loop over `N` entities (T0, R1, R2).
+/// Suite (c): `mover_10k` — behaviour `fixed_tick` loop over `N` entities (T0, T1, R1, R2).
 pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
         behaviour Mover(speed: f32 = 120.0) {
@@ -999,70 +1006,46 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
         source: SRC,
     }]);
     assert!(res.errors.is_empty(), "resolve errors: {:?}", res.errors);
-    let program = Arc::new(
-        compile_gameplay(&res, Profile::Release, &WorldSchema::default())
-            .expect("compile_gameplay"),
-    );
+    let program =
+        compile_gameplay(&res, cfg.profile, &WorldSchema::default()).expect("compile_gameplay");
+    let program = Rc::new(program);
     let ctor = program.gameplay().behaviours[0].constructor;
     let count = cfg.mover_entities;
     let ticks = cfg.mover_ticks;
     let dt: f32 = 0.015625;
-
-    let mut vm_t0 = Vm::from_shared_arc(program, bench_limits()).expect("vm");
-    let mut instances = Vec::with_capacity(count);
-    let mut roots = Vec::with_capacity(count);
-    for i in 0..count {
-        let speed = 64.0f32 + (i % 64) as f32;
-        let inst = vm_t0
-            .spawn_behaviour(ctor, &[Value::F32(speed)], &[])
-            .expect("spawn");
-        roots.push(vm_t0.heap_mut().root(inst).expect("root"));
-        instances.push(inst);
-    }
-    vm_t0.finish_tick().expect("init tick");
-    let _keep_alive = &roots;
-
     let init_speeds: Vec<f32> = (0..count).map(|i| 64.0f32 + (i % 64) as f32).collect();
 
-    measure_paired::<_, fn() -> u64, _, _>(
-        "c",
-        "mover_10k",
-        cfg.samples,
-        || {
+    let jit = JitModule::compile(program.clone()).expect("jit compile");
+    let world = |compiled: bool| {
+        let mut vm = Vm::from_shared(program.clone(), bench_limits()).expect("vm");
+        assert!(!compiled || jit.install(&mut vm));
+        let mut instances = Vec::with_capacity(count);
+        for &speed in &init_speeds {
+            let inst = vm
+                .spawn_behaviour(ctor, &[Value::F32(speed)], &[])
+                .expect("spawn");
+            std::mem::forget(vm.heap_mut().root(inst).expect("root"));
+            instances.push(inst);
+        }
+        vm.finish_tick().expect("init tick");
+        move || {
             // Reset instance fields via direct positional slots before each sample.
             for &inst in &instances {
-                let s_px = vm_t0.heap().resolve_slot(inst, "px").expect("px");
-                let s_py = vm_t0.heap().resolve_slot(inst, "py").expect("py");
-                let s_hx = vm_t0.heap().resolve_slot(inst, "hx").expect("hx");
-                let s_hy = vm_t0.heap().resolve_slot(inst, "hy").expect("hy");
-                vm_t0
-                    .heap_mut()
-                    .set_slot(inst, s_px, Value::F32(0.0))
-                    .unwrap();
-                vm_t0
-                    .heap_mut()
-                    .set_slot(inst, s_py, Value::F32(0.0))
-                    .unwrap();
-                vm_t0
-                    .heap_mut()
-                    .set_slot(inst, s_hx, Value::F32(1.0))
-                    .unwrap();
-                vm_t0
-                    .heap_mut()
-                    .set_slot(inst, s_hy, Value::F32(0.5))
-                    .unwrap();
+                for (name, v) in [("px", 0.0), ("py", 0.0), ("hx", 1.0), ("hy", 0.5)] {
+                    let slot = vm.heap().resolve_slot(inst, name).expect("a field");
+                    vm.heap_mut().set_slot(inst, slot, Value::F32(v)).unwrap();
+                }
             }
             for _ in 0..ticks {
                 for &inst in &instances {
-                    vm_t0
-                        .call_lifecycle(inst, Lifecycle::FixedTick, &[Value::F32(dt)])
+                    vm.call_lifecycle(inst, Lifecycle::FixedTick, &[Value::F32(dt)])
                         .expect("fixed_tick");
                 }
-                vm_t0.finish_tick().expect("tick");
+                vm.finish_tick().expect("tick");
             }
             let mut d = Digest::default();
             for &inst in &instances {
-                let f = vm_t0.heap().object(inst).unwrap();
+                let f = vm.heap().object(inst).unwrap();
                 let Value::F32(px) = f.get("px").unwrap() else {
                     panic!("px");
                 };
@@ -1077,8 +1060,15 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
                 d.write_f32(*hx);
             }
             d.finish()
-        },
-        None,
+        }
+    };
+
+    measure_paired(
+        "c",
+        "mover_10k",
+        cfg.samples,
+        world(false),
+        Some(world(true)),
         || {
             let mut px = vec![0.0f32; count];
             let mut py = vec![0.0f32; count];
@@ -1169,7 +1159,7 @@ pub fn bench_mover_10k_list(cfg: &BenchConfig) -> PairedComparison {
         hx: f32,
         hy: f32,
     }
-    let mut m = Machines::checked(SRC);
+    let mut m = Machines::checked(SRC, cfg.profile);
     let (count, ticks) = (cfg.mover_entities, cfg.mover_ticks);
     let dt: f32 = 0.015625;
     let spawn = m.t0.program().lookup("bench.hor", "spawn").expect("spawn");
@@ -1256,7 +1246,7 @@ pub fn bench_saxpy_buffer(cfg: &BenchConfig) -> PairedComparison {
             sum
         }
     "#;
-    let mut m = Machines::new(SRC);
+    let mut m = Machines::new(SRC, cfg.profile);
     let len = cfg.saxpy_len;
     let a: f32 = 2.5;
 
@@ -1560,6 +1550,8 @@ pub struct CompileTime {
     /// From the text to verified bytecode, for a game being worked on.
     pub dev: SampleStats,
     pub release: SampleStats,
+    /// The machine code on top of `dev`, with everything a debugger needs.
+    pub jit_dev: SampleStats,
     /// The machine code on top of `release`.
     pub jit: SampleStats,
 }
@@ -1614,6 +1606,7 @@ pub fn bench_compile(cfg: &BenchConfig, large: usize) -> Vec<CompileTime> {
                 source: &source,
             }];
             let program = Rc::new(compile_source(&source));
+            let develop = Rc::new(compile_in(&source, Profile::Dev));
             let timed = |work: &mut dyn FnMut()| {
                 let samples = (0..cfg.samples.max(1))
                     .map(|_| {
@@ -1634,6 +1627,9 @@ pub fn bench_compile(cfg: &BenchConfig, large: usize) -> Vec<CompileTime> {
                 release: timed(&mut || {
                     let made = compile(&modules, Profile::Release);
                     assert!(black_box(made).error().is_none());
+                }),
+                jit_dev: timed(&mut || {
+                    black_box(JitModule::compile(develop.clone()).expect("jit"));
                 }),
                 jit: timed(&mut || {
                     black_box(JitModule::compile(program.clone()).expect("jit"));

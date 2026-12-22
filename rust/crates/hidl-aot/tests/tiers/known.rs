@@ -65,7 +65,7 @@ func build(all: list<Ship>, n: int): f32 {
 "#;
 
 fn ships() -> Tiers {
-    Tiers::of(lists::checked(SHIPS, Profile::Release))
+    Tiers::in_profiles(|profile| lists::checked(SHIPS, profile))
 }
 fn run(vm: &mut Vm, name: &str, args: &[Value]) -> Value {
     let id = vm.program().lookup(PATH, name).unwrap();
@@ -81,8 +81,11 @@ fn say(vm: &mut Vm, name: &str, args: &[Value]) -> String {
         Some(f) => format!("{:?} line {} {:?}", f.reason, f.line, f.site.span),
         None => show(vm, &v.unwrap()),
     };
+    // Compiled code of Release does not count.
+    let steps = (vm.program().profile() != Profile::Release).then(|| vm.steps());
+    vm.abandon();
     let _ = vm.finish_tick();
-    format!("{name}: {said}")
+    format!("{name}: {said} {steps:?}")
 }
 fn list(v: &Value) -> Handle<hidl_runtime::List> {
     let Value::List(h) = v else { panic!("{v:?}") };
@@ -127,6 +130,11 @@ fn same(scenario: impl Fn(&mut Vm) -> Vec<String>) -> Vec<String> {
     let mut vm = t.image_vm();
     assert!(t.image.install(&mut vm));
     assert_eq!(scenario(&mut vm), expected, "T2-S");
+    for t in &t.development {
+        let [vm, jit, image] = t.vms(Default::default()).map(|mut vm| scenario(&mut vm));
+        assert_eq!(jit, vm, "T1 {:?}", t.profile);
+        assert_eq!(image, vm, "T2-S {:?}", t.profile);
+    }
     expected
 }
 /// A fleet whose slots compiled code knows, kept alive.
@@ -313,8 +321,8 @@ fn another_class_in_the_list() {
     assert_eq!(out.len(), 3);
 }
 
-/// A reload moves the fields of the class and keeps the instances. It never meets installed code, which only Release runs and
-/// a reload refuses, so this calls the code of a Dev program directly.
+/// A reload moves the fields of the class and keeps the instances. It drops the
+/// installed code, and the new program has types to compile with too.
 #[test]
 fn a_reload_moves_the_fields() {
     let changed = SHIPS
@@ -339,19 +347,13 @@ fn a_reload_moves_the_fields() {
         for round in 0..2 {
             let program = Rc::new((**vm.shared_program()).clone());
             let jit = JitModule::compile(program.clone()).unwrap();
-            assert!(!jit.install(&mut vm), "only Release runs installed code");
+            assert!(!vm.has_native(), "of the replaced program");
+            assert!(!native || jit.install(&mut vm));
             for name in ["read", "fly", "follow", "fly"] {
                 let args = std::slice::from_ref(&all);
                 let id = program.lookup(PATH, name).unwrap();
-                // What a reload made has no types for the parameters, so the VM runs it.
-                assert_eq!(jit.unsupported(id).is_some(), round == 1, "{name}");
-                out.push(if native && round == 0 {
-                    let v = jit.call(&mut vm, id, args).unwrap();
-                    assert_eq!(jit.last_fault(), None);
-                    format!("{name}: {}", show(&vm, &v))
-                } else {
-                    say(&mut vm, name, args)
-                });
+                assert_eq!(jit.unsupported(id), None, "{name}");
+                out.push(say(&mut vm, name, args));
             }
             out.push(state(&vm, &all));
             if round == 0 {

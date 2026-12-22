@@ -14,11 +14,11 @@
 
 use crate::awaits::Awaits;
 use crate::rt::{MAX_SLOT, WORDS};
-use hidl_compiler::Program;
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Element, FnId, Function, Global, Inst, InstData, Module, Op,
     SpatialOp, Term, Type as MirType, Value,
 };
+use hidl_compiler::{Profile, Program};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A type compiled code holds in registers. Class and enum values may be null.
@@ -166,6 +166,8 @@ pub enum Kept {
     Cell(Ty),
     /// The method of this name, bound to the instance.
     Method(Ty, bool, String),
+    /// A number in the source, by its bits.
+    Literal(Ty, u64),
 }
 /// A place where compiled code can stop: before the instruction `pc`, or
 /// during the call it is.
@@ -173,8 +175,9 @@ pub enum Kept {
 pub struct Exit {
     pub function: FnId,
     pub pc: u32,
-    /// The registers still needed there.
-    pub values: Vec<(u32, Kept)>,
+    /// The registers still needed there. The flag marks floats whose NaN is
+    /// not the interpreter's yet.
+    pub values: Vec<(u32, Kept, bool)>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layouts {
@@ -277,6 +280,15 @@ impl Layouts {
         }
     }
 
+    /// Words a value takes in the word form of [`crate::rt`].
+    pub fn words(&self, ty: Ty) -> usize {
+        match ty {
+            Ty::Enum(e) => 1 + self.enums[e as usize].as_ref().map_or(0, |e| e.words),
+            Ty::Vec(2) => 1,
+            ty => words(ty),
+        }
+    }
+
     fn kind(&self, ty: MirType) -> Kind {
         match ty {
             MirType::Null | MirType::Unit => Kind::Null,
@@ -354,6 +366,12 @@ pub struct ModulePlan {
     pub functions: BTreeMap<FnId, FnPlan>,
     pub rejected: BTreeMap<FnId, String>,
     pub uses_core: bool,
+    /// Whether compiled code counts steps and hands frames over instead of
+    /// reporting a fault, which every profile but Release needs.
+    pub exits: bool,
+    /// Steps of the functions that run a bounded number of them. They leave
+    /// looking at the budget to their callers.
+    pub bounds: BTreeMap<FnId, u32>,
     /// Methods that capture nothing but their own instance.
     pub receivers: BTreeSet<FnId>,
     /// Values of immutable globals initialised with a literal.
@@ -504,6 +522,8 @@ impl ModulePlan {
             functions,
             rejected,
             uses_core,
+            exits: program.profile() != Profile::Release,
+            bounds: BTreeMap::new(),
             constants: shared.constants,
         }
     }
@@ -740,6 +760,48 @@ pub fn reverse_postorder(f: &Function) -> Vec<Block> {
     order
 }
 
+/// Most steps a function may leave to its callers.
+const BOUND_LIMIT: u32 = 2000;
+
+impl ModulePlan {
+    /// Steps of all instructions of `f` and of the calls that do not look at
+    /// the budget themselves.
+    pub fn steps(&self, me: &FnPlan, f: &Function) -> u32 {
+        let calls = f.insts.values().filter_map(|inst| self.bounded(me, inst));
+        let own = f.insts.len() + f.blocks.len();
+        calls.fold(own as u32, u32::saturating_add)
+    }
+    /// The steps of the bounded function an instruction of `me` calls.
+    pub fn bounded(&self, me: &FnPlan, inst: &InstData) -> Option<u32> {
+        let target = match &inst.op {
+            Op::CallStatic { target } => target,
+            Op::Call | Op::CallDyn => match &me.kinds[inst.args[0].0 as usize] {
+                Kind::Func(target) => target,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        self.bounds.get(target).copied()
+    }
+    /// Find the bounded functions, given callees before their callers.
+    pub fn find_bounds(&mut self, program: &Program, order: &[FnId]) {
+        for &id in order {
+            let (me, f) = (&self.functions[&id], &program.mir().functions[id]);
+            let order = reverse_postorder(f);
+            let place = |b: Block| order.iter().position(|&o| o == b);
+            let loops = order.iter().enumerate().any(|(i, &b)| {
+                let end = f.blocks[b].end.as_ref().expect("planned");
+                end.term.edges().iter().any(|e| place(e.target) <= Some(i))
+            });
+            let known = me.calls.iter().all(|c| self.bounds.contains_key(c));
+            let steps = self.steps(me, f);
+            if self.exits && !loops && !me.foreign && known && steps <= BOUND_LIMIT {
+                self.bounds.insert(id, steps);
+            }
+        }
+    }
+}
+
 type Checked<T> = Result<T, String>;
 
 /// Whether the interpreter can be given a value of this kind.
@@ -810,7 +872,10 @@ impl Shared<'_> {
             _ => Err(format!("{what} of type {ty:?}")),
         };
         let mut plan = FnPlan {
-            wild: f.captures.iter().any(|&c| self.behaves(self.mir.cells[c].ty)),
+            wild: f
+                .captures
+                .iter()
+                .any(|&c| self.behaves(self.mir.cells[c].ty)),
             ..FnPlan::default()
         };
         let known = |ty: MirType, what: &str| match known(ty, what) {
@@ -1029,7 +1094,9 @@ impl Shared<'_> {
     /// Whether a compiled function has parameters without a type.
     fn takes_any(&self, id: FnId) -> bool {
         let f = &self.mir.functions[id];
-        f.captures.iter().any(|&c| self.behaves(self.mir.cells[c].ty))
+        f.captures
+            .iter()
+            .any(|&c| self.behaves(self.mir.cells[c].ty))
             && f.params.iter().any(|&ty| self.layouts.ty(ty).is_none())
     }
 
@@ -1042,7 +1109,9 @@ impl Shared<'_> {
         results: &BTreeMap<FnId, Kind>,
     ) -> Checked<(Kind, bool)> {
         if !plan.wild {
-            return self.transfer(f, plan, inst, results).map(|kind| (kind, false));
+            return self
+                .transfer(f, plan, inst, results)
+                .map(|kind| (kind, false));
         }
         let kind = |v: &Value| &plan.kinds[v.0 as usize];
         // Operations that only pass a value on, and calls that may be direct.
@@ -1052,7 +1121,10 @@ impl Shared<'_> {
             Op::GuardType(ty) => *ty == MirType::Dynamic,
             _ => false,
         };
-        let any = inst.args.iter().any(|v| matches!(kind(v), Kind::Val(Ty::Any, _)));
+        let any = inst
+            .args
+            .iter()
+            .any(|v| matches!(kind(v), Kind::Val(Ty::Any, _)));
         let why = if any && !passes {
             String::new()
         } else {

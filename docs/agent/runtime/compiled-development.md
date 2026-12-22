@@ -141,4 +141,23 @@ the first two, because they decide how much of a real game is compiled.
 
 ## Done
 
-Nothing yet.
+**Exits, step count and budget (1).** Every profile installs compiled code,
+from the JIT or from an image. Outside Release every fault, an exhausted
+budget and a cancelled script leave through an exit. All instructions between
+two effects share one, at the first of them, and the interpreter runs the
+pure ones again.
+
+The count is compared with the budget at the start of a function, at loop
+edges and after calls. Each comparison allows for all the steps up to the
+next one, so compiled code leaves a little early and the interpreter stops at
+the exact instruction. A function without loops and without calls to unknown
+code does not compare. Its callers allow for its steps.
+
+Cancelling still has a flag of its own at loop edges.
+
+**Types through a reload (part of 2).** A program remembers how strictly it
+was checked, and its replacement is checked the same way.
+
+`tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
+faults of both, and runs each program with every budget from one step to
+enough. The other tests of the tiers run in Dev and Debug as well.

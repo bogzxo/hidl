@@ -1,0 +1,300 @@
+//! Outside Release compiled code hands its frames to the interpreter instead of
+//! reporting a fault. Whatever makes it do so and wherever it is, everything
+//! that can be seen afterwards is what the interpreter alone leaves behind.
+use super::*;
+use hidl_runtime::vm::{Limits, Reason};
+
+pub(super) struct Development {
+    pub(super) profile: Profile,
+    pub(super) program: Rc<Program>,
+    jit: JitModule,
+    image: LoadedAotImage,
+}
+
+impl Development {
+    pub(super) fn new(program: Program) -> Self {
+        let program = Rc::new(program);
+        let image = compile_aot_image(&program).unwrap().image_bytes;
+        Self {
+            profile: program.profile(),
+            jit: JitModule::compile(program.clone()).unwrap(),
+            image: LoadedAotImage::from_bytes(&image).unwrap(),
+            program,
+        }
+    }
+    /// The interpreter, and machines running compiled code and an image.
+    pub(super) fn vms(&self, limits: Limits) -> [Vm; 3] {
+        let make = || Vm::from_shared(self.program.clone(), limits).unwrap();
+        let shared = self.image.program().clone();
+        let mut vms = [make(), make(), Vm::from_shared_arc(shared, limits).unwrap()];
+        for vm in &mut vms {
+            hidl_std::install(vm, hidl_std::Capabilities::default()).unwrap();
+        }
+        assert!(self.jit.install(&mut vms[1]));
+        assert!(self.image.install(&mut vms[2]));
+        vms
+    }
+
+    /// The same calls on the interpreter, the JIT and an image.
+    pub(super) fn check(&self, calls: &[(&str, Vec<Arg>)]) {
+        let mut vms = self.vms(Limits::default());
+        for (name, args) in calls {
+            self.same(&mut vms, name, args, "");
+        }
+    }
+    /// One call with every budget from `first` on until it is enough, `by`
+    /// steps at a time. Compiled code leaves at another place each time.
+    fn sweep(&self, name: &str, args: &[Arg], first: u64, by: usize) {
+        for steps in (first..).step_by(by) {
+            let limits = Limits {
+                steps,
+                ..Limits::default()
+            };
+            let mut vms = self.vms(limits);
+            if vms.iter_mut().any(|vm| vm.initialize().is_err()) {
+                continue;
+            }
+            if !self.same(&mut vms, name, args, &format!("with {steps} steps")) {
+                return;
+            }
+        }
+    }
+    /// Returns whether the budget ran out.
+    fn same(&self, vms: &mut [Vm; 3], name: &str, args: &[Arg], how: &str) -> bool {
+        let seen = vms.each_mut().map(|vm| Seen::of(vm, name, args));
+        let [expected, jit, image] = &seen;
+        for (tier, other) in [("T1", jit), ("T2-S", image)] {
+            let what = format!("{:?} {tier} {name}{args:?} {how}", self.profile);
+            assert_eq!(other.outcome, expected.outcome, "{what}");
+            assert_eq!(other.steps, expected.steps, "steps of {what}");
+            assert_eq!(other.fault, expected.fault, "{what}");
+            assert_eq!(other.frames.len(), expected.frames.len(), "{what}");
+            for (a, b) in other.frames.iter().zip(&expected.frames) {
+                assert_eq!((a.0, a.1.len()), (b.0, b.1.len()), "{what}");
+                for (register, (a, b)) in a.1.iter().zip(&b.1).enumerate() {
+                    // Nothing reads the register any more.
+                    let unused = a == "Null";
+                    assert!(unused || a == b, "{what} r{register} {a} is not {b}");
+                }
+            }
+        }
+        matches!(&expected.fault, Some(f) if matches!(f.reason, Reason::Steps(_)))
+    }
+}
+
+/// What a call left behind.
+struct Seen {
+    outcome: Outcome,
+    steps: u64,
+    /// With the frames of every caller.
+    fault: Option<Fault>,
+    /// The paused frames and what is in their registers.
+    frames: Vec<(u32, Vec<String>)>,
+}
+impl Seen {
+    fn of(vm: &mut Vm, name: &str, args: &[Arg]) -> Self {
+        let outcome = call(vm, name, args);
+        let frames = (0..vm.frames().len()).map(|i| {
+            let registers = vm.registers(i).unwrap().iter();
+            (
+                vm.frames()[i].pc,
+                registers.map(|v| deep(vm, v, 3)).collect(),
+            )
+        });
+        let seen = Self {
+            outcome,
+            frames: frames.collect(),
+            steps: vm.steps(),
+            fault: vm.fault().cloned(),
+        };
+        vm.abandon();
+        let _ = vm.finish_tick();
+        seen
+    }
+}
+/// A value without its handles, which depend on what else was allocated.
+fn deep(vm: &Vm, v: &Value, depth: usize) -> String {
+    match v {
+        Value::Null => "Null".into(),
+        Value::Object(_) if depth == 0 => "object".into(),
+        Value::Object(h) => {
+            let Ok(fields) = vm.heap().object(*h) else {
+                return "gone".into();
+            };
+            let fields = fields.iter();
+            let fields = fields.map(|(k, v)| format!("{}: {}", k.as_str(), deep(vm, v, depth - 1)));
+            format!("{{{}}}", fields.collect::<Vec<_>>().join(", "))
+        }
+        Value::List(h) => {
+            let items = vm.heap().list(*h).unwrap().iter();
+            let items: Vec<_> = items.map(|v| deep(vm, v, depth.max(1) - 1)).collect();
+            format!("[{}]", items.join(", "))
+        }
+        v if v.is_reference() && !matches!(v, Value::Buffer(_)) => "reference".into(),
+        v => show(vm, v),
+    }
+}
+
+/// Everything that leaves compiled code at a place of its own, and a `try`
+/// above and below it.
+const LEAVES: &str = r#"
+var log: int = 0;
+class Shot(at: f32) {
+    var x: f32 = at;
+    var hits: int = 0;
+    var next: Shot = null;
+    func move(by: f32): f32 { this.x += by; this.hits += 1; this.x }
+    func far(): f32 => this.next.x;
+}
+func note(n: int): int { log += n; log }
+func divide(a: int, b: int): int { note(1); let q = a / b; note(1); q }
+func caught(n: int): int {
+    var sum: int = 0;
+    for (i in 0..n) {
+        let one: int = try divide(12, i % 3) else 100;
+        sum += one;
+        sum += note(i);
+    }
+    sum
+}
+func reach(all: list<Shot>, i: int): f32 {
+    var sum: f32 = 0.0;
+    for (s in all) { sum += s.move(0.5); }
+    sum + all[i].x
+}
+func shots(n: int): list<Shot> {
+    let all: list<Shot> = [];
+    for (i in 0..n) { all.push(Shot(i as f32)); }
+    all
+}
+func walk(n: int, i: int): f32 => reach(shots(n), i);
+func follow(n: int): f32 { let all = shots(n); all[0].next = all[n - 1]; all[0].far() + all[1].far() }
+func down(n: int, at: int): int {
+    if (n == 0) { return 10 / at; }
+    let below = down(n - 1, at);
+    note(below) + n
+}
+func nested(n: int): int {
+    var sum: int = 0;
+    for (i in 0..n) {
+        for (j in 0..i) {
+            if ((i + j) % 3 == 0) { continue; }
+            sum += i * j - sum / 3;
+        }
+    }
+    sum
+}
+func lanes(n: int, f: f32): f32 {
+    let x: Buffer<f32> = Buffer<f32>(n);
+    let y: Buffer<f32> = Buffer<f32>(n);
+    for (i in 0..n) { x[i] = (i % 16) as f32 * f; y[i] = 1.0; }
+    for (i in 0..n) { y[i] = 2.5 * x[i] + y[i]; }
+    var sum: f32 = 0.0;
+    for (i in 0..n) { sum = sum + y[i]; }
+    sum
+}
+func many(a: int, b: f32, c: f64, d: bool, v: vec3, q: quat): f32 {
+    var p = v;
+    var sum = b;
+    for (i in 0..a) {
+        p = q * p;
+        sum += p.x + (c as f32) * (if (d) { 1.0 } else { 2.0 });
+        if (i == 5) { sum += (a / (a - 7)) as f32; }
+    }
+    sum + p.y
+}
+func emptied(n: int): int {
+    let l: list<int> = [1, 2, 3];
+    var sum: int = 0;
+    for (i in 0..n) { sum = sum * 10 + l.pop(); }
+    sum
+}
+"#;
+
+fn leaves() -> [Development; 2] {
+    [Profile::Dev, Profile::Debug].map(|p| Development::new(lists::checked(LEAVES, p)))
+}
+fn many(a: i64) -> Vec<Arg> {
+    let turn = Value::Quat([0.0, 0.6, 0.0, 0.8].into());
+    let at = Value::Vec3([1.0, f32::NAN, 3.0]);
+    let rest = [
+        Value::F32(0.5),
+        Value::F64(0.25),
+        Value::Bool(true),
+        at,
+        turn,
+    ];
+    let mut args = vec![int(a)];
+    args.extend(rest.map(V));
+    args
+}
+
+#[test]
+fn faults_leave_the_same_frames() {
+    for t in leaves() {
+        t.check(&[
+            ("divide", vec![int(1), int(0)]),
+            ("caught", vec![int(10)]),
+            ("walk", vec![int(5), int(4)]),
+            ("walk", vec![int(5), int(5)]),
+            ("walk", vec![int(5), int(-1)]),
+            ("follow", vec![int(3)]),
+            ("down", vec![int(20), int(3)]),
+            ("down", vec![int(20), int(0)]),
+            ("many", many(7)),
+            ("many", many(9)),
+            ("emptied", vec![int(3)]),
+            ("emptied", vec![int(5)]),
+            ("lanes", vec![int(40), f32(0.25)]),
+            ("caught", vec![int(3)]),
+        ]);
+    }
+}
+
+#[test]
+fn every_exit_goes_on_like_the_interpreter() {
+    for t in leaves() {
+        for (name, args) in [
+            // Bounded, so it leaves the budget to whoever calls it.
+            ("divide", vec![int(7), int(2)]),
+            ("caught", vec![int(5)]),
+            ("walk", vec![int(3), int(2)]),
+            ("follow", vec![int(3)]),
+            ("down", vec![int(5), int(3)]),
+            ("nested", vec![int(6)]),
+            ("lanes", vec![int(21), f32(0.25)]),
+            ("many", many(6)),
+            ("emptied", vec![int(5)]),
+        ] {
+            // `try` itself is interpreted, what it calls is not.
+            let id = t.program.lookup(PATH, name).unwrap();
+            assert_eq!(t.jit.unsupported(id).is_some(), name == "caught", "{name}");
+            t.sweep(name, &args, 1, 1);
+        }
+    }
+}
+
+#[test]
+fn endless_code_stops_at_the_same_step() {
+    let source = "
+        func forever(): int { var n: int = 0; while (true) { n += 1; } n }
+        func deeper(n: int): int => deeper(n + 1) + 1;
+    ";
+    for profile in [Profile::Dev, Profile::Debug] {
+        let t = Development::new(lists::checked(source, profile));
+        for steps in [1000, 1001, 1002, 1003] {
+            let mut vms = t.vms(Limits {
+                steps,
+                ..Limits::default()
+            });
+            assert!(t.same(&mut vms, "forever", &[], ""));
+        }
+        for depth in [10, 500, 65_536] {
+            let mut vms = t.vms(Limits {
+                depth,
+                ..Limits::default()
+            });
+            t.same(&mut vms, "deeper", &[int(0)], "");
+        }
+    }
+}

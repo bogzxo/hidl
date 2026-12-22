@@ -369,7 +369,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             .ins()
             .icmp(IntCC::SignedGreaterThanOrEqual, first, zero);
         let fits = self.b.ins().icmp(IntCC::SignedLessThanOrEqual, first, last);
-        let enter = self.b.ins().band(forward, fits);
+        let mut enter = self.b.ins().band(forward, fits);
+        // Instructions of one round, which have to be left in the budget.
+        let round = (head.insts.len() + inside.insts.len() + 2) as i64 * width;
+        let steps = self.steps_so_far();
+        if let Some(steps) = steps {
+            let over = self.exhausted(steps, round);
+            enter = self.b.ins().band_not(enter, over);
+        }
 
         let (block, done) = (self.b.create_block(), self.b.create_block());
         let i = self.b.append_block_param(block, types::I64);
@@ -379,13 +386,19 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             sums.push(self.b.append_block_param(block, scalar));
             start.push(BlockArg::Value(args[place[n]]));
         }
+        let counted = steps.map(|steps| {
+            start.push(BlockArg::Value(steps));
+            self.b.append_block_param(block, types::I64)
+        });
         let scalar_args: Vec<_> = args.iter().copied().map(BlockArg::Value).collect();
         let target = self.blocks[&header];
         self.b
             .ins()
             .brif(enter, block, &start, target, &scalar_args);
         self.b.switch_to_block(block);
-        self.stop_if_cancelled(header);
+        if counted.is_none() {
+            self.stop_if_cancelled(header);
+        }
 
         let mut lanes: BTreeMap<Value, (V, bool)> = BTreeMap::new();
         for &at in &inside.insts {
@@ -446,13 +459,26 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
 
         let next = self.b.ins().iadd_imm_s(i, width);
-        let more = self.b.ins().icmp(IntCC::SignedLessThanOrEqual, next, last);
+        let mut more = self.b.ins().icmp(IntCC::SignedLessThanOrEqual, next, last);
+        // The scalar loop stops where the interpreter would.
+        let counted = counted.map(|steps| {
+            let steps = self.b.ins().iadd_imm_s(steps, round);
+            let over = self.exhausted(steps, round);
+            let cancelled = self.cancelled();
+            let stop = self.b.ins().bor(over, cancelled);
+            more = self.b.ins().band_not(more, stop);
+            steps
+        });
         let again: Vec<_> = std::iter::once(next)
             .chain(sums.iter().copied())
+            .chain(counted)
             .map(BlockArg::Value)
             .collect();
         self.b.ins().brif(more, block, &again, done, &[]);
         self.b.switch_to_block(done);
+        if let Some(steps) = counted {
+            self.set_steps(steps);
+        }
         let mut rest = args.to_vec();
         rest[place[l.counter]] = next;
         for (&n, &sum) in l.sums.iter().zip(&sums) {

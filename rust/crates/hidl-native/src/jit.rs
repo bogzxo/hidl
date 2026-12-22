@@ -100,7 +100,7 @@ impl JitModule {
     }
 
     /// Let `vm` run compiled functions whenever it reaches one. The VM has to
-    /// run the same program in Release; returns whether it accepted.
+    /// run the same program; returns whether it accepted.
     pub fn install(&self, vm: &mut Vm) -> bool {
         let program = Arc::new((*self.program).clone());
         vm.install_native(Arc::new(Tier::new(program, self.code.clone())))
@@ -167,7 +167,13 @@ impl JitModule {
         }
         match self.code.call(vm, entry, args, None) {
             NativeOutcome::Value(v) => Ok(v),
+            NativeOutcome::Declined if self.code.out_of_steps(vm, entry) => vm.call(entry, args),
             NativeOutcome::Declined => Err(Trap::ExpectedReference),
+            NativeOutcome::Left => {
+                let end = vm.finish_left();
+                *self.last_fault.borrow_mut() = vm.fault().cloned();
+                end
+            }
             NativeOutcome::Fault(reason, site) => {
                 *self.last_fault.borrow_mut() = Some(rt::fault(&self.program, reason, site));
                 match self.program.profile() {

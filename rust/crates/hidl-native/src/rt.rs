@@ -156,8 +156,8 @@ pub(crate) fn object_tag() -> u8 {
 /// calls. Change it when a helper changes its meaning without changing a layout.
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
-/// the table of known slots.
-pub const ABI_VERSION: u32 = 4;
+/// the table of known slots, version 5 the exits.
+pub const ABI_VERSION: u32 = 5;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -377,6 +377,9 @@ pub struct Signature {
     /// Contents of the captured cells, after the parameters.
     pub captured: Vec<Ty>,
     pub result: Option<(Ty, bool)>,
+    /// Steps the function may run without looking at the budget, if it does
+    /// not look at all.
+    pub steps: u32,
 }
 
 /// What a caller needs besides the code. The JIT passes it on; an image
@@ -392,8 +395,7 @@ pub struct Tables {
     pub literals: Vec<RecordRecipe>,
     /// Indexed by the number passed to [`hidl_rt_dynamic`].
     pub dynamics: Vec<Dynamic>,
-    /// Indexed by the number passed to [`hidl_rt_exit`]. Release has none, so
-    /// an image does not store them.
+    /// Indexed by the number passed to [`hidl_rt_exit`]. Release has none.
     pub exits: Vec<Exit>,
     pub exit_words: usize,
     pub uses_core: bool,
@@ -502,6 +504,41 @@ fn plain(types: Vec<Option<(Ty, bool)>>) -> Option<Vec<Ty>> {
     types.into_iter().map(|t| t.map(|t| t.0)).collect()
 }
 
+fn put_operand(out: &mut Vec<u8>, operand: &Operand) {
+    match operand {
+        Operand::Value(ty, nullable) => {
+            out.push(0);
+            put_ty(out, Some((*ty, *nullable)));
+        }
+        Operand::Null => out.push(1),
+        Operand::Text(text) => {
+            out.push(2);
+            put_text(out, text);
+        }
+        Operand::Func(id) => {
+            out.push(3);
+            put_u32(out, id.0 as usize);
+        }
+        Operand::Core(path) => {
+            out.push(4);
+            put_text(out, path);
+        }
+    }
+}
+fn take_operand(input: &mut &[u8], code: u8) -> Option<Operand> {
+    Some(match code {
+        0 => {
+            let (ty, nullable) = take_ty(input)??;
+            Operand::Value(ty, nullable)
+        }
+        1 => Operand::Null,
+        2 => Operand::Text(take_text(input)?),
+        3 => Operand::Func(FnId(take_u32(input)? as u32)),
+        4 => Operand::Core(take_text(input)?),
+        _ => return None,
+    })
+}
+
 impl Tables {
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.push(u8::from(self.uses_core));
@@ -511,6 +548,7 @@ impl Tables {
             put_types(out, s.params.iter().map(|&t| Some((t, false))));
             put_types(out, s.captured.iter().map(|&t| Some((t, false))));
             put_ty(out, s.result);
+            put_u32(out, s.steps as usize);
         }
         put_u32(out, self.sites.len());
         for (id, sites) in &self.sites {
@@ -543,28 +581,38 @@ impl Tables {
             put_u32(out, dynamic.inst.map_or(0, |i| i as usize + 1));
             put_u32(out, dynamic.args.len());
             for arg in &dynamic.args {
-                match arg {
-                    Operand::Value(ty, nullable) => {
-                        out.push(0);
-                        put_ty(out, Some((*ty, *nullable)));
-                    }
-                    Operand::Null => out.push(1),
-                    Operand::Text(text) => {
-                        out.push(2);
-                        put_text(out, text);
-                    }
-                    Operand::Func(id) => {
-                        out.push(3);
-                        put_u32(out, id.0 as usize);
-                    }
-                    Operand::Core(path) => {
-                        out.push(4);
-                        put_text(out, path);
-                    }
-                }
+                put_operand(out, arg);
             }
             put_ty(out, dynamic.result.map(|ty| (ty, false)));
             out.push(u8::from(dynamic.moves));
+        }
+        put_u32(out, self.exit_words);
+        put_u32(out, self.exits.len());
+        for exit in &self.exits {
+            put_u32(out, exit.function.0 as usize);
+            put_u32(out, exit.pc as usize);
+            put_u32(out, exit.values.len());
+            for (register, kept, loose) in &exit.values {
+                put_u32(out, *register as usize);
+                out.push(u8::from(*loose));
+                match kept {
+                    Kept::Plain(operand) => put_operand(out, operand),
+                    Kept::Cell(ty) => {
+                        out.push(5);
+                        put_ty(out, Some((*ty, false)));
+                    }
+                    Kept::Method(ty, nullable, name) => {
+                        out.push(6);
+                        put_ty(out, Some((*ty, *nullable)));
+                        put_text(out, name);
+                    }
+                    Kept::Literal(ty, bits) => {
+                        out.push(7);
+                        put_ty(out, Some((*ty, false)));
+                        out.extend(bits.to_le_bytes());
+                    }
+                }
+            }
         }
     }
     /// Read the tables off the front of `input`.
@@ -579,6 +627,7 @@ impl Tables {
                 params: plain(take_types(input)?)?,
                 captured: plain(take_types(input)?)?,
                 result: take_ty(input)?,
+                steps: take_u32(input)? as u32,
             };
             out.signatures.insert(id, signature);
         }
@@ -614,17 +663,8 @@ impl Tables {
             let inst = (take_u32(input)? as u32).checked_sub(1);
             let n = take_count(input)?;
             let args = (0..n).map(|_| {
-                Some(match take(input, 1)?[0] {
-                    0 => {
-                        let (ty, nullable) = take_ty(input)??;
-                        Operand::Value(ty, nullable)
-                    }
-                    1 => Operand::Null,
-                    2 => Operand::Text(take_text(input)?),
-                    3 => Operand::Func(FnId(take_u32(input)? as u32)),
-                    4 => Operand::Core(take_text(input)?),
-                    _ => return None,
-                })
+                let code = take(input, 1)?[0];
+                take_operand(input, code)
             });
             out.dynamics.push(Dynamic {
                 function,
@@ -632,6 +672,35 @@ impl Tables {
                 args: args.collect::<Option<_>>()?,
                 result: take_ty(input)?.map(|(ty, _)| ty),
                 moves: take(input, 1)?[0] != 0,
+            });
+        }
+        out.exit_words = take_u32(input)?;
+        for _ in 0..take_count(input)? {
+            let function = FnId(take_u32(input)? as u32);
+            let pc = take_u32(input)? as u32;
+            let n = take_count(input)?;
+            let values = (0..n).map(|_| {
+                let register = take_u32(input)? as u32;
+                let loose = take(input, 1)?[0] != 0;
+                let kept = match take(input, 1)?[0] {
+                    5 => Kept::Cell(take_ty(input)??.0),
+                    6 => {
+                        let (ty, nullable) = take_ty(input)??;
+                        Kept::Method(ty, nullable, take_text(input)?)
+                    }
+                    7 => {
+                        let ty = take_ty(input)??.0;
+                        Kept::Literal(ty, u64::from_le_bytes(take(input, 8)?.try_into().ok()?))
+                    }
+                    code => Kept::Plain(take_operand(input, code)?),
+                };
+                Some((register, kept, loose))
+            });
+            let values = values.collect::<Option<_>>()?;
+            out.exits.push(Exit {
+                function,
+                pc,
+                values,
             });
         }
         Some(out)
@@ -697,6 +766,13 @@ impl NativeCode {
         }
     }
 
+    /// Whether the budget may end within a function that does not look at it.
+    pub fn out_of_steps(&self, vm: &Vm, id: FnId) -> bool {
+        let entry = self.entries.get(id.0 as usize).and_then(Option::as_ref);
+        let steps = entry.map_or(0, |(_, entry)| u64::from(entry.steps));
+        steps != 0 && vm.steps().saturating_add(steps) > vm.limits().steps
+    }
+
     pub fn compiled(&self, id: FnId) -> bool {
         self.entries.get(id.0 as usize).is_some_and(Option::is_some)
     }
@@ -713,6 +789,9 @@ impl NativeCode {
         let Some(Some((code, entry))) = self.entries.get(id.0 as usize) else {
             return NativeOutcome::Declined;
         };
+        if self.out_of_steps(vm, id) {
+            return NativeOutcome::Declined;
+        }
         // Compiled code folds literal globals, so they must have been set.
         if args.len() != entry.params.len()
             || !vm.is_initialized()
@@ -1220,24 +1299,41 @@ pub(crate) unsafe extern "C" fn hidl_rt_exit(cx: *mut JitContext, exit: u32, ste
     cx.raised = None;
     let failed = cx.failed.take();
     if !vm.leaving() {
-        vm.set_steps(steps + u64::from(failed.is_some()));
-        if let Some(reason) = failed {
-            vm.leave_with(reason);
+        match failed {
+            Some(reason) => {
+                vm.set_steps(cx.steps);
+                vm.leave_with(reason);
+            }
+            None => vm.set_steps(steps),
         }
     }
     let words = vm.exit_words(layouts.exit_words).to_vec();
     let mut at = 0;
     let mut values = Vec::with_capacity(exit.values.len());
-    for (register, kept) in &exit.values {
+    for (register, kept, loose) in &exit.values {
         let v = kept_value(vm, layouts, kept, &words, &mut at).unwrap_or_else(|reason| {
             // Only a full heap gets here.
             vm.leave_with(reason);
             Value::Null
         });
-        values.push((*register, v));
+        values.push((*register, if *loose { one_nan(v) } else { v }));
     }
     vm.leave_frame(exit.function, exit.pc, values);
     1
+}
+/// The value with every NaN as the interpreter has it.
+fn one_nan(v: Value) -> Value {
+    use hidl_runtime::{canonical_f32 as f, canonical_f64};
+    match v {
+        Value::F32(x) => Value::F32(f(x)),
+        Value::F64(x) => Value::F64(canonical_f64(x)),
+        Value::Vec2(v) => Value::Vec2(v.map(f)),
+        Value::Vec3(v) => Value::Vec3(v.map(f)),
+        Value::Vec4(v) => Value::Vec4(v.map(f).into()),
+        Value::Quat(v) => Value::Quat(v.map(f).into()),
+        Value::Mat4(v) => Value::Mat4(v.map(f).into()),
+        v => v,
+    }
 }
 fn kept_value(
     vm: &mut Vm,
@@ -1260,6 +1356,7 @@ fn kept_value(
     };
     match kept {
         Kept::Plain(Operand::Value(ty, nullable)) => typed(vm, *ty, *nullable),
+        Kept::Literal(ty, bits) => layouts.read(vm, *ty, &[*bits], &mut 0),
         Kept::Plain(Operand::Null) => Ok(Value::Null),
         Kept::Plain(Operand::Text(text)) => vm.create_text(text),
         Kept::Plain(Operand::Func(id)) => vm.create_function(*id),
@@ -1269,7 +1366,12 @@ fn kept_value(
             Ok(Value::Cell(vm.heap_mut().alloc_cell(content)?))
         }
         Kept::Method(ty, nullable, name) => Ok(match typed(vm, *ty, *nullable)? {
-            Value::Object(h) => vm.heap().object(h)?.get(name).cloned().unwrap_or(Value::Null),
+            Value::Object(h) => vm
+                .heap()
+                .object(h)?
+                .get(name)
+                .cloned()
+                .unwrap_or(Value::Null),
             _ => Value::Null,
         }),
     }
@@ -1355,6 +1457,15 @@ fn give(vm: &mut Vm, layouts: &Layouts, cx: &mut JitContext, v: &Value, ty: Ty) 
     }
     let reason = vm.check_type(v, ty.mir()).err();
     raise(cx, reason.unwrap_or(Reason::Invalid))
+}
+
+/// [`give`] for the result of something that must not run again.
+fn given(vm: &mut Vm, layouts: &Layouts, cx: &mut JitContext, v: &Value, ty: Ty) -> u64 {
+    let status = give(vm, layouts, cx, v, ty);
+    if status != 0 {
+        cx.failed = cx.raised.as_ref().map(|(reason, _)| reason.clone());
+    }
+    status
 }
 
 /// Address (returned) and length (first word) of a list, looked up again.
@@ -1446,7 +1557,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_list_pop(
     };
     cx.epoch += 1;
     match vm.pop_list(&list(key, branch.into()), ty.mir()) {
-        Ok(v) => give(vm, layouts, cx, &v, ty),
+        Ok(v) => given(vm, layouts, cx, &v, ty),
         Err(reason) => raise(cx, reason),
     }
 }
@@ -1799,13 +1910,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u3
             *vm.register(to as usize) = v;
             0
         }
-        Some(ty) => {
-            let status = give(vm, layouts, cx, &v, ty);
-            if status != 0 {
-                cx.failed = cx.raised.as_ref().map(|(reason, _)| reason.clone());
-            }
-            status
-        }
+        Some(ty) => given(vm, layouts, cx, &v, ty),
     }
 }
 fn dynamic_inst(
@@ -1970,6 +2075,7 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         hidl_rt_load_slot hidl_rt_store_slot hidl_rt_load_global hidl_rt_store_global
         hidl_rt_list hidl_rt_list_get hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
+        hidl_rt_exit
         hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_dynamic
         hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
         hidl_rt_sin hidl_rt_sinf hidl_rt_cos hidl_rt_cosf hidl_rt_tan hidl_rt_tanf

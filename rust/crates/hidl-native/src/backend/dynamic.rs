@@ -122,12 +122,18 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         });
         let index = self.b.ins().iconst(types::I32, index as i64);
         let register = to.unwrap_or_else(|| self.iconst(0));
+        if id.is_some() {
+            self.lend_steps();
+        }
         self.checked(
             "hidl_rt_dynamic",
             &[PTR, types::I32, types::I64],
             &[self.cx, index, register],
             span,
         );
+        if id.is_some() {
+            self.resume_steps();
+        }
         match (result, to) {
             (_, Some(to)) => Val::one(to),
             (Some(ty), None) => self.words(ty, false, &mut 0),
@@ -175,12 +181,19 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
     pub(super) fn writes_registers(&self, edge: &Edge) -> bool {
         let params = &self.f.blocks[edge.target].params;
-        params.iter().any(|&p| matches!(self.kind(p), Kind::Val(Ty::Any, _)))
+        params
+            .iter()
+            .any(|&p| matches!(self.kind(p), Kind::Val(Ty::Any, _)))
     }
     /// Write the registers of the parameters an edge leads to.
     pub(super) fn edge_registers(&mut self, edge: &Edge, span: Span) {
         let params = &self.f.blocks[edge.target].params;
-        let mut pairs: Vec<(Value, Value)> = edge.args.iter().copied().zip(params.iter().copied()).collect();
+        let mut pairs: Vec<(Value, Value)> = edge
+            .args
+            .iter()
+            .copied()
+            .zip(params.iter().copied())
+            .collect();
         pairs.retain(|&(a, p)| a != p && matches!(self.kind(p), Kind::Val(Ty::Any, _)));
         let single = pairs.len() == 1;
         let mut moves = Vec::new();

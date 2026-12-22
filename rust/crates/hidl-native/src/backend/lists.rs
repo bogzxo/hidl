@@ -31,14 +31,16 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 .b
                 .ins()
                 .icmp(IntCC::UnsignedGreaterThanOrEqual, index, len);
-            let (bad, ok) = (self.b.create_block(), self.b.create_block());
-            self.b.set_cold_block(bad);
-            self.b.ins().brif(out, bad, &[], ok, &[]);
-            self.b.switch_to_block(bad);
-            self.set_context(index, field::OPERANDS);
-            self.set_context(len, field::OPERANDS + 8);
-            self.fault(Why::Bounds, inst.span);
-            self.b.switch_to_block(ok);
+            if !self.exit_if(out) {
+                let (bad, ok) = (self.b.create_block(), self.b.create_block());
+                self.b.set_cold_block(bad);
+                self.b.ins().brif(out, bad, &[], ok, &[]);
+                self.b.switch_to_block(bad);
+                self.set_context(index, field::OPERANDS);
+                self.set_context(len, field::OPERANDS + 8);
+                self.fault(Why::Bounds, inst.span);
+                self.b.switch_to_block(ok);
+            }
         }
         let offset = self.b.ins().imul_imm_s(index, ITEM as i64);
         (self.b.ins().iadd(ptr, offset), index)
@@ -104,6 +106,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn list_pop(&mut self, inst: &InstData) -> Val {
         let (_, ty) = self.element_type(inst.args[0]);
         let list = self.val(inst.args[0]);
+        self.lend_steps();
         self.on_list("hidl_rt_list_pop", &list, ty, inst.span);
         self.words(ty, false, &mut 0)
     }

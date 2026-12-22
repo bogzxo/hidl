@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 #[path = "tiers/behaviours.rs"]
 mod behaviours;
+#[path = "tiers/exits.rs"]
+mod exits;
 #[path = "tiers/known.rs"]
 mod known;
 #[path = "tiers/lists.rs"]
@@ -21,7 +23,10 @@ const PATH: &str = "tiers.hor";
 const SOURCE: &str = include_str!("fixtures/tiers.hor");
 
 fn program(source: &str) -> Program {
-    let program = compile(&[Module { path: PATH, source }], Profile::Release);
+    in_profile(source, Profile::Release)
+}
+fn in_profile(source: &str, profile: Profile) -> Program {
+    let program = compile(&[Module { path: PATH, source }], profile);
     assert!(program.error().is_none(), "{:?}", program.error());
     program
 }
@@ -123,11 +128,20 @@ struct Tiers {
     program: Rc<Program>,
     jit: JitModule,
     image: LoadedAotImage,
+    /// The same source in the other profiles.
+    development: Vec<exits::Development>,
 }
 
 impl Tiers {
     fn new(source: &str) -> Self {
-        Self::of(program(source))
+        Self::in_profiles(|profile| in_profile(source, profile))
+    }
+    fn in_profiles(make: impl Fn(Profile) -> Program) -> Self {
+        let others = [Profile::Dev, Profile::Debug];
+        Self {
+            development: others.map(|p| exits::Development::new(make(p))).into(),
+            ..Self::of(make(Profile::Release))
+        }
     }
     fn of(program: Program) -> Self {
         let program = Rc::new(program);
@@ -139,6 +153,7 @@ impl Tiers {
             program,
             jit,
             image,
+            development: Vec::new(),
         }
     }
     fn vm(&self) -> Vm {
@@ -191,6 +206,7 @@ impl Tiers {
                 assert_eq!(&outcome(&direct, v, &values), expected, "T1 direct {what}");
             }
         }
+        self.development.iter().for_each(|t| t.check(calls));
         expected
     }
 }

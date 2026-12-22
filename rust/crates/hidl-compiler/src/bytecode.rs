@@ -186,6 +186,8 @@ pub struct CompileOutput {
 pub struct Program {
     links: reload::Links,
     profile: Profile,
+    /// How strictly the source was checked, for a replacement of it.
+    typing: crate::types::TypingMode,
     mir: mir::Module,
     table: Vec<Entry>,
     member_sites: u32,
@@ -262,6 +264,7 @@ pub fn compile(modules: &[Module<'_>], profile: Profile) -> Program {
     try_compile(modules, profile).unwrap_or_else(|error| Program {
         links: Default::default(),
         profile,
+        typing: Default::default(),
         mir: mir::Module::default(),
         table: Vec::new(),
         member_sites: 0,
@@ -463,6 +466,7 @@ fn compile_inner(
     }
     program.diagnostics = diagnostics;
     program.gameplay = gameplay;
+    program.typing = mode;
     if profile != Profile::Release {
         program.links = reload::Links::new(&program, res, names);
     }
@@ -556,6 +560,7 @@ fn emit_table(
         links: Default::default(),
         symbols,
         profile,
+        typing: Default::default(),
         mir: module,
         table,
         member_sites,

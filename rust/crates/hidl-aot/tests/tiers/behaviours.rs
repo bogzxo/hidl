@@ -51,12 +51,16 @@ impl Scene {
             };
             h
         };
-        let seen = ["make_me", "make_input", "make_nodes"].map(&mut make).to_vec();
+        let seen = ["make_me", "make_input", "make_nodes"]
+            .map(&mut make)
+            .to_vec();
         // An image does not say what a behaviour is, so call its constructor:
         // three parameters left to their defaults, and the world.
         let world = vm.heap_mut().alloc_object().unwrap();
         for (name, &h) in ["me", "input", "nodes"].iter().zip(&seen) {
-            vm.heap_mut().set_field(world, name, Value::Object(h)).unwrap();
+            vm.heap_mut()
+                .set_field(world, name, Value::Object(h))
+                .unwrap();
         }
         let mut args = vec![Value::Null; 3];
         args.extend(vec![Value::Bool(false); 3]);
@@ -82,7 +86,10 @@ impl Scene {
     fn describe(&mut self, result: Result<Value, String>) -> String {
         let fault = self.vm.fault().map(|f| {
             let span = f.site.span;
-            format!("{:?} at {}..{} line {}", f.reason, span.start, span.end, f.line)
+            format!(
+                "{:?} at {}..{} line {}",
+                f.reason, span.start, span.end, f.line
+            )
         });
         let result = match (fault, result) {
             (Some(fault), _) => fault,
@@ -94,7 +101,10 @@ impl Scene {
             .chain(&self.seen)
             .map(|&h| self.deep(&Value::Object(h), 3))
             .collect();
-        format!("{result} | {}", world.join(" | "))
+        let steps = (self.vm.program().profile() != Profile::Release).then(|| self.vm.steps());
+        self.vm.abandon();
+        let _ = self.vm.finish_tick();
+        format!("{result} | {} | {steps:?}", world.join(" | "))
     }
     fn deep(&self, v: &Value, depth: usize) -> String {
         match v {
@@ -102,7 +112,9 @@ impl Scene {
             Value::Object(_) if depth == 0 => "object".into(),
             Value::Object(h) => {
                 let fields = self.vm.heap().object(*h).unwrap();
-                let fields = fields.iter().filter(|(_, v)| !matches!(v, Value::Closure(_)));
+                let fields = fields
+                    .iter()
+                    .filter(|(_, v)| !matches!(v, Value::Closure(_)));
                 let fields = fields.filter(|(k, _)| !k.as_str().starts_with('$'));
                 let fields: Vec<_> = fields
                     .map(|(k, v)| format!("{}: {}", k.as_str(), self.deep(v, depth - 1)))
@@ -116,12 +128,18 @@ impl Scene {
 
 /// The same calls on the interpreter, the JIT and an image.
 fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
-    let walker = &t.program.gameplay().behaviours[0];
+    for t in &t.development {
+        run(&t.program, t.vms(Default::default()), calls);
+    }
     let mut jit = t.vm();
     assert!(t.jit.install(&mut jit));
     let mut image = t.image_vm();
     assert!(t.image.install(&mut image));
-    let [vm, jit, image] = [t.vm(), jit, image].map(|vm| {
+    run(&t.program, [t.vm(), jit, image], calls)
+}
+fn run(program: &Program, vms: [Vm; 3], calls: &[(&str, Vec<Value>)]) -> Vec<String> {
+    let walker = &program.gameplay().behaviours[0];
+    let [vm, jit, image] = vms.map(|vm| {
         let mut scene = Scene::new(vm, walker.constructor);
         let mut out = vec![scene.hook(Lifecycle::Ready, &[])];
         for (name, args) in calls {
@@ -168,7 +186,11 @@ fn every_function_of_a_behaviour_is_native_unless_it_waits() {
 fn ticks_agree() {
     let ticks = vec![("fixed_tick", vec![Value::F32(1.0 / 60.0)]); 40];
     let seen = check(&tiers(), &ticks);
-    assert!(seen.last().unwrap().contains("count: Int(40)"), "{}", seen[40]);
+    assert!(
+        seen.last().unwrap().contains("count: Int(40)"),
+        "{}",
+        seen[40]
+    );
 }
 
 #[test]
@@ -200,7 +222,10 @@ fn values_without_a_type_go_everywhere() {
 fn faults_name_the_same_place() {
     let calls = ["missing", "not_there", "wrong", "not_a_function"].map(|name| (name, vec![]));
     let seen = check(&tiers(), &calls);
-    for (seen, reason) in seen[1..].iter().zip(["Member(\"nowhere\")", "", "Boundary", "Invalid"]) {
+    for (seen, reason) in seen[1..]
+        .iter()
+        .zip(["Member(\"nowhere\")", "", "Boundary", "Invalid"])
+    {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }
     check(&tiers(), &[("deep", vec![Value::Int(100_000)])]);

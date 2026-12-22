@@ -18,7 +18,7 @@ pub(super) fn checked(source: &str, profile: Profile) -> Program {
     output.program.expect("no errors")
 }
 fn tiers() -> Tiers {
-    Tiers::of(checked(LISTS, Profile::Release))
+    Tiers::in_profiles(|profile| checked(LISTS, profile))
 }
 fn ints(x: &[i64]) -> Arg {
     List(x.iter().map(|&n| Value::Int(n)).collect())
