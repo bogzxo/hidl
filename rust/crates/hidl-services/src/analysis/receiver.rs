@@ -829,6 +829,25 @@ impl<'a> Reader<'a> {
         Some((self.callee(id)?, ast.nodes[id].kind == N::Member))
     }
 
+    /// The declaration of the user that the name of a node means, or is.
+    fn meant(&mut self, id: NodeId) -> Option<Symbol> {
+        self.steps = MOST_STEPS;
+        let node = &self.ast.nodes[id];
+        match node.kind {
+            N::Name | N::Member => self.callee(id)?.symbol,
+            N::Field
+            | N::Let
+            | N::Var
+            | N::Const
+            | N::Computed
+            | N::Function
+            | N::Event
+            | N::Parameter
+            | N::Variant => Some(Symbol::new(self.file, self.ast, id, node.name?)),
+            _ => None,
+        }
+    }
+
     /// The innermost call with `byte` between its brackets.
     fn call_around(&self, byte: usize) -> Option<NodeId> {
         let nodes = &self.ast.nodes;
@@ -1261,6 +1280,47 @@ impl Analysis {
             documentation: entry.documentation,
             definition,
         })
+    }
+
+    /// The declaration a name at `byte` means, for the ones the resolver leaves open because they
+    /// depend on the type before the dot.
+    pub(super) fn member_symbol(&self, file: Source, byte: usize) -> Option<Symbol> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let here = |span: Span| span.start <= byte && byte <= span.end;
+        let nodes = &reader.ast.nodes;
+        let named: Vec<_> = (0..nodes.len())
+            .filter(|&id| nodes[id].name.is_some_and(here))
+            .collect();
+        named.into_iter().find_map(|id| reader.meant(id))
+    }
+
+    /// Where a file writes the name of `symbol` and means it, apart from the places in `known`.
+    pub(super) fn member_references(
+        &self,
+        file: Source,
+        symbol: &Symbol,
+        known: &semantic::Index,
+        out: &mut Vec<Location>,
+    ) {
+        if !file.text(&self.db).contains(&symbol.name) {
+            return;
+        }
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        for id in 0..reader.ast.nodes.len() {
+            if reader.name(id) != Some(&symbol.name) {
+                continue;
+            }
+            let Some(span) = reader.ast.nodes[id].name else {
+                continue;
+            };
+            if known.starting_at(span.start).is_none()
+                && reader
+                    .meant(id)
+                    .is_some_and(|found| found.file == symbol.file && found.span == symbol.span)
+            {
+                out.push(queries::location(&self.db, file, span));
+            }
+        }
     }
 
     /// The functions of the language that need no module.

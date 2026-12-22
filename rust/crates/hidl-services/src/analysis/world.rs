@@ -1966,6 +1966,34 @@ impl Analysis {
         Some(result)
     }
 
+    /// The declaration in a script of the field, function or event a document or a chain such as
+    /// `me.stats.coins` names at `byte`.
+    pub(super) fn world_field(&self, path: &str, byte: usize) -> Option<(Source, usize)> {
+        let hit = self.world_occurrence(path, byte)?;
+        let origin = hit.member.origin.as_ref()?;
+        let named = matches!(
+            hit.member.kind,
+            WorldKind::Field | WorldKind::Method | WorldKind::Event
+        );
+        let written = origin.span.start < origin.span.end && !queries::is_document(&origin.path);
+        (named && written).then_some(())?;
+        Some((self.source(&origin.path).ok()?, origin.span.start))
+    }
+
+    /// Where documents and chains of the engine's names mean the declaration at a place of a script.
+    pub(super) fn world_references_of(&self, path: &str, span: Span) -> Vec<Location> {
+        let declared = Anchor::new(path, span);
+        let files = self.workspace.files(&self.db).values();
+        files
+            .flat_map(|&file| {
+                occurrences(&self.db, file)
+                    .iter()
+                    .filter(|hit| hit.member.origin.as_ref() == Some(&declared))
+                    .map(move |hit| queries::location(&self.db, file, hit.span))
+            })
+            .collect()
+    }
+
     pub(super) fn world_rename(&self, path: &str, byte: usize) -> Option<(Range, String)> {
         let hit = self.world_occurrence(path, byte)?;
         let origin = hit.member.origin.as_ref()?;
