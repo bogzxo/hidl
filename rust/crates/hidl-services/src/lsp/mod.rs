@@ -51,6 +51,10 @@ pub struct LspServer {
     asset_roots: Vec<PathBuf>,
     /// Typed `error.data` of the request being answered.
     error_data: Option<Json>,
+    /// Whether whoever drives the server calls `check_changed` for the files a change leaves unchecked.
+    checks_later: bool,
+    /// Files changed since they were last checked.
+    unchecked: BTreeSet<String>,
 }
 
 impl Default for LspServer {
@@ -71,6 +75,8 @@ impl LspServer {
             client_versions: BTreeMap::new(),
             asset_roots: Vec::new(),
             error_data: None,
+            checks_later: false,
+            unchecked: BTreeSet::new(),
         }
     }
 
@@ -214,7 +220,7 @@ impl LspServer {
                             self.client_versions.insert(vpath.clone(), v);
                         }
                         self.open_docs.insert(vpath.clone());
-                        self.publish_diagnostics(&vpath, output)?;
+                        self.changed(vpath, output)?;
                     }
                 }
             }
@@ -252,7 +258,7 @@ impl LspServer {
                         self.client_versions.insert(vpath.clone(), v);
                     }
                     self.open_docs.insert(vpath.clone());
-                    self.publish_diagnostics(&vpath, output)?;
+                    self.changed(vpath, output)?;
                 }
             }
             "textDocument/didSave" => {
@@ -276,6 +282,7 @@ impl LspServer {
                 {
                     let vpath = self.paths.uri_to_virtual(uri);
                     self.open_docs.remove(&vpath);
+                    self.unchecked.remove(&vpath);
                     self.client_versions.remove(&vpath);
                     // Reload from disk if file still exists; otherwise clear diagnostics.
                     if let Some(fs_path) = uri::file_uri_to_path(uri)
@@ -656,6 +663,22 @@ impl LspServer {
             .and_then(parse_position)
             .ok_or_else(|| (ERR_INVALID_PARAMS, "missing position".into()))?;
         Ok((path, pos))
+    }
+
+    fn changed(&mut self, vpath: String, output: &mut impl Write) -> io::Result<()> {
+        if self.checks_later {
+            self.unchecked.insert(vpath);
+            return Ok(());
+        }
+        self.publish_diagnostics(&vpath, output)
+    }
+
+    /// Checks the files changed since they were last checked, and says what was found.
+    fn check_changed(&mut self, output: &mut impl Write) -> io::Result<()> {
+        for path in std::mem::take(&mut self.unchecked) {
+            self.publish_diagnostics(&path, output)?;
+        }
+        Ok(())
     }
 
     fn publish_diagnostics(&self, vpath: &str, output: &mut impl Write) -> io::Result<()> {

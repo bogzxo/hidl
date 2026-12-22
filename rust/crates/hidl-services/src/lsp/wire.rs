@@ -3,7 +3,16 @@ use super::{LspServer, json::Json};
 use std::{
     io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
     net::{SocketAddr, TcpListener},
+    sync::mpsc::{self, RecvTimeoutError},
+    thread,
+    time::{Duration, Instant},
 };
+
+/// How long nothing may come in before changed files are checked. What an editor asks for after a key comes
+/// sooner, and must not wait until the whole file is checked.
+const REST: Duration = Duration::from_millis(30);
+/// After this long they are checked even if something always comes in.
+const LONGEST_WAIT: Duration = Duration::from_millis(400);
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_HEADER_BYTES: u64 = 8192;
@@ -78,22 +87,48 @@ pub fn write_message(output: &mut impl Write, message: &Json) -> io::Result<()> 
 
 /// Serve the HIDL LSP over standard input and standard output (`hidl lsp --stdio`).
 pub fn serve_lsp() -> io::Result<()> {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    serve_lsp_io(stdin.lock(), stdout.lock())
+    serve_lsp_io(io::stdin(), io::stdout().lock())
 }
 
-/// Serve the HIDL LSP over arbitrary `Read` and `Write` streams until `exit` or EOF.
-pub fn serve_lsp_io(input: impl Read, mut output: impl Write) -> io::Result<()> {
-    let mut reader = BufReader::new(input);
+/// Serve the HIDL LSP over arbitrary `Read` and `Write` streams until `exit` or EOF. A thread reads the
+/// input, so that questions are answered before changed files are checked.
+pub fn serve_lsp_io(input: impl Read + Send + 'static, mut output: impl Write) -> io::Result<()> {
+    let (sender, messages) = mpsc::channel();
+    // It ends with the input, or at the next message once nobody listens any more.
+    thread::Builder::new()
+        .name("lsp input".into())
+        .spawn(move || {
+            let mut reader = BufReader::new(input);
+            while let Some(message) = read_message(&mut reader).transpose() {
+                let failed = message.is_err();
+                if sender.send(message).is_err() || failed {
+                    break;
+                }
+            }
+        })?;
     let mut server = LspServer::new();
-    while let Some(msg) = read_message(&mut reader)? {
-        let should_exit = server.handle_message(msg, &mut output)?;
-        if should_exit {
-            break;
+    server.checks_later = true;
+    let mut waiting_since = None;
+    loop {
+        let message = if server.unchecked.is_empty() {
+            waiting_since = None;
+            messages.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            let since = *waiting_since.get_or_insert_with(Instant::now);
+            messages.recv_timeout(REST.min(LONGEST_WAIT.saturating_sub(since.elapsed())))
+        };
+        match message {
+            Ok(message) => {
+                if server.handle_message(message?, &mut output)? {
+                    return server.check_changed(&mut output);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                server.check_changed(&mut output)?;
+            }
+            Err(RecvTimeoutError::Disconnected) => return server.check_changed(&mut output),
         }
     }
-    Ok(())
 }
 
 /// Bind a loopback-only TCP listener for local editor connections (`hidl lsp --tcp 127.0.0.1:PORT`).
