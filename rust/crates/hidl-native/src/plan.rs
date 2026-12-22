@@ -158,6 +158,24 @@ pub struct Dynamic {
     /// the addresses of.
     pub moves: bool,
 }
+/// Where an [`Exit`] finds the value of a register.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kept {
+    Plain(Operand),
+    /// A captured cell, of which compiled code has the content.
+    Cell(Ty),
+    /// The method of this name, bound to the instance.
+    Method(Ty, bool, String),
+}
+/// A place where compiled code can stop: before the instruction `pc`, or
+/// during the call it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Exit {
+    pub function: FnId,
+    pub pc: u32,
+    /// The registers still needed there.
+    pub values: Vec<(u32, Kept)>,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layouts {
     pub classes: Vec<ClassPlan>,
@@ -167,6 +185,9 @@ pub struct Layouts {
     pub records: Vec<RecordPlan>,
     pub literals: Vec<RecordRecipe>,
     pub dynamics: Vec<Dynamic>,
+    pub exits: Vec<Exit>,
+    /// Words of the largest exit.
+    pub exit_words: usize,
 }
 
 /// Words of an enum payload that still fit the return registers.

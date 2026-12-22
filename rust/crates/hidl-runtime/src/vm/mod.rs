@@ -658,6 +658,10 @@ impl Vm {
                     let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
                     self.record(reason, site)
                 }
+                native::Entered::Left => match self.take_over(&program) {
+                    Some(end) => end,
+                    None => self.run(&program),
+                },
                 native::Entered::Frame => unreachable!("the tier pushes no frame"),
             };
         }
@@ -744,7 +748,7 @@ impl Vm {
         self.heap.set_type_names(Arc::new(names));
     }
     fn push(&mut self, id: FnId, entry: &Entry) -> Result<()> {
-        if self.frames.len() >= self.limits.depth {
+        if self.depth() >= self.limits.depth {
             return Err(Reason::Depth(self.limits.depth));
         }
         let base = self.regs.len();
@@ -783,6 +787,9 @@ impl Vm {
         )
     }
     fn fail(&mut self, err: Reason) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            return self.leave_run(native::Next::Fail(err));
+        }
         let native = self.native.site.take();
         let here = self.frames.last().unwrap();
         let site = native.unwrap_or_else(|| {
@@ -796,6 +803,12 @@ impl Vm {
         self.record(err, site)
     }
     fn record(&mut self, reason: Reason, site: Site) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            // Refused at the entry: the caller reports it, as for any call.
+            self.frames.clear();
+            self.regs.clear();
+            return self.leave_run(native::Next::Fail(reason));
+        }
         let source = &self.program.mir().files[Source(site.file as u32)];
         let line = 1 + source.text[..site.span.start].matches('\n').count();
         self.fault = Some(Fault {
@@ -843,6 +856,9 @@ impl Vm {
             .map(|s| s.waiting)
     }
     fn suspend(&mut self, waiting: Handle<Coroutine>) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            return self.leave_run(native::Next::Suspend(waiting));
+        }
         let top = self.frames.last().unwrap();
         if self
             .frames
@@ -1083,7 +1099,7 @@ impl Vm {
                     if !self.handlers.is_empty() && self.unwind(p, &reason) {
                         continue 'frames;
                     }
-                    return self.fail(reason);
+                    return self.raise(reason);
                 }};
             }
             macro_rules! checked {
@@ -1285,6 +1301,10 @@ impl Vm {
                                 pc += 1;
                                 continue;
                             }
+                            Ok(native::Entered::Left) => match self.take_over(p) {
+                                Some(end) => return end,
+                                None => continue 'frames,
+                            },
                             // The callee's own fault: a `try` here may take it.
                             Ok(native::Entered::Fault(e)) => stop!(e),
                             Err(e) => {
@@ -1478,6 +1498,10 @@ impl Vm {
                                     continue;
                                 }
                                 Some(native::Entered::Fault(e)) => stop!(e),
+                                Some(native::Entered::Left) => match self.take_over(p) {
+                                    Some(end) => return end,
+                                    None => continue 'frames,
+                                },
                                 _ => {}
                             }
                         }

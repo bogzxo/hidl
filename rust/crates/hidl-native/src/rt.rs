@@ -16,14 +16,14 @@
 //! The host can write any value into a list a script typed, so compiled code
 //! compares the tag of every element it touches and never trusts the type.
 
-use crate::plan::{Dynamic, EnumPlan, Layouts, Operand, Recipe, RecordRecipe, Ty};
+use crate::plan::{Dynamic, EnumPlan, Exit, Kept, Layouts, Operand, Recipe, RecordRecipe, Ty};
 use hidl_compiler::mir::{
     BufferElem, Element, FnId, Global, Inst, SpatialOp, TrapKind, Type as MirType,
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
     Closure, Handle, Known, Object, Text, Value, Vm,
-    vm::{CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, spatial::reference},
+    vm::{Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, spatial::reference},
 };
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -54,14 +54,34 @@ pub struct JitContext {
     /// The heap's table of [`Known`] slots and the mask of its byte offsets.
     known: *const Known,
     known_mask: u64,
+    /// Instructions run so far, counted like the VM does, and how many may.
+    /// Compiled code only counts outside Release.
+    steps: u64,
+    step_limit: u64,
+    /// Frames below the function an outgoing call leads to.
+    depth: u64,
+    /// Where an [`Exit`] writes its values.
+    exit: *mut u64,
     /// Words passed to and returned from helpers.
     words: [u64; WORDS],
     // Not read by compiled code.
     vm: *mut Vm,
     layouts: *const Layouts,
     raised: Option<(Reason, Option<Site>)>,
+    /// The fault of an instruction that may not run again.
+    failed: Option<Reason>,
 }
 impl JitContext {
+    /// Give the VM the step count before it runs something.
+    fn lend(&mut self, vm: &mut Vm) {
+        vm.set_steps(self.steps);
+    }
+    /// Catch up after the VM ran something.
+    fn resume(&mut self, vm: &mut Vm, layouts: &Layouts) {
+        self.steps = vm.steps();
+        self.exit = vm.exit_words(layouts.exit_words).as_mut_ptr();
+        self.find_known();
+    }
     /// Note where the table of known slots is. The heap may have replaced it
     /// whenever anything but compiled code and its helpers ran.
     fn find_known(&mut self) {
@@ -83,6 +103,10 @@ pub(crate) mod field {
     pub const EPOCH: i32 = offset_of!(JitContext, epoch) as i32;
     pub const KNOWN: i32 = offset_of!(JitContext, known) as i32;
     pub const KNOWN_MASK: i32 = offset_of!(JitContext, known_mask) as i32;
+    pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
+    pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
+    pub const DEPTH: i32 = offset_of!(JitContext, depth) as i32;
+    pub const EXIT: i32 = offset_of!(JitContext, exit) as i32;
     pub const WORDS: i32 = offset_of!(JitContext, words) as i32;
 }
 
@@ -368,6 +392,10 @@ pub struct Tables {
     pub literals: Vec<RecordRecipe>,
     /// Indexed by the number passed to [`hidl_rt_dynamic`].
     pub dynamics: Vec<Dynamic>,
+    /// Indexed by the number passed to [`hidl_rt_exit`]. Release has none, so
+    /// an image does not store them.
+    pub exits: Vec<Exit>,
+    pub exit_words: usize,
     pub uses_core: bool,
 }
 
@@ -658,6 +686,8 @@ impl NativeCode {
         layouts.calls = tables.calls;
         layouts.literals = tables.literals;
         layouts.dynamics = tables.dynamics;
+        layouts.exits = tables.exits;
+        layouts.exit_words = tables.exit_words;
         Self {
             layouts,
             entries,
@@ -733,7 +763,7 @@ impl NativeCode {
         }
         let marker = 0u8;
         let here = std::ptr::addr_of!(marker) as u64;
-        let depth = vm.frames().len() as u64;
+        let depth = vm.depth() as u64;
         let max_depth = vm.limits().depth as u64;
         if depth >= max_depth {
             return NativeOutcome::Declined;
@@ -753,10 +783,15 @@ impl NativeCode {
             epoch: 0,
             known: std::ptr::null(),
             known_mask: 0,
+            steps: vm.steps(),
+            step_limit: vm.limits().steps,
+            depth,
+            exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
             words: [0; WORDS],
             vm: std::ptr::from_mut(vm),
             layouts: &self.layouts,
             raised: None,
+            failed: None,
         };
         context.find_known();
         let mut out = [0u64; WORDS];
@@ -768,6 +803,10 @@ impl NativeCode {
         if outermost {
             *vm.native_stack_limit() = 0;
         }
+        if vm.leaving() {
+            return NativeOutcome::Left;
+        }
+        vm.set_steps(context.steps);
         if status != 0 {
             let (reason, site) = self.fault(status, &mut context);
             return NativeOutcome::Fault(reason, site);
@@ -1153,6 +1192,87 @@ unsafe fn parts<'a>(cx: *mut JitContext) -> (&'a mut Vm, &'a Layouts, &'a mut Ji
 fn raise(cx: &mut JitContext, reason: Reason) -> u64 {
     cx.raised = Some((reason, None));
     1
+}
+
+/// Report why the VM did not finish something it ran for compiled code.
+fn broken(cx: &mut JitContext, why: Broken) -> u64 {
+    match why {
+        Broken::Refused(reason) => raise(cx, reason),
+        Broken::Failed(reason) => {
+            cx.failed = Some(reason.clone());
+            raise(cx, reason)
+        }
+        Broken::Fault(reason, site) => {
+            cx.raised = Some((reason, Some(site)));
+            1
+        }
+        Broken::Left => 1,
+    }
+}
+
+/// Hand the frame of an [`Exit`] to the interpreter. `steps` counts the
+/// instructions before it. What the first of several frames does next is the
+/// interpreter's business: it runs the instruction the frame is at, with
+/// whatever fault that brings, unless a part of it happened already.
+pub(crate) unsafe extern "C" fn hidl_rt_exit(cx: *mut JitContext, exit: u32, steps: u64) -> u64 {
+    let (vm, layouts, cx) = unsafe { parts(cx) };
+    let exit = &layouts.exits[exit as usize];
+    cx.raised = None;
+    let failed = cx.failed.take();
+    if !vm.leaving() {
+        vm.set_steps(steps + u64::from(failed.is_some()));
+        if let Some(reason) = failed {
+            vm.leave_with(reason);
+        }
+    }
+    let words = vm.exit_words(layouts.exit_words).to_vec();
+    let mut at = 0;
+    let mut values = Vec::with_capacity(exit.values.len());
+    for (register, kept) in &exit.values {
+        let v = kept_value(vm, layouts, kept, &words, &mut at).unwrap_or_else(|reason| {
+            // Only a full heap gets here.
+            vm.leave_with(reason);
+            Value::Null
+        });
+        values.push((*register, v));
+    }
+    vm.leave_frame(exit.function, exit.pc, values);
+    1
+}
+fn kept_value(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    kept: &Kept,
+    words: &[u64],
+    at: &mut usize,
+) -> Result<Value, Reason> {
+    let mut typed = |vm: &mut Vm, ty, nullable| {
+        let null = nullable && words[*at] != 0;
+        *at += usize::from(nullable);
+        let start = *at;
+        if null {
+            *at += layouts.words(ty);
+            return Ok(Value::Null);
+        }
+        let v = layouts.read(vm, ty, words, at)?;
+        debug_assert_eq!(*at - start, layouts.words(ty));
+        Ok(v)
+    };
+    match kept {
+        Kept::Plain(Operand::Value(ty, nullable)) => typed(vm, *ty, *nullable),
+        Kept::Plain(Operand::Null) => Ok(Value::Null),
+        Kept::Plain(Operand::Text(text)) => vm.create_text(text),
+        Kept::Plain(Operand::Func(id)) => vm.create_function(*id),
+        Kept::Plain(Operand::Core(path)) => vm.core_member(path),
+        Kept::Cell(ty) => {
+            let content = typed(vm, *ty, false)?;
+            Ok(Value::Cell(vm.heap_mut().alloc_cell(content)?))
+        }
+        Kept::Method(ty, nullable, name) => Ok(match typed(vm, *ty, *nullable)? {
+            Value::Object(h) => vm.heap().object(h)?.get(name).cloned().unwrap_or(Value::Null),
+            _ => Value::Null,
+        }),
+    }
 }
 
 /// Slots of an instance, looked up again after the interpreter ran.
@@ -1603,14 +1723,12 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
         }
     };
     cx.epoch += 1;
+    cx.lend(vm);
     let outcome = match bound {
-        Some(c) => match vm.call_bound(c, &args) {
-            Ok(v) => Ok(v),
-            Err(reason) => return raise(cx, reason),
-        },
-        None => vm.call_nested(id, &args, closure),
+        Some(c) => vm.call_bound(c, &args).map_err(Broken::Failed),
+        None => vm.call_nested(id, &args, closure, cx.depth as usize),
     };
-    cx.find_known();
+    cx.resume(vm, layouts);
     match outcome {
         Ok(v) => {
             let Some((ty, nullable)) = recipe.result else {
@@ -1626,7 +1744,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
             let word = at;
             if !layouts.write(vm, &v, ty, &mut cx.words, &mut at) {
-                return raise(cx, Reason::Invalid);
+                return broken(cx, Broken::Failed(Reason::Invalid));
             }
             if ty == Ty::Any {
                 // The caller moves it before it claims anything.
@@ -1634,10 +1752,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
             0
         }
-        Err((reason, site)) => {
-            cx.raised = Some((reason, Some(site)));
-            1
-        }
+        Err(why) => broken(cx, why),
     }
 }
 
@@ -1670,15 +1785,13 @@ pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u3
     let recipe = &layouts.dynamics[dynamic as usize];
     cx.epoch += u64::from(recipe.moves);
     let scratch = vm.claim_registers(recipe.args.len());
+    cx.lend(vm);
     let done = dynamic_inst(vm, layouts, cx, recipe, scratch);
     vm.release_registers(scratch);
-    cx.find_known();
+    cx.resume(vm, layouts);
     let v = match done {
         Ok(v) => v,
-        Err(raised) => {
-            cx.raised = Some(raised);
-            return 1;
-        }
+        Err(why) => return broken(cx, why),
     };
     match recipe.result {
         None => 0,
@@ -1686,7 +1799,13 @@ pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u3
             *vm.register(to as usize) = v;
             0
         }
-        Some(ty) => give(vm, layouts, cx, &v, ty),
+        Some(ty) => {
+            let status = give(vm, layouts, cx, &v, ty);
+            if status != 0 {
+                cx.failed = cx.raised.as_ref().map(|(reason, _)| reason.clone());
+            }
+            status
+        }
     }
 }
 fn dynamic_inst(
@@ -1695,8 +1814,8 @@ fn dynamic_inst(
     cx: &JitContext,
     recipe: &Dynamic,
     scratch: usize,
-) -> Result<Value, (Reason, Option<Site>)> {
-    let here = |reason| (reason, None);
+) -> Result<Value, Broken> {
+    let here = Broken::Refused;
     let mut registers = [0; WORDS];
     let mut at = 0;
     for (i, arg) in recipe.args.iter().enumerate() {
@@ -1723,7 +1842,10 @@ fn dynamic_inst(
         *vm.register(register) = v;
     }
     match recipe.inst {
-        Some(inst) => vm.run_dynamic(recipe.function, Inst(inst), &registers[..recipe.args.len()]),
+        Some(inst) => {
+            let args = &registers[..recipe.args.len()];
+            vm.run_dynamic(recipe.function, Inst(inst), args, cx.depth as usize)
+        }
         None => Ok(vm.register(registers[0] as usize).clone()),
     }
 }

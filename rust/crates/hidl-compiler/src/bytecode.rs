@@ -165,6 +165,8 @@ pub struct Entry {
     pub version: u32,
     pub registers: usize,
     pub inputs: Box<[Reg]>,
+    /// The register of each MIR value while it is needed.
+    pub homes: Box<[Reg]>,
     pub params: Vec<Type>,
     pub result: Type,
     pub code: Vec<Code>,
@@ -744,6 +746,7 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
         version: 1,
         registers: registers + usize::from(spare_used.get()),
         inputs: f.blocks[Block(0)].params.iter().copied().map(reg).collect(),
+        homes: regs.into_boxed_slice(),
         params: f.params.clone(),
         result: f.result,
         code,

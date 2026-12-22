@@ -14,6 +14,41 @@ pub enum NativeOutcome {
     Value(Value),
     /// The fault the interpreter would have raised, at the same site.
     Fault(Reason, Site),
+    /// The interpreter goes on where compiled code stopped, with the frames it
+    /// got from [`Vm::leave_frame`]. Only outside Release.
+    Left,
+}
+
+/// Why the interpreter did not finish a call of compiled code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Broken {
+    /// Before anything happened, so the call can be made again.
+    Refused(Reason),
+    /// On the way, by the call itself.
+    Failed(Reason),
+    /// In a function it called, at this site. Only in Release.
+    Fault(Reason, Site),
+    /// The frames of what it called are left behind, see [`Vm::leave_frame`].
+    Left,
+}
+
+/// A frame compiled code hands over to the interpreter.
+pub(super) struct LeftFrame {
+    function: FnId,
+    /// The instruction to go on with, or the call that is still running.
+    pc: u32,
+    regs: Vec<Value>,
+    handlers: Vec<(u32, Reg)>,
+}
+/// What the interpreter does with the frames left behind.
+pub(super) enum Next {
+    /// Run the instruction the innermost frame is at.
+    Run,
+    /// Raise a fault there, which a `try` further out may take.
+    Raise(Reason),
+    /// Raise one that no `try` takes.
+    Fail(Reason),
+    Suspend(Handle<Coroutine>),
 }
 
 /// Compiled code for one [`Program`]. Install it with [`Vm::install_native`].
@@ -47,6 +82,13 @@ pub(super) struct NativeSlot {
     pub(super) stack_limit: u64,
     /// First register no compiled frame uses.
     top: usize,
+    /// Frames below the ones of the innermost run, compiled ones included.
+    pub(super) below: usize,
+    /// Frames on their way to the interpreter, the innermost one first.
+    left: Vec<LeftFrame>,
+    next: Option<Next>,
+    /// Where an exit writes what it hands over.
+    exit: Vec<u64>,
 }
 
 pub(super) enum Entered {
@@ -55,14 +97,16 @@ pub(super) enum Entered {
     /// The compiled tier already produced the result.
     Value(Value),
     Fault(Reason),
+    /// See [`Vm::take_over`].
+    Left,
 }
 
 impl Vm {
-    /// Run compiled functions natively from now on. Only Release does: the
-    /// other profiles stop, step, count and patch, which needs bytecode frames.
-    /// Returns whether the tier was accepted; code of another program is not.
+    /// Run compiled functions natively from now on. Returns whether the tier
+    /// was accepted; code of another program is not. Neither is code for a
+    /// program with debug symbols, whose registers keep every local readable.
     pub fn install_native(&mut self, tier: Arc<dyn NativeTier>) -> bool {
-        if self.program.profile() != Profile::Release
+        if self.program.symbols().is_some()
             || self.current.is_some()
             || !(std::ptr::eq(tier.program(), &*self.program)
                 || tier.program().mir() == self.program.mir())
@@ -96,6 +140,20 @@ impl Vm {
         self.native.ready.get(id.0 as usize) == Some(&true)
             && self.current.is_none()
             && self.counters.is_none()
+            && !self.stepping()
+    }
+    /// Whether a debugger runs the script one instruction at a time.
+    #[inline(always)]
+    fn stepping(&self) -> bool {
+        #[cfg(feature = "debugger")]
+        return self.debug_fuel.is_some();
+        #[cfg(not(feature = "debugger"))]
+        false
+    }
+    /// Whether compiled code leaves its frames to the interpreter instead of
+    /// reporting a fault. Release has no use for them.
+    pub(super) fn keeps_frames(&self) -> bool {
+        self.program.profile() != Profile::Release
     }
 
     /// Hand a call over. `None` means the VM has to interpret it.
@@ -113,6 +171,122 @@ impl Vm {
                 self.native.site = Some(site);
                 Some(Entered::Fault(reason))
             }
+            NativeOutcome::Left => Some(Entered::Left),
+        }
+    }
+
+    /// Hand a frame over, the innermost one first. `pc` is the instruction the
+    /// frame is at, and `values` go to the registers they name.
+    #[doc(hidden)]
+    pub fn leave_frame(&mut self, function: FnId, pc: u32, values: Vec<(Reg, Value)>) {
+        let count = self.program.entry(function).map_or(0, |e| e.registers);
+        let mut regs = vec![Value::Null; count];
+        for (r, v) in values {
+            regs[r as usize] = v;
+        }
+        self.native.next.get_or_insert(Next::Run);
+        self.native.left.push(LeftFrame {
+            function,
+            pc,
+            regs,
+            handlers: Vec::new(),
+        });
+    }
+    /// Whether frames are on their way to the interpreter.
+    #[doc(hidden)]
+    pub fn leaving(&self) -> bool {
+        self.native.next.is_some()
+    }
+    /// Raise `reason` at the innermost frame left, instead of running the
+    /// instruction it is at.
+    #[doc(hidden)]
+    pub fn leave_with(&mut self, reason: Reason) {
+        self.native.next = Some(Next::Raise(reason));
+    }
+    /// Room for the values of one exit, `words` long.
+    #[doc(hidden)]
+    pub fn exit_words(&mut self, words: usize) -> &mut [u64] {
+        if self.native.exit.len() < words {
+            self.native.exit.resize(words, 0);
+        }
+        &mut self.native.exit
+    }
+    #[doc(hidden)]
+    pub fn set_steps(&mut self, steps: u64) {
+        self.steps = steps;
+    }
+    /// Frames below the next one, counting those of compiled code.
+    #[doc(hidden)]
+    pub fn depth(&self) -> usize {
+        self.native.below + self.frames.len()
+    }
+
+    /// Leave the frames of this run to whoever runs below compiled code.
+    pub(super) fn leave_run(&mut self, next: Next) -> Host<Value> {
+        let mut regs = std::mem::take(&mut self.regs);
+        let handlers = std::mem::take(&mut self.handlers);
+        for (i, frame) in std::mem::take(&mut self.frames).iter().enumerate().rev() {
+            self.native.left.push(LeftFrame {
+                function: frame.function,
+                pc: frame.pc,
+                regs: regs.split_off(frame.base),
+                handlers: handlers
+                    .iter()
+                    .filter(|h| h.frame as usize == i)
+                    .map(|h| (h.pc, h.dst))
+                    .collect(),
+            });
+        }
+        self.native.next = Some(next);
+        Err(Trap::Busy)
+    }
+
+    /// [`Self::fail`] where no `try` of this run took the fault. One of the
+    /// frames below compiled code still may.
+    #[cold]
+    pub(super) fn raise(&mut self, reason: Reason) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            return self.leave_run(Next::Raise(reason));
+        }
+        self.fail(reason)
+    }
+
+    /// Put the frames compiled code left on top of those of this run. The run
+    /// goes on with them, unless this returns how it ends.
+    #[cold]
+    pub(super) fn take_over(&mut self, p: &Program) -> Option<Host<Value>> {
+        for left in std::mem::take(&mut self.native.left).into_iter().rev() {
+            let frame = self.frames.len() as u32;
+            let handlers = left.handlers.into_iter();
+            self.handlers.extend(handlers.map(|(pc, dst)| Handler { frame, pc, dst }));
+            self.frames.push(Frame {
+                function: left.function,
+                version: p.entry(left.function).map_or(0, |e| e.version),
+                pc: left.pc,
+                base: self.regs.len(),
+            });
+            self.regs.extend(left.regs);
+        }
+        match self.native.next.take()? {
+            Next::Run => None,
+            Next::Raise(reason) => {
+                if !self.handlers.is_empty() && self.unwind(p, &reason) {
+                    return None;
+                }
+                Some(self.fail(reason))
+            }
+            Next::Fail(reason) => Some(self.fail(reason)),
+            Next::Suspend(waiting) => Some(self.suspend(waiting)),
+        }
+    }
+    /// Finish a call that a tier answered with [`NativeOutcome::Left`], for a
+    /// host that called the tier itself.
+    #[doc(hidden)]
+    pub fn finish_left(&mut self) -> Host<Value> {
+        let program = self.program.clone();
+        match self.take_over(&program) {
+            Some(end) => end,
+            None => self.run(&program),
         }
     }
 
@@ -131,38 +305,50 @@ impl Vm {
         self.call_native(id, &values[..args.len()], closure)
     }
 
-    /// Interpret `id` on behalf of compiled code. The interrupted frames wait
-    /// untouched, and a fault is returned instead of logged or paused on: the
-    /// compiled caller unwinds first, then the outer VM reports it.
+    /// Interpret `id` on behalf of compiled code, with `below` frames under it.
+    /// The interrupted frames wait untouched. In Release a fault is returned
+    /// instead of logged: the compiled caller unwinds first, then the outer VM
+    /// reports it. The other profiles keep the frames for the outer VM.
     #[doc(hidden)]
     pub fn call_nested(
         &mut self,
         id: FnId,
         args: &[Value],
         closure: Option<Handle<Closure>>,
-    ) -> std::result::Result<Value, (Reason, Site)> {
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
         let frames = std::mem::take(&mut self.frames);
         let handlers = std::mem::take(&mut self.handlers);
         let regs = std::mem::take(&mut self.regs);
         let before = self.fault.take();
+        let below = std::mem::replace(&mut self.native.below, below);
         self.native.nested += 1;
         let result = self.enter(id, args, closure);
         self.native.nested -= 1;
+        self.native.below = below;
         self.frames = frames;
         self.handlers = handlers;
         self.regs = regs;
         let fault = std::mem::replace(&mut self.fault, before);
         match (fault, result) {
-            (Some(f), _) => Err((f.reason, f.site)),
+            // Without a frame it was refused at the entry.
+            _ if self.native.next.is_some() => Err(match self.native.left.is_empty() {
+                true => match self.native.next.take() {
+                    Some(Next::Fail(reason)) => Broken::Refused(reason),
+                    _ => Broken::Refused(Reason::Invalid),
+                },
+                false => Broken::Left,
+            }),
+            (Some(f), _) => Err(Broken::Fault(f.reason, f.site)),
             (None, Ok(v)) => Ok(v),
-            // A tier only calls functions that cannot suspend.
+            // Release only calls functions that cannot suspend.
             (None, Err(_)) => {
                 let f = &self.program.mir().functions[id];
                 let site = Site {
                     file: f.source.0 as usize,
                     span: f.span,
                 };
-                Err((Reason::Invalid, site))
+                Err(Broken::Fault(Reason::Invalid, site))
             }
         }
     }
@@ -250,24 +436,25 @@ impl Vm {
         function: FnId,
         inst: hidl_compiler::mir::Inst,
         args: &[Reg],
-    ) -> std::result::Result<Value, (Reason, Option<Site>)> {
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
         let program = self.program.clone();
         let f = program.mir().functions.get(function);
         let Some((f, inst)) = f.and_then(|f| Some((f, f.insts.get(inst)?))) else {
-            return Err((Reason::Invalid, None));
+            return Err(Broken::Refused(Reason::Invalid));
         };
         if args.len() != inst.args.len() {
-            return Err((Reason::Invalid, None));
+            return Err(Broken::Refused(Reason::Invalid));
         }
         let value = match &inst.op {
-            Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args)?,
+            Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args, below)?,
             op => {
                 let ty = f.values[inst.result].ty;
-                self.eval_dynamic(&program, op, ty, args).map_err(|reason| (reason, None))?
+                self.eval_dynamic(&program, op, ty, args).map_err(Broken::Refused)?
             }
         };
         if value.is_reference() {
-            self.heap.validate(&value).map_err(|e| (e.into(), None))?;
+            self.heap.validate(&value).map_err(|e| Broken::Failed(e.into()))?;
         }
         Ok(value)
     }
@@ -324,13 +511,14 @@ impl Vm {
         f: &hidl_compiler::mir::Function,
         inst: &hidl_compiler::mir::InstData,
         args: &[Reg],
-    ) -> std::result::Result<Value, (Reason, Option<Site>)> {
-        let here = |reason| (reason, None);
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
+        let here = Broken::Refused;
         #[cfg(feature = "bindings")]
         if matches!(inst.op, Op::CallDyn)
             && let Some((name, route, export)) = self.hosts.get(&self.regs[args[0] as usize])
         {
-            return self.call_host(0, args, name, route, export).map_err(here);
+            return self.call_host(0, args, name, route, export).map_err(Broken::Failed);
         }
         let callee = match self.regs[args[0] as usize] {
             Value::Closure(h) => h,
@@ -351,8 +539,9 @@ impl Vm {
             // pushes no frame.
             return match self.invoke(p, 0, args) {
                 Ok(Entered::Value(value)) => Ok(value),
-                Ok(Entered::Fault(reason)) | Err(reason) => Err(here(reason)),
-                Ok(Entered::Frame) => unreachable!("only script functions have frames"),
+                Ok(Entered::Fault(reason)) => Err(Broken::Failed(reason)),
+                Err(reason) => Err(here(reason)),
+                Ok(Entered::Frame | Entered::Left) => unreachable!("only script functions have frames"),
             };
         };
         let mut values = [const { Value::Null }; NATIVE_ARGS];
@@ -371,7 +560,7 @@ impl Vm {
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
             return self.spawn_task_fn(id, values).map_err(here);
         }
-        self.call_nested(id, values, Some(callee)).map_err(|(reason, site)| (reason, Some(site)))
+        self.call_nested(id, values, Some(callee), below)
     }
 
     /// Lowest stack address compiled code may use, kept across nested calls.
