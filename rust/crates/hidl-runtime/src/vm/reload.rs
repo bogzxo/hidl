@@ -176,6 +176,8 @@ impl Vm {
             report.hook = true;
         }
         self.program = vm.program;
+        #[cfg(feature = "bindings")]
+        self.hosts.renumber();
         // Compiled code belongs to the replaced program.
         self.recompile();
         self.variant_names.clear();
@@ -191,6 +193,7 @@ impl Vm {
         self.field_positions = vm.field_positions;
         self.field_ic = vm.field_ic;
         self.contracts = vm.contracts;
+        self.signed = Default::default();
         self.initialized = vm.initialized;
         self.heap.known.forget_all();
         self.heap.state = vm.heap.state;

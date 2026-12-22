@@ -88,6 +88,7 @@ impl<T> Default for Slab<T> {
     }
 }
 impl<T> Slab<T> {
+    #[inline]
     pub fn entry(&self, i: usize) -> &Entry<T> {
         &self.pages[i / PAGE][i % PAGE]
     }
@@ -150,6 +151,7 @@ impl<T: Clone> Slab<T> {
 }
 impl<T> std::ops::Index<usize> for Slab<T> {
     type Output = Row<T>;
+    #[inline]
     fn index(&self, i: usize) -> &Row<T> {
         let Entry::Live(row) = self.entry(i) else {
             unreachable!()
@@ -158,6 +160,7 @@ impl<T> std::ops::Index<usize> for Slab<T> {
     }
 }
 impl<T: Clone> std::ops::IndexMut<usize> for Slab<T> {
+    #[inline]
     fn index_mut(&mut self, i: usize) -> &mut Row<T> {
         let Entry::Live(row) = self.cell(i) else {
             unreachable!()

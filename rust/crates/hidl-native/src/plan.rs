@@ -10,15 +10,19 @@
 //! Functions of behaviours are the exception to "no type, no code". They read
 //! host objects in nearly every line, so what has no type there is a
 //! [`Ty::Any`]: the interpreter keeps the value and runs the operations on it,
-//! and the arithmetic around it still happens in registers.
+//! and the arithmetic around it still happens in registers. Other functions get
+//! that as a second try, if reading, writing and calling is all they do with
+//! such values.
 
 use crate::awaits::Awaits;
+use crate::routes::reads;
 use crate::rt::{MAX_SLOT, WORDS};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Element, FnId, Function, Global, Inst, InstData, Module, Op,
     SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Profile, Program};
+use hidl_runtime::vm::routes::Hint;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A type compiled code holds in registers. Class and enum values may be null.
@@ -48,6 +52,10 @@ pub enum Ty {
 impl Ty {
     pub fn number(self) -> bool {
         matches!(self, Ty::Int | Ty::F32 | Ty::F64)
+    }
+    /// Whether its words are the value itself, wherever that is.
+    pub fn plain(self) -> bool {
+        self.number() || matches!(self, Ty::Bool | Ty::Vec(_) | Ty::Quat | Ty::Mat4)
     }
     pub fn mir(self) -> MirType {
         match self {
@@ -153,10 +161,56 @@ pub struct Dynamic {
     /// The instruction, or nothing to pass on the only operand.
     pub inst: Option<u32>,
     pub args: Vec<Operand>,
-    pub result: Option<Ty>,
+    pub result: Option<(Ty, bool)>,
     /// Whether it can move the fields, elements or buffers compiled code has
     /// the addresses of.
     pub moves: bool,
+}
+/// One name on a [`Route`], or a field of a class that the compiler knows no
+/// type for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Read {
+    pub inst: u32,
+    pub name: String,
+    /// The class and its slot, if it is such a field.
+    pub slot: Option<(u32, u16)>,
+    pub hint: Hint,
+}
+/// What is done with the value at the end of a [`Route`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Write a field of it.
+    Put {
+        name: String,
+        value: Operand,
+        hint: Hint,
+    },
+    /// Read an entry of the map it is.
+    Index { key: Operand, hint: Hint },
+    /// Call it.
+    Call { args: Vec<Operand>, hint: Hint },
+    /// Call a host function. There is no value then.
+    Host { host: u32, args: Vec<Operand> },
+}
+/// What the result of a [`Route`] has to be, or is turned into.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Check {
+    /// With the type where that is a plain value.
+    Guard(Option<Ty>),
+    Cast(Ty),
+    Null,
+}
+/// Instructions on values without a type that run as one, see
+/// [`crate::routes`]. Each goes with the instruction it stands for, which the
+/// interpreter's rules decide about when it is not the plain case.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Route {
+    pub function: FnId,
+    pub start: Option<Operand>,
+    pub reads: Vec<Read>,
+    pub act: Option<(u32, Act)>,
+    pub check: Option<(u32, Check)>,
+    pub result: Option<(Ty, bool)>,
 }
 /// Where an [`Exit`] finds the value of a register.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,6 +222,8 @@ pub enum Kept {
     Method(Ty, bool, String),
     /// A number in the source, by its bits.
     Literal(Ty, u64),
+    /// What the act of a [`Route`] gave, which the route could not check.
+    Passed,
 }
 /// A place where compiled code can stop: before the instruction `pc`, or
 /// during the call it is.
@@ -188,6 +244,7 @@ pub struct Layouts {
     pub records: Vec<RecordPlan>,
     pub literals: Vec<RecordRecipe>,
     pub dynamics: Vec<Dynamic>,
+    pub routes: Vec<Route>,
     pub exits: Vec<Exit>,
     /// Words of the largest exit.
     pub exit_words: usize,
@@ -432,13 +489,20 @@ impl ModulePlan {
         // candidate and repeat until the rejected set stops growing.
         let mut rejected: BTreeMap<FnId, String> = BTreeMap::new();
         let mut functions: BTreeMap<FnId, FnPlan> = BTreeMap::new();
+        // Why a function that gets a second try did not compile with types.
+        let mut first: BTreeMap<FnId, String> = BTreeMap::new();
         for (id, f) in mir.functions.iter() {
-            match shared.signature(id, f) {
+            let plan = shared.signature(id, f, shared.host_facing(f));
+            let plan = plan.or_else(|why| {
+                first.insert(id, why);
+                shared.signature(id, f, true)
+            });
+            match plan {
                 Ok(plan) => {
                     functions.insert(id, plan);
                 }
                 Err(why) => {
-                    rejected.insert(id, why);
+                    rejected.insert(id, first.remove(&id).unwrap_or(why));
                 }
             }
         }
@@ -486,11 +550,26 @@ impl ModulePlan {
                 }
             }
             if failed.is_empty() {
+                for (&id, plan) in &functions {
+                    let f = &mir.functions[id];
+                    if first.contains_key(&id) && !shared.worth_it(f, plan) {
+                        failed.insert(id, String::new());
+                    }
+                }
+            }
+            if failed.is_empty() {
                 break;
             }
             for (id, why) in failed {
-                functions.remove(&id);
-                rejected.insert(id, why);
+                let plan = functions.remove(&id).expect("it just failed");
+                if !plan.wild
+                    && let Ok(plan) = shared.signature(id, &mir.functions[id], true)
+                {
+                    first.insert(id, why);
+                    functions.insert(id, plan);
+                    continue;
+                }
+                rejected.insert(id, first.remove(&id).unwrap_or(why));
             }
         }
         let marks: [fn(&mut FnPlan) -> &mut bool; 2] = [|p| &mut p.enters_vm, |p| &mut p.foreign];
@@ -766,8 +845,18 @@ const BOUND_LIMIT: u32 = 2000;
 impl ModulePlan {
     /// Steps of all instructions of `f` and of the calls that do not look at
     /// the budget themselves.
-    pub fn steps(&self, me: &FnPlan, f: &Function) -> u32 {
-        let calls = f.insts.values().filter_map(|inst| self.bounded(me, inst));
+    pub fn steps(&self, mir: &Module, me: &FnPlan, f: &Function) -> u32 {
+        let calls = f.insts.values().filter_map(|inst| match inst.op {
+            // A method that is called directly does not look either.
+            Op::Call | Op::CallDyn => match me.kinds[inst.args[0].0 as usize] {
+                Kind::Method { class, index, .. } => {
+                    let (_, target) = mir.classes[class as usize].methods[index];
+                    self.bounds.get(&target).copied()
+                }
+                _ => self.bounded(me, inst),
+            },
+            _ => self.bounded(me, inst),
+        });
         let own = f.insts.len() + f.blocks.len();
         calls.fold(own as u32, u32::saturating_add)
     }
@@ -794,7 +883,7 @@ impl ModulePlan {
                 end.term.edges().iter().any(|e| place(e.target) <= Some(i))
             });
             let known = me.calls.iter().all(|c| self.bounds.contains_key(c));
-            let steps = self.steps(me, f);
+            let steps = self.steps(program.mir(), me, f);
             if self.exits && !loops && !me.foreign && known && steps <= BOUND_LIMIT {
                 self.bounds.insert(id, steps);
             }
@@ -858,8 +947,26 @@ pub(crate) fn moves(op: &Op) -> bool {
 }
 
 impl Shared<'_> {
-    /// Registers in, from the declaration alone.
-    fn signature(&self, id: FnId, f: &Function) -> Checked<FnPlan> {
+    /// Whether a function belongs to a behaviour, which reads host objects in
+    /// nearly every line.
+    fn host_facing(&self, f: &Function) -> bool {
+        let mut cells = f.captures.iter();
+        cells.any(|&c| self.behaves(self.mir.cells[c].ty))
+    }
+    /// Whether another function with values without a type gains by being
+    /// compiled: all it does with them is to read, write and call, which goes
+    /// by [`crate::routes`]. The interpreter is as fast at everything else.
+    fn worth_it(&self, f: &Function, plan: &FnPlan) -> bool {
+        plan.dynamic.iter().all(|&i| match &f.insts[i].op {
+            Op::Binary(_) | Op::Not | Op::Neg => false,
+            Op::Put | Op::Call | Op::CallDyn | Op::CallHost(_) | Op::Effect(_) => true,
+            op => reads(op),
+        })
+    }
+
+    /// Registers in, from the declaration alone. `wild` allows values without
+    /// a type.
+    fn signature(&self, id: FnId, f: &Function, wild: bool) -> Checked<FnPlan> {
         if self.mir.initializers.contains(&id) {
             return Err("module initialiser".into());
         }
@@ -872,10 +979,7 @@ impl Shared<'_> {
             _ => Err(format!("{what} of type {ty:?}")),
         };
         let mut plan = FnPlan {
-            wild: f
-                .captures
-                .iter()
-                .any(|&c| self.behaves(self.mir.cells[c].ty)),
+            wild,
             ..FnPlan::default()
         };
         let known = |ty: MirType, what: &str| match known(ty, what) {
@@ -1093,11 +1197,8 @@ impl Shared<'_> {
 
     /// Whether a compiled function has parameters without a type.
     fn takes_any(&self, id: FnId) -> bool {
-        let f = &self.mir.functions[id];
-        f.captures
-            .iter()
-            .any(|&c| self.behaves(self.mir.cells[c].ty))
-            && f.params.iter().any(|&ty| self.layouts.ty(ty).is_none())
+        let params = &self.mir.functions[id].params;
+        params.iter().any(|&ty| self.layouts.ty(ty).is_none())
     }
 
     /// What an instruction gives, and whether the interpreter's rules run it.
@@ -1188,10 +1289,32 @@ impl Shared<'_> {
             Op::GuardType(ty) => *ty,
             _ => f.values[inst.result].ty,
         };
+        if matches!(inst.op, Op::Index)
+            && let Some(ty) = self.entry(f, inst.args[0])
+        {
+            return Ok(Kind::Val(ty, true));
+        }
         Ok(match declared {
             MirType::Unit | MirType::Null => Kind::Null,
             ty => Kind::Val(self.layouts.ty(ty).unwrap_or(Ty::Any), false),
         })
+    }
+
+    /// What the entries of a map are, if it comes from a field declared to have
+    /// one of plain values. What is not there reads as null.
+    fn entry(&self, f: &Function, map: Value) -> Option<Ty> {
+        let mut v = map;
+        while let Def::Inst(i) = f.values[v].def {
+            let inst = &f.insts[i];
+            match (&inst.op, f.values[inst.result].ty) {
+                (Op::Box | Op::Copy, _) => v = inst.args[0],
+                (Op::LoadSlot { .. }, MirType::Map(el)) => {
+                    return self.layouts.ty(el.ty()).filter(|ty| ty.plain());
+                }
+                _ => break,
+            }
+        }
+        None
     }
 
     /// The function a method call reaches, when its class still has it.

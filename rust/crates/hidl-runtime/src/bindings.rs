@@ -262,6 +262,7 @@ impl Bindings {
             }
         }
     }
+    #[inline]
     pub fn lookup(&self, name: &str) -> Option<&Export> {
         self.functions.get(name)
     }
@@ -269,6 +270,16 @@ impl Bindings {
     #[inline]
     pub fn resolve_id(&self, name: &str) -> Option<u32> {
         self.export_ids.get(name).copied()
+    }
+    /// Whether a call of the export can change the heap, or anything that sees it
+    /// can.
+    #[cfg(feature = "vm")]
+    pub(crate) fn changes_heap(&self, id: u32) -> bool {
+        self.interceptor.is_some()
+            || !matches!(
+                self.export_list.get(id as usize).map(|f| f.invoke),
+                Some(Callback::Read(_))
+            )
     }
     /// Look up an installed host export directly by dense `u32` index (`O(1)`).
     #[inline]

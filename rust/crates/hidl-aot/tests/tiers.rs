@@ -16,6 +16,8 @@ mod exits;
 mod known;
 #[path = "tiers/lists.rs"]
 mod lists;
+#[path = "tiers/routes.rs"]
+mod routes;
 #[path = "tiers/spatial.rs"]
 mod spatial;
 

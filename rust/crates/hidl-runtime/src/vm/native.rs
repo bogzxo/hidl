@@ -85,6 +85,12 @@ enum Pending {
 /// Most parameters a call may have to be handed over.
 pub const NATIVE_ARGS: usize = 8;
 
+impl NativeSlot {
+    #[inline]
+    pub(super) fn ready(&self, id: FnId) -> bool {
+        self.ready.get(id.0 as usize) == Some(&true)
+    }
+}
 #[derive(Default)]
 pub(super) struct NativeSlot {
     tier: Option<Arc<dyn NativeTier>>,
@@ -205,6 +211,8 @@ impl Vm {
         }
     }
     /// Compile again, because the program is another one.
+    // Only some features replace a program or a machine.
+    #[allow(dead_code)]
     pub(super) fn recompile(&mut self) {
         match self.native.compiler.take() {
             Some(compiler) => self.compile_with(compiler),
@@ -212,6 +220,7 @@ impl Vm {
         }
     }
     /// Go on with the compiled code of the machine this one takes the place of.
+    #[allow(dead_code)]
     pub(super) fn inherit_native(&mut self, from: &mut Vm) {
         let before = std::mem::take(&mut from.native);
         self.native.compiler = before.compiler;
@@ -293,6 +302,7 @@ impl Vm {
     }
     /// Whether frames are on their way to the interpreter.
     #[doc(hidden)]
+    #[inline]
     pub fn leaving(&self) -> bool {
         self.native.next.is_some()
     }
@@ -304,6 +314,7 @@ impl Vm {
     }
     /// Room for the values of one exit, `words` long.
     #[doc(hidden)]
+    #[inline]
     pub fn exit_words(&mut self, words: usize) -> &mut [u64] {
         if self.native.exit.len() < words {
             self.native.exit.resize(words, 0);
@@ -311,6 +322,7 @@ impl Vm {
         &mut self.native.exit
     }
     #[doc(hidden)]
+    #[inline]
     pub fn set_steps(&mut self, steps: u64) {
         self.steps = steps;
     }
@@ -487,6 +499,7 @@ impl Vm {
     /// The first of `count` registers for a compiled frame. They hold whatever
     /// an earlier frame left there.
     #[doc(hidden)]
+    #[inline]
     pub fn claim_registers(&mut self, count: usize) -> usize {
         let start = self.native.top;
         self.native.top += count;
@@ -498,10 +511,12 @@ impl Vm {
     /// Give back the registers from `start` on. Their values stay readable
     /// until the next claim.
     #[doc(hidden)]
+    #[inline]
     pub fn release_registers(&mut self, start: usize) {
         self.native.top = start;
     }
     #[doc(hidden)]
+    #[inline]
     pub fn register(&mut self, at: usize) -> &mut Value {
         &mut self.regs[at]
     }
@@ -564,7 +579,7 @@ impl Vm {
             Op::Box | Op::Copy => reg(0).clone(),
             Op::Int(n) => Value::Int(*n),
             Op::Bool(v) => Value::Bool(*v),
-            Op::Str(text) => Value::Text(self.heap.intern(text)?),
+            Op::Str(text) => Value::Text(self.heap.literal(text)?),
             Op::Function(id) => self.function_value(p, *id)?,
             Op::Not => match reg(0) {
                 Value::Bool(v) => Value::Bool(!v),
@@ -676,20 +691,24 @@ impl Vm {
         &mut self.globals
     }
     #[doc(hidden)]
+    #[inline]
     pub fn limits(&self) -> Limits {
         self.limits
     }
     /// Whether every module initialiser has run.
+    #[inline]
     pub fn is_initialized(&self) -> bool {
         self.initialized >= self.program.mir().initializers.len()
     }
     #[doc(hidden)]
+    #[inline]
     pub fn has_core(&self) -> bool {
         self.core.is_some()
     }
     /// The slot rules of `LoadSlot`, for a receiver compiled code cannot
     /// read directly.
     #[doc(hidden)]
+    #[inline]
     pub fn read_slot(
         &self,
         v: &Value,

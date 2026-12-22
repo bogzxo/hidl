@@ -14,6 +14,7 @@ pub mod native;
 pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier};
 pub use measures::UnitContext;
 mod ops;
+pub mod routes;
 pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
@@ -223,6 +224,9 @@ pub struct Vm {
     heap: Heap,
     globals: Vec<Option<Value>>,
     contracts: std::cell::RefCell<std::collections::BTreeMap<u32, (Value, Type)>>,
+    /// Some of `contracts`, by slot modulo the size. A collection that lives
+    /// never gets another type, so only a change of all of them clears it.
+    signed: [std::cell::Cell<Option<(crate::arena::Key, Type)>>; 32],
     functions: Vec<Option<Handle<Closure>>>,
     initializer_bits: Box<[bool]>,
     variant_keys: [Text; 16],
@@ -302,6 +306,7 @@ impl Vm {
             stats: VmStats::default(),
             last_collection: None,
             contracts: Default::default(),
+            signed: Default::default(),
             globals: vec![None; program.global_count()],
             functions: vec![None; program.function_count()],
             initializer_bits,
@@ -387,6 +392,8 @@ impl Vm {
         self.field_positions = vec![0; program.member_sites()].into_boxed_slice();
         self.field_ic = vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice();
         self.program = program;
+        #[cfg(feature = "bindings")]
+        self.hosts.renumber();
     }
     fn return_current(&mut self) {
         if let Some(current) = self.current.take() {
@@ -408,9 +415,11 @@ impl Vm {
     pub fn take_stats(&mut self) -> VmStats {
         std::mem::take(&mut self.stats)
     }
+    #[inline]
     pub fn heap(&self) -> &Heap {
         &self.heap
     }
+    #[inline]
     pub fn heap_mut(&mut self) -> &mut Heap {
         &mut self.heap
     }
@@ -447,6 +456,7 @@ impl Vm {
         *slot = Some(value);
         Ok(())
     }
+    #[inline]
     pub fn steps(&self) -> u64 {
         self.steps
     }

@@ -41,6 +41,7 @@ pub(crate) struct KnownSlots {
 }
 impl KnownSlots {
     /// Address and index mask, with room for `handles` where that is sensible.
+    #[inline]
     pub fn table(&mut self, handles: usize) -> (*const Known, usize) {
         let size = handles.clamp(64, MOST).next_power_of_two();
         if self.entries.len() < size {

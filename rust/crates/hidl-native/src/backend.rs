@@ -19,9 +19,10 @@
 use crate::NativeError;
 use crate::clif::mangle_symbol;
 use crate::plan::{
-    Dynamic, Exit, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Ty,
+    Dynamic, Exit, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Route, Ty,
     arithmetic, intrinsic, lanes, moves, product, reverse_postorder,
 };
+use crate::routes::{self, Paths};
 use crate::rt::{
     FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
     inline_layout, object_tag, pack_ty,
@@ -264,6 +265,7 @@ pub fn compile<M: CraneliftModule>(
     let mut calls = Vec::new();
     let mut literals = Vec::new();
     let mut dynamics = Vec::new();
+    let mut routes = Vec::new();
     let mut exits = ExitTable::default();
     let mut helpers = BTreeMap::new();
     // Bodies small enough to copy, by module function index.
@@ -288,6 +290,7 @@ pub fn compile<M: CraneliftModule>(
             &mut calls,
             &mut literals,
             &mut dynamics,
+            &mut routes,
             &mut exits,
         )?;
         if lanes {
@@ -340,6 +343,7 @@ pub fn compile<M: CraneliftModule>(
             calls,
             literals,
             dynamics,
+            routes,
             exits: exits.exits,
             exit_words: exits.words,
             uses_core: plan.uses_core,
@@ -507,6 +511,8 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     calls: &'a mut Vec<Recipe>,
     literals: &'a mut Vec<RecordRecipe>,
     dynamics: &'a mut Vec<Dynamic>,
+    routes: &'a mut Vec<Route>,
+    paths: Paths,
     exit_table: &'a mut ExitTable,
     /// Outside Release.
     exits: Option<exits::Exits>,
@@ -551,6 +557,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         calls: &mut Vec<Recipe>,
         literals: &mut Vec<RecordRecipe>,
         dynamics: &mut Vec<Dynamic>,
+        routes: &mut Vec<Route>,
         exit_table: &mut ExitTable,
     ) -> Lowered<bool> {
         let config = module.target_config();
@@ -579,6 +586,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             calls,
             literals,
             dynamics,
+            routes,
+            paths: Paths::default(),
             exit_table,
             exits: None,
             window: dynamic::Window::default(),
@@ -601,6 +610,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             low.open_exits(rest[0]);
             rest = &rest[1..];
         }
+        low.paths = routes::find(f, me, &order, |i| low.passes(i));
+        low.paths.named.retain(|&i| match &f.insts[i].op {
+            Op::Effect(name) => mir.host_functions.contains(name),
+            _ => false,
+        });
         low.prologue(rest, &order);
         for &block in &order {
             low.block(block)?;
@@ -1120,9 +1134,20 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         for (at, &i) in data.insts.iter().enumerate() {
             let inst = &self.f.insts[i];
             self.exits_before(at, i);
-            let mut val = match self.me.dynamic.contains(&i) {
-                true => self.dynamic_inst(i, inst),
-                false => self.inst(block, i, inst)?,
+            if self.paths.within.contains(&i) {
+                self.exits_after(i);
+                continue;
+            }
+            let path = self.paths.paths.get(&i).cloned();
+            let named = match &inst.op {
+                Op::Effect(name) if self.paths.named.contains(&i) => self.name_host(inst, name),
+                _ => false,
+            };
+            let mut val = match path {
+                Some(path) => self.route(i, &path),
+                None if named => Val::NONE,
+                None if self.me.dynamic.contains(&i) => self.dynamic_inst(i, inst),
+                None => self.inst(block, i, inst)?,
             };
             if let (Regs::None, Kind::Val(ty, nullable)) = (&val.regs, self.kind(inst.result)) {
                 // Null where a class or enum is declared.
@@ -2174,9 +2199,26 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let next = self.b.ins().iadd_imm_s(self.depth, 1);
         let mut regs = vec![self.cx, next];
         regs.extend(self.steps(1));
-        for &(a, ty) in args {
+        for (i, &(a, ty)) in args.iter().enumerate() {
             let val = self.coerce(a, ty, false, span);
             self.flat(&val, &mut regs);
+            // A register takes any value, the function may not.
+            let want = self.mir.functions[target].params[i];
+            let known = want == MirType::Dynamic
+                || want == self.f.values[a].ty
+                || want == MirType::Str && matches!(self.kind(a), Kind::Text(_));
+            if ty == Ty::Any && !known {
+                let [target, i] =
+                    [target.0, i as u32].map(|n| self.b.ins().iconst(types::I32, i64::from(n)));
+                let register = *regs.last().expect("one word");
+                let params = [PTR, types::I32, types::I32, types::I64];
+                self.checked(
+                    "hidl_rt_admit",
+                    &params,
+                    &[self.cx, target, i, register],
+                    span,
+                );
+            }
         }
         self.guard_depth(span);
         regs.extend(extra);

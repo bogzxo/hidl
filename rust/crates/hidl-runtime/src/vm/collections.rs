@@ -89,13 +89,23 @@ impl Vm {
         types.insert(slot, (v.clone(), expected));
         Ok(())
     }
-    fn has_contract(&self, v: &Value, expected: Type) -> bool {
-        v.reference().is_some_and(|(_, key)| {
-            self.contracts
-                .borrow()
-                .get(&key.slot)
-                .is_some_and(|(handle, ty)| *ty == expected && handle == v)
-        })
+    #[inline]
+    pub(super) fn has_contract(&self, v: &Value, expected: Type) -> bool {
+        let Some((_, key)) = v.reference() else {
+            return false;
+        };
+        let recent = &self.signed[key.slot as usize % self.signed.len()];
+        if let Some((known, ty)) = recent.get()
+            && known == key
+        {
+            return ty == expected;
+        }
+        let contracts = self.contracts.borrow();
+        let Some((_, ty)) = contracts.get(&key.slot).filter(|(handle, _)| handle == v) else {
+            return false;
+        };
+        recent.set(Some((key, *ty)));
+        *ty == expected
     }
     /// Record the element type of a list that was just made from elements
     /// whose types are known.

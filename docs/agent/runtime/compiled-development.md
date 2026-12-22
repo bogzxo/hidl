@@ -172,6 +172,38 @@ by running the one tick again with counters.
 **Types through a reload (2).** A program remembers how strictly it
 was checked, and its replacement is checked the same way.
 
+**What a script asks its host (3).** `me.body.velocity`, `input.axis("move_x")`
+and `clamp(x, 0.0, 1.0)` have no types the compiler could rely on. Each of
+their instructions was a call of the interpreter's rules, so a character
+controller was slower compiled than in the VM. Now:
+
+- A function that is rejected for its missing types gets a second try. Values
+  without a type stay in registers of the VM, and the rest is compiled. This
+  is only done if the function reads, writes and calls such values. One that
+  calculates with them stays in the VM.
+- Instructions that only pass a value along to the next one are one *route*
+  (`routes.rs` in `hidl-native`): fields read one after the other, then a
+  write, a call or an entry of a map, then a check of the type. A route is one
+  call of a helper, which writes a typed result straight into the words
+  compiled code reads.
+- Every read of a route remembers the slot and the address of the name it
+  found there (`vm/routes.rs`, `Hint`). A heap keeps each name once and in
+  place, so one comparison of addresses is enough, until the heap goes back to
+  a snapshot. Then the text is compared again.
+- A method that only returns a field, or an entry of a map with a default for
+  a missing one, is read without calling it (`getters.rs`). Its steps count.
+
+A route can stop before its act, during it or behind it. Before it nothing
+happened, so it starts again in the interpreter. Behind it the interpreter
+gets the value the call gave and goes on with the check.
+
+The host only copies what somebody touched. `Heap::written` gives the number
+of the last write to an object. If it is still the one the host saw last, no
+script wrote to the object, and nothing is compared or copied. Instances of
+classes have no such number, because compiled code writes to them directly.
+
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to
-enough. The other tests of the tiers run in Dev and Debug as well.
+enough. `tiers/routes.rs` does the same for routes, with hosts that fail, give
+other types or change what the script holds. The other tests of the tiers run
+in Dev and Debug as well.

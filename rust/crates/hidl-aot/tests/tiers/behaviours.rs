@@ -2,6 +2,7 @@
 //! all the same, and do what the interpreter does.
 use super::*;
 use hidl_compiler::{gameplay::Lifecycle, mir::FnId};
+use hidl_runtime::vm::Limits;
 use hidl_runtime::{Handle, Object};
 
 const SOURCE: &str = include_str!("../fixtures/behaviours.hor");
@@ -36,7 +37,6 @@ impl Scene {
             )*};
         }
         math! {
-            "sqrt" 1 |x| number(&x[0]).sqrt();
             "length" 1 |x| x[0].lanes().unwrap().iter().map(|x| x * x).sum::<f32>().sqrt();
             "clamp" 3 |x| number(&x[0]).clamp(number(&x[1]), number(&x[2]));
             "move_toward" 3 |x| {
@@ -44,6 +44,25 @@ impl Scene {
                 from + (to - from).clamp(-by, by)
             };
         }
+        // It does not always do what a script expects.
+        vm.bindings_mut()
+            .install_stateless_effect("sqrt", &NAMES[..1], "dynamic", |_, _, x| {
+                Ok(match number(&x[0]) {
+                    -1.0 => return Err(hidl_runtime::bindings::Error::Denied),
+                    -2.0 => Value::Text("two".into()),
+                    x => Value::F32(x.sqrt()),
+                })
+            })
+            .unwrap();
+        vm.bindings_mut()
+            .install_effect("max", &[("me", "dynamic")], "dynamic", |heap, args| {
+                let Value::Object(me) = args[0] else {
+                    return Ok(Value::Null);
+                };
+                heap.set_field(me, "number", Value::Int(77))?;
+                Ok(Value::Null)
+            })
+            .unwrap();
         let mut make = |name: &str| {
             let id = vm.program().lookup(PATH, name).unwrap();
             let Ok(Value::Object(h)) = vm.call(id, &[]) else {
@@ -69,6 +88,13 @@ impl Scene {
             panic!("{:?}", vm.fault());
         };
         Self { vm, walker, seen }
+    }
+    fn call(&mut self, name: &str, args: &[Value]) -> String {
+        match name {
+            "ready" => self.hook(Lifecycle::Ready, args),
+            "fixed_tick" => self.hook(Lifecycle::FixedTick, args),
+            name => self.method(name, args),
+        }
     }
     fn hook(&mut self, hook: Lifecycle, args: &[Value]) -> String {
         let result = self.vm.call_lifecycle(self.walker, hook, args);
@@ -101,7 +127,10 @@ impl Scene {
             .chain(&self.seen)
             .map(|&h| self.deep(&Value::Object(h), 3))
             .collect();
-        let steps = (self.vm.program().profile() != Profile::Release).then(|| self.vm.steps());
+        let steps = (self.vm.program().profile() != Profile::Release).then(|| {
+            let frames = self.vm.frames().iter();
+            (self.vm.steps(), frames.map(|f| f.pc).collect::<Vec<_>>())
+        });
         self.vm.abandon();
         let _ = self.vm.finish_tick();
         format!("{result} | {} | {steps:?}", world.join(" | "))
@@ -121,13 +150,18 @@ impl Scene {
                     .collect();
                 format!("{{{}}}", fields.join(", "))
             }
+            Value::Map(h) => {
+                let entries = self.vm.heap().map(*h).unwrap().iter();
+                let entries = entries.map(|(k, v)| format!("{k}: {}", self.deep(v, 1)));
+                format!("<{}>", entries.collect::<Vec<_>>().join(", "))
+            }
             v => show(&self.vm, v),
         }
     }
 }
 
 /// The same calls on the interpreter, the JIT and an image.
-fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
+pub(super) fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
     for t in &t.development {
         run(&t.program, t.vms(Default::default()), calls);
     }
@@ -137,16 +171,38 @@ fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
     assert!(t.image.install(&mut image));
     run(&t.program, [t.vm(), jit, image], calls)
 }
+/// One call with every budget until it is enough. Returns how much that is.
+pub(super) fn sweep(t: &exits::Development, name: &str, args: &[Value]) -> u64 {
+    let constructor = t.program.gameplay().behaviours[0].constructor;
+    let limits = Limits::default();
+    let mut scenes = t.vms(limits).map(|vm| {
+        let mut scene = Scene::new(vm, constructor);
+        scene.call("ready", &[]);
+        scene
+    });
+    let before = scenes.each_ref().map(|scene| scene.vm.heap().snapshot());
+    for budget in 0.. {
+        let [vm, jit, image] = [0, 1, 2].map(|i| {
+            let scene = &mut scenes[i];
+            scene.vm.heap_mut().restore(&before[i]).unwrap();
+            scene.vm.set_steps(limits.steps - budget);
+            scene.call(name, args)
+        });
+        assert_eq!(jit, vm, "T1 {name} with {budget} steps");
+        assert_eq!(image, vm, "T2-S {name} with {budget} steps");
+        if !vm.starts_with("Steps(") {
+            return budget;
+        }
+    }
+    unreachable!()
+}
 fn run(program: &Program, vms: [Vm; 3], calls: &[(&str, Vec<Value>)]) -> Vec<String> {
     let walker = &program.gameplay().behaviours[0];
     let [vm, jit, image] = vms.map(|vm| {
         let mut scene = Scene::new(vm, walker.constructor);
-        let mut out = vec![scene.hook(Lifecycle::Ready, &[])];
+        let mut out = vec![scene.call("ready", &[])];
         for (name, args) in calls {
-            out.push(match *name {
-                "fixed_tick" => scene.hook(Lifecycle::FixedTick, args),
-                name => scene.method(name, args),
-            });
+            out.push(scene.call(name, args));
         }
         out
     });
@@ -229,4 +285,27 @@ fn faults_name_the_same_place() {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }
     check(&tiers(), &[("deep", vec![Value::Int(100_000)])]);
+}
+
+#[test]
+fn a_budget_ends_a_behaviour_at_the_same_step() {
+    for t in &tiers().development {
+        for (name, args) in [
+            ("ready", vec![]),
+            ("fixed_tick", vec![Value::F32(1.0 / 60.0)]),
+            ("pick", vec![Value::Int(8)]),
+            ("pass", vec![Value::Int(5), Value::Int(3)]),
+            ("swap", vec![Value::Int(4)]),
+            ("fall", vec![]),
+            ("remember", vec![Value::Vec3([1.0, 2.0, 3.0])]),
+            ("deep", vec![Value::Int(5)]),
+            ("grown", vec![]),
+            ("missing", vec![]),
+            ("not_there", vec![]),
+            ("wrong", vec![]),
+            ("not_a_function", vec![]),
+        ] {
+            sweep(t, name, &args);
+        }
+    }
 }

@@ -16,6 +16,8 @@ pub struct Fields(
     pub(crate) Option<Text>,
     pub(crate) Option<u32>,
     pub(crate) Option<u32>,
+    /// See [`Heap::written`]. Zero says nothing. Not part of a snapshot's bytes.
+    pub(crate) u64,
 );
 
 impl Fields {
@@ -123,6 +125,16 @@ pub struct Heap {
     spare_lists: Vec<Vec<Value>>,
     // Host-only addresses for compiled code, rebuilt on demand.
     pub(crate) known: KnownSlots,
+    /// Names of literals in the script, by where the literal is, with the branch
+    /// they were interned in. Only saves the way through all names.
+    literals: Vec<Option<(u32, Text)>>,
+    /// Tells for how long a name stays where it is. Another number means that
+    /// names may have gone, and that others may have their addresses. Zero says
+    /// nothing.
+    pub(crate) era: u32,
+    /// The number of the last write to a field. It never goes back, not even
+    /// when the state does.
+    writes: u64,
     pub(crate) roots: crate::gc::Roots,
     pub(crate) managed: bool,
     pub(crate) world: u32,
@@ -209,6 +221,7 @@ macro_rules! fields_api {
                 self.state.used = used;
             }
             self.write_barrier(handle.key.slot, &value);
+            self.state.slabs.$slab[row].data.4 = self.next_write();
             Ok(())
         }
 
@@ -228,6 +241,7 @@ macro_rules! fields_api {
             let (_, value) = fields.0.remove(index);
             // The slots moved.
             fields.3 = None;
+            fields.4 = 0;
             self.known.forget(handle.key.slot);
             self.state.used -= size_of::<(Text, Value)>() + value.extra();
             Ok(Some(value))
@@ -296,6 +310,10 @@ impl Heap {
         Ok(Self {
             world,
             known: Default::default(),
+            literals: vec![],
+            era: world,
+            // Room for a day of writes before the numbers of the next heap.
+            writes: u64::from(world) << 36,
             roots: Default::default(),
             managed: false,
             #[cfg(feature = "vm")]
@@ -415,6 +433,7 @@ impl Heap {
         self.state.table.allocations
     }
 
+    #[inline]
     fn adjust(&self, removed: usize, added: usize) -> Result<usize, Trap> {
         self.state
             .used
@@ -462,6 +481,55 @@ impl Heap {
         let text = self.commit_intern(name, existing);
         self.state.used = used;
         Ok(text)
+    }
+
+    /// [`Self::intern`] for a text that stays where it is.
+    #[inline]
+    pub(crate) fn literal(&mut self, text: &str) -> Result<Text, Trap> {
+        const PLACES: usize = 128;
+        let place = (text.as_ptr() as usize >> 3) % PLACES;
+        if let Some(Some((branch, name))) = self.literals.get(place)
+            && *branch == self.branch
+            && name.as_str() == text
+        {
+            return Ok(name.clone());
+        }
+        let name = self.intern(text)?;
+        self.literals.resize(PLACES, None);
+        self.literals[place] = Some((self.branch, name.clone()));
+        Ok(name)
+    }
+
+    /// Put another value into a slot of an object, as long as that is all there
+    /// is to do.
+    #[cfg(feature = "vm")]
+    #[inline]
+    pub(crate) fn replace_value(
+        &mut self,
+        h: Handle<Object>,
+        slot: usize,
+        value: Value,
+    ) -> Result<(), Value> {
+        let Ok(row) = self.state.table.lookup(Kind::Object, h.key) else {
+            return Err(value);
+        };
+        if self.validate(&value).is_err() {
+            return Err(value);
+        }
+        let old = &self.state.slabs.objects[row].data.0[slot].1;
+        if matches!(old, Value::Closure(_)) {
+            return Err(value);
+        }
+        let Ok(used) = self.adjust(old.extra(), value.extra()) else {
+            return Err(value);
+        };
+        self.write_barrier(h.key.slot, &value);
+        let write = self.next_write();
+        let fields = &mut self.state.slabs.objects[row].data;
+        fields.0[slot].1 = value;
+        fields.4 = write;
+        self.state.used = used;
+        Ok(())
     }
 
     // Charge a new name and its first use together. A failed reservation
@@ -591,6 +659,32 @@ impl Heap {
     );
     fields_api!(Map, maps, alloc_map, map, map_insert, map_remove);
 
+    /// The number of the next write. No other heap of this process has it, and
+    /// none gives it twice.
+    #[inline]
+    fn next_write(&mut self) -> u64 {
+        self.writes += 1;
+        self.writes
+    }
+
+    /// A number that is another one after every change to a field of `obj`, so a
+    /// host that remembers it knows whether a script wrote there. It says
+    /// nothing about objects the fields refer to. `None` for instances of
+    /// classes and for records, which compiled code writes without a trace.
+    pub fn written(&mut self, obj: Handle<Object>) -> Option<u64> {
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        let fields = &self.state.slabs.objects[row].data;
+        if fields.1.is_some() || fields.3.is_some() {
+            return None;
+        }
+        if fields.4 == 0 {
+            let write = self.next_write();
+            self.state.slabs.objects[row].data.4 = write;
+            return Some(write);
+        }
+        Some(fields.4)
+    }
+
     /// Resolve a field's positional slot index on an object so subsequent
     /// [`Self::get_slot`] / [`Self::set_slot`] calls bypass linear name scans.
     #[inline]
@@ -624,7 +718,10 @@ impl Heap {
         let old = fields.0.get(slot).ok_or(Trap::OutOfBounds)?;
         let used = self.adjust(old.1.extra(), value.extra())?;
         let is_ref = value.is_reference();
-        self.state.slabs.objects[row].data.0[slot].1 = value.clone();
+        let write = self.next_write();
+        let fields = &mut self.state.slabs.objects[row].data;
+        fields.0[slot].1 = value.clone();
+        fields.4 = write;
         self.state.used = used;
         if is_ref {
             self.write_barrier(obj.key.slot, &value);
@@ -646,7 +743,7 @@ impl Heap {
         self.allocate(
             Kind::Object,
             |s| &mut s.objects,
-            Fields(entries, None, None, None),
+            Fields(entries, None, None, None, 0),
             extra,
         )
     }
@@ -669,7 +766,7 @@ impl Heap {
         self.allocate(
             Kind::Object,
             |s| &mut s.objects,
-            Fields(entries, None, None, Some(tag)),
+            Fields(entries, None, None, Some(tag), 0),
             extra,
         )
     }
@@ -724,7 +821,7 @@ impl Heap {
         for (_, value) in &entries {
             self.validate(value)?;
         }
-        let fields = Fields(entries, Some(identity), None, Some(tag));
+        let fields = Fields(entries, Some(identity), None, Some(tag), 0);
         let extra = fields.bytes();
         self.allocate(Kind::Object, |s| &mut s.objects, fields, extra)
     }
@@ -860,6 +957,7 @@ impl Heap {
             .expect("new list");
         self.state.slabs.lists[row].data.capacity()
     }
+    #[inline]
     pub fn list(&self, handle: Handle<List>) -> Result<&[Value], Trap> {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
         Ok(&self.state.slabs.lists[row].data)
@@ -920,6 +1018,7 @@ impl Heap {
         self.allocate(Kind::Cell, |s| &mut s.cells, value, extra)
     }
 
+    #[inline]
     pub fn cell(&self, handle: Handle<Cell>) -> Result<&Value, Trap> {
         let row = self.state.table.lookup(Kind::Cell, handle.key)?;
         Ok(&self.state.slabs.cells[row].data)
@@ -942,6 +1041,7 @@ impl Heap {
         self.allocate(Kind::Closure, |s| &mut s.closures, data, extra)
     }
 
+    #[inline]
     pub fn closure(&self, handle: Handle<Closure>) -> Result<&ClosureData, Trap> {
         let row = self.state.table.lookup(Kind::Closure, handle.key)?;
         Ok(&self.state.slabs.closures[row].data)
@@ -1049,6 +1149,8 @@ impl Heap {
         self.state.table = Table::default();
         self.state.slabs = Slabs::default();
         self.state.names.clear();
+        self.literals.clear();
+        self.era = fresh_branch().unwrap_or(0);
         self.state.used = 0;
         self.state.last_gc = 0;
         self.state.nursery.clear();

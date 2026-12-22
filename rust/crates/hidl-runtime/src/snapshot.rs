@@ -28,6 +28,7 @@ impl Heap {
             return Err(Trap::ForeignSnapshot);
         }
         self.branch = fresh_branch()?;
+        self.era = self.branch;
         self.known.forget_all();
         self.state = snapshot.state.clone();
         Ok(())

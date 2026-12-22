@@ -121,7 +121,7 @@ pub(super) struct Exits {
 }
 
 /// Whether running a finished instruction again changes nothing.
-fn repeats(op: &Op) -> bool {
+pub(super) fn repeats(op: &Op) -> bool {
     !matches!(
         op,
         Op::StoreSlot { .. }
@@ -149,7 +149,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         self.exits = Some(Exits {
             offsets,
-            length: i64::from(self.plan.steps(self.me, self.f)),
+            length: i64::from(self.plan.steps(self.mir, self.me, self.f)),
             steps: self.var(types::I64, steps),
             count: Count { steps, since: 0 },
             block: Block(0),
@@ -186,9 +186,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn exits_before(&mut self, at: usize, i: Inst) {
         // The interpreter needs the frame at the call it is in, and at an
         // instruction that failed after its effect.
-        let exact = self.runs_script(i)
-            || self.me.dynamic.contains(&i)
-            || self.f.insts[i].op == Op::ListPop;
+        let dynamic = self.me.dynamic.contains(&i) && !self.on_route(i);
+        let exact = match dynamic {
+            true => !routes::reads(&self.f.insts[i].op),
+            false => self.runs_script(i) && !self.on_route(i) || self.f.insts[i].op == Op::ListPop,
+        };
         if let Some(exits) = &mut self.exits {
             exits.at = at;
             if exact && exits.from != at {
@@ -197,8 +199,23 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
     }
     pub(super) fn exits_after(&mut self, i: Inst) {
-        let calls = self.runs_script(i);
-        let again = !calls && !self.me.dynamic.contains(&i) && repeats(&self.f.insts[i].op);
+        if self.paths.within.contains(&i) {
+            // Its route does it.
+            self.exits.iter_mut().for_each(|exits| exits.at += 1);
+            return;
+        }
+        let path = self.paths.paths.get(&i);
+        // The instruction with an effect, and those behind it that ran as well.
+        let (acts, behind) = match path {
+            Some(path) => (path.act, usize::from(path.act != Some(i))),
+            None => (Some(i), 0),
+        };
+        let calls = acts.is_some_and(|i| self.runs_script(i));
+        let again = !calls
+            && acts.is_none_or(|i| match self.me.dynamic.contains(&i) {
+                true => routes::reads(&self.f.insts[i].op) || self.paths.named.contains(&i),
+                false => repeats(&self.f.insts[i].op),
+            });
         let bounded = self.plan.bounded(self.me, &self.f.insts[i]).is_some();
         let Some(exits) = &mut self.exits else {
             return;
@@ -210,12 +227,57 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if calls {
             exits.count = Count {
                 steps: self.b.use_var(exits.steps),
-                since: exits.at,
+                since: exits.at - behind,
             };
             if !bounded {
                 self.check_steps();
             }
         }
+    }
+    /// Whether a route takes care of an instruction.
+    fn on_route(&self, i: Inst) -> bool {
+        self.paths.within.contains(&i)
+            || self.paths.paths.contains_key(&i)
+            || self.paths.named.contains(&i)
+    }
+
+    /// Run a helper that goes a route whose last instruction is the current one,
+    /// and which does something on the way. It returns a [`crate::rt`] stop.
+    /// `behind` of the route's instructions come after what it does.
+    pub(super) fn exits_around(&mut self, behind: usize, status: impl FnOnce(&mut Self) -> V) {
+        // Up to here nothing happened, so this starts at the beginning again.
+        let before = self.exit().expect("only where there are exits");
+        let exact = |low: &mut Self, at: usize| {
+            let exits = low.exits.as_mut().expect("as above");
+            exits.at = at;
+            (exits.from, exits.to) = (at, None);
+        };
+        let last = self.exits.as_ref().expect("as above").at;
+        exact(self, last - behind);
+        let status = status(self);
+        let during = self.exit().expect("as above");
+        let after = (behind > 0).then(|| {
+            exact(self, last);
+            self.exit().expect("as above")
+        });
+        let (bad, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(bad);
+        self.b.ins().brif(status, bad, &[], ok, &[]);
+        self.b.switch_to_block(bad);
+        let mut to = during;
+        if let Some(after) = after {
+            let (late, early) = (
+                self.b.ins().icmp_imm_s(IntCC::Equal, status, 3),
+                self.b.create_block(),
+            );
+            self.b.set_cold_block(early);
+            self.b.ins().brif(late, after, &[], early, &[]);
+            self.b.switch_to_block(early);
+            to = during;
+        }
+        let refused = self.b.ins().icmp_imm_s(IntCC::Equal, status, 1);
+        self.b.ins().brif(refused, before, &[], to, &[]);
+        self.b.switch_to_block(ok);
     }
     /// Pass the step count on to the blocks behind this one.
     pub(super) fn exits_at_end(&mut self) {
@@ -375,6 +437,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     /// Write a value where [`crate::rt::hidl_rt_exit`] reads it, unless it is
     /// known without that.
     fn keep(&mut self, v: Value, room: V, at: &mut usize) -> Option<Kept> {
+        // Nothing but the rest of its route reads it, which did not get there
+        // unless the route says so.
+        if routes::passing(&self.paths, self.f, v) {
+            return Some(Kept::Passed);
+        }
         let literal = |f: &Function| match f.values[v].def {
             Def::Inst(i) => Some(match f.insts[i].op {
                 Op::Int(n) => (Ty::Int, n as u64),

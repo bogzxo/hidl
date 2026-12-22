@@ -7,6 +7,9 @@
 //! Compiled code has no addresses in the window: [`crate::rt::hidl_rt_dynamic`]
 //! runs the operations on these values by the interpreter's rules.
 use super::*;
+use crate::plan::{Act, Check, Read};
+use crate::routes::Path;
+use hidl_runtime::vm::routes::Hint;
 
 #[derive(Default)]
 pub(super) struct Window {
@@ -82,31 +85,214 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         );
     }
 
+    /// Give a helper an operand, in the word buffer unless it is the same every
+    /// time.
+    fn given(&mut self, v: Value, at: &mut i32) -> Operand {
+        match self.kind(v).clone() {
+            Kind::Val(ty, nullable) => {
+                let val = self.val(v);
+                self.set_words(&val, ty, at);
+                Operand::Value(ty, nullable)
+            }
+            Kind::Null => Operand::Null,
+            Kind::Text(text) => Operand::Text(text),
+            Kind::Func(id) => Operand::Func(id),
+            Kind::Core(path) => Operand::Core(path),
+            k => unreachable!("planned operand {k:?}"),
+        }
+    }
+
+    /// Whether nothing a script could see happens when an instruction runs later
+    /// than it is written, or again.
+    pub(super) fn passes(&self, i: Inst) -> bool {
+        let inst = &self.f.insts[i];
+        if self.exits.is_none() {
+            // Two faults must not change their order.
+            return matches!(
+                inst.op,
+                Op::Int(_)
+                    | Op::Bool(_)
+                    | Op::F32(_)
+                    | Op::F64(_)
+                    | Op::Null
+                    | Op::Str(_)
+                    | Op::Box
+                    | Op::Copy
+            );
+        }
+        match &inst.op {
+            Op::CallStatic { .. } => false,
+            Op::Call | Op::CallDyn => matches!(self.kind(inst.args[0]), Kind::Core(_)),
+            op if self.me.dynamic.contains(&i) => routes::reads(op),
+            op => exits::repeats(op),
+        }
+    }
+
+    /// Run the instructions of a route, the last of which is `last`.
+    pub(super) fn route(&mut self, last: Inst, path: &Path) -> Val {
+        let f = self.f;
+        let mut at = 0;
+        let number = |i: Inst| i.0;
+        let start = path.start.map(|v| self.given(v, &mut at));
+        let reads = path.reads.iter().map(|&i| {
+            let (name, slot) = match &f.insts[i].op {
+                Op::Member(name) => (name.clone(), None),
+                Op::LoadSlot { class_id, slot } => {
+                    let (name, ty) = &self.mir.classes[*class_id as usize].fields[*slot as usize];
+                    let at = Some((*class_id, *slot));
+                    // Without a type there is nothing to check.
+                    match ty {
+                        MirType::Dynamic => (name.clone(), None),
+                        _ => (name.clone(), at),
+                    }
+                }
+                op => unreachable!("planned as a read: {op:?}"),
+            };
+            Read {
+                inst: number(i),
+                name,
+                slot,
+                hint: Hint::default(),
+            }
+        });
+        let reads = reads.collect();
+        let act = path.act.map(|i| {
+            let inst = &f.insts[i];
+            let hint = Hint::default();
+            let act = match &inst.op {
+                Op::Put => {
+                    let Kind::Text(name) = self.kind(inst.args[1]).clone() else {
+                        unreachable!("planned as a name")
+                    };
+                    let value = self.given(inst.args[2], &mut at);
+                    Act::Put { name, value, hint }
+                }
+                Op::Index => {
+                    let key = self.given(inst.args[1], &mut at);
+                    Act::Index { key, hint }
+                }
+                Op::Call | Op::CallDyn => {
+                    let args = inst.args[1..].iter().map(|&v| self.given(v, &mut at));
+                    Act::Call {
+                        args: args.collect(),
+                        hint,
+                    }
+                }
+                Op::CallHost(host) => {
+                    let args = inst.args.iter().map(|&v| self.given(v, &mut at));
+                    Act::Host {
+                        host: *host,
+                        args: args.collect(),
+                    }
+                }
+                op => unreachable!("planned as an act: {op:?}"),
+            };
+            (number(i), act)
+        });
+        let check = path.check.map(|i| {
+            let check = match f.insts[i].op {
+                Op::GuardType(ty) => Check::Guard(self.plan.layouts.ty(ty).filter(|ty| ty.plain())),
+                Op::CastNum => match *self.kind(f.insts[i].result) {
+                    Kind::Val(ty, _) => Check::Cast(ty),
+                    _ => unreachable!("planned as a number"),
+                },
+                _ => Check::Null,
+            };
+            (number(i), check)
+        });
+        let inst = &f.insts[last];
+        let result = match *self.kind(inst.result) {
+            Kind::Val(ty, nullable) => Some((ty, nullable)),
+            _ => None,
+        };
+        let to = match result {
+            Some((Ty::Any, _)) => self.home(inst.result),
+            _ => self.iconst(0),
+        };
+        self.routes.push(Route {
+            function: self.id,
+            start,
+            reads,
+            act,
+            check,
+            result,
+        });
+        let index = self.routes.len() - 1;
+        let effect = path.act.filter(|&i| !routes::reads(&f.insts[i].op));
+        let go = |low: &mut Self| {
+            let index = low.b.ins().iconst(types::I32, index as i64);
+            low.helper(
+                "hidl_rt_route",
+                &[PTR, types::I32, types::I64],
+                types::I64,
+                &[low.cx, index, to],
+            )
+        };
+        let words = |low: &mut Self| match result {
+            Some((Ty::Any, _)) => Val::one(to),
+            Some((ty, nullable)) => low.words(ty, nullable, &mut 0),
+            None => Val::NONE,
+        };
+        let Some(i) = effect else {
+            let status = go(self);
+            self.fault_if(status, Why::Raised, inst.span);
+            return words(self);
+        };
+        let act = &f.insts[i];
+        let calls = matches!(act.op, Op::Call | Op::CallDyn);
+        if calls {
+            self.guard_depth(act.span);
+        }
+        self.around(i, true, |low| {
+            let run = |low: &mut Self| {
+                if act.op != Op::Put {
+                    low.lend_steps();
+                }
+                if calls && low.exits.is_none() {
+                    let next = low.b.ins().iadd_imm_s(low.depth, 1);
+                    low.set_context(next, field::DEPTH);
+                }
+                go(low)
+            };
+            if low.exits.is_some() {
+                low.exits_around(usize::from(i != last), run);
+            } else {
+                let status = run(low);
+                low.fault_if(status, Why::Raised, act.span);
+            }
+            if calls {
+                low.resume_steps();
+            }
+            words(low)
+        })
+    }
+
+    /// Name a host function that only the call of it uses.
+    pub(super) fn name_host(&mut self, inst: &InstData, name: &str) -> bool {
+        let functions = &self.mir.host_functions;
+        let Some(host) = functions.iter().position(|known| known == name) else {
+            return false;
+        };
+        let host = self.b.ins().iconst(types::I32, host as i64);
+        let params = [PTR, types::I32];
+        self.checked("hidl_rt_host", &params, &[self.cx, host], inst.span);
+        true
+    }
+
     /// Run an instruction, or pass its only operand on, by the interpreter's
     /// rules. A result without a type goes to the register `to`.
     fn dynamic(
         &mut self,
         id: Option<Inst>,
         args: &[Value],
-        result: Option<Ty>,
+        result: Option<(Ty, bool)>,
         to: Option<V>,
         span: Span,
     ) -> Val {
         let mut at = 0;
         let mut operands = Vec::with_capacity(args.len());
         for &a in args {
-            operands.push(match self.kind(a).clone() {
-                Kind::Val(ty, nullable) => {
-                    let val = self.val(a);
-                    self.set_words(&val, ty, &mut at);
-                    Operand::Value(ty, nullable)
-                }
-                Kind::Null => Operand::Null,
-                Kind::Text(text) => Operand::Text(text),
-                Kind::Func(id) => Operand::Func(id),
-                Kind::Core(path) => Operand::Core(path),
-                k => unreachable!("planned operand {k:?}"),
-            });
+            operands.push(self.given(a, &mut at));
         }
         let recipe = Dynamic {
             function: id.map_or(FnId(0), |_| self.id),
@@ -122,7 +308,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         });
         let index = self.b.ins().iconst(types::I32, index as i64);
         let register = to.unwrap_or_else(|| self.iconst(0));
-        if id.is_some() {
+        // The interpreter counts what it runs, and names the step of a call.
+        let counts = id.is_some_and(|i| !routes::reads(&self.f.insts[i].op));
+        if counts {
             self.lend_steps();
         }
         self.checked(
@@ -131,12 +319,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             &[self.cx, index, register],
             span,
         );
-        if id.is_some() {
+        if counts {
             self.resume_steps();
         }
         match (result, to) {
             (_, Some(to)) => Val::one(to),
-            (Some(ty), None) => self.words(ty, false, &mut 0),
+            (Some((ty, nullable)), None) => self.words(ty, nullable, &mut 0),
             (None, None) => Val::NONE,
         }
     }
@@ -147,10 +335,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             self.guard_depth(inst.span);
         }
         let result = match *self.kind(inst.result) {
-            Kind::Val(ty, _) => Some(ty),
+            Kind::Val(ty, nullable) => Some((ty, nullable)),
             _ => None,
         };
-        let to = (result == Some(Ty::Any)).then(|| self.home(inst.result));
+        let to = matches!(result, Some((Ty::Any, _))).then(|| self.home(inst.result));
         self.around(id, moves(&inst.op), |low| {
             low.dynamic(Some(id), &inst.args, result, to, inst.span)
         })
@@ -163,7 +351,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Kind::Null => self.null_of(Ty::Any, false),
             _ => {
                 let to = self.fresh();
-                self.dynamic(None, &[v], Some(Ty::Any), Some(to), span)
+                self.dynamic(None, &[v], Some((Ty::Any, false)), Some(to), span)
             }
         }
     }
@@ -208,7 +396,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                     self.move_register(to, from);
                 }
                 _ => {
-                    self.dynamic(None, &[a], Some(Ty::Any), Some(to), span);
+                    self.dynamic(None, &[a], Some((Ty::Any, false)), Some(to), span);
                 }
             }
             if !single {

@@ -65,6 +65,7 @@ macro_rules! kinds {
             pub fn is_reference(&self) -> bool {
                 self.reference().is_some()
             }
+            #[inline]
             pub(crate) fn reference(&self) -> Option<(Kind, crate::arena::Key)> {
                 match self {
                     Self::Tuple(h)=>Some((Kind::List,h.key)),
@@ -84,6 +85,7 @@ const _: () = assert!(size_of::<Value>() == 16);
 
 impl Value {
     /// Logical bytes beyond the register, conservatively charged per stored copy.
+    #[inline]
     pub(crate) fn extra(&self) -> usize {
         match self {
             Self::Text(t) | Self::Motion(t) => {

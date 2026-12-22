@@ -5,13 +5,22 @@ use std::{borrow::Borrow, fmt, rc::Rc};
 pub struct Text(Rc<String>);
 
 impl Text {
+    #[inline]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
     /// For checking interning in the host. Script equality always compares content.
+    #[inline]
     pub fn shares_storage(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Where it is. No other text is there as long as this one lives.
+    #[cfg(feature = "vm")]
+    #[inline]
+    pub(crate) fn address(&self) -> u64 {
+        Rc::as_ptr(&self.0) as usize as u64
     }
 }
 

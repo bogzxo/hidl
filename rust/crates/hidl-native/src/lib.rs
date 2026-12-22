@@ -7,8 +7,10 @@ pub mod aot;
 mod awaits;
 pub mod backend;
 pub mod clif;
+mod getters;
 pub mod jit;
 pub mod plan;
+mod routes;
 pub mod rt;
 
 pub use aot::{BakedConstant, BakedData, ObjectFile, ObjectFormat, Target, bake_data};
