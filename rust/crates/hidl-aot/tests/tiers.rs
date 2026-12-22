@@ -16,6 +16,8 @@ mod exits;
 mod known;
 #[path = "tiers/lists.rs"]
 mod lists;
+#[path = "tiers/making.rs"]
+mod making;
 #[path = "tiers/routes.rs"]
 mod routes;
 #[path = "tiers/spatial.rs"]
@@ -94,6 +96,18 @@ fn show(vm: &Vm, v: &Value) -> String {
                 .map(|(k, v)| (k.as_str(), show(vm, v)))
                 .collect();
             format!("{:?} {:?} {slots:?}", fields.shape(), fields.variant_tag())
+        }
+        Value::Closure(h) => {
+            let closure = vm.heap().closure(*h).unwrap();
+            let captured = closure.captures.iter().map(|&cell| {
+                let v = vm.heap().cell(cell).unwrap();
+                // The methods of an instance capture the instance.
+                match v {
+                    Value::Object(_) => "object".into(),
+                    v => show(vm, v),
+                }
+            });
+            format!("{} of {:?}", closure.function, captured.collect::<Vec<_>>())
         }
         v => match v.lanes() {
             Some(x) => format!(

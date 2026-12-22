@@ -87,7 +87,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
     /// Give a helper an operand, in the word buffer unless it is the same every
     /// time.
-    fn given(&mut self, v: Value, at: &mut i32) -> Operand {
+    pub(super) fn given(&mut self, v: Value, at: &mut i32) -> Operand {
         match self.kind(v).clone() {
             Kind::Val(ty, nullable) => {
                 let val = self.val(v);

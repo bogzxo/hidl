@@ -264,6 +264,7 @@ pub fn compile<M: CraneliftModule>(
     let mut simd = BTreeSet::new();
     let mut calls = Vec::new();
     let mut literals = Vec::new();
+    let mut makings = Vec::new();
     let mut dynamics = Vec::new();
     let mut routes = Vec::new();
     let mut exits = ExitTable::default();
@@ -289,6 +290,7 @@ pub fn compile<M: CraneliftModule>(
             &mut table,
             &mut calls,
             &mut literals,
+            &mut makings,
             &mut dynamics,
             &mut routes,
             &mut exits,
@@ -342,6 +344,7 @@ pub fn compile<M: CraneliftModule>(
             sites,
             calls,
             literals,
+            makings,
             dynamics,
             routes,
             exits: exits.exits,
@@ -510,6 +513,7 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     sites: &'a mut Vec<FaultSite>,
     calls: &'a mut Vec<Recipe>,
     literals: &'a mut Vec<RecordRecipe>,
+    makings: &'a mut Vec<crate::making::Recipe>,
     dynamics: &'a mut Vec<Dynamic>,
     routes: &'a mut Vec<Route>,
     paths: Paths,
@@ -559,6 +563,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         sites: &mut Vec<FaultSite>,
         calls: &mut Vec<Recipe>,
         literals: &mut Vec<RecordRecipe>,
+        makings: &mut Vec<crate::making::Recipe>,
         dynamics: &mut Vec<Dynamic>,
         routes: &mut Vec<Route>,
         exit_table: &mut ExitTable,
@@ -588,6 +593,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             sites,
             calls,
             literals,
+            makings,
             dynamics,
             routes,
             paths: Paths::default(),
@@ -1139,6 +1145,21 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let inst = &self.f.insts[i];
             self.exits_before(at, i);
             if self.paths.within.contains(&i) {
+                self.exits_after(i);
+                continue;
+            }
+            let making = self.me.making.as_ref();
+            if let Some(&v) = making.and_then(|m| m.reads.get(&i)) {
+                self.vals[inst.result.0 as usize] = Some(self.raw(v));
+                self.exits_after(i);
+                continue;
+            }
+            if let Some(making) = making.filter(|m| m.covers(i)) {
+                self.vals[inst.result.0 as usize] = Some(Val::NONE);
+                if i == making.last {
+                    let made = self.make(making, inst.span);
+                    self.vals[making.instance.0 as usize] = Some(made);
+                }
                 self.exits_after(i);
                 continue;
             }
@@ -2340,7 +2361,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
 
     fn call(&mut self, id: Inst, inst: &InstData, target: FnId, args: &[Value]) -> Val {
-        let Some(callee) = self.plan.functions.get(&target) else {
+        let callee = self.plan.functions.get(&target);
+        let Some(callee) = callee.filter(|_| self.plan.suits(self.me, target, args)) else {
             return self.around(id, true, |low| low.indirect(inst, target, args, None));
         };
         let args: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();

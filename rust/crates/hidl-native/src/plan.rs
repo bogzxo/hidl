@@ -15,6 +15,7 @@
 //! such values.
 
 use crate::awaits::Awaits;
+use crate::making::{Making, Recipe as MakingRecipe};
 use crate::routes::reads;
 use crate::rt::{MAX_SLOT, WORDS};
 use hidl_compiler::mir::{
@@ -245,6 +246,7 @@ pub struct Layouts {
     pub literals: Vec<RecordRecipe>,
     pub dynamics: Vec<Dynamic>,
     pub routes: Vec<Route>,
+    pub makings: Vec<MakingRecipe>,
     pub exits: Vec<Exit>,
     /// Words of the largest exit.
     pub exit_words: usize,
@@ -405,6 +407,8 @@ pub struct FnPlan {
     pub wild: bool,
     /// Instructions the interpreter's rules run.
     pub dynamic: BTreeSet<Inst>,
+    /// Of a constructor, how it makes the instance.
+    pub making: Option<Making>,
 }
 /// Words of a value in a signature.
 fn words(ty: Ty) -> usize {
@@ -449,6 +453,7 @@ struct Shared<'a> {
     receiver: BTreeMap<FnId, hidl_compiler::mir::Cell>,
     awaits: Awaits,
     enclosed: BTreeSet<FnId>,
+    makings: BTreeMap<FnId, Making>,
 }
 
 impl ModulePlan {
@@ -475,10 +480,14 @@ impl ModulePlan {
                 }
             }
         }
+        let layouts = Layouts::new(program);
+        let makings = mir.functions.iter();
+        let makings = makings.filter_map(|(id, f)| Some((id, Making::of(mir, &layouts, f)?)));
         let shared = Shared {
             mir,
             program,
-            layouts: Layouts::new(program),
+            makings: makings.collect(),
+            layouts,
             constants: constants(mir),
             written,
             suspends: suspends(mir),
@@ -903,6 +912,14 @@ impl ModulePlan {
         };
         self.bounds.get(target).copied()
     }
+    /// Whether `me` can call a compiled function with these arguments. Only a
+    /// constructor takes types that its declaration does not name.
+    pub fn suits(&self, me: &FnPlan, target: FnId, args: &[Value]) -> bool {
+        let Some(callee) = self.functions.get(&target) else {
+            return false;
+        };
+        callee.making.is_none() || suits(me, args, &callee.params)
+    }
     /// Find the bounded functions, given callees before their callers.
     pub fn find_bounds(&mut self, program: &Program, order: &[FnId]) {
         for &id in order {
@@ -923,6 +940,20 @@ impl ModulePlan {
 }
 
 type Checked<T> = Result<T, String>;
+
+/// Whether these values of a function are what `params` hold.
+fn suits(plan: &FnPlan, args: &[Value], params: &[Ty]) -> bool {
+    args.iter().zip(params).all(|(&a, &want)| {
+        let kind = &plan.kinds[a.0 as usize];
+        match (kind, want) {
+            (kind, Ty::Any) => plan.wild && boxable(kind),
+            (Kind::Null, Ty::Class(_) | Ty::Enum(_)) => true,
+            (Kind::Val(ty, _), Ty::Class(_)) => *ty == want,
+            (Kind::Val(ty, nullable), _) => *ty == want && !nullable,
+            _ => false,
+        }
+    })
+}
 
 /// Whether the interpreter can be given a value of this kind.
 fn boxable(kind: &Kind) -> bool {
@@ -1011,6 +1042,7 @@ impl Shared<'_> {
         };
         let mut plan = FnPlan {
             wild,
+            making: self.makings.get(&id).cloned(),
             ..FnPlan::default()
         };
         let known = |ty: MirType, what: &str| match known(ty, what) {
@@ -1018,14 +1050,14 @@ impl Shared<'_> {
             known => known,
         };
         for (i, &ty) in f.params.iter().enumerate() {
-            if ty == MirType::Dynamic
-                && let Some(ty) = self.expected(id, f, i)
-            {
-                plan.params.push(ty);
-                continue;
-            }
-            plan.params
-                .push(known(ty, &format!("parameter {}", i + 1))?);
+            let expected = match ty {
+                MirType::Dynamic => self.expected(id, f, i),
+                _ => None,
+            };
+            plan.params.push(match expected {
+                Some(ty) => ty,
+                None => known(ty, &format!("parameter {}", i + 1))?,
+            });
         }
         for &c in &f.captures {
             if self.written[c.0 as usize] {
@@ -1048,9 +1080,11 @@ impl Shared<'_> {
 
     /// The type a function checks its parameter to have, `dt` most often. Its
     /// callers pass nothing else as long as nothing is wrong. An entry refuses
-    /// any other value, and then the interpreter runs the function.
+    /// any other value, and then the interpreter runs the function. So does a
+    /// call that may pass one, see [`ModulePlan::suits`].
     fn expected(&self, id: FnId, f: &Function, param: usize) -> Option<Ty> {
-        if !self.enclosed.contains(&id) {
+        let makes = self.makings.contains_key(&id);
+        if !makes && !self.enclosed.contains(&id) {
             return None;
         }
         let v = f.blocks[Block(0)].params[param];
@@ -1060,7 +1094,7 @@ impl Shared<'_> {
             }
             _ => None,
         });
-        let first = found.next().filter(|ty| ty.plain())?;
+        let first = found.next().filter(|ty| ty.plain() || makes)?;
         found.all(|ty| ty == first).then_some(first)
     }
 
@@ -1167,6 +1201,10 @@ impl Shared<'_> {
             for &i in &block.insts {
                 let inst = &f.insts[i];
                 if self.step(f, plan, inst, results)?.1 {
+                    // The instance has to be made last.
+                    if plan.making.is_some() && !reads(&inst.op) {
+                        return Err("a constructor that calculates without types".into());
+                    }
                     plan.dynamic.insert(i);
                     let calls = matches!(inst.op, Op::Call | Op::CallDyn);
                     plan.enters_vm |= moves(&inst.op);
@@ -1232,7 +1270,11 @@ impl Shared<'_> {
             }
         }
         if let Some(kind) = results.get(&target) {
-            if !plan.wild && (*kind == Kind::Val(Ty::Any, false) || self.takes_any(target)) {
+            let makes = self.makings.contains_key(&target);
+            if !plan.wild
+                && !makes
+                && (*kind == Kind::Val(Ty::Any, false) || self.takes_any(target))
+            {
                 return Err(format!("call to {}, which has no types", g.name));
             }
             return Ok(kind.clone());
@@ -1264,6 +1306,32 @@ impl Shared<'_> {
         inst: &InstData,
         results: &BTreeMap<FnId, Kind>,
     ) -> Checked<(Kind, bool)> {
+        let i = match f.values[inst.result].def {
+            Def::Inst(i) => i,
+            Def::Param(..) => unreachable!("the result of an instruction"),
+        };
+        let making = plan.making.as_ref();
+        if let Some(v) = making.and_then(|m| m.reads.get(&i)) {
+            return Ok((plan.kinds[v.0 as usize].clone(), false));
+        }
+        if let Some(making) = making.filter(|m| m.covers(i)) {
+            let kinds = making.values().map(|v| &plan.kinds[v.0 as usize]);
+            let mut total = 0;
+            for kind in kinds.filter(|_| i == making.last) {
+                total += match kind {
+                    Kind::Val(ty, nullable) => words(*ty) + usize::from(*nullable),
+                    kind if boxable(kind) || *kind == Kind::Never => 0,
+                    kind => return Err(format!("a field given {}", describe(kind))),
+                };
+            }
+            if total > WORDS {
+                return Err("a class with too many fields".into());
+            }
+            return Ok(match inst.result == making.instance {
+                true => (Kind::Val(Ty::Class(making.class), false), false),
+                false => (Kind::Null, false),
+            });
+        }
         if !plan.wild {
             return self
                 .transfer(f, plan, inst, results)
@@ -1410,7 +1478,26 @@ impl Shared<'_> {
             }
             _ => return,
         };
-        if results.contains_key(&target) {
+        let direct = match self.makings.contains_key(&target) {
+            true => {
+                let args = match &inst.op {
+                    Op::CallStatic { .. } => &inst.args[..],
+                    _ => &inst.args[1..],
+                };
+                let taken = |i, &ty| {
+                    let f = &self.mir.functions[target];
+                    let expected = self
+                        .expected(target, f, i)
+                        .filter(|_| ty == MirType::Dynamic);
+                    expected.or_else(|| self.layouts.ty(ty)).unwrap_or(Ty::Any)
+                };
+                let params = self.mir.functions[target].params.iter().enumerate();
+                let params: Vec<_> = params.map(|(i, ty)| taken(i, ty)).collect();
+                suits(plan, args, &params)
+            }
+            false => true,
+        };
+        if direct && results.contains_key(&target) {
             plan.calls.insert(target);
         } else {
             plan.enters_vm = true;
