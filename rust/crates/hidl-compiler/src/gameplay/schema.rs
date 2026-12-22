@@ -60,7 +60,7 @@ pub struct Member {
     pub values: &'static [&'static str],
     /// As a document writes it. Empty for what isn't a field of a document.
     pub default: &'static str,
-    /// Other names a document may use.
+    /// Other names a document may use, or a script in 2D.
     pub aliases: &'static [&'static str],
 }
 

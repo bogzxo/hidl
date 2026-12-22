@@ -478,13 +478,7 @@ impl Vm {
             Op::TryEnter | Op::TryLeave => return Err(Reason::Invalid),
             Op::TryYield => Tuple(self.heap.list_from(vec![Bool(true), get(0).clone()])?),
             #[cfg(feature = "bindings")]
-            Op::Effect(name) => self
-                .host_function(crate::bindings::Kind::Effect, name)
-                .map_err(|error| Reason::Host {
-                    name: "<effect>",
-                    route: crate::bindings::Kind::Effect,
-                    error,
-                })?,
+            Op::Effect(name) => self.effect(name)?,
             #[cfg(not(feature = "bindings"))]
             Op::Effect(_) => return Err(Reason::Invalid),
             Op::Guard => {
@@ -563,28 +557,7 @@ impl Vm {
             }
             #[cfg(feature = "bindings")]
             Op::CallHost(host_id) => {
-                let (export_name, route, export_id) = {
-                    let name = self
-                        .program
-                        .mir()
-                        .host_functions
-                        .get(*host_id as usize)
-                        .ok_or(Reason::Invalid)?;
-                    match self
-                        .bindings
-                        .resolve_id(name)
-                        .and_then(|id| self.bindings.lookup_by_id(id).map(|e| (id, e)))
-                    {
-                        Some((id, export)) => (export.name(), export.kind(), id),
-                        None => {
-                            return Err(Reason::Host {
-                                name: "<host>",
-                                route: crate::bindings::Kind::Effect,
-                                error: crate::bindings::Error::Denied,
-                            });
-                        }
-                    }
-                };
+                let (export_name, route, export_id) = self.host_export(*host_id)?;
                 self.call_host_by_id(base, args, export_name, route, export_id)?
             }
             #[cfg(not(feature = "bindings"))]

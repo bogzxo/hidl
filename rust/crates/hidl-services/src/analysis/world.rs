@@ -1140,7 +1140,7 @@ impl Project {
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
                     place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
                 } else {
-                    place.open = D3.component(ty).is_none();
+                    place.open = D3.component(ty).or_else(|| D2.component(ty)).is_none();
                 }
             }
             _ => {}
@@ -1186,13 +1186,12 @@ impl Project {
     }
 }
 
-/// What is wrong about the 3D world in one file, apart from the [`Issue`]s. Nothing in a project without it.
+/// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
+/// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
 pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
     let workspace = *file.workspace(db);
-    if !is_3d(db, workspace) {
-        return vec![];
-    }
+    let in_3d = is_3d(db, workspace);
     let project = project_world(db, workspace);
     let ast = &queries::parse(db, file).ast;
     let path = file.path(db);
@@ -1225,23 +1224,24 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return vec![];
     }
     let engine = gameplay::engine_world();
-    let worlds: BTreeMap<_, _> = authored(db, file)
-        .behaviours
-        .iter()
-        .filter_map(|behaviour| {
+    let worlds = |wanted: bool| -> BTreeMap<_, _> {
+        let of = |behaviour: &Behaviour| {
             let start = behaviour.span.start;
-            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d)?;
+            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d == wanted)?;
             Some((start, project.world(scope)))
-        })
-        .collect();
+        };
+        authored(db, file).behaviours.iter().filter_map(of).collect()
+    };
     let types = queries::types(db, file);
-    let mut findings = gameplay::check_script(
-        ast,
-        &|start| worlds.get(&start).unwrap_or(&engine),
-        &|byte| types.starting_at(byte).is_some(),
-        &project.declared,
-        strict,
-    );
+    let shadowed = |byte| types.starting_at(byte).is_some();
+    let flat = worlds(false);
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed);
+    if !in_3d {
+        return findings;
+    }
+    let worlds = worlds(true);
+    let world = |start| worlds.get(&start).unwrap_or(&engine);
+    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
     let folder = queries::package_root(db, workspace, path);
     findings.extend(world::check_annotations(ast, &|asset| {
         let asset = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
@@ -1547,13 +1547,13 @@ impl Analysis {
         is_3d(&self.db, self.workspace)
     }
 
-    /// Everything wrong about the 3D world in one file: what the editor shows, apart from what every project
-    /// is checked for. Nothing in a project without a 3D document.
+    /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
+    /// is checked for. Of a project without a 3D document it is what scripts do with the engine's components.
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
         if !self.is_3d() {
-            return Ok(vec![]);
+            return Ok(findings(db, file, strict).clone());
         }
         let mut result = vec![];
         if queries::is_document(path) {

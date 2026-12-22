@@ -16,15 +16,23 @@
 //! The host can write any value into a list a script typed, so compiled code
 //! compares the tag of every element it touches and never trusts the type.
 
-use crate::plan::{Dynamic, EnumPlan, Layouts, Operand, Recipe, RecordRecipe, Ty};
+use crate::getters::{Getter, getter};
+use crate::plan::{
+    Act, Check, Dynamic, EnumPlan, Exit, Kept, Layouts, Operand, Read, Recipe, RecordRecipe, Route,
+    Ty,
+};
 use hidl_compiler::mir::{
     BufferElem, Element, FnId, Global, Inst, SpatialOp, TrapKind, Type as MirType,
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
-    Closure, Handle, Object, Text, Value, Vm,
-    vm::{CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, spatial::reference},
+    Closure, Handle, Known, Object, Text, Value, Vm,
+    vm::{
+        Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
+        spatial::reference,
+    },
 };
+use smallvec::SmallVec;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::mem::{offset_of, size_of};
@@ -51,12 +59,48 @@ pub struct JitContext {
     absent: *const u8,
     /// Times this call entered the interpreter or resized a list.
     epoch: u64,
+    /// The heap's table of [`Known`] slots and the mask of its byte offsets.
+    known: *const Known,
+    known_mask: u64,
+    /// Instructions run so far, counted like the VM does, and how many may.
+    /// Compiled code only counts outside Release.
+    steps: u64,
+    step_limit: u64,
+    /// Frames below the function an outgoing call leads to.
+    depth: u64,
+    /// Where an [`Exit`] writes its values.
+    exit: *mut u64,
     /// Words passed to and returned from helpers.
     words: [u64; WORDS],
     // Not read by compiled code.
     vm: *mut Vm,
-    layouts: *const Layouts,
+    code: *const NativeCode,
     raised: Option<(Reason, Option<Site>)>,
+    /// The fault of an instruction that may not run again.
+    failed: Option<Reason>,
+    /// The value a route stopped with behind its act.
+    passed: Option<Value>,
+}
+impl JitContext {
+    /// Give the VM the step count before it runs something.
+    fn lend(&mut self, vm: &mut Vm) {
+        vm.set_steps(self.steps);
+    }
+    /// Catch up after the VM ran something.
+    fn resume(&mut self, vm: &mut Vm, layouts: &Layouts) {
+        self.steps = vm.steps();
+        self.exit = vm.exit_words(layouts.exit_words).as_mut_ptr();
+        self.find_known();
+    }
+    /// Note where the table of known slots is. The heap may have replaced it
+    /// whenever anything but compiled code and its helpers ran.
+    fn find_known(&mut self) {
+        // SAFETY: `vm` is the machine this call runs on, which nothing else
+        // uses while compiled code or one of its helpers has control.
+        let (known, mask) = unsafe { &mut *self.vm }.heap_mut().known_slots();
+        self.known = known;
+        self.known_mask = (mask * size_of::<Known>()) as u64;
+    }
 }
 pub(crate) mod field {
     use super::{JitContext, offset_of};
@@ -67,6 +111,12 @@ pub(crate) mod field {
     pub const GLOBALS: i32 = offset_of!(JitContext, globals) as i32;
     pub const ABSENT: i32 = offset_of!(JitContext, absent) as i32;
     pub const EPOCH: i32 = offset_of!(JitContext, epoch) as i32;
+    pub const KNOWN: i32 = offset_of!(JitContext, known) as i32;
+    pub const KNOWN_MASK: i32 = offset_of!(JitContext, known_mask) as i32;
+    pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
+    pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
+    pub const DEPTH: i32 = offset_of!(JitContext, depth) as i32;
+    pub const EXIT: i32 = offset_of!(JitContext, exit) as i32;
     pub const WORDS: i32 = offset_of!(JitContext, words) as i32;
 }
 
@@ -105,11 +155,19 @@ pub(crate) fn inline_layout(ty: Ty) -> Option<(u8, i32)> {
     })
 }
 
+/// Where a handle sits in a [`Value`]: slot and generation, then the branch.
+pub(crate) const HANDLE: usize = 4;
+/// The tag byte of an instance.
+pub(crate) fn object_tag() -> u8 {
+    tag_of(&Value::Object(Handle::from_bits(0, 0)))
+}
+
 /// Version of the native ABI between compiled code and the runtime helpers it
 /// calls. Change it when a helper changes its meaning without changing a layout.
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
-/// lists, tables and helpers. Version 3 adds values without a type.
-pub const ABI_VERSION: u32 = 3;
+/// lists, tables and helpers. Version 3 adds values without a type, version 4
+/// the table of known slots, version 5 the exits, version 6 the routes.
+pub const ABI_VERSION: u32 = 6;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -129,6 +187,11 @@ pub fn fingerprint(version: u32) -> u64 {
         GLOBAL,
         WORDS,
         CLASS_TAG as usize,
+        size_of::<Known>(),
+        offset_of!(Known, kind),
+        offset_of!(Known, slots),
+        HANDLE,
+        usize::from(object_tag()),
     ];
     for ty in [Ty::Bool, Ty::Int, Ty::F32, Ty::F64, Ty::Vec(2), Ty::Vec(3)] {
         let (tag, offset) = inline_layout(ty).expect("inline type");
@@ -324,6 +387,9 @@ pub struct Signature {
     /// Contents of the captured cells, after the parameters.
     pub captured: Vec<Ty>,
     pub result: Option<(Ty, bool)>,
+    /// Steps the function may run without looking at the budget, if it does
+    /// not look at all.
+    pub steps: u32,
 }
 
 /// What a caller needs besides the code. The JIT passes it on; an image
@@ -339,6 +405,11 @@ pub struct Tables {
     pub literals: Vec<RecordRecipe>,
     /// Indexed by the number passed to [`hidl_rt_dynamic`].
     pub dynamics: Vec<Dynamic>,
+    /// Indexed by the number passed to [`hidl_rt_route`].
+    pub routes: Vec<Route>,
+    /// Indexed by the number passed to [`hidl_rt_exit`]. Release has none.
+    pub exits: Vec<Exit>,
+    pub exit_words: usize,
     pub uses_core: bool,
 }
 
@@ -445,6 +516,181 @@ fn plain(types: Vec<Option<(Ty, bool)>>) -> Option<Vec<Ty>> {
     types.into_iter().map(|t| t.map(|t| t.0)).collect()
 }
 
+fn put_operand(out: &mut Vec<u8>, operand: &Operand) {
+    match operand {
+        Operand::Value(ty, nullable) => {
+            out.push(0);
+            put_ty(out, Some((*ty, *nullable)));
+        }
+        Operand::Null => out.push(1),
+        Operand::Text(text) => {
+            out.push(2);
+            put_text(out, text);
+        }
+        Operand::Func(id) => {
+            out.push(3);
+            put_u32(out, id.0 as usize);
+        }
+        Operand::Core(path) => {
+            out.push(4);
+            put_text(out, path);
+        }
+    }
+}
+fn take_operand(input: &mut &[u8], code: u8) -> Option<Operand> {
+    Some(match code {
+        0 => {
+            let (ty, nullable) = take_ty(input)??;
+            Operand::Value(ty, nullable)
+        }
+        1 => Operand::Null,
+        2 => Operand::Text(take_text(input)?),
+        3 => Operand::Func(FnId(take_u32(input)? as u32)),
+        4 => Operand::Core(take_text(input)?),
+        _ => return None,
+    })
+}
+
+fn put_operands(out: &mut Vec<u8>, operands: &[Operand]) {
+    put_u32(out, operands.len());
+    operands
+        .iter()
+        .for_each(|operand| put_operand(out, operand));
+}
+fn take_operands(input: &mut &[u8]) -> Option<Vec<Operand>> {
+    let n = take_count(input)?;
+    (0..n)
+        .map(|_| {
+            let code = take(input, 1)?[0];
+            take_operand(input, code)
+        })
+        .collect()
+}
+fn put_route(out: &mut Vec<u8>, route: &Route) {
+    put_u32(out, route.function.0 as usize);
+    put_operands(out, route.start.as_slice());
+    put_u32(out, route.reads.len());
+    for read in &route.reads {
+        put_u32(out, read.inst as usize);
+        put_text(out, &read.name);
+        // No number is no class.
+        let (class, slot) = read.slot.map_or((0, 0), |(class, slot)| (class + 1, slot));
+        put_u32(out, class as usize);
+        put_u32(out, usize::from(slot));
+    }
+    match &route.act {
+        None => out.push(0),
+        Some((inst, act)) => {
+            out.push(match act {
+                Act::Put { .. } => 1,
+                Act::Index { .. } => 2,
+                Act::Call { .. } => 3,
+                Act::Host { .. } => 4,
+            });
+            put_u32(out, *inst as usize);
+            match act {
+                Act::Put { name, value, .. } => {
+                    put_text(out, name);
+                    put_operand(out, value);
+                }
+                Act::Index { key, .. } => put_operand(out, key),
+                Act::Call { args, .. } => put_operands(out, args),
+                Act::Host { host, args } => {
+                    put_u32(out, *host as usize);
+                    put_operands(out, args);
+                }
+            }
+        }
+    }
+    match route.check {
+        None => out.push(0),
+        Some((inst, check)) => {
+            out.push(match check {
+                Check::Guard(_) => 1,
+                Check::Cast(_) => 2,
+                Check::Null => 3,
+            });
+            put_u32(out, inst as usize);
+            match check {
+                Check::Guard(ty) => put_ty(out, ty.map(|ty| (ty, false))),
+                Check::Cast(ty) => put_ty(out, Some((ty, false))),
+                Check::Null => {}
+            }
+        }
+    }
+    put_ty(out, route.result);
+}
+fn take_route(input: &mut &[u8]) -> Option<Route> {
+    let function = FnId(take_u32(input)? as u32);
+    let start = take_operands(input)?.pop();
+    let n = take_count(input)?;
+    let reads = (0..n).map(|_| {
+        let inst = take_u32(input)? as u32;
+        let name = take_text(input)?;
+        let class = (take_u32(input)? as u32).checked_sub(1);
+        let slot = take_u32(input)? as u16;
+        Some(Read {
+            inst,
+            name,
+            slot: class.map(|class| (class, slot)),
+            hint: Hint::default(),
+        })
+    });
+    let reads = reads.collect::<Option<_>>()?;
+    let act = match take(input, 1)?[0] {
+        0 => None,
+        kind => {
+            let inst = take_u32(input)? as u32;
+            let operand = |input: &mut &[u8]| {
+                let code = take(input, 1)?[0];
+                take_operand(input, code)
+            };
+            let act = match kind {
+                1 => Act::Put {
+                    name: take_text(input)?,
+                    value: operand(input)?,
+                    hint: Hint::default(),
+                },
+                2 => Act::Index {
+                    key: operand(input)?,
+                    hint: Hint::default(),
+                },
+                3 => Act::Call {
+                    args: take_operands(input)?,
+                    hint: Hint::default(),
+                },
+                4 => Act::Host {
+                    host: take_u32(input)? as u32,
+                    args: take_operands(input)?,
+                },
+                _ => return None,
+            };
+            Some((inst, act))
+        }
+    };
+    let check = match take(input, 1)?[0] {
+        0 => None,
+        kind => {
+            let inst = take_u32(input)? as u32;
+            let check = match kind {
+                1 => Check::Guard(take_ty(input)?.map(|(ty, _)| ty)),
+                2 => Check::Cast(take_ty(input)??.0),
+                3 => Check::Null,
+                _ => return None,
+            };
+            Some((inst, check))
+        }
+    };
+    Some(Route {
+        function,
+        start,
+        reads,
+        act,
+        check,
+        result: take_ty(input)?,
+    })
+}
+
 impl Tables {
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.push(u8::from(self.uses_core));
@@ -454,6 +700,7 @@ impl Tables {
             put_types(out, s.params.iter().map(|&t| Some((t, false))));
             put_types(out, s.captured.iter().map(|&t| Some((t, false))));
             put_ty(out, s.result);
+            put_u32(out, s.steps as usize);
         }
         put_u32(out, self.sites.len());
         for (id, sites) in &self.sites {
@@ -486,28 +733,41 @@ impl Tables {
             put_u32(out, dynamic.inst.map_or(0, |i| i as usize + 1));
             put_u32(out, dynamic.args.len());
             for arg in &dynamic.args {
-                match arg {
-                    Operand::Value(ty, nullable) => {
-                        out.push(0);
+                put_operand(out, arg);
+            }
+            put_ty(out, dynamic.result);
+            out.push(u8::from(dynamic.moves));
+        }
+        put_u32(out, self.routes.len());
+        self.routes.iter().for_each(|route| put_route(out, route));
+        put_u32(out, self.exit_words);
+        put_u32(out, self.exits.len());
+        for exit in &self.exits {
+            put_u32(out, exit.function.0 as usize);
+            put_u32(out, exit.pc as usize);
+            put_u32(out, exit.values.len());
+            for (register, kept, loose) in &exit.values {
+                put_u32(out, *register as usize);
+                out.push(u8::from(*loose));
+                match kept {
+                    Kept::Plain(operand) => put_operand(out, operand),
+                    Kept::Cell(ty) => {
+                        out.push(5);
+                        put_ty(out, Some((*ty, false)));
+                    }
+                    Kept::Method(ty, nullable, name) => {
+                        out.push(6);
                         put_ty(out, Some((*ty, *nullable)));
+                        put_text(out, name);
                     }
-                    Operand::Null => out.push(1),
-                    Operand::Text(text) => {
-                        out.push(2);
-                        put_text(out, text);
-                    }
-                    Operand::Func(id) => {
-                        out.push(3);
-                        put_u32(out, id.0 as usize);
-                    }
-                    Operand::Core(path) => {
-                        out.push(4);
-                        put_text(out, path);
+                    Kept::Passed => out.push(8),
+                    Kept::Literal(ty, bits) => {
+                        out.push(7);
+                        put_ty(out, Some((*ty, false)));
+                        out.extend(bits.to_le_bytes());
                     }
                 }
             }
-            put_ty(out, dynamic.result.map(|ty| (ty, false)));
-            out.push(u8::from(dynamic.moves));
         }
     }
     /// Read the tables off the front of `input`.
@@ -522,6 +782,7 @@ impl Tables {
                 params: plain(take_types(input)?)?,
                 captured: plain(take_types(input)?)?,
                 result: take_ty(input)?,
+                steps: take_u32(input)? as u32,
             };
             out.signatures.insert(id, signature);
         }
@@ -557,24 +818,48 @@ impl Tables {
             let inst = (take_u32(input)? as u32).checked_sub(1);
             let n = take_count(input)?;
             let args = (0..n).map(|_| {
-                Some(match take(input, 1)?[0] {
-                    0 => {
-                        let (ty, nullable) = take_ty(input)??;
-                        Operand::Value(ty, nullable)
-                    }
-                    1 => Operand::Null,
-                    2 => Operand::Text(take_text(input)?),
-                    3 => Operand::Func(FnId(take_u32(input)? as u32)),
-                    4 => Operand::Core(take_text(input)?),
-                    _ => return None,
-                })
+                let code = take(input, 1)?[0];
+                take_operand(input, code)
             });
             out.dynamics.push(Dynamic {
                 function,
                 inst,
                 args: args.collect::<Option<_>>()?,
-                result: take_ty(input)?.map(|(ty, _)| ty),
+                result: take_ty(input)?,
                 moves: take(input, 1)?[0] != 0,
+            });
+        }
+        for _ in 0..take_count(input)? {
+            out.routes.push(take_route(input)?);
+        }
+        out.exit_words = take_u32(input)?;
+        for _ in 0..take_count(input)? {
+            let function = FnId(take_u32(input)? as u32);
+            let pc = take_u32(input)? as u32;
+            let n = take_count(input)?;
+            let values = (0..n).map(|_| {
+                let register = take_u32(input)? as u32;
+                let loose = take(input, 1)?[0] != 0;
+                let kept = match take(input, 1)?[0] {
+                    5 => Kept::Cell(take_ty(input)??.0),
+                    6 => {
+                        let (ty, nullable) = take_ty(input)??;
+                        Kept::Method(ty, nullable, take_text(input)?)
+                    }
+                    7 => {
+                        let ty = take_ty(input)??.0;
+                        Kept::Literal(ty, u64::from_le_bytes(take(input, 8)?.try_into().ok()?))
+                    }
+                    8 => Kept::Passed,
+                    code => Kept::Plain(take_operand(input, code)?),
+                };
+                Some((register, kept, loose))
+            });
+            let values = values.collect::<Option<_>>()?;
+            out.exits.push(Exit {
+                function,
+                pc,
+                values,
             });
         }
         Some(out)
@@ -585,6 +870,8 @@ impl Tables {
 pub struct NativeCode {
     layouts: Layouts,
     entries: Vec<Option<(Entry, Signature)>>,
+    /// The functions among them that a call need not enter.
+    getters: Vec<Option<Getter>>,
     sites: BTreeMap<FnId, Vec<FaultSite>>,
     uses_core: bool,
     /// Whatever keeps the machine code mapped.
@@ -629,13 +916,26 @@ impl NativeCode {
         layouts.calls = tables.calls;
         layouts.literals = tables.literals;
         layouts.dynamics = tables.dynamics;
+        layouts.routes = tables.routes;
+        layouts.exits = tables.exits;
+        layouts.exit_words = tables.exit_words;
+        let getters = program.mir().functions.values().zip(&entries);
+        let getters = getters.map(|(f, entry)| entry.as_ref().and_then(|_| getter(&layouts, f)));
         Self {
+            getters: getters.collect(),
             layouts,
             entries,
             sites: tables.sites,
             uses_core: tables.uses_core,
             _memory: memory,
         }
+    }
+
+    /// Whether the budget may end within a function that does not look at it.
+    pub fn out_of_steps(&self, vm: &Vm, id: FnId) -> bool {
+        let entry = self.entries.get(id.0 as usize).and_then(Option::as_ref);
+        let steps = entry.map_or(0, |(_, entry)| u64::from(entry.steps));
+        steps != 0 && vm.steps().saturating_add(steps) > vm.limits().steps
     }
 
     pub fn compiled(&self, id: FnId) -> bool {
@@ -654,6 +954,9 @@ impl NativeCode {
         let Some(Some((code, entry))) = self.entries.get(id.0 as usize) else {
             return NativeOutcome::Declined;
         };
+        if self.out_of_steps(vm, id) {
+            return NativeOutcome::Declined;
+        }
         // Compiled code folds literal globals, so they must have been set.
         if args.len() != entry.params.len()
             || !vm.is_initialized()
@@ -693,7 +996,11 @@ impl NativeCode {
                     .closure(h)
                     .ok()
                     .and_then(|c| c.captures.get(i).copied())
-                    .and_then(|cell| vm.heap().cell(cell).ok().cloned());
+                    .and_then(|cell| vm.heap().cell(cell).ok())
+                    .map(|v| match *v {
+                        Value::Object(h) => Value::Object(h),
+                        ref v => v.clone(),
+                    });
                 let Some(v) = content else {
                     return NativeOutcome::Declined;
                 };
@@ -704,7 +1011,7 @@ impl NativeCode {
         }
         let marker = 0u8;
         let here = std::ptr::addr_of!(marker) as u64;
-        let depth = vm.frames().len() as u64;
+        let depth = vm.depth() as u64;
         let max_depth = vm.limits().depth as u64;
         if depth >= max_depth {
             return NativeOutcome::Declined;
@@ -722,20 +1029,34 @@ impl NativeCode {
             globals: vm.global_slots().as_mut_ptr().cast(),
             absent: ABSENT.as_ptr().cast(),
             epoch: 0,
+            known: std::ptr::null(),
+            known_mask: 0,
+            steps: vm.steps(),
+            step_limit: vm.limits().steps,
+            depth,
+            exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
             words: [0; WORDS],
             vm: std::ptr::from_mut(vm),
-            layouts: &self.layouts,
+            code: self,
             raised: None,
+            failed: None,
+            passed: None,
         };
-        let mut out = [0u64; WORDS];
+        context.find_known();
+        let buffer = words.as_mut_ptr();
         // SAFETY: `code` is the wrapper `backend::lower_entry` emitted with this
         // signature. It reads the words of the parameters written above, writes
-        // at most the words of the result, and everything the context points
-        // to outlives the call. `vm` is not used here until it returns.
-        let status = unsafe { code(&mut context, words.as_ptr(), out.as_mut_ptr(), depth) };
+        // at most the words of the result once it is done with those, and
+        // everything the context points to outlives the call. `vm` is not used
+        // here until it returns.
+        let status = unsafe { code(&mut context, buffer, buffer, depth) };
         if outermost {
             *vm.native_stack_limit() = 0;
         }
+        if vm.leaving() {
+            return NativeOutcome::Left;
+        }
+        vm.set_steps(context.steps);
         if status != 0 {
             let (reason, site) = self.fault(status, &mut context);
             return NativeOutcome::Fault(reason, site);
@@ -744,11 +1065,11 @@ impl NativeCode {
             return NativeOutcome::Value(Value::Null);
         };
         let mut at = 0;
-        if nullable && out[0] != 0 {
+        if nullable && words[0] != 0 {
             return NativeOutcome::Value(Value::Null);
         }
         at += usize::from(nullable);
-        match self.layouts.read(vm, ty, &out, &mut at) {
+        match self.layouts.read(vm, ty, &words, &mut at) {
             Ok(v) => NativeOutcome::Value(v),
             Err(reason) => NativeOutcome::Fault(reason, NOWHERE),
         }
@@ -800,30 +1121,14 @@ impl Layouts {
         out: &mut [u64],
         at: &mut usize,
     ) -> bool {
+        if ty.plain() {
+            return write_plain(v, ty, out, at);
+        }
         let mut put = |w: u64| {
             out[*at] = w;
             *at += 1;
         };
-        let pack = |a: f32, b: f32| u64::from(a.to_bits()) | u64::from(b.to_bits()) << 32;
         match (ty, v) {
-            (Ty::Int, Value::Int(n)) => put(*n as u64),
-            (Ty::Bool, Value::Bool(b)) => put(u64::from(*b)),
-            (Ty::F32, Value::F32(x)) => put(u64::from(x.to_bits())),
-            (Ty::F64, Value::F64(x)) => put(x.to_bits()),
-            (Ty::Vec(2), Value::Vec2([x, y])) => put(pack(*x, *y)),
-            (Ty::Vec(3), Value::Vec3([x, y, z])) => {
-                put(pack(*x, *y));
-                put(pack(*z, 0.0));
-            }
-            (Ty::Vec(4), Value::Vec4(v)) | (Ty::Quat, Value::Quat(v)) => {
-                put(pack(v[0], v[1]));
-                put(pack(v[2], v[3]));
-            }
-            (Ty::Mat4, Value::Mat4(m)) => {
-                for &[a, b] in m.as_chunks().0 {
-                    put(pack(a, b));
-                }
-            }
             (Ty::Buf(elem), Value::Buffer(h)) => {
                 let Ok((actual, ptr, len)) = vm.heap_mut().buffer_raw_mut(*h) else {
                     return false;
@@ -974,8 +1279,8 @@ impl Layouts {
     fn slots(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> u64 {
         let count = self.classes[class as usize].slots;
         vm.heap_mut()
-            .tagged_slots(h, CLASS_TAG | class, count)
-            .map_or(ABSENT.as_ptr() as u64, |s| s.as_mut_ptr() as u64)
+            .learn_slots(h, CLASS_TAG | class, count)
+            .map_or(ABSENT.as_ptr() as u64, |s| s as u64)
     }
 
     /// Address of the first field of a record that has them in declared order,
@@ -1115,12 +1420,123 @@ fn make_variant(vm: &mut Vm, id: u32, plan: &EnumPlan, words: &[u64]) -> Result<
 unsafe fn parts<'a>(cx: *mut JitContext) -> (&'a mut Vm, &'a Layouts, &'a mut JitContext) {
     unsafe {
         let cx = &mut *cx;
-        (&mut *cx.vm, &*cx.layouts, cx)
+        (&mut *cx.vm, &(*cx.code).layouts, cx)
     }
 }
 fn raise(cx: &mut JitContext, reason: Reason) -> u64 {
     cx.raised = Some((reason, None));
     1
+}
+
+/// Report why the VM did not finish something it ran for compiled code.
+fn broken(cx: &mut JitContext, why: Broken) -> u64 {
+    match why {
+        Broken::Refused(reason) => raise(cx, reason),
+        Broken::Failed(reason) => {
+            cx.failed = Some(reason.clone());
+            raise(cx, reason)
+        }
+        Broken::Fault(reason, site) => {
+            cx.raised = Some((reason, Some(site)));
+            1
+        }
+        Broken::Left => 1,
+    }
+}
+
+/// Hand the frame of an [`Exit`] to the interpreter. `steps` counts the
+/// instructions before it. What the first of several frames does next is the
+/// interpreter's business: it runs the instruction the frame is at, with
+/// whatever fault that brings, unless a part of it happened already.
+pub(crate) unsafe extern "C" fn hidl_rt_exit(cx: *mut JitContext, exit: u32, steps: u64) -> u64 {
+    let (vm, layouts, cx) = unsafe { parts(cx) };
+    let exit = &layouts.exits[exit as usize];
+    cx.raised = None;
+    let failed = cx.failed.take();
+    if !vm.leaving() {
+        match failed {
+            Some(reason) => {
+                vm.set_steps(cx.steps);
+                vm.leave_with(reason);
+            }
+            // The interpreter goes on with what came of a call.
+            None if cx.passed.is_some() => vm.set_steps(cx.steps),
+            None => vm.set_steps(steps),
+        }
+    }
+    let passed = cx.passed.take();
+    let words = vm.exit_words(layouts.exit_words).to_vec();
+    let mut at = 0;
+    let mut values = Vec::with_capacity(exit.values.len());
+    for (register, kept, loose) in &exit.values {
+        if *kept == Kept::Passed {
+            values.extend(passed.clone().map(|v| (*register, v)));
+            continue;
+        }
+        let v = kept_value(vm, layouts, kept, &words, &mut at).unwrap_or_else(|reason| {
+            // Only a full heap gets here.
+            vm.leave_with(reason);
+            Value::Null
+        });
+        values.push((*register, if *loose { one_nan(v) } else { v }));
+    }
+    vm.leave_frame(exit.function, exit.pc, values);
+    1
+}
+/// The value with every NaN as the interpreter has it.
+fn one_nan(v: Value) -> Value {
+    use hidl_runtime::{canonical_f32 as f, canonical_f64};
+    match v {
+        Value::F32(x) => Value::F32(f(x)),
+        Value::F64(x) => Value::F64(canonical_f64(x)),
+        Value::Vec2(v) => Value::Vec2(v.map(f)),
+        Value::Vec3(v) => Value::Vec3(v.map(f)),
+        Value::Vec4(v) => Value::Vec4(v.map(f).into()),
+        Value::Quat(v) => Value::Quat(v.map(f).into()),
+        Value::Mat4(v) => Value::Mat4(v.map(f).into()),
+        v => v,
+    }
+}
+fn kept_value(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    kept: &Kept,
+    words: &[u64],
+    at: &mut usize,
+) -> Result<Value, Reason> {
+    let mut typed = |vm: &mut Vm, ty, nullable| {
+        let null = nullable && words[*at] != 0;
+        *at += usize::from(nullable);
+        let start = *at;
+        if null {
+            *at += layouts.words(ty);
+            return Ok(Value::Null);
+        }
+        let v = layouts.read(vm, ty, words, at)?;
+        debug_assert_eq!(*at - start, layouts.words(ty));
+        Ok(v)
+    };
+    match kept {
+        Kept::Plain(Operand::Value(ty, nullable)) => typed(vm, *ty, *nullable),
+        Kept::Literal(ty, bits) => layouts.read(vm, *ty, &[*bits], &mut 0),
+        Kept::Plain(Operand::Null) | Kept::Passed => Ok(Value::Null),
+        Kept::Plain(Operand::Text(text)) => vm.create_text(text),
+        Kept::Plain(Operand::Func(id)) => vm.create_function(*id),
+        Kept::Plain(Operand::Core(path)) => vm.core_member(path),
+        Kept::Cell(ty) => {
+            let content = typed(vm, *ty, false)?;
+            Ok(Value::Cell(vm.heap_mut().alloc_cell(content)?))
+        }
+        Kept::Method(ty, nullable, name) => Ok(match typed(vm, *ty, *nullable)? {
+            Value::Object(h) => vm
+                .heap()
+                .object(h)?
+                .get(name)
+                .cloned()
+                .unwrap_or(Value::Null),
+            _ => Value::Null,
+        }),
+    }
 }
 
 /// Slots of an instance, looked up again after the interpreter ran.
@@ -1198,11 +1614,48 @@ fn list(key: u64, branch: u64) -> Value {
 }
 /// Leave the words of a value that has to be a `ty`.
 fn give(vm: &mut Vm, layouts: &Layouts, cx: &mut JitContext, v: &Value, ty: Ty) -> u64 {
-    if layouts.write(vm, v, ty, &mut cx.words, &mut 0) {
+    give_at(vm, layouts, cx, v, ty, 0)
+}
+/// [`give`] for a value that may be null, which the first word says.
+fn give_or_null(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    cx: &mut JitContext,
+    v: &Value,
+    (ty, nullable): (Ty, bool),
+) -> u64 {
+    if !nullable {
+        return give(vm, layouts, cx, v, ty);
+    }
+    let null = matches!(v, Value::Null);
+    cx.words[0] = u64::from(null);
+    if null {
+        return 0;
+    }
+    give_at(vm, layouts, cx, v, ty, 1)
+}
+fn give_at(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    cx: &mut JitContext,
+    v: &Value,
+    ty: Ty,
+    mut at: usize,
+) -> u64 {
+    if layouts.write(vm, v, ty, &mut cx.words, &mut at) {
         return 0;
     }
     let reason = vm.check_type(v, ty.mir()).err();
     raise(cx, reason.unwrap_or(Reason::Invalid))
+}
+
+/// [`give`] for the result of something that must not run again.
+fn given(vm: &mut Vm, layouts: &Layouts, cx: &mut JitContext, v: &Value, ty: Ty) -> u64 {
+    let status = give(vm, layouts, cx, v, ty);
+    if status != 0 {
+        cx.failed = cx.raised.as_ref().map(|(reason, _)| reason.clone());
+    }
+    status
 }
 
 /// Address (returned) and length (first word) of a list, looked up again.
@@ -1235,32 +1688,6 @@ pub(crate) unsafe extern "C" fn hidl_rt_list_get(
     match unpack_ty(ty) {
         Some(ty) => give(vm, layouts, cx, &v, ty),
         None => raise(cx, Reason::Invalid),
-    }
-}
-
-/// The usual case of [`hidl_rt_list_get`] for a class: leave the handle of the
-/// instance at `item` and return the address of its slots, or 0 for anything
-/// but an instance with exactly the declared members.
-///
-/// SAFETY: as for [`hidl_rt_list_get`].
-pub(crate) unsafe extern "C" fn hidl_rt_list_slots(
-    cx: *mut JitContext,
-    item: *const Value,
-    class: u32,
-) -> u64 {
-    let (vm, layouts, cx) = unsafe { parts(cx) };
-    let &Value::Object(h) = (unsafe { &*item }) else {
-        return 0;
-    };
-    let count = layouts.classes[class as usize].slots;
-    match vm.heap_mut().tagged_slots(h, CLASS_TAG | class, count) {
-        Some(slots) => {
-            let (key, branch) = h.to_bits();
-            cx.words[0] = key;
-            cx.words[1] = u64::from(branch);
-            slots.as_mut_ptr() as u64
-        }
-        None => 0,
     }
 }
 
@@ -1320,7 +1747,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_list_pop(
     };
     cx.epoch += 1;
     match vm.pop_list(&list(key, branch.into()), ty.mir()) {
-        Ok(v) => give(vm, layouts, cx, &v, ty),
+        Ok(v) => given(vm, layouts, cx, &v, ty),
         Err(reason) => raise(cx, reason),
     }
 }
@@ -1596,14 +2023,22 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
         }
     };
+    if bound.is_none() {
+        let refused = args
+            .iter()
+            .enumerate()
+            .find_map(|(i, v)| vm.admit(id, i, v).err());
+        if let Some(reason) = refused {
+            return raise(cx, reason);
+        }
+    }
     cx.epoch += 1;
+    cx.lend(vm);
     let outcome = match bound {
-        Some(c) => match vm.call_bound(c, &args) {
-            Ok(v) => Ok(v),
-            Err(reason) => return raise(cx, reason),
-        },
-        None => vm.call_nested(id, &args, closure),
+        Some(c) => vm.call_bound(c, &args).map_err(Broken::Failed),
+        None => vm.call_nested(id, &args, closure, cx.depth as usize),
     };
+    cx.resume(vm, layouts);
     match outcome {
         Ok(v) => {
             let Some((ty, nullable)) = recipe.result else {
@@ -1619,7 +2054,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
             let word = at;
             if !layouts.write(vm, &v, ty, &mut cx.words, &mut at) {
-                return raise(cx, Reason::Invalid);
+                return broken(cx, Broken::Failed(Reason::Invalid));
             }
             if ty == Ty::Any {
                 // The caller moves it before it claims anything.
@@ -1627,10 +2062,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
             0
         }
-        Err((reason, site)) => {
-            cx.raised = Some((reason, Some(site)));
-            1
-        }
+        Err(why) => broken(cx, why),
     }
 }
 
@@ -1663,22 +2095,82 @@ pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u3
     let recipe = &layouts.dynamics[dynamic as usize];
     cx.epoch += u64::from(recipe.moves);
     let scratch = vm.claim_registers(recipe.args.len());
+    cx.lend(vm);
     let done = dynamic_inst(vm, layouts, cx, recipe, scratch);
     vm.release_registers(scratch);
+    cx.resume(vm, layouts);
     let v = match done {
         Ok(v) => v,
-        Err(raised) => {
-            cx.raised = Some(raised);
-            return 1;
-        }
+        // It only looked at something, so it may run again.
+        Err(Broken::Failed(reason)) if !recipe.moves => return raise(cx, reason),
+        Err(why) => return broken(cx, why),
     };
     match recipe.result {
         None => 0,
-        Some(Ty::Any) => {
+        Some((Ty::Any, _)) => {
             *vm.register(to as usize) = v;
             0
         }
-        Some(ty) => give(vm, layouts, cx, &v, ty),
+        Some(ty) => {
+            let status = give_or_null(vm, layouts, cx, &v, ty);
+            if status != 0 && recipe.moves {
+                cx.failed = cx.raised.as_ref().map(|(reason, _)| reason.clone());
+            }
+            status
+        }
+    }
+}
+/// Write the words of a value whose type is [`Ty::plain`], if it is of that type.
+#[inline]
+fn write_plain(v: &Value, ty: Ty, out: &mut [u64], at: &mut usize) -> bool {
+    let mut put = |w: u64| {
+        out[*at] = w;
+        *at += 1;
+    };
+    let pack = |a: f32, b: f32| u64::from(a.to_bits()) | u64::from(b.to_bits()) << 32;
+    match (ty, v) {
+        (Ty::Int, Value::Int(n)) => put(*n as u64),
+        (Ty::Bool, Value::Bool(b)) => put(u64::from(*b)),
+        (Ty::F32, Value::F32(x)) => put(u64::from(x.to_bits())),
+        (Ty::F64, Value::F64(x)) => put(x.to_bits()),
+        (Ty::Vec(2), Value::Vec2([x, y])) => put(pack(*x, *y)),
+        (Ty::Vec(3), Value::Vec3([x, y, z])) => {
+            put(pack(*x, *y));
+            put(pack(*z, 0.0));
+        }
+        (Ty::Vec(4), Value::Vec4(v)) | (Ty::Quat, Value::Quat(v)) => {
+            put(pack(v[0], v[1]));
+            put(pack(v[2], v[3]));
+        }
+        (Ty::Mat4, Value::Mat4(m)) => {
+            for &[a, b] in m.as_chunks().0 {
+                put(pack(a, b));
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The value of an operand, whose words begin at `at`.
+fn operand(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    operand: &Operand,
+    words: &[u64],
+    at: &mut usize,
+) -> Result<Value, Reason> {
+    match operand {
+        Operand::Value(ty, nullable) => {
+            let null = *nullable && words[*at] != 0;
+            *at += usize::from(*nullable);
+            let v = layouts.read(vm, *ty, words, at)?;
+            Ok(if null { Value::Null } else { v })
+        }
+        Operand::Null => Ok(Value::Null),
+        Operand::Text(text) => vm.literal(text),
+        Operand::Func(id) => vm.create_function(*id),
+        Operand::Core(path) => vm.core_member(path),
     }
 }
 fn dynamic_inst(
@@ -1687,36 +2179,635 @@ fn dynamic_inst(
     cx: &JitContext,
     recipe: &Dynamic,
     scratch: usize,
-) -> Result<Value, (Reason, Option<Site>)> {
-    let here = |reason| (reason, None);
+) -> Result<Value, Broken> {
+    let here = Broken::Refused;
     let mut registers = [0; WORDS];
     let mut at = 0;
     for (i, arg) in recipe.args.iter().enumerate() {
         let register = scratch + i;
         registers[i] = register as u32;
-        let v = match arg {
-            // It is in a register already.
-            Operand::Value(Ty::Any, _) if cx.words[at] as i64 != NO_REGISTER => {
-                registers[i] = cx.words[at] as u32;
-                at += 1;
-                continue;
-            }
-            Operand::Value(ty, nullable) => {
-                let null = *nullable && cx.words[at] != 0;
-                at += usize::from(*nullable);
-                let v = layouts.read(vm, *ty, &cx.words, &mut at).map_err(here)?;
-                if null { Value::Null } else { v }
-            }
-            Operand::Null => Value::Null,
-            Operand::Text(text) => vm.create_text(text).map_err(here)?,
-            Operand::Func(id) => vm.create_function(*id).map_err(here)?,
-            Operand::Core(path) => vm.core_member(path).map_err(here)?,
-        };
+        // It is in a register already.
+        if matches!(arg, Operand::Value(Ty::Any, _)) && cx.words[at] as i64 != NO_REGISTER {
+            registers[i] = cx.words[at] as u32;
+            at += 1;
+            continue;
+        }
+        let v = operand(vm, layouts, arg, &cx.words, &mut at).map_err(here)?;
         *vm.register(register) = v;
     }
     match recipe.inst {
-        Some(inst) => vm.run_dynamic(recipe.function, Inst(inst), &registers[..recipe.args.len()]),
+        Some(inst) => {
+            let args = &registers[..recipe.args.len()];
+            vm.run_dynamic(recipe.function, Inst(inst), args, cx.depth as usize)
+        }
         None => Ok(vm.register(registers[0] as usize).clone()),
+    }
+}
+
+/// What a [`Route`] could not do. The number is what [`hidl_rt_route`] returns.
+#[repr(u64)]
+enum Stop {
+    /// Nothing happened yet, so it can start again.
+    Before = 1,
+    /// In the call or by it.
+    During = 2,
+    /// The call is done, and its result is not what it has to be.
+    After = 3,
+}
+/// Keep the reason and the place of an instruction that failed.
+fn stop(vm: &Vm, cx: &mut JitContext, route: &Route, inst: u32, reason: Reason, how: Stop) -> Stop {
+    if !matches!(how, Stop::Before) {
+        cx.failed = Some(reason.clone());
+    }
+    let f = &vm.program().mir().functions[route.function];
+    let site = Site {
+        file: f.source.0 as usize,
+        span: f.insts[Inst(inst)].span,
+    };
+    cx.raised = Some((reason, Some(site)));
+    how
+}
+/// Run one instruction of a route by the interpreter's rules.
+fn plainly(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    cx: &mut JitContext,
+    route: &Route,
+    inst: u32,
+    args: &[Value],
+) -> Result<Value, Broken> {
+    let mut registers = [0; WORDS];
+    let scratch = vm.claim_registers(args.len());
+    for (i, arg) in args.iter().enumerate() {
+        registers[i] = (scratch + i) as u32;
+        *vm.register(scratch + i) = arg.clone();
+    }
+    cx.lend(vm);
+    let depth = cx.depth as usize;
+    let done = vm.run_dynamic(route.function, Inst(inst), &registers[..args.len()], depth);
+    vm.release_registers(scratch);
+    cx.resume(vm, layouts);
+    done
+}
+
+/// Go a [`Route`]. The word buffer holds its operands and gets its result if
+/// that has a type. One without goes to the register `to`. Returns zero or a
+/// [`Stop`].
+pub(crate) unsafe extern "C" fn hidl_rt_route(cx: *mut JitContext, route: u32, to: u64) -> u64 {
+    let (vm, layouts, _) = unsafe { parts(cx) };
+    let route = &layouts.routes[route as usize];
+    // SAFETY: the context of the running call.
+    let found = match unsafe { follow(cx, route) } {
+        Ok(Some(v)) => v,
+        // It is in the word buffer already.
+        Ok(None) => return 0,
+        Err(how) => return how as u64,
+    };
+    let (_, _, cx) = unsafe { parts(cx) };
+    match route.result {
+        None => 0,
+        Some((Ty::Any, _)) => {
+            *vm.register(to as usize) = found;
+            0
+        }
+        Some(ty) => match give_or_null(vm, layouts, cx, &found, ty) {
+            0 => 0,
+            _ if matches!(&route.act, Some((_, Act::Call { .. } | Act::Host { .. }))) => {
+                cx.failed = cx.raised.as_ref().map(|(reason, _)| reason.clone());
+                Stop::During as u64
+            }
+            _ => Stop::Before as u64,
+        },
+    }
+}
+
+/// The [`operand`] a route begins with, most often an object.
+#[inline(always)]
+fn begin(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    start: &Operand,
+    words: &[u64; WORDS],
+    at: &mut usize,
+) -> Result<Value, Reason> {
+    match start {
+        Operand::Value(Ty::Class(_), false) => {
+            *at = 3;
+            Ok(object(words[0], words[1] as u32))
+        }
+        Operand::Value(Ty::Any, false) if words[0] as i64 != NO_REGISTER => {
+            *at = 1;
+            Ok(match vm.register(words[0] as usize) {
+                &mut Value::Object(h) => Value::Object(h),
+                v => v.clone(),
+            })
+        }
+        _ => operand(vm, layouts, start, words, at),
+    }
+}
+
+/// The value at the end of a route, or nothing if its words are in the buffer.
+///
+/// # Safety
+///
+/// `cx` is the context of the running call. Nothing else borrows it.
+unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, Stop> {
+    let context = cx;
+    let (vm, layouts, cx) = unsafe { parts(context) };
+    let mut at = 0;
+    let first = route.start.as_ref();
+    let mut v = match first.map(|start| begin(vm, layouts, start, &cx.words, &mut at)) {
+        None => Value::Null,
+        Some(Ok(v)) => v,
+        // Only a full heap gets here.
+        Some(Err(reason)) => {
+            cx.raised = Some((reason, None));
+            return Err(Stop::Before);
+        }
+    };
+    // The type of the value read last, if that is all there is to it.
+    let end = match (&route.act, route.check, route.result) {
+        (None, None, Some((ty, false))) if ty.plain() => Some(ty),
+        (None, Some((_, Check::Cast(to) | Check::Guard(Some(to)))), Some((ty, false)))
+            if to == ty =>
+        {
+            Some(ty)
+        }
+        _ => None,
+    };
+    let mut reads = route.reads.as_slice();
+    if let Value::Object(mut h) = v {
+        // From object to object by their handles.
+        let heap = vm.heap();
+        v = loop {
+            let [read, rest @ ..] = reads else {
+                break Value::Object(h);
+            };
+            if read.slot.is_some() {
+                break Value::Object(h);
+            }
+            match heap.hinted_field(h, &read.name, &read.hint) {
+                None => break Value::Object(h),
+                Some(&Value::Object(next)) => h = next,
+                Some(next) => {
+                    if rest.is_empty()
+                        && let Some(ty) = end
+                        && write_plain(next, ty, &mut cx.words, &mut 0)
+                    {
+                        return Ok(None);
+                    }
+                    reads = rest;
+                    break next.clone();
+                }
+            }
+            reads = rest;
+        };
+    }
+    for read in reads {
+        let next = match (&v, read.slot) {
+            (&Value::Object(h), None) => vm.heap().hinted_field(h, &read.name, &read.hint).cloned(),
+            (_, Some((class, slot))) => vm.read_slot(&v, class, slot).ok(),
+            _ => None,
+        };
+        v = match next {
+            Some(next) => next,
+            None => match plainly(vm, layouts, cx, route, read.inst, &[v]) {
+                Ok(next) => next,
+                Err(Broken::Refused(why) | Broken::Failed(why) | Broken::Fault(why, _)) => {
+                    return Err(stop(vm, cx, route, read.inst, why, Stop::Before));
+                }
+                Err(Broken::Left) => return Err(Stop::Before),
+            },
+        };
+    }
+    let mut glanced = None;
+    // The acts that are most often plain.
+    match (&route.act, &v) {
+        (Some((inst, Act::Put { name, value, hint })), &Value::Object(h)) => {
+            let from = at;
+            match operand(vm, layouts, value, &cx.words, &mut at) {
+                Ok(value) => match vm.heap_mut().hinted_set(h, name, hint, value) {
+                    Ok(()) => return Ok(None),
+                    Err(_) => at = from,
+                },
+                Err(why) => return Err(stop(vm, cx, route, *inst, why, Stop::Before)),
+            }
+        }
+        (
+            Some((
+                _,
+                Act::Index {
+                    key: Operand::Text(key),
+                    hint,
+                },
+            )),
+            &Value::Map(h),
+        ) if route.check.is_none()
+            && let Some((ty, true)) = route.result =>
+        {
+            match vm.heap().hinted_entry(h, key, hint) {
+                Some(Value::Null) => {
+                    cx.words[0] = 1;
+                    return Ok(None);
+                }
+                Some(entry) if write_plain(entry, ty, &mut cx.words, &mut 1) => {
+                    cx.words[0] = 0;
+                    return Ok(None);
+                }
+                _ => {}
+            }
+        }
+        (Some((_, Act::Call { args, hint })), &Value::Closure(h)) => {
+            // SAFETY: the code of the running call.
+            let code = unsafe { &*cx.code };
+            match glance(vm, code, cx, route, h, (args, at), hint) {
+                Some(None) => return Ok(None),
+                found => glanced = found.flatten(),
+            }
+        }
+        _ => {}
+    }
+    let mut acted = glanced.is_some();
+    if let Some(found) = glanced {
+        v = found;
+    } else if let Some((inst, act)) = &route.act {
+        let mut args: SmallVec<[Value; 6]> = SmallVec::new();
+        let operands = match act {
+            Act::Put { value, .. } => std::slice::from_ref(value),
+            Act::Index { key, .. } => std::slice::from_ref(key),
+            Act::Call { args, .. } | Act::Host { args, .. } => args,
+        };
+        // A name that is only compared needs no text on the heap.
+        let entry = match (act, &v) {
+            (
+                Act::Index {
+                    key: Operand::Text(key),
+                    hint,
+                },
+                &Value::Map(h),
+            ) => vm.heap().hinted_entry(h, key, hint).cloned(),
+            _ => None,
+        };
+        if entry.is_none() {
+            for arg in operands {
+                match operand(vm, layouts, arg, &cx.words, &mut at) {
+                    Ok(arg) => args.push(arg),
+                    Err(why) => return Err(stop(vm, cx, route, *inst, why, Stop::Before)),
+                }
+            }
+        }
+        v = match act {
+            Act::Index { hint, .. } => {
+                let entry = match (entry, &v, args.first()) {
+                    (None, &Value::Map(h), Some(Value::Text(key))) => {
+                        vm.heap().entry_near(h, key.as_str(), hint).cloned()
+                    }
+                    (entry, ..) => entry,
+                };
+                match entry {
+                    Some(entry) => entry,
+                    None => {
+                        args.insert(0, v);
+                        match plainly(vm, layouts, cx, route, *inst, &args) {
+                            Ok(entry) => entry,
+                            Err(why) => {
+                                let why = reason_of(why);
+                                return Err(stop(vm, cx, route, *inst, why, Stop::Before));
+                            }
+                        }
+                    }
+                }
+            }
+            Act::Put { name, hint, .. } => {
+                let value = args.pop().expect("its one operand");
+                let left = match v {
+                    Value::Object(h) => vm.heap_mut().hinted_set(h, name, hint, value).err(),
+                    _ => Some(value),
+                };
+                if let Some(value) = left {
+                    // It may get a new field, which moves the others.
+                    cx.epoch += 1;
+                    let put = vm
+                        .literal(name)
+                        .map_err(Broken::Refused)
+                        .and_then(|name| plainly(vm, layouts, cx, route, *inst, &[v, name, value]));
+                    if let Err(why) = put {
+                        let why = reason_of(why);
+                        return Err(stop(vm, cx, route, *inst, why, Stop::Before));
+                    }
+                }
+                return Ok(Some(Value::Null));
+            }
+            Act::Host { host, .. } => {
+                cx.lend(vm);
+                let done = vm.call_host_with(*host, &args);
+                if !matches!(done, Ok((_, false))) {
+                    cx.resume(vm, layouts);
+                }
+                match done {
+                    Ok((v, moves)) => {
+                        cx.epoch += u64::from(moves);
+                        acted = true;
+                        v
+                    }
+                    Err(why) => return Err(stop(vm, cx, route, *inst, why, Stop::During)),
+                }
+            }
+            Act::Call { .. } => {
+                acted = true;
+                // SAFETY: as promised for this function. The borrows of the
+                // context end here and are taken again.
+                match unsafe { enter(context, route, &v, &args) } {
+                    Some(Ok(None)) => return Ok(None),
+                    Some(Ok(Some(v))) => v,
+                    Some(Err(how)) => return Err(how),
+                    None => {
+                        let (vm, layouts, cx) = unsafe { parts(context) };
+                        args.insert(0, v);
+                        cx.epoch += 1;
+                        match plainly(vm, layouts, cx, route, *inst, &args) {
+                            Ok(v) => v,
+                            Err(Broken::Refused(why)) => {
+                                return Err(stop(vm, cx, route, *inst, why, Stop::Before));
+                            }
+                            Err(Broken::Failed(why)) => {
+                                return Err(stop(vm, cx, route, *inst, why, Stop::During));
+                            }
+                            Err(why) => {
+                                broken(cx, why);
+                                return Err(Stop::During);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+    }
+    let (vm, layouts, cx) = unsafe { parts(context) };
+    let Some((inst, check)) = route.check else {
+        return Ok(Some(v));
+    };
+    // The check is a step of its own, which there may be no budget for.
+    if acted && spent(layouts, cx) {
+        cx.passed = Some(v);
+        return Err(Stop::After);
+    }
+    let plain = match (check, &v) {
+        (Check::Null, v) => return Ok(Some(Value::Bool(matches!(v, Value::Null)))),
+        (Check::Cast(ty) | Check::Guard(Some(ty)), v) => match ty {
+            Ty::Int => matches!(v, Value::Int(_)),
+            Ty::Bool => matches!(v, Value::Bool(_)),
+            Ty::F32 => matches!(v, Value::F32(_)),
+            Ty::F64 => matches!(v, Value::F64(_)),
+            Ty::Vec(2) => matches!(v, Value::Vec2(_)),
+            Ty::Vec(3) => matches!(v, Value::Vec3(_)),
+            Ty::Vec(_) => matches!(v, Value::Vec4(_)),
+            Ty::Quat => matches!(v, Value::Quat(_)),
+            Ty::Mat4 => matches!(v, Value::Mat4(_)),
+            _ => false,
+        },
+        (Check::Guard(None), _) => false,
+    };
+    if plain {
+        return Ok(Some(v));
+    }
+    match plainly(vm, layouts, cx, route, inst, std::slice::from_ref(&v)) {
+        Ok(v) => Ok(Some(v)),
+        Err(why) => {
+            let how = if acted { Stop::After } else { Stop::Before };
+            cx.passed = acted.then_some(v);
+            // The step of the check itself, which is the next one.
+            cx.steps += u64::from(acted);
+            Err(stop(vm, cx, route, inst, reason_of(why), how))
+        }
+    }
+}
+/// Whether the budget is used up. In Release nobody looks.
+#[inline]
+fn spent(layouts: &Layouts, cx: &JitContext) -> bool {
+    !layouts.exits.is_empty() && cx.steps >= cx.step_limit
+}
+fn reason_of(why: Broken) -> Reason {
+    match why {
+        Broken::Refused(why) | Broken::Failed(why) | Broken::Fault(why, _) => why,
+        Broken::Left => Reason::Invalid,
+    }
+}
+
+/// Whether the result of a route is a value of type `ty` as it is.
+#[inline]
+fn takes(route: &Route, ty: Ty) -> bool {
+    let wanted = match route.check {
+        None => true,
+        Some((_, Check::Cast(to))) => to == ty,
+        Some((_, Check::Guard(to))) => to == Some(ty),
+        Some((_, Check::Null)) => false,
+    };
+    wanted && route.result == Some((ty, false)) && !matches!(ty, Ty::Any)
+}
+
+/// Do what a call of a [`Getter`] does, without the call. `None` when it is any
+/// other function, or not the plain case. Then nothing happened.
+fn glance(
+    vm: &mut Vm,
+    code: &NativeCode,
+    cx: &mut JitContext,
+    route: &Route,
+    callee: Handle<Closure>,
+    (args, at): (&[Operand], usize),
+    hint: &Hint,
+) -> Option<Option<Value>> {
+    let id = vm.target(callee).filter(|&id| vm.runs_native(id))?;
+    let getter = code.getters.get(id.0 as usize)?.as_ref()?;
+    vm.set_steps(cx.steps);
+    // With what is checked behind it.
+    let most = getter.steps[0].max(getter.steps[1]) + 1;
+    if args.len() != usize::from(getter.map.is_some())
+        || !code.layouts.exits.is_empty() && cx.steps + most > cx.step_limit
+    {
+        return None;
+    }
+    let name;
+    let key = match args {
+        [] => "",
+        [Operand::Text(text)] => text,
+        [Operand::Value(Ty::Any, _)] if cx.words[at] as i64 != NO_REGISTER => {
+            let Value::Text(text) = vm.register(cx.words[at] as usize) else {
+                return None;
+            };
+            name = text.clone();
+            name.as_str()
+        }
+        _ => return None,
+    };
+    let heap = vm.heap();
+    let cell = *heap.closure(callee).ok()?.captures.get(getter.cell)?;
+    let &Value::Object(this) = heap.cell(cell).ok()? else {
+        return None;
+    };
+    let fields = heap.object(this).ok()?;
+    if fields.variant_tag() != Some(CLASS_TAG | getter.class) || fields.shape().is_some() {
+        return None;
+    }
+    let mut found = &fields.slots().get(getter.slot as usize)?.1;
+    let mut steps = getter.steps[0];
+    if let Some(ty) = getter.map {
+        let &Value::Map(map) = found else {
+            return None;
+        };
+        if !vm.is_signed(found, ty) {
+            return None;
+        }
+        found = match args {
+            [Operand::Text(_)] => heap.hinted_entry(map, key, hint)?,
+            _ => heap.entry_near(map, key, hint)?,
+        };
+        if matches!(found, Value::Null) {
+            steps = getter.steps[1];
+        }
+    }
+    let mut words = [0; 16];
+    let v = match (found, getter.missing) {
+        (Value::Null, None) => Some(Value::Null),
+        (Value::Null, Some(word)) => {
+            words[0] = word;
+            None
+        }
+        (found, _) if write_plain(found, getter.ty, &mut words, &mut 0) => None,
+        _ => return None,
+    };
+    let v = match v {
+        Some(null) => Some(null),
+        None if takes(route, getter.ty) => {
+            let count = code.layouts.words(getter.ty);
+            cx.words[..count].copy_from_slice(&words[..count]);
+            None
+        }
+        None => Some(code.layouts.read(vm, getter.ty, &words, &mut 0).ok()?),
+    };
+    cx.steps += steps;
+    Some(v)
+}
+
+/// Call a closure whose function is compiled as well, without leaving compiled
+/// code. `None` when it is anything else, before anything happened.
+///
+/// # Safety
+///
+/// As for [`follow`].
+unsafe fn enter(
+    context: *mut JitContext,
+    route: &Route,
+    callee: &Value,
+    args: &[Value],
+) -> Option<Result<Option<Value>, Stop>> {
+    let (vm, layouts, cx) = unsafe { parts(context) };
+    let code = unsafe { &*cx.code };
+    let &Value::Closure(h) = callee else {
+        return None;
+    };
+    let id = vm.target(h).filter(|&id| vm.runs_native(id))?;
+    let (entry, signature) = code.entries.get(id.0 as usize)?.as_ref()?;
+    vm.set_steps(cx.steps);
+    if signature.params.len() != args.len() || code.out_of_steps(vm, id) {
+        return None;
+    }
+    // Registers take any value, the function may not.
+    for (i, arg) in args.iter().enumerate() {
+        if signature.params[i] == Ty::Any && vm.admit(id, i, arg).is_err() {
+            return None;
+        }
+    }
+    let mut words = [0u64; WORDS];
+    let mut at = 0;
+    // Values without a type go into registers behind those in use.
+    let registers = vm.claim_registers(0);
+    let given = args
+        .iter()
+        .zip(&signature.params)
+        .all(|(v, &ty)| layouts.write(vm, v, ty, &mut words, &mut at))
+        && signature.captured.iter().enumerate().all(|(i, &ty)| {
+            let heap = vm.heap();
+            let cell = heap
+                .closure(h)
+                .ok()
+                .and_then(|c| c.captures.get(i).copied());
+            match cell.and_then(|cell| heap.cell(cell).ok().cloned()) {
+                Some(v) => layouts.write(vm, &v, ty, &mut words, &mut at),
+                None => false,
+            }
+        });
+    if !given {
+        vm.release_registers(registers);
+        return None;
+    }
+    let depth = cx.depth;
+    let mut out = [0u64; WORDS];
+    // SAFETY: the entry of a function of this code, given the words of its
+    // parameters and room for its result. It has the context to itself.
+    let status = unsafe { entry(context, words.as_ptr(), out.as_mut_ptr(), depth) };
+    let (vm, layouts, cx) = unsafe { parts(context) };
+    vm.release_registers(registers);
+    if status != 0 {
+        if !vm.leaving() {
+            let (reason, site) = code.fault(status, cx);
+            cx.raised = Some((reason, Some(site)));
+        }
+        return Some(Err(Stop::During));
+    }
+    let Some((ty, nullable)) = signature.result else {
+        return Some(Ok(Some(Value::Null)));
+    };
+    if nullable && out[0] != 0 {
+        return Some(Ok(Some(Value::Null)));
+    }
+    let words = &out[usize::from(nullable)..];
+    // Most often it is just what the caller wants.
+    if takes(route, ty) && !(route.check.is_some() && spent(layouts, cx)) {
+        let count = layouts.words(ty);
+        cx.words[..count].copy_from_slice(&words[..count]);
+        return Some(Ok(None));
+    }
+    Some(match layouts.read(vm, ty, words, &mut 0) {
+        Ok(v) => Ok(Some(v)),
+        Err(reason) => {
+            cx.failed = Some(reason.clone());
+            Err(stop(
+                vm,
+                cx,
+                route,
+                route.act.as_ref().map_or(0, |a| a.0),
+                reason,
+                Stop::During,
+            ))
+        }
+    })
+}
+
+/// Whether a function takes what a register holds as its parameter `i`.
+pub(crate) unsafe extern "C" fn hidl_rt_admit(
+    cx: *mut JitContext,
+    target: u32,
+    i: u32,
+    register: u64,
+) -> u64 {
+    let (vm, _, cx) = unsafe { parts(cx) };
+    let v = match register as i64 {
+        NO_REGISTER => Value::Null,
+        at => vm.register(at as usize).clone(),
+    };
+    match vm.admit(FnId(target), i as usize, &v) {
+        Ok(()) => 0,
+        Err(reason) => raise(cx, reason),
+    }
+}
+
+/// Name a host function that is called next.
+pub(crate) unsafe extern "C" fn hidl_rt_host(cx: *mut JitContext, host: u32) -> u64 {
+    let (vm, _, cx) = unsafe { parts(cx) };
+    match vm.name_host(host) {
+        Ok(()) => 0,
+        Err(reason) => raise(cx, reason),
     }
 }
 
@@ -1838,9 +2929,11 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
     table! {
         hidl_rt_slots hidl_rt_buffer hidl_rt_buffer_fault hidl_rt_buffer_new
         hidl_rt_load_slot hidl_rt_store_slot hidl_rt_load_global hidl_rt_store_global
-        hidl_rt_list hidl_rt_list_get hidl_rt_list_slots hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
+        hidl_rt_list hidl_rt_list_get hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
+        hidl_rt_exit
         hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_dynamic
+        hidl_rt_route hidl_rt_host hidl_rt_admit
         hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
         hidl_rt_sin hidl_rt_sinf hidl_rt_cos hidl_rt_cosf hidl_rt_tan hidl_rt_tanf
         hidl_rt_asin hidl_rt_asinf hidl_rt_acos hidl_rt_acosf hidl_rt_atan hidl_rt_atanf

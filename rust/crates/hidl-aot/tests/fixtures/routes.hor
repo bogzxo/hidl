@@ -1,0 +1,123 @@
+// What a script asks the objects of its host, by ways that are short when all is
+// as usual, and what is not as usual.
+class Input() {
+    var axes: map<text, f32> = { left: 0.25, right: 0.75 };
+    var keys: map<text, bool> = { jump: true, crouch: false };
+    var any = { left: 1.5, word: "text" };
+    var count: int = 3;
+    func axis(action: text): f32 => this.axes[action] ?? (0.0 as f32);
+    func held(action: text): bool => this.keys[action] ?? false;
+    func find(action: text) => this.axes[action];
+    func loose(action: text) => this.any[action];
+    func counted(): int => this.count;
+    func other(action: text): f32 => 9.0 as f32;
+    func more(action: text): f32 { this.count += 1; (this.axes[action] ?? (0.0 as f32)) + (this.count as f32) }
+    func fails(action: text): f32 { this.count += 1; (1 / (this.count - this.count)) as f32 }
+}
+class Body() {
+    var velocity: vec3 = vec3(1.0, 2.0, 3.0);
+    var speed: f32 = 1.0;
+    var label = null;
+    func fast(): f32 => this.speed;
+}
+class Me() { var body = Body(); var next = null; var number = 4; }
+
+func make_me() => Me();
+func make_input() => Input();
+func make_nodes() => Me();
+
+behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
+    var x: f32 = 0.0;
+    var hits: int = 0;
+    var seen = null;
+
+    on ready { this.x = input.axis("left"); }
+    on fixed_tick(dt) { this.x += input.axis("right") * 2.0; let t: f32 = dt; this.hits += 1; this.x += t * dt; this.seen = dt; }
+
+    func ask(): f32 {
+        input.axis("left") + input.axis("right") * 10.0 + input.axis("nowhere")
+            + (input.held("jump") ? 100.0 : 0.0) + (input.held("crouch") ? 1000.0 : 0.0)
+            + (input.held("nowhere") ? 1000.0 : 0.0)
+    }
+    func named(action: text): f32 {
+        var sum: f32 = 0.0;
+        for (i in 0..3) { sum += input.axis(action) + input.axis("left"); }
+        sum
+    }
+    func found(action: text) => [input.find(action), input.find("left"), input.find("gone")];
+    func anything(action: text) => [input.loose(action), input.loose("word"), input.loose("gone")];
+    func nothing(action: text) => [input.find(action) == null, input.loose(action) == null, input.counted() == null];
+    func looks(action: text): int { if (input.find(action) == null) return 1; this.hits += 1; if (input.any[action] != null) return 2; 3 }
+    func taken(value) => this.text_only(value);
+    func text_only(value: text) => [value, this.hits];
+    func taken_later(value) { this.hits += 1; if (this.hits > 1) return 0; this.careful(value) }
+    func careful(value: text): int { let n: int = try 10 / this.hits else 0; this.hits += 10; n }
+    func taken_map(value) => this.map_only(input.any);
+    func map_only(value: map<text, f32>) => value["left"];
+    func counts(): int { this.hits += 1; input.counted() + input.counted() }
+    func changes(): f32 {
+        let first = input.more("left");
+        this.hits += 1;
+        first + input.more("right") + input.axis("left")
+    }
+    // The host's object gets another function, another map, another type.
+    func swapped(): f32 {
+        let before = input.axis("left");
+        input.axis = input.other;
+        let after = input.axis("left");
+        before * 100.0 + after
+    }
+    func untyped() { input.axis = input.loose; this.hits += 1; let x: f32 = input.axis("word"); this.hits += 1; x }
+    func no_function() { input.axis = 5; this.hits += 1; input.axis("left") }
+    func failing(): f32 { this.hits += 1; let x: f32 = input.fails("left"); this.hits += 1; x }
+    func too_many() { this.hits += 1; input.axis("left", "right") }
+    func no_text(): f32 { this.hits += 1; input.axis(3) }
+
+    // Fields that are there, are new, are of another type, or are not there.
+    func writes(n: int) {
+        for (i in 0..n) {
+            me.body.velocity = vec3(i as f32, 0.0, 0.0);
+            me.body.label = me.body.velocity;
+            me.extra = i;
+            me.number = me.extra;
+        }
+        [me.body.velocity, me.body.label, me.number]
+    }
+    func wrong_value() { this.hits += 1; me.body.speed = "fast"; this.hits += 1; let x: f32 = me.body.fast(); x }
+    func wrong_read(): f32 { me.number = "four"; this.hits += 1; let n: f32 = me.number; this.hits += 1; n }
+    func not_there() { this.hits += 1; me.body.nothing.more }
+    func through_null() { this.hits += 1; me.next.body.velocity }
+    func write_through_null() { this.hits += 1; me.next.body = 1; this.hits += 1; }
+    func deep(): f32 { me.next = nodes; nodes.next = me; me.next.next.body.velocity.x + me.next.body.fast() }
+
+    // The same check again, where the first one always ran and where it may not have.
+    func checked(x, which: int): f32 {
+        var sum: f32 = 0.0;
+        if (which == 0) { let a: f32 = x; sum += a; } else { this.hits += 1; }
+        let b: f32 = x;
+        this.hits += 1;
+        for (i in 0..which) { let c: f32 = x; let d: f64 = x; sum += c * (d as f32); }
+        let v: vec3 = me.body.velocity;
+        sum + b + v.y
+    }
+
+    // Functions of the host.
+    func host(x: f32): f32 { this.hits += 1; let y = clamp(x, 0.0, 1.0); this.hits += 1; y + sqrt(4.0) }
+    func host_fails(x: f32): f32 { this.hits += 1; let y: f32 = sqrt(x); this.hits += 1; y }
+    func host_lies(n: int): f32 {
+        var sum: f32 = 0.0;
+        for (i in 0..n) { this.hits += 1; let y: f32 = sqrt(i == 5 ? -2.0 : 4.0); sum += y; }
+        sum
+    }
+    func host_changes(): int {
+        let before = me.number;
+        max(me);
+        this.hits += 1;
+        let after: int = me.number;
+        after - before
+    }
+    // The first fault is the one the script gets to first.
+    func order(d: int): f32 { let a = 10 / d; let b: f32 = me.body.nothing; b + (a as f32) }
+    func order_back(d: int): f32 { let b: f32 = me.body.nothing; let a = 10 / d; b + (a as f32) }
+    func order_call(d: int): f32 { let b = input.more("left"); let a = 10 / d; let c = input.more("left"); b + c + (a as f32) }
+}

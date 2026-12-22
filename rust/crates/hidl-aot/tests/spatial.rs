@@ -118,12 +118,9 @@ fn quat_and_mat4_agree_in_a_program_of_mixed_tiers() {
         [
             "<init>: module initialiser",
             "Craft: parameter 1 has no type",
-            "step: field `places` of type Dynamic",
-            "fly: field `places` of type Dynamic",
-            "decide: parameter 1 of type Enum(0)",
+            "fly: call to Craft, which has no types",
             "order: an enum with a reference payload",
             "keep: `NewCell` needs the interpreter",
-            "wrong: a Int checked as Quat",
         ]
     );
 

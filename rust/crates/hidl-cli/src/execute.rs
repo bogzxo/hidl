@@ -390,14 +390,30 @@ pub(crate) fn invoke_aot(
     invoke_loaded_aot(&loaded, entry, args, out)
 }
 
-/// Run the entry function, then serve whatever it registered.
-pub(crate) fn invoke(
+/// [`invoke`] on the bytecode VM alone, to compare compiled code with.
+pub(crate) fn interpret(
     program: &Arc<Program>,
     id: Option<FnId>,
     args: &[String],
     out: &mut dyn Write,
 ) -> Result<Value, String> {
     invoke_on(machine(program)?, id, args, out)
+}
+
+/// Run the entry function, then serve whatever it registered. The functions are
+/// compiled meanwhile.
+pub(crate) fn invoke(
+    program: &Arc<Program>,
+    id: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+) -> Result<Value, String> {
+    let mut vm = machine(program)?;
+    vm.compile_with(Arc::new(hidl_native::Compiler));
+    // Most scripts are compiled in a few milliseconds, and one that is a
+    // single long loop only gets there before it starts.
+    vm.await_native(std::time::Duration::from_millis(20));
+    invoke_on(vm, id, args, out)
 }
 fn invoke_on(
     mut vm: Vm,
@@ -485,7 +501,7 @@ pub(crate) fn dispatch_with_jit(
     verify_jit: bool,
 ) -> Result<u8, String> {
     if !verify_jit || mode != "run" {
-        return dispatch(mode, res, root, args);
+        return dispatch(mode, res, root, args, false);
     }
     let Launch { program, entry, .. } = link(res, root, mode, Profile::Dev)?;
     let Some(entry_id) = entry else {
@@ -532,12 +548,15 @@ pub(crate) fn dispatch_with_jit(
     }
 }
 
+/// `force_vm` keeps a run on the bytecode VM.
 pub(crate) fn dispatch(
     mode: &str,
     res: &Resolution<'_>,
     root: &str,
     args: &[String],
+    force_vm: bool,
 ) -> Result<u8, String> {
+    let run = if force_vm { interpret } else { invoke };
     let Launch {
         program,
         entry,
@@ -584,7 +603,7 @@ pub(crate) fn dispatch(
             println!("{} passed, {failed} failed", tests.len() - failed);
             Ok(u8::from(failed != 0))
         }
-        _ => match invoke(&program, entry, args, &mut std::io::stdout())? {
+        _ => match run(&program, entry, args, &mut std::io::stdout())? {
             Value::Null => Ok(0),
             Value::Int(code) => code
                 .try_into()

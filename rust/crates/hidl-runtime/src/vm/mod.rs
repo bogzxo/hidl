@@ -11,9 +11,10 @@ mod gameplay;
 mod math;
 mod measures;
 pub mod native;
-pub use native::{NativeOutcome, NativeTier};
+pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier};
 pub use measures::UnitContext;
 mod ops;
+pub mod routes;
 pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
@@ -222,7 +223,12 @@ pub struct Vm {
     pub unit_context: UnitContext,
     heap: Heap,
     globals: Vec<Option<Value>>,
+    /// Where instances have the table of their hooks.
+    lifecycle: routes::Hint,
     contracts: std::cell::RefCell<std::collections::BTreeMap<u32, (Value, Type)>>,
+    /// Some of `contracts`, by slot modulo the size. A collection that lives
+    /// never gets another type, so only a change of all of them clears it.
+    signed: [std::cell::Cell<Option<(crate::arena::Key, Type)>>; 32],
     functions: Vec<Option<Handle<Closure>>>,
     initializer_bits: Box<[bool]>,
     variant_keys: [Text; 16],
@@ -301,7 +307,9 @@ impl Vm {
             #[cfg(feature = "vm-stats")]
             stats: VmStats::default(),
             last_collection: None,
+            lifecycle: Default::default(),
             contracts: Default::default(),
+            signed: Default::default(),
             globals: vec![None; program.global_count()],
             functions: vec![None; program.function_count()],
             initializer_bits,
@@ -387,6 +395,8 @@ impl Vm {
         self.field_positions = vec![0; program.member_sites()].into_boxed_slice();
         self.field_ic = vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice();
         self.program = program;
+        #[cfg(feature = "bindings")]
+        self.hosts.renumber();
     }
     fn return_current(&mut self) {
         if let Some(current) = self.current.take() {
@@ -408,9 +418,11 @@ impl Vm {
     pub fn take_stats(&mut self) -> VmStats {
         std::mem::take(&mut self.stats)
     }
+    #[inline]
     pub fn heap(&self) -> &Heap {
         &self.heap
     }
+    #[inline]
     pub fn heap_mut(&mut self) -> &mut Heap {
         &mut self.heap
     }
@@ -447,6 +459,7 @@ impl Vm {
         *slot = Some(value);
         Ok(())
     }
+    #[inline]
     pub fn steps(&self) -> u64 {
         self.steps
     }
@@ -646,18 +659,26 @@ impl Vm {
         self.enter(id, args, Some(h))
     }
     fn enter(&mut self, id: FnId, args: &[Value], closure: Option<Handle<Closure>>) -> Host<Value> {
+        let done = match self.native_ready(id) {
+            true => self.call_native(id, args, closure),
+            false => None,
+        };
+        if let Some(native::Entered::Value(v)) = done {
+            return Ok(v);
+        }
         let program = self.program.clone();
         let entry = program.entry(id).ok_or(Trap::OutOfBounds)?;
-        if self.native_ready(id)
-            && args.len() == entry.params.len()
-            && let Some(done) = self.call_native(id, args, closure)
-        {
+        if let Some(done) = done {
             return match done {
                 native::Entered::Value(v) => Ok(v),
                 native::Entered::Fault(reason) => {
                     let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
                     self.record(reason, site)
                 }
+                native::Entered::Left => match self.take_over(&program) {
+                    Some(end) => end,
+                    None => self.run(&program),
+                },
                 native::Entered::Frame => unreachable!("the tier pushes no frame"),
             };
         }
@@ -744,7 +765,7 @@ impl Vm {
         self.heap.set_type_names(Arc::new(names));
     }
     fn push(&mut self, id: FnId, entry: &Entry) -> Result<()> {
-        if self.frames.len() >= self.limits.depth {
+        if self.depth() >= self.limits.depth {
             return Err(Reason::Depth(self.limits.depth));
         }
         let base = self.regs.len();
@@ -783,6 +804,9 @@ impl Vm {
         )
     }
     fn fail(&mut self, err: Reason) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            return self.leave_run(native::Next::Fail(err));
+        }
         let native = self.native.site.take();
         let here = self.frames.last().unwrap();
         let site = native.unwrap_or_else(|| {
@@ -796,6 +820,12 @@ impl Vm {
         self.record(err, site)
     }
     fn record(&mut self, reason: Reason, site: Site) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            // Refused at the entry: the caller reports it, as for any call.
+            self.frames.clear();
+            self.regs.clear();
+            return self.leave_run(native::Next::Fail(reason));
+        }
         let source = &self.program.mir().files[Source(site.file as u32)];
         let line = 1 + source.text[..site.span.start].matches('\n').count();
         self.fault = Some(Fault {
@@ -843,6 +873,9 @@ impl Vm {
             .map(|s| s.waiting)
     }
     fn suspend(&mut self, waiting: Handle<Coroutine>) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            return self.leave_run(native::Next::Suspend(waiting));
+        }
         let top = self.frames.last().unwrap();
         if self
             .frames
@@ -1083,7 +1116,7 @@ impl Vm {
                     if !self.handlers.is_empty() && self.unwind(p, &reason) {
                         continue 'frames;
                     }
-                    return self.fail(reason);
+                    return self.raise(reason);
                 }};
             }
             macro_rules! checked {
@@ -1285,6 +1318,10 @@ impl Vm {
                                 pc += 1;
                                 continue;
                             }
+                            Ok(native::Entered::Left) => match self.take_over(p) {
+                                Some(end) => return end,
+                                None => continue 'frames,
+                            },
                             // The callee's own fault: a `try` here may take it.
                             Ok(native::Entered::Fault(e)) => stop!(e),
                             Err(e) => {
@@ -1478,6 +1515,10 @@ impl Vm {
                                     continue;
                                 }
                                 Some(native::Entered::Fault(e)) => stop!(e),
+                                Some(native::Entered::Left) => match self.take_over(p) {
+                                    Some(end) => return end,
+                                    None => continue 'frames,
+                                },
                                 _ => {}
                             }
                         }

@@ -6,6 +6,8 @@
 //! part (raw pointers into them for the length of one call) stays in its crate.
 use super::*;
 use crate::Object;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 /// How a compiled call ended.
 pub enum NativeOutcome {
@@ -14,6 +16,41 @@ pub enum NativeOutcome {
     Value(Value),
     /// The fault the interpreter would have raised, at the same site.
     Fault(Reason, Site),
+    /// The interpreter goes on where compiled code stopped, with the frames it
+    /// got from [`Vm::leave_frame`]. Only outside Release.
+    Left,
+}
+
+/// Why the interpreter did not finish a call of compiled code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Broken {
+    /// Before anything happened, so the call can be made again.
+    Refused(Reason),
+    /// On the way, by the call itself.
+    Failed(Reason),
+    /// In a function it called, at this site. Only in Release.
+    Fault(Reason, Site),
+    /// The frames of what it called are left behind, see [`Vm::leave_frame`].
+    Left,
+}
+
+/// A frame compiled code hands over to the interpreter.
+pub(super) struct LeftFrame {
+    function: FnId,
+    /// The instruction to go on with, or the call that is still running.
+    pc: u32,
+    regs: Vec<Value>,
+    handlers: Vec<(u32, Reg)>,
+}
+/// What the interpreter does with the frames left behind.
+pub(super) enum Next {
+    /// Run the instruction the innermost frame is at.
+    Run,
+    /// Raise a fault there, which a `try` further out may take.
+    Raise(Reason),
+    /// Raise one that no `try` takes.
+    Fail(Reason),
+    Suspend(Handle<Coroutine>),
 }
 
 /// Compiled code for one [`Program`]. Install it with [`Vm::install_native`].
@@ -32,13 +69,34 @@ pub trait NativeTier: Send + Sync {
     ) -> NativeOutcome;
 }
 
+/// Makes a [`NativeTier`] for [`Vm::compile_with`].
+pub trait NativeCompiler: Send + Sync {
+    /// Called on a thread of its own. `None` leaves the program to the
+    /// interpreter.
+    fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>>;
+}
+/// A tier that is not there yet.
+enum Pending {
+    /// Nothing ran since the program changed.
+    Wanted,
+    Running(Receiver<Option<Arc<dyn NativeTier>>>),
+}
+
 /// Most parameters a call may have to be handed over.
 pub const NATIVE_ARGS: usize = 8;
 
+impl NativeSlot {
+    #[inline]
+    pub(super) fn ready(&self, id: FnId) -> bool {
+        self.ready.get(id.0 as usize) == Some(&true)
+    }
+}
 #[derive(Default)]
 pub(super) struct NativeSlot {
     tier: Option<Arc<dyn NativeTier>>,
     ready: Box<[bool]>,
+    compiler: Option<Arc<dyn NativeCompiler>>,
+    pending: Option<Pending>,
     /// Site of the fault a compiled call just raised, until it is recorded.
     pub(super) site: Option<Site>,
     /// VM calls made by compiled code that are still running.
@@ -47,6 +105,13 @@ pub(super) struct NativeSlot {
     pub(super) stack_limit: u64,
     /// First register no compiled frame uses.
     top: usize,
+    /// Frames below the ones of the innermost run, compiled ones included.
+    pub(super) below: usize,
+    /// Frames on their way to the interpreter, the innermost one first.
+    left: Vec<LeftFrame>,
+    next: Option<Next>,
+    /// Where an exit writes what it hands over.
+    exit: Vec<u64>,
 }
 
 pub(super) enum Entered {
@@ -55,14 +120,16 @@ pub(super) enum Entered {
     /// The compiled tier already produced the result.
     Value(Value),
     Fault(Reason),
+    /// See [`Vm::take_over`].
+    Left,
 }
 
 impl Vm {
-    /// Run compiled functions natively from now on. Only Release does: the
-    /// other profiles stop, step, count and patch, which needs bytecode frames.
-    /// Returns whether the tier was accepted; code of another program is not.
+    /// Run compiled functions natively from now on. Returns whether the tier
+    /// was accepted; code of another program is not. Neither is code for a
+    /// program with debug symbols, whose registers keep every local readable.
     pub fn install_native(&mut self, tier: Arc<dyn NativeTier>) -> bool {
-        if self.program.profile() != Profile::Release
+        if self.program.symbols().is_some()
             || self.current.is_some()
             || !(std::ptr::eq(tier.program(), &*self.program)
                 || tier.program().mir() == self.program.mir())
@@ -81,7 +148,89 @@ impl Vm {
             })
             .collect();
         self.native.tier = Some(tier);
+        self.native.pending = None;
         true
+    }
+    /// Have the program compiled while it already runs, and the ones that
+    /// replace it in a reload too. Calls run natively from the moment their
+    /// code is there. Which call is the first makes no difference to results,
+    /// step counts or faults.
+    pub fn compile_with(&mut self, compiler: Arc<dyn NativeCompiler>) {
+        self.remove_native();
+        // Such a program is never handed over, see `install_native`.
+        if self.program.symbols().is_none() {
+            self.native.pending = Some(Pending::Wanted);
+        }
+        self.native.compiler = Some(compiler);
+    }
+    /// Wait for the compiler, but not longer than `at_most`. Returns whether
+    /// there is compiled code.
+    pub fn await_native(&mut self, at_most: Duration) -> bool {
+        self.start_compiler();
+        if self.current.is_none()
+            && let Some(Pending::Running(done)) = &self.native.pending
+            && let Ok(tier) = done.recv_timeout(at_most)
+        {
+            self.take_compiled(tier);
+        }
+        self.has_native()
+    }
+    fn start_compiler(&mut self) {
+        if let (Some(Pending::Wanted), Some(compiler)) =
+            (&self.native.pending, self.native.compiler.clone())
+        {
+            let (give, done) = channel();
+            let program = self.program.clone();
+            let thread = std::thread::Builder::new().name("hidl compiler".into());
+            let started = thread.spawn(move || {
+                // Nobody waits if the program changed in the meantime.
+                let _ = give.send(compiler.compile(program));
+            });
+            self.native.pending = started.is_ok().then_some(Pending::Running(done));
+        }
+    }
+    fn take_compiled(&mut self, tier: Option<Arc<dyn NativeTier>>) {
+        self.native.pending = None;
+        if let Some(tier) = tier {
+            self.install_native(tier);
+        }
+    }
+    #[cold]
+    fn poll_compiler(&mut self) {
+        self.start_compiler();
+        // A coroutine of a replaced program is running.
+        if self.current.is_some() {
+            return;
+        }
+        if let Some(Pending::Running(done)) = &self.native.pending {
+            match done.try_recv() {
+                Ok(tier) => self.take_compiled(tier),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.native.pending = None,
+            }
+        }
+    }
+    /// Compile again, because the program is another one.
+    // Only some features replace a program or a machine.
+    #[allow(dead_code)]
+    pub(super) fn recompile(&mut self) {
+        match self.native.compiler.take() {
+            Some(compiler) => self.compile_with(compiler),
+            None => self.remove_native(),
+        }
+    }
+    /// Go on with the compiled code of the machine this one takes the place of.
+    #[allow(dead_code)]
+    pub(super) fn inherit_native(&mut self, from: &mut Vm) {
+        let before = std::mem::take(&mut from.native);
+        self.native.compiler = before.compiler;
+        if Arc::ptr_eq(&self.program, &from.program) {
+            self.native.tier = before.tier;
+            self.native.ready = before.ready;
+            self.native.pending = before.pending;
+        } else {
+            self.recompile();
+        }
     }
     /// Interpret everything again.
     pub fn remove_native(&mut self) {
@@ -92,10 +241,27 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub(super) fn native_ready(&self, id: FnId) -> bool {
+    pub(super) fn native_ready(&mut self, id: FnId) -> bool {
+        if self.native.pending.is_some() {
+            self.poll_compiler();
+        }
         self.native.ready.get(id.0 as usize) == Some(&true)
             && self.current.is_none()
             && self.counters.is_none()
+            && !self.stepping()
+    }
+    /// Whether a debugger runs the script one instruction at a time.
+    #[inline(always)]
+    fn stepping(&self) -> bool {
+        #[cfg(feature = "debugger")]
+        return self.debug_fuel.is_some();
+        #[cfg(not(feature = "debugger"))]
+        false
+    }
+    /// Whether compiled code leaves its frames to the interpreter instead of
+    /// reporting a fault. Release has no use for them.
+    pub(super) fn keeps_frames(&self) -> bool {
+        self.program.profile() != Profile::Release
     }
 
     /// Hand a call over. `None` means the VM has to interpret it.
@@ -113,6 +279,125 @@ impl Vm {
                 self.native.site = Some(site);
                 Some(Entered::Fault(reason))
             }
+            NativeOutcome::Left => Some(Entered::Left),
+        }
+    }
+
+    /// Hand a frame over, the innermost one first. `pc` is the instruction the
+    /// frame is at, and `values` go to the registers they name.
+    #[doc(hidden)]
+    pub fn leave_frame(&mut self, function: FnId, pc: u32, values: Vec<(Reg, Value)>) {
+        let count = self.program.entry(function).map_or(0, |e| e.registers);
+        let mut regs = vec![Value::Null; count];
+        for (r, v) in values {
+            regs[r as usize] = v;
+        }
+        self.native.next.get_or_insert(Next::Run);
+        self.native.left.push(LeftFrame {
+            function,
+            pc,
+            regs,
+            handlers: Vec::new(),
+        });
+    }
+    /// Whether frames are on their way to the interpreter.
+    #[doc(hidden)]
+    #[inline]
+    pub fn leaving(&self) -> bool {
+        self.native.next.is_some()
+    }
+    /// Raise `reason` at the innermost frame left, instead of running the
+    /// instruction it is at.
+    #[doc(hidden)]
+    pub fn leave_with(&mut self, reason: Reason) {
+        self.native.next = Some(Next::Raise(reason));
+    }
+    /// Room for the values of one exit, `words` long.
+    #[doc(hidden)]
+    #[inline]
+    pub fn exit_words(&mut self, words: usize) -> &mut [u64] {
+        if self.native.exit.len() < words {
+            self.native.exit.resize(words, 0);
+        }
+        &mut self.native.exit
+    }
+    #[doc(hidden)]
+    #[inline]
+    pub fn set_steps(&mut self, steps: u64) {
+        self.steps = steps;
+    }
+    /// Frames below the next one, counting those of compiled code.
+    #[doc(hidden)]
+    pub fn depth(&self) -> usize {
+        self.native.below + self.frames.len()
+    }
+
+    /// Leave the frames of this run to whoever runs below compiled code.
+    pub(super) fn leave_run(&mut self, next: Next) -> Host<Value> {
+        let mut regs = std::mem::take(&mut self.regs);
+        let handlers = std::mem::take(&mut self.handlers);
+        for (i, frame) in std::mem::take(&mut self.frames).iter().enumerate().rev() {
+            self.native.left.push(LeftFrame {
+                function: frame.function,
+                pc: frame.pc,
+                regs: regs.split_off(frame.base),
+                handlers: handlers
+                    .iter()
+                    .filter(|h| h.frame as usize == i)
+                    .map(|h| (h.pc, h.dst))
+                    .collect(),
+            });
+        }
+        self.native.next = Some(next);
+        Err(Trap::Busy)
+    }
+
+    /// [`Self::fail`] where no `try` of this run took the fault. One of the
+    /// frames below compiled code still may.
+    #[cold]
+    pub(super) fn raise(&mut self, reason: Reason) -> Host<Value> {
+        if self.native.nested > 0 && self.keeps_frames() {
+            return self.leave_run(Next::Raise(reason));
+        }
+        self.fail(reason)
+    }
+
+    /// Put the frames compiled code left on top of those of this run. The run
+    /// goes on with them, unless this returns how it ends.
+    #[cold]
+    pub(super) fn take_over(&mut self, p: &Program) -> Option<Host<Value>> {
+        for left in std::mem::take(&mut self.native.left).into_iter().rev() {
+            let frame = self.frames.len() as u32;
+            let handlers = left.handlers.into_iter();
+            self.handlers.extend(handlers.map(|(pc, dst)| Handler { frame, pc, dst }));
+            self.frames.push(Frame {
+                function: left.function,
+                version: p.entry(left.function).map_or(0, |e| e.version),
+                pc: left.pc,
+                base: self.regs.len(),
+            });
+            self.regs.extend(left.regs);
+        }
+        match self.native.next.take()? {
+            Next::Run => None,
+            Next::Raise(reason) => {
+                if !self.handlers.is_empty() && self.unwind(p, &reason) {
+                    return None;
+                }
+                Some(self.fail(reason))
+            }
+            Next::Fail(reason) => Some(self.fail(reason)),
+            Next::Suspend(waiting) => Some(self.suspend(waiting)),
+        }
+    }
+    /// Finish a call that a tier answered with [`NativeOutcome::Left`], for a
+    /// host that called the tier itself.
+    #[doc(hidden)]
+    pub fn finish_left(&mut self) -> Host<Value> {
+        let program = self.program.clone();
+        match self.take_over(&program) {
+            Some(end) => end,
+            None => self.run(&program),
         }
     }
 
@@ -131,38 +416,50 @@ impl Vm {
         self.call_native(id, &values[..args.len()], closure)
     }
 
-    /// Interpret `id` on behalf of compiled code. The interrupted frames wait
-    /// untouched, and a fault is returned instead of logged or paused on: the
-    /// compiled caller unwinds first, then the outer VM reports it.
+    /// Interpret `id` on behalf of compiled code, with `below` frames under it.
+    /// The interrupted frames wait untouched. In Release a fault is returned
+    /// instead of logged: the compiled caller unwinds first, then the outer VM
+    /// reports it. The other profiles keep the frames for the outer VM.
     #[doc(hidden)]
     pub fn call_nested(
         &mut self,
         id: FnId,
         args: &[Value],
         closure: Option<Handle<Closure>>,
-    ) -> std::result::Result<Value, (Reason, Site)> {
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
         let frames = std::mem::take(&mut self.frames);
         let handlers = std::mem::take(&mut self.handlers);
         let regs = std::mem::take(&mut self.regs);
         let before = self.fault.take();
+        let below = std::mem::replace(&mut self.native.below, below);
         self.native.nested += 1;
         let result = self.enter(id, args, closure);
         self.native.nested -= 1;
+        self.native.below = below;
         self.frames = frames;
         self.handlers = handlers;
         self.regs = regs;
         let fault = std::mem::replace(&mut self.fault, before);
         match (fault, result) {
-            (Some(f), _) => Err((f.reason, f.site)),
+            // Without a frame it was refused at the entry.
+            _ if self.native.next.is_some() => Err(match self.native.left.is_empty() {
+                true => match self.native.next.take() {
+                    Some(Next::Fail(reason)) => Broken::Refused(reason),
+                    _ => Broken::Refused(Reason::Invalid),
+                },
+                false => Broken::Left,
+            }),
+            (Some(f), _) => Err(Broken::Fault(f.reason, f.site)),
             (None, Ok(v)) => Ok(v),
-            // A tier only calls functions that cannot suspend.
+            // Release only calls functions that cannot suspend.
             (None, Err(_)) => {
                 let f = &self.program.mir().functions[id];
                 let site = Site {
                     file: f.source.0 as usize,
                     span: f.span,
                 };
-                Err((Reason::Invalid, site))
+                Err(Broken::Fault(Reason::Invalid, site))
             }
         }
     }
@@ -202,6 +499,7 @@ impl Vm {
     /// The first of `count` registers for a compiled frame. They hold whatever
     /// an earlier frame left there.
     #[doc(hidden)]
+    #[inline]
     pub fn claim_registers(&mut self, count: usize) -> usize {
         let start = self.native.top;
         self.native.top += count;
@@ -213,10 +511,12 @@ impl Vm {
     /// Give back the registers from `start` on. Their values stay readable
     /// until the next claim.
     #[doc(hidden)]
+    #[inline]
     pub fn release_registers(&mut self, start: usize) {
         self.native.top = start;
     }
     #[doc(hidden)]
+    #[inline]
     pub fn register(&mut self, at: usize) -> &mut Value {
         &mut self.regs[at]
     }
@@ -250,24 +550,25 @@ impl Vm {
         function: FnId,
         inst: hidl_compiler::mir::Inst,
         args: &[Reg],
-    ) -> std::result::Result<Value, (Reason, Option<Site>)> {
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
         let program = self.program.clone();
         let f = program.mir().functions.get(function);
         let Some((f, inst)) = f.and_then(|f| Some((f, f.insts.get(inst)?))) else {
-            return Err((Reason::Invalid, None));
+            return Err(Broken::Refused(Reason::Invalid));
         };
         if args.len() != inst.args.len() {
-            return Err((Reason::Invalid, None));
+            return Err(Broken::Refused(Reason::Invalid));
         }
         let value = match &inst.op {
-            Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args)?,
+            Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args, below)?,
             op => {
                 let ty = f.values[inst.result].ty;
-                self.eval_dynamic(&program, op, ty, args).map_err(|reason| (reason, None))?
+                self.eval_dynamic(&program, op, ty, args).map_err(Broken::Refused)?
             }
         };
         if value.is_reference() {
-            self.heap.validate(&value).map_err(|e| (e.into(), None))?;
+            self.heap.validate(&value).map_err(|e| Broken::Failed(e.into()))?;
         }
         Ok(value)
     }
@@ -278,7 +579,7 @@ impl Vm {
             Op::Box | Op::Copy => reg(0).clone(),
             Op::Int(n) => Value::Int(*n),
             Op::Bool(v) => Value::Bool(*v),
-            Op::Str(text) => Value::Text(self.heap.intern(text)?),
+            Op::Str(text) => Value::Text(self.heap.literal(text)?),
             Op::Function(id) => self.function_value(p, *id)?,
             Op::Not => match reg(0) {
                 Value::Bool(v) => Value::Bool(!v),
@@ -324,13 +625,14 @@ impl Vm {
         f: &hidl_compiler::mir::Function,
         inst: &hidl_compiler::mir::InstData,
         args: &[Reg],
-    ) -> std::result::Result<Value, (Reason, Option<Site>)> {
-        let here = |reason| (reason, None);
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
+        let here = Broken::Refused;
         #[cfg(feature = "bindings")]
         if matches!(inst.op, Op::CallDyn)
             && let Some((name, route, export)) = self.hosts.get(&self.regs[args[0] as usize])
         {
-            return self.call_host(0, args, name, route, export).map_err(here);
+            return self.call_host(0, args, name, route, export).map_err(Broken::Failed);
         }
         let callee = match self.regs[args[0] as usize] {
             Value::Closure(h) => h,
@@ -351,8 +653,9 @@ impl Vm {
             // pushes no frame.
             return match self.invoke(p, 0, args) {
                 Ok(Entered::Value(value)) => Ok(value),
-                Ok(Entered::Fault(reason)) | Err(reason) => Err(here(reason)),
-                Ok(Entered::Frame) => unreachable!("only script functions have frames"),
+                Ok(Entered::Fault(reason)) => Err(Broken::Failed(reason)),
+                Err(reason) => Err(here(reason)),
+                Ok(Entered::Frame | Entered::Left) => unreachable!("only script functions have frames"),
             };
         };
         let mut values = [const { Value::Null }; NATIVE_ARGS];
@@ -371,7 +674,7 @@ impl Vm {
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
             return self.spawn_task_fn(id, values).map_err(here);
         }
-        self.call_nested(id, values, Some(callee)).map_err(|(reason, site)| (reason, Some(site)))
+        self.call_nested(id, values, Some(callee), below)
     }
 
     /// Lowest stack address compiled code may use, kept across nested calls.
@@ -388,20 +691,24 @@ impl Vm {
         &mut self.globals
     }
     #[doc(hidden)]
+    #[inline]
     pub fn limits(&self) -> Limits {
         self.limits
     }
     /// Whether every module initialiser has run.
+    #[inline]
     pub fn is_initialized(&self) -> bool {
         self.initialized >= self.program.mir().initializers.len()
     }
     #[doc(hidden)]
+    #[inline]
     pub fn has_core(&self) -> bool {
         self.core.is_some()
     }
     /// The slot rules of `LoadSlot`, for a receiver compiled code cannot
     /// read directly.
     #[doc(hidden)]
+    #[inline]
     pub fn read_slot(
         &self,
         v: &Value,

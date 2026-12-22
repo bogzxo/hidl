@@ -140,7 +140,8 @@ impl Program {
         if self.profile == Profile::Release || self.links.qualified.is_empty() {
             return Err(RelinkError::Unsupported);
         }
-        let mut next = compile_inner(res, self.profile, self.symbols.is_some(), true, None, None)
+        let debug = self.symbols.is_some();
+        let mut next = compile_inner(res, self.profile, debug, true, None, Some(self.typing))
             .map_err(RelinkError::Compile)?;
         let old = self.identities()?;
         next.identities()?;

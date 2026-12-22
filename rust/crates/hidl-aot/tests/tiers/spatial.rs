@@ -748,12 +748,12 @@ fn of_version(image: &[u8], version: u32) -> Vec<u8> {
 
 #[test]
 fn old_images_are_refused_and_rebuilt() {
-    assert_eq!(rt::ABI_VERSION, 3);
+    assert_eq!(rt::ABI_VERSION, 6);
     let source = "func turn(q: quat, v: vec3): vec3 => q * v;";
     let program = checked(source);
     let image = compile_aot_image(&program).unwrap().image_bytes;
     assert_eq!(of_version(&image, rt::ABI_VERSION), image);
-    let old = [1, 2].map(|version| of_version(&image, version));
+    let old = [1, 2, 3, 4, 5].map(|version| of_version(&image, version));
     for image in &old {
         let why = LoadedAotImage::from_bytes(image).err().unwrap();
         assert!(why.contains("different version of hidl"), "{why}");

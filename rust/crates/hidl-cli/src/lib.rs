@@ -1190,7 +1190,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             return exit_code_from_value(value);
         }
         if mode == "run" && flags.force_vm {
-            return execute::dispatch("run", res, root, &inputs);
+            return execute::dispatch("run", res, root, &inputs, true);
         }
         execute::dispatch_with_jit(mode, res, root, &inputs, verify_jit)
     })
@@ -1731,10 +1731,10 @@ fn bench_aot(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, S
             let cold_res = resolve(&views);
             let cold_launch =
                 execute::link(&cold_res, root, "run", hidl_compiler::Profile::Release)?;
-            execute::invoke(&cold_launch.program, cold_launch.entry, &[], &mut vm_output)?
+            execute::interpret(&cold_launch.program, cold_launch.entry, &[], &mut vm_output)?
         } else {
             let cold_launch = execute::link(res, root, "run", hidl_compiler::Profile::Release)?;
-            execute::invoke(&cold_launch.program, cold_launch.entry, &[], &mut vm_output)?
+            execute::interpret(&cold_launch.program, cold_launch.entry, &[], &mut vm_output)?
         };
         let vm_cold_us = vm_cold_start.elapsed().as_secs_f64() * 1e6;
 
@@ -1760,7 +1760,7 @@ fn bench_aot(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, S
         for _ in 0..runs {
             let t0 = std::time::Instant::now();
             vm_output.clear();
-            let v = execute::invoke(&launch.program, entry_id, &[], &mut vm_output)?;
+            let v = execute::interpret(&launch.program, entry_id, &[], &mut vm_output)?;
             vm_samples.push(t0.elapsed().as_secs_f64() * 1e6);
 
             aot_output.clear();

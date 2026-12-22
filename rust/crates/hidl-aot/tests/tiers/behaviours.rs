@@ -2,6 +2,7 @@
 //! all the same, and do what the interpreter does.
 use super::*;
 use hidl_compiler::{gameplay::Lifecycle, mir::FnId};
+use hidl_runtime::vm::Limits;
 use hidl_runtime::{Handle, Object};
 
 const SOURCE: &str = include_str!("../fixtures/behaviours.hor");
@@ -36,7 +37,6 @@ impl Scene {
             )*};
         }
         math! {
-            "sqrt" 1 |x| number(&x[0]).sqrt();
             "length" 1 |x| x[0].lanes().unwrap().iter().map(|x| x * x).sum::<f32>().sqrt();
             "clamp" 3 |x| number(&x[0]).clamp(number(&x[1]), number(&x[2]));
             "move_toward" 3 |x| {
@@ -44,6 +44,25 @@ impl Scene {
                 from + (to - from).clamp(-by, by)
             };
         }
+        // It does not always do what a script expects.
+        vm.bindings_mut()
+            .install_stateless_effect("sqrt", &NAMES[..1], "dynamic", |_, _, x| {
+                Ok(match number(&x[0]) {
+                    -1.0 => return Err(hidl_runtime::bindings::Error::Denied),
+                    -2.0 => Value::Text("two".into()),
+                    x => Value::F32(x.sqrt()),
+                })
+            })
+            .unwrap();
+        vm.bindings_mut()
+            .install_effect("max", &[("me", "dynamic")], "dynamic", |heap, args| {
+                let Value::Object(me) = args[0] else {
+                    return Ok(Value::Null);
+                };
+                heap.set_field(me, "number", Value::Int(77))?;
+                Ok(Value::Null)
+            })
+            .unwrap();
         let mut make = |name: &str| {
             let id = vm.program().lookup(PATH, name).unwrap();
             let Ok(Value::Object(h)) = vm.call(id, &[]) else {
@@ -51,12 +70,16 @@ impl Scene {
             };
             h
         };
-        let seen = ["make_me", "make_input", "make_nodes"].map(&mut make).to_vec();
+        let seen = ["make_me", "make_input", "make_nodes"]
+            .map(&mut make)
+            .to_vec();
         // An image does not say what a behaviour is, so call its constructor:
         // three parameters left to their defaults, and the world.
         let world = vm.heap_mut().alloc_object().unwrap();
         for (name, &h) in ["me", "input", "nodes"].iter().zip(&seen) {
-            vm.heap_mut().set_field(world, name, Value::Object(h)).unwrap();
+            vm.heap_mut()
+                .set_field(world, name, Value::Object(h))
+                .unwrap();
         }
         let mut args = vec![Value::Null; 3];
         args.extend(vec![Value::Bool(false); 3]);
@@ -65,6 +88,13 @@ impl Scene {
             panic!("{:?}", vm.fault());
         };
         Self { vm, walker, seen }
+    }
+    fn call(&mut self, name: &str, args: &[Value]) -> String {
+        match name {
+            "ready" => self.hook(Lifecycle::Ready, args),
+            "fixed_tick" => self.hook(Lifecycle::FixedTick, args),
+            name => self.method(name, args),
+        }
     }
     fn hook(&mut self, hook: Lifecycle, args: &[Value]) -> String {
         let result = self.vm.call_lifecycle(self.walker, hook, args);
@@ -82,7 +112,10 @@ impl Scene {
     fn describe(&mut self, result: Result<Value, String>) -> String {
         let fault = self.vm.fault().map(|f| {
             let span = f.site.span;
-            format!("{:?} at {}..{} line {}", f.reason, span.start, span.end, f.line)
+            format!(
+                "{:?} at {}..{} line {}",
+                f.reason, span.start, span.end, f.line
+            )
         });
         let result = match (fault, result) {
             (Some(fault), _) => fault,
@@ -94,7 +127,13 @@ impl Scene {
             .chain(&self.seen)
             .map(|&h| self.deep(&Value::Object(h), 3))
             .collect();
-        format!("{result} | {}", world.join(" | "))
+        let steps = (self.vm.program().profile() != Profile::Release).then(|| {
+            let frames = self.vm.frames().iter();
+            (self.vm.steps(), frames.map(|f| f.pc).collect::<Vec<_>>())
+        });
+        self.vm.abandon();
+        let _ = self.vm.finish_tick();
+        format!("{result} | {} | {steps:?}", world.join(" | "))
     }
     fn deep(&self, v: &Value, depth: usize) -> String {
         match v {
@@ -102,12 +141,19 @@ impl Scene {
             Value::Object(_) if depth == 0 => "object".into(),
             Value::Object(h) => {
                 let fields = self.vm.heap().object(*h).unwrap();
-                let fields = fields.iter().filter(|(_, v)| !matches!(v, Value::Closure(_)));
+                let fields = fields
+                    .iter()
+                    .filter(|(_, v)| !matches!(v, Value::Closure(_)));
                 let fields = fields.filter(|(k, _)| !k.as_str().starts_with('$'));
                 let fields: Vec<_> = fields
                     .map(|(k, v)| format!("{}: {}", k.as_str(), self.deep(v, depth - 1)))
                     .collect();
                 format!("{{{}}}", fields.join(", "))
+            }
+            Value::Map(h) => {
+                let entries = self.vm.heap().map(*h).unwrap().iter();
+                let entries = entries.map(|(k, v)| format!("{k}: {}", self.deep(v, 1)));
+                format!("<{}>", entries.collect::<Vec<_>>().join(", "))
             }
             v => show(&self.vm, v),
         }
@@ -115,20 +161,48 @@ impl Scene {
 }
 
 /// The same calls on the interpreter, the JIT and an image.
-fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
-    let walker = &t.program.gameplay().behaviours[0];
+pub(super) fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
+    for t in &t.development {
+        run(&t.program, t.vms(Default::default()), calls);
+    }
     let mut jit = t.vm();
     assert!(t.jit.install(&mut jit));
     let mut image = t.image_vm();
     assert!(t.image.install(&mut image));
-    let [vm, jit, image] = [t.vm(), jit, image].map(|vm| {
+    run(&t.program, [t.vm(), jit, image], calls)
+}
+/// One call with every budget until it is enough. Returns how much that is.
+pub(super) fn sweep(t: &exits::Development, name: &str, args: &[Value]) -> u64 {
+    let constructor = t.program.gameplay().behaviours[0].constructor;
+    let limits = Limits::default();
+    let mut scenes = t.vms(limits).map(|vm| {
+        let mut scene = Scene::new(vm, constructor);
+        scene.call("ready", &[]);
+        scene
+    });
+    let before = scenes.each_ref().map(|scene| scene.vm.heap().snapshot());
+    for budget in 0.. {
+        let [vm, jit, image] = [0, 1, 2].map(|i| {
+            let scene = &mut scenes[i];
+            scene.vm.heap_mut().restore(&before[i]).unwrap();
+            scene.vm.set_steps(limits.steps - budget);
+            scene.call(name, args)
+        });
+        assert_eq!(jit, vm, "T1 {name} with {budget} steps");
+        assert_eq!(image, vm, "T2-S {name} with {budget} steps");
+        if !vm.starts_with("Steps(") {
+            return budget;
+        }
+    }
+    unreachable!()
+}
+fn run(program: &Program, vms: [Vm; 3], calls: &[(&str, Vec<Value>)]) -> Vec<String> {
+    let walker = &program.gameplay().behaviours[0];
+    let [vm, jit, image] = vms.map(|vm| {
         let mut scene = Scene::new(vm, walker.constructor);
-        let mut out = vec![scene.hook(Lifecycle::Ready, &[])];
+        let mut out = vec![scene.call("ready", &[])];
         for (name, args) in calls {
-            out.push(match *name {
-                "fixed_tick" => scene.hook(Lifecycle::FixedTick, args),
-                name => scene.method(name, args),
-            });
+            out.push(scene.call(name, args));
         }
         out
     });
@@ -168,7 +242,11 @@ fn every_function_of_a_behaviour_is_native_unless_it_waits() {
 fn ticks_agree() {
     let ticks = vec![("fixed_tick", vec![Value::F32(1.0 / 60.0)]); 40];
     let seen = check(&tiers(), &ticks);
-    assert!(seen.last().unwrap().contains("count: Int(40)"), "{}", seen[40]);
+    assert!(
+        seen.last().unwrap().contains("count: Int(40)"),
+        "{}",
+        seen[40]
+    );
 }
 
 #[test]
@@ -200,8 +278,34 @@ fn values_without_a_type_go_everywhere() {
 fn faults_name_the_same_place() {
     let calls = ["missing", "not_there", "wrong", "not_a_function"].map(|name| (name, vec![]));
     let seen = check(&tiers(), &calls);
-    for (seen, reason) in seen[1..].iter().zip(["Member(\"nowhere\")", "", "Boundary", "Invalid"]) {
+    for (seen, reason) in seen[1..]
+        .iter()
+        .zip(["Member(\"nowhere\")", "", "Boundary", "Invalid"])
+    {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }
     check(&tiers(), &[("deep", vec![Value::Int(100_000)])]);
+}
+
+#[test]
+fn a_budget_ends_a_behaviour_at_the_same_step() {
+    for t in &tiers().development {
+        for (name, args) in [
+            ("ready", vec![]),
+            ("fixed_tick", vec![Value::F32(1.0 / 60.0)]),
+            ("pick", vec![Value::Int(8)]),
+            ("pass", vec![Value::Int(5), Value::Int(3)]),
+            ("swap", vec![Value::Int(4)]),
+            ("fall", vec![]),
+            ("remember", vec![Value::Vec3([1.0, 2.0, 3.0])]),
+            ("deep", vec![Value::Int(5)]),
+            ("grown", vec![]),
+            ("missing", vec![]),
+            ("not_there", vec![]),
+            ("wrong", vec![]),
+            ("not_a_function", vec![]),
+        ] {
+            sweep(t, name, &args);
+        }
+    }
 }

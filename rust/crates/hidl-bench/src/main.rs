@@ -1,4 +1,4 @@
-use hidl_bench::{BenchConfig, bench_cold_launch_aot_vs_source, bench_compile, run_all};
+use hidl_bench::{BenchConfig, SUITES, bench_cold_launch_aot_vs_source, bench_compile};
 
 fn main() {
     let mut cfg = BenchConfig::default();
@@ -10,6 +10,8 @@ fn main() {
             && let Ok(n) = val.parse::<usize>()
         {
             cfg.samples = n.max(1);
+        } else if arg == "--dev" {
+            cfg.profile = hidl_compiler::Profile::Dev;
         } else if arg == "--smoke" {
             cfg = BenchConfig::smoke();
         } else if !arg.starts_with('-') {
@@ -20,11 +22,12 @@ fn main() {
     if filter.as_deref().is_none_or(|f| f == "compile") {
         for t in bench_compile(&cfg, 250) {
             println!(
-                "compile {:<6} {:>6} lines  dev {:>9.2} ms  release {:>9.2} ms  jit {:>9.2} ms",
+                "compile {:<6} {:>6} lines  dev {:>9.2} ms  release {:>9.2} ms  jit dev {:>9.2} ms  jit release {:>9.2} ms",
                 t.name,
                 t.lines,
                 t.dev.median_ns / 1e6,
                 t.release.median_ns / 1e6,
+                t.jit_dev.median_ns / 1e6,
                 t.jit.median_ns / 1e6,
             );
         }
@@ -34,7 +37,6 @@ fn main() {
         println!();
     }
 
-    let results = run_all(&cfg);
     println!(
         "{:<5} {:<18} {:>11} {:>11} {:>11} {:>11} {:>11} {:>8} {:>8} {:>8} {:>18}",
         "Suite",
@@ -49,13 +51,11 @@ fn main() {
         "T2S/R2",
         "Digest"
     );
-    for r in results {
-        if let Some(ref f) = filter
-            && !r.name.contains(f.as_str())
-            && !r.suite.contains(f.as_str())
-        {
+    for (name, run) in SUITES {
+        if filter.as_ref().is_some_and(|f| !name.contains(f.as_str())) {
             continue;
         }
+        let r = run(&cfg);
         let t1_str = match &r.jit_t1 {
             Some(s) => format!("{:.2}", s.median_ns / 1e3),
             None => "-".to_owned(),

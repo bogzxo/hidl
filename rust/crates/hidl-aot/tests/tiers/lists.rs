@@ -6,7 +6,7 @@ use hidl_compiler::types::TypingMode;
 
 const LISTS: &str = include_str!("../fixtures/lists.hor");
 
-fn checked(source: &str, profile: Profile) -> Program {
+pub(super) fn checked(source: &str, profile: Profile) -> Program {
     let sources = [Module { path: PATH, source }];
     let output = compile_report(&sources, profile, TypingMode::Checked);
     let errors: Vec<_> = output
@@ -18,7 +18,7 @@ fn checked(source: &str, profile: Profile) -> Program {
     output.program.expect("no errors")
 }
 fn tiers() -> Tiers {
-    Tiers::of(checked(LISTS, Profile::Release))
+    Tiers::in_profiles(|profile| checked(LISTS, profile))
 }
 fn ints(x: &[i64]) -> Arg {
     List(x.iter().map(|&n| Value::Int(n)).collect())

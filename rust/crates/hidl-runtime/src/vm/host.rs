@@ -7,8 +7,67 @@ use crate::{
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(super) struct Functions(pub(super) BTreeMap<u32, (&'static str, Kind, u32, Root<Closure>)>);
+pub(super) struct Functions(
+    pub(super) BTreeMap<u32, (&'static str, Kind, u32, Root<Closure>)>,
+    /// Where the closure of an export was last, by the export's number.
+    Vec<Option<Handle<Closure>>>,
+    /// The export of a host function, by the function's number in the program.
+    /// An export stays installed, so this holds as long as the program.
+    Vec<u32>,
+);
 impl Functions {
+    /// The export behind a host function of the program.
+    fn export(&mut self, bindings: &bindings::Bindings, host: u32, name: &str) -> Option<u32> {
+        let at = host as usize;
+        if let Some(&id) = self.2.get(at)
+            && id != u32::MAX
+        {
+            return Some(id);
+        }
+        let id = bindings.resolve_id(name)?;
+        if self.2.len() <= at {
+            self.2.resize(at + 1, u32::MAX);
+        }
+        self.2[at] = id;
+        Some(id)
+    }
+    /// Another program numbers its host functions anew.
+    pub(super) fn renumber(&mut self) {
+        self.2.clear();
+    }
+    /// Whether the closure of an effect was handed out before and is there.
+    pub(super) fn named(
+        &mut self,
+        bindings: &bindings::Bindings,
+        heap: &Heap,
+        program: &Program,
+        host: u32,
+    ) -> bool {
+        let Some(name) = program.mir().host_functions.get(host as usize) else {
+            return false;
+        };
+        self.export(bindings, host, name)
+            .filter(|&id| {
+                bindings
+                    .lookup_by_id(id)
+                    .is_some_and(|e| e.kind() == Kind::Effect)
+            })
+            .and_then(|id| self.of(id))
+            .is_some_and(|h| heap.closure(h).is_ok())
+    }
+    /// The closure of an export, if it was handed out before.
+    fn of(&self, export: u32) -> Option<Handle<Closure>> {
+        let h = (*self.1.get(export as usize)?)?;
+        let &(_, _, id, ref root) = self.0.get(&h.key.slot)?;
+        (id == export && root.handle() == h).then_some(h)
+    }
+    fn note(&mut self, export: u32, h: Handle<Closure>) {
+        let at = export as usize;
+        if self.1.len() <= at {
+            self.1.resize(at + 1, None);
+        }
+        self.1[at] = Some(h);
+    }
     #[inline]
     pub(super) fn get(&self, value: &Value) -> Option<(&'static str, Kind, u32)> {
         let Value::Closure(h) = value else {
@@ -112,6 +171,11 @@ impl Vm {
             .filter(|f| f.kind() == route)
             .ok_or(bindings::Error::Denied)?;
         let export_name = export.name();
+        if let Some(h) = self.hosts.of(export_id)
+            && self.heap.closure(h).is_ok()
+        {
+            return Ok(Value::Closure(h));
+        }
         self.hosts
             .0
             .retain(|_, (_, _, _, root)| self.heap.closure(root.handle()).is_ok());
@@ -121,7 +185,9 @@ impl Vm {
             .values()
             .find(|(n, k, _, _)| *n == export_name && *k == route)
         {
-            return Ok(Value::Closure(root.handle()));
+            let h = root.handle();
+            self.hosts.note(export_id, h);
+            return Ok(Value::Closure(h));
         }
         let h = self.heap.alloc_closure(ClosureData {
             function: u32::MAX,
@@ -131,7 +197,30 @@ impl Vm {
             h.key.slot,
             (export_name, route, export_id, self.heap.root(h)?),
         );
+        self.hosts.note(export_id, h);
         Ok(Value::Closure(h))
+    }
+    /// The value of [`Op::Effect`].
+    pub(super) fn effect(&mut self, name: &str) -> Result<Value> {
+        self.host_function(Kind::Effect, name)
+            .map_err(|error| Reason::Host {
+                name: "<effect>",
+                route: Kind::Effect,
+                error,
+            })
+    }
+    /// The export [`Op::CallHost`] calls.
+    pub(super) fn host_export(&mut self, host: u32) -> Result<(&'static str, Kind, u32)> {
+        let functions = &self.program.mir().host_functions;
+        let name = functions.get(host as usize).ok_or(Reason::Invalid)?;
+        let id = self.hosts.export(&self.bindings, host, name);
+        let export = id.and_then(|id| Some((id, self.bindings.lookup_by_id(id)?)));
+        let (id, export) = export.ok_or(Reason::Host {
+            name: "<host>",
+            route: Kind::Effect,
+            error: bindings::Error::Denied,
+        })?;
+        Ok((export.name(), export.kind(), id))
     }
     /// Dispatch a bound host method: resolve its export by name, require the
     /// engine route and pass the receiver before the call's arguments.

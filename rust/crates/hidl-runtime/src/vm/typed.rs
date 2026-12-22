@@ -72,6 +72,7 @@ impl Vm {
                 .all(|(name, _)| fields.get(name).is_some()))
     }
 
+    #[inline]
     pub(super) fn load_slot(&self, p: &Program, v: &Value, class: u32, slot: u16) -> Result<Value> {
         let (name, ty) = p
             .classes()

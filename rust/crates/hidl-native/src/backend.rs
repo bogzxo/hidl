@@ -19,12 +19,13 @@
 use crate::NativeError;
 use crate::clif::mangle_symbol;
 use crate::plan::{
-    Dynamic, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Ty, arithmetic,
-    intrinsic, lanes, moves, product, reverse_postorder,
+    Dynamic, Exit, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Route, Ty,
+    arithmetic, intrinsic, lanes, moves, product, reverse_postorder,
 };
+use crate::routes::{self, Path, Paths};
 use crate::rt::{
-    FaultSite, GLOBAL, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
-    inline_layout, pack_ty,
+    FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
+    inline_layout, object_tag, pack_ty,
 };
 use cranelift_codegen::ir::{
     self, AbiParam, AliasRegionData, Block as ClifBlock, BlockArg, InstBuilder, MemFlagsData,
@@ -40,12 +41,14 @@ use hidl_compiler::mir::{
     SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Program, Site};
+use hidl_runtime::{Known, vm::CLASS_TAG};
 use hidl_syntax::Span;
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod dynamic;
+mod exits;
 mod floats;
 mod lists;
 mod spatial;
@@ -116,6 +119,8 @@ enum Region {
     Item,
     /// Records, which nothing writes to.
     Record,
+    /// The table of known slots, which only helpers write to.
+    Known,
 }
 impl Region {
     fn id(self) -> u32 {
@@ -127,6 +132,7 @@ impl Region {
             Self::ItemTag => 8,
             Self::Item => 9,
             Self::Record => 10,
+            Self::Known => 11,
             Self::Slot(class, slot) => 1 << 31 | class << 8 | u32::from(slot),
             Self::Global(g) => 1 << 30 | g,
         }
@@ -160,10 +166,15 @@ fn signature<M: CraneliftModule>(module: &M, f: &FnPlan, plan: &ModulePlan) -> i
     // Several results travel in registers.
     sig.call_conv = CallConv::Tail;
     let mut params = vec![PTR, types::I64];
+    // Steps so far, in and out.
+    let mut results = vec![types::I64];
+    if plan.exits {
+        params.push(types::I64);
+        results.push(types::I64);
+    }
     for &ty in f.params.iter().chain(&f.captured) {
         abi(ty, false, plan, &mut params);
     }
-    let mut results = vec![types::I64];
     if let Some((ty, nullable)) = f.result {
         abi(ty, nullable, plan, &mut results);
     }
@@ -235,7 +246,9 @@ pub fn compile<M: CraneliftModule>(
     let emit = |what: &str, name: &str, e: &dyn std::fmt::Display| {
         NativeError::Emit(format!("{what} {name}: {e}"))
     };
-    let plan = ModulePlan::new(program);
+    let mut plan = ModulePlan::new(program);
+    let order = call_order(&plan);
+    plan.find_bounds(program, &order);
     let mir = program.mir();
     let mut ids = BTreeMap::new();
     for (&id, f) in &plan.functions {
@@ -252,11 +265,13 @@ pub fn compile<M: CraneliftModule>(
     let mut calls = Vec::new();
     let mut literals = Vec::new();
     let mut dynamics = Vec::new();
+    let mut routes = Vec::new();
+    let mut exits = ExitTable::default();
     let mut helpers = BTreeMap::new();
     // Bodies small enough to copy, by module function index.
     let mut bodies: BTreeMap<u32, ir::Function> = BTreeMap::new();
     let mut entries = BTreeMap::new();
-    for id in call_order(&plan) {
+    for id in order {
         let f = &mir.functions[id];
         let mut ctx = module.make_context();
         ctx.func.signature = signature(module, &plan.functions[&id], &plan);
@@ -275,6 +290,8 @@ pub fn compile<M: CraneliftModule>(
             &mut calls,
             &mut literals,
             &mut dynamics,
+            &mut routes,
+            &mut exits,
         )?;
         if lanes {
             simd.insert(id);
@@ -314,6 +331,7 @@ pub fn compile<M: CraneliftModule>(
             params: f.params.clone(),
             captured: f.captured.clone(),
             result: f.result,
+            steps: plan.bounds.get(&id).copied().unwrap_or(0),
         };
         (id, signature)
     });
@@ -325,6 +343,9 @@ pub fn compile<M: CraneliftModule>(
             calls,
             literals,
             dynamics,
+            routes,
+            exits: exits.exits,
+            exit_words: exits.words,
             uses_core: plan.uses_core,
         },
         eligibility: Eligibility {
@@ -337,18 +358,7 @@ pub fn compile<M: CraneliftModule>(
 
 /// Bytes a value takes in the word form of [`crate::rt`].
 fn word_bytes(ty: Ty, plan: &ModulePlan) -> i32 {
-    8 * match ty {
-        Ty::Vec(3 | 4) | Ty::Quat => 2,
-        Ty::Mat4 => 8,
-        Ty::Buf(_) | Ty::List(_) => 4,
-        Ty::Class(_) | Ty::Record(_) => 3,
-        Ty::Enum(e) => {
-            1 + plan.layouts.enums[e as usize]
-                .as_ref()
-                .map_or(0, |e| e.words) as i32
-        }
-        _ => 1,
-    }
+    8 * plan.layouts.words(ty) as i32
 }
 /// Offsets of the registers of `ty` inside its words.
 fn word_offsets(ty: Ty, plan: &ModulePlan) -> Vec<i32> {
@@ -381,6 +391,9 @@ fn lower_entry<M: CraneliftModule>(
     // Words are aligned for a word, not for a vector.
     let flags = MemFlagsData::trusted().with_aligned(false);
     let mut args = vec![cx, depth];
+    if plan.exits {
+        args.push(b.ins().load(types::I64, flags, cx, field::STEPS));
+    }
     let mut at = 0;
     for &ty in f.params.iter().chain(&f.captured) {
         let mut regs = Vec::new();
@@ -393,8 +406,11 @@ fn lower_entry<M: CraneliftModule>(
     let callee = module.declare_func_in_func(body, b.func);
     let call = b.ins().call(callee, &args);
     let results = b.inst_results(call).to_vec();
+    if plan.exits {
+        b.ins().store(flags, results[1], cx, field::STEPS);
+    }
     if let Some((ty, nullable)) = f.result {
-        let mut regs = &results[1..];
+        let mut regs = &results[1 + usize::from(plan.exits)..];
         let mut at = 0;
         if nullable {
             let wide = b.ins().uextend(types::I64, regs[0]);
@@ -473,6 +489,13 @@ impl Val {
     }
 }
 
+/// The exits of all functions, and the words of the largest.
+#[derive(Default)]
+struct ExitTable {
+    exits: Vec<Exit>,
+    words: usize,
+}
+
 struct Lower<'a, 'b, M: CraneliftModule> {
     b: FunctionBuilder<'b>,
     module: &'a mut M,
@@ -488,6 +511,11 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     calls: &'a mut Vec<Recipe>,
     literals: &'a mut Vec<RecordRecipe>,
     dynamics: &'a mut Vec<Dynamic>,
+    routes: &'a mut Vec<Route>,
+    paths: Paths,
+    exit_table: &'a mut ExitTable,
+    /// Outside Release.
+    exits: Option<exits::Exits>,
     /// Interpreter registers of this frame, for values without a type.
     window: dynamic::Window,
     cx: V,
@@ -507,6 +535,9 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     /// Predecessor blocks, for the enum case checks.
     dominator: BTreeMap<Block, Block>,
     preds: BTreeMap<Block, Vec<Block>>,
+    /// Values without a type whose type was checked, with the block and the
+    /// check.
+    checked: Vec<(Value, Block, Inst)>,
     /// See [`floats::loose_values`].
     loose: Vec<bool>,
     simd: bool,
@@ -529,6 +560,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         calls: &mut Vec<Recipe>,
         literals: &mut Vec<RecordRecipe>,
         dynamics: &mut Vec<Dynamic>,
+        routes: &mut Vec<Route>,
+        exit_table: &mut ExitTable,
     ) -> Lowered<bool> {
         let config = module.target_config();
         let mir = program.mir();
@@ -556,6 +589,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             calls,
             literals,
             dynamics,
+            routes,
+            paths: Paths::default(),
+            exit_table,
+            exits: None,
             window: dynamic::Window::default(),
             cx: params[0],
             depth: params[1],
@@ -569,12 +606,24 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             dominator: dominators(f, &order),
             loose: floats::loose_values(f, me, &order, &preds),
             preds,
+            checked: Vec::new(),
             simd: false,
         };
-        low.prologue(&params[2..], &order);
+        let mut rest = &params[2..];
+        if plan.exits {
+            low.open_exits(rest[0]);
+            rest = &rest[1..];
+        }
+        low.paths = routes::find(f, me, &order, |i| low.passes(i));
+        low.paths.named.retain(|&i| match &f.insts[i].op {
+            Op::Effect(name) => mir.host_functions.contains(name),
+            _ => false,
+        });
+        low.prologue(rest, &order);
         for &block in &order {
             low.block(block)?;
         }
+        low.close_exits(&order);
         low.size_window();
         let Lower { mut b, simd, .. } = low;
         b.seal_all_blocks();
@@ -628,6 +677,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
     /// End the current block with a fault.
     fn fault(&mut self, why: Why, span: Span) {
+        if let Some(to) = self.exit() {
+            self.b.ins().jump(to, &[]);
+            return;
+        }
         let site = self.sites.len() as u64;
         self.sites.push(FaultSite {
             site: Site {
@@ -642,6 +695,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
     /// Continue in a new block unless `cond` holds.
     fn fault_if(&mut self, cond: V, why: Why, span: Span) {
+        if self.exit_if(cond) {
+            return;
+        }
         let (bad, ok) = (self.b.create_block(), self.b.create_block());
         self.b.set_cold_block(bad);
         self.b.ins().brif(cond, bad, &[], ok, &[]);
@@ -651,6 +707,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
     /// Return at once if a callee did, with its status.
     fn propagate(&mut self, status: V) {
+        if self.exit_if(status) {
+            return;
+        }
         let (bad, ok) = (self.b.create_block(), self.b.create_block());
         self.b.set_cold_block(bad);
         self.b.ins().brif(status, bad, &[], ok, &[]);
@@ -1075,17 +1134,34 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 }
             }
         }
-        for &i in &data.insts {
+        self.exits_at_block(block);
+        for (at, &i) in data.insts.iter().enumerate() {
             let inst = &self.f.insts[i];
-            let mut val = match self.me.dynamic.contains(&i) {
-                true => self.dynamic_inst(i, inst),
-                false => self.inst(block, i, inst)?,
+            self.exits_before(at, i);
+            if self.paths.within.contains(&i) {
+                self.exits_after(i);
+                continue;
+            }
+            let path = self.paths.paths.get(&i).cloned();
+            let named = match &inst.op {
+                Op::Effect(name) if self.paths.named.contains(&i) => self.name_host(inst, name),
+                _ => false,
+            };
+            let mut val = match path {
+                Some(path) => match self.known_type(block, i, &path) {
+                    Some(val) => val,
+                    None => self.route(i, &path),
+                },
+                None if named => Val::NONE,
+                None if self.me.dynamic.contains(&i) => self.dynamic_inst(i, inst),
+                None => self.inst(block, i, inst)?,
             };
             if let (Regs::None, Kind::Val(ty, nullable)) = (&val.regs, self.kind(inst.result)) {
                 // Null where a class or enum is declared.
                 val = self.null_of(*ty, *nullable);
             }
             self.vals[inst.result.0 as usize] = Some(val);
+            self.exits_after(i);
         }
         let end = data.end.as_ref().expect("planned");
         let edges = end.term.edges();
@@ -1098,8 +1174,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 .map(|e| e.target)
                 .find(|t| self.order[t] <= self.order[&block])
                 .expect("just found");
+            self.check_steps();
             self.stop_if_cancelled(target);
         }
+        self.exits_at_end();
         match &end.term {
             Term::Jump(edge) => {
                 let args = self.edge(edge, end.span);
@@ -1121,7 +1199,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         return (block, Vec::new());
                     }
                     let args = self.edge(edge, end.span).into_iter();
-                    (self.blocks[&edge.target], args.map(BlockArg::Value).collect())
+                    (
+                        self.blocks[&edge.target],
+                        args.map(BlockArg::Value).collect(),
+                    )
                 });
                 self.b.ins().brif(cond, yes, &yes_args, no, &no_args);
                 for (block, edge) in between {
@@ -1133,6 +1214,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             Term::Return(v) => {
                 let mut out = vec![self.iconst(0)];
+                out.extend(self.steps_so_far());
                 if let Some((ty, nullable)) = self.me.result {
                     let val = match v {
                         Some(v) => self.coerce(*v, ty, nullable, end.span),
@@ -1156,21 +1238,20 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Some(&i) => self.f.insts[i].span,
             None => next.end.as_ref().expect("planned").span,
         };
-        let flag = self.cancel.expect("functions with loops load it");
-        let cancelled = self.b.ins().load(
-            types::I8,
-            MemFlagsData::trusted().with_volatile(true),
-            flag,
-            0,
-        );
+        let cancelled = self.cancelled();
         self.fault_if(cancelled, Why::Cancelled, span);
+    }
+
+    fn cancelled(&mut self) -> V {
+        let flag = self.cancel.expect("functions with loops load it");
+        let flags = MemFlagsData::trusted().with_volatile(true);
+        self.b.ins().load(types::I8, flags, flag, 0)
     }
 
     /// The registers an edge passes to its target.
     fn edge(&mut self, edge: &Edge, span: Span) -> Vec<V> {
         let params = &self.f.blocks[edge.target].params;
         let mut regs = Vec::new();
-        self.edge_registers(edge, span);
         for (&arg, &p) in edge.args.iter().zip(params) {
             if let Kind::Val(ty, nullable) = *self.kind(p)
                 && ty != Ty::Any
@@ -1183,6 +1264,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 self.flat(&val, &mut regs);
             }
         }
+        // Last, because an exit still needs what this overwrites.
+        self.edge_registers(edge, span);
         regs
     }
 
@@ -1522,14 +1605,16 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 // I8: a zero divisor faults with the VM's reason.
                 if constant.is_none_or(|n| n == 0) {
                     let zero = self.b.ins().icmp_imm_s(IntCC::Equal, r, 0);
-                    let (bad, ok) = (self.b.create_block(), self.b.create_block());
-                    self.b.set_cold_block(bad);
-                    self.b.ins().brif(zero, bad, &[], ok, &[]);
-                    self.b.switch_to_block(bad);
-                    self.set_context(l, field::OPERANDS);
-                    self.set_context(r, field::OPERANDS + 8);
-                    self.fault(Why::Zero, span);
-                    self.b.switch_to_block(ok);
+                    if !self.exit_if(zero) {
+                        let (bad, ok) = (self.b.create_block(), self.b.create_block());
+                        self.b.set_cold_block(bad);
+                        self.b.ins().brif(zero, bad, &[], ok, &[]);
+                        self.b.switch_to_block(bad);
+                        self.set_context(l, field::OPERANDS);
+                        self.set_context(r, field::OPERANDS + 8);
+                        self.fault(Why::Zero, span);
+                        self.b.switch_to_block(ok);
+                    }
                 }
                 let div = op == Binary::Div;
                 if constant.is_some_and(|n| n != 0 && n != -1) {
@@ -1630,6 +1715,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         offset: i32,
         slow: impl FnOnce(&mut Self),
     ) -> Val {
+        if let Ty::Class(class) = ty {
+            return self.load_instance(class, [tag_region, region], base, offset, slow);
+        }
         let Some((tag, payload)) = inline_layout(ty) else {
             slow(self);
             return self.words(ty, false, &mut 0);
@@ -1663,6 +1751,80 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.switch_to_block(join);
         let regs = self.b.block_params(join).to_vec();
         self.build(ty, false, &regs)
+    }
+    /// Read an instance and find its slots in the table of known ones. One
+    /// comparison covers the handle and the class: a released instance, a
+    /// handle slot used again, another class and changed members all differ,
+    /// and go to `slow` like null does.
+    fn load_instance(
+        &mut self,
+        class: u32,
+        [tag_region, region]: [Region; 2],
+        base: V,
+        offset: i32,
+        slow: impl FnOnce(&mut Self),
+    ) -> Val {
+        let (look, miss, join) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.set_cold_block(miss);
+        for ty in [types::I64, types::I32, PTR] {
+            self.b.append_block_param(join, ty);
+        }
+        let flags = self.flags(tag_region);
+        let own = self.b.ins().load(types::I8, flags, base, offset);
+        let hit = self
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::Equal, own, i64::from(object_tag()));
+        self.b.ins().brif(hit, look, &[], miss, &[]);
+
+        self.b.switch_to_block(look);
+        let flags = self.flags(region).with_aligned(false);
+        let at = offset + HANDLE as i32;
+        let key = self.b.ins().load(types::I64, flags, base, at);
+        let branch = self.b.ins().load(types::I32, flags, base, at + 8);
+        let flags = self.flags(Region::Known);
+        let table = self.b.ins().load(PTR, flags, self.cx, field::KNOWN);
+        let mask = self
+            .b
+            .ins()
+            .load(types::I64, flags, self.cx, field::KNOWN_MASK);
+        let size = std::mem::size_of::<Known>();
+        let entry = self
+            .b
+            .ins()
+            .ishl_imm_u(key, i64::from(size.trailing_zeros()));
+        let entry = self.b.ins().band(entry, mask);
+        let entry = self.b.ins().iadd(table, entry);
+        let [known, kind, slots] = [
+            std::mem::offset_of!(Known, key),
+            std::mem::offset_of!(Known, kind),
+            std::mem::offset_of!(Known, slots),
+        ]
+        .map(|field| self.b.ins().load(types::I64, flags, entry, field as i32));
+        let wide = self.b.ins().uextend(types::I64, branch);
+        let tag = self.iconst(i64::from(CLASS_TAG | class) << 32);
+        let want = self.b.ins().bor(wide, tag);
+        let other = self.b.ins().bxor(known, key);
+        let kind = self.b.ins().bxor(kind, want);
+        let other = self.b.ins().bor(other, kind);
+        let found = [key, branch, slots].map(BlockArg::Value);
+        self.b.ins().brif(other, miss, &[], join, &found);
+
+        self.b.switch_to_block(miss);
+        slow(self);
+        let regs = [
+            self.context(types::I64, field::WORDS),
+            self.context(types::I32, field::WORDS + 8),
+            self.context(PTR, field::WORDS + 16),
+        ];
+        self.b.ins().jump(join, &regs.map(BlockArg::Value));
+        self.b.switch_to_block(join);
+        let regs = self.b.block_params(join).to_vec();
+        self.build(Ty::Class(class), false, &regs)
     }
     /// Overwrite a `Value` in place when it already has the type.
     fn store_value(
@@ -1806,6 +1968,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
     }
     fn buf_fault(&mut self, key: V, branch: V, index: V, span: Span) {
+        if self.exits.is_some() {
+            return self.fault(Why::Raised, span);
+        }
         self.helper(
             "hidl_rt_buffer_fault",
             &[PTR, types::I64, types::I32, types::I64],
@@ -1934,6 +2099,36 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         self.payload_value(&regs[1 + plan.offsets[index]..], ty)
     }
+    /// What a check gave that is the same as `i` and always ran before it.
+    fn known_type(&mut self, block: Block, i: Inst, path: &Path) -> Option<Val> {
+        let start = path.start?;
+        if path.check != Some(i) || path.act.is_some() || !path.reads.is_empty() {
+            return None;
+        }
+        let (op, kind) = (&self.f.insts[i].op, self.kind(self.f.insts[i].result));
+        if !matches!(kind, Kind::Val(ty, _) if ty.plain()) {
+            return None;
+        }
+        let known = self.checked.iter().find(|&&(v, at, before)| {
+            let before = &self.f.insts[before];
+            v == start && before.op == *op && self.kind(before.result) == kind && {
+                let mut below = block;
+                loop {
+                    let above = self.dominator.get(&below).copied();
+                    match above {
+                        _ if below == at => break true,
+                        Some(above) if above != below => below = above,
+                        _ => break false,
+                    }
+                }
+            }
+        });
+        let Some(&(_, _, before)) = known else {
+            self.checked.push((start, block, i));
+            return None;
+        };
+        self.vals[self.f.insts[before].result.0 as usize].clone()
+    }
     /// The case a dominating branch proved for `v`.
     fn known_case(&self, block: Block, v: Value) -> Option<u32> {
         let mut at = block;
@@ -2040,9 +2235,27 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn direct(&mut self, target: FnId, args: &[(Value, Ty)], extra: &[V], span: Span) -> Val {
         let next = self.b.ins().iadd_imm_s(self.depth, 1);
         let mut regs = vec![self.cx, next];
-        for &(a, ty) in args {
+        regs.extend(self.steps(1));
+        for (i, &(a, ty)) in args.iter().enumerate() {
             let val = self.coerce(a, ty, false, span);
             self.flat(&val, &mut regs);
+            // A register takes any value, the function may not.
+            let want = self.mir.functions[target].params[i];
+            let known = want == MirType::Dynamic
+                || want == self.f.values[a].ty
+                || want == MirType::Str && matches!(self.kind(a), Kind::Text(_));
+            if ty == Ty::Any && !known {
+                let [target, i] =
+                    [target.0, i as u32].map(|n| self.b.ins().iconst(types::I32, i64::from(n)));
+                let register = *regs.last().expect("one word");
+                let params = [PTR, types::I32, types::I32, types::I64];
+                self.checked(
+                    "hidl_rt_admit",
+                    &params,
+                    &[self.cx, target, i, register],
+                    span,
+                );
+            }
         }
         self.guard_depth(span);
         regs.extend(extra);
@@ -2052,8 +2265,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let call = self.b.ins().call(callee, &regs);
         let results = self.b.inst_results(call).to_vec();
         self.propagate(results[0]);
+        let mut values = &results[1..];
+        if self.plan.exits {
+            self.set_steps(values[0]);
+            values = &values[1..];
+        }
         match self.plan.functions[&target].result {
-            Some((ty, nullable)) => self.build(ty, nullable, &results[1..]),
+            Some((ty, nullable)) => self.build(ty, nullable, values),
             None => Val::NONE,
         }
     }
@@ -2104,12 +2322,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         });
         let index = self.b.ins().iconst(types::I32, index as i64);
         self.guard_depth(inst.span);
+        self.lend_steps();
         self.checked(
             "hidl_rt_call",
             &[PTR, types::I32, types::I64, types::I32],
             &[self.cx, index, key, branch],
             inst.span,
         );
+        self.resume_steps();
         match result {
             Some((ty, nullable)) => {
                 let val = self.words(ty, nullable, &mut 0);

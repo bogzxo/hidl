@@ -297,6 +297,9 @@ pub static D3: EngineSchema = EngineSchema {
                 field("bloom", "bool", "true", ""),
                 field("bloom_intensity", "float", "0.25", ""),
                 field("bloom_threshold", "float", "1", ""),
+                field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings."),
+                field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to the renderer's settings."),
+                field("detail_distance", "float", "0", "Metres from which on meshes get coarser with the distance. 0 leaves it to the renderer's settings."),
             ],
         },
         Component {
@@ -312,6 +315,17 @@ pub static D3: EngineSchema = EngineSchema {
                     "once",
                     "`once` is when it is placed or moved.",
                 ),
+                field("priority", "int", "0", "The higher one wins where boxes overlap."),
+            ],
+        },
+        Component {
+            name: "LightProbeVolume3D",
+            doc: "Bounced light for everything inside its box, also the walls at its edge.",
+            members: &[
+                ENABLED,
+                field("size", "vec3", "(10, 4, 10)", "Of its box, around the entity."),
+                field("spacing", "float", "1", "Metres from one probe to the next."),
+                field("blend", "float", "0.5", "How far outside the box it fades."),
                 field("priority", "int", "0", "The higher one wins where boxes overlap."),
             ],
         },

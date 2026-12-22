@@ -346,6 +346,7 @@ impl Vm {
         self.globals.fill(None);
         self.functions.fill(None);
         self.contracts.get_mut().clear();
+        self.signed = Default::default();
         self.heap.reset_for_task();
         self.cancel = Arc::new(AtomicBool::new(false));
     }

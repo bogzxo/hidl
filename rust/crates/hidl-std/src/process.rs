@@ -97,6 +97,14 @@ struct Finished {
     stderr: Vec<u8>,
 }
 
+/// Whether this process has a console, which a program it starts shares, so that
+/// Ctrl-C reaches both. In a game without one, Windows would open a window for
+/// every console program. The output goes through pipes either way.
+#[cfg(windows)]
+fn has_console() -> bool {
+    std::fs::File::open("CONOUT$").is_ok()
+}
+
 fn execute(program: &str, args: &[String], options: Options) -> Result<Finished> {
     let at = |e: std::io::Error| fail(CONTEXT, format!("{program}: {e}"));
     // Windows runs batch files through `cmd.exe`, which would be a shell.
@@ -126,6 +134,12 @@ fn execute(program: &str, args: &[String], options: Options) -> Result<Finished>
         .stderr(Stdio::piped());
     if let Some(cwd) = &options.cwd {
         command.current_dir(cwd);
+    }
+    #[cfg(windows)]
+    if !has_console() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     let deadline = options
         .timeout

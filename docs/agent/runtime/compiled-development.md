@@ -1,0 +1,217 @@
+# Compiled code in development
+
+Status: design, 22 December 2026. The sections say what will hold, and the
+last one what is done.
+
+Scripts run as machine code while they are being developed, and everything
+the debugger can do keeps working with the results the VM gives. The VM stays
+the reference: it runs what is being looked at, and compiled code runs the
+rest.
+
+## The idea
+
+Bytecode has exactly one instruction for each MIR instruction and terminator,
+in the same order. Compiled code comes from the same MIR. So for every place
+where compiled code can stop, the compiler knows which bytecode instruction
+that is and which register holds which value.
+
+**An exit** uses this. It is a piece of cold code behind a place where
+compiled code can stop. It hands over the function, the instruction and the
+values that are still needed, and returns to its caller with a status. Every
+caller already tests that status. In development it then takes its own exit,
+at the instruction that made the call. When the outermost compiled frame has
+returned, the VM has every frame it would have had, and goes on from there.
+
+Exits replace four separate mechanisms:
+
+- **Faults.** The exit is in front of the faulting instruction. The VM runs
+  it again and raises the fault itself, with its own message, line, trace,
+  registers and `try` handling. The value of a faulted expression can still
+  be replaced. When a helper or a host call has already done something, the
+  exit carries its reason and the VM raises that without running it again.
+- **Pause and breakpoints in a running function.** See safe points.
+- **Suspension.** A call that waits turns into frames, and the VM suspends
+  them as it does today.
+- **Instructions without machine code.** The function can compile up to such
+  an instruction and leave there, where today it does not compile at all.
+
+There is no way back into the middle of a compiled function. A function that
+left continues in the VM until it returns, and its next call is compiled
+again. If a long loop turns out to need more, an entry at the loop is the
+next step.
+
+Release keeps its short fault paths. The backend is the same, and one flag
+decides about exits, so an image does not grow.
+
+## Safe points and the step count
+
+The VM counts one step for each instruction. Development builds stop at a
+limit, and the debugger names a place in a tick by its step. Compiled code
+keeps the same number: each block adds its length, and an exit adds the
+instructions before it.
+
+At every loop edge the count is compared with a limit in the context. The
+limit is normally the step budget. Another thread that wants to pause or cancel the
+script lowers it. One comparison covers the budget, cancellation, pausing and
+a new breakpoint. In all these cases the exit is taken and the VM finds out
+which one it was, so the budget ends at the same instruction as today.
+
+## What runs where
+
+A call is compiled unless one of these is true:
+
+- the function has a breakpoint or a logpoint;
+- the user steps into it, or a data breakpoint is set anywhere;
+- time travel is running through a past tick to find its steps;
+- there is no code for this version of the function yet.
+
+The test is one flag for each function, looked up where the VM asks today.
+Compiled code that calls such a function goes through the VM. Changing the
+flags lowers the limit, so that running code leaves at its next safe point.
+
+Stepping over a call runs it compiled. Continue no longer runs one
+instruction at a time. The step trace and the costs of a tick, which are
+written down at every instruction today, are made when someone asks for them,
+by running the tick again from its snapshot. That is what stepping back does
+already.
+
+## Hot reload
+
+The code of a tier belongs to one program. After a reload the VM runs the new
+program at once, and a thread compiles it. The tier is exchanged between two
+ticks. When it is exchanged cannot be observed, because both give the same
+results. A function is only compiled again if its MIR changed or something it
+relies on did, such as the fields of a class or the types of a callee.
+
+A reload keeps the types. It lost them so far because the replacement was
+compiled with the default typing mode instead of the one the program was
+compiled with. That is a fault to fix, not a limit of the design.
+
+Starting a program works the same way: the VM begins, the code follows a few
+milliseconds later.
+
+## Counters and heat
+
+Line counts come from the bytecode instruction counts, and those follow from
+how often each block ran. A second version of the code counts blocks and
+notes which instruction allocates. It is made when the counters are turned on.
+Until it exists the VM counts.
+
+The game host turns the counters on for every recorded session. They should
+only be on while the heat view is open.
+
+## Time travel
+
+Snapshots are taken between ticks and contain nothing of compiled code.
+Effects pass through the same host calls. A tier stays with the VM when a
+snapshot is restored. Recording runs compiled, going to a step inside a past
+tick runs in the VM.
+
+## What it may cost
+
+Compiled development code may take 10 % longer than Release code of the same
+functions, apart from inlining and specialisation, which development leaves
+out because a reload has to replace the callee. The benchmark reports both.
+
+Exits make the code larger. Compiling happens on another thread, so the limit
+there is memory and not time.
+
+## Proof
+
+One test runs programs and debug sessions twice, in the VM and compiled, and
+compares the values, the canonical bytes of the heap, the output, the
+faults with their frames and registers, the step count, the line counts and
+every message of the debugger. It also leaves compiled code at every exit
+once, by lowering the limit to each step in turn, and requires the same
+end.
+
+## Order
+
+1. Exits for faults, the step count and safe points. Compiled code is
+   allowed in development.
+2. Types through a reload, a thread that compiles, the game host and
+   `hidl run` use it by default.
+3. The debugger: breakpoints for each function, pause, stepping over compiled
+   calls.
+4. Counters.
+5. Exits for waiting and for instructions without machine code.
+
+Constructors, the calls of behaviours and the game-style benchmarks follow
+the first two, because they decide how much of a real game is compiled.
+
+## Done
+
+**Exits, step count and budget (1).** Every profile installs compiled code,
+from the JIT or from an image. Outside Release every fault, an exhausted
+budget and a cancelled script leave through an exit. All instructions between
+two effects share one, at the first of them, and the interpreter runs the
+pure ones again.
+
+The count is compared with the budget at the start of a function, at loop
+edges and after calls. Each comparison allows for all the steps up to the
+next one, so compiled code leaves a little early and the interpreter stops at
+the exact instruction. A function without loops and without calls to unknown
+code does not compare. Its callers allow for its steps.
+
+Cancelling still has a flag of its own at loop edges.
+
+**Compiling meanwhile (2).** `Vm::compile_with` takes a compiler. The first
+call after the program changed starts it on its own thread, and every call
+until it is done looks whether the code is there. A reload compiles again, a
+restored checkpoint of the same program keeps its code. The last user of
+replaced code unmaps it. `hidl run` waits at most 20 ms for the code before
+the script starts, because a script that is one long loop never makes another
+call. `hidl run --vm` stays interpreted.
+
+The game host does the same for every game started from its sources on a
+desktop. Recording the history no longer counts lines. Lines are counted from
+the moment somebody asks for the heat until nobody asked for five seconds, and
+the VM runs everything in that time. The line that moved an entity is found
+by running the one tick again with counters.
+
+**Types through a reload (2).** A program remembers how strictly it
+was checked, and its replacement is checked the same way.
+
+**What a script asks its host (3).** `me.body.velocity`, `input.axis("move_x")`
+and `clamp(x, 0.0, 1.0)` have no types the compiler could rely on. Each of
+their instructions was a call of the interpreter's rules, so a character
+controller was slower compiled than in the VM. Now:
+
+- A function that is rejected for its missing types gets a second try. Values
+  without a type stay in registers of the VM, and the rest is compiled. This
+  is only done if the function reads, writes and calls such values. One that
+  calculates with them stays in the VM.
+- Instructions that only pass a value along to the next one are one *route*
+  (`routes.rs` in `hidl-native`): fields read one after the other, then a
+  write, a call or an entry of a map, then a check of the type. A route is one
+  call of a helper, which writes a typed result straight into the words
+  compiled code reads.
+- Every read of a route remembers the slot and the address of the name it
+  found there (`vm/routes.rs`, `Hint`). A heap keeps each name once and in
+  place, so one comparison of addresses is enough, until the heap goes back to
+  a snapshot. Then the text is compared again.
+- A method that only returns a field, or an entry of a map with a default for
+  a missing one, is read without calling it (`getters.rs`). Its steps count.
+
+Two things keep a check from being made twice. A value checked once keeps its
+type in every block behind that check. And a function that is only entered
+through a closure, such as a `fixed_tick(dt)`, takes its parameters with the
+type it checks them to have (`expected` and `enclosed` in `plan.rs`). Called
+with anything else, it runs in the interpreter, which reports the same fault
+as before. The host enters such a function without copying the program or the
+object the closure holds.
+
+A route can stop before its act, during it or behind it. Before it nothing
+happened, so it starts again in the interpreter. Behind it the interpreter
+gets the value the call gave and goes on with the check.
+
+The host only copies what somebody touched. `Heap::written` gives the number
+of the last write to an object. If it is still the one the host saw last, no
+script wrote to the object, and nothing is compared or copied. Instances of
+classes have no such number, because compiled code writes to them directly.
+
+`tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
+faults of both, and runs each program with every budget from one step to
+enough. `tiers/routes.rs` does the same for routes, with hosts that fail, give
+other types or change what the script holds. The other tests of the tiers run
+in Dev and Debug as well.

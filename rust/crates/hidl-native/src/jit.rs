@@ -10,7 +10,7 @@ use crate::clif::{ClifModule, lower_module, print_clif};
 use crate::rt::{self, NativeCode, Tier, runtime_symbol_table};
 use cranelift_jit::{JITBuilder, JITModule};
 use hidl_compiler::{Program, mir::FnId};
-use hidl_runtime::vm::NativeOutcome;
+use hidl_runtime::vm::{NativeCompiler, NativeOutcome, NativeTier};
 use hidl_runtime::{Fault, Trap, Value, Vm, aot::RuntimeAbi};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -27,8 +27,79 @@ pub enum DevTier {
     Vm,
 }
 
-/// A program compiled in memory. The code stays mapped for the life of the
-/// process, so installed tiers may outlive the module.
+/// The memory machine code is in, unmapped with the last [`NativeCode`] that
+/// uses it.
+struct Memory(Option<JITModule>);
+// SAFETY: nothing reaches the module any more, until it is dropped.
+unsafe impl Send for Memory {}
+unsafe impl Sync for Memory {}
+impl Drop for Memory {
+    fn drop(&mut self) {
+        if let Some(module) = self.0.take() {
+            // SAFETY: a call holds the `NativeCode`, so none is running.
+            unsafe { module.free_memory() }
+        }
+    }
+}
+
+/// Compiles for [`Vm::compile_with`].
+pub struct Compiler;
+impl NativeCompiler for Compiler {
+    fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
+        let made = emit(&program, &RuntimeAbi::default()).ok()?;
+        Some(Arc::new(Tier::new(program, made.code)))
+    }
+}
+
+struct Emitted {
+    entries: BTreeMap<FnId, *const u8>,
+    code: Arc<NativeCode>,
+    eligibility: Eligibility,
+}
+/// Compile every function that can be into memory.
+fn emit(program: &Program, abi: &RuntimeAbi) -> Result<Emitted, NativeError> {
+    let isa = cranelift_native::builder()
+        .map_err(|e| NativeError::Emit(format!("host ISA unavailable: {e}")))?
+        .finish(compiler_flags().map_err(NativeError::Emit)?)
+        .map_err(|e| NativeError::Emit(e.to_string()))?;
+    let mut jit_builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+    jit_builder.symbol("rt_enter_frame", abi.enter_frame as *const u8);
+    jit_builder.symbol("rt_leave_frame", abi.leave_frame as *const u8);
+    jit_builder.symbol("rt_push_root", abi.push_root as *const u8);
+    jit_builder.symbol("rt_alloc_object", abi.alloc_object as *const u8);
+    jit_builder.symbol("rt_alloc_list", abi.alloc_list as *const u8);
+    jit_builder.symbol("rt_alloc_map", abi.alloc_map as *const u8);
+    jit_builder.symbol("rt_write_barrier", abi.write_barrier as *const u8);
+    jit_builder.symbol("rt_add_int_wrap", abi.add_int_wrap as *const u8);
+    jit_builder.symbol("rt_sub_int_wrap", abi.sub_int_wrap as *const u8);
+    jit_builder.symbol("rt_mul_int_wrap", abi.mul_int_wrap as *const u8);
+    jit_builder.symbol("rt_div_int_checked", abi.div_int_checked as *const u8);
+    jit_builder.symbol("rt_record_trap_code", abi.record_trap_code as *const u8);
+    for (sym, ptr) in runtime_symbol_table() {
+        jit_builder.symbol(sym, ptr);
+    }
+    // From here on an error frees what was mapped.
+    let mut memory = Memory(Some(JITModule::new(jit_builder)));
+    let jit = memory.0.as_mut().expect("just made");
+    let compiled = compile(jit, program)?;
+    jit.finalize_definitions()
+        .map_err(|e| NativeError::Emit(format!("finalize JIT: {e}")))?;
+    let entries: BTreeMap<FnId, *const u8> = compiled
+        .entries
+        .iter()
+        .map(|(&id, &entry)| (id, jit.get_finalized_function(entry)))
+        .collect();
+    // SAFETY: the addresses are the wrappers just emitted for `program`, and
+    // the code goes with its memory.
+    let code = unsafe { NativeCode::new(program, compiled.tables, &entries, Box::new(memory)) };
+    Ok(Emitted {
+        entries,
+        code: Arc::new(code),
+        eligibility: compiled.eligibility,
+    })
+}
+
+/// A program compiled in memory. Installed tiers may outlive the module.
 pub struct JitModule {
     program: Rc<Program>,
     clif: ClifModule,
@@ -48,48 +119,14 @@ impl JitModule {
         let clif = lower_module(program.mir())?;
         let abi = RuntimeAbi::default();
 
-        let isa = cranelift_native::builder()
-            .map_err(|e| NativeError::Emit(format!("host ISA unavailable: {e}")))?
-            .finish(compiler_flags().map_err(NativeError::Emit)?)
-            .map_err(|e| NativeError::Emit(e.to_string()))?;
-
-        let mut jit_builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-        jit_builder.symbol("rt_enter_frame", abi.enter_frame as *const u8);
-        jit_builder.symbol("rt_leave_frame", abi.leave_frame as *const u8);
-        jit_builder.symbol("rt_push_root", abi.push_root as *const u8);
-        jit_builder.symbol("rt_alloc_object", abi.alloc_object as *const u8);
-        jit_builder.symbol("rt_alloc_list", abi.alloc_list as *const u8);
-        jit_builder.symbol("rt_alloc_map", abi.alloc_map as *const u8);
-        jit_builder.symbol("rt_write_barrier", abi.write_barrier as *const u8);
-        jit_builder.symbol("rt_add_int_wrap", abi.add_int_wrap as *const u8);
-        jit_builder.symbol("rt_sub_int_wrap", abi.sub_int_wrap as *const u8);
-        jit_builder.symbol("rt_mul_int_wrap", abi.mul_int_wrap as *const u8);
-        jit_builder.symbol("rt_div_int_checked", abi.div_int_checked as *const u8);
-        jit_builder.symbol("rt_record_trap_code", abi.record_trap_code as *const u8);
-        for (sym, ptr) in runtime_symbol_table() {
-            jit_builder.symbol(sym, ptr);
-        }
-
-        let mut jit = JITModule::new(jit_builder);
-        let compiled = compile(&mut jit, &program)?;
-        jit.finalize_definitions()
-            .map_err(|e| NativeError::Emit(format!("finalize JIT: {e}")))?;
-        let entries: BTreeMap<FnId, *const u8> = compiled
-            .entries
-            .iter()
-            .map(|(&id, &entry)| (id, jit.get_finalized_function(entry)))
-            .collect();
-        // SAFETY: the addresses are the wrappers just emitted for `program`,
-        // and dropping a `JITModule` leaves its memory mapped.
-        let code = unsafe { NativeCode::new(&program, compiled.tables, &entries, Box::new(())) };
-
+        let made = emit(&program, &abi)?;
         Ok(Self {
             program,
             clif,
             abi,
-            entries,
-            code: Arc::new(code),
-            eligibility: compiled.eligibility,
+            entries: made.entries,
+            code: made.code,
+            eligibility: made.eligibility,
             last_fault: RefCell::new(None),
         })
     }
@@ -100,7 +137,7 @@ impl JitModule {
     }
 
     /// Let `vm` run compiled functions whenever it reaches one. The VM has to
-    /// run the same program in Release; returns whether it accepted.
+    /// run the same program; returns whether it accepted.
     pub fn install(&self, vm: &mut Vm) -> bool {
         let program = Arc::new((*self.program).clone());
         vm.install_native(Arc::new(Tier::new(program, self.code.clone())))
@@ -167,7 +204,13 @@ impl JitModule {
         }
         match self.code.call(vm, entry, args, None) {
             NativeOutcome::Value(v) => Ok(v),
+            NativeOutcome::Declined if self.code.out_of_steps(vm, entry) => vm.call(entry, args),
             NativeOutcome::Declined => Err(Trap::ExpectedReference),
+            NativeOutcome::Left => {
+                let end = vm.finish_left();
+                *self.last_fault.borrow_mut() = vm.fault().cloned();
+                end
+            }
             NativeOutcome::Fault(reason, site) => {
                 *self.last_fault.borrow_mut() = Some(rt::fault(&self.program, reason, site));
                 match self.program.profile() {
