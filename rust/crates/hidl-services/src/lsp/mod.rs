@@ -1315,6 +1315,13 @@ impl LspServer {
         }
         o.insert("source", Json::from("hidl"));
         let mut message = d.message.clone();
+        // A suggestion is either the name that was probably meant or a sentence of its own.
+        match &d.suggestion {
+            Some(name) if crate::analysis::is_safe_token_suggestion(name) && !message.contains("Did you mean") => {
+                message.push_str(&format!(" Did you mean '{name}'?"));
+            }
+            _ => {}
+        }
         if let Some(cost) = &d.cost {
             message.push_str(&format!(" [cost: {cost}]"));
         }

@@ -1587,7 +1587,7 @@ fn ranges_overlap(a: Range, b: Range) -> bool {
     a.start <= b.end && b.start <= a.end
 }
 
-fn is_safe_token_suggestion(s: &str) -> bool {
+pub(crate) fn is_safe_token_suggestion(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(char::is_whitespace) && s.split('.').all(is_valid_ident)
 }
 
