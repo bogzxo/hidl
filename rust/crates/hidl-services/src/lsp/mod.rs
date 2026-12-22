@@ -1492,6 +1492,12 @@ fn send_error_data(
 }
 
 fn analysis_err(err: crate::analysis::Error) -> (i64, String) {
+    if err == crate::analysis::Error::NameTaken {
+        return (
+            ERR_INVALID_PARAMS,
+            "something here already has that name".into(),
+        );
+    }
     (ERR_INTERNAL, format!("analysis error: {err:?}"))
 }
 

@@ -869,15 +869,15 @@ impl Analysis {
         position: Position,
     ) -> Result<Option<(Range, String)>> {
         let byte = self.offset(path, position)?;
-        let file = self.source(path)?;
         if let Some(world) = self.world_rename(path, byte) {
             return Ok(Some(world));
         }
-        if self.world_reference_locations(path, byte).is_some() {
-            return Ok(None);
-        }
-        let index = queries::types(&self.db, file);
-        let Some(sym) = index.at(byte) else {
+        let sym = match self.world_field(path, byte) {
+            Some((file, at)) => self.symbol_in(file, at),
+            None if self.world_reference_locations(path, byte).is_some() => None,
+            None => self.symbol(path, position)?,
+        };
+        let Some(sym) = sym else {
             return Ok(None);
         };
         let refs = self.references(path, position)?;
@@ -885,6 +885,20 @@ impl Analysis {
             .into_iter()
             .find(|loc| loc.path == path && in_range(position, loc.range));
         Ok(here.map(|loc| (loc.range, sym.name.clone())))
+    }
+
+    /// Whether something else that is declared beside `symbol` has the name already.
+    fn name_taken(&self, symbol: &super::semantic::Symbol, name: &str) -> bool {
+        let ast = &queries::parse(&self.db, symbol.file).ast;
+        let beside = ast
+            .nodes
+            .iter()
+            .find(|node| node.children.contains(&symbol.node))
+            .map_or(&[][..], |node| &node.children);
+        beside.iter().any(|&id| {
+            let other = ast.nodes[id].name;
+            id != symbol.node && other.and_then(|span| span.text(ast.source())) == Some(name)
+        })
     }
 
     /// Workspace-wide rename across every resolved reference and declaration.
@@ -905,11 +919,20 @@ impl Analysis {
         if !bare && (odd || self.world_rename(path, byte).is_none()) {
             return Ok(None);
         }
-        if self.world_reference_locations(path, byte).is_some()
+        let field = self.world_field(path, byte);
+        if field.is_none()
+            && self.world_reference_locations(path, byte).is_some()
             && (self.world_rename(path, byte).is_none()
                 || self.world_rename_conflict(path, byte, new_name))
         {
             return Ok(None);
+        }
+        let symbol = match field {
+            Some((file, at)) => self.symbol_in(file, at),
+            None => self.symbol(path, position)?,
+        };
+        if symbol.is_some_and(|symbol| self.name_taken(&symbol, new_name)) {
+            return Err(super::Error::NameTaken);
         }
         let refs = self.references(path, position)?;
         if refs.is_empty() || !bare && refs.iter().any(|loc| !queries::is_document(&loc.path)) {

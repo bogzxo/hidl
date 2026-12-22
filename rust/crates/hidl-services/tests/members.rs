@@ -383,3 +383,137 @@ fn every_member_in_the_projects_is_offered() {
     }
     assert!(asked > 100, "{asked}");
 }
+
+/// The places of a name in a file, as line and column from one.
+fn places(source: &str, name: &str) -> Vec<(usize, usize)> {
+    let lines = source.lines().enumerate();
+    lines
+        .flat_map(|(line, text)| {
+            let found = text.match_indices(name);
+            found.map(move |(column, _)| (line, column))
+        })
+        .collect()
+}
+
+#[test]
+fn a_member_is_found_and_renamed_from_everywhere_it_is_written() {
+    let source = "class Hero {
+public:
+    /// How much is left.
+    var health: int = 3;
+    func hurt(by: int) { this.health -= by; }
+}
+class Rock {
+public:
+    var health: int = 9;
+    func crack() { this.health = 0; }
+}
+func fight(who: Hero, rock: Rock) {
+    who.health = 1;
+    rock.health = who.health;
+    let other = Hero();
+    other.hurt(other.health);
+}
+";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", source).unwrap();
+    let places = places(source, "health");
+    let (hero, rock) = ([0, 1, 4, 6, 7], [2, 3, 5]);
+    for group in [&hero[..], &rock] {
+        let of_group: Vec<_> = group.iter().map(|&at| places[at]).collect();
+        for &(line, column) in &of_group {
+            let at = hidl_services::analysis::Position::new(line, column + 2);
+            let goto = app.goto("m.hor", at).unwrap().expect("a declaration");
+            assert_eq!(goto.range.start.line, of_group[0].0, "{line}:{column}");
+            let found: Vec<_> = app
+                .references("m.hor", at)
+                .unwrap()
+                .iter()
+                .map(|place| (place.range.start.line, place.range.start.character))
+                .collect();
+            assert_eq!(found, of_group, "{line}:{column}");
+            assert!(app.prepare_rename("m.hor", at).unwrap().is_some());
+            let edit = app.rename("m.hor", at, "left").unwrap().expect("an edit");
+            assert_eq!(edit.changes["m.hor"].len(), of_group.len());
+        }
+    }
+    let at = hidl_services::analysis::Position::new(places[1].0, places[1].1);
+    let hover = app.hover("m.hor", at).unwrap().expect("a text");
+    assert!(hover.documentation.unwrap_or_default().contains("How much"));
+}
+
+#[test]
+fn what_a_behaviour_keeps_is_found_through_this() {
+    let source = WALKER.replace('§', "this.facing = this.speed; this.turn(this.facing);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    for (name, count) in [("facing", 3), ("turn", 2), ("speed", 2)] {
+        for (line, column) in places(&source, name) {
+            let at = hidl_services::analysis::Position::new(line, column);
+            assert_eq!(app.references("m.hor", at).unwrap().len(), count, "{name}");
+        }
+    }
+}
+
+#[test]
+fn what_a_prefab_sets_goes_with_the_name() {
+    let script = "component Stats { coins: int = 0 }
+behaviour Walker(speed: f32 = 290) for prefabs.player {
+    expects { stats: Stats }
+    on fixed_tick(dt) { me.stats.coins += 1; let far = this.speed; }
+}
+";
+    let prefab = "prefab
+entity Player {
+  Stats stats {
+    coins: 2
+  }
+  Walker walker {
+    speed: 100
+  }
+}
+";
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project Game {\n    dimension: d2,\n}\n")
+        .unwrap();
+    app.set_file("scripts/walker.hor", script).unwrap();
+    app.set_file("prefabs/player.prefab.hor", prefab).unwrap();
+    for name in ["coins", "speed"] {
+        for (path, text) in [
+            ("scripts/walker.hor", script),
+            ("prefabs/player.prefab.hor", prefab),
+        ] {
+            for (line, column) in places(text, name) {
+                let at = hidl_services::analysis::Position::new(line, column + 1);
+                let found = app.references(path, at).unwrap();
+                assert_eq!(found.len(), 3, "{name} {path}:{line} {found:?}");
+                assert_eq!(
+                    app.goto(path, at).unwrap().unwrap().path,
+                    "scripts/walker.hor"
+                );
+                assert!(app.prepare_rename(path, at).unwrap().is_some());
+                assert_eq!(
+                    app.rename(path, at, "other")
+                        .unwrap()
+                        .unwrap()
+                        .changes
+                        .len(),
+                    2
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_name_that_is_there_already_is_refused() {
+    let source = "class A {\npublic:\n    var x: int = 1;\n    var y: int = 2;\n}\n";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", source).unwrap();
+    let at = hidl_services::analysis::Position::new(2, 8);
+    assert_eq!(
+        app.rename("m.hor", at, "y"),
+        Err(hidl_services::analysis::Error::NameTaken)
+    );
+    assert!(app.rename("m.hor", at, "z").unwrap().is_some());
+}
