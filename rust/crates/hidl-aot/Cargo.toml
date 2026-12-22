@@ -16,6 +16,7 @@ memmap2 = "0.9"
 
 [dev-dependencies]
 hidl-std = { path = "../hidl-std" }
+hidl-runtime = { path = "../hidl-runtime", features = ["debugger"] }
 
 # Locally allow unsafe solely for mapping RX executable pages via `memmap2` and
 # invoking compiled native entry pointers. All other crates keep `unsafe_code = "forbid"`.

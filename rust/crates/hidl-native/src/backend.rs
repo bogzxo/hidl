@@ -23,8 +23,8 @@ use crate::plan::{
     intrinsic, lanes, moves, product, reverse_postorder,
 };
 use crate::rt::{
-    FaultSite, GLOBAL, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
-    inline_layout, pack_ty,
+    FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
+    inline_layout, object_tag, pack_ty,
 };
 use cranelift_codegen::ir::{
     self, AbiParam, AliasRegionData, Block as ClifBlock, BlockArg, InstBuilder, MemFlagsData,
@@ -40,6 +40,7 @@ use hidl_compiler::mir::{
     SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Program, Site};
+use hidl_runtime::{Known, vm::CLASS_TAG};
 use hidl_syntax::Span;
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
@@ -116,6 +117,8 @@ enum Region {
     Item,
     /// Records, which nothing writes to.
     Record,
+    /// The table of known slots, which only helpers write to.
+    Known,
 }
 impl Region {
     fn id(self) -> u32 {
@@ -127,6 +130,7 @@ impl Region {
             Self::ItemTag => 8,
             Self::Item => 9,
             Self::Record => 10,
+            Self::Known => 11,
             Self::Slot(class, slot) => 1 << 31 | class << 8 | u32::from(slot),
             Self::Global(g) => 1 << 30 | g,
         }
@@ -1121,7 +1125,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         return (block, Vec::new());
                     }
                     let args = self.edge(edge, end.span).into_iter();
-                    (self.blocks[&edge.target], args.map(BlockArg::Value).collect())
+                    (
+                        self.blocks[&edge.target],
+                        args.map(BlockArg::Value).collect(),
+                    )
                 });
                 self.b.ins().brif(cond, yes, &yes_args, no, &no_args);
                 for (block, edge) in between {
@@ -1630,6 +1637,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         offset: i32,
         slow: impl FnOnce(&mut Self),
     ) -> Val {
+        if let Ty::Class(class) = ty {
+            return self.load_instance(class, [tag_region, region], base, offset, slow);
+        }
         let Some((tag, payload)) = inline_layout(ty) else {
             slow(self);
             return self.words(ty, false, &mut 0);
@@ -1663,6 +1673,80 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.switch_to_block(join);
         let regs = self.b.block_params(join).to_vec();
         self.build(ty, false, &regs)
+    }
+    /// Read an instance and find its slots in the table of known ones. One
+    /// comparison covers the handle and the class: a released instance, a
+    /// handle slot used again, another class and changed members all differ,
+    /// and go to `slow` like null does.
+    fn load_instance(
+        &mut self,
+        class: u32,
+        [tag_region, region]: [Region; 2],
+        base: V,
+        offset: i32,
+        slow: impl FnOnce(&mut Self),
+    ) -> Val {
+        let (look, miss, join) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.set_cold_block(miss);
+        for ty in [types::I64, types::I32, PTR] {
+            self.b.append_block_param(join, ty);
+        }
+        let flags = self.flags(tag_region);
+        let own = self.b.ins().load(types::I8, flags, base, offset);
+        let hit = self
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::Equal, own, i64::from(object_tag()));
+        self.b.ins().brif(hit, look, &[], miss, &[]);
+
+        self.b.switch_to_block(look);
+        let flags = self.flags(region).with_aligned(false);
+        let at = offset + HANDLE as i32;
+        let key = self.b.ins().load(types::I64, flags, base, at);
+        let branch = self.b.ins().load(types::I32, flags, base, at + 8);
+        let flags = self.flags(Region::Known);
+        let table = self.b.ins().load(PTR, flags, self.cx, field::KNOWN);
+        let mask = self
+            .b
+            .ins()
+            .load(types::I64, flags, self.cx, field::KNOWN_MASK);
+        let size = std::mem::size_of::<Known>();
+        let entry = self
+            .b
+            .ins()
+            .ishl_imm_u(key, i64::from(size.trailing_zeros()));
+        let entry = self.b.ins().band(entry, mask);
+        let entry = self.b.ins().iadd(table, entry);
+        let [known, kind, slots] = [
+            std::mem::offset_of!(Known, key),
+            std::mem::offset_of!(Known, kind),
+            std::mem::offset_of!(Known, slots),
+        ]
+        .map(|field| self.b.ins().load(types::I64, flags, entry, field as i32));
+        let wide = self.b.ins().uextend(types::I64, branch);
+        let tag = self.iconst(i64::from(CLASS_TAG | class) << 32);
+        let want = self.b.ins().bor(wide, tag);
+        let other = self.b.ins().bxor(known, key);
+        let kind = self.b.ins().bxor(kind, want);
+        let other = self.b.ins().bor(other, kind);
+        let found = [key, branch, slots].map(BlockArg::Value);
+        self.b.ins().brif(other, miss, &[], join, &found);
+
+        self.b.switch_to_block(miss);
+        slow(self);
+        let regs = [
+            self.context(types::I64, field::WORDS),
+            self.context(types::I32, field::WORDS + 8),
+            self.context(PTR, field::WORDS + 16),
+        ];
+        self.b.ins().jump(join, &regs.map(BlockArg::Value));
+        self.b.switch_to_block(join);
+        let regs = self.b.block_params(join).to_vec();
+        self.build(Ty::Class(class), false, &regs)
     }
     /// Overwrite a `Value` in place when it already has the type.
     fn store_value(

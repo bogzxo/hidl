@@ -3,6 +3,7 @@ use crate::{
     arena::{Row, Slab, Slot, Table, fresh_branch},
     buffer::{BufferData, BufferSlot},
     frozen::FrozenRef,
+    known::{Known, KnownSlots},
     task::TaskHandleData,
     value::Kind,
 };
@@ -120,6 +121,8 @@ pub struct Heap {
     // Empty allocation only. No values, semantic state, or snapshot data.
     #[cfg(feature = "vm")]
     spare_lists: Vec<Vec<Value>>,
+    // Host-only addresses for compiled code, rebuilt on demand.
+    pub(crate) known: KnownSlots,
     pub(crate) roots: crate::gc::Roots,
     pub(crate) managed: bool,
     pub(crate) world: u32,
@@ -187,6 +190,7 @@ macro_rules! fields_api {
                 // declared ones, so this instance is looked up by name now.
                 if matches!(fields.0[index].1, Value::Closure(_)) {
                     self.state.slabs.$slab[row].data.3 = None;
+                    self.known.forget(handle.key.slot);
                 }
                 self.state.slabs.$slab[row].data.0[index].1 = value.clone();
                 self.state.used = used;
@@ -194,6 +198,8 @@ macro_rules! fields_api {
                 let bytes = size_of::<(Text, Value)>() + value.extra();
                 let (used, existing) = self.plan_intern(name, bytes)?;
                 self.state.slabs.$slab[row].data.0.try_reserve(1)?;
+                // The slots may move to make room.
+                self.known.forget(handle.key.slot);
                 // No fallible steps after the key becomes visible.
                 let key = self.commit_intern(name, existing);
                 self.state.slabs.$slab[row]
@@ -222,6 +228,7 @@ macro_rules! fields_api {
             let (_, value) = fields.0.remove(index);
             // The slots moved.
             fields.3 = None;
+            self.known.forget(handle.key.slot);
             self.state.used -= size_of::<(Text, Value)>() + value.extra();
             Ok(Some(value))
         }
@@ -258,6 +265,7 @@ impl Heap {
         let row = self.state.table.lookup(Kind::Object, h.key)?;
         let identity = self.intern(name)?;
         self.state.slabs.objects[row].data.1 = Some(identity);
+        self.known.forget(h.key.slot);
         Ok(())
     }
     /// Seal a newly populated object with a shape identity and optional supplied-field count.
@@ -278,6 +286,7 @@ impl Heap {
         let fields = &mut self.state.slabs.objects[row].data;
         fields.1 = Some(identity);
         fields.2 = supplied;
+        self.known.forget(h.key.slot);
         Ok(())
     }
     /// A logical cap on table slots, live rows, entries and string/vector storage.
@@ -286,6 +295,7 @@ impl Heap {
         let world = fresh_branch()?;
         Ok(Self {
             world,
+            known: Default::default(),
             roots: Default::default(),
             managed: false,
             #[cfg(feature = "vm")]
@@ -376,11 +386,7 @@ impl Heap {
     }
 
     /// Remove and return the element at `index`, `None` when out of bounds.
-    pub fn remove_at(
-        &mut self,
-        handle: Handle<List>,
-        index: usize,
-    ) -> Result<Option<Value>, Trap> {
+    pub fn remove_at(&mut self, handle: Handle<List>, index: usize) -> Result<Option<Value>, Trap> {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
         let data = &mut self.state.slabs.lists[row].data;
         if index >= data.len() {
@@ -686,6 +692,27 @@ impl Heap {
         Some(&mut self.state.slabs.objects[row].data.0)
     }
 
+    /// [`Self::tagged_slots`], which compiled code finds in the table of
+    /// [`Self::known_slots`] from now on.
+    #[doc(hidden)]
+    pub fn learn_slots(
+        &mut self,
+        obj: Handle<Object>,
+        tag: u32,
+        count: usize,
+    ) -> Option<*mut (Text, Value)> {
+        let slots = self.tagged_slots(obj, tag, count)?.as_mut_ptr();
+        self.known.learn(obj, tag, slots);
+        Some(slots)
+    }
+
+    /// Address and index mask of the table compiled code looks instances up in.
+    /// Both change when this is called again with more objects alive.
+    #[doc(hidden)]
+    pub fn known_slots(&mut self) -> (*const Known, usize) {
+        self.known.table(self.state.table.slots.len())
+    }
+
     /// Allocate a sealed record in one step.
     #[cfg(feature = "vm")]
     pub(crate) fn alloc_sealed(
@@ -731,6 +758,7 @@ impl Heap {
     pub fn set_variant_tag(&mut self, obj: Handle<Object>, tag: u32) -> Result<(), Trap> {
         let row = self.state.table.lookup(Kind::Object, obj.key)?;
         self.state.slabs.objects[row].data.3 = Some(tag);
+        self.known.forget(obj.key.slot);
         Ok(())
     }
 
@@ -1017,6 +1045,7 @@ impl Heap {
     /// Reset this worker isolate's local heap cleanly for the next task (C2).
     #[cfg(feature = "vm")]
     pub(crate) fn reset_for_task(&mut self) {
+        self.known.forget_all();
         self.state.table = Table::default();
         self.state.slabs = Slabs::default();
         self.state.names.clear();
@@ -1072,7 +1101,10 @@ impl Heap {
         let table = &mut self.state.table;
         let slabs = &mut self.state.slabs;
         match kind {
-            Kind::Object => table.remove(&mut slabs.objects, row),
+            Kind::Object => {
+                self.known.forget(slabs.objects[row].slot);
+                table.remove(&mut slabs.objects, row)
+            }
             Kind::Map => table.remove(&mut slabs.maps, row),
             Kind::List => {
                 #[cfg(feature = "vm")]

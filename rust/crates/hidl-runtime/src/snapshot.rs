@@ -13,6 +13,8 @@ pub struct Snapshot {
 
 impl Heap {
     pub fn snapshot(&self) -> Snapshot {
+        // The pages are shared from here on.
+        self.known.forget_all();
         Snapshot {
             world: self.world,
             state: self.state.clone(),
@@ -26,6 +28,7 @@ impl Heap {
             return Err(Trap::ForeignSnapshot);
         }
         self.branch = fresh_branch()?;
+        self.known.forget_all();
         self.state = snapshot.state.clone();
         Ok(())
     }
@@ -40,6 +43,7 @@ impl Snapshot {
     pub(crate) fn install(&self, heap: &mut Heap) {
         // The fresh VM supplies a fresh allocation branch for this timeline.
         heap.world = self.world;
+        heap.known.forget_all();
         heap.state = self.state.clone();
     }
     /// Visit every slab page this snapshot holds, with a sharing identity

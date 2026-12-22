@@ -56,27 +56,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 inst.span,
             );
         };
-        let Ty::Class(class) = ty else {
-            return self.load_value(ty, [Region::ItemTag, Region::Item], at, 0, slow);
-        };
-        let class = self.b.ins().iconst(types::I32, i64::from(class));
-        let args = [self.cx, at, class];
-        let slots = self.helper("hidl_rt_list_slots", &[PTR, PTR, types::I32], PTR, &args);
-        let (miss, join) = (self.b.create_block(), self.b.create_block());
-        self.b.set_cold_block(miss);
-        self.b.append_block_param(join, PTR);
-        let found = [BlockArg::Value(slots)];
-        self.b.ins().brif(slots, join, &found, miss, &[]);
-        self.b.switch_to_block(miss);
-        // Null, or an instance the helper has to look at: the same words.
-        slow(self);
-        let slots = self.context(PTR, field::WORDS + 16);
-        self.b.ins().jump(join, &[BlockArg::Value(slots)]);
-        self.b.switch_to_block(join);
-        let key = self.context(types::I64, field::WORDS);
-        let branch = self.context(types::I32, field::WORDS + 8);
-        let slots = self.b.block_params(join)[0];
-        self.build(ty, false, &[key, branch, slots])
+        self.load_value(ty, [Region::ItemTag, Region::Item], at, 0, slow)
     }
 
     pub(super) fn list_set(&mut self, inst: &InstData, unchecked: bool) {

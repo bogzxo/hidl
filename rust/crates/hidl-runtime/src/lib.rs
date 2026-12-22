@@ -14,6 +14,7 @@ pub mod aot;
 pub mod buffer;
 pub mod frozen;
 mod heap;
+mod known;
 #[cfg(feature = "vm")]
 pub mod pool;
 pub mod portable;
@@ -34,6 +35,8 @@ pub use arena::Handle;
 pub use buffer::{BufferData, BufferSlot};
 pub use frozen::{FrozenNode, FrozenRef, FrozenSegment};
 pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT};
+#[doc(hidden)]
+pub use known::Known;
 pub use portable::PortableValue;
 pub use snapshot::Snapshot;
 pub use task::{

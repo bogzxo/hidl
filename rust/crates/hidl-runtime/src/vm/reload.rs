@@ -84,6 +84,9 @@ impl Vm {
         let mut vm = Vm::from_shared_arc(change.next.clone(), self.limits)?;
         // The candidate has no host callbacks or debugger fuel. Existing
         // registrations stay with the live heap, including across rollback.
+        // The two share every page from here on.
+        self.heap.known.forget_all();
+        vm.heap.known.forget_all();
         vm.heap.state = self.heap.state.clone();
         vm.heap.branch = self.heap.branch;
         vm.cancel = self.cancel.clone();
@@ -139,6 +142,7 @@ impl Vm {
         );
         let live = self.heap.reload_marks(roots)?;
         vm.retag(&self.program)?;
+        vm.heap.known.forget_all();
         let slab = &self.heap.state.slabs.objects;
         for index in 0..slab.len {
             let Row::Live(row) = slab.entry(index) else {
@@ -188,6 +192,7 @@ impl Vm {
         self.field_ic = vm.field_ic;
         self.contracts = vm.contracts;
         self.initialized = vm.initialized;
+        self.heap.known.forget_all();
         self.heap.state = vm.heap.state;
         self.publish_type_names();
         self.fault = None;
@@ -302,6 +307,7 @@ impl Vm {
         let slab = &mut self.heap.state.slabs.objects;
         let new = std::mem::take(&mut slab[fresh].data);
         slab[fresh].data = std::mem::replace(&mut slab[index].data, new);
+        self.heap.known.forget_all();
         Ok(())
     }
 

@@ -22,7 +22,7 @@ use hidl_compiler::mir::{
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
-    Closure, Handle, Object, Text, Value, Vm,
+    Closure, Handle, Known, Object, Text, Value, Vm,
     vm::{CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, spatial::reference},
 };
 use std::any::Any;
@@ -51,12 +51,26 @@ pub struct JitContext {
     absent: *const u8,
     /// Times this call entered the interpreter or resized a list.
     epoch: u64,
+    /// The heap's table of [`Known`] slots and the mask of its byte offsets.
+    known: *const Known,
+    known_mask: u64,
     /// Words passed to and returned from helpers.
     words: [u64; WORDS],
     // Not read by compiled code.
     vm: *mut Vm,
     layouts: *const Layouts,
     raised: Option<(Reason, Option<Site>)>,
+}
+impl JitContext {
+    /// Note where the table of known slots is. The heap may have replaced it
+    /// whenever anything but compiled code and its helpers ran.
+    fn find_known(&mut self) {
+        // SAFETY: `vm` is the machine this call runs on, which nothing else
+        // uses while compiled code or one of its helpers has control.
+        let (known, mask) = unsafe { &mut *self.vm }.heap_mut().known_slots();
+        self.known = known;
+        self.known_mask = (mask * size_of::<Known>()) as u64;
+    }
 }
 pub(crate) mod field {
     use super::{JitContext, offset_of};
@@ -67,6 +81,8 @@ pub(crate) mod field {
     pub const GLOBALS: i32 = offset_of!(JitContext, globals) as i32;
     pub const ABSENT: i32 = offset_of!(JitContext, absent) as i32;
     pub const EPOCH: i32 = offset_of!(JitContext, epoch) as i32;
+    pub const KNOWN: i32 = offset_of!(JitContext, known) as i32;
+    pub const KNOWN_MASK: i32 = offset_of!(JitContext, known_mask) as i32;
     pub const WORDS: i32 = offset_of!(JitContext, words) as i32;
 }
 
@@ -105,11 +121,19 @@ pub(crate) fn inline_layout(ty: Ty) -> Option<(u8, i32)> {
     })
 }
 
+/// Where a handle sits in a [`Value`]: slot and generation, then the branch.
+pub(crate) const HANDLE: usize = 4;
+/// The tag byte of an instance.
+pub(crate) fn object_tag() -> u8 {
+    tag_of(&Value::Object(Handle::from_bits(0, 0)))
+}
+
 /// Version of the native ABI between compiled code and the runtime helpers it
 /// calls. Change it when a helper changes its meaning without changing a layout.
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
-/// lists, tables and helpers. Version 3 adds values without a type.
-pub const ABI_VERSION: u32 = 3;
+/// lists, tables and helpers. Version 3 adds values without a type, version 4
+/// the table of known slots.
+pub const ABI_VERSION: u32 = 4;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -129,6 +153,11 @@ pub fn fingerprint(version: u32) -> u64 {
         GLOBAL,
         WORDS,
         CLASS_TAG as usize,
+        size_of::<Known>(),
+        offset_of!(Known, kind),
+        offset_of!(Known, slots),
+        HANDLE,
+        usize::from(object_tag()),
     ];
     for ty in [Ty::Bool, Ty::Int, Ty::F32, Ty::F64, Ty::Vec(2), Ty::Vec(3)] {
         let (tag, offset) = inline_layout(ty).expect("inline type");
@@ -722,11 +751,14 @@ impl NativeCode {
             globals: vm.global_slots().as_mut_ptr().cast(),
             absent: ABSENT.as_ptr().cast(),
             epoch: 0,
+            known: std::ptr::null(),
+            known_mask: 0,
             words: [0; WORDS],
             vm: std::ptr::from_mut(vm),
             layouts: &self.layouts,
             raised: None,
         };
+        context.find_known();
         let mut out = [0u64; WORDS];
         // SAFETY: `code` is the wrapper `backend::lower_entry` emitted with this
         // signature. It reads the words of the parameters written above, writes
@@ -974,8 +1006,8 @@ impl Layouts {
     fn slots(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> u64 {
         let count = self.classes[class as usize].slots;
         vm.heap_mut()
-            .tagged_slots(h, CLASS_TAG | class, count)
-            .map_or(ABSENT.as_ptr() as u64, |s| s.as_mut_ptr() as u64)
+            .learn_slots(h, CLASS_TAG | class, count)
+            .map_or(ABSENT.as_ptr() as u64, |s| s as u64)
     }
 
     /// Address of the first field of a record that has them in declared order,
@@ -1235,32 +1267,6 @@ pub(crate) unsafe extern "C" fn hidl_rt_list_get(
     match unpack_ty(ty) {
         Some(ty) => give(vm, layouts, cx, &v, ty),
         None => raise(cx, Reason::Invalid),
-    }
-}
-
-/// The usual case of [`hidl_rt_list_get`] for a class: leave the handle of the
-/// instance at `item` and return the address of its slots, or 0 for anything
-/// but an instance with exactly the declared members.
-///
-/// SAFETY: as for [`hidl_rt_list_get`].
-pub(crate) unsafe extern "C" fn hidl_rt_list_slots(
-    cx: *mut JitContext,
-    item: *const Value,
-    class: u32,
-) -> u64 {
-    let (vm, layouts, cx) = unsafe { parts(cx) };
-    let &Value::Object(h) = (unsafe { &*item }) else {
-        return 0;
-    };
-    let count = layouts.classes[class as usize].slots;
-    match vm.heap_mut().tagged_slots(h, CLASS_TAG | class, count) {
-        Some(slots) => {
-            let (key, branch) = h.to_bits();
-            cx.words[0] = key;
-            cx.words[1] = u64::from(branch);
-            slots.as_mut_ptr() as u64
-        }
-        None => 0,
     }
 }
 
@@ -1604,6 +1610,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
         },
         None => vm.call_nested(id, &args, closure),
     };
+    cx.find_known();
     match outcome {
         Ok(v) => {
             let Some((ty, nullable)) = recipe.result else {
@@ -1665,6 +1672,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u3
     let scratch = vm.claim_registers(recipe.args.len());
     let done = dynamic_inst(vm, layouts, cx, recipe, scratch);
     vm.release_registers(scratch);
+    cx.find_known();
     let v = match done {
         Ok(v) => v,
         Err(raised) => {
@@ -1838,7 +1846,7 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
     table! {
         hidl_rt_slots hidl_rt_buffer hidl_rt_buffer_fault hidl_rt_buffer_new
         hidl_rt_load_slot hidl_rt_store_slot hidl_rt_load_global hidl_rt_store_global
-        hidl_rt_list hidl_rt_list_get hidl_rt_list_slots hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
+        hidl_rt_list hidl_rt_list_get hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
         hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_dynamic
         hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
