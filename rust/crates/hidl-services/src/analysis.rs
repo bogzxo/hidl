@@ -394,7 +394,7 @@ impl Analysis {
             return Ok(Some(hover));
         }
         let Some(sym) = self.symbol(path, position)? else {
-            return Ok(None);
+            return Ok(self.builtin_hover(self.source(path)?, self.offset(path, position)?));
         };
         let mut hover = sym.hover(&self.db);
         // WP-5.6: append live runtime value from attached debug session when available.

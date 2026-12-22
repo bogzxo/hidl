@@ -201,6 +201,119 @@ fn rows_say_what_the_member_is() {
     );
 }
 
+#[test]
+fn what_fits_comes_first() {
+    let first = |typed: &str, count: usize| {
+        let mut first: Vec<_> = list(HERO, typed)
+            .1
+            .into_iter()
+            .take(count)
+            .map(|item| item.candidate.label)
+            .collect();
+        first.sort();
+        first
+    };
+    for typed in [
+        "let a: int = this.|;",
+        "this.hurt(this.|);",
+        "if (this.health > this.|) {}",
+        "this.health = this.|;",
+    ] {
+        assert_eq!(first(typed, 2), ["age", "health"], "{typed}");
+    }
+    assert_eq!(first("if (this.|) {}", 1), ["hurt"]);
+}
+
+#[test]
+fn a_card_has_the_whole_declaration() {
+    let declared = |typed: &str, label: &str| {
+        let (app, items) = list(HERO, typed);
+        let item = items
+            .iter()
+            .find(|item| item.candidate.label == label)
+            .unwrap();
+        (
+            item.row().0,
+            app.resolve_completion(item).unwrap().declaration,
+        )
+    };
+    let (row, card) = declared("this.|", "hurt");
+    assert_eq!(row.as_deref(), Some("(by)"));
+    assert!(card.starts_with("func hurt(by: int)"), "{card}");
+    let (row, card) = declared("[1, 2].|", "push");
+    assert_eq!(
+        (row.as_deref(), card.as_str()),
+        (Some("(item)"), "func push(item: int)")
+    );
+    assert_eq!(declared("[1, 2].|", "length").1, "length: int");
+}
+
+#[test]
+fn an_argument_can_be_anything_that_is_there() {
+    let (_, items) = list(
+        HERO,
+        "let strength: int = 2; let title = \"\"; this.hurt(|);",
+    );
+    let at = |label: &str| {
+        items
+            .iter()
+            .position(|item| item.candidate.label == label)
+            .unwrap()
+    };
+    assert!(at("strength") < at("title") && at("title") < at("while"));
+    // What the language has, unless something here has its name.
+    assert!(at("clamp") < at("title"), "it gives a number");
+    assert!(list(HERO, "this.hurt(\"a|\");").1.is_empty());
+}
+
+#[test]
+fn a_call_says_what_it_takes() {
+    let help = |typed: &str| {
+        let text = HERO.replace('§', typed);
+        let caret = text.find('|').unwrap();
+        let mut app = Analysis::new();
+        app.set_file("m.hor", &text.replacen('|', "", 1)).unwrap();
+        let help = app
+            .signature_help("m.hor", app.position("m.hor", caret).unwrap())
+            .unwrap()
+            .unwrap();
+        let signature = &help.signatures[0];
+        (
+            signature.label.clone(),
+            signature.documentation.clone().unwrap_or_default(),
+            help.active_parameter,
+        )
+    };
+    let (label, documentation, active) = help("this.hurt(|);");
+    assert_eq!((label.as_str(), active), ("hurt(by: int): bool", 0));
+    assert!(documentation.contains("Takes some away."));
+    assert_eq!(
+        help("math.clamp([1, 2].length, |);").0,
+        "core.math.clamp(x: float, lo: float, hi: float): float"
+    );
+    assert_eq!(help("math.clamp([1, 2].length, |);").2, 1);
+}
+
+#[test]
+fn hover_knows_what_the_language_has() {
+    let text = HERO.replace(
+        '§',
+        "let a = clamp(1, 2, 3); this.friends.push(this); return true;",
+    );
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    let hover = |name: &str| {
+        let at = app.position("m.hor", text.find(name).unwrap() + 1).unwrap();
+        app.hover("m.hor", at).unwrap().unwrap()
+    };
+    assert_eq!(
+        hover("clamp(").declaration,
+        "func clamp(x: number, lo: number, hi: number): number"
+    );
+    assert_eq!(hover("push(").declaration, "func push(item: Hero)");
+    assert!(hover("push(").documentation.unwrap().contains("at the end"));
+}
+
 /// Asks at every dot of real programs whether the member written there is offered.
 #[test]
 fn every_member_in_the_projects_is_offered() {

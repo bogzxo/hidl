@@ -143,7 +143,8 @@ fn symbols_recover_while_typing() {
     )
     .unwrap();
     let x = labels(&a, "m", "= ou");
-    assert_eq!(x, ["outer"]);
+    // The other one is a function of the language.
+    assert_eq!(x, ["outer", "round"]);
     assert_eq!(
         a.goto("m", pos(&a, "m", "return arg"))
             .unwrap()

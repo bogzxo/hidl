@@ -259,6 +259,42 @@ impl Analysis {
         };
 
         let mut signatures = Vec::new();
+        let known = self.called_at(self.source(path)?, byte);
+        if let Some((label, detail, documentation)) = known
+            && let Some((parameters, result)) = super::completion::split_signature(&detail)
+        {
+            let result = if matches!(result, "" | "void") {
+                String::new()
+            } else {
+                format!(": {result}")
+            };
+            let parameters =
+                super::completion::parameters_of(parameters).map(|(name, ty)| ParameterInfo {
+                    label: if ty.is_empty() {
+                        name.to_owned()
+                    } else {
+                        format!("{name}: {ty}")
+                    },
+                    ty: Some(ty.to_owned()).filter(|ty| !ty.is_empty()),
+                    default: None,
+                });
+            let parameters: Vec<_> = parameters.collect();
+            let labels: Vec<_> = parameters
+                .iter()
+                .map(|parameter| parameter.label.as_str())
+                .collect();
+            signatures.push(SignatureInfo {
+                label: format!("{label}({}){result}", labels.join(", ")),
+                documentation,
+                parameters,
+                kind_tag: None,
+            });
+            return Ok(Some(SignatureHelp {
+                signatures,
+                active_signature: 0,
+                active_parameter,
+            }));
+        }
         let ws = self.workspace_index(path);
         if let Some(params) = ws.functions.get(&callee) {
             let param_infos: Vec<ParameterInfo> = params
@@ -312,7 +348,7 @@ impl Analysis {
                     })
                     .collect();
                 let sig_label = format!(
-                    "{}({}): {} [{}]",
+                    "{}({}): {}",
                     b.name,
                     param_infos
                         .iter()
@@ -320,7 +356,6 @@ impl Analysis {
                         .collect::<Vec<_>>()
                         .join(", "),
                     b.result,
-                    b.kind.as_str()
                 );
                 signatures.push(SignatureInfo {
                     label: sig_label,
@@ -1554,7 +1589,10 @@ fn active_call(prefix: &str) -> Option<(String, usize)> {
     let mut open = None;
     for i in (0..bytes.len()).rev() {
         match bytes[i] {
-            b')' => depth += 1,
+            b')' | b']' => depth += 1,
+            // In a list, whose commas don't lead to another parameter.
+            b'[' if depth == 0 => commas = 0,
+            b'[' => depth -= 1,
             b'(' => {
                 if depth == 0 {
                     open = Some(i);
