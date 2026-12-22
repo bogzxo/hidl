@@ -1645,17 +1645,22 @@ pub fn bench_compile(cfg: &BenchConfig, large: usize) -> Vec<CompileTime> {
 
 /// Run all Phase 0 suites (a)–(e) with the given configuration.
 pub fn run_all(cfg: &BenchConfig) -> Vec<PairedComparison> {
-    vec![
-        bench_int_hash(cfg),
-        bench_mandel_f64(cfg),
-        bench_vec2_integrate(cfg),
-        bench_class_fields(cfg),
-        bench_shape_alloc(cfg),
-        bench_enum_switch(cfg),
-        bench_mover_10k(cfg),
-        bench_mover_10k_list(cfg),
-        bench_saxpy_buffer(cfg),
-        bench_par_map_sum(cfg),
-        bench_await_timer_1k(cfg),
-    ]
+    SUITES.iter().map(|(_, run)| run(cfg)).collect()
 }
+
+/// A benchmark, run on its own.
+pub type Suite = fn(&BenchConfig) -> PairedComparison;
+/// Every benchmark by name.
+pub const SUITES: &[(&str, Suite)] = &[
+    ("int_hash", bench_int_hash),
+    ("mandel_f64", bench_mandel_f64),
+    ("vec2_integrate", bench_vec2_integrate),
+    ("class_fields", bench_class_fields),
+    ("shape_alloc", bench_shape_alloc),
+    ("enum_switch", bench_enum_switch),
+    ("mover_10k", bench_mover_10k),
+    ("mover_10k_list", bench_mover_10k_list),
+    ("saxpy_buffer", bench_saxpy_buffer),
+    ("par_map_sum", bench_par_map_sum),
+    ("await_timer_1k", bench_await_timer_1k),
+];

@@ -1,4 +1,4 @@
-use hidl_bench::{BenchConfig, bench_cold_launch_aot_vs_source, bench_compile, run_all};
+use hidl_bench::{BenchConfig, SUITES, bench_cold_launch_aot_vs_source, bench_compile};
 
 fn main() {
     let mut cfg = BenchConfig::default();
@@ -34,7 +34,6 @@ fn main() {
         println!();
     }
 
-    let results = run_all(&cfg);
     println!(
         "{:<5} {:<18} {:>11} {:>11} {:>11} {:>11} {:>11} {:>8} {:>8} {:>8} {:>18}",
         "Suite",
@@ -49,13 +48,11 @@ fn main() {
         "T2S/R2",
         "Digest"
     );
-    for r in results {
-        if let Some(ref f) = filter
-            && !r.name.contains(f.as_str())
-            && !r.suite.contains(f.as_str())
-        {
+    for (name, run) in SUITES {
+        if filter.as_ref().is_some_and(|f| !name.contains(f.as_str())) {
             continue;
         }
+        let r = run(&cfg);
         let t1_str = match &r.jit_t1 {
             Some(s) => format!("{:.2}", s.median_ns / 1e3),
             None => "-".to_owned(),
