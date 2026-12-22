@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "horizon-hidl-v1"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+hidl-compiler = { path = "../../rust/crates/hidl-compiler" }
+hidl-runtime = { path = "../../rust/crates/hidl-runtime", features = ["bindings"] }
+hidl-std = { path = "../../rust/crates/hidl-std" }
+horizon-core = { path = "../../../horizon/rust/crates/horizon-core" }
+horizon-scene = { path = "../../../horizon/rust/crates/horizon-scene" }
+horizon-input = { path = "../../../horizon/rust/crates/horizon-input", default-features = false }
+horizon-layout = { path = "../../../horizon/rust/crates/horizon-layout" }
+horizon-graphics = { path = "../../../horizon/rust/crates/horizon-graphics" }
+hidl-debug = { path = "../../rust/crates/hidl-debug", optional = true }
+
+[features]
+timeline = ["dep:hidl-debug"]
+
+[dev-dependencies]
+fighter2d-v1 = { path = "../fighter2d-v1" }
+hidl-debug = { path = "../../rust/crates/hidl-debug" }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.dev]
+debug = 0

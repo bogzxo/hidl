@@ -1,0 +1,32 @@
+mir 1
+source s0 "test.hor" "let\si\s=\s1;\slet\sd\s=\s1.0;\slet\sf:\sf32\s=\s0.25;\slet\smix\s=\sf\s+\si;\slet\smsg\s=\s$\"雪\s{i}\";"
+storage g0 f0 int let
+storage g1 f0 f64 let
+storage g2 f0 f32 let
+storage g3 f0 f64 let
+storage g4 f0 str let
+init f0
+
+fn f0 "<init>" s0 @0..81 - -> unit |
+b0
+  i0 v0:int = int:1 !pure @8..9
+  i1 v1:unit = init:g0 v0 !wt @0..10
+  i2 v2:f64 = f64:3ff0000000000000 !pure @19..22
+  i3 v3:unit = init:g1 v2 !wt @11..23
+  i4 v4:f32 = f32:3e800000 !pure @37..41
+  i5 v5:unit = init:g2 v4 !wt @24..42
+  i6 v6:f32 = load:g2 !rt @53..54
+  i7 v7:int = load:g0 !rt @57..58
+  i8 v8:f64 = widen v6 !pure @53..58
+  i9 v9:f64 = widen v7 !pure @53..58
+  i10 v10:f64 = add v8 v9 !pure @53..58
+  i11 v11:unit = init:g3 v10 !wt @43..59
+  i12 v12:str = str:"" !rwt @70..80
+  i13 v13:str = str:"雪\s" !rwt @72..76
+  i14 v14:str = add v12 v13 !rwt @72..76
+  i15 v15:int = load:g0 !rt @77..78
+  i16 v16:str = format v15 !rwt @76..79
+  i17 v17:str = add v14 v16 !rwt @76..79
+  i18 v18:unit = init:g4 v17 !wt @60..81
+  return !pure @0..81
+end

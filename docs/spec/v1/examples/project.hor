@@ -1,0 +1,17 @@
+project {
+    name: "arena",
+    namespace: Arena,
+    version: 0.4.0,
+    entry: Arena.main,
+    typing: strict,
+    allow_loose: [Arena.Data],
+    dependencies: { hidl_std: 1.0.0 },
+    options: {
+        /// Report each transition.
+        trace: false,
+    },
+}
+func build(b: Build) {
+    if (target.os == ios) b.exclude(Arena.DebugTools);
+    if (config.trace) b.define(nameof(trace_level), 2);
+}

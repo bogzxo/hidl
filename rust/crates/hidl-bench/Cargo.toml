@@ -1,0 +1,15 @@
+[package]
+name = "hidl-bench"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hidl-aot = { path = "../hidl-aot" }
+hidl-compiler = { path = "../hidl-compiler" }
+hidl-native = { path = "../hidl-native" }
+hidl-runtime = { path = "../hidl-runtime", features = ["vm", "bindings"] }
+hidl-syntax = { path = "../hidl-syntax" }
+
+[lints]
+workspace = true

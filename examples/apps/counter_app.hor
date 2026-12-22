@@ -1,0 +1,89 @@
+// counter_app.hor — Interactive Standalone Horizon.UI Desktop Counter App
+// Build: hidl build --release counter_app.hor -o counter_app.exe
+
+namespace Apps.Counter;
+
+func main(args: list<text>): int {
+    let app_state = core.ui.state(new {
+        count: 0,
+        filter: "",
+    });
+
+    let theme = core.ui.theme(new {
+        accent: 0xa99bff,
+        background: 0x161224,
+        surface: 0x221c38,
+        foreground: 0xf4f2ff,
+    });
+
+    let root = core.ui.stack(new {
+        id: "root",
+        direction: "vertical",
+        spacing: 16,
+        padding: 24,
+        children: [
+            core.ui.label(new {
+                id: "title",
+                text: "HIDL + Horizon.UI Desktop Counter",
+                bold: true,
+            }),
+            core.ui.label(new {
+                id: "subtitle",
+                text: "Standalone native app compiled with hidl build --release",
+            }),
+            core.ui.panel(new {
+                id: "card",
+                padding: 16,
+                spacing: 12,
+                children: [
+                    core.ui.label(new {
+                        id: "counter_readout",
+                        text: "Count: 0",
+                        bold: true,
+                        state_key: "count",
+                        prefix: "Count: ",
+                        binding: core.ui.bind(app_state, "count"),
+                    }),
+                    core.ui.row(new {
+                        id: "controls",
+                        spacing: 12,
+                        children: [
+                            core.ui.textbox(new {
+                                id: "filter_input",
+                                placeholder: "Type a note...",
+                                binding: core.ui.bind(app_state, "filter"),
+                            }),
+                            core.ui.button(new {
+                                id: "inc_btn",
+                                text: "Increment",
+                                action: "inc",
+                                binding: core.ui.bind(app_state, "count"),
+                            }),
+                            core.ui.button(new {
+                                id: "reset_btn",
+                                text: "Reset",
+                                action: "reset",
+                                binding: core.ui.bind(app_state, "count"),
+                            }),
+                        ],
+                    }),
+                    core.ui.label(new {
+                        id: "status",
+                        text: "Click INCREMENT / RESET or type in the box above",
+                    }),
+                ],
+            }),
+        ],
+    });
+
+    let win = core.ui.window(new {
+        title: "HIDL Desktop Counter",
+        width: 800,
+        height: 480,
+        resizable: true,
+        theme: theme,
+        root: root,
+    });
+
+    core.ui.run(win)
+}

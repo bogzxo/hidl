@@ -1,0 +1,21 @@
+namespace Arena;
+interface IHittable {
+    func take(amount: int);
+    func alive(): bool => true;
+}
+class Fighter(max_health: int = 100) : IHittable {
+    var hp: int = max_health;
+public:
+    event on_hit(amount: int);
+    health => hp;
+    func take(amount: int) {
+        hp -= amount;
+        on_hit(amount);
+    }
+internal:
+    func reset() { hp = max_health; }
+}
+let player = Fighter();
+var seen: int = 0;
+player.on_hit += (amount) => { seen = amount; };
+player.take(7);

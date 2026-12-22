@@ -1,0 +1,191 @@
+use hidl_compiler::{Module, Profile, try_compile};
+use hidl_debug::reload::{Error, prepare};
+use hidl_runtime::{Trap, Value, Vm, vm::Reason};
+
+fn image(src: &str, profile: Profile) -> Vm {
+    let mut vm = Vm::load(
+        try_compile(
+            &[Module {
+                path: "match.hor",
+                source: src,
+            }],
+            profile,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    vm.initialize().unwrap();
+    vm.finish_tick().unwrap();
+    vm
+}
+fn tick(vm: &mut Vm) -> Value {
+    let id = vm.program().lookup("match.hor", "tick").unwrap();
+    let value = vm.call(id, &[]).unwrap();
+    vm.finish_tick().unwrap();
+    value
+}
+fn get(vm: &Vm, name: &str) -> Value {
+    let (&id, _) = vm
+        .program()
+        .global_names()
+        .iter()
+        .find(|(_, (_, n))| n == name)
+        .unwrap();
+    vm.global(id).unwrap().clone()
+}
+const BEFORE: &str = "shape State{x:int,obsolete:int=5} var score=2; let data=State{x:7}; let alias=data; func tick(){ score+=1;return score; }";
+const AFTER: &str = "shape State{x:int,newValue:int=this.x+3} let data=State{x:99}; let alias=data; var score=0; func on_reload(old:dynamic){score+=old.data.obsolete;} func tick(){score+=data.newValue;return score;}";
+#[test]
+fn migration_is_atomic_preserves_aliases_and_runs_hook_once() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(BEFORE, profile);
+        let state = get(&vm, "data");
+        assert_eq!(tick(&mut vm), Value::Int(3));
+        let original = vm.heap().snapshot().to_bytes();
+        assert!(prepare(&vm, "match.hor", "func broken(").is_err());
+        let bad = prepare(
+            &vm,
+            "match.hor",
+            r#"shape State{x:text} let data=State{x:"bad"}; var score=5;"#,
+        )
+        .unwrap();
+        assert!(matches!(vm.apply_reload(bad),Err(Error::Field(n)) if n.ends_with("State.x")));
+        let trap = prepare(
+            &vm,
+            "match.hor",
+            &AFTER.replace("old.data.obsolete", "old.data.missing"),
+        )
+        .unwrap();
+        assert!(matches!(vm.apply_reload(trap), Err(Error::Hook(_))));
+        assert_eq!(original, vm.heap().snapshot().to_bytes());
+        assert_eq!(tick(&mut vm), Value::Int(4));
+        let change = prepare(&vm, "match.hor", AFTER).unwrap();
+        let stale = prepare(&vm, "match.hor", AFTER).unwrap();
+        let report = vm.apply_reload(change).unwrap();
+        assert_eq!(
+            (report.migrated, report.retained, report.hook),
+            (1, 3, true)
+        );
+        assert!(matches!(vm.apply_reload(stale), Err(Error::Stale)));
+        assert_eq!(get(&vm, "alias"), state);
+        assert_eq!(get(&vm, "data"), state);
+        let Value::Object(h) = state else { panic!() };
+        let fields = vm.heap().object(h).unwrap();
+        assert_eq!(fields.get("obsolete"), None);
+        assert_eq!(fields.get("x"), Some(&Value::Int(7)));
+        assert_eq!(fields.get("newValue"), Some(&Value::Int(10)));
+        assert_eq!(fields.supplied(), 1);
+        assert_eq!(tick(&mut vm), Value::Int(19));
+        assert_eq!(tick(&mut vm), Value::Int(29));
+    }
+}
+#[test]
+fn release_refuses_replacement() {
+    let vm = image(BEFORE, Profile::Release);
+    assert!(prepare(&vm, "match.hor", AFTER).is_err());
+}
+
+#[test]
+fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(
+            "var score=0;func bonus():int=>5;func inner(a:dynamic,b:dynamic):int{let first:int=await a;let second:int=await b;score+=first+second;return score+bonus();}func task(a:dynamic,b:dynamic):int=>inner(a,b)+bonus();",
+            profile,
+        );
+        let id = vm.program().lookup("match.hor", "task").unwrap();
+        let a = vm.pending().unwrap();
+        let b = vm.pending().unwrap();
+        let Err(Trap::Suspended(one)) = vm.call(id, &[a, b]) else {
+            panic!()
+        };
+        let update = "let n=100; var score=50;func task(a:dynamic,b:dynamic):int=>score+n;";
+        let change = prepare(&vm, "match.hor", update).unwrap();
+        assert!(matches!(vm.apply_reload(change), Err(Error::Busy)));
+        vm.finish_tick().unwrap();
+        vm.apply_reload(prepare(&vm, "match.hor", update).unwrap())
+            .unwrap();
+        let task = vm.program().lookup("match.hor", "task").unwrap();
+        assert_eq!(vm.program().entry(task).unwrap().version, 2);
+        assert_eq!(
+            vm.call(task, &[Value::Null, Value::Null]),
+            Ok(Value::Int(100))
+        );
+        let Err(Trap::Suspended(two)) = vm.resume(one, Value::Int(3)) else {
+            panic!()
+        };
+        vm.finish_tick().unwrap();
+        let newest = "var score=99;func tick()=>score+200;";
+        vm.apply_reload(prepare(&vm, "match.hor", newest).unwrap())
+            .unwrap();
+        assert_eq!(vm.resume(two, Value::Int(4)), Ok(Value::Int(17)));
+        assert_eq!(vm.resume(two, Value::Int(5)), Err(Trap::StaleHandle));
+        assert_eq!(tick(&mut vm), Value::Int(207));
+    }
+}
+
+#[test]
+fn deleted_targets_trap_and_are_never_rebound_to_unrelated_functions() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(
+            "func old()=>5; let callbacks={f:old}; func tick()=>callbacks.f();",
+            profile,
+        );
+        let Value::Object(o) = get(&vm, "callbacks") else {
+            panic!()
+        };
+        let Some(Value::Closure(h)) = vm.heap().object(o).unwrap().get("f").cloned() else {
+            panic!()
+        };
+        let after = "func other()=>42; let callbacks={f:other}; func tick()=>callbacks.f();";
+        vm.apply_reload(prepare(&vm, "match.hor", after).unwrap())
+            .unwrap();
+        assert_eq!(vm.call_closure(h, &[]), Err(Trap::FunctionRemoved));
+        let id = vm.program().lookup("match.hor", "tick").unwrap();
+        let _ = vm.call(id, &[]);
+        assert_eq!(vm.fault().unwrap().reason, Reason::FunctionRemoved);
+        vm.abandon();
+        vm.finish_tick().unwrap();
+        let put_back = "func old()=>7;let callbacks={f:old};func tick()=>old();";
+        vm.apply_reload(prepare(&vm, "match.hor", put_back).unwrap())
+            .unwrap();
+        assert_eq!(vm.call_closure(h, &[]), Err(Trap::FunctionRemoved));
+        assert_eq!(tick(&mut vm), Value::Int(7));
+    }
+}
+
+#[test]
+fn running_frame_cannot_be_replaced_or_repeat_initializers() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image("var count=1;count+=2;func tick()=>count+1;", profile);
+        let next = "var count=100;count+=500;let total=count+5;func tick()=>total;";
+        let id = vm.program().lookup("match.hor", "tick").unwrap();
+        let pending = prepare(&vm, "match.hor", next).unwrap();
+        assert_eq!(vm.call(id, &[]), Ok(Value::Int(4)));
+        assert!(matches!(vm.apply_reload(pending), Err(Error::Busy)));
+        vm.finish_tick().unwrap();
+        vm.apply_reload(prepare(&vm, "match.hor", next).unwrap())
+            .unwrap();
+        assert_eq!(tick(&mut vm), Value::Int(8));
+    }
+}
+#[test]
+fn paused_old_frame_finishes_before_publication() {
+    let mut vm = image("func tick()=>2+3;", Profile::Debug);
+    let id = vm.program().lookup("match.hor", "tick").unwrap();
+    vm.debug_arm().unwrap();
+    assert_eq!(vm.call(id, &[]), Err(Trap::DebugStop));
+    let pending = prepare(&vm, "match.hor", "func tick()=>8;").unwrap();
+    assert!(matches!(vm.apply_reload(pending), Err(Error::Busy)));
+    let mut result = Err(Trap::DebugStop);
+    for _ in 0..20 {
+        result = vm.debug_step();
+        if result != Err(Trap::DebugStop) {
+            break;
+        }
+    }
+    assert_eq!(result, Ok(Value::Int(5)));
+    vm.finish_tick().unwrap();
+    vm.apply_reload(prepare(&vm, "match.hor", "func tick()=>8;").unwrap())
+        .unwrap();
+    assert_eq!(tick(&mut vm), Value::Int(8));
+}

@@ -1,0 +1,14 @@
+interface IScore { func score(): int; }
+abstract class Base : IScore {
+public:
+    abstract func score(): int;
+}
+class Hero : Base {
+public:
+    override func score(): int => 2;
+}
+shape Pair<A, B> { first: A, second: B }
+func points<T: IScore>(item: T): int => item.score();
+extend Hero { func doubled(): int => this.score() * 2; }
+let hero = Hero();
+let pair: Pair<int, int> = { first: points(hero), second: hero.doubled() };

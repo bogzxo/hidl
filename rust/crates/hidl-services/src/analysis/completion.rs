@@ -1,0 +1,632 @@
+use super::*;
+use hidl_syntax::{Ast, TokenKind as K};
+use semantic::Symbol;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompletionKind {
+    #[default]
+    Text,
+    Function,
+    Field,
+    Variable,
+    Class,
+    Interface,
+    Module,
+    Struct,
+    Enum,
+    EnumMember,
+    Constant,
+    Value,
+    Unit,
+    Keyword,
+    Snippet,
+    Color,
+    File,
+    Reference,
+    Event,
+    Style,
+    Annotation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Context {
+    Expression,
+    Type,
+    Member,
+    Field,
+}
+pub struct Request<'a> {
+    pub path: &'a str,
+    pub position: Position,
+    pub context: Context,
+    pub receiver: Option<&'a str>,
+    pub prefix: &'a str,
+    pub expected: Option<&'a str>,
+    pub available: &'a [Candidate],
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub label: String,
+    pub ty: Option<String>,
+    pub required: bool,
+    pub kind: CompletionKind,
+    pub detail: Option<String>,
+    pub documentation: Option<String>,
+    pub insert_text: Option<String>,
+    pub snippet: bool,
+    pub additional_edits: Vec<(Range, String)>,
+    pub catalogue_id: Option<&'static str>,
+}
+impl Candidate {
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            ty: None,
+            required: false,
+            kind: CompletionKind::Text,
+            detail: None,
+            documentation: None,
+            insert_text: None,
+            snippet: false,
+            additional_edits: Vec::new(),
+            catalogue_id: None,
+        }
+    }
+}
+pub trait Provider: Send + Sync {
+    fn supports(&self, context: Context) -> bool;
+    fn complete(&self, request: &Request<'_>, out: &mut Vec<Candidate>);
+    fn detail(&self, _: &Candidate) -> Option<String> {
+        None
+    }
+}
+struct Symbols;
+impl Provider for Symbols {
+    fn supports(&self, _: Context) -> bool {
+        true
+    }
+    fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
+        out.extend_from_slice(r.available);
+    }
+}
+struct Language;
+impl Provider for Language {
+    fn supports(&self, c: Context) -> bool {
+        matches!(c, Context::Expression | Context::Type)
+    }
+    fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
+        let words: &[&str] = if r.context == Context::Type {
+            &[
+                "int", "float", "f32", "bool", "text", "list", "map", "dynamic", "frozen", "Task",
+                "Buffer",
+            ]
+        } else {
+            &[
+                "true", "false", "null", "let", "var", "func", "return", "if", "for", "while",
+                "new", "thread", "frozen", "par", "within", "freeze", "all", "race", "Buffer",
+            ]
+        };
+        out.extend(words.iter().map(|s| Candidate::new(*s)));
+    }
+}
+struct Compositor;
+impl Provider for Compositor {
+    fn supports(&self, c: Context) -> bool {
+        matches!(c, Context::Expression | Context::Member)
+    }
+    fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
+        if !r.path.to_ascii_lowercase().ends_with(".layout.hor") {
+            return;
+        }
+        if r.context == Context::Expression {
+            let mut c = Candidate::new("compositor");
+            c.kind = CompletionKind::Module;
+            c.detail = Some("Horizon.UI layout host".into());
+            out.push(c);
+            return;
+        }
+        if r.receiver == Some("compositor") {
+            const MEMBERS: &[(&str, &str)] = &[
+                ("stack", "Vertical or horizontal stack container"),
+                ("panel", "Styled container panel"),
+                ("label", "Text label"),
+                ("button", "Interactive button"),
+                ("row", "Horizontal row container"),
+                ("column", "Vertical column container"),
+                ("grid", "Grid layout container"),
+                ("image", "Image widget"),
+                ("progress", "Progress bar"),
+                ("spacer", "Flexible layout spacer"),
+                ("slider", "Numeric slider"),
+                ("toggle", "Boolean toggle"),
+                ("textbox", "Editable text input"),
+                ("scroll", "Scrollable container"),
+                ("divider", "Visual divider line"),
+                ("tabs", "Tabbed panel container"),
+            ];
+            for &(name, doc) in MEMBERS {
+                let mut c = Candidate::new(name);
+                c.kind = CompletionKind::Function;
+                c.detail = Some(doc.into());
+                out.push(c);
+            }
+        }
+    }
+}
+pub(super) fn defaults() -> Vec<Box<dyn Provider>> {
+    vec![Box::new(Symbols), Box::new(Language), Box::new(Compositor)]
+}
+
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub candidate: Candidate,
+    pub replacement: Range,
+    pub context: Context,
+    pub score: i64,
+    provider: usize,
+    revision: u64,
+    session: Arc<()>,
+    symbol: Option<Symbol>,
+    definition: Option<Location>,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub declaration: String,
+    pub documentation: Option<String>,
+    pub definition: Option<Location>,
+}
+
+fn fuzzy(prefix: &str, label: &str) -> Option<i64> {
+    if prefix.is_empty() {
+        return Some(0);
+    }
+    if label.starts_with(prefix) {
+        return Some(300);
+    }
+    let mut chars = label.bytes();
+    let mut gaps = 0;
+    for b in prefix.bytes() {
+        gaps += chars.position(|x| x.eq_ignore_ascii_case(&b))?;
+    }
+    Some(if gaps == 0 {
+        230
+    } else {
+        120 - gaps.min(100) as i64
+    })
+}
+
+fn prefix_start(text: &str, byte: usize) -> usize {
+    byte - text.as_bytes()[..byte]
+        .iter()
+        .rev()
+        .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
+        .count()
+}
+fn before(ast: &Ast, offset: usize) -> Option<Span> {
+    let i = ast.tokens.partition_point(|t| t.span.end <= offset);
+    ast.tokens[..i]
+        .iter()
+        .rev()
+        .find(|t| t.kind != K::Eof)
+        .map(|t| t.span)
+}
+
+impl Analysis {
+    pub fn register_provider(&mut self, provider: impl Provider + 'static) {
+        self.providers.push(Box::new(provider));
+    }
+    /// Ranking input from a host or debugger. Clearing the session clears its evidence.
+    pub fn set_runtime_evidence(&mut self, counts: BTreeMap<String, u32>) {
+        self.ranking.evidence = counts;
+    }
+    pub fn accepted(&mut self, item: &Completion) -> Result<()> {
+        self.validate(item)?;
+        self.ranking.sequence = self.ranking.sequence.saturating_add(1);
+        self.ranking
+            .recent
+            .insert(item.candidate.label.clone(), self.ranking.sequence);
+        Ok(())
+    }
+    fn validate(&self, item: &Completion) -> Result<()> {
+        if !Arc::ptr_eq(&self.session, &item.session) || self.rev != item.revision {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+    pub fn resolve_completion(&self, item: &Completion) -> Result<Detail> {
+        self.validate(item)?;
+        if let Some(symbol) = &item.symbol {
+            let hover = symbol.hover(&self.db);
+            Ok(Detail {
+                declaration: hover.declaration,
+                documentation: hover
+                    .documentation
+                    .or_else(|| item.candidate.documentation.clone()),
+                definition: Some(hover.definition),
+            })
+        } else {
+            let declaration = item
+                .candidate
+                .detail
+                .clone()
+                .unwrap_or_else(|| item.candidate.label.clone());
+            let documentation = item.candidate.documentation.clone().or_else(|| {
+                self.providers
+                    .get(item.provider)
+                    .and_then(|p| p.detail(&item.candidate))
+            });
+            Ok(Detail {
+                declaration,
+                documentation,
+                definition: item.definition.clone(),
+            })
+        }
+    }
+    pub fn completions(&self, path: &str, position: Position) -> Result<Vec<Completion>> {
+        let byte = self.offset(path, position)?;
+        let file = self.source(path)?;
+        let db = &self.db;
+        let ast = &queries::parse(db, file).ast;
+        let text = ast.source();
+        let token = ast.tokens.partition_point(|t| t.span.end < byte);
+        // Compact trees omit trivia. Inspect only the gap containing the caret.
+        let gap = token.checked_sub(1).map_or(0, |i| ast.tokens[i].span.end);
+        if ast.tokens.get(token).is_some_and(|t| t.span.start >= byte) && gap < byte {
+            let trivia = &text[gap..byte];
+            if trivia.contains('/')
+                && hidl_syntax::lex(
+                    trivia,
+                    hidl_syntax::ParseOptions {
+                        retain_trivia: true,
+                    },
+                )
+                .tokens
+                .iter()
+                .any(|t| {
+                    t.span.end == trivia.len()
+                        && (matches!(t.kind, K::Comment | K::DocComment)
+                            || (t.kind == K::BlockComment && !trivia.ends_with("*/")))
+                })
+            {
+                return Ok(vec![]);
+            }
+        }
+        let start = prefix_start(text, byte);
+        if let Some(options) = self.world_completions(path, byte, start) {
+            let prefix = &text[options.start..byte];
+            let replacement = Range {
+                start: self.position(path, options.start)?,
+                end: position,
+            };
+            let mut result = Vec::new();
+            for (label, member) in options.members {
+                let Some(mut score) = fuzzy(prefix, &label) else {
+                    continue;
+                };
+                let mut candidate = Candidate::new(&label);
+                use world::WorldKind::*;
+                candidate.kind = match member.kind {
+                    Entity => CompletionKind::Reference,
+                    Component => CompletionKind::Struct,
+                    Prefab | Asset => CompletionKind::File,
+                    Event => CompletionKind::Event,
+                    Method => CompletionKind::Function,
+                    Field => CompletionKind::Field,
+                    Namespace => CompletionKind::Module,
+                };
+                candidate.ty = Some(member.ty.clone());
+                if member.partial {
+                    score -= 100;
+                    candidate.detail = Some(format!(
+                        "{} · some attachment sites; declare expects to require it",
+                        member.ty
+                    ));
+                } else {
+                    candidate.detail = Some(member.ty.clone());
+                }
+                if options.insert_colon && member.kind == Field {
+                    candidate.insert_text = Some(format!("{label}: "));
+                }
+                result.push(Completion {
+                    candidate,
+                    replacement,
+                    context: options.context,
+                    score,
+                    provider: usize::MAX,
+                    revision: self.rev,
+                    session: self.session.clone(),
+                    symbol: None,
+                    definition: member.location(&self.db, self.workspace),
+                });
+            }
+            result.sort_by(|a, b| {
+                b.score
+                    .cmp(&a.score)
+                    .then(a.candidate.label.cmp(&b.candidate.label))
+            });
+            return Ok(result);
+        }
+        let prev = before(ast, start);
+        let word = prev.and_then(|s| s.text(text));
+        let model = queries::resolve(db, file);
+        let index = queries::types(db, file);
+        let members = queries::shapes(db, file);
+        let mut symbols = model.visible(byte);
+        let mut receiver = None;
+        let mut expected = None;
+        let mut field_owner = None;
+        let mut field_key = None;
+        let mut context = Context::Expression;
+        // `json.`, `std.json.` and `core.json.` all complete the same members.
+        let mut library_receiver = None;
+        if matches!(word, Some("." | "?.")) {
+            context = Context::Member;
+            let chain = std_library::path_before(text, start);
+            let taken_by_host = self.knowledge.host_bindings.iter().any(|b| {
+                b.name
+                    .strip_prefix(chain)
+                    .is_some_and(|rest| rest.starts_with('.'))
+            });
+            if !taken_by_host && !symbols.contains_key(std_library::head(chain)) {
+                library_receiver = std_library::canonical(chain);
+            }
+            let token = before(ast, prev.unwrap().start);
+            receiver = token.and_then(|s| s.text(text));
+            let resolved = token
+                .and_then(|s| index.at(s.start))
+                .or_else(|| receiver.and_then(|r| symbols.get(r).copied()));
+            let owner = token
+                .and_then(|s| index.receiver(s.end))
+                .or_else(|| resolved.and_then(|s| s.ty.as_deref()));
+            symbols.clear();
+            if let Some(fields) = owner.and_then(|ty| members.get(ty.trim_end_matches('?'))) {
+                symbols.extend(fields.iter().map(|(name, s)| (name.as_str(), s)));
+            }
+        } else {
+            let body = index
+                .bodies
+                .iter()
+                .filter(|&(&id, _)| {
+                    let span = ast.nodes[id].span;
+                    span.start < start
+                        && (byte < span.end
+                            || (span.end <= byte
+                                && text[span.end..byte].trim().is_empty()
+                                && !text[..span.end].ends_with('}')))
+                })
+                .min_by_key(|&(&id, _)| {
+                    let s = ast.nodes[id].span;
+                    s.end - s.start
+                });
+            if let Some((&id, owner)) = body {
+                field_owner = Some(owner.as_str());
+                let fields = &members[owner];
+                if matches!(word, Some("{" | ",")) {
+                    context = Context::Field;
+                    receiver = Some(owner);
+                    let used = ast.nodes[id]
+                        .children
+                        .iter()
+                        .map(|&c| &ast.nodes[c])
+                        .filter_map(|n| n.name)
+                        .filter(|s| s.start != start)
+                        .filter_map(|s| s.text(text))
+                        .collect::<BTreeSet<_>>();
+                    symbols.clear();
+                    symbols.extend(
+                        fields
+                            .iter()
+                            .filter(|(name, _)| !used.contains(name.as_str()))
+                            .map(|(name, s)| (name.as_str(), s)),
+                    );
+                } else if word == Some(":") {
+                    field_key = before(ast, prev.unwrap().start).and_then(|s| s.text(text));
+                    expected = field_key
+                        .and_then(|key| fields.get(key))
+                        .and_then(|s| s.ty.as_deref());
+                }
+            } else if word == Some(":") {
+                context = Context::Type;
+                symbols.retain(|_, s| {
+                    matches!(
+                        s.kind,
+                        N::Class | N::Interface | N::Shape | N::Union | N::Enum | N::TypeParameter
+                    )
+                });
+            } else if word == Some("=") {
+                expected = ast
+                    .nodes
+                    .iter()
+                    .find(|n| {
+                        matches!(n.kind, N::Let | N::Var | N::Const)
+                            && n.span.start < start
+                            && n.span.end >= byte
+                    })
+                    .and_then(|n| n.name)
+                    .and_then(|s| index.at(s.start))
+                    .and_then(|s| s.ty.as_deref());
+            }
+        }
+
+        let cat = self.detect_catalogue_context(
+            ast,
+            byte,
+            start,
+            field_owner,
+            field_key,
+            expected,
+            model,
+        );
+        let in_string = ast
+            .tokens
+            .get(token)
+            .is_some_and(|t| t.span.start < byte && matches!(t.kind, K::String | K::Text));
+        if cat == catalogue::CatalogueContext::Standard {
+            if in_string || (start < text.len() && text.as_bytes()[start].is_ascii_digit()) {
+                return Ok(vec![]);
+            }
+        }
+        let ws_index = self.workspace_index(path);
+
+        let replace_start = match &cat {
+            catalogue::CatalogueContext::Unit { .. } => {
+                let mut i = byte;
+                while i > 0
+                    && (text.as_bytes()[i - 1].is_ascii_alphabetic()
+                        || text.as_bytes()[i - 1] == b'%')
+                {
+                    i -= 1;
+                }
+                i
+            }
+            catalogue::CatalogueContext::Locale { relative, .. } => text[..byte]
+                .rfind('$')
+                .map_or(start, |d| d + 1 + usize::from(*relative)),
+            catalogue::CatalogueContext::Asset {
+                in_string: true, ..
+            }
+            | catalogue::CatalogueContext::Motion
+            | catalogue::CatalogueContext::Golden
+            | catalogue::CatalogueContext::GitRef => ast
+                .tokens
+                .get(token)
+                .map_or(start, |t| (t.span.start + 1).min(byte)),
+            _ => start,
+        };
+        let prefix = &text[replace_start..byte];
+        let available = symbols
+            .values()
+            .map(|s| {
+                let mut c = Candidate::new(s.name.clone());
+                c.ty = s.ty.clone();
+                c.required = s.required;
+                c.kind = match s.kind {
+                    N::Function => CompletionKind::Function,
+                    N::Field | N::Property | N::Computed => CompletionKind::Field,
+                    N::Shape => CompletionKind::Struct,
+                    N::Class => CompletionKind::Class,
+                    N::Interface => CompletionKind::Interface,
+                    N::Enum => CompletionKind::Enum,
+                    N::Variant => CompletionKind::EnumMember,
+                    N::Const => CompletionKind::Constant,
+                    N::Event => CompletionKind::Event,
+                    N::Style => CompletionKind::Style,
+                    _ => CompletionKind::Variable,
+                };
+                if context == Context::Field {
+                    c.catalogue_id = Some("IS1");
+                }
+                c
+            })
+            .collect::<Vec<_>>();
+        let request = Request {
+            path,
+            position,
+            context,
+            receiver,
+            prefix,
+            expected,
+            available: &available,
+        };
+        let usage = queries::usage(db, self.workspace);
+        let replacement = Range {
+            start: self.position(path, replace_start)?,
+            end: position,
+        };
+        let mut seen = BTreeSet::new();
+        let mut items = vec![];
+        let mut push_candidate = |candidate: Candidate, provider_idx: usize| {
+            let label = candidate.label.as_str();
+            let Some(mut score) = fuzzy(prefix, label) else {
+                return;
+            };
+            if !seen.insert(label.to_owned()) {
+                return;
+            }
+            if (context == Context::Field || cat != catalogue::CatalogueContext::Standard)
+                && candidate.required
+            {
+                score += 1000;
+            }
+            if expected.is_some() && expected == candidate.ty.as_deref() {
+                score += 500;
+            }
+            score += i64::from(usage.get(label).copied().unwrap_or(0).min(40));
+            score += i64::from(
+                self.ranking
+                    .evidence
+                    .get(label)
+                    .copied()
+                    .unwrap_or(0)
+                    .min(100),
+            );
+            if let Some(&seq) = self.ranking.recent.get(label) {
+                score += 80 - (self.ranking.sequence - seq).min(80) as i64;
+            }
+            let symbol = symbols.get(label).map(|s| (*s).clone());
+            items.push(Completion {
+                candidate,
+                replacement,
+                context,
+                score,
+                provider: provider_idx,
+                revision: self.rev,
+                session: self.session.clone(),
+                symbol,
+                definition: None,
+            });
+        };
+
+        let mut cat_candidates = Vec::new();
+        self.collect_catalogue_candidates(
+            path,
+            context,
+            &cat,
+            library_receiver.as_deref().or(receiver),
+            expected,
+            field_owner,
+            field_key,
+            byte,
+            ast,
+            model,
+            &ws_index,
+            &mut cat_candidates,
+        );
+        if cat != catalogue::CatalogueContext::Standard {
+            for c in cat_candidates {
+                push_candidate(c, usize::MAX);
+            }
+        } else {
+            for (i, provider) in self
+                .providers
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.supports(context))
+            {
+                let mut candidates = vec![];
+                provider.complete(&request, &mut candidates);
+                for candidate in candidates {
+                    push_candidate(candidate, i);
+                }
+            }
+            for c in cat_candidates {
+                push_candidate(c, usize::MAX);
+            }
+            // The module names themselves, once something has been typed.
+            if context == Context::Expression && !prefix.is_empty() {
+                for &module in ["std"].iter().chain(hidl_compiler::STD_MODULES) {
+                    let mut c = Candidate::new(module);
+                    c.kind = CompletionKind::Module;
+                    c.detail = Some("standard library".to_owned());
+                    push_candidate(c, usize::MAX);
+                }
+            }
+        }
+        items.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then(a.candidate.label.cmp(&b.candidate.label))
+        });
+        Ok(items)
+    }
+}

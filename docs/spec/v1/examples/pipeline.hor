@@ -1,0 +1,4 @@
+func rows(names: list<text>) {
+    names.filter(it.length > 0).map(n => new { name: n, caption: $"[{n}]" })
+}
+let labels = rows(["A", "", "B"]);

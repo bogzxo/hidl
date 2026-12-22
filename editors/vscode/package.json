@@ -1,0 +1,148 @@
+{
+  "name": "hidl-language",
+  "displayName": "HIDL v1",
+  "description": "Language support, LSP client, and time-travel DAP debugger for HIDL v1 (.hor).",
+  "version": "0.1.0",
+  "publisher": "bogzxo",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Debuggers"
+  ],
+  "activationEvents": [
+    "onLanguage:hidl",
+    "onDebug:hidl"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "hidl",
+        "aliases": [
+          "HIDL",
+          "hidl"
+        ],
+        "extensions": [
+          ".hor"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "hidl",
+        "scopeName": "source.hidl",
+        "path": "./syntaxes/hidl.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "HIDL",
+      "properties": {
+        "hidl.serverPath": {
+          "type": "string",
+          "default": "hidl",
+          "description": "Path to the hidl CLI executable providing LSP (`hidl lsp`) and DAP (`hidl debug --dap`)."
+        },
+        "hidl.trace": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace LSP communication between VS Code and the HIDL language server."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "hidl.expandMacro",
+        "title": "HIDL: Expand Macro at Cursor"
+      },
+      {
+        "command": "hidl.format",
+        "title": "HIDL: Format Document"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "hidl",
+        "label": "HIDL Time-Travel Debug",
+        "languages": [
+          "hidl"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the .hor entry file to run under the HIDL VM debugger."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Pause at the first instruction of execution."
+              },
+              "enableTimeTravel": {
+                "type": "boolean",
+                "default": true,
+                "description": "Enable tick-boundary snapshots for stepBack and reverseContinue."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Command-line arguments passed to the entry function."
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "address": {
+                "type": "string",
+                "default": "127.0.0.1:4711",
+                "description": "TCP address of a running HIDL DAP server."
+              },
+              "enableTimeTravel": {
+                "type": "boolean",
+                "default": true,
+                "description": "Enable reverse debugging controls when supported by the host."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "hidl",
+            "request": "launch",
+            "name": "Debug HIDL Script",
+            "program": "${file}",
+            "stopOnEntry": false,
+            "enableTimeTravel": true
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.3"
+  }
+}

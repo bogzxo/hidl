@@ -1,0 +1,17 @@
+case	binding	type	value	basis
+numbers	whole	int	1	Q6
+numbers	fraction	float	1.0	Q6
+numbers	exponent	float	1000.0	draft
+numbers	scaled	float	0.25	draft
+numbers	small	f32	0.25	Q6
+numbers	narrow	f32	0.5	draft
+numbers	whole_div	int	2	draft
+numbers	real_div	float	2.5	draft
+numbers	mixed	float	1.25	draft
+numbers	wide	float	1.25	draft
+overflow	minimum	int	-9223372036854775808	draft
+overflow	negated	int	-9223372036854775808	I8
+overflow	divided	int	-9223372036854775808	draft
+overflow	product	int	-2	I8
+overflow	rem	int	0	draft
+overflow	floating	float	Infinity	I8

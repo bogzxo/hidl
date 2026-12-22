@@ -1,0 +1,29 @@
+[package]
+name = "hidl-native"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = ["cranelift-native-backend"]
+cranelift-native-backend = []
+
+[dependencies]
+hidl-compiler = { path = "../hidl-compiler" }
+hidl-syntax = { path = "../hidl-syntax" }
+hidl-runtime = { path = "../hidl-runtime", features = ["aot", "vm"] }
+cranelift-codegen = "0.138"
+cranelift-frontend = "0.138"
+cranelift-module = "0.138"
+cranelift-jit = "0.138"
+cranelift-object = "0.138"
+cranelift-native = "0.138"
+target-lexicon = "0.13"
+# The pinned implementation behind `core.math`; compiled code must match it.
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
+smallvec = { version = "1.16.7", default-features = false }
+
+# Locally allow unsafe solely to call finalized Cranelift JIT native function
+# pointers inside jit.rs. All other crates keep workspace unsafe_code = "forbid".
+[lints.rust]
+unsafe_code = "allow"

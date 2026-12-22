@@ -1,0 +1,160 @@
+use super::*;
+
+fn list<'a>(h: &'a Heap, a: &[V], i: usize) -> Result<&'a [V]> {
+    let V::List(k) = a[i] else {
+        return Err(Error::Argument(i));
+    };
+    let items = h.list(k)?;
+    if items.len() > ITEMS {
+        return Err(SIZE);
+    }
+    Ok(items)
+}
+fn range(a: &[V], len: usize) -> Result<std::ops::Range<usize>> {
+    let start = int(a, 1)? as u64;
+    let end = int(a, 2)? as u64;
+    if start > end || end > len as u64 {
+        return Err(Error::Data("slice bounds"));
+    }
+    Ok(start as usize..end as usize)
+}
+fn split(h: &mut Heap, a: &[V]) -> Result<V> {
+    let sep = text(a, 1)?;
+    if sep.is_empty() {
+        return Err(Error::Data("empty delimiter"));
+    }
+    let mut out = vec![];
+    for s in text(a, 0)?.split(sep) {
+        if out.len() == ITEMS {
+            return Err(SIZE);
+        }
+        out.push(V::Text(s.into()))
+    }
+    Ok(V::List(h.list_from(out)?))
+}
+fn join(h: &mut Heap, a: &[V]) -> Result<V> {
+    let mut out = String::new();
+    let sep = text(a, 1)?;
+    for (i, v) in list(h, a, 0)?.iter().enumerate() {
+        if i > 0 {
+            append(&mut out, sep)?
+        }
+        let V::Text(s) = v else {
+            return Err(Error::Argument(0));
+        };
+        append(&mut out, s.as_str())?;
+    }
+    string(out)
+}
+fn keys_or_values(heap: &mut Heap, a: &[V], keys: bool) -> Result<V> {
+    let fields = fields(heap, &a[0])?;
+    if fields.iter().len() > ITEMS {
+        return Err(SIZE);
+    }
+    let values = fields
+        .iter()
+        .map(|(k, v)| if keys { V::Text(k.clone()) } else { v.clone() })
+        .collect();
+    Ok(V::List(heap.list_from(values)?))
+}
+fn update(heap: &mut Heap, a: &[V], insert: bool) -> Result<V> {
+    let key = text(a, 1)?;
+    let fields = fields(heap, &a[0])?;
+    if fields.iter().len() > 4096 {
+        return Err(SIZE);
+    }
+    let pairs = fields
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect::<Vec<_>>();
+    let result = heap.alloc_map()?;
+    for (k, v) in pairs {
+        if insert || k.as_str() != key {
+            heap.map_insert(result, k.as_str(), v)?;
+        }
+    }
+    if insert {
+        heap.map_insert(result, key, a[2].clone())?;
+    }
+    Ok(V::Map(result))
+}
+fn format(heap: &mut Heap, a: &[V]) -> Result<V> {
+    let mut chars = text(a, 0)?.chars();
+    let mut values = list(heap, a, 1)?.iter();
+    let mut out = String::new();
+    let bad = Error::Data("invalid format or value count");
+    while let Some(c) = chars.next() {
+        if matches!(c, '{' | '}') {
+            match (c, chars.next()) {
+                ('{', Some('}')) => {
+                    match values.next().ok_or_else(|| bad.clone())? {
+                        V::Text(s) => append(&mut out, s.as_str())?,
+                        V::Int(n) => append(&mut out, &n.to_string())?,
+                        V::F32(n) => append(&mut out, &n.to_string())?,
+                        V::F64(n) => append(&mut out, &n.to_string())?,
+                        V::Bool(b) => append(&mut out, if *b { "true" } else { "false" })?,
+                        V::Null => append(&mut out, "null")?,
+                        _ => return Err(bad),
+                    }
+                    continue;
+                }
+                (_, Some(next)) if next == c => {}
+                _ => return Err(bad),
+            }
+        }
+        append(&mut out, c.encode_utf8(&mut [0; 4]))?;
+    }
+    if values.next().is_some() {
+        return Err(bad);
+    }
+    string(out)
+}
+pub(super) const FUNCTIONS: &[Export] = exports! {
+    "value.len"(value:"dynamic")->"int"=>|heap,a|{
+        let n=match &a[0]{
+            V::Text(s)=>s.as_str().chars().count(),
+            V::List(h)|V::Tuple(h)=>heap.list(*h)?.len(),
+            V::Object(_)|V::Map(_)=>fields(heap,&a[0])?.iter().len(),
+            _=>return Err(Error::Argument(0)),
+        };
+        Ok(V::Int(n as i64))
+    },
+    "value.typeof"(value:"dynamic")->"text"=>|_,a|{
+        let name=match &a[0]{
+            V::Null=>"null",V::Int(_)=>"int",V::F32(_)=>"f32",V::F64(_)=>"float",V::Text(_)=>"text",V::Bool(_)=>"bool",
+            V::List(_)=>"list",V::Tuple(_)=>"tuple",V::Map(_)=>"map",V::Object(_)=>"object",V::Closure(_)=>"function",
+            V::Vec2(_)=>"vec2",V::Vec3(_)=>"vec3",V::Vec4(_)=>"vec4",V::Frames(_)=>"frames",V::Motion(_)=>"motion",
+            V::Px(_)|V::Pt(_)|V::Em(_)=>"length",V::Percent(_)=>"percent",V::Degrees(_)=>"angle",V::Milliseconds(_)|V::Seconds(_)=>"duration",V::Version(_)=>"version",V::Coroutine(_)=>"coroutine",V::Frozen(_)=>"frozen",V::Buffer(_)=>"buffer",V::Task(_)=>"task",V::Cell(_)=>return Err(Error::Argument(0))
+        };
+        Ok(V::Text(name.into()))
+    },
+    "format.render"(template:"text",values:"list")->"text"=>format,
+    "text.length"(value:"text")->"int"=>|_,a|Ok(V::Int(text(a,0)?.chars().count() as i64)),
+    "text.trim"(value:"text")->"text"=>|_,a|Ok(V::Text(text(a,0)?.trim().into())),
+    "text.upper"(value:"text")->"text"=>|_,a|string(text(a,0)?.to_uppercase()),
+    "text.lower"(value:"text")->"text"=>|_,a|string(text(a,0)?.to_lowercase()),
+    "text.contains"(value:"text",needle:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.contains(text(a,1)?))),
+    "text.slice"(value:"text",start:"int",end:"int")->"text"=>|_,a|{
+        let s=text(a,0)?;
+        let r=range(a,s.chars().count())?;
+        string(s.chars().skip(r.start).take(r.len()).collect())
+    },
+    "text.split"(value:"text",separator:"text")->"list"=>split,
+    "text.join"(items:"list",separator:"text")->"text"=>join,
+    "list.slice"(value:"list",start:"int",end:"int")->"list"=>|h,a|{
+        let xs=list(h,a,0)?;
+        Ok(V::List(h.list_from(xs[range(a,xs.len())?].to_vec())?))
+    },
+    "list.concat"(left:"list",right:"list")->"list"=>|h,a|{
+        let x=list(h,a,0)?;
+        let y=list(h,a,1)?;
+        if x.len()+y.len()>ITEMS{return Err(SIZE)}
+        Ok(V::List(h.list_from([x,y].concat())?))
+    },
+    "list.reverse"(value:"list")->"list"=>|h,a|Ok(V::List(h.list_from(list(h,a,0)?.iter().rev().cloned().collect())?)),
+    "map.keys"(value:"map")->"list"=>|h,a|keys_or_values(h,a,true),
+    "map.values"(value:"map")->"list"=>|h,a|keys_or_values(h,a,false),
+    "map.contains"(value:"map",key:"text")->"bool"=>|h,a|Ok(V::Bool(fields(h,&a[0])?.get(text(a,1)?).is_some())),
+    "map.with"(value:"map",key:"text",item:"dynamic")->"map"=>|h,a|update(h,a,true),
+    "map.without"(value:"map",key:"text")->"map"=>|h,a|update(h,a,false),
+};

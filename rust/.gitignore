@@ -1,0 +1,3 @@
+/target/
+# Rust modules here share a directory name with the legacy NuGet rule.
+!/crates/hidl-compiler/src/packages/*.rs

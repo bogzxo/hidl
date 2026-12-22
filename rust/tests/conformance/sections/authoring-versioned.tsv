@@ -1,0 +1,3 @@
+authoring.md	Versioned data
+id	phase	code	anchor	floor	needs	observations	source
+versioned	pass	-	-	resolve	2.8,F19	migrated.name=text:dash|migrated.enabled=bool:true|old.steps=int:1|current.steps=int:0	@

@@ -1,0 +1,2340 @@
+//! Cranelift `0.138` MIR → CLIF lowering, shared by the JIT ([`crate::jit`])
+//! and the `.hni` image compiler (`hidl-aot`).
+//!
+//! [`crate::plan`] decides which functions compile and what every value holds.
+//! Numbers, booleans and vector lanes live in registers. A buffer is its
+//! handle plus address and length, a class instance its handle plus the
+//! address of its slots, a typed list its handle plus the address and number
+//! of its elements, an enum its tag plus payload words. Fields, elements and
+//! globals are read and written in place after one tag or bounds check;
+//! whatever fails the check goes through a helper of [`crate::rt`] that
+//! applies the interpreter's rules (I1).
+//!
+//! A compiled function returns a status word before its results. A fault never
+//! executes a hardware trap: it returns the number of its site, and every
+//! caller returns as soon as a callee reports one (I4).
+
+use crate::NativeError;
+use crate::clif::mangle_symbol;
+use crate::plan::{
+    FnPlan, Intrinsic, Kind, ModulePlan, Recipe, RecordRecipe, Ty, arithmetic, intrinsic, lanes,
+    reverse_postorder,
+};
+use crate::rt::{
+    FaultSite, GLOBAL, ITEM, SLOT, SLOT_VALUE, Signature, Tables, Why, field, inline_layout,
+    pack_ty,
+};
+use cranelift_codegen::ir::{
+    self, AbiParam, AliasRegionData, Block as ClifBlock, BlockArg, InstBuilder, MemFlagsData,
+    Type as ClifType, Value as V,
+    condcodes::{FloatCC, IntCC},
+    types,
+};
+use cranelift_codegen::isa::CallConv;
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_module::{FuncId, Linkage, Module as CraneliftModule};
+use hidl_compiler::mir::{
+    Binary, Block, BufferElem, Def, Edge, Element, FnId, Function, Inst, InstData, Module, Op,
+    Term, Type as MirType, Value,
+};
+use hidl_compiler::{Program, Site};
+use hidl_syntax::Span;
+use smallvec::{SmallVec, smallvec};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod floats;
+mod lists;
+
+pub use crate::rt::{JitContext, runtime_symbol_table};
+
+/// Settings every tier compiles with, so the same MIR gives the same bits.
+pub fn compiler_flags() -> Result<cranelift_codegen::settings::Flags, String> {
+    use cranelift_codegen::settings::{self, Configurable};
+    let mut flags = settings::builder();
+    for (name, value) in [
+        ("use_colocated_libcalls", "false"),
+        ("is_pic", "false"),
+        ("opt_level", "speed"),
+        // Scripts see one NaN (H1), which `floats` takes care of.
+        ("enable_nan_canonicalization", "false"),
+        ("enable_probestack", "true"),
+        ("probestack_strategy", "inline"),
+    ] {
+        flags.set(name, value).map_err(|e| e.to_string())?;
+    }
+    Ok(settings::Flags::new(flags))
+}
+
+/// Which functions were compiled, and why the others were not.
+#[derive(Clone, Debug, Default)]
+pub struct Eligibility {
+    pub compiled: BTreeSet<FnId>,
+    /// Functions with at least one loop compiled to SIMD lanes.
+    pub simd: BTreeSet<FnId>,
+    pub rejected: BTreeMap<FnId, String>,
+}
+
+/// Decide which functions the native tiers compile.
+pub fn eligibility(program: &Program) -> Eligibility {
+    let plan = ModulePlan::new(program);
+    Eligibility {
+        compiled: plan.functions.keys().copied().collect(),
+        simd: BTreeSet::new(),
+        rejected: plan.rejected,
+    }
+}
+
+/// Result of compiling a program: the callable symbols and what a caller needs
+/// to know to call them.
+pub struct Compiled {
+    /// Uniform wrappers with the signature [`crate::rt::Entry`].
+    pub entries: BTreeMap<FnId, FuncId>,
+    pub tables: Tables,
+    pub eligibility: Eligibility,
+}
+
+const PTR: ClifType = types::I64;
+
+/// Memory compiled code knows not to overlap. The ids also name the same
+/// memory across functions, which the inliner relies on.
+#[derive(Clone, Copy)]
+enum Region {
+    Context,
+    Buffer(BufferElem),
+    /// Tag bytes of slots; inline stores never change one.
+    SlotTag,
+    Slot(u32, u16),
+    GlobalTag,
+    Global(u32),
+    /// Tag bytes of list elements; inline stores never change one.
+    ItemTag,
+    Item,
+    /// Records, which nothing writes to.
+    Record,
+}
+impl Region {
+    fn id(self) -> u32 {
+        match self {
+            Self::Context => 1,
+            Self::SlotTag => 2,
+            Self::GlobalTag => 3,
+            Self::Buffer(e) => 4 + e as u32,
+            Self::ItemTag => 8,
+            Self::Item => 9,
+            Self::Record => 10,
+            Self::Slot(class, slot) => 1 << 31 | class << 8 | u32::from(slot),
+            Self::Global(g) => 1 << 30 | g,
+        }
+    }
+}
+
+/// Registers a value occupies in a signature or block parameter list.
+fn abi(ty: Ty, nullable: bool, plan: &ModulePlan, out: &mut Vec<ClifType>) {
+    if nullable {
+        out.push(types::I8);
+    }
+    match ty {
+        Ty::Int => out.push(types::I64),
+        Ty::Bool => out.push(types::I8),
+        Ty::F32 => out.push(types::F32),
+        Ty::F64 => out.push(types::F64),
+        Ty::Vec(n) => out.extend(std::iter::repeat_n(types::F32, n.into())),
+        Ty::Buf(_) | Ty::List(_) => out.extend([types::I64, types::I32, PTR, types::I64]),
+        Ty::Class(_) | Ty::Record(_) => out.extend([types::I64, types::I32, PTR]),
+        Ty::Enum(e) => {
+            let words = plan.layouts.enums[e as usize].as_ref().expect("planned");
+            out.extend(std::iter::repeat_n(types::I64, 1 + words.words));
+        }
+    }
+}
+
+fn signature<M: CraneliftModule>(module: &M, f: &FnPlan, plan: &ModulePlan) -> ir::Signature {
+    let mut sig = module.make_signature();
+    // Several results travel in registers.
+    sig.call_conv = CallConv::Tail;
+    let mut params = vec![PTR, types::I64];
+    for &ty in f.params.iter().chain(&f.captured) {
+        abi(ty, false, plan, &mut params);
+    }
+    let mut results = vec![types::I64];
+    if let Some((ty, nullable)) = f.result {
+        abi(ty, nullable, plan, &mut results);
+    }
+    sig.params = params.into_iter().map(AbiParam::new).collect();
+    sig.returns = results.into_iter().map(AbiParam::new).collect();
+    sig
+}
+
+/// CLIF instructions a callee may have to be copied into its caller.
+const INLINE_LIMIT: usize = 220;
+/// Size past which a caller takes no more copies.
+const CALLER_LIMIT: usize = 6000;
+
+struct Inliner<'a> {
+    bodies: &'a BTreeMap<u32, ir::Function>,
+    size: usize,
+}
+impl cranelift_codegen::inline::Inline for Inliner<'_> {
+    fn inline(
+        &mut self,
+        caller: &ir::Function,
+        _: ir::Inst,
+        _: ir::Opcode,
+        callee: ir::FuncRef,
+        _: &[V],
+    ) -> cranelift_codegen::inline::InlineCommand<'_> {
+        use cranelift_codegen::inline::InlineCommand;
+        let ir::ExternalName::User(name) = caller.dfg.ext_funcs[callee].name else {
+            return InlineCommand::KeepCall;
+        };
+        let index = caller.params.user_named_funcs()[name].index;
+        match self.bodies.get(&index) {
+            Some(body) if self.size + body.dfg.num_insts() <= CALLER_LIMIT => {
+                self.size += body.dfg.num_insts();
+                InlineCommand::Inline {
+                    callee: Cow::Borrowed(body),
+                    visit_callee: false,
+                }
+            }
+            _ => InlineCommand::KeepCall,
+        }
+    }
+}
+
+/// Callees before callers, except around a cycle.
+fn call_order(plan: &ModulePlan) -> Vec<FnId> {
+    let mut order = Vec::new();
+    let mut seen = BTreeSet::new();
+    for &root in plan.functions.keys() {
+        let mut stack = vec![(root, false)];
+        while let Some((id, done)) = stack.pop() {
+            if done {
+                order.push(id);
+            } else if seen.insert(id) {
+                stack.push((id, true));
+                let calls = &plan.functions[&id].calls;
+                stack.extend(calls.iter().map(|&c| (c, false)));
+            }
+        }
+    }
+    order
+}
+
+/// Compile every function that can be, plus its entry wrapper, into `module`.
+pub fn compile<M: CraneliftModule>(
+    module: &mut M,
+    program: &Program,
+) -> Result<Compiled, NativeError> {
+    let emit = |what: &str, name: &str, e: &dyn std::fmt::Display| {
+        NativeError::Emit(format!("{what} {name}: {e}"))
+    };
+    let plan = ModulePlan::new(program);
+    let mir = program.mir();
+    let mut ids = BTreeMap::new();
+    for (&id, f) in &plan.functions {
+        let sym = mangle_symbol(id, &mir.functions[id].name);
+        let sig = signature(module, f, &plan);
+        let body = module
+            .declare_function(&sym, Linkage::Local, &sig)
+            .map_err(|e| emit("declare", &sym, &e))?;
+        ids.insert(id, body);
+    }
+    let mut fb = FunctionBuilderContext::new();
+    let mut sites = BTreeMap::new();
+    let mut simd = BTreeSet::new();
+    let mut calls = Vec::new();
+    let mut literals = Vec::new();
+    let mut helpers = BTreeMap::new();
+    // Bodies small enough to copy, by module function index.
+    let mut bodies: BTreeMap<u32, ir::Function> = BTreeMap::new();
+    let mut entries = BTreeMap::new();
+    for id in call_order(&plan) {
+        let f = &mir.functions[id];
+        let mut ctx = module.make_context();
+        ctx.func.signature = signature(module, &plan.functions[&id], &plan);
+        ctx.func.name = ir::UserFuncName::user(0, ids[&id].as_u32());
+        let mut table = Vec::new();
+        let lanes = Lower::function(
+            module,
+            &mut ctx.func,
+            &mut fb,
+            &plan,
+            program,
+            id,
+            &ids,
+            &mut helpers,
+            &mut table,
+            &mut calls,
+            &mut literals,
+        )?;
+        if lanes {
+            simd.insert(id);
+        }
+        let size = ctx.func.dfg.num_insts();
+        ctx.inline(Inliner {
+            bodies: &bodies,
+            size,
+        })
+        .map_err(|e| emit("inline into", &f.name, &e))?;
+        let recursive = plan.functions[&id].calls.contains(&id);
+        if ctx.func.dfg.num_insts() <= INLINE_LIMIT && !recursive {
+            bodies.insert(ids[&id].as_u32(), ctx.func.clone());
+        }
+        module
+            .define_function(ids[&id], &mut ctx)
+            .map_err(|e| emit("define", &f.name, &format!("{e:?}")))?;
+        module.clear_context(&mut ctx);
+        sites.insert(id, table);
+
+        let sym = format!("{}$entry", mangle_symbol(id, &f.name));
+        let mut ctx = module.make_context();
+        ctx.func.signature.params = vec![AbiParam::new(PTR); 4];
+        ctx.func.signature.returns = vec![AbiParam::new(types::I64)];
+        let entry = module
+            .declare_function(&sym, Linkage::Export, &ctx.func.signature)
+            .map_err(|e| emit("declare", &sym, &e))?;
+        lower_entry(module, &mut ctx.func, &mut fb, &plan, id, ids[&id]);
+        module
+            .define_function(entry, &mut ctx)
+            .map_err(|e| emit("define", &sym, &e))?;
+        module.clear_context(&mut ctx);
+        entries.insert(id, entry);
+    }
+    let signatures = plan.functions.iter().map(|(&id, f)| {
+        let signature = Signature {
+            params: f.params.clone(),
+            captured: f.captured.clone(),
+            result: f.result,
+        };
+        (id, signature)
+    });
+    Ok(Compiled {
+        entries,
+        tables: Tables {
+            signatures: signatures.collect(),
+            sites,
+            calls,
+            literals,
+            uses_core: plan.uses_core,
+        },
+        eligibility: Eligibility {
+            compiled: plan.functions.keys().copied().collect(),
+            simd,
+            rejected: plan.rejected,
+        },
+    })
+}
+
+/// Bytes a value takes in the word form of [`crate::rt`].
+fn word_bytes(ty: Ty, plan: &ModulePlan) -> i32 {
+    8 * match ty {
+        Ty::Vec(3 | 4) => 2,
+        Ty::Buf(_) | Ty::List(_) => 4,
+        Ty::Class(_) | Ty::Record(_) => 3,
+        Ty::Enum(e) => {
+            1 + plan.layouts.enums[e as usize]
+                .as_ref()
+                .map_or(0, |e| e.words) as i32
+        }
+        _ => 1,
+    }
+}
+/// Offsets of the registers of `ty` inside its words.
+fn word_offsets(ty: Ty, plan: &ModulePlan) -> Vec<i32> {
+    match ty {
+        Ty::Vec(n) => (0..i32::from(n)).map(|i| i * 4).collect(),
+        _ => (0..word_bytes(ty, plan) / 8).map(|i| i * 8).collect(),
+    }
+}
+
+/// Unpack the argument words, call the body, pack its results.
+fn lower_entry<M: CraneliftModule>(
+    module: &mut M,
+    func: &mut ir::Function,
+    fb: &mut FunctionBuilderContext,
+    plan: &ModulePlan,
+    id: FnId,
+    body: FuncId,
+) {
+    let config = module.target_config();
+    let f = &plan.functions[&id];
+    let mut b = FunctionBuilder::new(func, fb);
+    let block = b.create_block();
+    b.append_block_params_for_function_params(block);
+    b.switch_to_block(block);
+    let [cx, input, output, depth] = b.block_params(block)[..] else {
+        unreachable!("declared with four parameters")
+    };
+    let flags = MemFlagsData::trusted();
+    let mut args = vec![cx, depth];
+    let mut at = 0;
+    for &ty in f.params.iter().chain(&f.captured) {
+        let mut regs = Vec::new();
+        abi(ty, false, plan, &mut regs);
+        for (reg, offset) in regs.into_iter().zip(word_offsets(ty, plan)) {
+            args.push(b.ins().load(reg, flags, input, at + offset));
+        }
+        at += word_bytes(ty, plan);
+    }
+    let callee = module.declare_func_in_func(body, b.func);
+    let call = b.ins().call(callee, &args);
+    let results = b.inst_results(call).to_vec();
+    if let Some((ty, nullable)) = f.result {
+        let mut regs = &results[1..];
+        let mut at = 0;
+        if nullable {
+            let wide = b.ins().uextend(types::I64, regs[0]);
+            b.ins().store(flags, wide, output, 0);
+            regs = &regs[1..];
+            at = 8;
+        }
+        for (&v, offset) in regs.iter().zip(word_offsets(ty, plan)) {
+            b.ins().store(flags, v, output, at + offset);
+        }
+    }
+    b.ins().return_(&[results[0]]);
+    b.seal_all_blocks();
+    b.finalize(config);
+}
+
+type Lanes = SmallVec<[V; 6]>;
+
+/// The registers of one value. Addresses are variables: they change when the
+/// interpreter ran and they had to be looked up again.
+#[derive(Clone, Debug)]
+enum Regs {
+    /// Null, functions and `core` members need no register.
+    None,
+    One(V),
+    /// Vector lanes, or an enum's tag and payload words.
+    Many(Lanes),
+    /// A buffer or a typed list.
+    Buf {
+        key: V,
+        branch: V,
+        ptr: Variable,
+        len: Variable,
+    },
+    /// A class instance or a record.
+    Class {
+        key: V,
+        branch: V,
+        ptr: Variable,
+    },
+}
+#[derive(Clone, Debug)]
+struct Val {
+    regs: Regs,
+    /// One when the value is null, for kinds that carry the question along.
+    null: Option<V>,
+}
+impl Val {
+    const NONE: Self = Self {
+        regs: Regs::None,
+        null: None,
+    };
+    fn one(v: V) -> Self {
+        Self {
+            regs: Regs::One(v),
+            null: None,
+        }
+    }
+    fn many(v: Lanes) -> Self {
+        Self {
+            regs: Regs::Many(v),
+            null: None,
+        }
+    }
+    fn reg(&self) -> V {
+        match self.regs {
+            Regs::One(v) => v,
+            _ => unreachable!("planned as one register"),
+        }
+    }
+    fn all(&self) -> &[V] {
+        match &self.regs {
+            Regs::Many(v) => v,
+            _ => unreachable!("planned as lanes"),
+        }
+    }
+}
+
+struct Lower<'a, 'b, M: CraneliftModule> {
+    b: FunctionBuilder<'b>,
+    module: &'a mut M,
+    plan: &'a ModulePlan,
+    me: &'a FnPlan,
+    program: &'a Program,
+    mir: &'a Module,
+    f: &'a Function,
+    id: FnId,
+    ids: &'a BTreeMap<FnId, FuncId>,
+    helpers: &'a mut BTreeMap<&'static str, FuncId>,
+    sites: &'a mut Vec<FaultSite>,
+    calls: &'a mut Vec<Recipe>,
+    literals: &'a mut Vec<RecordRecipe>,
+    cx: V,
+    depth: V,
+    /// Whether another call would exceed the depth or the stack, in functions
+    /// with a call.
+    too_deep: Option<V>,
+    /// Address of the cancellation flag, in functions with a loop.
+    cancel: Option<V>,
+    blocks: BTreeMap<Block, ClifBlock>,
+    /// Position in reverse postorder; an edge to a smaller one goes back.
+    order: BTreeMap<Block, usize>,
+    vals: Vec<Option<Val>>,
+    captured: Vec<Val>,
+    /// References used after each call instruction.
+    live: BTreeMap<Inst, Vec<Value>>,
+    /// Predecessor blocks, for the enum case checks.
+    dominator: BTreeMap<Block, Block>,
+    preds: BTreeMap<Block, Vec<Block>>,
+    /// See [`floats::loose_values`].
+    loose: Vec<bool>,
+    simd: bool,
+}
+
+type Lowered<T> = Result<T, NativeError>;
+
+impl<M: CraneliftModule> Lower<'_, '_, M> {
+    #[allow(clippy::too_many_arguments)]
+    fn function(
+        module: &mut M,
+        func: &mut ir::Function,
+        fb: &mut FunctionBuilderContext,
+        plan: &ModulePlan,
+        program: &Program,
+        id: FnId,
+        ids: &BTreeMap<FnId, FuncId>,
+        helpers: &mut BTreeMap<&'static str, FuncId>,
+        sites: &mut Vec<FaultSite>,
+        calls: &mut Vec<Recipe>,
+        literals: &mut Vec<RecordRecipe>,
+    ) -> Lowered<bool> {
+        let config = module.target_config();
+        let mir = program.mir();
+        let f = &mir.functions[id];
+        let me = &plan.functions[&id];
+        let order = reverse_postorder(f);
+        let preds = predecessors(f, &order);
+        let mut b = FunctionBuilder::new(func, fb);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let params = b.block_params(entry).to_vec();
+        let mut low = Lower {
+            b,
+            module,
+            plan,
+            me,
+            program,
+            mir,
+            f,
+            id,
+            ids,
+            helpers,
+            sites,
+            calls,
+            literals,
+            cx: params[0],
+            depth: params[1],
+            too_deep: None,
+            cancel: None,
+            blocks: BTreeMap::new(),
+            order: order.iter().enumerate().map(|(i, &b)| (b, i)).collect(),
+            vals: vec![None; f.values.len()],
+            captured: Vec::new(),
+            live: live_references(f, me, &order),
+            dominator: dominators(f, &order),
+            loose: floats::loose_values(f, me, &order, &preds),
+            preds,
+            simd: false,
+        };
+        low.prologue(&params[2..], &order);
+        for &block in &order {
+            low.block(block)?;
+        }
+        let Lower { mut b, simd, .. } = low;
+        b.seal_all_blocks();
+        b.finalize(config);
+        Ok(simd)
+    }
+
+    // ---- memory -----------------------------------------------------------
+
+    fn flags(&mut self, region: Region) -> MemFlagsData {
+        let id = self.b.func.dfg.alias_regions.insert(AliasRegionData {
+            user_id: region.id(),
+            description: Default::default(),
+        });
+        let flags = MemFlagsData::trusted().with_alias_region(Some(id));
+        match region {
+            // Script buffers are byte vectors with no alignment promise.
+            Region::Buffer(_) => flags.with_aligned(false),
+            _ => flags,
+        }
+    }
+    fn context(&mut self, ty: ClifType, offset: i32) -> V {
+        let flags = self.flags(Region::Context);
+        self.b.ins().load(ty, flags, self.cx, offset)
+    }
+    /// A context field that never changes during a call.
+    fn constant(&mut self, ty: ClifType, offset: i32) -> V {
+        let flags = MemFlagsData::trusted()
+            .with_readonly(true)
+            .with_can_move(true);
+        self.b.ins().load(ty, flags, self.cx, offset)
+    }
+    fn set_context(&mut self, v: V, offset: i32) {
+        let flags = self.flags(Region::Context);
+        self.b.ins().store(flags, v, self.cx, offset);
+    }
+    fn iconst(&mut self, n: i64) -> V {
+        self.b.ins().iconst(types::I64, n)
+    }
+
+    // ---- faults -----------------------------------------------------------
+
+    fn leave(&mut self, status: V) {
+        let returns = self.b.func.signature.returns.clone();
+        let mut out = vec![status];
+        for r in &returns[1..] {
+            out.push(zero(&mut self.b, r.value_type));
+        }
+        self.b.ins().return_(&out);
+    }
+    /// End the current block with a fault.
+    fn fault(&mut self, why: Why, span: Span) {
+        let site = self.sites.len() as u64;
+        self.sites.push(FaultSite {
+            site: Site {
+                file: self.f.source.0 as usize,
+                span,
+            },
+            why,
+        });
+        let word = 1 | (u64::from(self.id.0) & 0xff_ffff) << 8 | site << 32;
+        let word = self.iconst(word as i64);
+        self.leave(word);
+    }
+    /// Continue in a new block unless `cond` holds.
+    fn fault_if(&mut self, cond: V, why: Why, span: Span) {
+        let (bad, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(bad);
+        self.b.ins().brif(cond, bad, &[], ok, &[]);
+        self.b.switch_to_block(bad);
+        self.fault(why, span);
+        self.b.switch_to_block(ok);
+    }
+    /// Return at once if a callee did, with its status.
+    fn propagate(&mut self, status: V) {
+        let (bad, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(bad);
+        self.b.ins().brif(status, bad, &[], ok, &[]);
+        self.b.switch_to_block(bad);
+        self.leave(status);
+        self.b.switch_to_block(ok);
+    }
+
+    // ---- helpers ----------------------------------------------------------
+
+    fn helper(
+        &mut self,
+        name: &'static str,
+        params: &[ClifType],
+        result: ClifType,
+        args: &[V],
+    ) -> V {
+        let id = match self.helpers.get(name) {
+            Some(&id) => id,
+            None => {
+                let mut sig = self.module.make_signature();
+                sig.params = params.iter().copied().map(AbiParam::new).collect();
+                sig.returns = vec![AbiParam::new(result)];
+                let id = self
+                    .module
+                    .declare_function(name, Linkage::Import, &sig)
+                    .expect("one signature per helper");
+                self.helpers.insert(name, id);
+                id
+            }
+        };
+        let callee = self.module.declare_func_in_func(id, self.b.func);
+        let call = self.b.ins().call(callee, args);
+        self.b.inst_results(call)[0]
+    }
+    /// A helper that reports success; a fault it raised is this site's.
+    fn checked(&mut self, name: &'static str, params: &[ClifType], args: &[V], span: Span) {
+        let status = self.helper(name, params, types::I64, args);
+        self.fault_if(status, Why::Raised, span);
+    }
+
+    // ---- values -----------------------------------------------------------
+
+    fn kind(&self, v: Value) -> &Kind {
+        &self.me.kinds[v.0 as usize]
+    }
+    /// The registers of `v` with the bits the interpreter would have.
+    fn val(&mut self, v: Value) -> Val {
+        let mut val = self.raw(v);
+        if self.loose[v.0 as usize] {
+            match &mut val.regs {
+                Regs::One(x) => *x = self.canonical(*x),
+                Regs::Many(lanes) => {
+                    for x in lanes {
+                        *x = self.canonical(*x);
+                    }
+                }
+                _ => {}
+            }
+        }
+        val
+    }
+    /// The registers of `v` for a reader that treats all NaNs alike.
+    fn raw(&self, v: Value) -> Val {
+        self.vals[v.0 as usize].clone().unwrap_or(Val::NONE)
+    }
+    fn var(&mut self, ty: ClifType, v: V) -> Variable {
+        let var = self.b.declare_var(ty);
+        self.b.def_var(var, v);
+        var
+    }
+    /// Give the registers `abi` listed for a type their roles.
+    fn build(&mut self, ty: Ty, nullable: bool, regs: &[V]) -> Val {
+        let (null, regs) = if nullable {
+            (Some(regs[0]), &regs[1..])
+        } else {
+            (None, regs)
+        };
+        let regs = match ty {
+            Ty::Int | Ty::Bool | Ty::F32 | Ty::F64 => Regs::One(regs[0]),
+            Ty::Vec(_) | Ty::Enum(_) => Regs::Many(regs.into()),
+            Ty::Buf(_) | Ty::List(_) => Regs::Buf {
+                key: regs[0],
+                branch: regs[1],
+                ptr: self.var(PTR, regs[2]),
+                len: self.var(types::I64, regs[3]),
+            },
+            Ty::Class(_) | Ty::Record(_) => Regs::Class {
+                key: regs[0],
+                branch: regs[1],
+                ptr: self.var(PTR, regs[2]),
+            },
+        };
+        Val { regs, null }
+    }
+    /// The reverse of [`Self::build`].
+    fn flat(&mut self, v: &Val, out: &mut Vec<V>) {
+        out.extend(v.null);
+        match &v.regs {
+            Regs::None => {}
+            Regs::One(v) => out.push(*v),
+            Regs::Many(v) => out.extend(v),
+            Regs::Buf {
+                key,
+                branch,
+                ptr,
+                len,
+            } => {
+                let (ptr, len) = (self.b.use_var(*ptr), self.b.use_var(*len));
+                out.extend([*key, *branch, ptr, len]);
+            }
+            Regs::Class { key, branch, ptr } => {
+                let ptr = self.b.use_var(*ptr);
+                out.extend([*key, *branch, ptr]);
+            }
+        }
+    }
+    /// The null of a type, whose other registers nobody reads.
+    fn null_of(&mut self, ty: Ty, nullable: bool) -> Val {
+        let mut regs = Vec::new();
+        abi(ty, nullable, self.plan, &mut regs);
+        let mut regs: Vec<V> = regs.into_iter().map(|t| zero(&mut self.b, t)).collect();
+        match ty {
+            Ty::Class(_) => regs[2] = self.constant(PTR, field::ABSENT),
+            Ty::Enum(_) => regs[0] = self.iconst(-1),
+            _ if nullable => regs[0] = self.b.ins().iconst(types::I8, 1),
+            _ => {}
+        }
+        self.build(ty, nullable, &regs)
+    }
+    /// Change how a value of kind `from` carries null, as a join, parameter or
+    /// result of `(ty, nullable)` wants it. Null where none may be faults.
+    fn coerce(&mut self, v: Value, ty: Ty, nullable: bool, span: Span) -> Val {
+        let val = self.val(v);
+        match *self.kind(v) {
+            Kind::Null => self.null_of(ty, nullable),
+            Kind::Val(_, from) => match (from, nullable) {
+                (false, true) => Val {
+                    null: Some(self.b.ins().iconst(types::I8, 0)),
+                    ..val
+                },
+                (true, false) => {
+                    let why = Why::Boundary {
+                        expected: ty.mir(),
+                        actual: MirType::Null,
+                    };
+                    self.present(&val, why, span)
+                }
+                _ => val,
+            },
+            _ => val,
+        }
+    }
+    /// The value once it is known not to be null.
+    fn present(&mut self, val: &Val, why: Why, span: Span) -> Val {
+        if let Some(null) = val.null {
+            self.fault_if(null, why, span);
+        }
+        Val {
+            regs: val.regs.clone(),
+            null: None,
+        }
+    }
+    fn number(&mut self, v: Value, span: Span) -> (Ty, V) {
+        let Kind::Val(ty, _) = *self.kind(v) else {
+            unreachable!("planned as a number")
+        };
+        let val = self.val(v);
+        (ty, self.present(&val, Why::Invalid, span).reg())
+    }
+    /// Rust's `as` between number types, which the VM uses.
+    fn convert(&mut self, v: V, from: Ty, to: Ty) -> V {
+        let wide = matches!((from, to), (Ty::F32, Ty::F64) | (Ty::F64, Ty::F32));
+        let v = self.convert_raw(v, from, to);
+        if wide { self.canonical(v) } else { v }
+    }
+    fn convert_raw(&mut self, v: V, from: Ty, to: Ty) -> V {
+        let b = &mut self.b;
+        match (from, to) {
+            (Ty::Int, Ty::F32) => b.ins().fcvt_from_sint(types::F32, v),
+            (Ty::Int, Ty::F64) => b.ins().fcvt_from_sint(types::F64, v),
+            (Ty::F32, Ty::F64) => b.ins().fpromote(types::F64, v),
+            (Ty::F64, Ty::F32) => b.ins().fdemote(types::F32, v),
+            (Ty::F32 | Ty::F64, Ty::Int) => b.ins().fcvt_to_sint_sat(types::I64, v),
+            _ => v,
+        }
+    }
+
+    // ---- word buffer ------------------------------------------------------
+
+    fn words(&mut self, ty: Ty, nullable: bool, at: &mut i32) -> Val {
+        let mut regs = Vec::new();
+        let start = *at + field::WORDS;
+        let mut out = Vec::new();
+        abi(ty, false, self.plan, &mut regs);
+        if nullable {
+            out.push(self.context(types::I8, start));
+            *at += 8;
+        }
+        let start = *at + field::WORDS;
+        for (reg, offset) in regs.into_iter().zip(word_offsets(ty, self.plan)) {
+            out.push(self.context(reg, start + offset));
+        }
+        *at += word_bytes(ty, self.plan);
+        self.build(ty, nullable, &out)
+    }
+    fn set_words(&mut self, val: &Val, ty: Ty, at: &mut i32) {
+        let mut regs = Vec::new();
+        if let Some(null) = val.null {
+            let wide = self.b.ins().uextend(types::I64, null);
+            self.set_context(wide, *at + field::WORDS);
+            *at += 8;
+        }
+        let plain = Val {
+            regs: val.regs.clone(),
+            null: None,
+        };
+        self.flat(&plain, &mut regs);
+        let start = *at + field::WORDS;
+        for (v, offset) in regs.into_iter().zip(word_offsets(ty, self.plan)) {
+            self.set_context(v, start + offset);
+        }
+        *at += word_bytes(ty, self.plan);
+    }
+    /// Pack one enum payload into its words.
+    fn payload_words(&mut self, val: &Val, ty: Ty) -> Lanes {
+        let bits = |b: &mut FunctionBuilder<'_>, v: V| {
+            let low = b.ins().bitcast(types::I32, MemFlagsData::new(), v);
+            b.ins().uextend(types::I64, low)
+        };
+        let b = &mut self.b;
+        match ty {
+            Ty::Bool => smallvec![b.ins().uextend(types::I64, val.reg())],
+            Ty::F32 => smallvec![bits(b, val.reg())],
+            Ty::F64 => {
+                smallvec![b.ins().bitcast(types::I64, MemFlagsData::new(), val.reg())]
+            }
+            Ty::Vec(_) => val
+                .all()
+                .chunks(2)
+                .map(|pair| {
+                    let low = bits(b, pair[0]);
+                    match pair.get(1) {
+                        Some(&v) => {
+                            let high = bits(b, v);
+                            let high = b.ins().ishl_imm_u(high, 32);
+                            b.ins().bor(low, high)
+                        }
+                        None => low,
+                    }
+                })
+                .collect(),
+            _ => smallvec![val.reg()],
+        }
+    }
+    fn payload_value(&mut self, words: &[V], ty: Ty) -> Val {
+        let float = |b: &mut FunctionBuilder<'_>, v: V| {
+            let low = b.ins().ireduce(types::I32, v);
+            b.ins().bitcast(types::F32, MemFlagsData::new(), low)
+        };
+        let b = &mut self.b;
+        Val::one(match ty {
+            Ty::Bool => b.ins().ireduce(types::I8, words[0]),
+            Ty::F32 => float(b, words[0]),
+            Ty::F64 => b.ins().bitcast(types::F64, MemFlagsData::new(), words[0]),
+            Ty::Vec(n) => {
+                let lanes = (0..usize::from(n)).map(|i| {
+                    let word = words[i / 2];
+                    let word = if i % 2 == 1 {
+                        b.ins().ushr_imm_u(word, 32)
+                    } else {
+                        word
+                    };
+                    float(b, word)
+                });
+                return Val::many(lanes.collect());
+            }
+            _ => words[0],
+        })
+    }
+
+    // ---- control flow -----------------------------------------------------
+
+    fn prologue(&mut self, params: &[V], order: &[Block]) {
+        for &block in order {
+            let clif = self.b.create_block();
+            self.blocks.insert(block, clif);
+        }
+        let calls = order.iter().any(|&b| {
+            self.f.blocks[b].insts.iter().any(|&i| {
+                matches!(
+                    self.f.insts[i].op,
+                    Op::Call | Op::CallDyn | Op::CallStatic { .. }
+                )
+            })
+        });
+        // Tested before every call, where the interpreter reports it too.
+        if calls {
+            let max = self.constant(types::I64, field::MAX_DEPTH);
+            let next = self.b.ins().iadd_imm_s(self.depth, 1);
+            let over = self
+                .b
+                .ins()
+                .icmp(IntCC::UnsignedGreaterThanOrEqual, next, max);
+            let sp = self.b.ins().get_stack_pointer(PTR);
+            let limit = self.constant(types::I64, field::STACK_LIMIT);
+            let short = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, limit);
+            self.too_deep = Some(self.b.ins().bor(over, short));
+        }
+        let back = order.iter().any(|b| {
+            let end = self.f.blocks[*b].end.as_ref();
+            end.is_some_and(|e| {
+                e.term
+                    .edges()
+                    .iter()
+                    .any(|e| self.order[&e.target] <= self.order[b])
+            })
+        });
+        if back {
+            self.cancel = Some(self.constant(PTR, field::CANCEL));
+        }
+        let mut at = 0;
+        let mut take = |low: &mut Self, ty: Ty| {
+            let mut regs = Vec::new();
+            abi(ty, false, low.plan, &mut regs);
+            let val = low.build(ty, false, &params[at..at + regs.len()]);
+            at += regs.len();
+            val
+        };
+        let mut args = Vec::new();
+        for &ty in &self.me.params {
+            args.push(take(self, ty));
+        }
+        for &ty in &self.me.captured {
+            let val = take(self, ty);
+            self.captured.push(val);
+        }
+        let entry = &self.f.blocks[Block(0)];
+        if self.preds.get(&Block(0)).is_some_and(|p| !p.is_empty()) {
+            // A loop back to the entry block needs its parameters as joins.
+            for &p in &entry.params {
+                self.declare_param(Block(0), p);
+            }
+            let mut regs = Vec::new();
+            for val in &args {
+                self.flat(val, &mut regs);
+            }
+            let regs: Vec<BlockArg> = regs.into_iter().map(BlockArg::Value).collect();
+            self.b.ins().jump(self.blocks[&Block(0)], &regs);
+        } else {
+            for (&p, val) in entry.params.iter().zip(args) {
+                self.vals[p.0 as usize] = Some(val);
+            }
+            self.b.ins().jump(self.blocks[&Block(0)], &[]);
+        }
+    }
+
+    fn declare_param(&mut self, block: Block, p: Value) {
+        if let Kind::Val(ty, nullable) = *self.kind(p) {
+            let mut regs = Vec::new();
+            abi(ty, nullable, self.plan, &mut regs);
+            for ty in regs {
+                self.b.append_block_param(self.blocks[&block], ty);
+            }
+        }
+    }
+
+    fn block(&mut self, block: Block) -> Lowered<()> {
+        let clif = self.blocks[&block];
+        let data = &self.f.blocks[block];
+        let bound = block == Block(0)
+            && data
+                .params
+                .first()
+                .is_none_or(|p| self.vals[p.0 as usize].is_some());
+        if block != Block(0) {
+            for &p in &data.params {
+                self.declare_param(block, p);
+            }
+        }
+        self.b.switch_to_block(clif);
+        if !bound {
+            let regs = self.b.block_params(clif).to_vec();
+            let mut at = 0;
+            for &p in &data.params {
+                if let Kind::Val(ty, nullable) = *self.kind(p) {
+                    let mut types = Vec::new();
+                    abi(ty, nullable, self.plan, &mut types);
+                    let val = self.build(ty, nullable, &regs[at..at + types.len()]);
+                    at += types.len();
+                    self.vals[p.0 as usize] = Some(val);
+                }
+            }
+        }
+        for &i in &data.insts {
+            let inst = &self.f.insts[i];
+            let mut val = self.inst(block, i, inst)?;
+            if let (Regs::None, Kind::Val(ty, nullable)) = (&val.regs, self.kind(inst.result)) {
+                // Null where a class or enum is declared.
+                val = self.null_of(*ty, *nullable);
+            }
+            self.vals[inst.result.0 as usize] = Some(val);
+        }
+        let end = data.end.as_ref().expect("planned");
+        let edges = end.term.edges();
+        if edges
+            .iter()
+            .any(|e| self.order[&e.target] <= self.order[&block])
+        {
+            let target = edges
+                .iter()
+                .map(|e| e.target)
+                .find(|t| self.order[t] <= self.order[&block])
+                .expect("just found");
+            self.stop_if_cancelled(target);
+        }
+        match &end.term {
+            Term::Jump(edge) => {
+                let args = self.edge(edge, end.span);
+                let enters = self.order[&edge.target] > self.order[&block];
+                if !(enters && self.lane_loop(edge, &args)) {
+                    let args: Vec<_> = args.into_iter().map(BlockArg::Value).collect();
+                    self.b.ins().jump(self.blocks[&edge.target], &args);
+                }
+            }
+            Term::Branch(c, [yes, no]) => {
+                let cond = self.val(*c);
+                let cond = self.present(&cond, Why::Invalid, end.span).reg();
+                let [yes_args, no_args] = [yes, no].map(|edge| {
+                    let args = self.edge(edge, end.span).into_iter();
+                    args.map(BlockArg::Value).collect::<Vec<_>>()
+                });
+                self.b.ins().brif(
+                    cond,
+                    self.blocks[&yes.target],
+                    &yes_args,
+                    self.blocks[&no.target],
+                    &no_args,
+                );
+            }
+            Term::Return(v) => {
+                let mut out = vec![self.iconst(0)];
+                if let Some((ty, nullable)) = self.me.result {
+                    let val = match v {
+                        Some(v) => self.coerce(*v, ty, nullable, end.span),
+                        None => self.null_of(ty, nullable),
+                    };
+                    self.flat(&val, &mut out);
+                }
+                self.b.ins().return_(&out);
+            }
+            Term::Trap(kind) => self.fault(Why::Explicit(*kind), end.span),
+        }
+        Ok(())
+    }
+
+    /// A cancelled script stops before it runs another iteration of the loop at
+    /// `header`.
+    fn stop_if_cancelled(&mut self, header: Block) {
+        let next = &self.f.blocks[header];
+        let span = match next.insts.first() {
+            Some(&i) => self.f.insts[i].span,
+            None => next.end.as_ref().expect("planned").span,
+        };
+        let flag = self.cancel.expect("functions with loops load it");
+        let cancelled = self.b.ins().load(
+            types::I8,
+            MemFlagsData::trusted().with_volatile(true),
+            flag,
+            0,
+        );
+        self.fault_if(cancelled, Why::Cancelled, span);
+    }
+
+    /// The registers an edge passes to its target.
+    fn edge(&mut self, edge: &Edge, span: Span) -> Vec<V> {
+        let params = &self.f.blocks[edge.target].params;
+        let mut regs = Vec::new();
+        for (&arg, &p) in edge.args.iter().zip(params) {
+            if let Kind::Val(ty, nullable) = *self.kind(p) {
+                let val = if self.loose[p.0 as usize] {
+                    self.raw(arg)
+                } else {
+                    self.coerce(arg, ty, nullable, span)
+                };
+                self.flat(&val, &mut regs);
+            }
+        }
+        regs
+    }
+
+    // ---- instructions -----------------------------------------------------
+
+    fn inst(&mut self, block: Block, id: Inst, inst: &InstData) -> Lowered<Val> {
+        let span = inst.span;
+        let arg = |i: usize| inst.args[i];
+        Ok(match &inst.op {
+            Op::Int(n) => Val::one(self.iconst(*n)),
+            Op::Bool(v) => Val::one(self.b.ins().iconst(types::I8, i64::from(*v))),
+            Op::F32(bits) => Val::one(self.b.ins().f32const(f32::from_bits(*bits))),
+            Op::F64(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
+            Op::Null | Op::Function(_) | Op::Core | Op::Str(_) => Val::NONE,
+            Op::Box | Op::Copy => self.raw(arg(0)),
+            Op::Guard | Op::GuardType(_) => match *self.kind(inst.result) {
+                Kind::Val(ty, nullable) => self.coerce(arg(0), ty, nullable, span),
+                _ => self.val(arg(0)),
+            },
+            Op::ReadCell => match *self.kind(arg(0)) {
+                Kind::Captured(i) => self.captured[i].clone(),
+                _ => unreachable!("planned as a capture"),
+            },
+            Op::Widen => {
+                let (ty, v) = self.number(arg(0), span);
+                Val::one(self.convert(v, ty, Ty::F64))
+            }
+            Op::CastNum => {
+                let Kind::Val(to, _) = *self.kind(inst.result) else {
+                    unreachable!("planned as a number")
+                };
+                let Kind::Val(from, _) = *self.kind(arg(0)) else {
+                    unreachable!("planned as a number")
+                };
+                let val = self.val(arg(0));
+                let why = Why::Boundary {
+                    expected: to.mir(),
+                    actual: MirType::Null,
+                };
+                let v = self.present(&val, why, span).reg();
+                Val::one(self.convert(v, from, to))
+            }
+            Op::IsNull => Val::one(self.is_null(arg(0))),
+            Op::Neg => {
+                let (ty, v) = self.number(arg(0), span);
+                Val::one(if ty == Ty::Int {
+                    self.b.ins().ineg(v)
+                } else {
+                    self.b.ins().fneg(v)
+                })
+            }
+            Op::Not => {
+                let val = self.val(arg(0));
+                let v = self.present(&val, Why::Invalid, span).reg();
+                Val::one(self.b.ins().bxor_imm_u(v, 1))
+            }
+            Op::Binary(op) => self.binary(*op, arg(0), arg(1), span),
+            Op::Vec2 | Op::Vec3 | Op::Vec4 | Op::Vector => {
+                let mut out = Lanes::new();
+                for &a in &inst.args {
+                    if self.loose[inst.result.0 as usize] {
+                        out.push(self.raw(a).reg());
+                        continue;
+                    }
+                    let (ty, v) = self.number(a, span);
+                    out.push(self.convert(v, ty, Ty::F32));
+                }
+                Val::many(out)
+            }
+            Op::VecLane(lane) => {
+                let val = self.raw(arg(0));
+                let val = self.present(&val, Why::Invalid, span);
+                Val::one(val.all()[usize::from(*lane)])
+            }
+            Op::Member(name) => self.member(inst, name),
+            Op::LoadSlot { class_id, slot } => self.load_slot(arg(0), *class_id, *slot, span),
+            Op::StoreSlot { class_id, slot } => {
+                self.store_slot(arg(0), arg(1), *class_id, *slot, span);
+                Val::NONE
+            }
+            Op::BufLoad { elem, unchecked } => self.buf_load(inst, *elem, *unchecked),
+            Op::Index => {
+                let Kind::Val(Ty::Buf(elem), _) = *self.kind(arg(0)) else {
+                    unreachable!("planned as a buffer")
+                };
+                self.buf_load(inst, elem, false)
+            }
+            Op::BufStore { elem, unchecked } => {
+                self.buf_store(inst, *elem, *unchecked);
+                Val::NONE
+            }
+            Op::BufLen => Val::one(self.buf_len(arg(0), span)),
+            Op::BufferNew(elem) => {
+                let (_, len) = self.number(arg(0), span);
+                let code = self.b.ins().iconst(types::I32, *elem as i64);
+                self.checked(
+                    "hidl_rt_buffer_new",
+                    &[PTR, types::I32, types::I64],
+                    &[self.cx, code, len],
+                    span,
+                );
+                self.words(Ty::Buf(*elem), false, &mut 0)
+            }
+            Op::ListNew => self.list_new(inst),
+            Op::ListCopy => self.list_copy(inst),
+            Op::ListLen => Val::one(self.buf_regs(arg(0)).3),
+            Op::ListGet { unchecked } => self.list_get(inst, *unchecked),
+            Op::ListSet { unchecked } => {
+                self.list_set(inst, *unchecked);
+                Val::NONE
+            }
+            Op::ListPush => {
+                self.around(id, true, |low| low.list_push(inst));
+                Val::NONE
+            }
+            Op::ListPop => self.around(id, true, |low| low.list_pop(inst)),
+            Op::LoadField { shape, offset } => self.load_field(inst, *shape, *offset),
+            Op::Record(shape) => self.record(inst, *shape, None),
+            Op::PartialRecord(shape, supplied) => self.record(inst, *shape, Some(*supplied)),
+            Op::MakeVariantTag { enum_id, tag } => self.make_variant(inst, *enum_id, *tag),
+            Op::VariantTagEq { tag } => match *self.kind(arg(0)) {
+                Kind::Null => Val::one(self.b.ins().iconst(types::I8, 0)),
+                _ => {
+                    let own = self.val(arg(0)).all()[0];
+                    Val::one(self.b.ins().icmp_imm_s(IntCC::Equal, own, i64::from(*tag)))
+                }
+            },
+            Op::VariantPayload { index } => self.payload(block, inst, *index),
+            Op::Load(g) => self.load_global(g.0, span),
+            Op::Store(g) => {
+                self.store_global(g.0, arg(0), span);
+                Val::NONE
+            }
+            Op::CallStatic { target } => self.call(id, inst, *target, &inst.args),
+            Op::Call | Op::CallDyn => match self.kind(arg(0)).clone() {
+                Kind::Func(t) => self.call(id, inst, t, &inst.args[1..]),
+                Kind::Method { class, index, recv } => {
+                    self.method_call(id, inst, class, index, recv)
+                }
+                Kind::Core(path) => self.core(&path, inst),
+                k => unreachable!("planned call of {k:?}"),
+            },
+            op => return Err(NativeError::Unsupported(format!("{op:?}"))),
+        })
+    }
+
+    fn is_null(&mut self, v: Value) -> V {
+        let val = self.val(v);
+        match (self.kind(v), &val.regs) {
+            (Kind::Null, _) => self.b.ins().iconst(types::I8, 1),
+            (Kind::Val(Ty::Class(_), _), Regs::Class { key, .. }) => {
+                self.b.ins().icmp_imm_s(IntCC::Equal, *key, 0)
+            }
+            (Kind::Val(Ty::Enum(_), _), Regs::Many(v)) => {
+                self.b.ins().icmp_imm_s(IntCC::Equal, v[0], -1)
+            }
+            _ => match val.null {
+                Some(null) => null,
+                None => self.b.ins().iconst(types::I8, 0),
+            },
+        }
+    }
+
+    fn binary(&mut self, op: Binary, l: Value, r: Value, span: Span) -> Val {
+        let equality = matches!(op, Binary::Eq | Binary::Ne);
+        let (lk, rk) = (self.kind(l).clone(), self.kind(r).clone());
+        if equality && (lk == Kind::Null || rk == Kind::Null) {
+            let null = if lk == Kind::Null {
+                self.is_null(r)
+            } else {
+                self.is_null(l)
+            };
+            return Val::one(if op == Binary::Eq {
+                null
+            } else {
+                self.b.ins().bxor_imm_u(null, 1)
+            });
+        }
+        let (Kind::Val(lt, ln), Kind::Val(rt, rn)) = (lk, rk) else {
+            unreachable!("planned operands")
+        };
+        if let (Ty::Enum(_), Ty::Enum(_)) = (lt, rt) {
+            let (a, b) = (self.val(l).all()[0], self.val(r).all()[0]);
+            let cc = if op == Binary::Eq {
+                IntCC::Equal
+            } else {
+                IntCC::NotEqual
+            };
+            return Val::one(self.b.ins().icmp(cc, a, b));
+        }
+        if equality && (ln || rn) {
+            // Null equals only null, whatever the number registers hold.
+            let (a, b) = (self.is_null(l), self.is_null(r));
+            let (x, y) = (self.raw(l).reg(), self.raw(r).reg());
+            let same = self.compare(Binary::Eq, lt, rt, x, y);
+            let either = self.b.ins().bor(a, b);
+            let both = self.b.ins().band(a, b);
+            let equal = self.b.ins().select(either, both, same);
+            return Val::one(if op == Binary::Eq {
+                equal
+            } else {
+                self.b.ins().bxor_imm_u(equal, 1)
+            });
+        }
+        let (a, b) = (self.raw(l), self.raw(r));
+        let a = self.present(&a, Why::Invalid, span);
+        let b = self.present(&b, Why::Invalid, span);
+        if let (Ty::Vec(_), true) = (lt, equality) {
+            let pairs: Vec<_> = a.all().iter().copied().zip(b.all().to_vec()).collect();
+            let equal = pairs
+                .into_iter()
+                .map(|(x, y)| self.b.ins().fcmp(FloatCC::Equal, x, y))
+                .collect::<Lanes>();
+            let equal = equal
+                .into_iter()
+                .reduce(|x, y| self.b.ins().band(x, y))
+                .expect("a vector has lanes");
+            return Val::one(if op == Binary::Eq {
+                equal
+            } else {
+                self.b.ins().bxor_imm_u(equal, 1)
+            });
+        }
+        if let Ty::Vec(_) = lt {
+            let lanes = a.all().to_vec();
+            let mut out = Lanes::new();
+            let scalar = match rt {
+                Ty::Vec(_) => None,
+                _ => Some(self.convert_raw(b.reg(), rt, Ty::F32)),
+            };
+            for (i, x) in lanes.into_iter().enumerate() {
+                let y = scalar.unwrap_or_else(|| b.all()[i]);
+                out.push(self.float_op(op, Ty::F32, x, y));
+            }
+            return Val::many(out);
+        }
+        let (x, y) = (a.reg(), b.reg());
+        if op.comparison() {
+            return Val::one(self.compare(op, lt, rt, x, y));
+        }
+        let ty = arithmetic(lt, rt).expect("planned numbers");
+        if ty == Ty::Int {
+            return Val::one(self.int_op(op, x, y, span));
+        }
+        let (x, y) = (self.convert_raw(x, lt, ty), self.convert_raw(y, rt, ty));
+        Val::one(self.float_op(op, ty, x, y))
+    }
+
+    fn compare(&mut self, op: Binary, lt: Ty, rt: Ty, l: V, r: V) -> V {
+        let int = |op| match op {
+            Binary::Eq => IntCC::Equal,
+            Binary::Ne => IntCC::NotEqual,
+            Binary::Lt => IntCC::SignedLessThan,
+            Binary::Le => IntCC::SignedLessThanOrEqual,
+            Binary::Gt => IntCC::SignedGreaterThan,
+            _ => IntCC::SignedGreaterThanOrEqual,
+        };
+        match (lt, rt) {
+            (Ty::Int, Ty::Int) | (Ty::Bool, Ty::Bool) => self.b.ins().icmp(int(op), l, r),
+            (Ty::Int, _) => {
+                let r = self.convert_raw(r, rt, Ty::F64);
+                let order = self.helper(
+                    "hidl_rt_cmp_int",
+                    &[types::I64, types::F64],
+                    types::I32,
+                    &[l, r],
+                );
+                match op {
+                    // 2 means unordered: greater than nothing.
+                    Binary::Gt => self.b.ins().icmp_imm_s(IntCC::Equal, order, 1),
+                    Binary::Ge => self.b.ins().icmp_imm_s(IntCC::UnsignedLessThan, order, 2),
+                    op => self.b.ins().icmp_imm_s(int(op), order, 0),
+                }
+            }
+            (_, Ty::Int) => {
+                let flipped = match op {
+                    Binary::Lt => Binary::Gt,
+                    Binary::Le => Binary::Ge,
+                    Binary::Gt => Binary::Lt,
+                    Binary::Ge => Binary::Le,
+                    op => op,
+                };
+                self.compare(flipped, rt, lt, r, l)
+            }
+            _ => {
+                let wide = if lt == rt { lt } else { Ty::F64 };
+                let (l, r) = (self.convert_raw(l, lt, wide), self.convert_raw(r, rt, wide));
+                let cc = match op {
+                    Binary::Eq => FloatCC::Equal,
+                    Binary::Ne => FloatCC::NotEqual,
+                    Binary::Lt => FloatCC::LessThan,
+                    Binary::Le => FloatCC::LessThanOrEqual,
+                    Binary::Gt => FloatCC::GreaterThan,
+                    _ => FloatCC::GreaterThanOrEqual,
+                };
+                self.b.ins().fcmp(cc, l, r)
+            }
+        }
+    }
+
+    fn float_op(&mut self, op: Binary, ty: Ty, l: V, r: V) -> V {
+        match op {
+            Binary::Add => self.b.ins().fadd(l, r),
+            Binary::Sub => self.b.ins().fsub(l, r),
+            Binary::Mul => self.b.ins().fmul(l, r),
+            Binary::Div => self.b.ins().fdiv(l, r),
+            _ => {
+                let (name, t) = if ty == Ty::F32 {
+                    ("hidl_rt_remf", types::F32)
+                } else {
+                    ("hidl_rt_rem", types::F64)
+                };
+                self.helper(name, &[t, t], t, &[l, r])
+            }
+        }
+    }
+
+    fn int_op(&mut self, op: Binary, l: V, r: V, span: Span) -> V {
+        match op {
+            Binary::Add => self.b.ins().iadd(l, r),
+            Binary::Sub => self.b.ins().isub(l, r),
+            Binary::Mul => self.b.ins().imul(l, r),
+            _ => {
+                let constant = self.literal(r);
+                // I8: a zero divisor faults with the VM's reason.
+                if constant.is_none_or(|n| n == 0) {
+                    let zero = self.b.ins().icmp_imm_s(IntCC::Equal, r, 0);
+                    let (bad, ok) = (self.b.create_block(), self.b.create_block());
+                    self.b.set_cold_block(bad);
+                    self.b.ins().brif(zero, bad, &[], ok, &[]);
+                    self.b.switch_to_block(bad);
+                    self.set_context(l, field::OPERANDS);
+                    self.set_context(r, field::OPERANDS + 8);
+                    self.fault(Why::Zero, span);
+                    self.b.switch_to_block(ok);
+                }
+                let div = op == Binary::Div;
+                if constant.is_some_and(|n| n != 0 && n != -1) {
+                    return if div {
+                        self.b.ins().sdiv(l, r)
+                    } else {
+                        self.b.ins().srem(l, r)
+                    };
+                }
+                // MIN / -1 wraps; `idiv` would raise a hardware fault.
+                let b = &mut self.b;
+                let minus_one = b.ins().icmp_imm_s(IntCC::Equal, r, -1);
+                let one = b.ins().iconst(types::I64, 1);
+                let safe = b.ins().select(minus_one, one, r);
+                if div {
+                    let q = b.ins().sdiv(l, safe);
+                    let neg = b.ins().ineg(l);
+                    b.ins().select(minus_one, neg, q)
+                } else {
+                    let rem = b.ins().srem(l, safe);
+                    let zero = b.ins().iconst(types::I64, 0);
+                    b.ins().select(minus_one, zero, rem)
+                }
+            }
+        }
+    }
+    fn literal(&self, v: V) -> Option<i64> {
+        let ir::ValueDef::Result(inst, _) = self.b.func.dfg.value_def(v) else {
+            return None;
+        };
+        match self.b.func.dfg.insts[inst] {
+            ir::InstructionData::UnaryImm {
+                opcode: ir::Opcode::Iconst,
+                imm,
+            } => Some(imm.bits()),
+            _ => None,
+        }
+    }
+
+    fn member(&mut self, inst: &InstData, name: &str) -> Val {
+        let recv = inst.args[0];
+        match self.kind(inst.result) {
+            Kind::Core(_) => return Val::NONE,
+            Kind::Method { .. } => {
+                let null = self.is_null(recv);
+                self.fault_if(null, Why::Member(name.to_owned()), inst.span);
+                return Val::NONE;
+            }
+            _ => {}
+        }
+        match *self.kind(recv) {
+            Kind::Val(Ty::Buf(_), _) => Val::one(self.buf_len(recv, inst.span)),
+            Kind::Val(Ty::Vec(n), _) => {
+                let from = self.raw(recv);
+                let picked = lanes(name, n).expect("planned swizzle");
+                if let [one] = picked[..] {
+                    Val::one(from.all()[one])
+                } else {
+                    Val::many(picked.into_iter().map(|i| from.all()[i]).collect())
+                }
+            }
+            _ => unreachable!("planned member"),
+        }
+    }
+
+    // ---- fields and globals -----------------------------------------------
+
+    fn class_regs(&mut self, v: Value) -> (V, V, V) {
+        match self.val(v).regs {
+            Regs::Class { key, branch, ptr } => (key, branch, self.b.use_var(ptr)),
+            _ => unreachable!("planned as an instance"),
+        }
+    }
+    /// Load the registers of `ty` from a `Value` at `base + offset`.
+    fn payload_at(&mut self, ty: Ty, region: Region, base: V, offset: i32) -> Vec<V> {
+        let flags = self.flags(region);
+        let mut regs = Vec::new();
+        abi(ty, false, self.plan, &mut regs);
+        regs.into_iter()
+            .zip((0..).step_by(4))
+            .map(|(t, i)| self.b.ins().load(t, flags, base, offset + i))
+            .collect()
+    }
+    /// Read a typed `Value` in place when its tag matches, else by `slow`,
+    /// which leaves the words of the value.
+    fn load_value(
+        &mut self,
+        ty: Ty,
+        [tag_region, region]: [Region; 2],
+        base: V,
+        offset: i32,
+        slow: impl FnOnce(&mut Self),
+    ) -> Val {
+        let Some((tag, payload)) = inline_layout(ty) else {
+            slow(self);
+            return self.words(ty, false, &mut 0);
+        };
+        let flags = self.flags(tag_region);
+        let own = self.b.ins().load(types::I8, flags, base, offset);
+        let hit = self.b.ins().icmp_imm_s(IntCC::Equal, own, i64::from(tag));
+        let (fast, miss, join) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.set_cold_block(miss);
+        self.b.ins().brif(hit, fast, &[], miss, &[]);
+        self.b.switch_to_block(miss);
+        slow(self);
+        let val = self.words(ty, false, &mut 0);
+        let mut out = Vec::new();
+        self.flat(&val, &mut out);
+        let args: Vec<BlockArg> = out.iter().copied().map(BlockArg::Value).collect();
+        self.b.ins().jump(join, &args);
+        self.b.switch_to_block(fast);
+        let out = self.payload_at(ty, region, base, offset + payload);
+        let args: Vec<BlockArg> = out.iter().copied().map(BlockArg::Value).collect();
+        self.b.ins().jump(join, &args);
+        let mut regs = Vec::new();
+        abi(ty, false, self.plan, &mut regs);
+        for t in regs {
+            self.b.append_block_param(join, t);
+        }
+        self.b.switch_to_block(join);
+        let regs = self.b.block_params(join).to_vec();
+        self.build(ty, false, &regs)
+    }
+    /// Overwrite a `Value` in place when it already has the type.
+    fn store_value(
+        &mut self,
+        ty: Ty,
+        val: &Val,
+        [tag_region, region]: [Region; 2],
+        base: V,
+        offset: i32,
+        slow: impl FnOnce(&mut Self),
+    ) {
+        let Some((tag, payload)) = inline_layout(ty) else {
+            slow(self);
+            return;
+        };
+        let flags = self.flags(tag_region);
+        let own = self.b.ins().load(types::I8, flags, base, offset);
+        let hit = self.b.ins().icmp_imm_s(IntCC::Equal, own, i64::from(tag));
+        let (fast, miss, join) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.set_cold_block(miss);
+        self.b.ins().brif(hit, fast, &[], miss, &[]);
+        self.b.switch_to_block(miss);
+        slow(self);
+        self.b.ins().jump(join, &[]);
+        self.b.switch_to_block(fast);
+        let mut regs = Vec::new();
+        self.flat(val, &mut regs);
+        let flags = self.flags(region);
+        for (v, i) in regs.into_iter().zip((0..).step_by(4)) {
+            self.b.ins().store(flags, v, base, offset + payload + i);
+        }
+        self.b.ins().jump(join, &[]);
+        self.b.switch_to_block(join);
+    }
+
+    fn slot_type(&self, class: u32, slot: u16) -> Ty {
+        self.plan.layouts.classes[class as usize].fields[usize::from(slot)].expect("planned field")
+    }
+    fn load_slot(&mut self, obj: Value, class: u32, slot: u16, span: Span) -> Val {
+        let ty = self.slot_type(class, slot);
+        let (key, branch, ptr) = self.class_regs(obj);
+        let offset = (usize::from(slot) * SLOT + SLOT_VALUE) as i32;
+        let regions = [Region::SlotTag, Region::Slot(class, slot)];
+        self.load_value(ty, regions, ptr, offset, |low| {
+            low.slot_helper("hidl_rt_load_slot", key, branch, class, slot, span)
+        })
+    }
+    fn store_slot(&mut self, obj: Value, v: Value, class: u32, slot: u16, span: Span) {
+        let ty = self.slot_type(class, slot);
+        let (key, branch, ptr) = self.class_regs(obj);
+        let val = self.coerce(v, ty, false, span);
+        let offset = (usize::from(slot) * SLOT + SLOT_VALUE) as i32;
+        let regions = [Region::SlotTag, Region::Slot(class, slot)];
+        self.store_value(ty, &val, regions, ptr, offset, |low| {
+            low.set_words(&val, ty, &mut 0);
+            low.slot_helper("hidl_rt_store_slot", key, branch, class, slot, span)
+        });
+    }
+    fn slot_helper(
+        &mut self,
+        name: &'static str,
+        key: V,
+        branch: V,
+        class: u32,
+        slot: u16,
+        span: Span,
+    ) {
+        let class = self.b.ins().iconst(types::I32, i64::from(class));
+        let slot = self.b.ins().iconst(types::I32, i64::from(slot));
+        self.checked(
+            name,
+            &[PTR, types::I64, types::I32, types::I32, types::I32],
+            &[self.cx, key, branch, class, slot],
+            span,
+        );
+    }
+
+    fn load_global(&mut self, g: u32, span: Span) -> Val {
+        match &self.plan.constants[g as usize] {
+            Some(Op::Int(n)) => return Val::one(self.iconst(*n)),
+            Some(Op::Bool(v)) => {
+                return Val::one(self.b.ins().iconst(types::I8, i64::from(*v)));
+            }
+            Some(Op::F32(bits)) => return Val::one(self.b.ins().f32const(f32::from_bits(*bits))),
+            Some(Op::F64(bits)) => return Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
+            _ => {}
+        }
+        let ty = self.plan.layouts.globals[g as usize].expect("planned global");
+        let base = self.constant(PTR, field::GLOBALS);
+        let offset = self.global_offset(g);
+        let regions = [Region::GlobalTag, Region::Global(g)];
+        self.load_value(ty, regions, base, offset, |low| {
+            let g = low.b.ins().iconst(types::I32, i64::from(g));
+            low.checked(
+                "hidl_rt_load_global",
+                &[PTR, types::I32],
+                &[low.cx, g],
+                span,
+            );
+        })
+    }
+    fn store_global(&mut self, g: u32, v: Value, span: Span) {
+        let ty = self.plan.layouts.globals[g as usize].expect("planned global");
+        let val = self.coerce(v, ty, false, span);
+        let base = self.constant(PTR, field::GLOBALS);
+        let offset = self.global_offset(g);
+        let regions = [Region::GlobalTag, Region::Global(g)];
+        self.store_value(ty, &val, regions, base, offset, |low| {
+            low.set_words(&val, ty, &mut 0);
+            let g = low.b.ins().iconst(types::I32, i64::from(g));
+            low.checked(
+                "hidl_rt_store_global",
+                &[PTR, types::I32],
+                &[low.cx, g],
+                span,
+            );
+        });
+    }
+    /// `Option<Value>` keeps `None` in the tag byte, so a set global looks
+    /// like a plain `Value` and an unset one matches no tag.
+    fn global_offset(&self, g: u32) -> i32 {
+        let slot = self.program.global_slot(hidl_compiler::mir::Global(g));
+        (slot * GLOBAL) as i32
+    }
+
+    // ---- buffers ----------------------------------------------------------
+
+    fn buf_regs(&mut self, v: Value) -> (V, V, V, V) {
+        match self.val(v).regs {
+            Regs::Buf {
+                key,
+                branch,
+                ptr,
+                len,
+            } => (key, branch, self.b.use_var(ptr), self.b.use_var(len)),
+            _ => unreachable!("planned as a buffer"),
+        }
+    }
+    fn buf_fault(&mut self, key: V, branch: V, index: V, span: Span) {
+        self.helper(
+            "hidl_rt_buffer_fault",
+            &[PTR, types::I64, types::I32, types::I64],
+            types::I64,
+            &[self.cx, key, branch, index],
+        );
+        self.fault(Why::Raised, span);
+    }
+    fn buf_len(&mut self, buf: Value, span: Span) -> V {
+        let (key, branch, ptr, len) = self.buf_regs(buf);
+        // Address 0 marks a buffer that was moved away during a VM call.
+        if self.me.enters_vm {
+            let (bad, ok) = (self.b.create_block(), self.b.create_block());
+            self.b.set_cold_block(bad);
+            self.b.ins().brif(ptr, ok, &[], bad, &[]);
+            self.b.switch_to_block(bad);
+            let index = self.iconst(0);
+            self.buf_fault(key, branch, index, span);
+            self.b.switch_to_block(ok);
+        }
+        len
+    }
+    /// Address of an element after its bounds check.
+    fn element(&mut self, inst: &InstData, elem: BufferElem, unchecked: bool) -> V {
+        let (key, branch, ptr, len) = self.buf_regs(inst.args[0]);
+        let index = self.val(inst.args[1]).reg();
+        if !unchecked {
+            // Unsigned, so a negative index fails the same comparison.
+            let out = self
+                .b
+                .ins()
+                .icmp(IntCC::UnsignedGreaterThanOrEqual, index, len);
+            let (bad, ok) = (self.b.create_block(), self.b.create_block());
+            self.b.set_cold_block(bad);
+            self.b.ins().brif(out, bad, &[], ok, &[]);
+            self.b.switch_to_block(bad);
+            self.buf_fault(key, branch, index, inst.span);
+            self.b.switch_to_block(ok);
+        }
+        let shift = elem.stride().trailing_zeros();
+        let offset = self.b.ins().ishl_imm_u(index, i64::from(shift));
+        self.b.ins().iadd(ptr, offset)
+    }
+    fn buf_load(&mut self, inst: &InstData, elem: BufferElem, unchecked: bool) -> Val {
+        let at = self.element(inst, elem, unchecked);
+        let flags = self.flags(Region::Buffer(elem));
+        Val::one(match elem {
+            BufferElem::U8 => self.b.ins().uload8(types::I64, flags, at, 0),
+            BufferElem::Int => self.b.ins().load(types::I64, flags, at, 0),
+            BufferElem::F32 => self.b.ins().load(types::F32, flags, at, 0),
+            BufferElem::F64 => self.b.ins().load(types::F64, flags, at, 0),
+        })
+    }
+    fn buf_store(&mut self, inst: &InstData, elem: BufferElem, unchecked: bool) {
+        let at = self.element(inst, elem, unchecked);
+        let (from, v) = self.number(inst.args[2], inst.span);
+        let flags = self.flags(Region::Buffer(elem));
+        match elem {
+            BufferElem::U8 => {
+                self.b.ins().istore8(flags, v, at, 0);
+            }
+            _ => {
+                let to = match elem {
+                    BufferElem::F32 => Ty::F32,
+                    BufferElem::F64 => Ty::F64,
+                    _ => Ty::Int,
+                };
+                let v = self.convert(v, from, to);
+                self.b.ins().store(flags, v, at, 0);
+            }
+        }
+    }
+
+    // ---- enums ------------------------------------------------------------
+
+    fn make_variant(&mut self, inst: &InstData, id: u32, tag: u32) -> Val {
+        let plan = self.plan.layouts.enums[id as usize]
+            .as_ref()
+            .expect("planned enum");
+        let variant = plan
+            .variants
+            .iter()
+            .find(|v| v.tag == tag)
+            .expect("planned");
+        let zero = self.iconst(0);
+        let mut out: Lanes = smallvec![zero; 1 + plan.words];
+        out[0] = self.iconst(i64::from(tag));
+        for ((&a, &ty), &offset) in inst.args.iter().zip(&variant.payload).zip(&plan.offsets) {
+            let val = self.val(a);
+            let val = self.present(&val, Why::Invalid, inst.span);
+            for (i, w) in self.payload_words(&val, ty).into_iter().enumerate() {
+                out[1 + offset + i] = w;
+            }
+        }
+        Val::many(out)
+    }
+
+    fn payload(&mut self, block: Block, inst: &InstData, index: u16) -> Val {
+        let v = inst.args[0];
+        let (Kind::Val(Ty::Enum(id), _), Kind::Val(ty, _)) =
+            (self.kind(v).clone(), self.kind(inst.result).clone())
+        else {
+            unreachable!("planned payload")
+        };
+        let plan = self.plan.layouts.enums[id as usize]
+            .as_ref()
+            .expect("planned enum");
+        let regs = self.val(v).all().to_vec();
+        let index = usize::from(index);
+        let holds = |tag: u32| {
+            let case = plan.variants.iter().find(|v| v.tag == tag);
+            case.is_some_and(|c| c.payload.get(index) == Some(&ty))
+        };
+        // The pattern tested the case on the way here, nearly always.
+        if !self.known_case(block, v).is_some_and(holds) {
+            let mut any = self.b.ins().iconst(types::I8, 0);
+            for case in plan.variants.iter().filter(|c| holds(c.tag)) {
+                let is = self
+                    .b
+                    .ins()
+                    .icmp_imm_s(IntCC::Equal, regs[0], i64::from(case.tag));
+                any = self.b.ins().bor(any, is);
+            }
+            let missing = self.b.ins().bxor_imm_u(any, 1);
+            self.fault_if(missing, Why::Member(format!("$hidl.{index}")), inst.span);
+        }
+        self.payload_value(&regs[1 + plan.offsets[index]..], ty)
+    }
+    /// The case a dominating branch proved for `v`.
+    fn known_case(&self, block: Block, v: Value) -> Option<u32> {
+        let mut at = block;
+        loop {
+            let above = *self.dominator.get(&at)?;
+            if self.preds[&at] == [above]
+                && let Some(end) = &self.f.blocks[above].end
+                && let Term::Branch(c, [yes, no]) = &end.term
+                && yes.target == at
+                && no.target != at
+                && let Def::Inst(def) = self.f.values[*c].def
+                && let Op::VariantTagEq { tag } = self.f.insts[def].op
+                && self.f.insts[def].args[0] == v
+            {
+                return Some(tag);
+            }
+            if above == at {
+                return None;
+            }
+            at = above;
+        }
+    }
+
+    // ---- calls ------------------------------------------------------------
+
+    /// Look addresses up again if a call entered the interpreter.
+    fn refresh(&mut self, before: V, live: &[Value]) {
+        let mut stale: Vec<Variable> = Vec::new();
+        let after = self.context(types::I64, field::EPOCH);
+        let ran = self.b.ins().icmp(IntCC::NotEqual, before, after);
+        let (again, join) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(again);
+        self.b.ins().brif(ran, again, &[], join, &[]);
+        self.b.switch_to_block(again);
+        for &v in live {
+            let val = match self.kind(v) {
+                Kind::Captured(i) => self.captured[*i].clone(),
+                _ => self.val(v),
+            };
+            let ty = match self.kind(v) {
+                Kind::Captured(i) => self.me.captured[*i],
+                Kind::Val(t, _) => *t,
+                _ => continue,
+            };
+            match (val.regs, ty) {
+                (Regs::Class { key, branch, ptr }, Ty::Class(class)) if !stale.contains(&ptr) => {
+                    stale.push(ptr);
+                    let class = self.b.ins().iconst(types::I32, i64::from(class));
+                    let now = self.helper(
+                        "hidl_rt_slots",
+                        &[PTR, types::I64, types::I32, types::I32],
+                        PTR,
+                        &[self.cx, key, branch, class],
+                    );
+                    self.b.def_var(ptr, now);
+                }
+                (
+                    Regs::Buf {
+                        key,
+                        branch,
+                        ptr,
+                        len,
+                    },
+                    ty,
+                ) if !stale.contains(&ptr) => {
+                    stale.push(ptr);
+                    let name = match ty {
+                        Ty::List(_) => "hidl_rt_list",
+                        _ => "hidl_rt_buffer",
+                    };
+                    let now = self.helper(
+                        name,
+                        &[PTR, types::I64, types::I32],
+                        PTR,
+                        &[self.cx, key, branch],
+                    );
+                    self.b.def_var(ptr, now);
+                    let now = self.context(types::I64, field::WORDS);
+                    self.b.def_var(len, now);
+                }
+                _ => {}
+            }
+        }
+        self.b.ins().jump(join, &[]);
+        self.b.switch_to_block(join);
+    }
+    /// Run a call that may enter the interpreter, keeping `live` usable.
+    fn around(&mut self, id: Inst, enters: bool, call: impl FnOnce(&mut Self) -> Val) -> Val {
+        let live = self.live.remove(&id).unwrap_or_default();
+        if !enters || live.is_empty() {
+            return call(self);
+        }
+        let before = self.context(types::I64, field::EPOCH);
+        let val = call(self);
+        self.refresh(before, &live);
+        val
+    }
+
+    fn guard_depth(&mut self, span: Span) {
+        let bad = self.too_deep.expect("computed for functions with a call");
+        self.fault_if(bad, Why::Depth, span);
+    }
+
+    fn direct(&mut self, target: FnId, args: &[(Value, Ty)], extra: &[V], span: Span) -> Val {
+        let next = self.b.ins().iadd_imm_s(self.depth, 1);
+        let mut regs = vec![self.cx, next];
+        for &(a, ty) in args {
+            let val = self.coerce(a, ty, false, span);
+            self.flat(&val, &mut regs);
+        }
+        self.guard_depth(span);
+        regs.extend(extra);
+        let callee = self
+            .module
+            .declare_func_in_func(self.ids[&target], self.b.func);
+        let call = self.b.ins().call(callee, &regs);
+        let results = self.b.inst_results(call).to_vec();
+        self.propagate(results[0]);
+        match self.plan.functions[&target].result {
+            Some((ty, nullable)) => self.build(ty, nullable, &results[1..]),
+            None => Val::NONE,
+        }
+    }
+
+    /// Call through the interpreter: an uncompiled function, or a method that
+    /// has to be looked up on its instance.
+    fn indirect(
+        &mut self,
+        inst: &InstData,
+        target: FnId,
+        args: &[Value],
+        method: Option<(String, V, V)>,
+    ) -> Val {
+        let g = &self.mir.functions[target];
+        let mut at = 0;
+        let mut shapes = Vec::new();
+        for (&a, &want) in args.iter().zip(&g.params) {
+            let shape = match (self.plan.layouts.ty(want), self.kind(a)) {
+                (Some(ty), _) => Some((ty, false)),
+                (None, Kind::Val(ty, nullable)) => Some((*ty, *nullable)),
+                _ => None,
+            };
+            if let Some((ty, nullable)) = shape {
+                let val = self.coerce(a, ty, nullable, inst.span);
+                self.set_words(&val, ty, &mut at);
+            }
+            shapes.push(shape);
+        }
+        let result = match *self.kind(inst.result) {
+            Kind::Val(ty, nullable) => Some((ty, nullable)),
+            _ => None,
+        };
+        let (name, key, branch) = match method {
+            Some((name, key, branch)) => (Some(name), key, branch),
+            None => (None, self.iconst(0), self.b.ins().iconst(types::I32, 0)),
+        };
+        let recipe = Recipe {
+            target,
+            method: name,
+            args: shapes,
+            result,
+        };
+        let index = self.calls.iter().position(|c| *c == recipe);
+        let index = index.unwrap_or_else(|| {
+            self.calls.push(recipe);
+            self.calls.len() - 1
+        });
+        let index = self.b.ins().iconst(types::I32, index as i64);
+        self.guard_depth(inst.span);
+        self.checked(
+            "hidl_rt_call",
+            &[PTR, types::I32, types::I64, types::I32],
+            &[self.cx, index, key, branch],
+            inst.span,
+        );
+        match result {
+            Some((ty, nullable)) => self.words(ty, nullable, &mut 0),
+            None => Val::NONE,
+        }
+    }
+
+    fn call(&mut self, id: Inst, inst: &InstData, target: FnId, args: &[Value]) -> Val {
+        let Some(callee) = self.plan.functions.get(&target) else {
+            return self.around(id, true, |low| low.indirect(inst, target, args, None));
+        };
+        let args: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
+        let enters = callee.enters_vm;
+        self.around(id, enters, |low| low.direct(target, &args, &[], inst.span))
+    }
+
+    fn method_call(
+        &mut self,
+        id: Inst,
+        inst: &InstData,
+        class: u32,
+        index: usize,
+        recv: Value,
+    ) -> Val {
+        let (name, target) = self.mir.classes[class as usize].methods[index].clone();
+        let args = &inst.args[1..];
+        self.around(id, true, |low| {
+            let (key, branch, ptr) = low.class_regs(recv);
+            let slow = |low: &mut Self| {
+                low.indirect(inst, target, args, Some((name.clone(), key, branch)))
+            };
+            let callee = match low.plan.functions.get(&target) {
+                Some(f) if low.plan.receivers.contains(&target) => f,
+                _ => return slow(low),
+            };
+            // The slots are only addressable on an instance that still has
+            // exactly the members its class declares.
+            let absent = low.constant(PTR, field::ABSENT);
+            let odd = low.b.ins().icmp(IntCC::Equal, ptr, absent);
+            let (fast, miss, join) = (
+                low.b.create_block(),
+                low.b.create_block(),
+                low.b.create_block(),
+            );
+            low.b.set_cold_block(miss);
+            low.b.ins().brif(odd, miss, &[], fast, &[]);
+
+            let result = match *low.kind(inst.result) {
+                Kind::Val(ty, nullable) => Some((ty, nullable)),
+                _ => None,
+            };
+            low.b.switch_to_block(miss);
+            let val = slow(low);
+            low.join(&val, join);
+
+            low.b.switch_to_block(fast);
+            let typed: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
+            let extra: &[V] = if callee.captured.is_empty() {
+                &[]
+            } else {
+                &[key, branch, ptr]
+            };
+            let val = low.direct(target, &typed, extra, inst.span);
+            low.join(&val, join);
+
+            low.b.switch_to_block(join);
+            match result {
+                Some((ty, nullable)) => {
+                    let mut regs = Vec::new();
+                    abi(ty, nullable, low.plan, &mut regs);
+                    for t in regs {
+                        low.b.append_block_param(join, t);
+                    }
+                    let regs = low.b.block_params(join).to_vec();
+                    low.build(ty, nullable, &regs)
+                }
+                None => Val::NONE,
+            }
+        })
+    }
+    fn join(&mut self, val: &Val, to: ClifBlock) {
+        let mut regs = Vec::new();
+        self.flat(val, &mut regs);
+        let regs: Vec<BlockArg> = regs.into_iter().map(BlockArg::Value).collect();
+        self.b.ins().jump(to, &regs);
+    }
+
+    fn core(&mut self, path: &str, inst: &InstData) -> Val {
+        let which = intrinsic(path).expect("planned intrinsic");
+        let (ty, x) = self.number(inst.args[1], inst.span);
+        let narrow = ty == Ty::F32;
+        let width = if narrow { types::F32 } else { types::F64 };
+        let b = &mut self.b;
+        let rounded = match which {
+            Intrinsic::Sqrt => Some(b.ins().sqrt(x)),
+            Intrinsic::Floor => Some(b.ins().floor(x)),
+            Intrinsic::Ceil => Some(b.ins().ceil(x)),
+            Intrinsic::Trunc => Some(b.ins().trunc(x)),
+            _ => None,
+        };
+        if let Some(v) = rounded {
+            return Val::one(self.canonical(v));
+        }
+        let b = &mut self.b;
+        Val::one(match which {
+            Intrinsic::Abs if ty == Ty::Int => {
+                // Wraps on MIN like `wrapping_abs`.
+                let neg = b.ins().ineg(x);
+                let below = b.ins().icmp_imm_s(IntCC::SignedLessThan, x, 0);
+                b.ins().select(below, neg, x)
+            }
+            Intrinsic::Abs => b.ins().fabs(x),
+            Intrinsic::Unary(stem) => {
+                let name = symbol(stem, narrow);
+                self.helper(name, &[width], width, &[x])
+            }
+            Intrinsic::Binary(stem) => {
+                let (_, y) = self.number(inst.args[2], inst.span);
+                let name = symbol(stem, narrow);
+                self.helper(name, &[width, width], width, &[x, y])
+            }
+            Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc => {
+                unreachable!("lowered above")
+            }
+            Intrinsic::RandomBits | Intrinsic::RandomUnit => {
+                let (_, y) = self.number(inst.args[2], inst.span);
+                let bits = self.sample(x, y);
+                if which == Intrinsic::RandomBits {
+                    bits
+                } else {
+                    let b = &mut self.b;
+                    let high = b.ins().ushr_imm_u(bits, 11);
+                    let unit = b.ins().fcvt_from_uint(types::F64, high);
+                    let scale = b.ins().f64const(9007199254740992.0);
+                    b.ins().fdiv(unit, scale)
+                }
+            }
+        })
+    }
+    /// SplitMix64 at a stream index, as `hidl_std::math::sample`.
+    fn sample(&mut self, seed: V, index: V) -> V {
+        let b = &mut self.b;
+        let next = b.ins().iadd_imm_s(index, 1);
+        let gamma = b.ins().iconst(types::I64, 0x9e3779b97f4a7c15_u64 as i64);
+        let step = b.ins().imul(next, gamma);
+        let mut x = b.ins().iadd(seed, step);
+        for (shift, factor) in [(30, 0xbf58476d1ce4e5b9_u64), (27, 0x94d049bb133111eb_u64)] {
+            let high = b.ins().ushr_imm_u(x, shift);
+            let mixed = b.ins().bxor(x, high);
+            let factor = b.ins().iconst(types::I64, factor as i64);
+            x = b.ins().imul(mixed, factor);
+        }
+        let high = b.ins().ushr_imm_u(x, 31);
+        b.ins().bxor(x, high)
+    }
+}
+
+fn zero(b: &mut FunctionBuilder<'_>, ty: ClifType) -> V {
+    match ty {
+        types::F64 => b.ins().f64const(0.0),
+        types::F32 => b.ins().f32const(0.0),
+        ty => b.ins().iconst(ty, 0),
+    }
+}
+
+fn symbol(stem: &str, narrow: bool) -> &'static str {
+    macro_rules! names {
+        ($($stem:literal $wide:literal $narrow:literal;)*) => {
+            match (stem, narrow) {
+                $(($stem, false) => $wide, ($stem, true) => $narrow,)*
+                _ => unreachable!("no helper for {stem}"),
+            }
+        };
+    }
+    names! {
+        "sin" "hidl_rt_sin" "hidl_rt_sinf";
+        "cos" "hidl_rt_cos" "hidl_rt_cosf";
+        "tan" "hidl_rt_tan" "hidl_rt_tanf";
+        "asin" "hidl_rt_asin" "hidl_rt_asinf";
+        "acos" "hidl_rt_acos" "hidl_rt_acosf";
+        "atan" "hidl_rt_atan" "hidl_rt_atanf";
+        "exp" "hidl_rt_exp" "hidl_rt_expf";
+        "exp2" "hidl_rt_exp2" "hidl_rt_exp2f";
+        "log" "hidl_rt_log" "hidl_rt_logf";
+        "log2" "hidl_rt_log2" "hidl_rt_log2f";
+        "log10" "hidl_rt_log10" "hidl_rt_log10f";
+        "cbrt" "hidl_rt_cbrt" "hidl_rt_cbrtf";
+        "round" "hidl_rt_round" "hidl_rt_roundf";
+        "atan2" "hidl_rt_atan2" "hidl_rt_atan2f";
+        "pow" "hidl_rt_pow" "hidl_rt_powf";
+        "hypot" "hidl_rt_hypot" "hidl_rt_hypotf";
+    }
+}
+
+fn predecessors(f: &Function, order: &[Block]) -> BTreeMap<Block, Vec<Block>> {
+    let mut out: BTreeMap<Block, Vec<Block>> = order.iter().map(|&b| (b, Vec::new())).collect();
+    for &b in order {
+        for e in f.blocks[b].end.as_ref().expect("planned").term.edges() {
+            out.get_mut(&e.target).expect("reachable").push(b);
+        }
+    }
+    out
+}
+
+/// Immediate dominators by the usual iteration over reverse postorder.
+fn dominators(f: &Function, order: &[Block]) -> BTreeMap<Block, Block> {
+    let position: BTreeMap<Block, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let preds = predecessors(f, order);
+    let mut idom: Vec<Option<usize>> = vec![None; order.len()];
+    idom[0] = Some(0);
+    loop {
+        let mut changed = false;
+        for (i, b) in order.iter().enumerate().skip(1) {
+            let mut new: Option<usize> = None;
+            for p in &preds[b] {
+                let p = position[p];
+                if idom[p].is_none() {
+                    continue;
+                }
+                new = Some(match new {
+                    None => p,
+                    Some(mut a) => {
+                        let mut c = p;
+                        while a != c {
+                            while a > c {
+                                a = idom[a].expect("processed");
+                            }
+                            while c > a {
+                                c = idom[c].expect("processed");
+                            }
+                        }
+                        a
+                    }
+                });
+            }
+            if idom[i] != new {
+                idom[i] = new;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    order
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &b)| Some((b, order[idom[i]?])))
+        .collect()
+}
+
+/// For each call and each change of a list's length, the instances, buffers and
+/// lists still used after it.
+fn live_references(f: &Function, plan: &FnPlan, order: &[Block]) -> BTreeMap<Inst, Vec<Value>> {
+    let moves = |t| matches!(t, Ty::Class(_) | Ty::Buf(_) | Ty::List(_));
+    let tracked = |v: &Value| match &plan.kinds[v.0 as usize] {
+        Kind::Val(t, _) => moves(*t),
+        Kind::Captured(i) => moves(plan.captured[*i]),
+        _ => false,
+    };
+    // A bound method uses its receiver at the call.
+    let uses = |v: Value, live: &mut BTreeSet<Value>| {
+        let v = match &plan.kinds[v.0 as usize] {
+            Kind::Method { recv, .. } => *recv,
+            _ => v,
+        };
+        if tracked(&v) {
+            live.insert(v);
+        }
+    };
+    let mut entry: BTreeMap<Block, BTreeSet<Value>> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    loop {
+        let mut changed = false;
+        for &b in order.iter().rev() {
+            let block = &f.blocks[b];
+            let mut live = BTreeSet::new();
+            let end = block.end.as_ref().expect("planned");
+            for e in end.term.edges() {
+                live.extend(entry.get(&e.target).into_iter().flatten().copied());
+                for &a in &e.args {
+                    uses(a, &mut live);
+                }
+            }
+            match &end.term {
+                Term::Return(Some(v)) | Term::Branch(v, _) => uses(*v, &mut live),
+                _ => {}
+            }
+            for &i in block.insts.iter().rev() {
+                let inst = &f.insts[i];
+                live.remove(&inst.result);
+                if matches!(
+                    inst.op,
+                    Op::Call | Op::CallDyn | Op::CallStatic { .. } | Op::ListPush | Op::ListPop
+                ) {
+                    out.insert(i, live.iter().copied().collect());
+                }
+                for &a in &inst.args {
+                    uses(a, &mut live);
+                }
+            }
+            for p in &block.params {
+                live.remove(p);
+            }
+            if entry.get(&b) != Some(&live) {
+                entry.insert(b, live);
+                changed = true;
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}

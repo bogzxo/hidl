@@ -1,0 +1,1641 @@
+//! Incremental world indexing, separate from lexical name resolution.
+use super::*;
+use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
+use hidl_syntax::{Ast, NodeId, TokenKind};
+use queries::Db;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Anchor {
+    path: String,
+    span: Span,
+}
+
+impl Ord for Anchor {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.path, self.span.start, self.span.end).cmp(&(
+            &other.path,
+            other.span.start,
+            other.span.end,
+        ))
+    }
+}
+
+impl PartialOrd for Anchor {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Anchor {
+    fn new(path: &str, span: Span) -> Self {
+        Self {
+            path: path.into(),
+            span,
+        }
+    }
+
+    fn location(&self, db: &dyn Db, workspace: Workspace) -> Location {
+        workspace.files(db).get(&self.path).map_or_else(
+            || Location {
+                path: self.path.clone(),
+                range: Range::default(),
+            },
+            |&file| queries::location(db, file, self.span),
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldKind {
+    Entity,
+    Component,
+    Prefab,
+    Asset,
+    Event,
+    Field,
+    Method,
+    Namespace,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub ty: String,
+    pub kind: WorldKind,
+    pub partial: bool,
+    origin: Option<Anchor>,
+    children: Members,
+}
+
+type Members = BTreeMap<String, Member>;
+
+impl Member {
+    fn new(ty: impl Into<String>, kind: WorldKind, origin: Option<Anchor>) -> Self {
+        Self {
+            ty: ty.into(),
+            kind,
+            partial: false,
+            origin,
+            children: Members::new(),
+        }
+    }
+
+    fn namespace() -> Self {
+        Self::new("namespace", WorldKind::Namespace, None)
+    }
+
+    pub(super) fn location(&self, db: &dyn Db, workspace: Workspace) -> Option<Location> {
+        self.origin
+            .as_ref()
+            .map(|origin| origin.location(db, workspace))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Behaviour {
+    name: String,
+    span: Span,
+    target: Vec<Segment>,
+    target_span: Option<Span>,
+    expects: Members,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Authored {
+    tree: Option<DocumentTree>,
+    types: Members,
+    behaviours: Vec<Behaviour>,
+    project: Members,
+}
+
+fn name(ast: &Ast, node: NodeId) -> Option<&str> {
+    ast.nodes[node].name?.text(ast.source())
+}
+
+fn annotation(ast: &Ast, node: NodeId) -> Option<&str> {
+    ast.nodes[node].children.iter().find_map(|&id| {
+        let n = &ast.nodes[id];
+        (n.kind == N::Type)
+            .then(|| n.span.text(ast.source()))
+            .flatten()
+    })
+}
+
+fn field(ast: &Ast, path: &str, id: NodeId) -> Option<(String, Member)> {
+    let node = &ast.nodes[id];
+    let name = name(ast, id)?;
+    let ty = annotation(ast, id).unwrap_or("dynamic");
+    let (kind, ty) = match node.kind {
+        N::Function => (WorldKind::Method, format!("func → {ty}")),
+        N::Event => (WorldKind::Event, "event".into()),
+        N::Field | N::Parameter | N::Let | N::Var | N::Const => (WorldKind::Field, ty.into()),
+        _ => return None,
+    };
+    Some((
+        name.into(),
+        Member::new(ty, kind, Some(Anchor::new(path, node.name?))),
+    ))
+}
+
+#[salsa::tracked(returns(ref))]
+pub(super) fn document_tree(db: &dyn Db, file: Source) -> Option<DocumentTree> {
+    world::document_tree(&queries::parse(db, file).ast)
+}
+
+#[salsa::tracked(returns(ref))]
+fn authored(db: &dyn Db, file: Source) -> Authored {
+    let ast = &queries::parse(db, file).ast;
+    let path = file.path(db);
+    let mut result = Authored {
+        tree: document_tree(db, file).clone(),
+        ..Default::default()
+    };
+    for &id in &ast.nodes[ast.root].children {
+        let node = &ast.nodes[id];
+        let declared = node.operator.and_then(|s| s.text(ast.source()));
+        if matches!(declared, Some("component" | "behaviour"))
+            && let Some(name) = name(ast, id)
+            && let Some(span) = node.name
+        {
+            let mut member = Member::new(name, WorldKind::Component, Some(Anchor::new(path, span)));
+            member.children.extend(
+                node.children
+                    .iter()
+                    .filter_map(|&child| field(ast, path, child)),
+            );
+            result.types.insert(name.into(), member);
+            if declared == Some("behaviour") {
+                let mut behaviour = Behaviour {
+                    name: name.into(),
+                    span: node.span,
+                    target: vec![],
+                    target_span: None,
+                    expects: Members::new(),
+                };
+                for &child in &node.children {
+                    let part = &ast.nodes[child];
+                    if part.kind == N::Reference
+                        && let Some(&target) = part.children.first()
+                    {
+                        behaviour.target = world::path_segments(ast, ast.nodes[target].span);
+                        behaviour.target_span = Some(part.span);
+                    } else if part.kind == N::Contract {
+                        for &field_id in &part.children {
+                            if let Some((name, mut requirement)) = field(ast, path, field_id) {
+                                requirement.kind = WorldKind::Component;
+                                behaviour.expects.insert(name, requirement);
+                            }
+                        }
+                    }
+                }
+                result.behaviours.push(behaviour);
+            }
+        }
+        if node.kind == N::Project {
+            for &body in &node.children {
+                for &entry in &ast.nodes[body].children {
+                    let Some(namespace @ ("layers" | "tags" | "actions")) = name(ast, entry) else {
+                        continue;
+                    };
+                    let mut group = Member::namespace();
+                    if let Some(&value) = ast.nodes[entry].children.last() {
+                        let value = &ast.nodes[value];
+                        for &child in &value.children {
+                            let node = &ast.nodes[child];
+                            // Accept either a list of names or an object with authored keys.
+                            let items = if node.kind == N::Body {
+                                node.children.as_slice()
+                            } else {
+                                std::slice::from_ref(&child)
+                            };
+                            for &item in items {
+                                let node = &ast.nodes[item];
+                                let span = node.name.unwrap_or(node.span);
+                                let Some(key) =
+                                    span.text(ast.source()).map(|s| s.trim_matches('"'))
+                                else {
+                                    continue;
+                                };
+                                if identifier(key) {
+                                    group.children.insert(
+                                        key.into(),
+                                        Member::new(
+                                            namespace,
+                                            WorldKind::Field,
+                                            Some(Anchor::new(path, span)),
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    result.project.insert(namespace.into(), group);
+                }
+            }
+        }
+    }
+    result
+}
+
+/// The engine's built-in components under the names scripts see. Each property is written
+/// `name: type`. A trailing `()` marks a method and a trailing `!` marks an event.
+const BUILTINS: &[(&str, &str)] = &[
+    (
+        "Sprite2D",
+        "asset_path:text sprite_name:text smooth:bool tint:Color color:Color sorting_layer:int \
+         layer:int order_in_layer:int sorting_order:int y_sort:bool flip_x:bool flip_y:bool \
+         visible:bool tiled:bool blend_mode:text nine_slice_border:vec4 casts_shadows:bool \
+         shadow_footprint:float flash_lights:bool normal_path:text orm_path:text \
+         emissive_path:text roughness:float metallic:float normal_strength:float emissive:float \
+         emissive_strength:float",
+    ),
+    ("Animator2D", "speed:float playing:bool"),
+    (
+        "Text2D",
+        "text:text font_path:text scale:vec2 size:float color:Color alignment:text \
+         sorting_layer:int order_in_layer:int offset:vec2",
+    ),
+    (
+        "CharacterBody2D",
+        "velocity:vec2 size:vec2 top_down:bool mass:float max_speed:float acceleration:float \
+         deceleration:float jump_speed:float gravity_scale:float on_floor():bool on_wall():bool",
+    ),
+    (
+        "RigidBody2D",
+        "velocity:vec2 mass:float restitution:float linear_drag:float gravity_scale:float \
+         max_fall_speed:float friction:float simulation_type:text box_size:vec2 offset:vec2",
+    ),
+    (
+        "Collider2D",
+        "shape:text offset:vec2 size:vec2 sensor:bool one_way:bool tag:text enabled:bool",
+    ),
+    (
+        "Hitbox2D",
+        "shape:text rect:vec4 offset:vec2 size:vec2 layer:int mask:int active:bool enabled:bool \
+         damage:int knockback:vec2 one_shot:bool hit!:event",
+    ),
+    (
+        "Hurtbox2D",
+        "shape:text rect:vec4 offset:vec2 size:vec2 layer:int mask:int active:bool enabled:bool \
+         hurt!:event",
+    ),
+    (
+        "Camera2D",
+        "active:bool position:vec2 offset:vec2 zoom:float rotation:angle viewport:vec2 \
+         view_size:vec2 world_bounds:vec4 pixel_snap:bool damping:float deadzone:vec2",
+    ),
+    ("Tilemap2D", "map:Tilemap tile_size:vec2"),
+    (
+        "Light2D",
+        "type:text offset:vec2 radius:float intensity:float direction:float aperture:float \
+         cone_softness:float reach:float height:float softness:float bounce:float glow:float \
+         flicker:float falloff:float sprite_shadow:float enabled:bool cast_shadows:bool \
+         color:Color",
+    ),
+    (
+        "ParticleEmitter2D",
+        "emitting:bool rate:float lifetime:float speed:float spread:float direction:float \
+         gravity:vec2 particle_size:float maximum:int asset_path:text visible:bool",
+    ),
+    (
+        "AudioSource2D",
+        "sound_path:text bus:text volume:float pitch:float loop:bool spatialize:bool \
+         min_distance:float max_distance:float pan_spread:float rolloff:text play():void \
+         stop():void",
+    ),
+    ("AudioListener2D", "active:bool"),
+    ("SpawnPoint2D", "slot:int facing:int active:bool"),
+    (
+        "RenderPipeline2D",
+        "preset:text lighting_mode:text ambient:Color ambient_intensity:float shadows:bool \
+         shadow_softness:float gi_rays:int gi_bounces:int gi_intensity:float gi_scale:float \
+         bloom:bool bloom_intensity:float bloom_threshold:float tonemap:text exposure:float \
+         set_preset():bool is_preset():bool set_lighting_mode():void set_pathtracing():void \
+         set_shadows():void set_ambient():void set_bloom():void set_tonemap():void \
+         set_exposure():void",
+    ),
+    ("CanvasLayer", "layout_path:text order:int layer:int visible:bool"),
+    (
+        "Transform2D",
+        "at:vec2 position:vec2 rotation:angle scale:vec2 size:vec2 z_offset:float \
+         inherit_parent:bool",
+    ),
+];
+
+fn builtin_components() -> Members {
+    BUILTINS
+        .iter()
+        .map(|&(name, fields)| {
+            let mut member = Member::new(name, WorldKind::Component, None);
+            for field in fields.split_ascii_whitespace() {
+                let Some((label, ty)) = field.split_once(':') else {
+                    continue;
+                };
+                let (label, kind) = if let Some(label) = label.strip_suffix("()") {
+                    (label, WorldKind::Method)
+                } else if let Some(label) = label.strip_suffix('!') {
+                    (label, WorldKind::Event)
+                } else {
+                    (label, WorldKind::Field)
+                };
+                member
+                    .children
+                    .insert(label.into(), Member::new(ty, kind, None));
+            }
+            (name.into(), member)
+        })
+        .collect()
+}
+
+fn plain_fields(fields: &[(&str, &str)]) -> Members {
+    fields
+        .iter()
+        .map(|&(name, ty)| (name.into(), Member::new(ty, WorldKind::Field, None)))
+        .collect()
+}
+
+fn entity_fields() -> Members {
+    let mut fields = plain_fields(&[
+        ("position", "vec2"),
+        ("world_position", "vec2"),
+        ("at", "vec2"),
+        ("rotation", "angle"),
+        ("scale", "vec2"),
+        ("enabled", "bool"),
+        ("name", "text"),
+        ("tag", "Tag"),
+        ("layer", "Layer"),
+        ("id", "int"),
+    ]);
+    let mut pose = Member::new("Pose", WorldKind::Field, None);
+    pose.children = plain_fields(&[("at", "vec2"), ("rotation", "angle"), ("scale", "vec2")]);
+    fields.insert("pose".into(), pose);
+    fields
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedEntity {
+    entity: Member,
+    pub components: Members,
+    pub children: BTreeMap<String, ResolvedEntity>,
+}
+
+impl ResolvedEntity {
+    fn as_member(&self) -> Member {
+        let mut member = self.entity.clone();
+        member.children.extend(self.members());
+        member
+    }
+
+    fn members(&self) -> Members {
+        let mut result = entity_fields();
+        result.extend(self.components.clone());
+        result.extend(
+            self.children
+                .iter()
+                .map(|(name, child)| (name.clone(), child.as_member())),
+        );
+        result
+    }
+
+    fn descendants(&self, result: &mut Members) {
+        for (name, child) in &self.children {
+            if result.contains_key(name) {
+                // Keep ambiguous short names out of navigation.
+                result.get_mut(name).unwrap().origin = None;
+            } else {
+                result.insert(name.clone(), child.as_member());
+            }
+            child.descendants(result);
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Issue {
+    at: Anchor,
+    code: &'static str,
+    message: String,
+    related: Vec<Anchor>,
+    fix: Option<(Anchor, String)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BindingScope {
+    pub me: Members,
+    pub nodes: Members,
+    pub scene: Members,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Project {
+    types: Members,
+    namespaces: Members,
+    documents: BTreeMap<String, BTreeMap<String, ResolvedEntity>>,
+    effective: BTreeMap<Anchor, ResolvedEntity>,
+    scopes: BTreeMap<(String, usize), BindingScope>,
+    sites: BTreeMap<(String, usize), Vec<Anchor>>,
+    issues: Vec<Issue>,
+}
+
+fn key(path: &str, suffix: &str) -> Option<String> {
+    path.rsplit('/')
+        .next()?
+        .strip_suffix(suffix)
+        .filter(|s| identifier(s))
+        .map(str::to_owned)
+}
+
+fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
+    let (root, suffix) = match tree.kind {
+        DocumentKind::Prefab => ("prefabs", ".prefab.hor"),
+        DocumentKind::Scene => ("scenes", ".scene.hor"),
+    };
+    Some((
+        root,
+        key(path, suffix).or_else(|| tree.name.as_ref().map(|name| name.name.clone()))?,
+    ))
+}
+
+fn identifier(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn dotted(segments: &[Segment]) -> String {
+    segments
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+struct Resolver<'a> {
+    sources: &'a BTreeMap<String, &'a Authored>,
+    documents: BTreeMap<String, String>,
+    busy: BTreeSet<String>,
+    project: Project,
+}
+
+impl Resolver<'_> {
+    fn document(&mut self, path: &str) {
+        if self.project.documents.contains_key(path) || !self.busy.insert(path.into()) {
+            return;
+        }
+        let mut result = BTreeMap::new();
+        if let Some(tree) = self.sources.get(path).and_then(|raw| raw.tree.as_ref()) {
+            for entity in &tree.entities {
+                result.insert(entity.name.name.clone(), self.entity(path, entity, None));
+            }
+        }
+        self.busy.remove(path);
+        self.project.documents.insert(path.into(), result);
+    }
+
+    fn entity(
+        &mut self,
+        path: &str,
+        raw: &Entity,
+        inherited: Option<ResolvedEntity>,
+    ) -> ResolvedEntity {
+        let origin = Anchor::new(path, raw.name.span);
+        let mut base = inherited;
+        if !raw.base.is_empty() {
+            let key = dotted(&raw.base[..raw.base.len().min(2)]);
+            let prefab = self.documents.get(&key).cloned();
+            if let Some(prefab) = prefab.filter(|prefab| !self.busy.contains(prefab)) {
+                self.document(&prefab);
+                let roots = &self.project.documents[&prefab];
+                let mut found = raw
+                    .base
+                    .get(2)
+                    .and_then(|name| roots.get(&name.name))
+                    .or_else(|| roots.get(&raw.name.name))
+                    .or_else(|| (roots.len() == 1).then(|| roots.values().next()).flatten());
+                for child in raw.base.iter().skip(3) {
+                    found = found.and_then(|node| node.children.get(&child.name));
+                }
+                base = found.cloned();
+                if base.is_none() {
+                    self.base_issue(path, raw, "Prefab base needs an unambiguous root entity");
+                }
+            } else {
+                self.base_issue(path, raw, "Unknown or cyclic prefab base");
+            }
+            // An explicitly instanced prefab introduces a new entity identity.
+            if let Some(base) = &mut base {
+                base.entity.origin = Some(origin.clone());
+            }
+        }
+        let mut entity = base.unwrap_or_else(|| ResolvedEntity {
+            entity: Member::new("Entity", WorldKind::Entity, Some(origin.clone())),
+            components: Members::new(),
+            children: BTreeMap::new(),
+        });
+        for removal in &raw.removed {
+            entity.components.remove(&removal.name);
+            entity.children.remove(&removal.name);
+        }
+        for component in &raw.components {
+            let defined = Anchor::new(path, component.name.span);
+            let mut member = self
+                .project
+                .types
+                .get(&component.ty.name)
+                .cloned()
+                .unwrap_or_else(|| Member::new(&component.ty.name, WorldKind::Component, None));
+            member.origin = entity
+                .components
+                .get(&component.name.name)
+                .filter(|base| base.ty == component.ty.name)
+                .and_then(|base| base.origin.clone())
+                .or(Some(defined));
+            if let Some(previous) = entity.components.get(&component.name.name)
+                && previous.ty == component.ty.name
+            {
+                for (name, inherited) in &previous.children {
+                    member
+                        .children
+                        .entry(name.clone())
+                        .or_insert_with(|| inherited.clone());
+                }
+            }
+            for field in &component.fields {
+                let Some(key) = field.first() else {
+                    continue;
+                };
+                let authored = Some(Anchor::new(path, key.span));
+                let item = member
+                    .children
+                    .entry(key.name.clone())
+                    .or_insert_with(|| Member::new("authored", WorldKind::Field, None));
+                // A script component's field keeps pointing at its declaration.
+                if item.origin.is_none() {
+                    item.origin = authored;
+                }
+            }
+            entity
+                .components
+                .insert(component.name.name.clone(), member);
+        }
+        for child in &raw.children {
+            let inherited = entity.children.remove(&child.name.name);
+            entity
+                .children
+                .insert(child.name.name.clone(), self.entity(path, child, inherited));
+        }
+        self.project.effective.insert(origin, entity.clone());
+        entity
+    }
+
+    fn base_issue(&mut self, path: &str, raw: &Entity, message: &str) {
+        self.project.issues.push(Issue {
+            at: Anchor::new(
+                path,
+                Span {
+                    start: raw.base[0].span.start,
+                    end: raw.base.last().unwrap().span.end,
+                },
+            ),
+            code: "W003",
+            message: format!("{message} `{}`", dotted(&raw.base)),
+            related: vec![],
+            fix: None,
+        });
+    }
+}
+
+struct Site<'a> {
+    path: &'a str,
+    entity: &'a ResolvedEntity,
+}
+
+fn collect_sites<'a>(
+    path: &'a str,
+    roots: &'a BTreeMap<String, ResolvedEntity>,
+    behaviour: &str,
+    sites: &mut Vec<Site<'a>>,
+) {
+    for entity in roots.values() {
+        if entity
+            .components
+            .values()
+            .any(|member| member.ty == behaviour)
+        {
+            sites.push(Site { path, entity });
+        }
+        collect_sites(path, &entity.children, behaviour, sites);
+    }
+}
+
+fn intersect(tables: &[Members]) -> Members {
+    let mut result = Members::new();
+    for name in tables
+        .iter()
+        .flat_map(|table| table.keys())
+        .collect::<BTreeSet<_>>()
+    {
+        let matches: Vec<_> = tables.iter().filter_map(|table| table.get(name)).collect();
+        let mut member = matches[0].clone();
+        member.partial =
+            matches.len() != tables.len() || matches.iter().any(|m| m.ty != member.ty || m.partial);
+        if member.partial || matches.iter().any(|m| m.origin != member.origin) {
+            member.origin = None;
+        }
+        member.children = intersect(
+            &matches
+                .into_iter()
+                .map(|m| m.children.clone())
+                .collect::<Vec<_>>(),
+        );
+        result.insert(name.clone(), member);
+    }
+    result
+}
+
+fn collect_authored_entities<'a>(entities: &'a [Entity], result: &mut Vec<&'a Entity>) {
+    for entity in entities {
+        result.push(entity);
+        collect_authored_entities(&entity.children, result);
+    }
+}
+
+impl Resolver<'_> {
+    fn scopes(&mut self) {
+        for (file, source) in self.sources {
+            for behaviour in &source.behaviours {
+                let mut sites = vec![];
+                for (path, roots) in &self.project.documents {
+                    collect_sites(path, roots, &behaviour.name, &mut sites);
+                }
+                let explicit = self.documents.get(&dotted(&behaviour.target));
+                let mut active: Vec<_> = sites
+                    .iter()
+                    .filter(|site| {
+                        behaviour.target.is_empty()
+                            || explicit.is_some_and(|path| path == site.path)
+                    })
+                    .collect();
+                // Before anything attaches it, `for prefabs.x` still names the entity to expect.
+                let target = explicit.and_then(|path| {
+                    let mut roots = self.project.documents.get(path)?.values();
+                    let entity = roots.next()?;
+                    roots.next().is_none().then_some(Site { path, entity })
+                });
+                if active.is_empty()
+                    && let Some(span) = behaviour.target_span
+                {
+                    let fix = explicit.and_then(|path| {
+                        let tree = self.sources.get(path)?.tree.as_ref()?;
+                        let [root] = tree.entities.as_slice() else {
+                            return None;
+                        };
+                        let end = root.body.end.checked_sub(1)?;
+                        let anchor = Anchor::new(path, Span { start: end, end });
+                        let params = &source.types[&behaviour.name].children;
+                        if params
+                            .values()
+                            .any(|param| param.kind == WorldKind::Field && param.ty == "dynamic")
+                        {
+                            return None;
+                        }
+                        Some((
+                            anchor,
+                            format!("\n    {} {} {{}}\n", behaviour.name, behaviour.name),
+                        ))
+                    });
+                    self.project.issues.push(Issue {
+                        at: Anchor::new(file, span), code: "W001",
+                        message: format!("{} is not attached to `{}`. Attach it to an entity in the target document.", behaviour.name, dotted(&behaviour.target)),
+                        related: vec![], fix,
+                    });
+                }
+                for site in &sites {
+                    for (required, contract) in &behaviour.expects {
+                        if site
+                            .entity
+                            .components
+                            .get(required)
+                            .is_none_or(|item| item.ty != contract.ty)
+                            && let Some(at) = &site.entity.entity.origin
+                        {
+                            // Report once at the authored entity, including inherited attachments.
+                            let issue = Issue {
+                                at: at.clone(),
+                                code: "W002",
+                                message: format!(
+                                    "{} requires sibling `{}: {}`",
+                                    behaviour.name, required, contract.ty
+                                ),
+                                related: contract.origin.clone().into_iter().collect(),
+                                fix: None,
+                            };
+                            if !self.project.issues.contains(&issue) {
+                                self.project.issues.push(issue);
+                            }
+                        }
+                    }
+                }
+                if active.is_empty() {
+                    active.extend(target.as_ref());
+                }
+                let mut me = if active.is_empty() {
+                    entity_fields()
+                } else {
+                    intersect(
+                        &active
+                            .iter()
+                            .map(|site| site.entity.members())
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                let nodes = intersect(
+                    &active
+                        .iter()
+                        .map(|site| {
+                            let mut members = Members::new();
+                            site.entity.descendants(&mut members);
+                            members
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                for (name, contract) in &behaviour.expects {
+                    let mut contract = contract.clone();
+                    let actual = me.get(name).filter(|m| !m.partial && m.ty == contract.ty);
+                    if let Some(actual) = actual {
+                        contract.origin = actual.origin.clone().or(contract.origin);
+                    }
+                    contract.children = self
+                        .project
+                        .types
+                        .get(&contract.ty)
+                        .map_or_else(Members::new, |ty| ty.children.clone());
+                    me.insert(name.clone(), contract);
+                }
+                let scene_paths: BTreeSet<_> = active
+                    .iter()
+                    .map(|s| s.path)
+                    .filter(|path| {
+                        self.sources[*path]
+                            .tree
+                            .as_ref()
+                            .is_some_and(|tree| tree.kind == DocumentKind::Scene)
+                    })
+                    .collect();
+                let entities = |path: &str| -> Members {
+                    self.project.documents[path]
+                        .iter()
+                        .map(|(name, root)| (name.clone(), root.as_member()))
+                        .collect()
+                };
+                let scene = if scene_paths.is_empty() {
+                    // A spawned prefab can run in any scene, so offer the entities of all of them.
+                    let mut all = Members::new();
+                    for (path, source) in self.sources {
+                        if source
+                            .tree
+                            .as_ref()
+                            .is_some_and(|tree| tree.kind == DocumentKind::Scene)
+                        {
+                            for (name, member) in entities(path) {
+                                all.entry(name).or_insert(member);
+                            }
+                        }
+                    }
+                    all
+                } else {
+                    intersect(
+                        &scene_paths
+                            .iter()
+                            .map(|path| entities(path))
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                let key = (file.clone(), behaviour.span.start);
+                self.project.sites.insert(
+                    key.clone(),
+                    sites
+                        .iter()
+                        .filter_map(|site| {
+                            site.entity
+                                .entity
+                                .origin
+                                .as_ref()
+                                .map(|origin| Anchor::new(site.path, origin.span))
+                                .filter(|_| {
+                                    site.entity
+                                        .entity
+                                        .origin
+                                        .as_ref()
+                                        .is_some_and(|anchor| anchor.path == site.path)
+                                })
+                        })
+                        .collect(),
+                );
+                self.project
+                    .scopes
+                    .insert(key, BindingScope { me, nodes, scene });
+            }
+        }
+    }
+}
+
+pub(crate) fn asset_kind(path: &str) -> Option<(&'static str, &'static str)> {
+    Some(
+        match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => {
+                ("sprites", "Texture")
+            }
+            "atlas" | "spritesheet" => ("sheets", "SpriteSheet"),
+            "tmx" | "tsx" | "ldtk" => ("maps", "Tilemap"),
+            "wav" | "ogg" | "mp3" | "flac" | "opus" => ("audio", "Audio"),
+            "ttf" | "otf" | "woff" | "woff2" => ("fonts", "Font"),
+            _ => return None,
+        },
+    )
+}
+
+fn add_asset(assets: &mut Member, path: &str, kind: Option<&str>) {
+    let (category, ty) = asset_kind(path).unwrap_or(("files", kind.unwrap_or("Asset")));
+    let Some((name, _)) = path
+        .rsplit('/')
+        .next()
+        .and_then(|last| last.rsplit_once('.'))
+    else {
+        return;
+    };
+    let name = name.replace(['-', ' '], "_");
+    if identifier(&name) {
+        let add = |children: &mut Members| {
+            let item = Member::new(
+                ty,
+                WorldKind::Asset,
+                Some(Anchor::new(path, Span::default())),
+            );
+            if let Some(previous) = children.get_mut(&name) {
+                if previous.origin != item.origin {
+                    previous.origin = None;
+                }
+            } else {
+                children.insert(name.clone(), item);
+            }
+        };
+        add(&mut assets
+            .children
+            .entry(category.into())
+            .or_insert_with(Member::namespace)
+            .children);
+        if let Some(group) = path
+            .rsplit('/')
+            .nth(1)
+            .filter(|s| *s != category && *s != "assets" && identifier(s))
+        {
+            add(&mut assets
+                .children
+                .entry(group.into())
+                .or_insert_with(Member::namespace)
+                .children);
+        }
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
+    let files = workspace.files(db);
+    let sources: BTreeMap<_, _> = files
+        .iter()
+        .map(|(path, &file)| (path.clone(), authored(db, file)))
+        .collect();
+    let mut resolver = Resolver {
+        sources: &sources,
+        documents: BTreeMap::new(),
+        busy: BTreeSet::new(),
+        project: Project::default(),
+    };
+    resolver.project.types = builtin_components();
+    let namespaces = &mut resolver.project.namespaces;
+    for root in [
+        "assets", "prefabs", "scenes", "layouts", "layers", "tags", "actions",
+    ] {
+        namespaces.insert(root.into(), Member::namespace());
+    }
+    for (key, fallback) in [
+        ("layers", "default"),
+        ("tags", "untagged"),
+        ("actions", "accept"),
+    ] {
+        namespaces
+            .get_mut(key)
+            .unwrap()
+            .children
+            .insert(fallback.into(), Member::new(key, WorldKind::Field, None));
+    }
+    for (path, source) in &sources {
+        resolver.project.types.extend(source.types.clone());
+        for (key, namespace) in &source.project {
+            namespaces
+                .get_mut(key)
+                .unwrap()
+                .children
+                .extend(namespace.children.clone());
+        }
+        if let Some(tree) = &source.tree
+            && let Some((root, name)) = doc_key(path, tree)
+        {
+            let qualified = format!("{root}.{name}");
+            if let Some(previous) = resolver.documents.insert(qualified.clone(), path.clone())
+                && !previous.is_empty()
+            {
+                resolver.documents.insert(qualified, String::new());
+            }
+        }
+        if let Some(name) = key(path, ".layout.hor") {
+            namespaces.get_mut("layouts").unwrap().children.insert(
+                name,
+                Member::new(
+                    "Layout",
+                    WorldKind::Asset,
+                    Some(Anchor::new(path, Span::default())),
+                ),
+            );
+        }
+    }
+    for path in sources.keys().filter(|path| sources[*path].tree.is_some()) {
+        resolver.document(path);
+    }
+    for (name, path) in &resolver.documents {
+        let (namespace, name) = name.split_once('.').unwrap();
+        if let Some(entities) = resolver.project.documents.get(path) {
+            let (kind, ty) = if namespace == "prefabs" {
+                (WorldKind::Prefab, "Prefab")
+            } else {
+                (WorldKind::Entity, "Scene")
+            };
+            // The whole declaration, which keeps this identity apart from the root entity's.
+            let span = sources[path].tree.as_ref().map_or_else(Span::default, |tree| {
+                tree.name.as_ref().map_or_else(
+                    || tree.entities.first().map_or_else(Span::default, |e| e.span),
+                    |name| name.span,
+                )
+            });
+            let mut entry = Member::new(ty, kind, Some(Anchor::new(path, span)));
+            entry.children.extend(
+                entities
+                    .iter()
+                    .map(|(name, entity)| (name.clone(), entity.as_member())),
+            );
+            resolver
+                .project
+                .namespaces
+                .get_mut(namespace)
+                .unwrap()
+                .children
+                .insert(name.into(), entry);
+        }
+    }
+    for asset in workspace.assets(db) {
+        add_asset(
+            resolver.project.namespaces.get_mut("assets").unwrap(),
+            asset,
+            None,
+        );
+    }
+    resolver.scopes();
+    resolver.project
+}
+
+pub(super) fn diagnostics(db: &dyn Db, file: Source) -> impl Iterator<Item = Diagnostic> + '_ {
+    let workspace = *file.workspace(db);
+    let path = file.path(db);
+    project_world(db, workspace)
+        .issues
+        .iter()
+        .filter(move |issue| issue.at.path == path)
+        .map(move |issue| Diagnostic {
+            code: issue.code,
+            severity: Severity::Error,
+            location: issue.at.location(db, workspace),
+            message: issue.message.clone(),
+            related: issue
+                .related
+                .iter()
+                .map(|origin| origin.location(db, workspace))
+                .collect(),
+            related_messages: vec![],
+            suggestion: None,
+            help: None,
+            fixes: vec![],
+            cost: None,
+            hot: false,
+        })
+}
+
+fn lookup<'a>(
+    mut root: &'a Members,
+    path: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a Member> {
+    let mut member = None;
+    for key in path {
+        let item = root.get(key)?;
+        member = Some(item);
+        root = &item.children;
+    }
+    member
+}
+
+fn scope<'a>(
+    db: &dyn Db,
+    file: Source,
+    project: &'a Project,
+    byte: usize,
+) -> Option<&'a BindingScope> {
+    let b = authored(db, file)
+        .behaviours
+        .iter()
+        .find(|item| item.span.start <= byte && byte <= item.span.end)?;
+    project.scopes.get(&(file.path(db).into(), b.span.start))
+}
+
+fn roots<'a>(
+    project: &'a Project,
+    scope: Option<&'a BindingScope>,
+    root: &str,
+) -> Option<&'a Members> {
+    match root {
+        "me" => scope.map(|scope| &scope.me),
+        "nodes" => scope.map(|scope| &scope.nodes),
+        "scene" => scope.map(|scope| &scope.scene),
+        "world" => scope.map(|_| &project.namespaces),
+        _ => project
+            .namespaces
+            .get(root)
+            .map(|namespace| &namespace.children),
+    }
+}
+
+fn member_chain(ast: &Ast, mut id: NodeId) -> Vec<Segment> {
+    let mut out = Vec::new();
+    while let Some(node) = ast.nodes.get(id) {
+        if let Some(span) = node.name
+            && let Some(name) = span.text(ast.source())
+        {
+            out.push(Segment {
+                name: name.into(),
+                span,
+            });
+        }
+        if node.kind != N::Member {
+            if node.kind != N::Name {
+                return Vec::new();
+            }
+            break;
+        }
+        id = node.children[0];
+    }
+    out.reverse();
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Occurrence {
+    span: Span,
+    label: String,
+    member: Member,
+    declaration: bool,
+}
+
+fn push(out: &mut Vec<Occurrence>, segment: &Segment, member: &Member, declaration: bool) {
+    let mut member = member.clone();
+    member.children.clear();
+    out.push(Occurrence {
+        span: segment.span,
+        label: segment.name.clone(),
+        member,
+        declaration,
+    });
+}
+
+fn path_hits(out: &mut Vec<Occurrence>, mut members: &Members, path: &[Segment]) {
+    for segment in path {
+        let Some(member) = members.get(&segment.name) else {
+            break;
+        };
+        push(out, segment, member, false);
+        members = &member.children;
+    }
+}
+
+fn world_hits(project: &Project, path: &str, tree: &DocumentTree, result: &mut Vec<Occurrence>) {
+    let mut entities = vec![];
+    collect_authored_entities(&tree.entities, &mut entities);
+    for entity in entities {
+        let Some(resolved) = project.effective.get(&Anchor::new(path, entity.name.span)) else {
+            continue;
+        };
+        push(result, &entity.name, &resolved.entity, true);
+        path_hits(result, &project.namespaces, &entity.base);
+        for member in &entity.components {
+            if let Some(ty) = project.types.get(&member.ty.name) {
+                push(result, &member.ty, ty, false);
+            }
+            if let Some(component) = resolved.components.get(&member.name.name) {
+                push(result, &member.name, component, true);
+                for field in &member.fields {
+                    path_hits(result, &component.children, field);
+                }
+            }
+        }
+        for property in &entity.overrides {
+            path_hits(result, &resolved.members(), property);
+        }
+        for removal in &entity.removed {
+            let mut base_hits = vec![];
+            path_hits(&mut base_hits, &project.namespaces, &entity.base);
+            let Some(path) = base_hits
+                .last()
+                .and_then(|hit| hit.member.origin.as_ref())
+                .map(|anchor| &anchor.path)
+            else {
+                continue;
+            };
+            if let Some(roots) = project.documents.get(path)
+                && let Some(root) = roots
+                    .get(&entity.name.name)
+                    .or_else(|| (roots.len() == 1).then(|| roots.values().next()).flatten())
+                && let Some(member) = root.members().get(&removal.name)
+            {
+                push(result, removal, member, false);
+            }
+        }
+        for event in entity.events.iter().chain(
+            entity
+                .components
+                .iter()
+                .flat_map(|component| &component.events),
+        ) {
+            push(
+                result,
+                event,
+                &Member::new("event", WorldKind::Event, None),
+                true,
+            );
+        }
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
+    let workspace = *file.workspace(db);
+    let project = project_world(db, workspace);
+    let ast = &queries::parse(db, file).ast;
+    let local = authored(db, file);
+    let mut result = vec![];
+    if let Some(tree) = &local.tree {
+        world_hits(project, file.path(db), tree, &mut result);
+    }
+    for ty in local.types.values() {
+        if let Some(origin) = &ty.origin
+            && let Some(label) = origin.span.text(ast.source())
+        {
+            push(
+                &mut result,
+                &Segment {
+                    name: label.into(),
+                    span: origin.span,
+                },
+                ty,
+                true,
+            );
+        }
+    }
+    for b in &local.behaviours {
+        path_hits(&mut result, &project.namespaces, &b.target);
+    }
+    let mut shadowed = None;
+    for (id, node) in ast.nodes.iter().enumerate() {
+        if !matches!(node.kind, N::Name | N::Member) {
+            continue;
+        }
+        let chain = member_chain(ast, id);
+        let Some(root) = chain.first() else {
+            continue;
+        };
+        let binding = scope(db, file, project, node.span.start);
+        let Some(mut members) = roots(project, binding, &root.name) else {
+            continue;
+        };
+        if local.tree.is_none()
+            && shadowed
+                .get_or_insert_with(|| queries::types(db, file))
+                .starting_at(root.span.start)
+                .is_some()
+        {
+            continue;
+        }
+        if chain.len() == 1 {
+            if matches!(root.name.as_str(), "me" | "nodes" | "scene" | "world") {
+                push(&mut result, root, &Member::namespace(), false);
+            }
+        } else {
+            // Each member node contributes one token, leaving the chain's ancestors to their own nodes.
+            for next in &chain[1..] {
+                let Some(member) = members.get(&next.name) else {
+                    break;
+                };
+                if Some(next.span) == node.name {
+                    push(&mut result, next, member, false);
+                }
+                members = &member.children;
+            }
+        }
+    }
+    result.sort_by_key(|hit| (hit.span.start, !hit.declaration, hit.span.end));
+    result.dedup_by_key(|hit| hit.span);
+    result
+}
+
+pub(super) struct Options {
+    pub context: Context,
+    pub start: usize,
+    pub members: Members,
+    pub insert_colon: bool,
+}
+
+fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
+    let before = ast.tokens.partition_point(|tok| tok.span.start < start);
+    let mut tokens = ast.tokens[..before].iter().rev();
+    if !matches!(tokens.next()?.span.text(ast.source())?, "." | "?.") {
+        return None;
+    }
+    let mut names = Vec::new();
+    loop {
+        let token = tokens.next()?;
+        if token.kind != TokenKind::Word {
+            return None;
+        }
+        names.push(token.span.text(ast.source())?);
+        if !tokens
+            .next()
+            .is_some_and(|next| matches!(next.span.text(ast.source()), Some("." | "?.")))
+        {
+            break;
+        }
+    }
+    names.reverse();
+    Some(names)
+}
+
+impl Analysis {
+    pub fn document_tree(&self, path: &str) -> Result<Option<&DocumentTree>> {
+        Ok(document_tree(&self.db, self.source(path)?).as_ref())
+    }
+
+    /// Effective prefab or scene, indexed by root entity name.
+    pub fn prefab_schema(&self, path: &str) -> Result<Option<&BTreeMap<String, ResolvedEntity>>> {
+        self.source(path)?;
+        Ok(project_world(&self.db, self.workspace).documents.get(path))
+    }
+
+    pub fn attachments(&self, path: &str, behaviour: &str) -> Result<Vec<Location>> {
+        let file = self.source(path)?;
+        let project = project_world(&self.db, self.workspace);
+        Ok(authored(&self.db, file)
+            .behaviours
+            .iter()
+            .find(|b| b.name == behaviour)
+            .and_then(|b| project.sites.get(&(path.into(), b.span.start)))
+            .into_iter()
+            .flatten()
+            .map(|anchor| anchor.location(&self.db, self.workspace))
+            .collect())
+    }
+
+    pub fn binding_scope(&self, path: &str, behaviour: &str) -> Result<Option<&BindingScope>> {
+        let file = self.source(path)?;
+        let project = project_world(&self.db, self.workspace);
+        Ok(authored(&self.db, file)
+            .behaviours
+            .iter()
+            .find(|b| b.name == behaviour)
+            .and_then(|b| project.scopes.get(&(path.into(), b.span.start))))
+    }
+
+    pub fn project_namespaces(&self) -> Members {
+        let mut namespaces = project_world(&self.db, self.workspace).namespaces.clone();
+        for entry in &self.knowledge.assets {
+            add_asset(
+                namespaces.get_mut("assets").unwrap(),
+                &entry.path,
+                Some(&entry.kind),
+            );
+        }
+        namespaces
+    }
+
+    pub fn set_asset_file(&mut self, path: &str, present: bool) -> Result<()> {
+        if !valid(path) {
+            return Err(Error::InvalidPath);
+        }
+        let mut assets = self.workspace.assets(&self.db).clone();
+        let changed = if present {
+            assets.insert(path.into())
+        } else {
+            assets.remove(path)
+        };
+        if changed {
+            self.bump()?;
+            self.workspace.set_assets(&mut self.db).to(assets);
+        }
+        Ok(())
+    }
+
+    fn world_occurrence(&self, path: &str, byte: usize) -> Option<&Occurrence> {
+        let file = self.source(path).ok()?;
+        let hits = occurrences(&self.db, file);
+        let at = hits.partition_point(|hit| hit.span.start <= byte);
+        hits.get(at.checked_sub(1)?)
+            .filter(|hit| byte <= hit.span.end)
+    }
+
+    /// The world member named at `byte`, whether or not it has an authored definition.
+    fn world_member(&self, path: &str, byte: usize) -> Option<(Span, String, Member)> {
+        if let Some(hit) = self.world_occurrence(path, byte) {
+            return Some((hit.span, hit.label.clone(), hit.member.clone()));
+        }
+        let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
+        let (id, node) = ast.nodes.iter().enumerate().find(|(_, node)| {
+            node.kind == N::Member
+                && node
+                    .name
+                    .is_some_and(|span| span.start <= byte && byte <= span.end)
+        })?;
+        let chain = member_chain(ast, id);
+        if chain.first()?.name != "assets" {
+            return None;
+        }
+        let assets = self.project_namespaces();
+        lookup(&assets, chain.iter().map(|s| s.name.as_str()))
+            .map(|member| (node.name.unwrap_or(node.span), chain.last().unwrap().name.clone(), member.clone()))
+    }
+
+    /// The authored location of the world member at `byte`.
+    pub(super) fn world_definition(&self, path: &str, byte: usize) -> Option<Location> {
+        let (_, _, member) = self.world_member(path, byte)?;
+        member.location(&self.db, self.workspace)
+    }
+
+    pub(super) fn world_hover(&self, path: &str, byte: usize) -> Option<Hover> {
+        let (span, name, member) = self.world_member(path, byte)?;
+        if matches!(member.kind, WorldKind::Namespace) && member.origin.is_none() {
+            return None;
+        }
+        // A built-in member has no authored declaration, so the hover points at its use.
+        let definition = member
+            .location(&self.db, self.workspace)
+            .unwrap_or_else(|| {
+                queries::location(&self.db, self.source(path).expect("indexed file"), span)
+            });
+        Some(Hover {
+            declaration: format!("{name}: {}", member.ty),
+            name,
+            documentation: None,
+            definition,
+        })
+    }
+
+    pub(super) fn world_completions(
+        &self,
+        path: &str,
+        byte: usize,
+        start: usize,
+    ) -> Option<Options> {
+        let db = &self.db;
+        let file = self.source(path).ok()?;
+        let project = project_world(db, self.workspace);
+        let ast = &queries::parse(db, file).ast;
+        let binding = scope(db, file, project, byte);
+        let tree = document_tree(db, file);
+        let mut entities = Vec::new();
+        if let Some(tree) = tree {
+            collect_authored_entities(&tree.entities, &mut entities);
+        }
+        let entity = entities
+            .iter()
+            .rev()
+            .copied()
+            .find(|entity| entity.body.start < byte && byte <= entity.body.end);
+        let effective =
+            entity.and_then(|entity| project.effective.get(&Anchor::new(path, entity.name.span)));
+        if let Some(mut chain) = previous_path(ast, start) {
+            let root = chain.remove(0);
+            let root_start = ast.source()[..start].rfind(root).unwrap_or(start);
+            if tree.is_none() && queries::types(db, file).starting_at(root_start).is_some() {
+                return None;
+            }
+            let namespaces;
+            let owned;
+            let members = if root == "assets" && !self.knowledge.assets.is_empty() {
+                namespaces = self.project_namespaces();
+                &namespaces[root].children
+            } else if let Some(members) = roots(project, binding, root) {
+                members
+            } else {
+                owned = effective?.members();
+                &owned.get(root)?.children
+            };
+            let members = if chain.is_empty() {
+                members
+            } else {
+                &lookup(members, chain)?.children
+            };
+            return Some(Options {
+                context: Context::Member,
+                start,
+                members: members.clone(),
+                insert_colon: effective.is_some() && !matches!(root, "prefabs" | "scenes"),
+            });
+        }
+        let entity = entity?;
+        let previous = ast
+            .tokens
+            .iter()
+            .rev()
+            .find(|token| token.span.end <= start && token.kind != TokenKind::Eof)
+            .and_then(|t| t.span.text(ast.source()));
+        if !matches!(previous, Some("{" | "," | "}" | ";"))
+            && !ast.source()[..start]
+                .trim_end_matches([' ', '\t'])
+                .ends_with('\n')
+        {
+            return None;
+        }
+        if let Some(component) = entity
+            .components
+            .iter()
+            .find(|component| component.body.start < byte && byte <= component.body.end)
+        {
+            let mut members = project.types.get(&component.ty.name)?.children.clone();
+            for field in &component.fields {
+                if let Some(key) = field.first().filter(|key| key.span.start != start) {
+                    members.remove(&key.name);
+                }
+            }
+            return Some(Options {
+                context: Context::Field,
+                start,
+                members,
+                insert_colon: true,
+            });
+        }
+        let mut members = project.types.clone();
+        if let Some(effective) = effective {
+            members.extend(effective.members());
+            for runtime_only in ["pose", "id"] {
+                if !effective.components.contains_key(runtime_only)
+                    && !effective.children.contains_key(runtime_only)
+                {
+                    members.remove(runtime_only);
+                }
+            }
+        }
+        Some(Options {
+            context: Context::Field,
+            start,
+            members,
+            insert_colon: true,
+        })
+    }
+
+    pub(super) fn world_reference_locations(
+        &self,
+        path: &str,
+        byte: usize,
+    ) -> Option<Vec<Location>> {
+        let hit = self.world_occurrence(path, byte)?;
+        let identity = hit.member.origin.as_ref()?;
+        let mut result: Vec<_> = self
+            .workspace
+            .files(&self.db)
+            .values()
+            .flat_map(|&file| {
+                occurrences(&self.db, file)
+                    .iter()
+                    .filter(|candidate| candidate.member.origin.as_ref() == Some(identity))
+                    .map(move |candidate| queries::location(&self.db, file, candidate.span))
+            })
+            .collect();
+        let origin = identity.location(&self.db, self.workspace);
+        if !result.contains(&origin) {
+            result.push(origin);
+        }
+        result.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
+        result.dedup();
+        Some(result)
+    }
+
+    pub(super) fn world_rename(&self, path: &str, byte: usize) -> Option<(Range, String)> {
+        let hit = self.world_occurrence(path, byte)?;
+        let origin = hit.member.origin.as_ref()?;
+        if !matches!(hit.member.kind, WorldKind::Entity | WorldKind::Component)
+            || origin.span.start == origin.span.end
+        {
+            return None;
+        }
+        let range = queries::location(&self.db, self.source(path).ok()?, hit.span).range;
+        Some((range, hit.label.clone()))
+    }
+
+    pub(super) fn world_rename_conflict(&self, path: &str, byte: usize, new_name: &str) -> bool {
+        let Some(hit) = self.world_occurrence(path, byte) else {
+            return false;
+        };
+        let Some(origin) = &hit.member.origin else {
+            return false;
+        };
+        let project = project_world(&self.db, self.workspace);
+        let incompatible = |other: Option<&Member>| {
+            other.is_some_and(|other| other.origin.as_ref() != Some(origin))
+        };
+        for entry in project.effective.values() {
+            let siblings = entry.members();
+            if siblings
+                .values()
+                .any(|member| member.origin.as_ref() == Some(origin))
+                && incompatible(siblings.get(new_name))
+            {
+                return true;
+            }
+        }
+        project.documents.values().any(|roots| {
+            roots
+                .values()
+                .any(|root| root.entity.origin.as_ref() == Some(origin))
+                && incompatible(roots.get(new_name).map(|root| &root.entity))
+        })
+    }
+
+    pub(super) fn world_semantic(
+        &self,
+        path: &str,
+    ) -> Result<BTreeMap<usize, (&'static str, u32)>> {
+        let file = self.source(path)?;
+        Ok(occurrences(&self.db, file)
+            .iter()
+            .filter_map(|hit| {
+                let (kind, modifier) = match hit.member.kind {
+                    WorldKind::Entity => ("entity", 0),
+                    WorldKind::Component => ("component", 0),
+                    WorldKind::Prefab => ("prefab", 0),
+                    WorldKind::Asset => ("asset", 0),
+                    WorldKind::Event => ("event", 0),
+                    WorldKind::Namespace
+                        if matches!(hit.label.as_str(), "me" | "nodes" | "scene" | "world") =>
+                    {
+                        ("variable", 1 << 6)
+                    }
+                    WorldKind::Method => ("method", 0),
+                    WorldKind::Field => ("property", 0),
+                    _ => return None,
+                };
+                Some((
+                    hit.span.start,
+                    (kind, modifier | u32::from(hit.declaration)),
+                ))
+            })
+            .collect())
+    }
+
+    pub(super) fn world_quick_fixes(&self, path: &str, range: Range) -> Vec<CodeAction> {
+        project_world(&self.db, self.workspace)
+            .issues
+            .iter()
+            .filter_map(|issue| {
+                let (target, text) = issue.fix.as_ref()?;
+                let location = issue.at.location(&self.db, self.workspace);
+                if location.path != path
+                    || location.range.end < range.start
+                    || range.end < location.range.start
+                {
+                    return None;
+                }
+                let target = target.location(&self.db, self.workspace);
+                Some(CodeAction {
+                    title: "Attach behaviour to the target entity".into(),
+                    kind: "quickfix",
+                    edit: WorkspaceEdit {
+                        changes: BTreeMap::from([(
+                            target.path,
+                            vec![TextEdit {
+                                range: target.range,
+                                new_text: text.clone(),
+                            }],
+                        )]),
+                    },
+                    is_preferred: true,
+                })
+            })
+            .collect()
+    }
+}

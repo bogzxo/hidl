@@ -1,0 +1,14 @@
+[package]
+name = "hidl-ffi"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hidl-plugin-sdk = { path = "../hidl-plugin-sdk" }
+libloading = "0.8"
+
+# Loading a native library and calling into it cannot be done in safe Rust. This crate
+# is the only place that does it; its callers see a safe interface.
+[lints.rust]
+unsafe_code = "allow"

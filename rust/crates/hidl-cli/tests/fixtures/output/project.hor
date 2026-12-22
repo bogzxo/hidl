@@ -1,0 +1,1 @@
+project { name: "output", namespace: Output, version: 1.0.0, entry: Output.Start.start }

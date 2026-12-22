@@ -1,0 +1,1818 @@
+#![doc = include_str!("../../../../../docs/agent/runtime/vm.md")]
+mod collections;
+mod concurrency;
+mod counters;
+pub use counters::LineCount;
+#[cfg(feature = "bindings")]
+pub mod checkpoint;
+#[cfg(feature = "bindings")]
+pub use checkpoint::Checkpoint;
+mod gameplay;
+mod math;
+mod measures;
+pub mod native;
+pub use native::{NativeOutcome, NativeTier};
+pub use measures::UnitContext;
+mod ops;
+mod typed;
+pub use typed::CLASS_TAG;
+mod timers;
+pub use timers::TimerDelay;
+mod recovery;
+#[cfg(feature = "debugger")]
+pub mod reload;
+pub use hidl_compiler::mir::Type as PatchType;
+pub use recovery::{ActionError, FrameView};
+#[cfg(feature = "bindings")]
+mod host;
+use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, Text, Trap, Value};
+use hidl_compiler::{
+    Profile, Program, Site,
+    bytecode::{Code, Edge, Entry, Reg},
+    mir::{FnId, Global, Op, Source, TrapKind, Type},
+};
+use std::{
+    collections::BTreeMap,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+const VARIANT_KEY_NAMES: [&str; 16] = [
+    "$hidl.0", "$hidl.1", "$hidl.2", "$hidl.3", "$hidl.4", "$hidl.5", "$hidl.6", "$hidl.7",
+    "$hidl.8", "$hidl.9", "$hidl.10", "$hidl.11", "$hidl.12", "$hidl.13", "$hidl.14", "$hidl.15",
+];
+
+type Result<T> = std::result::Result<T, Reason>;
+
+/// The one NaN of each width that arithmetic produces, whatever the CPU does.
+mod canonical {
+    pub use crate::{canonical_f32 as F32, canonical_f64 as F64};
+}
+
+/// Clone a register, reading scalar variants field by field. A register was
+/// usually just written as a tag byte and a payload word; a whole-value
+/// 16-byte load of it cannot be store-forwarded and stalls the pipeline.
+#[inline(always)]
+fn scalar_clone(v: &Value) -> Value {
+    match *v {
+        Value::Int(x) => Value::Int(x),
+        Value::Bool(b) => Value::Bool(b),
+        Value::F32(x) => Value::F32(x),
+        Value::F64(x) => Value::F64(x),
+        Value::Vec2(v) => Value::Vec2(v),
+        Value::Vec3(v) => Value::Vec3(v),
+        Value::Null => Value::Null,
+        ref other => other.clone(),
+    }
+}
+type Host<T> = std::result::Result<T, Trap>;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub depth: usize,
+    pub steps: u64,
+    pub registers: usize,
+    pub heap_bytes: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            depth: 65_536,
+            steps: 100_000_000,
+            registers: 1 << 20,
+            heap_bytes: 64 << 20,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Zero(i64, i64),
+    Boundary {
+        expected: Type,
+        actual: Type,
+    },
+    Invalid,
+    Bounds {
+        index: i64,
+        length: usize,
+    },
+    Member(String),
+    Stale,
+    Steps(u64),
+    Depth(usize),
+    Registers,
+    Heap,
+    Cancelled,
+    Uninitialized,
+    FunctionRemoved,
+    FailedAwait,
+    #[cfg(feature = "bindings")]
+    Host {
+        name: &'static str,
+        route: crate::bindings::Kind,
+        error: crate::bindings::Error,
+    },
+    Explicit(TrapKind),
+}
+impl Reason {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Zero(..) | Self::Explicit(TrapKind::ZeroDivisor) => "V001",
+            Self::Invalid | Self::Boundary { .. } | Self::Explicit(TrapKind::TypeCheck) => "V002",
+            Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",
+            Self::Member(_) | Self::Explicit(TrapKind::Member) => "V004",
+            Self::Stale => "V005",
+            Self::Steps(_) | Self::Depth(_) | Self::Registers | Self::Heap | Self::Cancelled => {
+                "V006"
+            }
+            Self::FailedAwait => "V007",
+            #[cfg(feature = "bindings")]
+            Self::Host { .. } => "V007",
+            Self::Uninitialized => "V008",
+            Self::FunctionRemoved => "V009",
+        }
+    }
+}
+impl From<Trap> for Reason {
+    fn from(err: Trap) -> Self {
+        match err {
+            Trap::StaleHandle => Self::Stale,
+            Trap::HeapLimit | Trap::IdentityExhausted => Self::Heap,
+            _ => Self::Invalid,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub function: FnId,
+    pub version: u32,
+    pub pc: u32,
+    pub base: usize,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    pub reason: Reason,
+    pub site: Site,
+    pub line: usize,
+    /// Host entry first, original instruction last.
+    pub trace: Vec<Frame>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Ready,
+    Paused,
+    PendingTick,
+}
+#[derive(Clone)]
+struct Suspension {
+    program: Arc<Program>,
+    handle: Handle<Coroutine>,
+    waiting: Handle<Coroutine>,
+    frames: Vec<Frame>,
+    handlers: Vec<Handler>,
+}
+/// An active `try` handler: the frame that installed it, the `TryEnter`
+/// instruction and its result register. Unwinding resumes at the branch
+/// after `TryEnter` with the register set to false.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Handler {
+    frame: u32,
+    pc: u32,
+    dst: Reg,
+}
+/// Optional operation counts. Compiled out of normal and timing builds.
+#[cfg(feature = "vm-stats")]
+#[derive(Default, Debug, Clone, Copy)]
+pub struct VmStats {
+    pub steps: u64,
+    pub frames: u64,
+    pub registers: u64,
+    pub reads: u64,
+    pub probes: u64,
+    pub hint_hits: u64,
+    pub branches: u64,
+    pub direct_branches: u64,
+    pub bool_checks: u64,
+    pub integer_ops: u64,
+    pub lists: u64,
+    pub list_capacity: u64,
+    pub sweeps: u64,
+    pub survivors: u64,
+    pub reclaimed: u64,
+}
+/// Inline field lookups now go through [`crate::IcSlot`].
+
+pub struct Vm {
+    #[cfg(feature = "staging")]
+    pub(crate) staged_bytes: Option<usize>,
+    #[cfg(feature = "debugger")]
+    debug_fuel: Option<u8>,
+    #[cfg(feature = "vm-stats")]
+    stats: VmStats,
+    last_collection: Option<crate::Collection>,
+    program: Arc<Program>,
+    current: Option<Arc<Program>>,
+    migrating: bool,
+    limits: Limits,
+    pub unit_context: UnitContext,
+    heap: Heap,
+    globals: Vec<Option<Value>>,
+    contracts: std::cell::RefCell<std::collections::BTreeMap<u32, (Value, Type)>>,
+    functions: Vec<Option<Handle<Closure>>>,
+    initializer_bits: Box<[bool]>,
+    variant_keys: [Text; 16],
+    /// Interned identity of each enum case, by its tag.
+    variant_names: Vec<Option<Text>>,
+    native: native::NativeSlot,
+    literals: Vec<Vec<Option<Text>>>,
+    field_positions: Box<[usize]>,
+    field_ic: Box<[crate::IcSlot]>,
+    frames: Vec<Frame>,
+    regs: Vec<Value>,
+    scratch: Vec<Value>,
+    suspended: Vec<Suspension>,
+    timer_frames: u64,
+    timer_nanos: u64,
+    timer_deadlines: BTreeMap<u32, (u32, u64)>,
+    frame_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
+    duration_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
+    timer_keys: BTreeMap<u32, (u32, u64, u64)>,
+    timer_seq: u64,
+    initialized: usize,
+    status: Status,
+    steps: u64,
+    cancel: Arc<AtomicBool>,
+    fault: Option<Fault>,
+    patch: Option<(Reg, Type)>,
+    deferred_entry: Option<(FnId, Vec<Value>)>,
+    #[cfg(feature = "bindings")]
+    pub bindings: crate::bindings::Bindings,
+    #[cfg(feature = "bindings")]
+    hosts: host::Functions,
+    core: Option<crate::Root<crate::Object>>,
+    logs: Vec<String>,
+    counters: Option<Box<counters::Counters>>,
+    handlers: Vec<Handler>,
+    concurrency: concurrency::ConcurrencyState,
+}
+impl Vm {
+    #[cfg(feature = "staging")]
+    pub(crate) fn stage_usage(&self) -> usize {
+        let mut bytes = self
+            .heap
+            .used_bytes()
+            .saturating_add(std::mem::size_of_val(self.frames.as_slice()));
+        for v in self.regs.iter().chain(self.globals.iter().flatten()) {
+            bytes = bytes.saturating_add(size_of::<Value>() + v.extra());
+        }
+        bytes
+    }
+    pub fn load(program: Program) -> Host<Self> {
+        Self::with_limits(program, Limits::default())
+    }
+    pub fn with_limits(program: Program, limits: Limits) -> Host<Self> {
+        Self::from_shared_arc(Arc::new(program), limits)
+    }
+    /// Share verified bytecode across isolated worlds (backward-compatible `Rc` constructor).
+    pub fn from_shared(program: Rc<Program>, limits: Limits) -> Host<Self> {
+        Self::from_shared_arc(Arc::new((*program).clone()), limits)
+    }
+    /// Share verified bytecode across isolated worlds and worker threads via `Arc<Program>`.
+    /// No heap, globals, capabilities, cancellation state or caches are shared.
+    pub fn from_shared_arc(program: Arc<Program>, limits: Limits) -> Host<Self> {
+        if program.error().is_some() {
+            return Err(Trap::InvalidProgram);
+        }
+        let literals = Self::literals(&program);
+        let initializer_bits = Self::initializer_bits(&program);
+        let variant_keys = std::array::from_fn(|i| Text::from(VARIANT_KEY_NAMES[i]));
+        let mut heap = Heap::with_limit(limits.heap_bytes)?;
+        heap.managed = true;
+        let mut vm = Self {
+            #[cfg(feature = "staging")]
+            staged_bytes: None,
+            #[cfg(feature = "debugger")]
+            debug_fuel: None,
+            #[cfg(feature = "vm-stats")]
+            stats: VmStats::default(),
+            last_collection: None,
+            contracts: Default::default(),
+            globals: vec![None; program.global_count()],
+            functions: vec![None; program.function_count()],
+            initializer_bits,
+            variant_keys,
+            variant_names: Vec::new(),
+            native: Default::default(),
+            current: None,
+            migrating: false,
+            field_positions: vec![0; program.member_sites()].into_boxed_slice(),
+            field_ic: vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice(),
+            heap,
+            limits,
+            unit_context: UnitContext::default(),
+            program,
+            literals,
+            frames: vec![],
+            regs: vec![],
+            scratch: vec![],
+            suspended: vec![],
+            timer_frames: 0,
+            timer_nanos: 0,
+            timer_deadlines: BTreeMap::new(),
+            frame_timers: BTreeMap::new(),
+            duration_timers: BTreeMap::new(),
+            timer_keys: BTreeMap::new(),
+            timer_seq: 0,
+            initialized: 0,
+            status: Status::Ready,
+            steps: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            fault: None,
+            patch: None,
+            deferred_entry: None,
+            #[cfg(feature = "bindings")]
+            bindings: Default::default(),
+            #[cfg(feature = "bindings")]
+            hosts: Default::default(),
+            core: None,
+            logs: vec![],
+            counters: None,
+            handlers: vec![],
+            concurrency: concurrency::ConcurrencyState::default(),
+        };
+        vm.publish_type_names();
+        Ok(vm)
+    }
+    fn initializer_bits(program: &Program) -> Box<[bool]> {
+        let mut bits = vec![false; program.mir().functions.len()];
+        for &id in &program.mir().initializers {
+            if let Some(slot) = bits.get_mut(id.0 as usize) {
+                *slot = true;
+            }
+        }
+        bits.into_boxed_slice()
+    }
+    #[inline]
+    pub(super) fn is_initializer(&self, id: FnId) -> bool {
+        self.initializer_bits
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+    fn literals(program: &Program) -> Vec<Vec<Option<Text>>> {
+        program
+            .bytecode()
+            .iter()
+            .map(|entry| {
+                entry
+                    .code
+                    .iter()
+                    .map(|code| match code {
+                        Code::Text(_, s) => Some(Text::from(s.as_str())),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+    fn switch(&mut self, program: Arc<Program>) {
+        self.literals = Self::literals(&program);
+        self.initializer_bits = Self::initializer_bits(&program);
+        self.variant_names.clear();
+        self.field_positions = vec![0; program.member_sites()].into_boxed_slice();
+        self.field_ic = vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice();
+        self.program = program;
+    }
+    fn return_current(&mut self) {
+        if let Some(current) = self.current.take() {
+            self.switch(current);
+        }
+    }
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+    /// Shared `Arc<Program>` handle used by worker isolates and checkpoints.
+    pub fn shared_program(&self) -> &Arc<Program> {
+        &self.program
+    }
+    /// Aggregate inline cache hit/miss statistics across dynamic member sites.
+    pub fn ic_stats(&self) -> crate::IcStats {
+        crate::IcStats::from_slots(&self.field_ic)
+    }
+    #[cfg(feature = "vm-stats")]
+    pub fn take_stats(&mut self) -> VmStats {
+        std::mem::take(&mut self.stats)
+    }
+    pub fn heap(&self) -> &Heap {
+        &self.heap
+    }
+    pub fn heap_mut(&mut self) -> &mut Heap {
+        &mut self.heap
+    }
+    #[cfg(feature = "bindings")]
+    pub fn bindings_mut(&mut self) -> &mut crate::bindings::Bindings {
+        &mut self.bindings
+    }
+    pub fn global(&self, id: Global) -> Host<&Value> {
+        self.program
+            .mir()
+            .globals
+            .get(id)
+            .ok_or(Trap::OutOfBounds)?;
+        let v = self
+            .globals
+            .get(self.program.global_slot(id))
+            .and_then(Option::as_ref)
+            .ok_or(Trap::OutOfBounds)?;
+        self.heap.validate(v)?;
+        Ok(v)
+    }
+    /// Replaces the value of a module global slot (used by DAP `setVariable`).
+    pub fn set_global(&mut self, id: Global, value: Value) -> Host<()> {
+        self.program
+            .mir()
+            .globals
+            .get(id)
+            .ok_or(Trap::OutOfBounds)?;
+        self.heap.validate(&value)?;
+        let slot = self
+            .globals
+            .get_mut(self.program.global_slot(id))
+            .ok_or(Trap::OutOfBounds)?;
+        *slot = Some(value);
+        Ok(())
+    }
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+    pub fn cancellation(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+    pub fn status(&self) -> Status {
+        self.status
+    }
+    pub fn frames(&self) -> &[Frame] {
+        &self.frames
+    }
+    pub fn registers(&self, index: usize) -> Option<&[Value]> {
+        let f = self.frames.get(index)?;
+        self.regs
+            .get(f.base..f.base + self.program.entry(f.function)?.registers)
+    }
+    /// Replaces the value of an active frame register (used by DAP `setVariable`).
+    pub fn set_frame_register(&mut self, index: usize, reg: usize, value: Value) -> Host<()> {
+        let f = self.frames.get(index).ok_or(Trap::OutOfBounds)?;
+        let count = self
+            .program
+            .entry(f.function)
+            .ok_or(Trap::OutOfBounds)?
+            .registers;
+        if reg >= count {
+            return Err(Trap::OutOfBounds);
+        }
+        self.heap.validate(&value)?;
+        let slot = self.regs.get_mut(f.base + reg).ok_or(Trap::OutOfBounds)?;
+        *slot = value;
+        Ok(())
+    }
+    pub fn fault(&self) -> Option<&Fault> {
+        self.fault.as_ref()
+    }
+    pub fn logs(&self) -> &[String] {
+        &self.logs
+    }
+    pub fn take_logs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.logs)
+    }
+    /// Drain what scripts printed (`core.print`, `core.println`,
+    /// `core.log.*`). The VM never writes to stdout itself.
+    pub fn take_output(&mut self) -> String {
+        self.heap.take_output()
+    }
+    pub fn last_collection(&self) -> Option<crate::Collection> {
+        self.last_collection
+    }
+    #[inline]
+    pub fn finish_tick(&mut self) -> Host<()> {
+        if self.heap.collection_due() {
+            self.collect()?;
+        } else {
+            self.last_collection = None;
+        }
+        if self.status == Status::PendingTick {
+            self.status = Status::Paused;
+        }
+        if self.status == Status::Paused {
+            return Err(Trap::Fault);
+        }
+        self.steps = 0;
+        Ok(())
+    }
+    fn collect(&mut self) -> Host<()> {
+        let mut pruned = Vec::new();
+        self.suspended.retain(|s| {
+            let live =
+                self.heap.coroutine(s.handle).is_ok() && self.heap.coroutine(s.waiting).is_ok();
+            if !live {
+                pruned.push(s.handle);
+            }
+            live
+        });
+        for handle in pruned {
+            self.unregister_timer_waiter(handle);
+        }
+        // A paused frame still owns all its registers, including caller
+        // temporaries. Every suspended stack is a traced coroutine slab row.
+        let roots = self
+            .regs
+            .iter()
+            .chain(&self.scratch)
+            .chain(self.deferred_entry.iter().flat_map(|(_, args)| args))
+            .cloned()
+            .chain(self.globals.iter().flatten().cloned())
+            .chain(self.functions.iter().flatten().copied().map(Value::Closure))
+            .chain(
+                self.suspended
+                    .iter()
+                    .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
+            );
+        self.last_collection = self.heap.collect_due(roots)?;
+        #[cfg(feature = "vm-stats")]
+        if let Some(gc) = self.last_collection {
+            self.stats.sweeps += 1;
+            self.stats.survivors += gc.survivors as u64;
+            self.stats.reclaimed += gc.reclaimed as u64;
+        }
+        if self.last_collection.is_some() {
+            self.contracts
+                .get_mut()
+                .retain(|_, (value, _)| self.heap.validate(value).is_ok());
+        }
+        Ok(())
+    }
+    /// The host may discard an entry while a Dev pause is pending.
+    /// Debugger actions require a fully paused session.
+    pub fn abandon(&mut self) {
+        if self.status == Status::Ready {
+            return;
+        }
+        self.log_fault();
+        self.clear_entry();
+    }
+    fn clear_entry(&mut self) {
+        self.return_current();
+        self.patch = None;
+        self.deferred_entry = None;
+        self.frames.clear();
+        self.handlers.clear();
+        self.regs.clear();
+        self.status = Status::Ready;
+    }
+    fn ready(&mut self) -> Host<()> {
+        if self.status != Status::Ready {
+            return Err(Trap::Busy);
+        }
+        self.fault = None;
+        Ok(())
+    }
+    /// Runs each module initializer once in dependency order. Faults are
+    /// observable even when an entry returns null under the profile policy.
+    pub fn initialize(&mut self) -> Host<Value> {
+        self.ready()?;
+        while let Some(&id) = self.program.mir().initializers.get(self.initialized) {
+            let value = self.enter(id, &[], None)?;
+            if self.fault.is_some() {
+                return Ok(value);
+            }
+            self.initialized += 1;
+        }
+        Ok(Value::Null)
+    }
+    pub fn call(&mut self, id: FnId, args: &[Value]) -> Host<Value> {
+        if self.initialized < self.program.mir().initializers.len() {
+            if self.status != Status::Ready {
+                return Err(Trap::Busy);
+            }
+            let result = self.initialize();
+            if self.status != Status::Ready {
+                self.deferred_entry = Some((id, args.to_vec()));
+            }
+            if self.fault.is_some() || result.is_err() {
+                return result;
+            }
+        }
+        self.ready()?;
+        if self.is_initializer(id)
+            || self
+                .program
+                .mir()
+                .functions
+                .get(id)
+                .is_none_or(|f| f.parent.is_some())
+        {
+            return Err(Trap::OutOfBounds);
+        }
+        self.enter(id, args, None)
+    }
+    /// Invoke an initialized script closure, including its captured cells.
+    /// Hosts may retain a closure in a global object or an explicit heap root.
+    pub fn call_closure(&mut self, h: Handle<Closure>, args: &[Value]) -> Host<Value> {
+        self.ready()?;
+        if self.initialized != self.program.mir().initializers.len() {
+            return Err(Trap::Busy);
+        }
+        let closure = self.heap.closure(h)?;
+        if closure.function == ClosureData::BOUND_HOST {
+            return self.call_bound_entry(h, args);
+        }
+        let id = self
+            .program
+            .dispatch(closure.function)
+            .ok_or(Trap::FunctionRemoved)?;
+        let program = self.program.mir();
+        if self.is_initializer(id)
+            || program
+                .functions
+                .get(id)
+                .is_none_or(|f| f.captures.len() != closure.captures.len())
+        {
+            return Err(Trap::OutOfBounds);
+        }
+        self.enter(id, args, Some(h))
+    }
+    fn enter(&mut self, id: FnId, args: &[Value], closure: Option<Handle<Closure>>) -> Host<Value> {
+        let program = self.program.clone();
+        let entry = program.entry(id).ok_or(Trap::OutOfBounds)?;
+        if self.native_ready(id)
+            && args.len() == entry.params.len()
+            && let Some(done) = self.call_native(id, args, closure)
+        {
+            return match done {
+                native::Entered::Value(v) => Ok(v),
+                native::Entered::Fault(reason) => {
+                    let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
+                    self.record(reason, site)
+                }
+                native::Entered::Frame => unreachable!("the tier pushes no frame"),
+            };
+        }
+        if let Err(e) = self.push(id, entry) {
+            return self.fail_at_entry(id, e);
+        }
+        if args.len() != entry.params.len() {
+            return self.record(Reason::Invalid, entry.debug_info[0]);
+        }
+        for ((value, &ty), &r) in args.iter().zip(&entry.params).zip(&entry.inputs) {
+            if let Err(e) = self.guard(value, ty) {
+                return self.record(e, entry.debug_info[0]);
+            }
+            self.regs[r as usize] = value.clone();
+        }
+        if let Some(h) = closure {
+            let cells = &self.heap.closure(h)?.captures;
+            for ((&cell, &expected), &reg) in cells
+                .iter()
+                .zip(&program.mir().functions[id].captures)
+                .zip(&entry.inputs[entry.params.len()..])
+            {
+                let ty = program.mir().cells[expected].ty;
+                if let Err(e) = self
+                    .heap
+                    .cell(cell)
+                    .map_err(Reason::from)
+                    .and_then(|v| self.guard(v, ty))
+                {
+                    return self.record(e, entry.debug_info[0]);
+                }
+                self.regs[reg as usize] = Value::Cell(cell);
+            }
+        }
+        self.run(&program)
+    }
+    /// [`Self::call_closure`] for a bound host method: no script frame exists,
+    /// so a failure is recorded at the start of the program.
+    fn call_bound_entry(&mut self, h: Handle<Closure>, args: &[Value]) -> Host<Value> {
+        match self.call_bound(h, args) {
+            Ok(value) => Ok(value),
+            Err(reason) => {
+                let Some(function) = self.program.mir().functions.values().next() else {
+                    return Err(Trap::InvalidProgram);
+                };
+                let site = Site {
+                    file: function.source.0 as usize,
+                    span: function.span,
+                };
+                self.record(reason, site)
+            }
+        }
+    }
+    /// Publish the nominal type names of the current program to the heap, for
+    /// host callbacks that encode or decode typed data.
+    fn publish_type_names(&mut self) {
+        let program = &self.program;
+        let names = crate::TypeNames {
+            classes: program
+                .classes()
+                .iter()
+                .map(|class| crate::ClassNames {
+                    name: class.name.clone(),
+                    fields: class.fields.iter().map(|(name, _)| name.clone()).collect(),
+                })
+                .collect(),
+            records: program.mir().records.clone(),
+            variants: program
+                .enums()
+                .iter()
+                .flat_map(|layout| {
+                    layout.variants.iter().map(|variant| crate::VariantNames {
+                        identity: variant.identity.clone(),
+                        enum_name: layout.name.clone(),
+                        case: variant.name.clone(),
+                        tag: variant.tag,
+                        keys: (0..variant.payload_types.len())
+                            .map(|index| format!("$hidl.{index}"))
+                            .collect(),
+                    })
+                })
+                .collect(),
+        };
+        self.heap.set_type_names(Arc::new(names));
+    }
+    fn push(&mut self, id: FnId, entry: &Entry) -> Result<()> {
+        if self.frames.len() >= self.limits.depth {
+            return Err(Reason::Depth(self.limits.depth));
+        }
+        let base = self.regs.len();
+        let next = base
+            .checked_add(entry.registers)
+            .filter(|&n| n <= self.limits.registers)
+            .ok_or(Reason::Registers)?;
+        self.frames.try_reserve(1).map_err(|_| Reason::Registers)?;
+        self.regs
+            .try_reserve(entry.registers)
+            .map_err(|_| Reason::Registers)?;
+        self.regs.resize(next, Value::Null);
+        #[cfg(feature = "vm-stats")]
+        {
+            self.stats.frames += 1;
+            self.stats.registers += entry.registers as u64;
+        }
+        self.frames.push(Frame {
+            function: id,
+            version: entry.version,
+            pc: 0,
+            base,
+        });
+        Ok(())
+    }
+    fn fail_at_entry(&mut self, id: FnId, err: Reason) -> Host<Value> {
+        let function = &self.program.mir().functions[id];
+        self.record(
+            err,
+            Site {
+                file: function.source.0 as usize,
+                span: function.span,
+            },
+        )
+    }
+    fn fail(&mut self, err: Reason) -> Host<Value> {
+        let native = self.native.site.take();
+        let here = self.frames.last().unwrap();
+        let site = native.unwrap_or_else(|| {
+            self.program.entry(here.function).unwrap().debug_info[here.pc as usize]
+        });
+        if self.program.profile() != Profile::Release
+            && !matches!(err, Reason::Steps(_) | Reason::Cancelled)
+        {
+            self.patch = self.expression_result(here);
+        }
+        self.record(err, site)
+    }
+    fn record(&mut self, reason: Reason, site: Site) -> Host<Value> {
+        let source = &self.program.mir().files[Source(site.file as u32)];
+        let line = 1 + source.text[..site.span.start].matches('\n').count();
+        self.fault = Some(Fault {
+            reason,
+            site,
+            line,
+            trace: self.frames.clone(),
+        });
+        if self.native.nested > 0 {
+            // Compiled code called this; it unwinds and hands the fault on.
+            self.patch = None;
+            return Ok(Value::Null);
+        }
+        match self.program.profile() {
+            Profile::Debug => {
+                self.status = Status::Paused;
+                Err(Trap::Fault)
+            }
+            Profile::Dev => {
+                self.status = Status::PendingTick;
+                Ok(Value::Null)
+            }
+            Profile::Release => {
+                self.log_fault();
+                self.clear_entry();
+                Ok(Value::Null)
+            }
+        }
+    }
+    /// The host supplies this token to a script as an unresolved awaitable.
+    pub fn pending(&mut self) -> Host<Value> {
+        self.heap
+            .alloc_coroutine(CoroutineData {
+                function: u32::MAX,
+                version: 0,
+                pc: 0,
+                stack: vec![],
+            })
+            .map(Value::Coroutine)
+    }
+    pub fn waiting_on(&self, h: Handle<Coroutine>) -> Option<Handle<Coroutine>> {
+        self.suspended
+            .iter()
+            .find(|s| s.handle == h)
+            .map(|s| s.waiting)
+    }
+    fn suspend(&mut self, waiting: Handle<Coroutine>) -> Host<Value> {
+        let top = self.frames.last().unwrap();
+        if self
+            .frames
+            .first()
+            .is_some_and(|f| self.is_initializer(f.function))
+        {
+            return self.fail(Reason::Invalid);
+        }
+        let (function, version, pc) = (top.function.0, top.version, top.pc);
+        match self
+            .heap
+            .alloc_coroutine_take(function, version, pc, &mut self.regs)
+        {
+            Err(e) => self.fail(e.into()),
+            Ok(handle) => {
+                self.suspended.push(Suspension {
+                    program: self.program.clone(),
+                    handle,
+                    waiting,
+                    frames: std::mem::take(&mut self.frames),
+                    handlers: std::mem::take(&mut self.handlers),
+                });
+                self.register_timer_waiter(handle, waiting);
+                Err(Trap::Suspended(handle))
+            }
+        }
+    }
+    pub fn resume(&mut self, h: Handle<Coroutine>, value: Value) -> Host<Value> {
+        self.complete(h, Some(value))
+    }
+    pub fn resume_failed(&mut self, h: Handle<Coroutine>) -> Host<Value> {
+        self.complete(h, None)
+    }
+    fn complete(&mut self, h: Handle<Coroutine>, value: Option<Value>) -> Host<Value> {
+        self.ready()?;
+        let n = self
+            .suspended
+            .iter()
+            .position(|s| s.handle == h)
+            .ok_or(Trap::StaleHandle)?;
+        let data = self.heap.coroutine(h)?;
+        let waiting = self.suspended[n].waiting;
+        self.heap.coroutine(waiting)?;
+        if value.is_some()
+            && self
+                .remaining_timer(waiting)?
+                .is_some_and(|delay| !delay.elapsed())
+        {
+            return Err(Trap::Busy);
+        }
+        let top = self.suspended[n].frames.last().unwrap();
+        if (data.function, data.version, data.pc) != (top.function.0, top.version, top.pc) {
+            return Err(Trap::StaleHandle);
+        }
+        let program = self.suspended[n].program.clone();
+        let Code::Eval {
+            dst,
+            op: op @ (Op::Yield | Op::TryYield),
+            ..
+        } = &program.entry(top.function).unwrap().code[top.pc as usize]
+        else {
+            return Err(Trap::StaleHandle);
+        };
+        let output = top.base + *dst as usize;
+        self.regs.clone_from(&data.stack);
+        self.heap.release(&Value::Coroutine(h))?;
+        let suspension = self.suspended.swap_remove(n);
+        self.unregister_timer_waiter(h);
+        self.frames = suspension.frames;
+        self.handlers = suspension.handlers;
+        if !Arc::ptr_eq(&self.program, &program) {
+            self.current = Some(self.program.clone());
+            self.switch(program.clone());
+        }
+        let value = match (op, value) {
+            (Op::TryYield, result) => {
+                let items = vec![Value::Bool(result.is_some()), result.unwrap_or(Value::Null)];
+                match self.heap.list_from(items) {
+                    Ok(h) => Value::Tuple(h),
+                    Err(e) => return self.fail(e.into()),
+                }
+            }
+            (_, Some(value)) => value,
+            (_, None) => return self.fail(Reason::FailedAwait),
+        };
+        if self.heap.validate(&value).is_err() {
+            return self.fail(Reason::Stale);
+        }
+        self.regs[output] = value;
+        self.frames.last_mut().unwrap().pc += 1;
+        self.run(&program)
+    }
+    /// Unwind a recoverable fault to the innermost `try` handler: drop the
+    /// frames above it and resume at its branch with the entry result false.
+    /// Exhausted budgets and cancellation are not recoverable.
+    #[cold]
+    fn unwind(&mut self, p: &Program, reason: &Reason) -> bool {
+        if matches!(
+            reason,
+            Reason::Steps(_)
+                | Reason::Depth(_)
+                | Reason::Registers
+                | Reason::Heap
+                | Reason::Cancelled
+        ) {
+            return false;
+        }
+        let Some(h) = self.handlers.pop() else {
+            return false;
+        };
+        let depth = h.frame as usize;
+        let Some(frame) = self.frames.get(depth).cloned() else {
+            self.handlers.clear();
+            return false;
+        };
+        let Some(entry) = p.entry(frame.function) else {
+            return false;
+        };
+        let top = frame.base + entry.registers;
+        if self.regs.len() < top || h.pc as usize + 1 >= entry.code.len() {
+            return false;
+        }
+        self.native.site = None;
+        self.frames.truncate(depth + 1);
+        self.regs.truncate(top);
+        self.regs[frame.base + h.dst as usize] = Value::Bool(false);
+        self.frames[depth].pc = h.pc + 1;
+        true
+    }
+    /// Every operand pair the integer fast paths do not cover.
+    fn binary_slow(&self, op: hidl_compiler::mir::Binary, a: &Value, b: &Value) -> Result<Value> {
+        use hidl_compiler::mir::Binary::{Eq, Ne};
+        if matches!(
+            (a, b),
+            (Value::Object(_), Value::Object(_)) | (Value::Tuple(_), Value::Tuple(_))
+        ) && matches!(op, Eq | Ne)
+        {
+            let equal = self.equal_structural(a, b)?;
+            return Ok(Value::Bool(equal == (op == Eq)));
+        }
+        self.heap.validate(a)?;
+        self.heap.validate(b)?;
+        self.binary(op, a, b)
+    }
+    // The emitter orders the copies (see `bytecode::Edge`), so no staging.
+    #[inline]
+    fn copy_edge(&mut self, base: usize, edge: &Edge) {
+        let regs = &mut self.regs[base..];
+        for &(src, dst) in &edge.copies {
+            regs[dst as usize] = scalar_clone(&regs[src as usize]);
+        }
+    }
+    /// Stop before the first instruction of the next entry, including
+    /// initializers. Debug stops never consume or replenish the tick budget.
+    #[cfg(feature = "debugger")]
+    pub fn debug_arm(&mut self) -> Host<()> {
+        if self.status != Status::Ready || self.program.profile() != Profile::Debug {
+            return Err(Trap::Busy);
+        }
+        self.debug_fuel = Some(0);
+        Ok(())
+    }
+    #[cfg(feature = "debugger")]
+    pub fn debug_step(&mut self) -> Host<Value> {
+        if self.status != Status::Paused || self.fault.is_some() || self.debug_fuel != Some(0) {
+            return Err(Trap::Busy);
+        }
+        self.status = Status::Ready;
+        self.debug_fuel = Some(1);
+        let program = self.program.clone();
+        let initializing = self.is_initializer(self.frames[0].function);
+        let value = self.run(&program)?;
+        if initializing {
+            self.initialized += 1;
+            self.initialize()?;
+            if let Some((id, args)) = self.deferred_entry.take() {
+                return self.call(id, &args);
+            }
+        }
+        Ok(value)
+    }
+    // The caller PC stays on Call until the callee returns. Publish the
+    // local instruction pointer before any fault, suspension or stack change.
+    fn run(&mut self, p: &Program) -> Host<Value> {
+        let counting = self.counters.as_ref().is_some_and(|c| {
+            Arc::ptr_eq(&c.program, &self.program) && std::ptr::eq(&*c.program, p)
+        });
+        let result = match (p.profile() == Profile::Release, counting) {
+            (true, false) => self.dispatch::<false, false>(p),
+            (false, false) => self.dispatch::<true, false>(p),
+            (true, true) => self.counted::<false>(p),
+            (false, true) => self.counted::<true>(p),
+        };
+        if self.frames.is_empty() {
+            self.return_current();
+        }
+        result
+    }
+    #[inline(never)]
+    fn counted<const BOUNDED: bool>(&mut self, p: &Program) -> Host<Value> {
+        let allocations = self.heap.allocations();
+        if let Some(c) = &mut self.counters {
+            c.last = None;
+            c.baseline = allocations;
+        }
+        let result = self.dispatch::<BOUNDED, true>(p);
+        let allocations = self.heap.allocations();
+        if let Some(c) = &mut self.counters {
+            c.settle(allocations);
+            c.last = None;
+        }
+        result
+    }
+    fn dispatch<const BOUNDED: bool, const COUNT: bool>(&mut self, p: &Program) -> Host<Value> {
+        let table = p.bytecode();
+        'frames: loop {
+            let frame = self.frames.last().unwrap();
+            let (id, base) = (frame.function, frame.base);
+            let code = &table[id.0 as usize].code;
+            let mut pc = frame.pc;
+            macro_rules! stop {
+                ($reason:expr) => {{
+                    let reason = $reason;
+                    self.frames.last_mut().unwrap().pc = pc;
+                    if !self.handlers.is_empty() && self.unwind(p, &reason) {
+                        continue 'frames;
+                    }
+                    return self.fail(reason);
+                }};
+            }
+            macro_rules! checked {
+                ($expr:expr) => {
+                    match $expr {
+                        Ok(v) => v,
+                        Err(e) => stop!(Reason::from(e)),
+                    }
+                };
+            }
+            // Cancellation is polled on every frame change and every backward
+            // edge: each loop has one and each recursion changes frames, so a
+            // cancelled script stops before it runs another iteration.
+            if self.cancel.load(Ordering::Relaxed) {
+                stop!(Reason::Cancelled)
+            }
+            macro_rules! backedge {
+                ($from:expr) => {
+                    if pc <= $from && self.cancel.load(Ordering::Relaxed) {
+                        stop!(Reason::Cancelled)
+                    }
+                };
+            }
+            loop {
+                #[cfg(feature = "debugger")]
+                if let Some(fuel) = &mut self.debug_fuel {
+                    if *fuel == 0 {
+                        self.frames.last_mut().unwrap().pc = pc;
+                        self.status = Status::Paused;
+                        return Err(Trap::DebugStop);
+                    }
+                    *fuel -= 1;
+                }
+                if BOUNDED && self.steps >= self.limits.steps {
+                    stop!(Reason::Steps(self.steps))
+                }
+                #[cfg(feature = "staging")]
+                if BOUNDED && self.staged_bytes.is_some() {
+                    let bytes = self.stage_usage();
+                    if bytes > self.limits.heap_bytes {
+                        stop!(Reason::Heap)
+                    }
+                    self.staged_bytes = Some(self.staged_bytes.unwrap_or(0).max(bytes));
+                }
+                self.steps = self.steps.saturating_add(1);
+                if COUNT && let Some(c) = &mut self.counters {
+                    c.step(id, pc, self.heap.allocations());
+                }
+                #[cfg(feature = "vm-stats")]
+                {
+                    self.stats.steps += 1;
+                }
+                let reg = |r: &Reg| &self.regs[base + *r as usize];
+                // Two inline integers never fault; anything else (a value a
+                // debugger wrote, say) takes the generic operator.
+                macro_rules! int_op {
+                    ($d:ident, $l:ident, $r:ident, $op:ident, |$a:ident, $b:ident| $e:expr) => {{
+                        if let (&Value::Int($a), &Value::Int($b)) = (reg($l), reg($r)) {
+                            #[cfg(feature = "vm-stats")]
+                            {
+                                self.stats.integer_ops += 1;
+                            }
+                            self.regs[base + *$d as usize] = $e;
+                            pc += 1;
+                            continue;
+                        }
+                        let (a, b) = (reg($l), reg($r));
+                        (
+                            *$d,
+                            checked!(self.binary_slow(hidl_compiler::mir::Binary::$op, a, b)),
+                        )
+                    }};
+                }
+                // The same shape for two inline floats of one width.
+                macro_rules! float_op {
+                    ($ty:ident, $d:ident, $l:ident, $r:ident, $op:ident, |$a:ident, $b:ident| $e:expr) => {{
+                        if let (&Value::$ty($a), &Value::$ty($b)) = (reg($l), reg($r)) {
+                            let v = $e;
+                            // Hardware NaN payloads differ; scripts see one.
+                            self.regs[base + *$d as usize] = Value::$ty(canonical::$ty(v));
+                            pc += 1;
+                            continue;
+                        }
+                        let (a, b) = (reg($l), reg($r));
+                        (
+                            *$d,
+                            checked!(self.binary_slow(hidl_compiler::mir::Binary::$op, a, b)),
+                        )
+                    }};
+                }
+                let (dst, value) = match &code[pc as usize] {
+                    Code::Jump(edge) => {
+                        if !edge.copies.is_empty() {
+                            self.copy_edge(base, edge);
+                        }
+                        let from = pc;
+                        pc = edge.pc;
+                        backedge!(from);
+                        continue;
+                    }
+                    Code::BranchDirect(r, targets) => {
+                        #[cfg(feature = "vm-stats")]
+                        {
+                            self.stats.branches += 1;
+                            self.stats.direct_branches += 1;
+                        }
+                        let Value::Bool(b) = reg(r) else {
+                            stop!(Reason::Invalid)
+                        };
+                        let from = pc;
+                        pc = targets[usize::from(!b)];
+                        backedge!(from);
+                        continue;
+                    }
+                    Code::Branch(r, edges) => {
+                        #[cfg(feature = "vm-stats")]
+                        {
+                            self.stats.branches += 1;
+                        }
+                        let Value::Bool(b) = reg(r) else {
+                            stop!(Reason::Invalid)
+                        };
+                        let edge = &edges[usize::from(!b)];
+                        if !edge.copies.is_empty() {
+                            self.copy_edge(base, edge);
+                        }
+                        let from = pc;
+                        pc = edge.pc;
+                        backedge!(from);
+                        continue;
+                    }
+                    Code::Trap(reason) => stop!(Reason::Explicit(*reason)),
+                    Code::Return(r) => {
+                        let result = if let Some(r) = r {
+                            checked!(self.heap.validate(reg(r)));
+                            std::mem::replace(&mut self.regs[base + *r as usize], Value::Null)
+                        } else {
+                            Value::Null
+                        };
+                        self.regs.truncate(base);
+                        self.frames.pop();
+                        while self
+                            .handlers
+                            .last()
+                            .is_some_and(|h| h.frame as usize >= self.frames.len())
+                        {
+                            self.handlers.pop();
+                        }
+                        let Some(caller) = self.frames.last_mut() else {
+                            return Ok(result);
+                        };
+                        let (Code::Eval { dst, .. } | Code::CallStatic { dst, .. }) =
+                            table[caller.function.0 as usize].code[caller.pc as usize]
+                        else {
+                            unreachable!()
+                        };
+                        self.regs[caller.base + dst as usize] = result;
+                        caller.pc += 1;
+                        continue 'frames;
+                    }
+                    Code::Eval {
+                        op: _op @ (Op::Call | Op::CallDyn),
+                        args,
+                        dst: _dst,
+                        ..
+                    } => {
+                        self.frames.last_mut().unwrap().pc = pc;
+                        #[cfg(feature = "bindings")]
+                        if matches!(_op, Op::CallDyn)
+                            && let Some((name, route, export_id)) = self.hosts.get(reg(&args[0]))
+                        {
+                            let value =
+                                checked!(self.call_host(base, args, name, route, export_id));
+                            self.regs[base + *_dst as usize] = value;
+                            pc += 1;
+                            continue;
+                        }
+                        // Dispatch `thread func` / `thread` lambda calls immediately to the worker pool
+                        // when invoked from the simulation thread (never re-spawns inside a worker isolate).
+                        if !self.concurrency.is_worker_isolate
+                            && let Value::Closure(ch) = *reg(&args[0])
+                            && let Ok(data) = self.heap.closure(ch)
+                            && let Some(target) = p.dispatch(data.function)
+                            && p.is_thread_function(target)
+                        {
+                            let call_args: Vec<Value> = args[1..]
+                                .iter()
+                                .map(|&r| self.regs[base + r as usize].clone())
+                                .collect();
+                            let task = checked!(self.spawn_task_fn(target, &call_args));
+                            self.regs[base + *_dst as usize] = task;
+                            pc += 1;
+                            continue;
+                        }
+                        match self.invoke(p, base, args) {
+                            Ok(native::Entered::Frame) => continue 'frames,
+                            Ok(native::Entered::Value(v)) => {
+                                self.regs[base + *_dst as usize] = v;
+                                pc += 1;
+                                continue;
+                            }
+                            // The callee's own fault: a `try` here may take it.
+                            Ok(native::Entered::Fault(e)) => stop!(e),
+                            Err(e) => {
+                                if args.len() == 1
+                                    && matches!(self.regs[base + args[0] as usize], Value::Int(_))
+                                    && pc > 0
+                                    && matches!(
+                                        code.get(pc as usize - 1),
+                                        Some(Code::Member(d, _, name, _))
+                                            if *d == args[0] && matches!(name.as_str(), "len" | "length")
+                                    )
+                                {
+                                    let value = self.regs[base + args[0] as usize].clone();
+                                    self.regs[base + *_dst as usize] = value;
+                                    pc += 1;
+                                    continue;
+                                }
+                                return self.fail(e);
+                            }
+                        }
+                    }
+                    Code::Int(d, v) => {
+                        self.regs[base + *d as usize] = Value::Int(*v);
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Bool(d, v) => {
+                        self.regs[base + *d as usize] = Value::Bool(*v);
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Text(d, _) => (
+                        *d,
+                        Value::Text(
+                            self.literals[id.0 as usize][pc as usize]
+                                .as_ref()
+                                .unwrap()
+                                .clone(),
+                        ),
+                    ),
+                    Code::Copy(d, r) => {
+                        let v = scalar_clone(reg(r));
+                        self.regs[base + *d as usize] = v;
+                        pc += 1;
+                        continue;
+                    }
+                    Code::GuardType(d, r, ty) => {
+                        checked!(self.guard(reg(r), *ty));
+                        (*d, reg(r).clone())
+                    }
+                    Code::CheckBool(d, r) => {
+                        #[cfg(feature = "vm-stats")]
+                        {
+                            self.stats.bool_checks += 1;
+                        }
+                        match reg(r) {
+                            Value::Bool(b) => (*d, Value::Bool(*b)),
+                            v => {
+                                checked!(self.guard(v, Type::Bool));
+                                (*d, v.clone())
+                            }
+                        }
+                    }
+                    Code::Not(d, r) => {
+                        let Value::Bool(b) = reg(r) else {
+                            stop!(Reason::Invalid)
+                        };
+                        (*d, Value::Bool(!b))
+                    }
+                    Code::Global(d, g) => {
+                        let Some(v) = &self.globals[p.global_slot(*g)] else {
+                            stop!(Reason::Uninitialized)
+                        };
+                        (*d, v.clone())
+                    }
+                    Code::Member(d, r, name, site) => {
+                        let value = match reg(r) {
+                            Value::Object(h) => {
+                                let fields = checked!(self.heap.object(*h));
+                                let ic = &mut self.field_ic[*site as usize];
+                                let prev_hits = ic.hits;
+                                let result = ic.lookup_field(fields, name);
+                                self.field_positions[*site as usize] = ic.slot_index as usize;
+                                #[cfg(feature = "vm-stats")]
+                                {
+                                    self.stats.reads += 1;
+                                    self.stats.probes += 1;
+                                    if ic.hits > prev_hits {
+                                        self.stats.hint_hits += 1;
+                                    }
+                                }
+                                let _ = prev_hits;
+                                match result {
+                                    Some(v) => v.clone(),
+                                    None => stop!(Reason::Member(name.clone())),
+                                }
+                            }
+                            Value::Frozen(h) => {
+                                let h = *h;
+                                checked!(self.frozen_member(h, name))
+                            }
+                            Value::Task(th)
+                                if matches!(
+                                    name.as_str(),
+                                    "cancel" | "detach" | "deliver_after"
+                                ) =>
+                            {
+                                let tid = checked!(self.heap.task(*th)).id;
+                                if let Some(Code::Eval {
+                                    op: Op::CallDyn,
+                                    dst: call_dst,
+                                    args: call_args,
+                                    ..
+                                }) = code.get(pc as usize + 1)
+                                    && call_args.first() == Some(d)
+                                {
+                                    let out = match name.as_str() {
+                                        "cancel" => Value::Bool(self.cancel_task(tid)),
+                                        "detach" => Value::Bool(self.detach_task(tid)),
+                                        "deliver_after" => {
+                                            let frames = match call_args
+                                                .get(1)
+                                                .map(|r| &self.regs[base + *r as usize])
+                                            {
+                                                Some(Value::Frames(n)) | Some(Value::Int(n))
+                                                    if *n >= 0 =>
+                                                {
+                                                    *n as u64
+                                                }
+                                                _ => stop!(Reason::Invalid),
+                                            };
+                                            Value::Bool(self.set_task_deliver_after(tid, frames))
+                                        }
+                                        _ => unreachable!(),
+                                    };
+                                    self.regs[base + *call_dst as usize] = out;
+                                    pc += 2;
+                                    continue;
+                                }
+                                stop!(Reason::Member(name.clone()))
+                            }
+                            other => {
+                                let other = other.clone();
+                                match self.list_method(&other, name) {
+                                    Some(bound) => checked!(bound),
+                                    None => checked!(self.member(&other, name)),
+                                }
+                            }
+                        };
+                        (*d, value)
+                    }
+                    Code::Function(d, f) => {
+                        let slot = p.function_slot(*f);
+                        let cache = &mut self.functions[slot as usize];
+                        let h = match cache {
+                            Some(h) => *h,
+                            None => {
+                                let h = checked!(self.heap.alloc_closure(ClosureData {
+                                    function: slot,
+                                    captures: vec![]
+                                }));
+                                *cache = Some(h);
+                                h
+                            }
+                        };
+                        (*d, Value::Closure(h))
+                    }
+                    Code::AddInt(d, l, r) => {
+                        int_op!(d, l, r, Add, |a, b| Value::Int(a.wrapping_add(b)))
+                    }
+                    Code::SubInt(d, l, r) => {
+                        int_op!(d, l, r, Sub, |a, b| Value::Int(a.wrapping_sub(b)))
+                    }
+                    Code::MulInt(d, l, r) => {
+                        int_op!(d, l, r, Mul, |a, b| Value::Int(a.wrapping_mul(b)))
+                    }
+                    Code::EqInt(d, l, r) => int_op!(d, l, r, Eq, |a, b| Value::Bool(a == b)),
+                    Code::NeInt(d, l, r) => int_op!(d, l, r, Ne, |a, b| Value::Bool(a != b)),
+                    Code::LtInt(d, l, r) => int_op!(d, l, r, Lt, |a, b| Value::Bool(a < b)),
+                    Code::LeInt(d, l, r) => int_op!(d, l, r, Le, |a, b| Value::Bool(a <= b)),
+                    Code::GtInt(d, l, r) => int_op!(d, l, r, Gt, |a, b| Value::Bool(a > b)),
+                    Code::GeInt(d, l, r) => int_op!(d, l, r, Ge, |a, b| Value::Bool(a >= b)),
+                    Code::AddF32(d, l, r) => float_op!(F32, d, l, r, Add, |a, b| a + b),
+                    Code::SubF32(d, l, r) => float_op!(F32, d, l, r, Sub, |a, b| a - b),
+                    Code::MulF32(d, l, r) => float_op!(F32, d, l, r, Mul, |a, b| a * b),
+                    Code::DivF32(d, l, r) => float_op!(F32, d, l, r, Div, |a, b| a / b),
+                    Code::AddF64(d, l, r) => float_op!(F64, d, l, r, Add, |a, b| a + b),
+                    Code::SubF64(d, l, r) => float_op!(F64, d, l, r, Sub, |a, b| a - b),
+                    Code::MulF64(d, l, r) => float_op!(F64, d, l, r, Mul, |a, b| a * b),
+                    Code::DivF64(d, l, r) => float_op!(F64, d, l, r, Div, |a, b| a / b),
+                    Code::LoadSlot(d, obj, class, slot) => {
+                        (*d, checked!(self.load_slot(p, reg(obj), *class, *slot)))
+                    }
+                    Code::StoreSlot(obj, val, class, slot) => {
+                        checked!(self.store_slot(p, base, [*obj, *val], *class, *slot));
+                        pc += 1;
+                        continue;
+                    }
+                    Code::CallStatic { target, args, dst } => {
+                        self.frames.last_mut().unwrap().pc = pc;
+                        if self.native_ready(*target) {
+                            match self.call_native_regs(*target, base, args, None) {
+                                Some(native::Entered::Value(v)) => {
+                                    self.regs[base + *dst as usize] = v;
+                                    pc += 1;
+                                    continue;
+                                }
+                                Some(native::Entered::Fault(e)) => stop!(e),
+                                _ => {}
+                            }
+                        }
+                        checked!(self.call_static(p, base, *target, args));
+                        continue 'frames;
+                    }
+                    Code::BufLoad(d, buf, index, elem, _) => {
+                        let value = checked!(self.buf_load(reg(buf), reg(index), *elem));
+                        self.regs[base + *d as usize] = value;
+                        pc += 1;
+                        continue;
+                    }
+                    Code::BufStore(buf, index, val, elem, _) => {
+                        checked!(self.buf_store(base, [*buf, *index, *val], *elem));
+                        pc += 1;
+                        continue;
+                    }
+                    Code::BufLen(d, buf) => {
+                        let Value::Buffer(h) = reg(buf) else {
+                            stop!(Reason::Invalid)
+                        };
+                        let length = checked!(self.heap.buffer(*h)).len();
+                        (*d, Value::Int(length as i64))
+                    }
+                    Code::Vec2(d, x, y) => {
+                        let (&Value::F32(x), &Value::F32(y)) = (reg(x), reg(y)) else {
+                            stop!(Reason::Invalid)
+                        };
+                        (*d, Value::Vec2([x, y]))
+                    }
+                    Code::Vec3(d, x, y, z) => {
+                        let (&Value::F32(x), &Value::F32(y), &Value::F32(z)) =
+                            (reg(x), reg(y), reg(z))
+                        else {
+                            stop!(Reason::Invalid)
+                        };
+                        (*d, Value::Vec3([x, y, z]))
+                    }
+                    Code::Vec4(d, x, y, z, w) => {
+                        let (&Value::F32(x), &Value::F32(y), &Value::F32(z), &Value::F32(w)) =
+                            (reg(x), reg(y), reg(z), reg(w))
+                        else {
+                            stop!(Reason::Invalid)
+                        };
+                        (*d, Value::Vec4([x, y, z, w].into()))
+                    }
+                    Code::VecLane(d, v, lane) => {
+                        match reg(v).lanes().and_then(|l| l.get(*lane as usize)) {
+                            Some(&x) => (*d, Value::F32(x)),
+                            None => stop!(Reason::Invalid),
+                        }
+                    }
+                    Code::MakeVariantTag {
+                        dst,
+                        enum_id,
+                        tag,
+                        args,
+                    } => (
+                        *dst,
+                        checked!(self.make_variant(p, base, args, *enum_id, *tag)),
+                    ),
+                    Code::VariantTagEq(d, v, tag) => {
+                        (*d, Value::Bool(checked!(self.variant_is(p, reg(v), *tag))))
+                    }
+                    Code::VariantPayload(d, v, index) => {
+                        (*d, checked!(self.variant_payload(reg(v), *index)))
+                    }
+                    Code::Binary(d, l, r, op) => {
+                        let (a, b) = (reg(l), reg(r));
+                        use hidl_compiler::mir::Binary::*;
+                        match (a, b) {
+                            (Value::Int(a), Value::Int(b)) => {
+                                #[cfg(feature = "vm-stats")]
+                                {
+                                    self.stats.integer_ops += 1;
+                                }
+                                self.regs[base + *d as usize] = match op {
+                                    Lt => Value::Bool(a < b),
+                                    Gt => Value::Bool(a > b),
+                                    Eq => Value::Bool(a == b),
+                                    Ne => Value::Bool(a != b),
+                                    Le => Value::Bool(a <= b),
+                                    Ge => Value::Bool(a >= b),
+                                    _ => match op.integer(*a, *b) {
+                                        Ok(v) => Value::Int(v),
+                                        Err(_) => stop!(Reason::Zero(*a, *b)),
+                                    },
+                                };
+                                pc += 1;
+                                continue;
+                            }
+                            (Value::F64(a), Value::F64(b)) => {
+                                self.regs[base + *d as usize] = match op {
+                                    Add => {
+                                        let v = *a + *b;
+                                        Value::F64(crate::canonical_f64(v))
+                                    }
+                                    Sub => {
+                                        let v = *a - *b;
+                                        Value::F64(crate::canonical_f64(v))
+                                    }
+                                    Mul => {
+                                        let v = *a * *b;
+                                        Value::F64(crate::canonical_f64(v))
+                                    }
+                                    Div => {
+                                        let v = *a / *b;
+                                        Value::F64(crate::canonical_f64(v))
+                                    }
+                                    Rem => {
+                                        let v = *a % *b;
+                                        Value::F64(crate::canonical_f64(v))
+                                    }
+                                    Lt => Value::Bool(*a < *b),
+                                    Gt => Value::Bool(*a > *b),
+                                    Le => Value::Bool(*a <= *b),
+                                    Ge => Value::Bool(*a >= *b),
+                                    Eq => Value::Bool(*a == *b),
+                                    Ne => Value::Bool(*a != *b),
+                                };
+                                pc += 1;
+                                continue;
+                            }
+                            (Value::F32(a), Value::F32(b)) => {
+                                self.regs[base + *d as usize] = match op {
+                                    Add => {
+                                        let v = *a + *b;
+                                        Value::F32(crate::canonical_f32(v))
+                                    }
+                                    Sub => {
+                                        let v = *a - *b;
+                                        Value::F32(crate::canonical_f32(v))
+                                    }
+                                    Mul => {
+                                        let v = *a * *b;
+                                        Value::F32(crate::canonical_f32(v))
+                                    }
+                                    Div => {
+                                        let v = *a / *b;
+                                        Value::F32(crate::canonical_f32(v))
+                                    }
+                                    Rem => {
+                                        let v = *a % *b;
+                                        Value::F32(crate::canonical_f32(v))
+                                    }
+                                    Lt => Value::Bool(*a < *b),
+                                    Gt => Value::Bool(*a > *b),
+                                    Le => Value::Bool(*a <= *b),
+                                    Ge => Value::Bool(*a >= *b),
+                                    Eq => Value::Bool(*a == *b),
+                                    Ne => Value::Bool(*a != *b),
+                                };
+                                pc += 1;
+                                continue;
+                            }
+                            (Value::Vec2(a), Value::Vec2(b)) if matches!(op, Add | Sub) => {
+                                let (x, y) = if *op == Add {
+                                    (a[0] + b[0], a[1] + b[1])
+                                } else {
+                                    (a[0] - b[0], a[1] - b[1])
+                                };
+                                let cx = crate::canonical_f32(x);
+                                let cy = crate::canonical_f32(y);
+                                self.regs[base + *d as usize] = Value::Vec2([cx, cy]);
+                                pc += 1;
+                                continue;
+                            }
+                            (Value::Vec2(a), Value::F32(s)) if matches!(op, Mul | Div) => {
+                                let (x, y) = if *op == Mul {
+                                    (a[0] * *s, a[1] * *s)
+                                } else {
+                                    (a[0] / *s, a[1] / *s)
+                                };
+                                let cx = crate::canonical_f32(x);
+                                let cy = crate::canonical_f32(y);
+                                self.regs[base + *d as usize] = Value::Vec2([cx, cy]);
+                                pc += 1;
+                                continue;
+                            }
+                            (Value::Vec3(a), Value::Vec3(b)) if matches!(op, Add | Sub) => {
+                                let (x, y, z) = if *op == Add {
+                                    (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+                                } else {
+                                    (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+                                };
+                                let cx = crate::canonical_f32(x);
+                                let cy = crate::canonical_f32(y);
+                                let cz = crate::canonical_f32(z);
+                                self.regs[base + *d as usize] = Value::Vec3([cx, cy, cz]);
+                                pc += 1;
+                                continue;
+                            }
+                            (Value::Vec3(a), Value::F32(s)) if matches!(op, Mul | Div) => {
+                                let (x, y, z) = if *op == Mul {
+                                    (a[0] * *s, a[1] * *s, a[2] * *s)
+                                } else {
+                                    (a[0] / *s, a[1] / *s, a[2] / *s)
+                                };
+                                let cx = crate::canonical_f32(x);
+                                let cy = crate::canonical_f32(y);
+                                let cz = crate::canonical_f32(z);
+                                self.regs[base + *d as usize] = Value::Vec3([cx, cy, cz]);
+                                pc += 1;
+                                continue;
+                            }
+                            _ => (*d, checked!(self.binary_slow(*op, a, b))),
+                        }
+                    }
+                    Code::Eval {
+                        op: Op::List,
+                        dst,
+                        args,
+                        ..
+                    } => {
+                        let items = args.iter().map(|&r| self.regs[base + r as usize].clone());
+                        let list = checked!(self.heap.list_literal(items));
+                        #[cfg(feature = "vm-stats")]
+                        {
+                            self.stats.lists += 1;
+                            self.stats.list_capacity += self.heap.list_capacity(list) as u64;
+                        }
+                        self.regs[base + *dst as usize] = Value::List(list);
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Eval {
+                        op: Op::TryEnter,
+                        dst,
+                        ..
+                    } => {
+                        if self.handlers.try_reserve(1).is_err() {
+                            stop!(Reason::Heap)
+                        }
+                        self.handlers.push(Handler {
+                            frame: (self.frames.len() - 1) as u32,
+                            pc,
+                            dst: *dst,
+                        });
+                        self.regs[base + *dst as usize] = Value::Bool(true);
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Eval {
+                        op: Op::TryLeave,
+                        dst,
+                        ..
+                    } => {
+                        let depth = (self.frames.len() - 1) as u32;
+                        match self.handlers.last() {
+                            Some(h) if h.frame == depth => {
+                                self.handlers.pop();
+                            }
+                            _ => stop!(Reason::Invalid),
+                        }
+                        self.regs[base + *dst as usize] = Value::Null;
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Eval { op, ty, dst, args } => {
+                        if matches!(op, Op::Yield | Op::TryYield)
+                            && let Value::Task(th) = *reg(&args[0])
+                        {
+                            let tid = checked!(self.heap.task(th)).id;
+                            let status = self.concurrency.tasks.get(&tid).map(|r| r.status.clone());
+                            match status {
+                                Some(crate::task::TaskStatus::Completed(pv)) => {
+                                    let val = checked!(pv.into_heap(&mut self.heap));
+                                    let result = if matches!(op, Op::TryYield) {
+                                        let pair = checked!(
+                                            self.heap.list_from(vec![Value::Bool(true), val])
+                                        );
+                                        Value::Tuple(pair)
+                                    } else {
+                                        val
+                                    };
+                                    (*dst, result)
+                                }
+                                Some(
+                                    crate::task::TaskStatus::Failed(_)
+                                    | crate::task::TaskStatus::Cancelled
+                                    | crate::task::TaskStatus::TimedOut,
+                                ) => {
+                                    if matches!(op, Op::TryYield) {
+                                        let pair = checked!(
+                                            self.heap
+                                                .list_from(vec![Value::Bool(false), Value::Null])
+                                        );
+                                        (*dst, Value::Tuple(pair))
+                                    } else {
+                                        stop!(Reason::FailedAwait)
+                                    }
+                                }
+                                Some(crate::task::TaskStatus::Running) | None => {
+                                    let wait_token = checked!(self.pending());
+                                    let Value::Coroutine(wh) = wait_token else {
+                                        unreachable!()
+                                    };
+                                    self.frames.last_mut().unwrap().pc = pc;
+                                    let res = self.suspend(wh);
+                                    if let Err(Trap::Suspended(coro)) = res {
+                                        self.concurrency.task_waiters.push((coro, tid));
+                                    }
+                                    return res;
+                                }
+                            }
+                        } else if matches!(op, Op::Yield | Op::TryYield)
+                            && let Value::Coroutine(h) = *reg(&args[0])
+                        {
+                            if checked!(self.heap.coroutine(h)).version != 0 {
+                                stop!(Reason::Invalid)
+                            }
+                            let timer = checked!(self.remaining_timer(h));
+                            if !timer.is_some_and(TimerDelay::elapsed) {
+                                self.frames.last_mut().unwrap().pc = pc;
+                                return self.suspend(h);
+                            }
+                            let result = if matches!(op, Op::TryYield) {
+                                let pair = checked!(
+                                    self.heap.list_from(vec![Value::Bool(true), Value::Null])
+                                );
+                                Value::Tuple(pair)
+                            } else {
+                                Value::Null
+                            };
+                            (*dst, result)
+                        } else {
+                            (*dst, checked!(self.eval(op, *ty, base, args)))
+                        }
+                    }
+                };
+                if value.is_reference() {
+                    checked!(self.heap.validate(&value));
+                }
+                self.regs[base + dst as usize] = value;
+                pc += 1;
+            }
+        }
+    }
+}

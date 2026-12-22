@@ -1,0 +1,20 @@
+namespace Lists.Bodies;
+
+class Body {
+    var position: vec3 = vec3(0.0, 0.0, 0.0);
+    var velocity: vec3 = vec3(1.0, 2.0, 3.0);
+}
+
+func tick(bodies: list<Body>, dt: f32) {
+    for (b in bodies) {
+        b.position = b.position + b.velocity * dt;
+    }
+}
+
+func join(words: list<text>): int {
+    var n: int = 0;
+    for (w in words) {
+        n += 1;
+    }
+    return n;
+}

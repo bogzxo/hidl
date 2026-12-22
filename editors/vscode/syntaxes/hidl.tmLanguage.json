@@ -1,0 +1,176 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "HIDL v1",
+  "scopeName": "source.hidl",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#annotations" },
+    { "include": "#strings" },
+    { "include": "#locale-keys" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.hidl",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.hidl",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.hidl",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "annotations": {
+      "patterns": [
+        {
+          "name": "meta.annotation.hidl",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*",
+          "captures": {
+            "0": { "name": "storage.type.annotation.hidl" }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.interpolated.hidl",
+          "begin": "\\$\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.hidl",
+              "match": "\\\\.|\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.embedded.expression.hidl",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.hidl" } },
+              "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.hidl" } },
+              "patterns": [{ "include": "$self" }]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.hidl",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.hidl",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "locale-keys": {
+      "patterns": [
+        {
+          "name": "constant.other.locale.hidl",
+          "match": "\\$\\.(?:[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)?"
+        },
+        {
+          "name": "constant.other.locale.hidl",
+          "match": "\\$[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.color.hex.hidl",
+          "match": "\\b0x[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\\b"
+        },
+        {
+          "name": "constant.numeric.hex.hidl",
+          "match": "\\b0x[0-9a-fA-F_]+\\b"
+        },
+        {
+          "name": "constant.numeric.size.hidl",
+          "match": "\\b\\d+(?:\\.\\d+)?x\\d+(?:\\.\\d+)?\\b"
+        },
+        {
+          "name": "constant.numeric.unit.hidl",
+          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:px|%|em|pt|deg|fr|ms|s)\\b"
+        },
+        {
+          "name": "constant.numeric.float.hidl",
+          "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.hidl",
+          "match": "\\b\\d[\\d_]*\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.hidl",
+          "match": "\\b(if|else|for|in|while|return|switch|when|await|try|break|continue|match|on)\\b"
+        },
+        {
+          "name": "keyword.declaration.hidl",
+          "match": "\\b(namespace|using|import|from|shape|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|version|comptime|macro|annotation|generator|generate|quote|func|let|var|const|table|uses|loose|project|migrate)\\b"
+        },
+        {
+          "name": "storage.modifier.hidl",
+          "match": "\\b(open|abstract|override|public|internal|private|static)\\b"
+        },
+        {
+          "name": "keyword.operator.word.hidl",
+          "match": "\\b(new|with|ref|as|nameof|where|at|it)\\b"
+        },
+        {
+          "name": "constant.language.hidl",
+          "match": "\\b(true|false|null|this)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.hidl",
+          "match": "\\b(int|i32|i64|f32|f64|float|bool|text|color|frames|path|unit|dynamic|list|map)\\b"
+        },
+        {
+          "name": "entity.name.type.hidl",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.macro.hidl",
+          "match": "\\b[a-z_][A-Za-z0-9_]*!"
+        },
+        {
+          "name": "entity.name.function.hidl",
+          "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.hidl",
+          "match": "<=>|=>|\\.\\.|\\?\\.|\\?\\?|==|!=|<=|>=|\\+=|-=|\\*=|/=|&&|\\|\\||[+\\-*/%=<>!&|?:]"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+func later() {
+    var count: int = 0;
+    let increment = () => { count += 1; };
+    await wait(40fr);
+    increment();
+    let message = try await fetch_text() else "offline";
+    (count, message)
+}

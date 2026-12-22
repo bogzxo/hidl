@@ -1,0 +1,343 @@
+# The HIDL standard library
+
+This is the developer guide to the system library in `hidl-std`. `core.md` in this folder
+covers the older pure functions (`core.math`, `core.text`, `core.list`, `core.map` and so
+on). The authoritative list of functions is `hidl_std::catalog()`; the signatures below
+were taken from it.
+
+## Reaching a function
+
+All functions live under the sealed `core` namespace. Three spellings reach the same one,
+and a declaration of your own with the same name always wins.
+
+```hor
+core.json.parse(text)   // canonical, always available
+std.json.parse(text)    // `std` is an alias for the `core` root
+json.parse(text)        // bare module name
+```
+
+Bare names exist for `math`, `json`, `hor`, `hidl`, `toml`, `csv`, `archive`, `compress`,
+`net`, `http`, `ws`, `fs`, `path`, `regex`, `crypto`, `time`, `env`, `process`, `ffi`,
+`log` and `random`, and for `print` and `println`. `text`, `list`, `map`, `format`,
+`value` and `color` are reached through `core.` or `std.` only. A name that a host declares
+as an effect keeps the host's meaning.
+
+## Capabilities
+
+A function exists in a machine only when every capability it needs was granted. Calling an
+ungranted function faults at the call site, and `try ... else ...` recovers.
+
+| Capability | Name in `uses` | Grants |
+|---|---|---|
+| none | | `json`, `hor`, `toml`, `csv`, `compress`, `regex`, hashing and encoding in `crypto`, lexical `path`, in-memory `archive` |
+| `Fs` | `fs` | `fs`, `path.absolute`, the file functions of `json`, `hor` and `archive` |
+| `Net` | `net` | `net`, `http`, `ws` (`http.download`, `http.file_response` and `server.static_dir` need `fs` too) |
+| `Process` | `process` | `process` |
+| `Env` | `env` | `env` |
+| `Clock` | `clock` or `time` | `time` |
+| `Entropy` | `entropy` or `random` | `crypto.uuid_v4`, `crypto.random_*` |
+| `Ffi` | `ffi` | `ffi` |
+| `Ui` | `ui` | `core.ui` |
+
+`log` is accepted in `uses` and ignored, because printing is always available.
+
+### With the `hidl` command
+
+`hidl run`, `test`, `build` and `debug` grant everything, with large data limits, unless:
+
+- the project manifest has `uses: [...]`, which grants exactly those (plus `ui` for a
+  project with an entry scene); an unknown name is error `R001`, or
+- `--sandbox` is given (`run`, `test`, `debug`), which grants the pure modules only.
+
+Recording and replay grant only the UI. Editor services (completion, live values) never
+grant anything.
+
+Note that a manifest without `uses` gives a program full access to the machine of the
+person who runs it.
+
+### In a Rust host
+
+```rust
+let mut vm = Vm::load(program)?;
+let mut caps = hidl_std::Capabilities::default(); // pure modules, sandbox limits
+caps.fs = true;
+caps.net = true;
+hidl_std::install(&mut vm, caps)?;
+let result = vm.call(main, &[]);
+hidl_std::run_event_loop(&mut vm)?; // serves `http.serve` registrations, if any
+```
+
+Also public: `Capabilities::{sandboxed, full, desktop, with_ui, with_sys, from_names,
+allows}`, `Limits::{SANDBOX, HOST}` (field `Capabilities::limits`),
+`run_event_loop_with(vm, between)` to drain output between requests,
+`set_project_root`, `env::set_script_args`, `catalog()` and `handle_kinds()`.
+
+Limits are kept per thread and set by each `install`.
+
+| Limit | `SANDBOX` | `HOST` |
+|---|---|---|
+| text | 1 MiB | 64 MiB |
+| items | 65,536 | 4,194,304 |
+| depth | 48 | 128 |
+| bytes read or produced | 1 MiB | 1 GiB |
+
+## Conventions
+
+- A failed operation faults with `V007` and a message such as
+  `fs.read_text: C:\x.txt: ...`. Recover with `try ... else ...`. Functions named
+  `try_*` return `null` instead.
+- Byte data is `Buffer<u8>`. Parameters that take bytes also take text.
+- A trailing `?` marks an optional argument.
+- Records that functions return are objects with `snake_case` fields.
+
+## Data: `json`, `hor`, `toml`, `csv`
+
+```
+json.parse(source)            json.try_parse(source)
+json.stringify(value)         json.stringify_pretty(value)
+json.encode(value, options)   options: pretty, bytes ("base64" | "array"), tagged
+json.get_path(value, pointer) RFC 6901, null when absent
+json.read_file(path)          json.write_file(path, value, pretty?)        [fs]
+
+hor.encode(value)             hor.encode_pretty(value)
+hor.decode(text)              hor.try_decode(text)
+hor.apply(target, data)       copy matching fields onto a live object
+hor.save(path, value)         hor.load(path)          hor.try_load(path)   [fs]
+
+toml.parse(source)            toml.try_parse(source)  toml.stringify(value)
+csv.parse(source, options?)   options: headers, delimiter, trim
+csv.stringify(rows, options?)
+```
+
+`core.hidl.parse` and `core.hidl.stringify` remain as before.
+
+`hor` writes values as HIDL data text and reads it back without running any code: shapes,
+class instances (data fields only), enum variants, vectors, `Buffer<u8>`, unit numbers
+and versions. To get a saved class instance back with its methods, construct one and call
+`hor.apply(instance, hor.load(path))`. An unknown type name decodes to an object with a
+`$type` field.
+
+Limits of `hor`: nesting is capped by the parser at 64 even with host limits; an `f32`
+reads back as `float`; a one-element tuple is written as a list.
+
+## `compress`, `archive`
+
+```
+compress.gzip(data, level?)     compress.gunzip(data)
+compress.deflate(data, level?)  compress.inflate(data)
+compress.zlib(data, level?)     compress.unzlib(data)
+compress.lz4(data)              compress.unlz4(data)        compress.to_text(data)
+
+archive.create_zip(entries)     archive.read_zip(data)
+archive.zip_dir(src_dir, dst_zip)          archive.unzip(src_zip, dst_dir)          [fs]
+archive.list_zip(src_zip)                  archive.read_zip_entry(src_zip, entry)   [fs]
+archive.read_zip_text(src_zip, entry)                                               [fs]
+archive.tar_gz_dir(src_dir, dst_file)      archive.tar_dir(src_dir, dst_file)       [fs]
+archive.untar_gz(src_file, dst_dir)        archive.untar(src_file, dst_dir)         [fs]
+archive.list_tar_gz(src_file)              archive.list_tar(src_file)               [fs]
+```
+
+Extraction refuses absolute paths, drive and UNC prefixes, `..`, links and names Windows
+would rewrite. Decompressed output is bounded by the byte limit.
+
+## `regex`, `crypto`, `path`
+
+```
+regex.is_match(pattern, subject)     regex.find(pattern, subject)
+regex.find_all(pattern, subject)     regex.captures(pattern, subject)
+regex.captures_all(pattern, subject) regex.split(pattern, subject)
+regex.replace(pattern, subject, replacement)
+regex.replace_all(pattern, subject, replacement)
+regex.escape(subject)
+```
+
+Note the order: pattern, then subject, then replacement. Match offsets count Unicode scalar
+values.
+
+```
+crypto.sha256(data)   crypto.sha512(data)   crypto.blake3(data)     hex text
+crypto.sha256_bytes(data)                   crypto.blake3_bytes(data)
+crypto.hmac_sha256(key, data)               crypto.constant_time_eq(a, b)
+crypto.base64_encode(data)                  crypto.base64_decode(encoded)
+crypto.base64url_encode(data)               crypto.base64url_decode(encoded)
+crypto.hex_encode(data)                     crypto.hex_decode(encoded)
+crypto.uuid_v4()  crypto.random_bytes(count)  crypto.random_int(min, max)  crypto.random_float()   [entropy]
+
+path.join(a, b)     path.join_all(parts)   path.dirname(path)   path.basename(path)
+path.stem(path)     path.ext(path)         path.with_ext(path, ext)
+path.normalize(path)  path.is_absolute(path)  path.relative(path, base)
+path.separator()    path.absolute(path)  [fs]
+```
+
+## `fs`, `time`, `env`, `process`
+
+```
+fs.read_text(path)        fs.try_read_text(path)    fs.read_bytes(path)   fs.read_lines(path)
+fs.write_text(path, content, atomic?)   fs.write_bytes(path, data, atomic?)
+fs.append_text(path, content)
+fs.exists(path)           fs.is_file(path)          fs.is_dir(path)
+fs.mkdir_all(path)        fs.remove_file(path)      fs.remove_dir(path, recursive?)
+fs.copy(from, to)         fs.rename(from, to)
+fs.list_dir(path)         fs.walk(path, max_depth?) fs.glob(pattern)      fs.stat(path)
+fs.temp_dir()             fs.temp_file(prefix?)
+
+time.now_ms()  time.now_iso()  time.format(unix_ms, pattern)  time.parse_iso(iso)
+time.instant_ns()  time.elapsed_ms(start_ns)  time.sleep_ms(ms)
+
+env.get(name)  env.vars()  env.args()  env.cwd()  env.exe()  env.os()  env.arch()
+
+process.run(cmd, args, options?)   process.id()
+```
+
+`process.run` never uses a shell, and on Windows refuses `.bat` and `.cmd` files. Options:
+`cwd`, `env`, `stdin`, `timeout_ms`. It returns `{ status, ok, stdout, stderr }`.
+
+## `net`
+
+```
+net.tcp_connect(addr, timeout_ms?)   net.tcp_listen(addr)
+net.udp_bind(addr)                   net.resolve(host_port)
+```
+
+Handles have bound methods; `stream.read(64)` is `net.tcp_read(stream, 64)`.
+
+| Handle | Methods |
+|---|---|
+| `TcpListener` | `accept(timeout_ms?)`, `local_addr()`, `close()` |
+| `TcpStream` | `read(max_bytes)`, `read_exact(n)`, `read_line()`, `read_text(max_bytes)`, `write(data)`, `write_bytes(buffer)`, `flush()`, `set_timeout(ms)`, `set_nodelay(enabled)`, `peer_addr()`, `local_addr()`, `shutdown()`, `close()` |
+| `UdpSocket` | `send_to(data, addr)`, `recv_from(max_bytes, timeout_ms?)`, `set_broadcast(enabled)`, `local_addr()`, `close()` |
+
+Connect times out after 10 s and reads and writes after 30 s unless changed.
+`shutdown()` stops sending only. Name resolution has no timeout.
+
+## `http` client and `ws`
+
+```
+http.get(url, headers?)     http.delete(url, headers?)    http.head(url, headers?)
+http.post(url, body, headers?)   http.put(url, body, headers?)   http.patch(url, body, headers?)
+http.post_json(url, value, headers?)   http.put_json(url, value, headers?)
+http.request(options)       method, url, headers, body, json, timeout_ms, follow_redirects
+http.download(url, dest_path)                                                    [net, fs]
+ws.connect(url, headers?)
+```
+
+A response is `{ status, ok, headers, body, bytes }` with a `json()` method. An HTTP error
+status is a normal response with `ok` false. `body` is `null` when longer than the text
+limit; `bytes` still holds the data.
+
+A `WebSocket` has `send_text(text)`, `send_bytes(data)`, `recv(timeout_ms?)` (returns
+`{ kind, text, bytes }` or `null`), `ping()` and `close()`.
+
+## `http` server
+
+Polled mode, for a script that owns its loop:
+
+```hor
+let srv = http.listen("127.0.0.1:0");
+srv.route("GET", "/api/items/:id", "get_item");
+srv.static_dir("/assets", "./public");
+srv.cors("*");
+let req = srv.next_request(250);          // null on timeout
+if (req != null) {
+    srv.respond(req.id, http.json_response(200, new { id: req.params.id }));
+}
+```
+
+Handler mode: `http.serve` registers the server and returns, and the host serves it after
+`main` returns until every server is closed.
+
+```hor
+func main(): int {
+    http.serve("127.0.0.1:8080", new {
+        "GET /api/items/:id": req => http.json_response(200, new { id: req.params.id }),
+        "POST /api/items": req => http.json_response(201, req.json()),
+        "GET /health": req => "ok",
+    });
+    0
+}
+```
+
+```
+http.listen(addr)   http.serve(addr, routes_or_handler)   http.stop_all()
+server: route(method, pattern, name), static_dir(url_prefix, dir), cors(origin, options?),
+        next_request(timeout_ms), respond(request_id, response), pending(), close()
+http.text_response(status, text)     http.html_response(status, html)
+http.json_response(status, value)    http.hor_response(status, value)
+http.bytes_response(status, data, content_type)
+http.redirect(url, status?)          http.response(options)
+http.file_response(path)                                                         [net, fs]
+```
+
+A request is `{ id, method, path, query, params, route, headers, body, bytes,
+remote_addr }` with `json()` and `respond(response)` methods. A handler may return a
+response, text (sent as `text/plain`) or any other value (sent as JSON with status 200).
+Patterns take `:name` segments and a trailing `*rest`.
+
+Limitations: the event loop is single-threaded and `tiny_http` has no write timeout, so a
+client that reads slowly delays the others. Handlers cannot use `await` (they answer 500).
+The server has no TLS. `hidl test` and the debugger do not run the event loop, so
+`http.serve` servers do not serve there.
+
+## Native plugins: `ffi`
+
+A plugin is a Rust `cdylib` that can use any crates.io dependency.
+
+```rust
+use hidl_plugin_sdk::prelude::*;
+
+fn slugify(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Text(slug::slugify(args.text(0)?)))
+}
+
+hidl_plugin! {
+    name: "textkit",
+    version: "0.1.0",
+    functions: [
+        slugify(title: text) -> text: "Lower-case, dash-separated form of a title.",
+    ]
+}
+```
+
+```
+hidl plugin new textkit      scaffold plugins/textkit/
+hidl plugin build [name]     build, copy to .hidl/plugins/, write plugins/textkit.hor
+hidl plugin list             print the functions of every built plugin
+```
+
+`project.hor` needs `rust_plugins: [textkit]`, and `ffi` in `uses` if `uses` is present.
+`hidl run`, `test`, `build` and `debug` build a missing or stale plugin when `cargo` is
+available. Scripts call a plugin through the generated module
+(`using <Root>.Plugins.textkit;`) or directly:
+
+```hor
+println(ffi.plugin("textkit").call("slugify", ["Hello, World!"]));
+```
+
+`ffi.load(path)` loads a library by path. A `Library` handle has `call(function, args)`,
+`functions()`, `has(function)` and `close()`. Only the root project's plugins are built and
+found by name.
+
+The boundary is a C ABI (`HidlPluginV1`): values cross as JSON, bytes as
+`{"$bytes": "<base64>"}`, and no allocator or Rust ABI is shared. A panic in a plugin comes
+back as an error, though Rust's panic message still reaches standard error.
+
+On Windows, `link.exe` fails (`LNK1104`) when a project lies so deep that build paths pass
+260 characters.
+
+Loading a native library runs its code with the rights of the process.
+
+## Threads
+
+Handles belong to the thread that made them, so `net`, `http`, `ws` and `ffi` calls are
+rejected in `thread func` bodies.
+
+## Extending the library
+
+1. Write `fn name(h: &mut Heap, a: &[V]) -> Result<V>` with the readers and builders in
+   `support.rs`. Report failures with `fail("module.name", detail)`.
+2. Add an `export!` or `export_opt!` line to the group with the right capabilities.
+3. Add a line to the module's `DOCS`; completion, hover and signature help use it.
+4. Add a test that calls it from HIDL source.
+
+A new module needs `GROUPS` and `DOCS`, an entry in `MODULES` in `lib.rs`, and its name in
+`hidl_compiler::STD_MODULES` and in `BUILTINS` in `hidl-compiler/src/walk.rs`.

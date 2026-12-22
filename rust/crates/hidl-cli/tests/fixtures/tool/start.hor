@@ -1,0 +1,8 @@
+namespace Tool.Commands;
+using Core.Items;
+func start(args: list<text>): int {
+    let size: int = args.length;
+    size + visible
+}
+func test_external(): bool => visible == 2;
+func test_text(): bool => core.text.upper("ß") == "SS";

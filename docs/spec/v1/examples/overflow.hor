@@ -1,0 +1,6 @@
+let minimum = -9_223_372_036_854_775_808;
+let negated = -minimum;
+let divided = minimum / -1;
+let product = 9_223_372_036_854_775_807 * 2;
+let rem = minimum % -1;
+let floating = 1.0 / 0.0;

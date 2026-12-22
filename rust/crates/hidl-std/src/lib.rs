@@ -1,0 +1,412 @@
+#![doc = include_str!("../../../../docs/agent/runtime/core.md")]
+use hidl_runtime::{
+    Fields, Heap, Value as V, Vm,
+    bindings::{Error, Export, Result},
+};
+
+const LIMIT: usize = 1 << 20;
+const ITEMS: usize = 65536;
+const SIZE: Error = Error::Data("core limit exceeded");
+
+/// Optional capability domains beyond the pure core library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Capability {
+    Sys,
+    Ui,
+    Fs,
+    Net,
+    Process,
+    Env,
+    Clock,
+    Entropy,
+    Ffi,
+}
+
+/// Empty by default. The pure library cannot reach the file system, the network,
+/// processes, the environment, the clock, entropy, native libraries or the UI.
+#[derive(Default)]
+#[non_exhaustive]
+pub struct Capabilities {
+    pub sys: Option<sys::System>,
+    pub ui: bool,
+    pub fs: bool,
+    pub net: bool,
+    pub process: bool,
+    pub env: bool,
+    pub clock: bool,
+    pub entropy: bool,
+    pub ffi: bool,
+    /// Data limits. `None` keeps the sandbox limits (1 MiB text, 65,536 items, depth 48).
+    pub limits: Option<Limits>,
+}
+impl Capabilities {
+    pub fn with_sys(system: sys::System) -> Self {
+        Self {
+            sys: Some(system),
+            ..Self::default()
+        }
+    }
+    pub fn with_ui() -> Self {
+        Self {
+            ui: true,
+            ..Self::default()
+        }
+    }
+    /// UI only, as before.
+    pub fn desktop() -> Self {
+        Self::with_ui()
+    }
+    /// Pure modules only. Same as `default()`.
+    pub fn sandboxed() -> Self {
+        Self::default()
+    }
+    /// Everything except `sys`, with the host data limits.
+    pub fn full() -> Self {
+        Self {
+            sys: None,
+            ui: true,
+            fs: true,
+            net: true,
+            process: true,
+            env: true,
+            clock: true,
+            entropy: true,
+            ffi: true,
+            limits: Some(Limits::HOST),
+        }
+    }
+    /// Grant by name: "ui", "fs", "net", "process", "env", "clock" (alias "time"),
+    /// "entropy" (alias "random"), "ffi" and "log" (ignored: it is always on).
+    /// Unknown names are returned.
+    pub fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> (Self, Vec<String>) {
+        let mut out = Self::default();
+        let mut unknown = Vec::new();
+        for name in names {
+            match name {
+                "ui" => out.ui = true,
+                "fs" => out.fs = true,
+                "net" => out.net = true,
+                "process" => out.process = true,
+                "env" => out.env = true,
+                "clock" | "time" => out.clock = true,
+                "entropy" | "random" => out.entropy = true,
+                "ffi" => out.ffi = true,
+                "log" => {}
+                _ => unknown.push(name.to_owned()),
+            }
+        }
+        (out, unknown)
+    }
+    pub fn allows(&self, capability: Capability) -> bool {
+        match capability {
+            Capability::Sys => self.sys.is_some(),
+            Capability::Ui => self.ui,
+            Capability::Fs => self.fs,
+            Capability::Net => self.net,
+            Capability::Process => self.process,
+            Capability::Env => self.env,
+            Capability::Clock => self.clock,
+            Capability::Entropy => self.entropy,
+            Capability::Ffi => self.ffi,
+        }
+    }
+}
+
+macro_rules! exports {
+    ($($name:literal ($($arg:ident:$ty:literal),*) -> $out:literal => $call:expr),* $(,)?) => {
+        &[$(Export::allocating(concat!("core.",$name),&[$((stringify!($arg),$ty)),*],$out,$call)),*]
+    }
+}
+mod archive;
+mod clock;
+mod collections;
+pub mod color;
+mod compress;
+mod crypto;
+mod csv_codec;
+mod data;
+pub mod env;
+mod ffi;
+mod fs;
+mod hor;
+mod http_client;
+mod http_server;
+mod io;
+mod json;
+pub mod math;
+mod net;
+mod path;
+mod process;
+mod regex_mod;
+mod support;
+pub mod sys;
+mod toml_codec;
+pub mod ui;
+pub mod ui_render;
+mod ws;
+
+pub use http_server::{run_event_loop, run_event_loop_with};
+pub use support::Limits;
+
+/// Root used to resolve `ffi.plugin(name)` and relative plugin paths.
+pub fn set_project_root(root: Option<std::path::PathBuf>) {
+    support::set_project_root(root);
+}
+
+/// The pure functions that predate the module table.
+const CORE: &[&[Export]] = &[
+    math::FUNCTIONS,
+    collections::FUNCTIONS,
+    color::FUNCTIONS,
+    data::FUNCTIONS,
+    io::FUNCTIONS,
+];
+
+/// One library module: its export groups, documentation and handle kinds.
+struct Module {
+    groups: &'static [support::Group],
+    docs: &'static [support::Doc],
+    handles: &'static [support::HandleKind],
+}
+
+macro_rules! module {
+    ($name:ident) => {
+        Module {
+            groups: $name::GROUPS,
+            docs: $name::DOCS,
+            handles: &[],
+        }
+    };
+    ($name:ident, handles) => {
+        Module {
+            groups: $name::GROUPS,
+            docs: $name::DOCS,
+            handles: $name::HANDLES,
+        }
+    };
+}
+
+/// Every module is listed once; installation, `exports` and the catalogue follow.
+const MODULES: &[Module] = &[
+    module!(json),
+    module!(hor),
+    module!(toml_codec),
+    module!(csv_codec),
+    module!(compress),
+    module!(archive),
+    module!(regex_mod),
+    module!(crypto),
+    module!(path),
+    module!(fs),
+    module!(clock),
+    module!(env),
+    module!(process),
+    module!(net, handles),
+    module!(http_client),
+    module!(http_server, handles),
+    module!(ws, handles),
+    module!(ffi, handles),
+];
+
+fn groups() -> impl Iterator<Item = &'static support::Group> {
+    MODULES.iter().flat_map(|module| module.groups)
+}
+
+/// The pure library: the earlier `core.*` functions and every group that needs no
+/// capability. The staging (comptime) evaluator gets exactly these.
+pub fn exports() -> impl Iterator<Item = Export> {
+    CORE.iter()
+        .copied()
+        .chain(
+            groups()
+                .filter(|(requires, _)| requires.is_empty())
+                .map(|&(_, exports)| exports),
+        )
+        .flatten()
+        .copied()
+}
+pub fn ui_exports() -> impl Iterator<Item = Export> {
+    ui::FUNCTIONS
+        .iter()
+        .chain(ui::VARIADIC_FUNCTIONS.iter())
+        .copied()
+}
+/// Install the pure library plus every group whose capabilities are all granted.
+pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
+    if capabilities.sys.is_some() {
+        sys::check_available(vm)?;
+    }
+    let mut funcs: Vec<Export> = exports().collect();
+    funcs.extend(
+        groups()
+            .filter(|(requires, _)| {
+                !requires.is_empty() && requires.iter().all(|&c| capabilities.allows(c))
+            })
+            .flat_map(|&(_, exports)| exports)
+            .copied(),
+    );
+    if capabilities.ui {
+        funcs.extend(ui_exports());
+    }
+    vm.install_core(&funcs)?;
+    // Set on every installation, so one host's limits do not stay for the next VM.
+    support::set_limits(capabilities.limits.unwrap_or(Limits::SANDBOX));
+    if let Some(sys) = capabilities.sys {
+        sys.install(vm)?;
+    }
+    Ok(())
+}
+
+/// One standard-library function, for editors and tools.
+#[derive(Clone, Debug)]
+pub struct CatalogEntry {
+    /// Full export name, such as `core.fs.read_text`.
+    pub name: &'static str,
+    /// Module name; empty for a top-level function such as `print`.
+    pub module: &'static str,
+    pub function: &'static str,
+    pub params: &'static [(&'static str, &'static str)],
+    pub result: &'static str,
+    /// Empty when the function has no documentation.
+    pub doc: &'static str,
+    pub requires: &'static [Capability],
+    /// Trailing `?` parameters may be omitted.
+    pub variadic: bool,
+}
+
+fn entry(export: Export, requires: &'static [Capability]) -> CatalogEntry {
+    let name = export.name();
+    let path = name.strip_prefix("core.").unwrap_or(name);
+    let (module, function) = path.split_once('.').unwrap_or(("", path));
+    let doc = MODULES
+        .iter()
+        .flat_map(|module| module.docs)
+        .find(|(documented, _)| *documented == path)
+        .map_or("", |&(_, doc)| doc);
+    CatalogEntry {
+        name,
+        module,
+        function,
+        params: export.params(),
+        result: export.result(),
+        doc,
+        requires,
+        variadic: export.variadic(),
+    }
+}
+
+/// Every standard-library function, the earlier `core.*` ones included, in a stable order.
+pub fn catalog() -> Vec<CatalogEntry> {
+    let core = CORE.iter().copied().flatten().map(|&e| entry(e, &[]));
+    let ui = ui_exports().map(|e| entry(e, &[Capability::Ui]));
+    let modules = groups().flat_map(|&(requires, exports)| {
+        exports.iter().map(move |&export| entry(export, requires))
+    });
+    core.chain(ui).chain(modules).collect()
+}
+
+/// Handle kinds and their `(method, export)` tables, for editor member completion.
+pub fn handle_kinds() -> Vec<(&'static str, &'static [(&'static str, &'static str)])> {
+    MODULES
+        .iter()
+        .flat_map(|module| module.handles)
+        .copied()
+        .collect()
+}
+/// Supply only the pure core descriptors to a fresh staged VM.
+pub fn evaluator() -> hidl_runtime::stage::VmEvaluator {
+    hidl_runtime::stage::VmEvaluator::with_library(exports())
+}
+
+fn text(a: &[V], i: usize) -> Result<&str> {
+    match &a[i] {
+        V::Text(s) if s.as_str().len() <= LIMIT => Ok(s.as_str()),
+        V::Text(_) => Err(SIZE),
+        _ => Err(Error::Argument(i)),
+    }
+}
+fn int(a: &[V], i: usize) -> Result<i64> {
+    match a[i] {
+        V::Int(x) => Ok(x),
+        _ => Err(Error::Argument(i)),
+    }
+}
+fn fields<'a>(heap: &'a Heap, v: &V) -> Result<&'a Fields> {
+    match v {
+        V::Object(h) => Ok(heap.object(*h)?),
+        V::Map(h) => Ok(heap.map(*h)?),
+        _ => Err(Error::Argument(0)),
+    }
+}
+fn string(s: String) -> Result<V> {
+    if s.len() > LIMIT {
+        return Err(SIZE);
+    }
+    Ok(V::Text(s.into()))
+}
+fn append(out: &mut String, s: &str) -> Result<()> {
+    if s.len() > LIMIT - out.len() {
+        return Err(SIZE);
+    }
+    out.push_str(s);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn full_capabilities_install() {
+        let program = hidl_compiler::try_compile(
+            &[hidl_compiler::Module {
+                path: "test.hor",
+                source: "func main() => 0;",
+            }],
+            hidl_compiler::Profile::Dev,
+        )
+        .unwrap();
+        let mut vm = Vm::load(program).unwrap();
+        install(&mut vm, Capabilities::full()).unwrap();
+        support::set_limits(Limits::SANDBOX);
+    }
+
+    #[test]
+    fn every_module_export_is_documented_and_every_document_names_an_export() {
+        let exported: BTreeSet<&str> = groups()
+            .flat_map(|&(_, exports)| exports)
+            .map(|export| export.name())
+            .collect();
+        let documented: BTreeSet<String> = MODULES
+            .iter()
+            .flat_map(|module| module.docs)
+            .map(|(name, _)| format!("core.{name}"))
+            .collect();
+        let documented: BTreeSet<&str> = documented.iter().map(String::as_str).collect();
+        let undocumented: Vec<_> = exported.difference(&documented).collect();
+        let unknown: Vec<_> = documented.difference(&exported).collect();
+        assert!(undocumented.is_empty(), "no documentation: {undocumented:?}");
+        assert!(unknown.is_empty(), "no such export: {unknown:?}");
+    }
+
+    #[test]
+    fn every_handle_method_names_an_export() {
+        let catalog = catalog();
+        for (kind, methods) in handle_kinds() {
+            for (method, export) in methods {
+                assert!(
+                    catalog.iter().any(|entry| entry.name == *export),
+                    "{kind}.{method} -> {export}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn catalogue_names_are_unique() {
+        let catalog = catalog();
+        let names: BTreeSet<&str> = catalog.iter().map(|entry| entry.name).collect();
+        assert_eq!(names.len(), catalog.len());
+    }
+}

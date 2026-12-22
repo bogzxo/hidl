@@ -1,0 +1,2 @@
+namespace Fighter.Client;
+using Fighter.Support.{secret};

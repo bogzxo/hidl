@@ -1,0 +1,20 @@
+[build]
+target-dir = "C:/Users/bogdan/AppData/Local/HorizonNativePhase1"
+jobs = 10
+
+[target.x86_64-pc-windows-msvc]
+linker = "C:/Users/bogdan/.cargo/bin/lld-link.exe"
+rustflags = ["-C", "link-arg=/DEBUG:NONE"]
+
+[profile.fast]
+inherits = "dev"
+opt-level = 1
+debug = 0
+debug-assertions = false
+overflow-checks = false
+incremental = true
+codegen-units = 256
+
+[profile.fast.package."*"]
+opt-level = 2
+codegen-units = 16

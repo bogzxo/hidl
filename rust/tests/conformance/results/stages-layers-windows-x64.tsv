@@ -1,0 +1,77 @@
+section	case	context	goal	reached	needs	owner	status
+sections/authoring-layouts.tsv	layout	ui	pass	parse	1.5,2.4,4.1,F5	4.1	pending: unavailable context: Unknown name 'label' (15 unresolved)
+sections/authoring-layouts.tsv	panel	ui	pass	parse	1.8,4.1,6.5	6.5	pending: unavailable context: Unknown name 'title' (1 unresolved)
+sections/authoring-layouts.tsv	locales	locales	pass	parse	2.5,F5	F5	pending: unavailable context: Unknown name 'plural' (2 unresolved)
+sections/authoring-literals.tsv	theme	ui	pass	parse	1.5,2.5,2.6,6.1	1.5	pending: unavailable context: Unknown name 'color' (5 unresolved)
+sections/authoring-literals.tsv	units	script	pass	vm	-	2.5	complete
+sections/authoring-literals.tsv	unit_mix	script	check T004 12..21	check	-	6.1	complete
+sections/authoring-literals.tsv	bad_motion	script	check T005 20..24	check	-	6.1	complete
+sections/authoring-versioned.tsv	versioned	migration	pass	resolve	2.8,F19	F19	pending: MIR: unsupported statement or declaration at versioned.hor:0..9
+sections/build-macros.tsv	macros	meta	pass	parse	2.8,6.7	6.7	pending: unavailable context: Unknown name 'Syntax' (7 unresolved)
+sections/build-manifest.tsv	project	project	pass	build	-	2.9	complete
+sections/build-manifest.tsv	staged	project	pass	vm	-	2.5	complete
+sections/build-references.tsv	references	references	pass	parse	1.5,1.8,F6,F10,F21	F10	pending: unavailable context: Unknown name 'assets' (10 unresolved)
+sections/build-references.tsv	bad_ref	references	check T007 13..22	parse	F10	F10	pending: unavailable context: Unknown name 'at' (2 unresolved)
+sections/build-sandbox.tsv	denied	effects	comptime C001 19..26	parse	2.4,2.8	2.4	pending: unavailable context: Unknown name 'clock' (1 unresolved)
+sections/build-sandbox.tsv	budget	script	comptime C002 28..33	comptime	-	2.8	complete
+sections/diagnostics.tsv	unknown	script	resolve R001 40..45	resolve	-	1.4	complete
+sections/diagnostics.tsv	bounds	script	trap V003 35..41	vm	-	2.5	complete
+sections/diagnostics.tsv	missing_member	script	trap V004 36..47	vm	-	2.5	complete
+sections/diagnostics.tsv	text_bounds	script	trap V003 41..48	vm	-	2.5	complete
+sections/evaluation-bindings.tsv	records	script	pass	vm	-	2.5	complete
+sections/evaluation-bindings.tsv	shared_capture	script	pass	vm	-	2.5	complete
+sections/evaluation-bindings.tsv	nested_capture	script	pass	vm	-	2.5	complete
+sections/evaluation-bindings.tsv	loop_edges	script	pass	vm	-	2.5	complete
+sections/evaluation-bindings.tsv	call_order	script	pass	vm	-	2.5	complete
+sections/evaluation-bindings.tsv	shadow	script	pass	vm	-	2.5	complete
+sections/evaluation-numeric.tsv	numbers	script	pass	vm	-	2.5	complete
+sections/evaluation-numeric.tsv	overflow	script	pass	vm	-	2.5	complete
+sections/evaluation-numeric.tsv	arithmetic	script	pass	vm	-	2.5	complete
+sections/evaluation-numeric.tsv	integer_range	script	check T009 14..33	check	-	6.1	complete
+sections/evaluation-numeric.tsv	fraction_int	script	check T009 17..20	check	-	6.1	complete
+sections/evaluation-numeric.tsv	q6_forms	script	pass	vm	-	2.5	complete
+sections/evaluation-numeric.tsv	numeric_edges	script	pass	vm	-	2.5	complete
+sections/evaluation-numeric.tsv	ieee	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	paths	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	pipeline	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	range_edges	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	short	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	nullable_chain	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	text_order	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	map_order	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	object_order	script	pass	vm	-	2.5	complete
+sections/evaluation-operators.tsv	text_scalars	script	pass	vm	-	2.5	complete
+sections/evaluation-suspension.tsv	await	effects	pass	parse	2.4,2.5,5.1,handlers	2.4	pending: unavailable context: Unknown name 'wait' (2 unresolved)
+sections/evaluation-suspension.tsv	div_zero	script	trap V001 35..40	vm	-	2.5	complete
+sections/evaluation-suspension.tsv	remainder_zero	script	trap V001 32..37	vm	-	2.5	complete
+sections/evaluation-suspension.tsv	depth	script	trap V006 26..37	vm	-	2.5	complete
+sections/syntax-overlaps.tsv	properties	script	parse P002 27..27	parse	-	1.2	complete
+sections/syntax-overlaps.tsv	comma	ui	parse P002 21..21	parse	-	1.2	complete
+sections/syntax-overlaps.tsv	binding_power	script	pass	vm	-	2.5	complete
+sections/syntax-recovery.tsv	semicolon	script	parse P002 10..10	parse	-	1.2	complete
+sections/syntax-recovery.tsv	unclosed	script	parse P001 20..20	parse	-	1.2	complete
+sections/syntax-recovery.tsv	bad_splice	meta	parse P006 12..13	parse	-	1.2	complete
+sections/syntax-scanner.tsv	bad_hex	script	lex L002 10..12	lex	-	1.2	complete
+sections/syntax-scanner.tsv	bad_escape	script	lex L003 16..18	lex	-	1.2	complete
+sections/syntax-scanner.tsv	old_directive	script	lex L001 0..1	lex	-	1.2	complete
+sections/types-construction.tsv	moves	strict	pass	parse	1.5,1.8,2.5,6.1	1.5	pending: unavailable context: Unknown name 'never' (2 unresolved)
+sections/types-construction.tsv	settings	script	pass	vm	-	2.5	complete
+sections/types-construction.tsv	misspelled	script	check T003 52..58	check	-	1.5	complete
+sections/types-construction.tsv	table_width	script	check T008 75..80	check	-	1.5	complete
+sections/types-modes.tsv	nullable	strict	pass	resolve	1.5,2.5,6.6	6.6	pending: MIR: complex type annotation at nullable.hor:21..92
+sections/types-modes.tsv	unchecked	checked	warn W001 12..13	mir	2.5,6.6	6.6	pending: warn diagnostic required
+sections/types-modes.tsv	untyped	strict	check T001 12..13	mir	6.6	6.6	pending: check diagnostic required
+sections/types-modes.tsv	null_read	strict	check T002 52..59	resolve	1.5,6.6	6.6	pending: MIR: complex type annotation at null_read.hor:21..60
+sections/types-modes.tsv	cast	strict	trap V002 31..41	vm	-	2.5	complete
+sections/types-modes.tsv	guard_failure	script	trap V002 39..42	vm	-	2.5	complete
+sections/types-names.tsv	imports	package	pass	parse	1.8,1.5,F10	1.8	pending: unavailable context: Unknown name 'Move' (3 unresolved)
+sections/types-names.tsv	legacy_path	standalone	pass	vm	-	2.5	complete
+sections/types-names.tsv	visibility	package	resolve R002 49..55	resolve	1.8	1.8	pending: package lookup deferred, R002 still required
+sections/types-names.tsv	duplicate	script	resolve R003 18..22	resolve	-	1.4	complete
+sections/types-names.tsv	uninitialized	script	resolve R004 13..18	resolve	-	1.4	complete
+sections/types-names.tsv	private_import	script	resolve R002 9..15	resolve	-	1.4	complete
+sections/types-names.tsv	file_call	script	pass	vm	-	2.5	complete
+sections/types-nominal.tsv	match	strict	pass	resolve	2.5,6.5	6.5	pending: MIR: unsupported annotation at match.hor:63..232
+sections/types-nominal.tsv	behavior	strict	pass	parse	1.8,2.5,6.5	6.5	pending: unavailable context: Unknown name 'on_hit' (1 unresolved)
+sections/types-nominal.tsv	types	strict	pass	resolve	2.5,6.5	6.5	pending: MIR: annotations or generics at types.hor:221..274
+sections/types-nominal.tsv	missing_case	strict	check T006 60..66	resolve	6.5	6.5	pending: MIR: unsupported annotation at missing_case.hor:27..86

@@ -1,0 +1,39 @@
+id	code	start	end	anchor	detail	opener
+encoded_lines	L002	39	43	9__8	misplaced_separator	-
+encoded_lines	P003	73	74	;	expression	-
+punctuation	L001	15	16	#	invalid_character	-
+punctuation	L003	45	47	\\q	invalid_escape	43
+bad_bytes	L001	22	23	\xFF	invalid_utf8	-
+bad_number	L002	13	15	0x	missing_digits	-
+bad_number	L002	43	50	12ticks	unknown_suffix	-
+escape_eof	L003	18	20	/*	unterminated_comment	-
+separators	P001	16	16	;	)	11
+separators	P002	51	51	var	;	-
+nested_body	P002	54	54	y	,	-
+nested_body	P003	117	118	,	expression	-
+bad_header	P004	17	26	namespace	duplicate_namespace	-
+bad_target	P005	20	22	42	assignment_target	-
+control_scope	P005	57	62	break	loop	-
+control_scope	P005	125	131	return	function	-
+splice_scope	P006	8	9	`	quote	-
+splice_scope	P006	45	46	`	quote	-
+missing_type	P003	19	20	,	type	-
+close_eof	P001	53	53	EOF	}	33
+terminator_eof	P002	31	31	EOF	;	-
+initializer_eof	P003	36	36	EOF	expression	-
+percent	measure	12	15	50%	percent	-
+percent	remainder	30	31	%	binary	-
+percent	remainder	51	52	%	binary	-
+percent	measure	68	71	2em	em	-
+dots	decimal	11	12	1	int	-
+dots	range	12	14	..	exclusive	-
+dots	real	29	32	1.0	float	-
+dots	version_number	46	51	1.2.3	version	-
+dots	spread	71	74	...	list	-
+interpolation	interpolation	22	47	$"{{{n}}} {$"count {n}"}"	outer	-
+interpolation	interpolation	33	45	$"count {n}"	nested	-
+interpolation	location	59	80	$messages.count(n: n)	named	-
+size_hex	size	13	19	764x28	dimensions	-
+size_hex	hex	32	40	0x123456	hex	-
+size_hex	tuple	53	60	(0, 48)	pair	-
+size_hex	real	79	83	0.25	f32	-

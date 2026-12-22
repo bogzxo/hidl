@@ -1,0 +1,23 @@
+name: HIDL v1 specification integrity
+
+on:
+  push:
+    paths: ["docs/spec/v1/**", "docs/agent/language/**", ".github/workflows/hidl-spec.yml"]
+  pull_request:
+    paths: ["docs/spec/v1/**", "docs/agent/language/**", ".github/workflows/hidl-spec.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  structural-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs/spec/v1
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustfmt --edition 2024 --check check.rs
+      - run: rustc --edition=2024 -D warnings check.rs -o spec-check
+      - run: ./spec-check

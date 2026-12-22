@@ -1,0 +1,2 @@
+import { code } from "utils.hor";
+func main(args: list<text>): int => args[0] == "🐾" ? code : 3;

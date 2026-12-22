@@ -1,0 +1,355 @@
+#![doc = include_str!("../../../../docs/agent/language/syntax.md")]
+#[doc = include_str!("../../../../docs/agent/language/format.md")]
+pub mod formatter;
+mod lexer;
+pub use formatter::format;
+mod parser;
+pub use lexer::{Document, EditError, RelexStats, lex};
+
+/// Half-open byte offsets in the original source, including any BOM.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+impl Span {
+    pub(crate) fn new(start: usize, end: usize) -> Self {
+        Self { start, end }
+    }
+    pub fn text(self, source: &str) -> Option<&str> {
+        source.get(self.start..self.end)
+    }
+}
+
+/// Diagnostic severity shared across syntax, compiler, services, and CLI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum Severity {
+    #[default]
+    Error,
+    Warning,
+    Info,
+    Hint,
+}
+
+impl Severity {
+    pub fn is_error(self) -> bool {
+        matches!(self, Self::Error)
+    }
+
+    pub fn lsp_code(self) -> u8 {
+        match self {
+            Self::Error => 1,
+            Self::Warning => 2,
+            Self::Info => 3,
+            Self::Hint => 4,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Info => "info",
+            Self::Hint => "hint",
+        }
+    }
+}
+
+/// Confidence level for a machine-applicable diagnostic quick fix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Applicability {
+    MachineApplicable,
+    MaybeIncorrect,
+    Manual,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub severity: Severity,
+    pub span: Span,
+    pub message: String,
+    pub opener: Option<Span>,
+    /// First malformed part of an L002 literal, or a missing digit's insertion point.
+    pub offending: Option<Span>,
+    pub insert: Option<&'static str>,
+}
+impl Diagnostic {
+    pub fn related(&self) -> impl Iterator<Item = Span> {
+        self.opener.into_iter().chain(self.offending)
+    }
+
+    pub(crate) fn new(code: &'static str, span: Span, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            severity: Severity::Error,
+            span,
+            message: message.into(),
+            opener: None,
+            offending: None,
+            insert: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ParseOptions {
+    pub retain_trivia: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TokenKind {
+    Word,
+    Decimal,
+    Real,
+    Hex,
+    Version,
+    Size,
+    Measure,
+    String,
+    InterpolationStart,
+    Text,
+    HoleStart,
+    HoleEnd,
+    InterpolationEnd,
+    Punctuation,
+    Invalid,
+    Whitespace,
+    Comment,
+    DocComment,
+    BlockComment,
+    Eof,
+}
+impl TokenKind {
+    pub fn is_trivia(self) -> bool {
+        matches!(
+            self,
+            Self::Whitespace | Self::Comment | Self::DocComment | Self::BlockComment
+        )
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Lexed {
+    pub tokens: Vec<Token>,
+    pub errors: Vec<Diagnostic>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NodeKind {
+    File,
+    Header,
+    Namespace,
+    Using,
+    Import,
+    Annotation,
+    Layout,
+    Scene,
+    Prefab,
+    Entity,
+    Remove,
+    Path,
+    Type,
+    TypeParameter,
+    Parameter,
+    Let,
+    Var,
+    Const,
+    Pattern,
+    Function,
+    Class,
+    Shape,
+    Interface,
+    Extend,
+    Panel,
+    Union,
+    Enum,
+    Variant,
+    Access,
+    Event,
+    Field,
+    Computed,
+    Style,
+    Macro,
+    Generator,
+    Generate,
+    Project,
+    Contract,
+    Migration,
+    Stage,
+    Block,
+    Return,
+    Break,
+    Continue,
+    While,
+    For,
+    If,
+    Assignment,
+    Statement,
+    Tail,
+    Literal,
+    Name,
+    Reference,
+    Location,
+    Interpolation,
+    Hole,
+    Unary,
+    Binary,
+    CompareChain,
+    Range,
+    Conditional,
+    Try,
+    Lambda,
+    Member,
+    Call,
+    Argument,
+    Index,
+    Slice,
+    FromEnd,
+    Cast,
+    With,
+    Switch,
+    Arm,
+    List,
+    Tuple,
+    Group,
+    Spread,
+    Object,
+    Construction,
+    Body,
+    Property,
+    Flag,
+    Handler,
+    When,
+    Binding,
+    Table,
+    HeaderRow,
+    Row,
+    Curve,
+    Point,
+    MacroCall,
+    Quote,
+    Splice,
+    Error,
+}
+
+/// Children are in source order. IDs are local to a single tree.
+pub type NodeId = usize;
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Node {
+    pub kind: NodeKind,
+    pub span: Span,
+    pub name: Option<Span>,
+    pub operator: Option<Span>,
+    pub children: Vec<NodeId>,
+}
+
+/// Post-order arena. Even very long operator chains drop without recursion.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Ast {
+    pub tokens: Vec<Token>,
+    pub nodes: Vec<Node>,
+    pub root: NodeId,
+    // Compact parses can still recover comments and literal spellings.
+    source: std::sync::Arc<str>,
+    clean: bool,
+}
+
+impl Ast {
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+    /// Tokens intersecting a byte interval, including any retained trivia.
+    /// A token split by the grammar (e.g. >=) can straddle an interval edge.
+    pub fn tokens_in(&self, span: Span) -> &[Token] {
+        if span.start >= span.end {
+            return &[];
+        }
+        let first = self.tokens.partition_point(|t| t.span.end <= span.start);
+        let end = self.tokens.partition_point(|t| t.span.start < span.end);
+        &self.tokens[first..end]
+    }
+
+    /// Direct operators in evaluation order for a comparison chain, or
+    /// the node's operator, excluding operators in its children.
+    pub fn operators(&self, id: NodeId) -> impl Iterator<Item = Span> + '_ {
+        let node = &self.nodes[id];
+        let chain = node.kind == NodeKind::CompareChain;
+        node.operator.filter(|_| !chain).into_iter().chain(
+            node.children
+                .windows(2)
+                .take_while(move |_| chain)
+                .filter_map(|pair| {
+                    let gap =
+                        Span::new(self.nodes[pair[0]].span.end, self.nodes[pair[1]].span.start);
+                    self.tokens_in(gap)
+                        .iter()
+                        .find(|t| t.kind == TokenKind::Punctuation)
+                        .map(|t| t.span)
+                }),
+        )
+    }
+
+    /// Adjacent leading documentation, when parsed with trivia. The node
+    /// starts at its first annotation, so attributes need no special scan.
+    pub fn documentation(&self, id: NodeId, src: &str) -> Option<String> {
+        let start = self.nodes.get(id)?.span.start;
+        let before = self.tokens.partition_point(|t| t.span.end <= start);
+        let mut lines = Vec::new();
+        let mut breaks = 0;
+        for t in self.tokens[..before].iter().rev() {
+            let text = t.span.text(src)?;
+            match t.kind {
+                TokenKind::Whitespace => {
+                    breaks += text.matches(['\n', '\r']).count() - text.matches("\r\n").count();
+                    if breaks > 1 {
+                        break;
+                    }
+                }
+                TokenKind::DocComment => {
+                    let doc = text.strip_prefix("///")?;
+                    lines.push(doc.strip_prefix(' ').unwrap_or(doc));
+                    breaks = 0;
+                }
+                _ => break,
+            }
+        }
+        lines.reverse();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ParseResult {
+    pub ast: Ast,
+    pub errors: Vec<Diagnostic>,
+}
+
+pub fn parse(src: &str, opts: ParseOptions) -> ParseResult {
+    parser::parse(src, lex(src, opts), opts.retain_trivia)
+}
+
+/// Reject ill-formed bytes at the boundary without changing the source coordinates.
+pub fn parse_bytes(src: &[u8], opts: ParseOptions) -> ParseResult {
+    match std::str::from_utf8(src) {
+        Ok(text) => parse(text, opts),
+        Err(err) => {
+            let start = err.valid_up_to();
+            let end = err.error_len().map_or(src.len(), |n| start + n);
+            let mut result = parse("", opts);
+            result.ast.clean = false;
+            result.ast.tokens[0].span = Span::new(src.len(), src.len());
+            result.ast.nodes[result.ast.root].span = Span::new(0, src.len());
+            result.errors.push(Diagnostic::new(
+                "L001",
+                Span::new(start, end),
+                "Invalid UTF-8 sequence",
+            ));
+            result
+        }
+    }
+}

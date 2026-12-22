@@ -1,0 +1,4 @@
+build.md	Sandbox, query identity and diagnostics
+id	phase	code	anchor	floor	needs	observations	source
+denied	comptime	C001	clock()	parse	2.4,2.8	effects=0	@
+budget	comptime	C002	while	resolve	2.8	trace=spin|steps=1024	@

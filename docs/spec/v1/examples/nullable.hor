@@ -1,0 +1,10 @@
+shape Box { n: int }
+func count(box: Box?): int {
+    if (box == null) return 0;
+    box.n
+}
+func supplied(x: dynamic): int {
+    let box = try (x as Box) else Box { n: 0 };
+    box.n
+}
+func maybe(box: Box?): int => box?.n ?? 0;

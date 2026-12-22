@@ -1,0 +1,6 @@
+evaluation.md	Suspension, faults and replay
+id	phase	code	anchor	floor	needs	observations	source
+await	pass	-	-	parse	2.4,2.5,5.1,handlers	later()=sequence:1,offline|wait.frames=int:40|effects=sequence:wait,fetch_text	@
+div_zero	trap	V001	a / b	mir	2.5,3.2	entry=init|operands=8,0	@
+remainder_zero	trap	V001	x % y	mir	2.5,3.2	entry=init|operands=4,0	@
+depth	trap	V006	dive(n + 1)	mir	2.5,3.2	entry=init|depth=8	func dive(n: int): int => dive(n + 1); let result = dive(0);

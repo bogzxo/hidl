@@ -1,0 +1,564 @@
+use super::*;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Context {
+    pub stop_body: bool,
+    guard: bool,
+    stop_range: bool,
+    stop_colon: bool,
+    stop_bar: bool,
+}
+
+impl Parser<'_> {
+    pub(super) fn expr(&mut self) {
+        self.expression(0, Context::default());
+    }
+    pub(super) fn table_cell(&mut self) {
+        self.expression(
+            0,
+            Context {
+                stop_bar: true,
+                ..Context::default()
+            },
+        );
+    }
+    pub(super) fn before_body(&mut self) {
+        self.expression(
+            0,
+            Context {
+                stop_body: true,
+                ..Context::default()
+            },
+        );
+    }
+    fn expression(&mut self, min: u8, ctx: Context) {
+        let m = self.mark();
+        self.nested(|p| p.pratt(m, min, ctx));
+        if self.pending.len() == m.children {
+            self.end(m, N::Error);
+        }
+    }
+    fn pratt(&mut self, m: Mark, min: u8, ctx: Context) {
+        let before = self.pos;
+        self.primary(m, ctx);
+        if self.pos == before {
+            return;
+        }
+        loop {
+            let kind = match self.word() {
+                "(" => {
+                    self.arguments();
+                    N::Call
+                }
+                "[" => self.index(),
+                "." | "?." => {
+                    let op = self.bump();
+                    let name = self.ident();
+                    self.finish(m, N::Member, name, Some(op));
+                    continue;
+                }
+                "!" if self.look(1) == "(" => {
+                    self.bump();
+                    self.arguments();
+                    N::MacroCall
+                }
+                "as" => {
+                    self.bump();
+                    self.ty();
+                    N::Cast
+                }
+                "with" => {
+                    self.bump();
+                    self.body();
+                    N::With
+                }
+                "switch" => {
+                    self.bump();
+                    self.arms();
+                    N::Switch
+                }
+                _ => break,
+            };
+            self.end(m, kind);
+        }
+        let mut range = false;
+        let mut relation = false;
+        loop {
+            let power = match self.word() {
+                "?" => 1,
+                "??" => 2,
+                "||" if !ctx.stop_bar => 3,
+                "&&" => 4,
+                "==" | "!=" => 5,
+                "<" | "<=" | ">" | ">=" | "in" | "matches" => 6,
+                ".." if !ctx.stop_range => 7,
+                "+" | "-" => 8,
+                "*" | "/" | "%" => 9,
+                _ => break,
+            };
+            if power < min {
+                break;
+            }
+            let op = self.span();
+            let word = self.word();
+            // Comparisons form a single chain. Membership and pattern
+            // matching each occupy the entire relation production.
+            if power == 6 {
+                if relation {
+                    self.error("P003", "Parenthesize nested relations");
+                }
+                relation = true;
+            }
+            self.bump();
+            let kind = match word {
+                "?" => {
+                    self.expression(
+                        0,
+                        Context {
+                            stop_colon: true,
+                            ..ctx
+                        },
+                    );
+                    self.require(":");
+                    self.expression(0, ctx);
+                    N::Conditional
+                }
+                "<" | "<=" | ">" | ">=" => {
+                    self.expression(7, ctx);
+                    while matches!(self.word(), "<" | "<=" | ">" | ">=") {
+                        self.bump();
+                        self.expression(7, ctx);
+                    }
+                    N::CompareChain
+                }
+                "matches" => {
+                    self.path();
+                    N::Binary
+                }
+                ".." => {
+                    if range {
+                        self.errors
+                            .push(Diagnostic::new("P003", op, "Range is not associative"));
+                    }
+                    range = true;
+                    self.expression(8, ctx);
+                    N::Range
+                }
+                _ => {
+                    self.expression(if word == "??" { power } else { power + 1 }, ctx);
+                    N::Binary
+                }
+            };
+            self.finish(m, kind, None, Some(op));
+        }
+    }
+
+    fn primary(&mut self, m: Mark, ctx: Context) {
+        match self.kind() {
+            K::Decimal | K::Real | K::Hex | K::Size | K::Version | K::Measure | K::String => {
+                self.bump();
+                self.end(m, N::Literal);
+                return;
+            }
+            K::InterpolationStart => {
+                self.interpolation();
+                return;
+            }
+            K::Invalid => {
+                self.bump();
+                self.end(m, N::Error);
+                return;
+            }
+            _ => {}
+        }
+        match self.word() {
+            "true" | "false" | "null" => {
+                self.bump();
+                self.end(m, N::Literal);
+            }
+            "-" | "+" | "!" | "await" | "comptime" => {
+                let op = self.bump();
+                let is_await = &self.src[op.start..op.end] == "await";
+                self.expression(10, ctx);
+                if is_await && self.eat("within") {
+                    self.expression(10, ctx);
+                }
+                self.finish(m, N::Unary, None, Some(op));
+            }
+            "match" => {
+                self.bump();
+                self.before_body();
+                self.arms();
+                self.end(m, N::Switch);
+            }
+            "try" => {
+                self.bump();
+                self.expression(0, ctx);
+                self.require("else");
+                self.expression(0, ctx);
+                self.end(m, N::Try);
+            }
+            "if" if self.look(1) == "(" => {
+                self.bump();
+                self.condition(false);
+                self.block(false, true);
+                if self.eat("else") {
+                    if self.at("if") {
+                        self.primary(self.mark(), ctx);
+                    } else {
+                        self.block(false, true);
+                    }
+                }
+                self.end(m, N::If);
+            }
+            "thread" if !ctx.guard && self.look(1) == "(" && self.is_lambda_at(1) => {
+                let op = self.bump();
+                self.params();
+                self.require("=>");
+                self.in_function(|p| p.result());
+                self.finish(m, N::Lambda, None, Some(op));
+            }
+            "par" if self.look(1) == "map" && self.look(2) == "(" => {
+                let op = self.bump();
+                let callee = self.mark();
+                let name = self.bump();
+                self.named(callee, N::Name, Some(name));
+                self.arguments();
+                self.finish(m, N::Call, None, Some(op));
+            }
+            "Buffer" if self.is_generic_call() => {
+                let callee = self.mark();
+                let name = self.bump();
+                self.named(callee, N::Name, Some(name));
+                self.type_args(false);
+                self.arguments();
+                self.finish(m, N::Call, Some(name), None);
+            }
+            "(" if !ctx.guard && self.is_lambda() => {
+                self.params();
+                self.require("=>");
+                self.in_function(|p| p.result());
+                self.end(m, N::Lambda);
+            }
+            "(" => {
+                let open = self.bump();
+                self.expr();
+                let tuple = self.eat(",");
+                if tuple {
+                    self.expr();
+                    while self.eat(",") && !self.at(")") {
+                        self.expr();
+                    }
+                }
+                self.close(")", open);
+                self.end(m, if tuple { N::Tuple } else { N::Group });
+            }
+            "[" => {
+                self.sequence("]", |p| {
+                    let e = p.mark();
+                    if p.eat("...") {
+                        p.expr();
+                        p.end(e, N::Spread);
+                    } else {
+                        p.expr();
+                    }
+                });
+                self.end(m, N::List);
+            }
+            "new" => {
+                self.bump();
+                self.body();
+                self.end(m, N::Object);
+            }
+            "{" => {
+                self.body();
+                self.end(m, N::Object);
+            }
+            "table" if self.look(1) == "{" => self.table(),
+            "curve" if self.look(1) == "(" => {
+                self.bump();
+                if self.look(1) == ")" {
+                    self.error("P003", "Expected at least one curve point");
+                }
+                self.sequence(")", |p| {
+                    let point = p.mark();
+                    p.expression(
+                        0,
+                        Context {
+                            stop_colon: true,
+                            ..Context::default()
+                        },
+                    );
+                    p.require(":");
+                    p.expr();
+                    p.end(point, N::Point);
+                });
+                self.end(m, N::Curve);
+            }
+            "$" => {
+                self.bump();
+                let relative = self.eat(".");
+                if !relative || self.kind() == K::Word {
+                    self.path();
+                }
+                if self.at("(") {
+                    self.arguments();
+                }
+                self.end(m, N::Location);
+            }
+            "ref" => {
+                self.bump();
+                self.path();
+                self.end(m, N::Reference);
+            }
+            "quote" => {
+                self.bump();
+                self.quotes += 1;
+                self.block(true, true);
+                self.quotes -= 1;
+                self.end(m, N::Quote);
+            }
+            "`" => self.splice(),
+            "this" => {
+                let n = self.bump();
+                self.named(m, N::Name, Some(n));
+            }
+            _ if self.kind() == K::Word && !self.reserved() => {
+                let n = self.bump();
+                if !ctx.guard && self.eat("=>") {
+                    self.in_function(|p| p.result());
+                    self.named(m, N::Lambda, Some(n));
+                    return;
+                }
+                // A qualified path is a member chain until a construction body follows.
+                self.named(m, N::Name, Some(n));
+                while self.at(".") && self.token(1).kind == K::Word {
+                    let op = self.bump();
+                    let member = self.bump();
+                    self.finish(m, N::Member, Some(member), Some(op));
+                }
+                if !ctx.stop_body {
+                    // In a scene or prefab, `Type switch {}` names a component: its body is
+                    // empty or holds `key: value` entries, which no switch arm looks like.
+                    let component_name =
+                        self.in_world && (self.look(2) == "}" || self.look(3) == ":");
+                    let named = self.kind() == K::Word
+                        && (component_name
+                            || !matches!(
+                                self.word(),
+                                "switch"
+                                    | "with"
+                                    | "when"
+                                    | "else"
+                                    | "as"
+                                    | "in"
+                                    | "at"
+                                    | "matches"
+                            ))
+                        && (self.look(1) == "{" || (self.look(1) == ":" && self.style_ahead(2)));
+                    let styled = !ctx.stop_colon && self.at(":") && self.style_ahead(1);
+                    if self.at("{") || named || styled {
+                        let name = named.then(|| self.bump());
+                        if self.eat(":") {
+                            self.path();
+                        }
+                        self.body();
+                        self.named(m, N::Construction, name);
+                    }
+                }
+            }
+            _ => {
+                self.error("P003", "Expected an expression");
+                if !self.boundary() && !matches!(self.word(), "else" | ":" | "=>") {
+                    self.bump();
+                }
+                self.end(m, N::Error);
+            }
+        }
+    }
+    fn style_ahead(&self, mut i: usize) -> bool {
+        if self.token(i).kind != K::Word {
+            return false;
+        }
+        i += 1;
+        while self.look(i) == "." && self.token(i + 1).kind == K::Word {
+            i += 2;
+        }
+        self.look(i) == "{"
+    }
+    fn is_lambda(&self) -> bool {
+        self.is_lambda_at(0)
+    }
+    fn is_lambda_at(&self, offset: usize) -> bool {
+        let pos = self.pos + offset;
+        pos < self.matching.len()
+            && self.matching[pos].is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
+    }
+    fn is_generic_call(&self) -> bool {
+        if self.look(1) != "<" {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut i = 1usize;
+        loop {
+            match self.look(i) {
+                "<" => depth += 1,
+                ">" => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return self.look(i + 1) == "(";
+                    }
+                }
+                "\0" | ";" | "{" | "}" | ")" | "]" => return false,
+                "" => return false,
+                _ => {}
+            }
+            i += 1;
+            if i > 16 {
+                return false;
+            }
+        }
+    }
+    pub(super) fn result(&mut self) {
+        if self.at("{") {
+            self.block(false, true);
+        } else {
+            self.expr();
+        }
+    }
+    pub(super) fn arguments(&mut self) {
+        if !self.at("(") {
+            self.error("P003", "Expected arguments");
+            return;
+        }
+        self.sequence(")", |p| {
+            let m = p.mark();
+            let name = if p.kind() == K::Word && p.look(1) == ":" {
+                let n = p.bump();
+                p.bump();
+                Some(n)
+            } else {
+                None
+            };
+            p.expr();
+            if p.eat("at") {
+                p.expr();
+            }
+            p.named(m, N::Argument, name);
+        });
+    }
+    fn index(&mut self) -> N {
+        let open = self.bump();
+        if !self.at("..") {
+            self.bound();
+        }
+        let slice = self.eat("..");
+        if slice && !self.at("]") {
+            self.bound();
+        }
+        self.close("]", open);
+        if slice { N::Slice } else { N::Index }
+    }
+    fn bound(&mut self) {
+        let m = self.mark();
+        let caret = self.eat("^");
+        self.expression(
+            0,
+            Context {
+                stop_range: true,
+                ..Context::default()
+            },
+        );
+        if caret {
+            self.end(m, N::FromEnd);
+        }
+    }
+    fn arms(&mut self) {
+        if !self.at("{") {
+            self.error("P003", "Expected switch arms");
+            return;
+        }
+        if self.look(1) == "}" {
+            self.error("P003", "Expected at least one switch arm");
+        }
+        self.sequence("}", |p| {
+            let arm = p.mark();
+            let pattern = p.mark();
+            if p.kind() == K::Word {
+                p.path();
+                if p.at("(") {
+                    p.sequence(")", |p| {
+                        let m = p.mark();
+                        let n = p.ident();
+                        p.named(m, N::Name, n);
+                    });
+                }
+            } else {
+                p.expression(
+                    10,
+                    Context {
+                        guard: true,
+                        ..Context::default()
+                    },
+                );
+            }
+            p.end(pattern, N::Pattern);
+            if p.eat("when") {
+                p.expression(
+                    0,
+                    Context {
+                        guard: true,
+                        ..Context::default()
+                    },
+                );
+            }
+            p.require("=>");
+            p.result();
+            p.end(arm, N::Arm);
+        });
+    }
+    fn interpolation(&mut self) {
+        let m = self.mark();
+        self.bump();
+        while matches!(self.kind(), K::Text | K::HoleStart) {
+            let h = self.mark();
+            let token = self.token(0);
+            self.bump();
+            if token.kind == K::HoleStart {
+                self.expr();
+                if self.kind() == K::HoleEnd {
+                    self.bump();
+                } else if !self.eof() {
+                    self.missing("}", Some(token.span));
+                }
+                self.end(h, N::Hole);
+            }
+        }
+        if self.kind() == K::InterpolationEnd {
+            self.bump();
+        }
+        self.end(m, N::Interpolation);
+    }
+    pub(super) fn splice(&mut self) {
+        let m = self.mark();
+        if self.quotes == 0 {
+            self.error("P006", "A splice requires an enclosing quote");
+        }
+        self.bump();
+        let mut name = None;
+        if self.at("(") {
+            let open = self.bump();
+            self.expr();
+            self.close(")", open);
+        } else if self.kind() == K::Word {
+            let word = self.bump();
+            name = Some(word);
+            if word.text(self.src) == Some("ident") && self.at("(") {
+                self.arguments();
+            }
+        } else {
+            self.error("P003", "Expected splice name or expression");
+        }
+        self.named(m, N::Splice, name);
+    }
+}

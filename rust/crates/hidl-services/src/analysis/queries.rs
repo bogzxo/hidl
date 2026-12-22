@@ -1,0 +1,513 @@
+use super::semantic::{Index, Members, Model};
+use super::*;
+use hidl_compiler::{
+    Module,
+    packages::{self, Package},
+};
+use hidl_syntax::{ParseOptions, ParseResult, TokenKind as K};
+use std::sync::Mutex;
+
+#[salsa::db]
+pub(super) trait Db: salsa::Database {
+    fn record(&self, path: &str, stage: fn(&mut QueryCounts) -> &mut u64);
+}
+#[derive(Clone, Default)]
+#[salsa::db]
+pub(super) struct Database {
+    storage: salsa::Storage<Self>,
+    counts: Arc<Mutex<BTreeMap<String, QueryCounts>>>,
+}
+#[salsa::db]
+impl salsa::Database for Database {}
+#[salsa::db]
+impl Db for Database {
+    fn record(&self, path: &str, stage: fn(&mut QueryCounts) -> &mut u64) {
+        *stage(self.counts.lock().unwrap().entry(path.into()).or_default()) += 1;
+    }
+}
+impl Database {
+    pub fn counts(&self, path: &str) -> QueryCounts {
+        self.counts
+            .lock()
+            .unwrap()
+            .get(path)
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+#[salsa::input]
+pub(super) struct Workspace {
+    #[returns(ref)]
+    pub files: BTreeMap<String, Source>,
+    #[returns(ref)]
+    pub roots: BTreeSet<String>,
+    #[returns(ref)]
+    pub assets: BTreeSet<String>,
+}
+#[salsa::input]
+pub(super) struct Source {
+    pub workspace: Workspace,
+    #[returns(deref)]
+    pub path: String,
+    #[returns(deref)]
+    pub text: String,
+}
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Source")
+            .field(&salsa::plumbing::AsId::as_id(self))
+            .finish()
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Lines(Vec<usize>);
+impl Lines {
+    fn end(&self, text: &str, line: usize) -> usize {
+        self.0.get(line + 1).map_or(text.len(), |&n| {
+            if n >= 2 && &text.as_bytes()[n - 2..n] == b"\r\n" {
+                n - 2
+            } else {
+                n - 1
+            }
+        })
+    }
+    pub fn offset(&self, text: &str, pos: Position) -> Result<usize> {
+        let start = *self.0.get(pos.line).ok_or(Error::InvalidPosition)?;
+        let end = self.end(text, pos.line);
+        let mut remaining = pos.character;
+        for (i, c) in text[start..end].char_indices() {
+            if remaining == 0 {
+                return Ok(start + i);
+            }
+            remaining = remaining
+                .checked_sub(c.len_utf16())
+                .ok_or(Error::InvalidPosition)?;
+        }
+        if remaining == 0 {
+            Ok(end)
+        } else {
+            Err(Error::InvalidPosition)
+        }
+    }
+    pub fn position(&self, text: &str, byte: usize) -> Result<Position> {
+        if !text.is_char_boundary(byte) {
+            return Err(Error::InvalidPosition);
+        }
+        let line = self.0.partition_point(|&n| n <= byte) - 1;
+        if byte > self.end(text, line) {
+            return Err(Error::InvalidPosition);
+        }
+        Ok(Position::new(
+            line,
+            text[self.0[line]..byte].encode_utf16().count(),
+        ))
+    }
+}
+#[salsa::tracked(returns(ref))]
+pub(super) fn lines(db: &dyn Db, file: Source) -> Lines {
+    let text = file.text(db);
+    let mut starts = vec![0];
+    for (i, b) in text.bytes().enumerate() {
+        if b == b'\n' || (b == b'\r' && text.as_bytes().get(i + 1) != Some(&b'\n')) {
+            starts.push(i + 1);
+        }
+    }
+    Lines(starts)
+}
+pub(super) fn location(db: &dyn Db, file: Source, span: Span) -> Location {
+    let pos = |byte| {
+        lines(db, file)
+            .position(file.text(db), byte)
+            .unwrap_or_else(|_| {
+                lines(db, file)
+                    .position(file.text(db), byte.saturating_sub(1))
+                    .unwrap_or_default()
+            })
+    };
+    Location {
+        path: file.path(db).into(),
+        range: Range {
+            start: pos(span.start),
+            end: pos(span.end),
+        },
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+pub(super) fn parse(db: &dyn Db, file: Source) -> ParseResult {
+    db.record(file.path(db), |c| &mut c.parse);
+    hidl_syntax::parse(file.text(db), ParseOptions::default())
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Items {
+    imports: BTreeSet<String>,
+    namespace: Option<String>,
+    uses: BTreeSet<String>,
+    roots: BTreeSet<String>,
+}
+#[salsa::tracked(returns(ref))]
+fn items(db: &dyn Db, file: Source) -> Items {
+    db.record(file.path(db), |c| &mut c.items);
+    let ast = &parse(db, file).ast;
+    let mut out = Items::default();
+    for &id in &ast.nodes[ast.root].children {
+        let n = &ast.nodes[id];
+        match n.kind {
+            N::Import => {
+                if let Some(path) = ast
+                    .tokens_in(n.span)
+                    .iter()
+                    .find(|t| t.kind == K::String)
+                    .and_then(|t| t.span.text(ast.source()))
+                    .and_then(|quoted| hidl_compiler::import_path(file.path(db), quoted))
+                {
+                    out.imports.insert(path);
+                }
+            }
+            N::Namespace | N::Using => {
+                if let Some(&i) = n.children.first() {
+                    let path = ast
+                        .tokens_in(ast.nodes[i].span)
+                        .iter()
+                        .filter_map(|t| t.span.text(ast.source()))
+                        .collect::<String>();
+                    if n.kind == N::Namespace {
+                        out.namespace = Some(path);
+                    } else {
+                        out.uses.insert(path);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for pair in ast.tokens.windows(2) {
+        if pair[0].kind == K::Word && pair[1].span.text(ast.source()) == Some(".") {
+            out.roots
+                .insert(pair[0].span.text(ast.source()).unwrap().into());
+        }
+    }
+    out
+}
+
+fn directory<'a>(dirs: &'a BTreeSet<String>, path: &str) -> Option<&'a str> {
+    dirs.iter()
+        .filter(|dir| {
+            if dir.is_empty() {
+                true
+            } else {
+                path.strip_prefix(dir.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            }
+        })
+        .max_by_key(|dir| dir.len())
+        .map(String::as_str)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Project {
+    manifests: BTreeMap<String, Source>,
+    identities: BTreeMap<String, (String, String)>,
+    typing: BTreeMap<String, hidl_compiler::TypingMode>,
+    errors: Vec<Diagnostic>,
+}
+#[salsa::tracked(returns(ref))]
+fn project(db: &dyn Db, workspace: Workspace) -> Project {
+    let mut config = Project {
+        manifests: BTreeMap::new(),
+        identities: BTreeMap::new(),
+        typing: BTreeMap::new(),
+        errors: vec![],
+    };
+    let files = workspace.files(db);
+    for dir in workspace.roots(db) {
+        let path = if dir.is_empty() {
+            "project.hor".to_owned()
+        } else {
+            format!("{dir}/project.hor")
+        };
+        if let Some(&file) = files.get(&path) {
+            config.manifests.insert(dir.clone(), file);
+            let module = Module {
+                path: &path,
+                source: file.text(db),
+            };
+            match packages::parse_manifest(module) {
+                Ok(m) => {
+                    config.identities.insert(dir.clone(), (m.name, m.namespace));
+                    let mode = hidl_compiler::build::Recipe::read(module)
+                        .ok()
+                        .and_then(|r| hidl_compiler::TypingMode::parse(&r.typing))
+                        .unwrap_or(hidl_compiler::TypingMode::Loose);
+                    config.typing.insert(dir.clone(), mode);
+                }
+                Err(e) => config.errors.push(manifest_error(db, files, e)),
+            }
+        } else {
+            config.errors.push(Diagnostic {
+                code: "R001",
+                severity: Severity::Error,
+                location: Location {
+                    path,
+                    range: Range::default(),
+                },
+                message: "Missing project.hor".into(),
+                related: vec![],
+                related_messages: vec![],
+                suggestion: None,
+                help: None,
+                fixes: vec![],
+                cost: None,
+                hot: false,
+            });
+        }
+    }
+    config
+}
+
+fn manifest_error(
+    db: &dyn Db,
+    files: &BTreeMap<String, Source>,
+    e: packages::ManifestError,
+) -> Diagnostic {
+    Diagnostic {
+        code: e.code,
+        severity: Severity::Error,
+        location: location(
+            db,
+            files[&e.path],
+            Span {
+                start: e.start,
+                end: e.end,
+            },
+        ),
+        message: e.message,
+        related: vec![],
+        related_messages: vec![],
+        suggestion: None,
+        help: None,
+        fixes: vec![],
+        cost: None,
+        hot: false,
+    }
+}
+
+fn is_non_module_hor(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains("/.hex/")
+        || lower.contains("\\.hex\\")
+        || lower.ends_with(".scene.hor")
+        || lower.ends_with(".prefab.hor")
+        || lower.ends_with(".layout.hor")
+        || lower == "settings.hor"
+        || lower.ends_with("/settings.hor")
+        || lower.ends_with("\\settings.hor")
+}
+
+#[salsa::tracked(returns(ref))]
+fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
+    let ws = file.workspace(db);
+    let files = ws.files(db);
+    let dirs = ws.roots(db);
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![file];
+    let mut namespaces: BTreeMap<&str, Vec<Source>> = BTreeMap::new();
+    let mut modules = BTreeMap::new();
+    if directory(dirs, file.path(db)).is_some() {
+        let p = project(db, *ws);
+        if !p.errors.is_empty()
+            || p.manifests.values().any(|f| *f == file)
+            || is_non_module_hor(file.path(db))
+        {
+            return vec![];
+        }
+        for (path, &dep) in files {
+            if let Some(dir) = directory(dirs, path)
+                && dep != p.manifests[dir]
+                && !is_non_module_hor(path)
+            {
+                let namespace = items(db, dep)
+                    .namespace
+                    .as_deref()
+                    .unwrap_or(&p.identities[dir].1);
+                namespaces.entry(namespace).or_default().push(dep);
+                modules.insert(path.as_str(), namespace);
+            }
+        }
+    }
+    let mut expanded = BTreeSet::new();
+    while let Some(dep) = stack.pop() {
+        let path = dep.path(db);
+        if !seen.insert(path) {
+            continue;
+        }
+        let header = items(db, dep);
+        if let Some(ns) = modules.get(path) {
+            for (name, group) in &namespaces {
+                if (name == ns
+                    || header.uses.contains(*name)
+                    || header.roots.contains(name.split('.').next().unwrap()))
+                    && expanded.insert(*name)
+                {
+                    stack.extend(group);
+                }
+            }
+        } else {
+            stack.extend(
+                header
+                    .imports
+                    .iter()
+                    .filter(|path| directory(dirs, path).is_none())
+                    .filter_map(|path| files.get(path)),
+            );
+        }
+    }
+    seen.into_iter().map(|path| files[path]).collect()
+}
+
+#[salsa::tracked(returns(ref))]
+pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
+    db.record(file.path(db), |c| &mut c.resolve);
+    if is_non_module_hor(file.path(db)) {
+        // Declarative UI layouts (`.layout.hor` using ambient `compositor`), scenes, prefabs,
+        // and `.hex/settings.hor` are not compiled as standalone HIDL code modules. Keep
+        // resolved symbols for semantic highlighting/hover, but report only syntax errors so
+        // editors never emit false `R001 Unknown name 'compositor'` squiggles.
+        let parsed = parse(db, file);
+        let diags = parsed
+            .errors
+            .iter()
+            .map(|e| Diagnostic {
+                code: e.code,
+                severity: Severity::Error,
+                location: location(db, file, e.span),
+                message: e.message.clone(),
+                related: vec![],
+                related_messages: vec![],
+                suggestion: None,
+                help: None,
+                fixes: vec![],
+                cost: None,
+                hot: false,
+            })
+            .collect();
+        let mut map = BTreeMap::new();
+        map.insert(file.path(db).to_owned(), file);
+        let modules = [Module {
+            path: file.path(db),
+            source: file.text(db),
+        }];
+        let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
+        let mut model = semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose);
+        model.diagnostics = diags;
+        return model;
+    }
+    let ws = file.workspace(db);
+    let dirs = ws.roots(db);
+    let selected = inputs(db, file);
+    let mut map = BTreeMap::new();
+    if directory(dirs, file.path(db)).is_none() {
+        let modules = selected
+            .iter()
+            .map(|&f| {
+                map.insert(f.path(db).to_owned(), f);
+                Module {
+                    path: f.path(db),
+                    source: f.text(db),
+                }
+            })
+            .collect::<Vec<_>>();
+        let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
+        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose);
+    }
+    let files = ws.files(db);
+    let config = project(db, *ws);
+    if !config.errors.is_empty() {
+        return Model::errors(config.errors.clone());
+    }
+    let file_dir = directory(dirs, file.path(db)).unwrap();
+    let typing_mode = config
+        .typing
+        .get(file_dir)
+        .copied()
+        .unwrap_or(hidl_compiler::TypingMode::Loose);
+    let mut packages = BTreeMap::new();
+    for &f in selected {
+        let dir = directory(dirs, f.path(db)).unwrap();
+        let path = if dir.is_empty() {
+            f.path(db)
+        } else {
+            &f.path(db)[dir.len() + 1..]
+        };
+        map.insert(format!("{}/{path}", config.identities[dir].0), f);
+        packages.entry(dir).or_insert_with(Vec::new).push(Module {
+            path,
+            source: f.text(db),
+        });
+    }
+    let entries = config
+        .manifests
+        .iter()
+        .map(|(dir, &manifest)| Package {
+            manifest: Module {
+                path: manifest.path(db),
+                source: manifest.text(db),
+            },
+            modules: packages.get(dir.as_str()).map_or(&[][..], Vec::as_slice),
+        })
+        .collect::<Vec<_>>();
+    match packages::resolve_packages_cached(&entries, |p| map.get(p).map(|&f| parse(db, f))) {
+        Err(errors) => Model::errors(
+            errors
+                .into_iter()
+                .map(|e| manifest_error(db, files, e))
+                .collect(),
+        ),
+        Ok(res) => semantic::extract(db, file, &res, &map, typing_mode),
+    }
+}
+
+#[salsa::tracked(returns(ref))]
+pub(super) fn shapes(db: &dyn Db, file: Source) -> Members {
+    db.record(file.path(db), |c| &mut c.shapes);
+    semantic::shapes(db, file, resolve(db, file))
+}
+#[salsa::tracked(returns(ref))]
+pub(super) fn types(db: &dyn Db, file: Source) -> Index {
+    db.record(file.path(db), |c| &mut c.types);
+    semantic::infer(db, file, resolve(db, file), shapes(db, file))
+}
+#[salsa::tracked(returns(ref))]
+pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
+    db.record(file.path(db), |c| &mut c.diagnostics);
+    let mut result = resolve(db, file).diagnostics.clone();
+    result.extend(world::diagnostics(db, file));
+    result
+}
+
+#[salsa::tracked(returns(ref))]
+fn counts(db: &dyn Db, file: Source) -> BTreeMap<String, u32> {
+    db.record(file.path(db), |c| &mut c.usage);
+    let mut counts = BTreeMap::new();
+    for t in &parse(db, file).ast.tokens {
+        if t.kind == K::Word {
+            *counts
+                .entry(t.span.text(file.text(db)).unwrap().into())
+                .or_default() += 1;
+        }
+    }
+    counts
+}
+#[salsa::tracked(returns(ref))]
+pub(super) fn usage(db: &dyn Db, ws: Workspace) -> BTreeMap<String, u32> {
+    let mut result = BTreeMap::new();
+    for &file in ws.files(db).values() {
+        for (name, n) in counts(db, file) {
+            *result.entry(name.clone()).or_default() += n;
+        }
+    }
+    result
+}

@@ -1,0 +1,185 @@
+enum Gear { idle, drive, brake }
+enum Order { wait, move(dx: f32, dy: f32), hit(power: int), stop(hard: bool) }
+let LIMIT: int = 7;
+let SCALE: f32 = 0.5;
+var total: int = 0;
+var heat: f32 = 1.0;
+
+class Body(sx: f32, sy: f32) {
+    var pos: vec2 = vec2(sx, sy);
+    var vel: vec2 = vec2(1.0, -2.0);
+    var gear: Gear = Gear.drive;
+    var hits: int = 0;
+    var mass: f64 = 2.5;
+    var awake: bool = true;
+    var next: Body = null;
+    func step(dt: f32) {
+        if (this.gear == Gear.drive) {
+            this.vel = this.vel * 1.25;
+            if (this.vel.x > 50.0) { this.gear = Gear.brake; }
+        } else {
+            this.vel = this.vel * 0.5;
+            if (this.vel.x < 4.0) { this.gear = this.shift(); }
+        }
+        this.pos += this.vel * dt;
+        this.hits += 1;
+    }
+    func shift(): Gear => this.gear switch { idle => Gear.drive, drive => Gear.brake, brake => Gear.idle };
+    func energy(): f64 => this.mass * (this.vel.x as f64) * (this.vel.x as f64);
+    func ahead(): vec2 => this.next.pos;
+}
+
+func ints(a: int, b: int): int => (a * 31 + b) * (a - b) - -a;
+func divide(a: int, b: int): int => a / b + a % b;
+func compare(a: int, b: int): bool => a < b && a != 3 || a >= b && !(b == 4);
+func floats(a: f64, b: f64): f64 => (a * b - a / b) % 3.5 + -a;
+func singles(a: f32, b: f32): f32 => (a * b - a / b) % 3.5 + -a;
+func order(a: f64, b: f64): int {
+    var n: int = 0;
+    if (a < b) { n += 1; }
+    if (a <= b) { n += 2; }
+    if (a > b) { n += 4; }
+    if (a >= b) { n += 8; }
+    if (a == b) { n += 16; }
+    if (a != b) { n += 32; }
+    n
+}
+func widen(a: int, b: f32): f64 => (a as f64) + (b as f64);
+func narrow(a: f64): f32 => a as f32;
+func truncate(a: f64): int => a as int;
+func math(a: f64, b: f64): f64 => core.math.sin(a) + core.math.atan2(a, b) + core.math.floor(b) * core.math.sqrt(b);
+
+func lanes(n: int): f32 {
+    var p: vec3 = vec3(1.0, 2.0, 3.0);
+    let v: vec3 = vec3(0.5, -0.25, 0.125);
+    for (i in 0..n) { p = p + v * SCALE - p * 0.01; }
+    p.x * p.y + p.z
+}
+func spin(n: int): vec2 {
+    var p: vec2 = vec2(1.0, 0.0);
+    for (i in 0..n) { p = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); }
+    p
+}
+func quad(a: vec4, k: f32): vec4 => (a - vec4(1.0, 2.0, 3.0, 4.0)) / k;
+func same(a: vec2, b: vec2): bool => a == b;
+
+func drive(n: int): vec2 {
+    let b: Body = Body(0.0, 10.0);
+    for (i in 0..n) { b.step(0.016 as f32); }
+    b.pos + b.vel
+}
+func power(n: int): f64 {
+    let b: Body = Body(1.0, 1.0);
+    for (i in 0..n) { b.step(0.5 as f32); }
+    b.energy() + (b.hits as f64)
+}
+func gear_of(n: int): Gear {
+    let b: Body = Body(1.0, 1.0);
+    for (i in 0..n) { b.gear = b.shift(); }
+    b.gear
+}
+func linked(n: int): vec2 {
+    let a: Body = Body(1.0, 1.0);
+    if (n > 0) { a.next = Body(n as f32, 5.0); }
+    a.ahead()
+}
+func grows(n: int): int {
+    let first: Body = Body(1.0, 1.0);
+    var last: Body = first;
+    for (i in 0..n) { last = Body(i as f32, 0.0); last.step(0.5 as f32); }
+    first.step(1.0 as f32);
+    first.hits + last.hits
+}
+
+func pick(n: int): Order {
+    if (n == 0) { return Order.wait; }
+    if (n == 1) { return Order.move(1.5, -2.5); }
+    if (n == 2) { return Order.hit(n * 21); }
+    Order.stop(true)
+}
+func obey(o: Order): f32 => o switch {
+    wait => 0.0 as f32,
+    move(x, y) => x * 10.0 + y,
+    hit(p) => (p as f32) + 0.5,
+    stop(hard) => 99.0 as f32
+};
+func orders(n: int): f32 {
+    var sum: f32 = 0.0;
+    for (i in 0..n) { sum += obey(pick(i % 4)); }
+    sum
+}
+
+func signal(n: int): f32 {
+    let x: Buffer<f32> = Buffer<f32>(n);
+    let y: Buffer<f32> = Buffer<f32>(n);
+    for (i in 0..n) { x[i] = (i % 16) as f32 * 0.25; y[i] = 1.0; }
+    for (i in 0..n) { y[i] = 2.5 * x[i] + y[i]; }
+    var sum: f32 = 0.0;
+    for (i in 0..n) { sum = sum + y[i]; }
+    sum
+}
+func blend(x: Buffer<f32>, y: Buffer<f32>, n: int, a: f32): f32 {
+    var sum: f32 = 0.0;
+    for (i in 0..n) {
+        let v: f32 = a * x[i] + y[i];
+        y[i] = v;
+        sum = sum + v;
+    }
+    sum
+}
+func smooth(x: Buffer<f64>, n: int): f64 {
+    var acc: f64 = 0.0;
+    for (i in 1..n) { x[i] = x[i] * 0.5 + x[i - 1] * 0.5; acc += x[i]; }
+    acc
+}
+func bytes(n: int): int {
+    let b: Buffer<u8> = Buffer<u8>(n);
+    var sum: int = 0;
+    for (i in 0..n) { b[i] = i * 7; }
+    for (i in 0..b.length) { sum += b[i]; }
+    sum
+}
+func peek(x: Buffer<f32>, i: int): f32 => x[i];
+func poke(x: Buffer<f32>, i: int, v: f32) { x[i] = v; }
+func make(n: int): Buffer<int> { let b: Buffer<int> = Buffer<int>(n); b[0] = 5; b }
+
+func count(n: int): int { for (i in 0..n) { total += i % LIMIT; } total }
+func warm(n: int): f32 { for (i in 0..n) { heat = heat * 1.5; } heat }
+
+func listy(n: int): int { let l: list<int> = []; for (i in 0..n) { l.push(i * i); } l.length }
+func through(n: int): int {
+    var sum: int = 0;
+    for (i in 0..n) { sum += listy(i) * 2; }
+    sum
+}
+func bad_list(n: int): int { let l: list<int> = [1, 2]; l[n] }
+func deep_fault(n: int): int { if (n == 0) { return bad_list(9); } deep_fault(n - 1) + 1 }
+func fib(n: int): int { if (n < 2) { return n; } fib(n - 1) + fib(n - 2) }
+func forever(n: int): int => forever(n + 1) + 1;
+
+func route(a: f32, b: f32, n: int): vec3 {
+    var p: f32 = a;
+    var q: f32 = b;
+    for (i in 0..n) { let t: f32 = p * b; p = q; q = t / a; }
+    vec3(p, q, -(p - q))
+}
+func turn(v: vec2, n: int): vec4 {
+    var p: vec2 = v;
+    var last: vec2 = v;
+    for (i in 0..n) { last = p; p = p / 0.0 - p; }
+    vec4(p.x, last.y, v.x, p.y - p.y)
+}
+func level(x: Buffer<f64>, y: Buffer<f64>, k: f64): f64 {
+    var i: int = 0;
+    var up: f64 = 0.0;
+    var down: f64 = 1.0;
+    while (i < x.length) {
+        let v: f64 = (k - x[i]) / y[i];
+        x[i] = -v;
+        up = up + v;
+        down = v * k + down;
+        i = i + 1;
+    }
+    up - down
+}
+func clear(x: Buffer<f32>, from: int, v: f32): f32 { for (i in from..x.length) { x[i] = v; } x[0] }

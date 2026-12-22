@@ -1,0 +1,1117 @@
+//! VM concurrency runtime: `thread func` dispatch, deterministic `TaskId`,
+//! tick-boundary delivery, `.deliver_after(Nfr)`, `within Nfr`, `all`/`race`,
+//! `cancel_owner`, time-travel replay, worker telemetry, and deterministic
+//! fixed-256-chunk `par for` / `par map` (C2, C3, C4, C5).
+
+use super::*;
+use crate::{
+    buffer::BufferData,
+    frozen::FrozenNode,
+    pool::{WorkerCompletion, WorkerPool},
+    portable::PortableValue,
+    task::{
+        MAX_INLINE_REPLAY_BYTES, TaskCombinator, TaskDescriptor, TaskHandleData, TaskId,
+        TaskRecord, TaskReplayEntry, TaskStatus,
+    },
+};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+
+/// Length of one frame for runs that have no host frame loop (60 Hz).
+const UNHOSTED_FRAME: Duration = Duration::from_nanos(16_666_667);
+
+/// Runtime concurrency state owned by the simulation [`Vm`] (excluded from worker isolates).
+pub(super) struct ConcurrencyState {
+    pub(super) pool: Option<WorkerPool>,
+    pub(super) worker_threads: usize,
+    pub(super) artificial_delay: Duration,
+    pub(super) current_tick: u64,
+    pub(super) current_owner: Option<u64>,
+    pub(super) spawn_seq: u32,
+    pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
+    /// Recorded completions for deterministic replay & time-travel checkpoints.
+    pub(super) recording: bool,
+    pub(super) replay_log: Vec<TaskReplayEntry>,
+    /// When `Some`, `drain_completed_tasks` delivers strictly from this replay log
+    /// on the exact recorded `completion_tick`, ignoring wall-clock worker order.
+    pub(super) replay_mode: Option<Vec<TaskReplayEntry>>,
+    /// Per-task pending deadline attached by `await task within deadline`.
+    pub(super) is_worker_isolate: bool,
+    /// Worker execution counts merged back from completed worker isolates (C2, C4).
+    pub(super) worker_hits: Vec<Vec<u32>>,
+    /// Cached `Task` values per waiter coroutine handle when awaiting a task.
+    pub(super) task_waiters: Vec<(Handle<Coroutine>, TaskId)>,
+    /// Finished worker results not yet applied: telemetry can be read at any
+    /// time, but results only take effect at a drain.
+    pub(super) pending: Vec<WorkerCompletion>,
+    /// Tasks submitted to the pool that have not reported back.
+    pub(super) in_flight: usize,
+    /// Count worker line executions even while this VM keeps no counters.
+    pub(super) count_worker_hits: bool,
+}
+
+/// Cancel running tasks before the pool joins its threads, so that dropping a
+/// VM cannot hang on a task that never returns.
+impl Drop for ConcurrencyState {
+    fn drop(&mut self) {
+        for record in self.tasks.values() {
+            record.cancel.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl Default for ConcurrencyState {
+    fn default() -> Self {
+        Self {
+            pool: None,
+            worker_threads: crate::pool::default_worker_threads(),
+            artificial_delay: Duration::ZERO,
+            current_tick: 0,
+            current_owner: None,
+            spawn_seq: 0,
+            tasks: BTreeMap::new(),
+            recording: true,
+            replay_log: Vec::new(),
+            replay_mode: None,
+            is_worker_isolate: false,
+            worker_hits: Vec::new(),
+            task_waiters: Vec::new(),
+            pending: Vec::new(),
+            in_flight: 0,
+            count_worker_hits: false,
+        }
+    }
+}
+
+impl ConcurrencyState {
+    pub(super) fn ensure_pool(&mut self) -> &WorkerPool {
+        if self.pool.is_none() {
+            let pool = WorkerPool::new(self.worker_threads);
+            if !self.artificial_delay.is_zero() {
+                pool.set_artificial_delay(self.artificial_delay);
+            }
+            self.pool = Some(pool);
+        }
+        self.pool.as_ref().unwrap()
+    }
+}
+
+impl Vm {
+    /// Mark this VM as a private worker isolate (never spawns nested pools).
+    pub(crate) fn mark_worker_isolate(&mut self) {
+        self.concurrency.is_worker_isolate = true;
+    }
+
+    /// Replace this VM's cooperative cancellation token (used by worker isolates).
+    pub(crate) fn set_cancel_token(&mut self, cancel: Arc<AtomicBool>) {
+        self.cancel = cancel;
+    }
+
+    /// Configure the worker isolate pool thread count (default `(cpus - 3).max(2)`).
+    pub fn set_worker_threads(&mut self, threads: usize) {
+        let count = threads.max(1);
+        self.concurrency.worker_threads = count;
+        if self
+            .concurrency
+            .pool
+            .as_ref()
+            .is_some_and(|p| p.thread_count() != count)
+        {
+            self.concurrency.pool = None;
+            self.concurrency.in_flight = 0;
+        }
+    }
+
+    /// Count the lines `thread func` tasks execute, without counting on this VM.
+    pub fn set_worker_hit_counting(&mut self, enabled: bool) {
+        self.concurrency.count_worker_hits = enabled;
+    }
+
+    /// Merge the line counts of finished worker tasks. Their results stay
+    /// unapplied until the next drain, so scripts observe no difference.
+    pub fn collect_worker_telemetry(&mut self) {
+        let completions = self
+            .concurrency
+            .pool
+            .as_ref()
+            .map(WorkerPool::drain_completions)
+            .unwrap_or_default();
+        for mut completion in completions {
+            self.concurrency.in_flight = self.concurrency.in_flight.saturating_sub(1);
+            if let Some(hits) = completion.pc_hits.take() {
+                self.merge_worker_pc_hits(hits);
+            }
+            self.concurrency.pending.push(completion);
+        }
+    }
+
+    /// Wait up to `timeout` for running worker tasks, then merge their line
+    /// counts. Used when an entry ends with tasks it never awaited.
+    pub fn settle_worker_telemetry(&mut self, timeout: Duration) {
+        let start = Instant::now();
+        loop {
+            self.collect_worker_telemetry();
+            if self.concurrency.in_flight == 0 || start.elapsed() >= timeout {
+                break;
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+
+    /// Host/test hook: add an artificial delay to every worker task (e.g. `10×` slower)
+    /// to verify deterministic tick-boundary replay delivers on the exact same tick.
+    pub fn set_worker_artificial_delay(&mut self, delay: Duration) {
+        self.concurrency.artificial_delay = delay;
+        if let Some(pool) = &self.concurrency.pool {
+            pool.set_artificial_delay(delay);
+        }
+    }
+
+    /// Current simulation tick used to stamp `TaskId = (spawn_tick, spawn_seq)`.
+    pub fn current_tick(&self) -> u64 {
+        self.concurrency.current_tick
+    }
+
+    /// Advance/set the current simulation tick.
+    pub fn set_current_tick(&mut self, tick: u64) {
+        if tick != self.concurrency.current_tick {
+            self.concurrency.current_tick = tick;
+            self.concurrency.spawn_seq = 0;
+        }
+    }
+
+    /// Advance the tick counter by 1 and reset `spawn_seq` for the new tick.
+    pub fn advance_tick(&mut self) -> u64 {
+        self.concurrency.current_tick = self.concurrency.current_tick.saturating_add(1);
+        self.concurrency.spawn_seq = 0;
+        self.concurrency.current_tick
+    }
+
+    /// Set the owning entity/behaviour ID stamped onto newly spawned tasks so
+    /// [`Self::cancel_owner`] auto-cancels them on destroy (unless `.detach()` was called).
+    pub fn set_current_owner(&mut self, owner: Option<u64>) {
+        self.concurrency.current_owner = owner;
+    }
+
+    /// Enable or disable recording of task completions in [`Self::task_replay_log`].
+    pub fn enable_task_recording(&mut self, enabled: bool) {
+        self.concurrency.recording = enabled;
+    }
+
+    /// Recorded task completions `(task_id, completion_tick, result_hash, optional_result)`.
+    pub fn task_replay_log(&self) -> &[TaskReplayEntry] {
+        &self.concurrency.replay_log
+    }
+
+    /// Enter deterministic replay mode using a previously recorded task completion log.
+    /// `drain_completed_tasks(tick)` will deliver results on the exact recorded
+    /// `completion_tick`, even if worker threads are throttled `10×`.
+    pub fn set_task_replay_log(&mut self, log: Vec<TaskReplayEntry>) {
+        self.concurrency.replay_mode = Some(log);
+    }
+
+    /// Leave replay mode and return to live worker completion delivery.
+    pub fn clear_task_replay_mode(&mut self) {
+        self.concurrency.replay_mode = None;
+    }
+
+    /// Active worker tasks for DAP `threads` reporting: `(synthetic_id, label)`.
+    pub fn active_workers(&self) -> Vec<(u64, String)> {
+        self.concurrency
+            .pool
+            .as_ref()
+            .map(WorkerPool::active_workers)
+            .unwrap_or_default()
+    }
+
+    /// Forget the merged worker counts, before work they cover runs again.
+    pub fn reset_worker_telemetry(&mut self) {
+        self.concurrency.worker_hits.clear();
+    }
+
+    /// `(function, calls, steps)` of the work `thread func` tasks have run.
+    ///
+    /// A call is an execution of the first instruction that no unconditional
+    /// jump back to it accounts for.
+    pub fn worker_function_counts(&self) -> Vec<(FnId, u64, u64)> {
+        let program = self.current.as_ref().unwrap_or(&self.program);
+        let mut out = vec![];
+        for (index, (entry, hits)) in program
+            .bytecode()
+            .iter()
+            .zip(&self.concurrency.worker_hits)
+            .enumerate()
+        {
+            let steps: u64 = hits.iter().map(|&h| u64::from(h)).sum();
+            if steps == 0 {
+                continue;
+            }
+            let repeats: u64 = entry
+                .code
+                .iter()
+                .zip(hits)
+                .filter(|(code, _)| {
+                    matches!(code, hidl_compiler::bytecode::Code::Jump(edge) if edge.pc == 0)
+                })
+                .map(|(_, &h)| u64::from(h))
+                .sum();
+            let first = hits.first().map_or(0, |&h| u64::from(h));
+            out.push((FnId(index as u32), first.saturating_sub(repeats), steps));
+        }
+        out
+    }
+
+    /// Per-line worker execution counts merged from completed worker tasks (C2, C4).
+    pub fn worker_line_execution_counts(&self) -> Vec<LineCount> {
+        if self.concurrency.worker_hits.is_empty() {
+            return Vec::new();
+        }
+        let program = self.current.as_ref().unwrap_or(&self.program);
+        let files: Vec<_> = program.mir().files.values().collect();
+        let starts: Vec<Vec<usize>> = files
+            .iter()
+            .map(|f| {
+                std::iter::once(0)
+                    .chain(f.text.match_indices('\n').map(|(i, _)| i + 1))
+                    .collect()
+            })
+            .collect();
+        let mut lines = BTreeMap::<(usize, u32), (u64, u64)>::new();
+        for (fn_idx, entry) in program.bytecode().iter().enumerate() {
+            let Some(hits) = self.concurrency.worker_hits.get(fn_idx) else {
+                continue;
+            };
+            for (pc, site) in entry.debug_info.iter().enumerate() {
+                let h = hits.get(pc).copied().unwrap_or(0);
+                if h == 0 {
+                    continue;
+                }
+                let Some(file_starts) = starts.get(site.file) else {
+                    continue;
+                };
+                let line = file_starts.partition_point(|&s| s <= site.span.start) as u32;
+                let row = lines.entry((site.file, line)).or_default();
+                row.0 = row.0.max(u64::from(h));
+                row.1 += u64::from(h);
+            }
+        }
+        lines
+            .into_iter()
+            .map(|((file, line), (executions, steps))| LineCount {
+                file,
+                path: files[file].path.clone(),
+                line,
+                executions,
+                steps,
+                allocations: 0,
+            })
+            .collect()
+    }
+
+    pub(crate) fn merge_worker_pc_hits(&mut self, hits: Vec<Vec<u32>>) {
+        if self.concurrency.worker_hits.len() < hits.len() {
+            self.concurrency
+                .worker_hits
+                .resize_with(hits.len(), Vec::new);
+        }
+        for (fn_idx, row) in hits.into_iter().enumerate() {
+            let dst = &mut self.concurrency.worker_hits[fn_idx];
+            if dst.len() < row.len() {
+                dst.resize(row.len(), 0);
+            }
+            for (pc, count) in row.into_iter().enumerate() {
+                dst[pc] = dst[pc].saturating_add(count);
+            }
+        }
+    }
+
+    pub(crate) fn reset_isolate_for_task(&mut self) {
+        self.frames.clear();
+        self.regs.clear();
+        self.scratch.clear();
+        self.handlers.clear();
+        self.suspended.clear();
+        self.timer_deadlines.clear();
+        self.frame_timers.clear();
+        self.duration_timers.clear();
+        self.timer_keys.clear();
+        self.timer_seq = 0;
+        self.fault = None;
+        self.patch = None;
+        self.deferred_entry = None;
+        self.status = Status::Ready;
+        self.steps = 0;
+        self.globals.fill(None);
+        self.functions.fill(None);
+        self.contracts.get_mut().clear();
+        self.heap.reset_for_task();
+        self.cancel = Arc::new(AtomicBool::new(false));
+    }
+
+    /// Execute a function or zero-capture worker lambda directly on this worker
+    /// isolate (never re-spawns a task, and allows `f.parent.is_some()` lambdas
+    /// used by `thread (...) => ...`, `par map`, and `par for`).
+    pub(crate) fn call_worker_fn(&mut self, fn_id: FnId, args: &[Value]) -> Host<Value> {
+        if self.initialized < self.program.mir().initializers.len() {
+            self.ready()?;
+            let result = self.initialize();
+            if self.fault.is_some() || result.is_err() {
+                return result;
+            }
+        }
+        self.ready()?;
+        let program = self.program.clone();
+        let Some(f) = program
+            .mir()
+            .functions
+            .get(fn_id)
+            .filter(|_| !self.is_initializer(fn_id))
+        else {
+            return Err(Trap::OutOfBounds);
+        };
+        // A list crosses to a worker frozen. A parameter declared `list<T>` is
+        // an ordinary list, so the worker gets a copy of its own.
+        let mut args = args.to_vec();
+        for (arg, ty) in args.iter_mut().zip(&f.params) {
+            if let (&mut Value::Frozen(h), Type::List(_)) = (&mut *arg, ty) {
+                let frozen = self.heap.frozen(h)?.clone();
+                if matches!(
+                    frozen.segment.node(frozen.root),
+                    Some(FrozenNode::List { .. })
+                ) {
+                    *arg = frozen.thaw(&mut self.heap)?;
+                }
+            }
+        }
+        self.enter(fn_id, &args, None)
+    }
+
+    fn next_task_id(&mut self) -> TaskId {
+        let seq = self.concurrency.spawn_seq;
+        self.concurrency.spawn_seq = self.concurrency.spawn_seq.wrapping_add(1);
+        TaskId::new(self.concurrency.current_tick, seq)
+    }
+
+    /// Dispatch a `thread func` immediately to the worker isolate pool and return `Task<T>`.
+    pub fn spawn_task_fn(&mut self, fn_id: FnId, args: &[Value]) -> Result<Value> {
+        let task_id = self.next_task_id();
+        let name = self
+            .program
+            .entry(fn_id)
+            .map(|e| e.name.clone())
+            .unwrap_or_else(|| format!("f{}", fn_id.0));
+        let mut portable_args = Vec::with_capacity(args.len());
+        for arg in args {
+            let (pv, _implicit_freeze) = PortableValue::extract_for_worker(&mut self.heap, arg)?;
+            portable_args.push(pv);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let descriptor = TaskDescriptor {
+            id: task_id,
+            fn_id: fn_id.0,
+            args: portable_args.clone(),
+            owner: self.concurrency.current_owner,
+            deliver_after_tick: self.concurrency.current_tick,
+            deadline_tick: None,
+            deadline_nanos: None,
+        };
+        let record = TaskRecord {
+            id: task_id,
+            name,
+            descriptor: Some(descriptor),
+            owner: self.concurrency.current_owner,
+            cancel: cancel.clone(),
+            deliver_after_tick: self.concurrency.current_tick,
+            deadline_tick: None,
+            deadline_nanos: None,
+            combinator: None,
+            status: TaskStatus::Running,
+            delivered: false,
+        };
+        self.concurrency.tasks.insert(task_id, record);
+
+        // If we are in replay mode with a recorded entry for this task, skip spawning a real
+        // worker if the entry already contains the inline result (still safe under 10× delay!).
+        let has_replay_result = self
+            .concurrency
+            .replay_mode
+            .as_ref()
+            .is_some_and(|log| log.iter().any(|e| e.task_id == task_id));
+        if !has_replay_result {
+            let program = self.program.clone();
+            let limits = self.limits;
+            let count_hits = self.counters_enabled() || self.concurrency.count_worker_hits;
+            self.concurrency.in_flight += 1;
+            #[cfg(feature = "bindings")]
+            let effects = self.bindings.stateless_effects();
+            let pool = self.concurrency.ensure_pool();
+            #[cfg(feature = "bindings")]
+            pool.set_effects(effects);
+            pool.submit(
+                task_id,
+                program,
+                fn_id,
+                portable_args,
+                cancel,
+                limits,
+                count_hits,
+            );
+        }
+        let handle = self.heap.alloc_task(TaskHandleData {
+            id: task_id,
+            combinator: None,
+        })?;
+        Ok(Value::Task(handle))
+    }
+
+    /// Build a synthetic `all(t1, t2, ...)` task handle resolving once all children complete.
+    pub(super) fn task_all(&mut self, args: &[Value]) -> Result<Value> {
+        let mut children = Vec::with_capacity(args.len());
+        for a in args {
+            let Value::Task(h) = a else {
+                return Err(Reason::Invalid);
+            };
+            children.push(self.heap.task(*h)?.id);
+        }
+        let id = self.next_task_id();
+        let record = TaskRecord {
+            id,
+            name: "all".into(),
+            descriptor: None,
+            owner: self.concurrency.current_owner,
+            cancel: Arc::new(AtomicBool::new(false)),
+            deliver_after_tick: self.concurrency.current_tick,
+            deadline_tick: None,
+            deadline_nanos: None,
+            combinator: Some(TaskCombinator::All(children.clone())),
+            status: TaskStatus::Running,
+            delivered: false,
+        };
+        self.concurrency.tasks.insert(id, record);
+        let handle = self.heap.alloc_task(TaskHandleData {
+            id,
+            combinator: Some(TaskCombinator::All(children)),
+        })?;
+        Ok(Value::Task(handle))
+    }
+
+    /// Build a synthetic `race(t1, t2, ...)` task handle resolving with the first child
+    /// to complete and immediately cancelling all losing tasks.
+    pub(super) fn task_race(&mut self, args: &[Value]) -> Result<Value> {
+        let mut children = Vec::with_capacity(args.len());
+        for a in args {
+            let Value::Task(h) = a else {
+                return Err(Reason::Invalid);
+            };
+            children.push(self.heap.task(*h)?.id);
+        }
+        let id = self.next_task_id();
+        let record = TaskRecord {
+            id,
+            name: "race".into(),
+            descriptor: None,
+            owner: self.concurrency.current_owner,
+            cancel: Arc::new(AtomicBool::new(false)),
+            deliver_after_tick: self.concurrency.current_tick,
+            deadline_tick: None,
+            deadline_nanos: None,
+            combinator: Some(TaskCombinator::Race(children.clone())),
+            status: TaskStatus::Running,
+            delivered: false,
+        };
+        self.concurrency.tasks.insert(id, record);
+        let handle = self.heap.alloc_task(TaskHandleData {
+            id,
+            combinator: Some(TaskCombinator::Race(children)),
+        })?;
+        Ok(Value::Task(handle))
+    }
+
+    /// Attach a deadline (`await task within Nfr` or duration) to a `Task`.
+    pub(super) fn attach_within(
+        &mut self,
+        task_val: &Value,
+        deadline_val: &Value,
+    ) -> Result<Value> {
+        let Value::Task(h) = *task_val else {
+            return Ok(task_val.clone());
+        };
+        let task_id = self.heap.task(h)?.id;
+        let current_tick = self.concurrency.current_tick;
+        let (deadline_tick, deadline_nanos) = match *deadline_val {
+            Value::Frames(n) | Value::Int(n) if n >= 0 => {
+                (Some(current_tick.saturating_add(n as u64)), None)
+            }
+            Value::Milliseconds(ms) if ms >= 0.0 => (
+                None,
+                Some(self.timer_nanos.saturating_add((ms * 1_000_000.0) as u64)),
+            ),
+            Value::Seconds(s) if s >= 0.0 => (
+                None,
+                Some(
+                    self.timer_nanos
+                        .saturating_add((s * 1_000_000_000.0) as u64),
+                ),
+            ),
+            _ => return Err(Reason::Invalid),
+        };
+        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+            rec.deadline_tick = deadline_tick;
+            rec.deadline_nanos = deadline_nanos;
+            if let Some(d) = &mut rec.descriptor {
+                d.deadline_tick = deadline_tick;
+                d.deadline_nanos = deadline_nanos;
+            }
+        }
+        Ok(Value::Task(h))
+    }
+
+    /// Check `task.done` property.
+    pub fn task_is_done(&self, task_id: TaskId) -> bool {
+        self.concurrency
+            .tasks
+            .get(&task_id)
+            .is_some_and(TaskRecord::is_done)
+    }
+
+    /// Cancel a single task immediately (`< 1 ms` safepoint stop).
+    pub fn cancel_task(&mut self, task_id: TaskId) -> bool {
+        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+            rec.cancel.store(true, Ordering::Release);
+            if matches!(rec.status, TaskStatus::Running) {
+                rec.status = TaskStatus::Cancelled;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Detach a task from its owning entity so destroying the owner won't cancel it.
+    pub fn detach_task(&mut self, task_id: TaskId) -> bool {
+        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+            rec.owner = None;
+            if let Some(d) = &mut rec.descriptor {
+                d.owner = None;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Set a fixed-latency frame hold (`task.deliver_after(Nfr)`).
+    pub fn set_task_deliver_after(&mut self, task_id: TaskId, frames: u64) -> bool {
+        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+            let min_tick = rec.id.spawn_tick.saturating_add(frames);
+            rec.deliver_after_tick = min_tick;
+            if let Some(d) = &mut rec.descriptor {
+                d.deliver_after_tick = min_tick;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Auto-cancel every non-detached task owned by `owner_id` (e.g. on entity destroy).
+    /// Returns the number of cancelled tasks. Triggers `< 1 ms` safepoint cancellation!
+    pub fn cancel_owner(&mut self, owner_id: u64) -> usize {
+        let mut count = 0usize;
+        for rec in self.concurrency.tasks.values_mut() {
+            if rec.owner == Some(owner_id) {
+                rec.cancel.store(true, Ordering::Release);
+                if matches!(rec.status, TaskStatus::Running) {
+                    rec.status = TaskStatus::Cancelled;
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    /// Look up the completed result of `task_id` (if delivered or ready for inspection).
+    pub fn task_status(&self, task_id: TaskId) -> Option<&TaskStatus> {
+        self.concurrency.tasks.get(&task_id).map(|r| &r.status)
+    }
+
+    /// Pull completed task results **strictly at a tick boundary**, sorted by
+    /// `TaskId = (spawn_tick, spawn_seq)`, enforcing `.deliver_after(Nfr)`,
+    /// `within Nfr` timeouts, `all(...)`, and `race(...)` (cancelling losers!).
+    ///
+    /// In replay mode, delivers results strictly from the recorded replay log on
+    /// the exact recorded `completion_tick`, ignoring wall-clock worker timing!
+    pub fn drain_completed_tasks(&mut self, current_tick: u64) -> Host<Vec<TaskId>> {
+        Ok(self.drain_tasks(current_tick, None)?.0)
+    }
+
+    /// Whether `waiter` is a suspension waiting on a task.
+    pub fn awaits_task(&self, waiter: Handle<Coroutine>) -> bool {
+        self.concurrency
+            .task_waiters
+            .iter()
+            .any(|(h, _)| *h == waiter)
+    }
+
+    /// Drain at the current tick on behalf of a suspension that awaits a task.
+    /// `None` means the task is still running (or held by `deliver_after`);
+    /// otherwise it was resumed and this is what resuming it returned.
+    pub fn poll_task_waiter(&mut self, waiter: Handle<Coroutine>) -> Host<Option<Host<Value>>> {
+        if !self.awaits_task(waiter) {
+            return Err(Trap::StaleHandle);
+        }
+        Ok(self
+            .drain_tasks(self.concurrency.current_tick, Some(waiter))?
+            .1)
+    }
+
+    /// [`Self::poll_task_waiter`] for a run with no host frame loop: ticks and
+    /// timers advance with real time, so `within` and `deliver_after` still
+    /// mean something. `since` is when the clocks last moved.
+    pub fn poll_task_waiter_unhosted(
+        &mut self,
+        waiter: Handle<Coroutine>,
+        since: &mut Instant,
+    ) -> Host<Option<Host<Value>>> {
+        let elapsed = since.elapsed();
+        let frames = (elapsed.as_nanos() / UNHOSTED_FRAME.as_nanos()) as u64;
+        if frames > 0 {
+            *since = Instant::now();
+            self.set_current_tick(self.concurrency.current_tick.saturating_add(frames));
+            self.advance_timers(frames, elapsed)?;
+        }
+        self.poll_task_waiter(waiter)
+    }
+
+    /// Drain, resuming every waiter of a delivered task. `watched` is resumed
+    /// last and its result returned: a debugger stop or fault there leaves the
+    /// VM paused, which would refuse any later resume.
+    fn drain_tasks(
+        &mut self,
+        current_tick: u64,
+        watched: Option<Handle<Coroutine>>,
+    ) -> Host<(Vec<TaskId>, Option<Host<Value>>)> {
+        self.concurrency.current_tick = current_tick;
+        let mut delivered = Vec::new();
+
+        // 1. Pull completions either from the replay log or from the live worker pool.
+        if let Some(replay_log) = self.concurrency.replay_mode.clone() {
+            // The log decides the results; live workers only add telemetry.
+            self.collect_worker_telemetry();
+            self.concurrency.pending.clear();
+            let mut due: Vec<TaskReplayEntry> = replay_log
+                .into_iter()
+                .filter(|e| e.completion_tick == current_tick)
+                .collect();
+            due.sort_by_key(|e| e.task_id);
+            for entry in due {
+                let rec = self
+                    .concurrency
+                    .tasks
+                    .entry(entry.task_id)
+                    .or_insert_with(|| TaskRecord {
+                        id: entry.task_id,
+                        name: format!(
+                            "replay:{}:{}",
+                            entry.task_id.spawn_tick, entry.task_id.spawn_seq
+                        ),
+                        descriptor: None,
+                        owner: None,
+                        cancel: Arc::new(AtomicBool::new(false)),
+                        deliver_after_tick: entry.completion_tick,
+                        deadline_tick: None,
+                        deadline_nanos: None,
+                        combinator: None,
+                        status: TaskStatus::Running,
+                        delivered: false,
+                    });
+                if !rec.delivered {
+                    rec.status = if entry.cancelled {
+                        TaskStatus::Cancelled
+                    } else if entry.timed_out {
+                        TaskStatus::TimedOut
+                    } else if let Some(err) = entry.failed {
+                        TaskStatus::Failed(err)
+                    } else if let Some(val) = entry.result {
+                        TaskStatus::Completed(val)
+                    } else {
+                        TaskStatus::Completed(PortableValue::Null)
+                    };
+                    rec.delivered = true;
+                    delivered.push(entry.task_id);
+                }
+            }
+        } else {
+            // Drain finished worker pool completions and merge worker telemetry.
+            self.collect_worker_telemetry();
+            for c in std::mem::take(&mut self.concurrency.pending) {
+                if let Some(rec) = self.concurrency.tasks.get_mut(&c.task_id) {
+                    if matches!(rec.status, TaskStatus::Running) {
+                        rec.status = if c.cancelled {
+                            TaskStatus::Cancelled
+                        } else {
+                            match c.outcome {
+                                Ok(v) => TaskStatus::Completed(v),
+                                Err(e) => TaskStatus::Failed(e),
+                            }
+                        };
+                    }
+                }
+            }
+
+            // Enforce `within Nfr` / duration timeouts on still-running tasks.
+            let timer_nanos = self.timer_nanos;
+            for rec in self.concurrency.tasks.values_mut() {
+                if matches!(rec.status, TaskStatus::Running) {
+                    let timed_out = rec.deadline_tick.is_some_and(|d| current_tick >= d)
+                        || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
+                    if timed_out {
+                        rec.cancel.store(true, Ordering::Release);
+                        rec.status = TaskStatus::TimedOut;
+                    }
+                }
+            }
+
+            // Resolve `all(...)` and `race(...)` combinators in deterministic `TaskId` order.
+            self.resolve_combinators();
+
+            // Collect all deliverable completed tasks sorted strictly by `TaskId`!
+            let mut ready_ids: Vec<TaskId> = self
+                .concurrency
+                .tasks
+                .iter()
+                .filter(|(_, rec)| {
+                    !rec.delivered && rec.is_done() && current_tick >= rec.deliver_after_tick
+                })
+                .map(|(&id, _)| id)
+                .collect();
+            ready_ids.sort();
+
+            for id in ready_ids {
+                if let Some(rec) = self.concurrency.tasks.get_mut(&id) {
+                    rec.delivered = true;
+                    if self.concurrency.recording {
+                        let (result_hash, result, failed, cancelled, timed_out) = match &rec.status
+                        {
+                            TaskStatus::Completed(v) => {
+                                let hash = v.hash_u64();
+                                let inline = if v.approx_bytes() <= MAX_INLINE_REPLAY_BYTES {
+                                    Some(v.clone())
+                                } else {
+                                    None
+                                };
+                                (hash, inline, None, false, false)
+                            }
+                            TaskStatus::Failed(msg) => (0, None, Some(msg.clone()), false, false),
+                            TaskStatus::Cancelled => (0, None, None, true, false),
+                            TaskStatus::TimedOut => (0, None, None, false, true),
+                            TaskStatus::Running => continue,
+                        };
+                        self.concurrency.replay_log.push(TaskReplayEntry {
+                            task_id: id,
+                            completion_tick: current_tick,
+                            result_hash,
+                            result,
+                            failed,
+                            cancelled,
+                            timed_out,
+                        });
+                    }
+                    delivered.push(id);
+                }
+            }
+        }
+
+        // Resume any suspended coroutines waiting on the delivered tasks, strictly in `TaskId` order.
+        let mut due: Vec<(Handle<Coroutine>, TaskId)> = Vec::new();
+        for &task_id in &delivered {
+            due.extend(
+                self.concurrency
+                    .task_waiters
+                    .iter()
+                    .filter(|(_, tid)| *tid == task_id)
+                    .copied(),
+            );
+            self.concurrency
+                .task_waiters
+                .retain(|(_, tid)| *tid != task_id);
+        }
+        due.sort_by_key(|(h, _)| watched == Some(*h));
+        let mut outcome = None;
+        for (coro, task_id) in due {
+            let status = self
+                .concurrency
+                .tasks
+                .get(&task_id)
+                .map(|r| r.status.clone());
+            let result = match status {
+                Some(TaskStatus::Completed(pv)) => {
+                    let val = pv.into_heap(&mut self.heap)?;
+                    self.resume(coro, val)
+                }
+                _ => self.resume_failed(coro),
+            };
+            if watched == Some(coro) {
+                outcome = Some(result);
+            }
+        }
+
+        Ok((delivered, outcome))
+    }
+
+    fn resolve_combinators(&mut self) {
+        let comb_ids: Vec<(TaskId, TaskCombinator)> = self
+            .concurrency
+            .tasks
+            .iter()
+            .filter_map(|(&id, rec)| {
+                if matches!(rec.status, TaskStatus::Running) {
+                    rec.combinator.clone().map(|c| (id, c))
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        for (comb_id, comb) in comb_ids {
+            match comb {
+                TaskCombinator::All(children) => {
+                    let mut all_ok = true;
+                    let mut failed_status: Option<TaskStatus> = None;
+                    let mut values = Vec::with_capacity(children.len());
+                    for &cid in &children {
+                        match self.concurrency.tasks.get(&cid).map(|r| &r.status) {
+                            Some(TaskStatus::Completed(v)) => values.push(v.clone()),
+                            Some(TaskStatus::Failed(e)) => {
+                                failed_status = Some(TaskStatus::Failed(e.clone()));
+                                break;
+                            }
+                            Some(TaskStatus::Cancelled) => {
+                                failed_status = Some(TaskStatus::Cancelled);
+                                break;
+                            }
+                            Some(TaskStatus::TimedOut) => {
+                                failed_status = Some(TaskStatus::TimedOut);
+                                break;
+                            }
+                            _ => {
+                                all_ok = false;
+                            }
+                        }
+                    }
+                    if let Some(fail) = failed_status {
+                        for cid in children {
+                            self.cancel_task(cid);
+                        }
+                        if let Some(rec) = self.concurrency.tasks.get_mut(&comb_id) {
+                            rec.status = fail;
+                        }
+                    } else if all_ok {
+                        if let Some(rec) = self.concurrency.tasks.get_mut(&comb_id) {
+                            rec.status = TaskStatus::Completed(PortableValue::Tuple(values));
+                        }
+                    }
+                }
+                TaskCombinator::Race(children) => {
+                    // Pick the winning child in deterministic `TaskId` order!
+                    let mut winner: Option<(TaskId, TaskStatus)> = None;
+                    for &cid in &children {
+                        if let Some(rec) = self.concurrency.tasks.get(&cid)
+                            && rec.is_done()
+                        {
+                            winner = Some((cid, rec.status.clone()));
+                            break;
+                        }
+                    }
+                    if let Some((win_id, win_status)) = winner {
+                        // Cancel every losing task immediately (`< 1 ms` safepoint)!
+                        for &cid in &children {
+                            if cid != win_id {
+                                self.cancel_task(cid);
+                            }
+                        }
+                        if let Some(rec) = self.concurrency.tasks.get_mut(&comb_id) {
+                            rec.status = win_status;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Block briefly waiting for specific tasks (used by host tests/utilities).
+    /// Returns when all listed tasks have been delivered or `timeout` elapses.
+    pub fn wait_and_drain_tasks(
+        &mut self,
+        task_ids: &[TaskId],
+        timeout: Duration,
+    ) -> Host<Vec<TaskId>> {
+        let start = std::time::Instant::now();
+        let mut all_delivered = Vec::new();
+        while start.elapsed() < timeout {
+            let mut got = self.drain_completed_tasks(self.concurrency.current_tick)?;
+            all_delivered.append(&mut got);
+            if task_ids
+                .iter()
+                .all(|id| self.concurrency.tasks.get(id).is_some_and(|r| r.delivered))
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        Ok(all_delivered)
+    }
+
+    /// Snapshot in-flight task descriptors for checkpointing / time-travel rewind (C3).
+    #[cfg(feature = "bindings")]
+    pub(super) fn snapshot_in_flight_tasks(&self) -> Vec<TaskDescriptor> {
+        self.concurrency
+            .tasks
+            .values()
+            .filter(|r| !r.delivered)
+            .filter_map(|r| r.descriptor.clone())
+            .collect()
+    }
+
+    /// Execute `par map(list_val, fn_val)` / lowered `par for` in fixed 256-element
+    /// chunks independent of CPU core count, producing bit-identical results across
+    /// `1`, `4`, and `16` worker threads (C5).
+    pub(super) fn eval_par_map(
+        &mut self,
+        loop_id: u32,
+        list_val: &Value,
+        fn_val: &Value,
+    ) -> Result<Value> {
+        let fn_id = match *fn_val {
+            Value::Closure(h) => {
+                let data = self.heap.closure(h)?;
+                self.program
+                    .dispatch(data.function)
+                    .ok_or(Reason::FunctionRemoved)?
+            }
+            _ => return Err(Reason::Invalid),
+        };
+        let items = match list_val {
+            Value::List(h) | Value::Tuple(h) => {
+                let raw = self.heap.list(*h)?.to_vec();
+                let mut out = Vec::with_capacity(raw.len());
+                for item in &raw {
+                    let (pv, _) = PortableValue::extract_for_worker(&mut self.heap, item)?;
+                    out.push(pv);
+                }
+                out
+            }
+            Value::Frozen(h) => {
+                let fr = self.heap.frozen(*h)?.clone();
+                let mut out = Vec::new();
+                if let Some(len) = fr.len() {
+                    for i in 0..len {
+                        if let Some(elem) = fr.get(i) {
+                            out.push(PortableValue::Frozen(elem));
+                        }
+                    }
+                }
+                out
+            }
+            _ => return Err(Reason::Invalid),
+        };
+        let tick_seed = self.concurrency.current_tick;
+        let program = self.program.clone();
+        let limits = self.limits;
+        #[cfg(feature = "bindings")]
+        let effects = self.bindings.stateless_effects();
+        let pool = self.concurrency.ensure_pool();
+        #[cfg(feature = "bindings")]
+        pool.set_effects(effects);
+        let mapped = pool
+            .run_par_map(program, fn_id, items, tick_seed, u64::from(loop_id), limits)
+            .map_err(|_| Reason::Invalid)?;
+        let mut heap_out = Vec::with_capacity(mapped.len());
+        for pv in mapped {
+            heap_out.push(pv.into_heap(&mut self.heap)?);
+        }
+        Ok(Value::List(self.heap.list_from(heap_out)?))
+    }
+
+    /// Read a member from a `FrozenRef` inside workers or the simulation thread.
+    /// Scalar fields return directly by value with zero `Arc::clone` (H5).
+    pub(super) fn frozen_member(&mut self, h: Handle<crate::Frozen>, name: &str) -> Result<Value> {
+        let nested = {
+            let fr = self.heap.frozen(h)?;
+            if matches!(name, "len" | "length")
+                && let Some(len) = fr.len()
+                && !matches!(
+                    fr.segment.node(fr.root),
+                    Some(FrozenNode::Object { .. } | FrozenNode::Map { .. })
+                )
+            {
+                return Ok(Value::Int(len as i64));
+            }
+            let vi = fr
+                .field_node(name)
+                .ok_or_else(|| Reason::Member(name.into()))?;
+            if let Some(scalar) = fr.scalar_value(vi) {
+                return Ok(scalar);
+            }
+            crate::FrozenRef {
+                segment: fr.segment.clone(),
+                root: vi,
+            }
+        };
+        Ok(Value::Frozen(self.heap.alloc_frozen(nested)?))
+    }
+
+    /// Index a `FrozenRef` list, tuple, object, or map.
+    /// Scalar elements return directly by value with zero `Arc::clone` (H5).
+    pub(super) fn frozen_index(&mut self, h: Handle<crate::Frozen>, key: &Value) -> Result<Value> {
+        let nested = {
+            let fr = self.heap.frozen(h)?;
+            let child_idx =
+                match key {
+                    Value::Int(idx) => {
+                        let len = fr.len().ok_or(Reason::Invalid)?;
+                        let i = usize::try_from(*idx).ok().filter(|&j| j < len).ok_or(
+                            Reason::Bounds {
+                                index: *idx,
+                                length: len,
+                            },
+                        )?;
+                        fr.child_node(i).ok_or(Reason::Invalid)?
+                    }
+                    Value::Text(s) => fr
+                        .field_node(s.as_str())
+                        .ok_or_else(|| Reason::Member(s.to_string()))?,
+                    _ => return Err(Reason::Invalid),
+                };
+            if let Some(scalar) = fr.scalar_value(child_idx) {
+                return Ok(scalar);
+            }
+            crate::FrozenRef {
+                segment: fr.segment.clone(),
+                root: child_idx,
+            }
+        };
+        Ok(Value::Frozen(self.heap.alloc_frozen(nested)?))
+    }
+
+    /// Allocate a new packed typed `Buffer<T>(len)`.
+    pub(super) fn new_buffer(
+        &mut self,
+        elem: hidl_compiler::mir::BufferElem,
+        len: i64,
+    ) -> Result<Value> {
+        if len < 0 {
+            return Err(Reason::Invalid);
+        }
+        let data = BufferData::new(elem.into(), len as usize)?;
+        Ok(Value::Buffer(self.heap.alloc_buffer_data(data)?))
+    }
+
+    /// Read a member/method on `Task<T>` (`task.done`).
+    pub(super) fn task_member(&self, h: Handle<crate::Task>, name: &str) -> Result<Value> {
+        let id = self.heap.task(h)?.id;
+        match name {
+            "done" => Ok(Value::Bool(self.task_is_done(id))),
+            _ => Err(Reason::Member(name.into())),
+        }
+    }
+}

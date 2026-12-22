@@ -1,0 +1,26 @@
+{
+  "name": "tree-sitter-hidl",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for HIDL v1 (.hor).",
+  "license": "MIT",
+  "main": "bindings/node",
+  "files": [
+    "grammar.js",
+    "queries"
+  ],
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "keywords": [
+    "tree-sitter",
+    "hidl",
+    "parsing"
+  ],
+  "peerDependencies": {
+    "tree-sitter": "^0.22.0"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.22.0"
+  }
+}

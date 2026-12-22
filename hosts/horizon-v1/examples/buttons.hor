@@ -1,0 +1,23 @@
+// Status indicators for the logical gamepad controlled by the training script.
+func light(name: text, held: bool) => new {
+    name: name,
+    color: held ? "#F7C441" : "#273545",
+    size: vec(16, 12)
+};
+func tick(frame: dynamic) {
+    let buttons = frame.input;
+    let delta = buttons.left.down ? -1 : buttons.right.down ? 1 : 0;
+    return new {
+        position: frame.position + vec(delta, 0),
+        layout: new {
+            direction: "horizontal",
+            spacing: 4,
+            children: [
+                light("left", buttons.left.down),
+                light("right", buttons.right.down),
+                light("guard", buttons.guard.down),
+                light("strike", buttons.strike.down)
+            ]
+        }
+    };
+}

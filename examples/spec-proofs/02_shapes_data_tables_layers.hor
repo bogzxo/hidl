@@ -1,0 +1,99 @@
+// 02_shapes_data_tables_layers.hor
+// Proofs: WP-1.5, SD11-SD23, SD27-SD28, SD31-SD32, SD37, F3, F10, F19, F20
+
+version 3;
+namespace Proofs.Data;
+
+/// Loop behaviour for an animation clip (SD22)
+enum Loop {
+    always,
+    held,
+    never,
+}
+
+/// A fighting-game move with defaults, doc comments, annotations & computed members
+shape Move {
+    /// Display name; @primary allows unnamed first value in body (SD32)
+    @primary
+    name: text,
+
+    /// Damage out of 100 — @range generates a slider in Hex (F3, SD27)
+    @range(0, 100)
+    damage: int = 5,
+
+    startup: fr = 4fr,
+    active: fr = 3fr,
+    recovery: fr = 7fr,
+    on_block: fr = 2fr,
+
+    /// Bare enum member when target type is known (SD22)
+    loop_while: Loop = never,
+
+    /// Computed expression-bodied member (SD14, F20)
+    total => this.startup + this.active + this.recovery,
+
+    /// Optional typed reference to a follow-up move (F10)
+    next: ref Move? = null,
+}
+
+/// Shape with a field whose default is computed from another field (WP-1.5)
+shape Box {
+    anchor: (f32, f32) = (0.5, 0.5),
+    pivot: (f32, f32) = this.anchor,
+}
+
+shape FrameRow {
+    move_name: text,
+    startup: fr,
+    active: fr,
+    recovery: fr,
+}
+
+// Constructing shapes: `Type name? { body }` with required commas (SD15, SD16)
+let jab = Move {
+    "Standing Jab",
+    damage: 5,
+    startup: 4fr,
+    active: 3fr,
+    recovery: 6fr,
+    loop_while: held, // bare enum member (SD22)
+};
+
+// `with` makes a modified copy of a shape record (Types section)
+let heavy = jab with {
+    name: "Standing Heavy",
+    damage => jab.damage * 3,
+    startup: 9fr,
+    next: ref jab,
+};
+
+// Qualified enum access when target type is not known (SD22)
+let default_loop = Loop.always;
+
+// Anonymous object in expression uses `new { ... }` so `=> { ... }` is always a block (SD18)
+func summarize(m: Move) {
+    new {
+        label: m.name,
+        total_frames: m.total,
+        loop_mode: m.loop_while,
+    }
+}
+
+// Tables are typed expressions (SD19)
+let frame_table: list<FrameRow> = table {
+    | move_name | startup | active | recovery |
+    | "jab"     | 4fr     | 3fr    | 6fr      |
+    | "sweep"   | 7fr     | 4fr    | 18fr     |
+};
+
+// Collection types only in type positions; literals construct values (SD21)
+let move_index: map<text, Move> = {
+    "jab": jab,
+    "heavy": heavy,
+};
+
+// Layered settings function (SD20)
+let settings_layers = layer(
+    new { font_size: 14px, caret_glow: true },
+    new { font_size: 16px },
+);

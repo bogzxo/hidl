@@ -1,0 +1,762 @@
+#![doc = include_str!("../../../../../docs/agent/language/mir.md")]
+mod builder;
+mod lower;
+pub mod opt;
+mod text;
+mod verify;
+
+pub use crate::bytecode::Profile;
+pub use crate::types::Unit;
+pub use builder::Builder;
+pub(crate) use lower::lower_symbols;
+pub(crate) use lower::lower_with_buttons;
+pub use lower::{LowerError, lower};
+pub use opt::{Pass, PassReport, optimize};
+pub use text::{ParseError, parse, print};
+pub use verify::{VerifyError, verify};
+
+/// Stable shape identifier indexing `Module::records`.
+pub type ShapeId = u32;
+/// Stable host function identifier indexing `Module::host_functions`.
+pub type HostFnId = u32;
+/// Inline-cache slot identifier for dynamic property lookup sites.
+pub type IcSlot = u32;
+
+use cranelift_entity::{PrimaryMap, entity_impl};
+use hidl_syntax::Span;
+use smallvec::SmallVec;
+
+macro_rules! id {
+    ($name:ident,$prefix:literal) => {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(pub u32);
+        entity_impl!($name, $prefix);
+    };
+}
+id!(FnId, "f");
+id!(Block, "b");
+id!(Inst, "i");
+id!(Value, "v");
+id!(Var, "x");
+id!(Cell, "c");
+id!(Global, "g");
+id!(Source, "s");
+
+pub type Args = SmallVec<[Value; 3]>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Element {
+    Measure(Unit),
+    Motion,
+    Record(u32),
+    U8,
+    Int,
+    Text,
+    Bool,
+    F32,
+    F64,
+    /// Only `list<T>` in a `typing: checked` or `strict` file has these.
+    Vec2,
+    Vec3,
+    Vec4,
+    /// Instances of a sealed class, or null.
+    Class(u32),
+    /// Cases of an enum or union, or null.
+    Enum(u32),
+}
+impl Element {
+    pub fn ty(self) -> Type {
+        match self {
+            Self::Vec2 => Type::Vec2,
+            Self::Vec3 => Type::Vec3,
+            Self::Vec4 => Type::Vec4,
+            Self::Class(id) => Type::Class(id),
+            Self::Enum(id) => Type::Enum(id),
+            Self::Record(id) => Type::Record(id),
+            Self::U8 | Self::Int => Type::Int,
+            Self::Text => Type::Str,
+            Self::Bool => Type::Bool,
+            Self::F32 => Type::F32,
+            Self::F64 => Type::F64,
+            Self::Motion => Type::Motion,
+            Self::Measure(u) => Type::Measure(u),
+        }
+    }
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "u8" | "byte" => Self::U8,
+            "int" => Self::Int,
+            "text" | "str" => Self::Text,
+            "bool" => Self::Bool,
+            "f32" => Self::F32,
+            "float" | "f64" | "number" => Self::F64,
+            "motion" => Self::Motion,
+            _ => Self::Measure(Unit::parse(name)?),
+        })
+    }
+    /// The element a list of `ty` values has. `u8` is spelled out in the
+    /// source, so a plain integer always means `int`.
+    pub fn of(ty: Type) -> Option<Self> {
+        Some(match ty {
+            Type::Record(id) => Self::Record(id),
+            Type::Int => Self::Int,
+            Type::Str => Self::Text,
+            Type::Bool => Self::Bool,
+            Type::F32 => Self::F32,
+            Type::F64 => Self::F64,
+            Type::Motion => Self::Motion,
+            Type::Measure(u) => Self::Measure(u),
+            Type::Vec2 => Self::Vec2,
+            Type::Vec3 => Self::Vec3,
+            Type::Vec4 => Self::Vec4,
+            Type::Class(id) => Self::Class(id),
+            Type::Enum(id) => Self::Enum(id),
+            _ => return None,
+        })
+    }
+    pub fn to_buffer_elem(self) -> Option<BufferElem> {
+        match self {
+            Self::U8 => Some(BufferElem::U8),
+            Self::Int => Some(BufferElem::Int),
+            Self::F32 => Some(BufferElem::F32),
+            Self::F64 => Some(BufferElem::F64),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Type {
+    Product(u32),
+    Measure(Unit),
+    Motion,
+    Tuple,
+    Record(u32),
+    Unit,
+    Null,
+    Bool,
+    Int,
+    F32,
+    F64,
+    Vec2,
+    Vec3,
+    Vec4,
+    Class(u32),
+    Enum(u32),
+    Buffer(Element),
+    Task,
+    Frozen,
+    Str,
+    Version,
+    List(Element),
+    Map(Element),
+    Dynamic,
+    Func(FnId),
+    Cell(Cell),
+}
+
+impl Type {
+    #[inline]
+    pub fn number(self) -> bool {
+        matches!(self, Self::Int | Self::F32 | Self::F64)
+    }
+    #[inline]
+    pub fn is_vec(self) -> bool {
+        matches!(self, Self::Vec2 | Self::Vec3 | Self::Vec4)
+    }
+    #[inline]
+    pub fn vec_lanes(self) -> Option<u8> {
+        match self {
+            Self::Vec2 => Some(2),
+            Self::Vec3 => Some(3),
+            Self::Vec4 => Some(4),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn public(self) -> bool {
+        !matches!(self, Self::Unit | Self::Cell(_))
+    }
+}
+
+/// Fixed-slot class layout metadata produced by MIR lowering and exposed on `Program`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassLayout {
+    pub id: u32,
+    pub name: String,
+    pub fields: Vec<(String, Type)>,
+    pub methods: Vec<(String, FnId)>,
+    pub sealed: bool,
+}
+
+/// Variant metadata for an integer-tagged `enum` or `union`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnumVariantLayout {
+    pub name: String,
+    pub tag: u32,
+    pub identity: String,
+    pub payload_types: Vec<Type>,
+}
+
+/// Integer-tagged `enum` / `union` layout metadata exposed on `Module` and `Program`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnumLayout {
+    pub id: u32,
+    pub name: String,
+    pub variants: Vec<EnumVariantLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceData {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Storage {
+    pub owner: FnId,
+    pub ty: Type,
+    pub mutable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Module {
+    /// Ordered fields of a typed tuple, interned in declaration order.
+    pub products: Vec<Vec<Type>>,
+    /// Empty selects the standalone P/K alphabet.
+    pub motion_buttons: Vec<String>,
+    /// Module-qualified names in deterministic declaration order.
+    pub records: Vec<String>,
+    /// Fixed-slot class layouts in deterministic declaration order.
+    pub classes: Vec<ClassLayout>,
+    /// Integer-tagged enum/union layouts in deterministic declaration order.
+    pub enums: Vec<EnumLayout>,
+    /// Host function names referenced by `Op::CallHost` for native ABI lowering.
+    pub host_functions: Vec<String>,
+    pub files: PrimaryMap<Source, SourceData>,
+    pub cells: PrimaryMap<Cell, Storage>,
+    pub globals: PrimaryMap<Global, Storage>,
+    pub functions: PrimaryMap<FnId, Function>,
+    /// Each file initializer runs once in the resolver's dependency order.
+    pub initializers: Vec<FnId>,
+    /// Functions and lambdas declared with the `thread` modifier (dispatch to worker pool).
+    pub thread_functions: Vec<FnId>,
+}
+impl Module {
+    pub fn invalid_motion<'a>(&self, text: &'a str) -> Option<&'a str> {
+        if self.motion_buttons.is_empty() {
+            crate::types::invalid_motion(text, &["P", "K"])
+        } else {
+            crate::types::invalid_motion(text, &self.motion_buttons)
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Function {
+    pub name: String,
+    pub source: Source,
+    pub span: Span,
+    pub parent: Option<FnId>,
+    pub params: Vec<Type>,
+    pub captures: Vec<Cell>,
+    pub result: Type,
+    pub blocks: PrimaryMap<Block, BlockData>,
+    pub insts: PrimaryMap<Inst, InstData>,
+    pub values: PrimaryMap<Value, ValueData>,
+}
+
+impl Function {
+    pub fn new(name: impl Into<String>, source: Source, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            source,
+            span,
+            parent: None,
+            params: vec![],
+            captures: vec![],
+            result: Type::Unit,
+            blocks: PrimaryMap::new(),
+            insts: PrimaryMap::new(),
+            values: PrimaryMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BlockData {
+    pub params: Vec<Value>,
+    pub insts: Vec<Inst>,
+    pub end: Option<Terminator>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Def {
+    Param(Block, u32),
+    Inst(Inst),
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValueData {
+    pub ty: Type,
+    pub def: Def,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effects(pub u8);
+impl Effects {
+    pub const PURE: Self = Self(0);
+    pub const READ: Self = Self(1);
+    pub const WRITE: Self = Self(2);
+    pub const CALL: Self = Self(4);
+    pub const TRAP: Self = Self(8);
+    pub fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+impl std::ops::BitOr for Effects {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Binary {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl Binary {
+    pub fn comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Eq | Self::Ne | Self::Lt | Self::Le | Self::Gt | Self::Ge
+        )
+    }
+    /// I8 signed arithmetic. ZeroDivisor represents V001 at the instruction span.
+    #[inline]
+    pub fn integer(self, l: i64, r: i64) -> Result<i64, IntError> {
+        Ok(match self {
+            Self::Add => l.wrapping_add(r),
+            Self::Sub => l.wrapping_sub(r),
+            Self::Mul => l.wrapping_mul(r),
+            Self::Div | Self::Rem if r == 0 => return Err(IntError::ZeroDivisor),
+            Self::Div => l.wrapping_div(r),
+            Self::Rem => l.wrapping_rem(r),
+            _ => return Err(IntError::NotArithmetic),
+        })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntError {
+    ZeroDivisor,
+    NotArithmetic,
+}
+
+/// Element type for packed zero-copy movable `Buffer<T>` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BufferElem {
+    U8,
+    Int,
+    F32,
+    F64,
+}
+impl BufferElem {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "u8" | "byte" => Self::U8,
+            "int" | "i64" => Self::Int,
+            "f32" => Self::F32,
+            "f64" | "float" | "number" => Self::F64,
+            _ => return None,
+        })
+    }
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::U8 => "u8",
+            Self::Int => "int",
+            Self::F32 => "f32",
+            Self::F64 => "f64",
+        }
+    }
+    pub const fn stride(self) -> usize {
+        match self {
+            Self::U8 => 1,
+            Self::F32 => 4,
+            Self::Int | Self::F64 => 8,
+        }
+    }
+    pub const fn to_element(self) -> Element {
+        match self {
+            Self::U8 => Element::U8,
+            Self::Int => Element::Int,
+            Self::F32 => Element::F32,
+            Self::F64 => Element::F64,
+        }
+    }
+    pub const fn value_ty(self) -> Type {
+        match self {
+            Self::U8 | Self::Int => Type::Int,
+            Self::F32 => Type::F32,
+            Self::F64 => Type::F64,
+        }
+    }
+}
+
+/// Floating literals retain all bits. Binary operations never fuse.
+/// Mixed numeric comparisons are exact and do not convert through f64.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Op {
+    /// The result type specifies a unit. Frames use two's complement, other units use f64 bits.
+    Measure(u64),
+    ConvertUnit,
+    Motion(String),
+    Tuple,
+    Int(i64),
+    F32(u32),
+    F64(u64),
+    Bool(bool),
+    Null,
+    Str(String),
+    Version([u32; 3]),
+    Binary(Binary),
+    Neg,
+    Not,
+    Widen,
+    Copy,
+    Box,
+    Guard,
+    /// Numeric cast (`int as f32`, `f64 as int`, `dynamic as f32`, etc.).
+    CastNum,
+    /// Explicit checked type guard for dynamic-to-typed boundaries (I9).
+    GuardType(Type),
+    IsNull,
+    Format,
+    Function(FnId),
+    Closure(FnId),
+    Call,
+    /// Direct static call to a known top-level or sealed-class method without closure lookup.
+    CallStatic {
+        target: FnId,
+    },
+    /// Known Rust host binding callable with a native ABI and no boxing.
+    CallHost(HostFnId),
+    /// Dynamic lookup retains the receiver when the member is a method.
+    Member(String),
+    /// Dynamic field lookup paired with an inline-cache slot.
+    GetFieldDyn {
+        name: String,
+        ic: IcSlot,
+    },
+    /// Fixed-offset field load on a known record/shape layout.
+    LoadField {
+        shape: ShapeId,
+        offset: u32,
+    },
+    /// Fixed-slot field load on a statically typed class instance.
+    LoadSlot {
+        class_id: u32,
+        slot: u16,
+    },
+    /// Fixed-slot field store on a statically typed class instance.
+    StoreSlot {
+        class_id: u32,
+        slot: u16,
+    },
+    /// Construct a typed `Vec2` from 2 `f32` lanes.
+    Vec2,
+    /// Construct a typed `Vec3` from 3 `f32` lanes.
+    Vec3,
+    /// Construct a typed `Vec4` from 4 `f32` lanes.
+    Vec4,
+    /// Extract lane `0..4` (`x`/`y`/`z`/`w`) as `f32` from a typed vector.
+    VecLane(u8),
+    /// Typed load from a `Buffer<T>` at integer index.
+    BufLoad {
+        elem: BufferElem,
+        unchecked: bool,
+    },
+    /// Typed store into a `Buffer<T>` at integer index.
+    BufStore {
+        elem: BufferElem,
+        unchecked: bool,
+    },
+    /// Read element count of a `Buffer<T>` as `int`.
+    BufLen,
+    /// A `list<T>` of the operands, which all have the element type.
+    ListNew,
+    /// Element count of a `list<T>` as `int`.
+    ListLen,
+    /// Element at an integer index. The value is checked against the element
+    /// type even when `unchecked` says the index is known to be in bounds,
+    /// because a host may write to the list behind the type's back.
+    ListGet {
+        unchecked: bool,
+    },
+    /// Replace the element at an integer index.
+    ListSet {
+        unchecked: bool,
+    },
+    /// Append an element.
+    ListPush,
+    /// Remove and return the last element. An empty list faults like `xs[^1]`.
+    ListPop,
+    /// A new list with the same elements: what `for (x in xs)` walks, so the
+    /// body may change `xs`. The optimiser drops it when nothing does.
+    ListCopy,
+    /// Construct an integer-tagged enum/union variant with positional payload slots.
+    MakeVariantTag {
+        enum_id: u32,
+        tag: u32,
+    },
+    /// Compare an enum/union value's integer tag against `tag`.
+    VariantTagEq {
+        tag: u32,
+    },
+    /// Read positional payload slot `index` from a tagged enum/union variant.
+    VariantPayload {
+        index: u16,
+    },
+    Index,
+    IndexFromEnd,
+    List,
+    Map,
+    Core,
+    Vector,
+    Object,
+    Record(u32),
+    /// Record with an explicit prefix and omitted defaults.
+    PartialRecord(u32, u32),
+    /// Merge supplied fields before applying the nominal converter.
+    Layer(u32),
+    Put,
+    /// Check nominal identity or the allowed keys of a loose candidate.
+    RecordInput(u32),
+    Has(String),
+    /// Construct an immutable case with its positional payload.
+    Variant(String),
+    /// Test the identity of a unit or payload case.
+    VariantIs(String),
+    /// Copy a candidate in source order, replacing values with checked
+    /// ones and appending omitted defaults in declaration order.
+    Materialize(u32),
+    Spread,
+    Push,
+    Entries,
+    Slice {
+        lower_end: bool,
+        upper_end: bool,
+    },
+    /// Allocate a pending timer for a frame count or duration.
+    Wait,
+    /// Await a host completion. An already available value continues inline.
+    Yield,
+    /// A (success,value) pair for the protected suspension in try await.
+    TryYield,
+    /// Attach a frame-count or duration deadline to an awaited task (`await task within Nfr`).
+    WaitWithin,
+    /// Dispatch a `thread func` immediately to the worker pool, returning `Task<T>`.
+    SpawnThread(FnId),
+    /// Dispatch a `thread` lambda/closure to the worker pool, returning `Task<T>`.
+    SpawnThreadDyn,
+    /// Convert a value/graph into a deep-immutable `FrozenSegment`-backed `frozen T`.
+    Freeze,
+    /// Allocate a packed typed `Buffer<T>(len)` movable in `O(1)` by handle.
+    BufferNew(BufferElem),
+    /// Structured combinator `all(t1, t2, ...)`.
+    TaskAll,
+    /// Structured combinator `race(t1, t2, ...)` cancelling losing tasks.
+    TaskRace,
+    /// Deterministic fixed-256-chunk parallel map / lowered `par for`.
+    ParMap(u32),
+    /// Install a handler for `try expr else fallback`: true now, false when
+    /// a recoverable fault in the protected operand unwinds back to it. It
+    /// ends its block, whose branch on the result picks operand or fallback.
+    TryEnter,
+    /// Leave the innermost handler of this frame once its operand completed.
+    TryLeave,
+    Effect(String),
+    CallDyn,
+    NewCell(Cell),
+    ReadCell,
+    WriteCell,
+    Init(Global),
+    Load(Global),
+    Store(Global),
+}
+impl Op {
+    pub fn effects(&self, ty: Type, mut operands: impl Iterator<Item = Type>) -> Effects {
+        use Effects as E;
+        match self {
+            Self::Guard | Self::GuardType(_) | Self::CastNum | Self::ConvertUnit | Self::Vector => {
+                E::TRAP
+            }
+            Self::Binary(_) | Self::Neg if ty == Type::Dynamic => E::TRAP,
+            Self::RecordInput(_) | Self::Has(_) | Self::VariantIs(_) | Self::LoadField { .. } => {
+                E::READ | E::TRAP
+            }
+            Self::Layer(_) | Self::Materialize(_) => E::READ | E::WRITE | E::TRAP,
+            Self::Binary(Binary::Div | Binary::Rem) if ty == Type::Int => E::TRAP,
+            Self::Call | Self::CallDyn | Self::CallHost(_) | Self::CallStatic { .. } => {
+                E::READ | E::WRITE | E::CALL | E::TRAP
+            }
+            Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
+            Self::ListGet { .. } => E::READ | E::TRAP,
+            Self::ListNew
+            | Self::ListSet { .. }
+            | Self::ListPush
+            | Self::ListPop
+            | Self::ListCopy => E::READ | E::WRITE | E::TRAP,
+            // The receiver may be null, and a stored field may hold another type.
+            Self::LoadSlot { .. } => E::READ | E::TRAP,
+            Self::StoreSlot { .. } => E::WRITE | E::TRAP,
+            Self::BufLoad { unchecked, .. } => {
+                if *unchecked {
+                    E::READ
+                } else {
+                    E::READ | E::TRAP
+                }
+            }
+            Self::BufStore { unchecked, .. } => {
+                if *unchecked {
+                    E::WRITE
+                } else {
+                    E::WRITE | E::TRAP
+                }
+            }
+            Self::MakeVariantTag { .. } => E::WRITE,
+            Self::VariantPayload { .. } => E::READ | E::TRAP,
+            Self::Vec2 | Self::Vec3 | Self::Vec4 | Self::VecLane(_) | Self::Copy => E::PURE,
+            Self::Member(_)
+            | Self::GetFieldDyn { .. }
+            | Self::Index
+            | Self::IndexFromEnd
+            | Self::Wait
+            | Self::WaitWithin
+            | Self::Yield
+            | Self::TryYield
+            | Self::SpawnThread(_)
+            | Self::SpawnThreadDyn
+            | Self::Freeze
+            | Self::BufferNew(_)
+            | Self::TaskAll
+            | Self::TaskRace
+            | Self::ParMap(_)
+            | Self::Effect(_) => E::READ | E::WRITE | E::TRAP,
+            Self::List | Self::Tuple => E::WRITE | E::TRAP,
+            Self::TryEnter | Self::TryLeave => E::READ | E::WRITE,
+            Self::Core => E::READ | E::TRAP,
+            Self::Object
+            | Self::Map
+            | Self::Record(_)
+            | Self::PartialRecord(_, _)
+            | Self::Variant(_) => E::WRITE | E::TRAP,
+            Self::Put | Self::Spread | Self::Push | Self::Entries | Self::Slice { .. } => {
+                E::READ | E::WRITE | E::TRAP
+            }
+            Self::Load(_) | Self::ReadCell => E::READ | E::TRAP,
+            Self::Init(_)
+            | Self::Store(_)
+            | Self::WriteCell
+            | Self::NewCell(_)
+            | Self::Closure(_) => E::WRITE | E::TRAP,
+            Self::Str(_) | Self::Motion(_) | Self::Format => E::READ | E::WRITE | E::TRAP,
+            Self::Binary(_) if matches!(ty, Type::Measure(_)) => E::READ | E::TRAP,
+            Self::Binary(Binary::Add) if ty == Type::Str => E::READ | E::WRITE | E::TRAP,
+            Self::Binary(b)
+                if b.comparison()
+                    && operands.any(|t| {
+                        matches!(
+                            t,
+                            Type::Str
+                                | Type::Dynamic
+                                | Type::Record(_)
+                                | Type::Measure(_)
+                                | Type::Motion
+                                | Type::Tuple
+                                | Type::Product(_)
+                        )
+                    }) =>
+            {
+                E::READ | E::TRAP
+            }
+            _ => E::PURE,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstData {
+    pub op: Op,
+    pub args: Args,
+    pub result: Value,
+    pub span: Span,
+    pub effects: Effects,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edge {
+    pub target: Block,
+    pub args: Args,
+}
+impl Edge {
+    pub fn new(target: Block, args: &[Value]) -> Self {
+        Self {
+            target,
+            args: Args::from_slice(args),
+        }
+    }
+}
+/// Unconditional traps use the same failure categories as checked ops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrapKind {
+    ZeroDivisor,
+    TypeCheck,
+    Index,
+    Member,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Term {
+    Jump(Edge),
+    Branch(Value, [Edge; 2]),
+    Return(Option<Value>),
+    Trap(TrapKind),
+}
+impl Term {
+    pub fn edges(&self) -> &[Edge] {
+        match self {
+            Self::Jump(e) => std::slice::from_ref(e),
+            Self::Branch(_, pair) => pair,
+            _ => &[],
+        }
+    }
+    pub fn edges_mut(&mut self) -> &mut [Edge] {
+        match self {
+            Self::Jump(e) => std::slice::from_mut(e),
+            Self::Branch(_, pair) => pair,
+            _ => &mut [],
+        }
+    }
+    pub fn effects(&self) -> Effects {
+        if matches!(self, Self::Trap(_)) {
+            Effects::TRAP
+        } else {
+            Effects::PURE
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Terminator {
+    pub term: Term,
+    pub span: Span,
+    pub effects: Effects,
+}

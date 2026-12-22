@@ -1,0 +1,274 @@
+//! Deterministic, dependency-free fuzz smoke tests for CI. Increase the case
+//! count locally with HIDL_FUZZ_CASES. Reproduce by retaining the same seed.
+use hidl_syntax::{Document, EditError, ParseOptions, TokenKind, lex, parse, parse_bytes};
+const FULL: ParseOptions = ParseOptions {
+    retain_trivia: true,
+};
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 as usize % n
+    }
+    fn atom(&mut self) -> &'static str {
+        const CHUNKS: &[&str] = &[
+            "",
+            "let ",
+            "var ",
+            "const ",
+            "class ",
+            "func ",
+            "shape ",
+            "union ",
+            "table ",
+            "new ",
+            "layout ",
+            "return ",
+            "if ",
+            "else ",
+            "in ",
+            "quote ",
+            "macro ",
+            "@preview ",
+            "comptime ",
+            "switch ",
+            "when ",
+            "=>",
+            "<=>",
+            "[",
+            "]",
+            "(",
+            ")",
+            "{",
+            "}",
+            ";",
+            "?",
+            "?.",
+            "??",
+            "||",
+            "|",
+            ".",
+            "..",
+            "...",
+            "->",
+            "=",
+            "==",
+            "/",
+            "*",
+            "//",
+            "/*",
+            "*/",
+            "\\",
+            "\\u{",
+            "$\"",
+            "\"",
+            "$",
+            "@",
+            "\x60",
+            "3em",
+            "0x",
+            "1..4",
+            "1e-",
+            "x",
+            " ",
+            ":",
+            ",",
+            "<",
+            ">",
+            "\n",
+            "\r\n",
+            "\r",
+            "\t",
+            "雪",
+            "🦀",
+            "\0",
+            "\u{feff}",
+            "#",
+            "!",
+            "%",
+            "for ",
+            "await ",
+            "as ",
+            "try ",
+            "foo",
+            "using ",
+            "namespace ",
+            "version ",
+        ];
+        CHUNKS[self.next(CHUNKS.len())]
+    }
+}
+
+fn exercise(src: &str) {
+    let result = parse(src, FULL);
+    let mut cursor = 0;
+    for t in &result.ast.tokens {
+        assert_eq!(t.span.start, cursor, "{src:?}");
+        assert!(t.span.text(src).is_some());
+        assert!(t.kind == TokenKind::Eof || t.span.start < t.span.end);
+        cursor = t.span.end;
+    }
+    assert_eq!(cursor, src.len());
+    for (index, node) in result.ast.nodes.iter().enumerate() {
+        assert!(node.span.text(src).is_some(), "{src:?}: {node:?}");
+        for &child in &node.children {
+            assert!(child < index);
+            let span = result.ast.nodes[child].span;
+            assert!(
+                node.span.start <= span.start && span.end <= node.span.end,
+                "{src:?}: {node:?} contains {span:?}"
+            );
+        }
+    }
+    for d in result.errors {
+        assert!(d.span.text(src).is_some(), "{src:?}: {d:?}");
+        for s in d.related() {
+            assert!(s.text(src).is_some(), "{src:?}: {d:?}");
+        }
+    }
+}
+
+#[test]
+fn fuzz_arbitrary_bytes_and_grammar_fragments() {
+    let mut rng = Rng(0x1f12_65ff_cafe);
+    let n = if cfg!(miri) {
+        10
+    } else {
+        std::env::var("HIDL_FUZZ_CASES")
+            .map(|s| s.parse().unwrap())
+            .unwrap_or(10_000)
+    };
+    for _ in 0..n {
+        let mut src = String::new();
+        for _ in 0..rng.next(70) {
+            src.push_str(rng.atom());
+        }
+        exercise(&src);
+        let bytes: Vec<u8> = (0..rng.next(80)).map(|_| rng.next(256) as u8).collect();
+        let _ = parse_bytes(&bytes, FULL);
+    }
+}
+
+#[test]
+fn bounded_depth_and_iterative_chains() {
+    let n = if cfg!(miri) { 12 } else { 1500 };
+    for atom in [
+        "(",
+        "[",
+        "let v = new { a: ",
+        "func f() { ",
+        "if(true)",
+        "!",
+        "x + ",
+        "x => ",
+        "f(",
+        "$\"{",
+        "list<",
+        "@preview { ",
+    ] {
+        let src = format!("let a = {}0;", atom.repeat(n));
+        exercise(&src);
+    }
+    exercise(&format!("let a = x{};", "?.x".repeat(n)));
+    exercise(&format!(
+        "let x: {}int{} = 1;",
+        "list<".repeat(n),
+        ">".repeat(n)
+    ));
+}
+
+fn check(doc: &Document) {
+    for retain_trivia in [false, true] {
+        let opts = ParseOptions { retain_trivia };
+        assert_eq!(
+            doc.lexed(opts),
+            lex(doc.source(), opts),
+            "{:?}",
+            doc.source()
+        );
+        assert_eq!(
+            doc.parse(opts),
+            parse(doc.source(), opts),
+            "{:?}",
+            doc.source()
+        );
+    }
+}
+
+#[test]
+fn incremental_edits_match_fresh_scans() {
+    let mut rng = Rng(0x4567_7654);
+    let mut doc = Document::new("");
+    let mut reference = String::new();
+    for i in 0..if cfg!(miri) { 4 } else { 4000 } {
+        if i % 100 == 0 {
+            reference = String::from(
+                "\u{feff}/// text\r\nlet a = 2em;\n/*x\n*/ let line = $\"{f(\n  4, $\"{x}\")}\";\r\nlet b = 0x;\n",
+            );
+            doc = Document::new(&reference);
+        }
+        let mut boundaries: Vec<_> = reference.char_indices().map(|(i, _)| i).collect();
+        boundaries.push(reference.len());
+        let at = rng.next(boundaries.len());
+        let range = boundaries[at]..boundaries[(at + rng.next(6)).min(boundaries.len() - 1)];
+        let replacement = rng.atom();
+        reference.replace_range(range.clone(), replacement);
+        doc.edit(range, replacement).unwrap();
+        assert_eq!(doc.source(), reference);
+        check(&doc);
+    }
+}
+
+#[test]
+fn boundary_edits_and_shifted_checkpoints() {
+    let mut doc =
+        Document::new("\u{feff}x\r\n/* start\n🦀\nend */\nlet s = $\"{\n  12bad\n}\";\nlast");
+    for (from, to) in [
+        ("x", "新x"),
+        ("🦀", "é"),
+        ("新", ""),
+        ("\r\n", "\r"),
+        ("/*", "\n/*"),
+        ("/* start", "start"),
+        ("start", "/* start"),
+        ("\u{feff}", ""),
+        ("12bad", "$\"{x}\""),
+        ("é", "🦀"),
+        ("last", "終"),
+        ("終", "last"),
+    ] {
+        let p = doc.source().find(from).unwrap();
+        doc.edit(p..p + from.len(), to).unwrap();
+        check(&doc);
+    }
+    let n = doc.source().len();
+    doc.edit(n..n, "name").unwrap();
+    check(&doc);
+    let p = doc.source().find("lastname").unwrap();
+    assert_eq!(doc.edit(p..p + 1, "L").unwrap().rescanned, 1);
+    assert_eq!(doc.edit(p..p + 1, "L").unwrap().rescanned, 0);
+    check(&doc);
+}
+
+#[test]
+fn line_cache_resynchronizes_and_rebases_diagnostics() {
+    let mut doc = Document::new("head\nabc\nnext\n/* a\nb */\nlet bad = \"\\q\";\n");
+    let stats = doc.edit(6..7, "longer").unwrap();
+    assert_eq!(
+        (stats.reused_prefix, stats.rescanned, stats.reused_suffix),
+        (1, 1, 4)
+    );
+    check(&doc);
+    let stats = doc.edit(6..6, "/*").unwrap();
+    assert_eq!(stats.rescanned, 4);
+    assert_eq!(stats.reused_suffix, 1);
+    check(&doc);
+    let mut doc = Document::new("x\n\u{feff}let name = \"雪\";\n");
+    doc.edit(0..2, "").unwrap();
+    check(&doc);
+    let old = doc.source().to_string();
+    assert_eq!(doc.edit(1..2, "x"), Err(EditError::InvalidRange));
+    assert_eq!(doc.source(), old);
+}

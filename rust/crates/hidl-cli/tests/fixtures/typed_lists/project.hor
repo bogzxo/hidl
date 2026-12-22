@@ -1,0 +1,1 @@
+project { name: "typed_lists", namespace: Lists, version: 1.0.0, typing: checked }

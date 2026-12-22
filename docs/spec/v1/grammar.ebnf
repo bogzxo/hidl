@@ -1,0 +1,121 @@
+(* HIDL v1 review draft. Start at file. See syntax.md for token modes,
+   contextual keywords, disambiguation and constraints. Whitespace in
+   this notation means concatenation. Terminals use single quotes. *)
+
+file = [ 'version' decimal ] [ 'layout' ] [ 'loose' ';' ] [ 'namespace' path ';' ] { use } { item } EOF ;
+use = 'using' path [ '.' selection ] ';' | 'import' selection 'from' string ';' ;
+selection = '{' names '}' ;
+names = name { ',' name } [ ',' ] ;
+path = name { '.' name } ;
+name = identifier | splice ;
+visibility = 'public' | 'private' | 'internal' ;
+item = { annotation } ( [ visibility ] declaration | node ) | statement | project | contract | migration | stage ;
+declaration = binding | function | shape | class | interface | extension | union | enumeration | style | partial_panel | macro | generator ;
+annotation = '@' identifier [ arguments ] | '@' 'preview' body ;
+contract = 'expects' '{' field { ',' field } [ ',' ] '}' ;
+migration = 'migrate' decimal '->' decimal block ;
+project = 'project' body ;
+stage = 'comptime' ( stage_body | 'if' '(' expression ')' stage_body [ 'else' stage_body ] ) ;
+stage_body = '{' { item } '}' ;
+
+binding = binder pattern [ ':' type ] '=' expression ';' ;
+binder = 'let' | 'var' | 'const' ;
+pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' names ']' | selection ;
+type = ( path [ type_args ] | '(' type ',' type { ',' type } ')' | 'func' '(' [ types ] ')' [ ':' type ] ) [ '?' ] ;
+types = type { ',' type } ;
+type_args = '<' types '>' ;
+generics = '<' generic { ',' generic } '>' ;
+generic = name [ ':' type ] ;
+bases = ':' types ;
+params = '(' [ param { ',' param } [ ',' ] ] ')' ;
+param = name [ ':' type ] [ '=' expression ] ;
+signature = 'func' name [ generics ] params [ ':' type ] ;
+function = [ 'comptime' ] signature implementation ;
+implementation = block | '=>' result ';' ;
+field = { annotation } name ':' type [ '=' expression ] ;
+shape = [ 'partial' ] 'shape' name [ generics ] [ bases ] '{' { access | method | shape_member ',' } [ shape_member | '...' ] '}' ;
+shape_member = field | { annotation } name '=>' result ;
+access = visibility ':' ;
+method = { annotation } { modifier } signature ( implementation | ';' ) ;
+modifier = 'static' | 'open' | 'abstract' | 'override' ;
+class = [ 'partial' ] [ 'open' | 'abstract' ] 'class' name [ generics ] [ params ] [ bases ] members ;
+interface = 'interface' name [ generics ] [ bases ] members ;
+extension = 'extend' type members ;
+partial_panel = 'partial' 'panel' name members ;
+members = '{' { access | method | { annotation } [ 'static' ] ( binding | name '=>' result ';' | 'event' name params ';' ) } '}' ;
+enumeration = 'enum' name ( '{' names '}' | generation ) ;
+union = 'union' name [ generics ] '{' variant { ',' variant } [ ',' ] '}' ;
+variant = name [ params ] ;
+style = 'style' name body ;
+
+block = '{' { statement } [ expression ] '}' ;
+statement = binding | function | simple ';' | control | block | 'comptime' 'if' '(' expression ')' block [ 'else' block ] ;
+simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
+assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
+control = 'if' '(' expression ')' statement [ 'else' statement ] | 'while' '(' expression ')' statement | 'for' iteration statement ;
+iteration = '(' name [ ',' name ] 'in' expression ')' ;
+
+expression = lambda | 'try' expression 'else' expression | conditional ;
+lambda = ( name | params ) '=>' result ;
+result = block | expression ;
+conditional = coalesce [ '?' expression ':' expression ] ;
+coalesce = disjunction [ '??' coalesce ] ;
+disjunction = conjunction { '||' conjunction } ;
+conjunction = equality { '&&' equality } ;
+equality = relation { ( '==' | '!=' ) relation } ;
+relation = interval ( { compare interval } | 'in' interval | 'matches' path ) ;
+compare = '<' | '<=' | '>' | '>=' ;
+interval = sum [ '..' sum ] ;
+sum = product { ( '+' | '-' ) product } ;
+product = prefix { ( '*' | '/' | '%' ) prefix } ;
+prefix = ( '!' | '-' | '+' | 'await' | 'comptime' ) prefix | postfix ;
+postfix = primary { suffix } ;
+suffix = arguments | ( '.' | '?.' ) name | '[' index ']' | 'as' type | 'with' body | 'switch' arms ;
+index = expression | [ bound ] '..' [ bound ] | '^' sum ;
+bound = [ '^' ] sum ;
+primary = literal | 'this' | path | '(' expression [ ',' expression { ',' expression } [ ',' ] ] ')'
+        | '[' [ elements ] ']' | 'new' body | body | node | table | location | 'ref' path
+        | 'curve' '(' point { ',' point } [ ',' ] ')' | invocation | quote | splice ;
+literal = 'null' | 'true' | 'false' | numeric | version_number | size | measure | string | interpolation ;
+(* Q6 defaults plain decimal to int and decimal with a point to float.
+   Exponents as float and non-color hex as int are proposed refinements.
+   Explicit f32 uses the ordinary type annotation, never a numeric suffix. *)
+numeric = decimal | real | hex ;
+arguments = '(' [ argument { ',' argument } [ ',' ] ] ')' ;
+argument = [ name ':' ] expression [ 'at' expression ] ;
+elements = element { ',' element } [ ',' ] ;
+element = [ '...' ] expression ;
+point = expression ':' expression ;
+location = '$' ( path | '.' [ path ] ) [ arguments ] ;
+arms = '{' arm { ',' arm } [ ',' ] '}' ;
+arm = match_pattern [ 'when' expression ] '=>' result ;
+match_pattern = '_' | literal | path [ '(' [ names ] ')' ] ;
+
+node = path [ name ] [ ':' path ] body ;
+body = '{' [ entry { ',' entry } [ ',' ] ] '}' ;
+entry = { annotation } ( property | '...' expression | 'on' name '=>' result | child | 'when' expression body | expression ) ;
+property = ( path | string | '[' expression ']' ) ( ':' expression | '=>' result | '<=>' expression ) ;
+child = 'for' iteration node | 'if' '(' expression ')' node [ 'else' node ] ;
+table = 'table' '{' header row { row } '}' ;
+header = '|' name { '|' name } '|' ;
+row = '|' expression { '|' expression } '|' ;
+
+macro = 'macro' ( 'annotation' | 'func' ) name params ':' type block ;
+generator = 'generator' name params ':' type block ;
+generation = '=' 'generate' path arguments ';' ;
+invocation = path '!' arguments ;
+quote = 'quote' '{' { item } [ expression ] '}' ;
+splice = '`' ( identifier | '(' expression ')' ) ;
+
+(* Lexical productions. Uppercase symbols denote scanner primitives. *)
+identifier = START { CONTINUE } ;
+decimal = DIGIT { [ '_' ] DIGIT } ;
+exponent = ( 'e' | 'E' ) [ '+' | '-' ] decimal ;
+real = decimal ( '.' decimal [ exponent ] | exponent ) ;
+hex = '0x' HEXDIGIT { [ '_' ] HEXDIGIT } ;
+version_number = decimal '.' decimal '.' decimal ;
+size = decimal 'x' decimal ;
+measure = ( real | decimal ) ( 'px' | '%' | 'em' | 'pt' | 'deg' | 'fr' | 'ms' | 's' ) ;
+escape = '\' ( '"' | '\' | 'n' | 'r' | 't' | '0' | 'u{' HEXDIGIT { HEXDIGIT } '}' ) ;
+string = '"' { STRING_CHAR | escape } '"' ;
+interpolation = '$"' { INTERP_CHAR | escape | '{{' | '}}' | '{' expression '}' } '"' ;

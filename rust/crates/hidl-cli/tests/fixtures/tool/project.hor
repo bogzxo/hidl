@@ -1,0 +1,1 @@
+project { name: "tool", namespace: Tool, version: 1.0.0, entry: Tool.Commands.start, dependencies: { lib: 1.0.0 } }

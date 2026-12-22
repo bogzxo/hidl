@@ -1,0 +1,48 @@
+global using System;
+global using System.Collections.Generic;
+global using System.IO;
+global using System.Linq;
+global using System.Net.Http;
+global using System.Threading;
+global using System.Threading.Tasks;
+using Horizon.HIDL;
+using Horizon.HIDL.Runtime;
+using Horizon.HIDL.Library;
+using System.Diagnostics;
+
+const int ticks=65536, samples=9;
+var src=File.ReadAllText("workload.hor");
+var views=new IRuntimeValue[4096][];
+for(int i=0;i<views.Length;i++){
+    var distance=(i*73)%310;
+    var dx=i%11==0?0:i%2==0?distance:-distance;
+    views[i]=[Natives.Object(("in_control",Values.Bool(i%17!=0)),("distance",new NumberValue(distance)),
+        ("dx",new NumberValue(dx)),("in_range",Values.Bool(distance<80)),("can_reach",Values.Bool(distance<95&&i%7!=0)),
+        ("can_start_move",Values.Bool(i%5!=0)),("grounded",Values.Bool(i%23<12)),("facing_away",Values.Bool(i%7==0)),
+        ("pick",new StringValue("ABXY"[i%4].ToString())),("them",Natives.Object(("recovering",Values.Bool(i%13<6)))))];
+}
+static byte Encode(IRuntimeValue value){
+    if(value is ListValue list && list.Count==2)return checked((byte)(Encode(list[0])*16+Encode(list[1])));
+    return ((StringValue)value).Value switch{
+        "none"=>1,"towards"=>2,"away"=>3,"jump"=>4,"block"=>5,"A"=>6,"B"=>7,"X"=>8,"Y"=>9,
+        _=>throw new Exception("unexpected button")
+    };
+}
+var output=new byte[ticks];
+foreach (string name in new[]{"Masher","Jumper","Turtle","Runner"}){
+    byte[]? expected=null;
+    for(int sample=-10;sample<samples;sample++){
+        var runtime=new HIDLRuntime();
+        runtime.Run(src);
+        var fn=((ObjectValue)runtime.UserScope.Lookup("behaviours")!).Properties[name];
+        if(args.Contains("--paired")){Console.WriteLine("ready"); if(Console.ReadLine()!="go")throw new Exception("lost parent");}
+        long start=Stopwatch.GetTimestamp();
+        for(int i=0;i<ticks;i++)output[i]=Encode(runtime.Invoke(fn,views[i&4095]));
+        var ns=Stopwatch.GetElapsedTime(start).TotalNanoseconds/ticks;
+        expected??=output.ToArray();
+        if(!output.SequenceEqual(expected))throw new Exception("nondeterminism");
+        if(sample>=0)Console.WriteLine($"{name}\t{sample}\t{ns:F3}");
+    }
+    File.WriteAllBytes(name+".bin",expected!);
+}
+

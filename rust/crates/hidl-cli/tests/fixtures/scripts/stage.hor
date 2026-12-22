@@ -1,0 +1,3 @@
+comptime func twice(x: int): int => x * 2;
+const count = comptime twice(6);
+func main(): int => count;

@@ -1,0 +1,2 @@
+shape Box { n: int }
+func read(value: Box?): int => value.n;

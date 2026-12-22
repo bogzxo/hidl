@@ -1,0 +1,2 @@
+shape Phase { cancel: int = 0 }
+let phase = Phase { cancle: 1 };

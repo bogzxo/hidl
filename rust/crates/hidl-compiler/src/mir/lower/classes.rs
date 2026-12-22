@@ -1,0 +1,518 @@
+use super::*;
+use crate::gameplay::Lifecycle;
+
+pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
+    file.ast.nodes[id]
+        .operator
+        .and_then(|s| s.text(file.source))
+        == Some("behaviour")
+}
+
+pub(super) fn parameters(file: &File<'_>, id: NodeId) -> Vec<NodeId> {
+    file.ast.nodes[id]
+        .children
+        .iter()
+        .copied()
+        .filter(|&node| file.ast.nodes[node].kind == N::Parameter)
+        .collect()
+}
+
+pub(super) fn default_value(file: &File<'_>, id: NodeId) -> Option<NodeId> {
+    file.ast.nodes[id]
+        .children
+        .iter()
+        .copied()
+        .find(|&node| !matches!(file.ast.nodes[node].kind, N::Type | N::Annotation))
+}
+
+impl Context<'_, '_> {
+    pub(super) fn class_member(&self, slot: Slot) -> Option<(String, N)> {
+        let frame = &self.res.frames[slot.frame];
+        let file = &self.res.files[frame.file];
+        let binding = &frame.slots[slot.index];
+        let kind = file.ast.nodes[binding.node].kind;
+        (file.ast.nodes[frame.owner].kind == N::Class
+            && matches!(
+                kind,
+                N::Var | N::Let | N::Const | N::Field | N::Function | N::Event
+            ))
+        .then(|| (binding.name.clone(), kind))
+    }
+
+    pub(super) fn link_class_extensions(&mut self) {
+        for (file, source) in self.res.files.iter().enumerate() {
+            let nodes = &source.ast.nodes;
+            for extension in nodes.iter().filter(|node| node.kind == N::Extend) {
+                let Some(&ty) = extension
+                    .children
+                    .iter()
+                    .find(|&&id| nodes[id].kind == N::Type)
+                else {
+                    continue;
+                };
+                let Some(&path) = nodes[ty].children.first() else {
+                    continue;
+                };
+                let Some(class) = self
+                    .refs
+                    .get(&(file, path))
+                    .and_then(|slot| self.functions.get(slot))
+                    .copied()
+                else {
+                    continue;
+                };
+                if !self.class_cells.contains_key(&class) {
+                    continue;
+                }
+                for &method in &extension.children {
+                    if let Some(&function) = self.owners.get(&(file, method)) {
+                        self.module.functions[function].parent = None;
+                        self.module.functions[function].params.push(Type::Dynamic);
+                        let cell = self.module.cells.push(Storage {
+                            owner: function,
+                            ty: Type::Dynamic,
+                            mutable: false,
+                        });
+                        self.extension_receivers.insert(function, cell);
+                        self.extensions.entry(class).or_default().push(function);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn inherited_receiver(&self, function: FnId) -> Option<Cell> {
+        let mut parent = self.module.functions[function].parent;
+        while let Some(id) = parent {
+            if let Some(&cell) = self
+                .class_cells
+                .get(&id)
+                .or_else(|| self.extension_receivers.get(&id))
+            {
+                return Some(cell);
+            }
+            parent = self.module.functions[id].parent;
+        }
+        None
+    }
+}
+
+impl Body<'_, '_, '_> {
+    pub(super) fn this_value(&mut self, span: Span) -> Result<Value> {
+        let cell = self.receiver_cell.ok_or("missing class receiver")?;
+        let Type::Cell(cid) = self.builder.ty(cell)? else {
+            return Err("invalid class receiver cell");
+        };
+        let ty = self.cx.module.cells[cid].ty;
+        self.emit(Op::ReadCell, &[cell], ty, span)
+    }
+
+    pub(super) fn call_class(
+        &mut self,
+        class: FnId,
+        callee: Value,
+        actual: &[NodeId],
+        span: Span,
+    ) -> Result<Value> {
+        let frame = &self.cx.res.frames[class.0 as usize];
+        let file = &self.cx.res.files[frame.file];
+        let params = parameters(file, frame.owner);
+        if actual.len() > params.len() {
+            return Err("wrong constructor argument count");
+        }
+        let mut args = Args::new();
+        args.push(callee);
+        for (index, &parameter) in params.iter().enumerate() {
+            let value = if let Some(&id) = actual.get(index) {
+                let arg = &self.file.ast.nodes[id];
+                if arg.name.is_some() || arg.children.len() != 1 {
+                    return Err("constructor arguments must be positional");
+                }
+                let ty = annotation(
+                    &mut self.cx.module,
+                    self.cx.shapes,
+                    &self.cx.items,
+                    frame.file,
+                    file,
+                    parameter,
+                )?;
+                let value = self.expr(arg.children[0], ty)?;
+                self.coerce(value, Type::Dynamic, arg.span)?
+            } else if default_value(file, parameter).is_some() {
+                let null = self.emit(Op::Null, &[], Type::Null, span)?;
+                self.coerce(null, Type::Dynamic, span)?
+            } else {
+                return Err("missing required constructor argument");
+            };
+            args.push(value);
+        }
+        for (index, &parameter) in params.iter().enumerate() {
+            if default_value(file, parameter).is_some() {
+                args.push(self.emit(Op::Bool(index < actual.len()), &[], Type::Bool, span)?);
+            }
+        }
+        if is_behaviour(file, frame.owner) {
+            let null = self.emit(Op::Null, &[], Type::Null, span)?;
+            args.push(self.coerce(null, Type::Dynamic, span)?);
+        }
+        let result_ty = self.cx.module.functions[class].result;
+        self.emit(Op::Call, &args, result_ty, span)
+    }
+
+    pub(super) fn class_body(&mut self, id: NodeId, args: &[Value]) -> Result<Value> {
+        let ast = &self.file.ast;
+        let span = ast.nodes[id].span;
+        let cell = self.cx.class_cells[&self.id];
+        let cell_ty = self.cx.module.cells[cell].ty;
+        // A typed instance starts with every declared slot in layout order.
+        let typed_this = self.emit(Op::Object, &[], cell_ty, span)?;
+        let object = self.coerce(typed_this, Type::Dynamic, span)?;
+        self.receiver_cell = Some(self.emit(
+            Op::NewCell(cell),
+            &[typed_this],
+            Type::Cell(cell),
+            span,
+        )?);
+        let behaviour = is_behaviour(self.file, id);
+        if behaviour {
+            let empty = self.emit(Op::Null, &[], Type::Null, span)?;
+            self.put_case_field(object, "$hidl.lifecycle".into(), empty, span)?;
+            self.put_case_field(object, "$hidl.world".into(), args[args.len() - 1], span)?;
+        }
+        let mut hooks = [None; Lifecycle::COUNT];
+        let params = parameters(self.file, id);
+        let mut flags = args[params.len()..].iter().copied();
+        for (&parameter, &raw) in params.iter().zip(args) {
+            let arg = &ast.nodes[parameter];
+            let ty = annotation(
+                &mut self.cx.module,
+                self.cx.shapes,
+                &self.cx.items,
+                self.index,
+                self.file,
+                parameter,
+            )?
+            .unwrap_or(Type::Dynamic);
+            let value = if let Some(default) = default_value(self.file, parameter) {
+                let provided = self.builder.block();
+                let omitted = self.builder.block();
+                let join = self.builder.block();
+                let value = self.builder.param(join, ty)?;
+                self.branch(
+                    flags.next().ok_or("missing constructor presence flag")?,
+                    provided,
+                    omitted,
+                    arg.span,
+                )?;
+                self.enter(provided)?;
+                let supplied = self.coerce(raw, ty, arg.span)?;
+                self.jump(join, &[supplied], arg.span)?;
+                self.enter(omitted)?;
+                let supplied = self.expr(default, Some(ty))?;
+                self.jump(join, &[supplied], arg.span)?;
+                self.enter(join)?;
+                value
+            } else {
+                self.coerce(raw, ty, arg.span)?
+            };
+            let slot = self.cx.slots[&(self.index, parameter)];
+            self.bind(slot, value, arg.span)?;
+            if behaviour {
+                let key = arg
+                    .name
+                    .and_then(|s| s.text(self.file.source))
+                    .ok_or("missing parameter name")?;
+                self.put_case_field(object, key.into(), value, arg.span)?;
+            }
+        }
+        for &id in &ast.nodes[id].children {
+            let member = &ast.nodes[id];
+            if !matches!(member.kind, N::Field | N::Let | N::Var | N::Const) {
+                continue;
+            }
+            let name = member
+                .name
+                .and_then(|s| s.text(self.file.source))
+                .ok_or("missing field name")?;
+            let ty = annotation(
+                &mut self.cx.module,
+                self.cx.shapes,
+                &self.cx.items,
+                self.index,
+                self.file,
+                id,
+            )?;
+            let value = if let Some(init) = default_value(self.file, id) {
+                self.expr(init, ty)?
+            } else {
+                self.emit(Op::Null, &[], Type::Null, member.span)?
+            };
+            self.put_case_field(object, name.into(), value, member.span)?;
+        }
+        for &id in &ast.nodes[id].children {
+            let member = &ast.nodes[id];
+            let Some(name) = member.name.and_then(|s| s.text(self.file.source)) else {
+                continue;
+            };
+            match member.kind {
+                N::Function
+                    if member.children.last().is_some_and(|&last| {
+                        !matches!(
+                            ast.nodes[last].kind,
+                            N::Type | N::Annotation | N::Parameter | N::TypeParameter
+                        )
+                    }) =>
+                {
+                    let method = self.closure(id, member.span)?;
+                    if let Some(&cid) = self.cx.class_fn_to_id.get(&self.id)
+                        && let Some(&method_fn) = self.cx.owners.get(&(self.index, id))
+                    {
+                        let methods = &mut self.cx.module.classes[cid as usize].methods;
+                        if !methods.iter().any(|(m, _)| m == name) {
+                            methods.push((name.to_owned(), method_fn));
+                        }
+                    }
+                    self.put_case_field(object, name.into(), method, member.span)?;
+                    if member.operator.and_then(|op| op.text(self.file.source)) == Some("on")
+                        && let Some(hook) = Lifecycle::from_name(name)
+                    {
+                        hooks[hook as usize] =
+                            Some(self.coerce(method, Type::Dynamic, member.span)?);
+                    }
+                }
+                N::Event => self.install_event(object, name, id, member.span)?,
+                _ => {}
+            }
+        }
+        for method in self
+            .cx
+            .extensions
+            .get(&self.id)
+            .cloned()
+            .unwrap_or_default()
+        {
+            let name = self.cx.module.functions[method].name.clone();
+            let present = ast.nodes[id].children.iter().any(|&child| {
+                ast.nodes[child].name.and_then(|s| s.text(self.file.source)) == Some(&name)
+            });
+            if !present {
+                let closure = self.extension_method(method, &name, span)?;
+                self.put_case_field(object, name, closure, span)?;
+            }
+        }
+        if behaviour {
+            let null = self.emit(Op::Null, &[], Type::Null, span)?;
+            let null = self.coerce(null, Type::Dynamic, span)?;
+            let hooks: Args = hooks.into_iter().map(|h| h.unwrap_or(null)).collect();
+            let table = self.emit(Op::List, &hooks, Type::Dynamic, span)?;
+            self.put_case_field(object, "$hidl.lifecycle".into(), table, span)?;
+        }
+        Ok(typed_this)
+    }
+
+    fn extension_method(&mut self, target: FnId, name: &str, span: Span) -> Result<Value> {
+        self.cx.compile(target)?;
+        let method = &self.cx.module.functions[target];
+        let mut wrapper =
+            Function::new(format!("extension {name}"), Source(self.index as u32), span);
+        wrapper.parent = Some(self.id);
+        wrapper.params = method.params[..method.params.len() - 1].to_vec();
+        wrapper.result = method.result;
+        let receiver_ty = method.params.last().copied().unwrap_or(Type::Dynamic);
+        let cell = self.cx.class_cells[&self.id];
+        wrapper.captures.push(cell);
+        let function = self.cx.module.functions.next_key();
+        let result = wrapper.result;
+        let builder = Builder::new(wrapper)?;
+        let params = builder.function().blocks[Block(0)].params.clone();
+        let mut dispatch = Body {
+            implicit: None,
+            receiver_cell: params.last().copied(),
+            receivers: vec![],
+            cx: self.cx,
+            file: self.file,
+            index: self.index,
+            id: function,
+            builder,
+            current: Some(Block(0)),
+            locals: BTreeMap::new(),
+            loops: vec![],
+            result: Some(result),
+        };
+        let receiver = dispatch.this_value(span)?;
+        let receiver = dispatch.coerce(receiver, receiver_ty, span)?;
+        let method = dispatch.emit(Op::Function(target), &[], Type::Func(target), span)?;
+        let mut args = Args::new();
+        args.push(method);
+        args.extend(params[..params.len() - 1].iter().copied());
+        args.push(receiver);
+        let value = dispatch.emit(Op::Call, &args, result, span)?;
+        dispatch.ret((result != Type::Unit).then_some(value), span)?;
+        let wrapper = dispatch.builder.finish()?;
+        self.cx.module.functions.push(wrapper);
+        let receiver = self.receiver_cell.ok_or("missing extension receiver")?;
+        self.emit(
+            Op::Closure(function),
+            &[receiver],
+            Type::Func(function),
+            span,
+        )
+    }
+
+    fn install_event(&mut self, object: Value, name: &str, id: NodeId, span: Span) -> Result<()> {
+        let mut function = Function::new(format!("event {name}"), Source(self.index as u32), span);
+        function.parent = Some(self.id);
+        function
+            .params
+            .resize(parameters(self.file, id).len(), Type::Dynamic);
+        let arity = function.params.len();
+        let list = self.emit(Op::List, &[], Type::Dynamic, span)?;
+        let cell = self.cx.module.cells.push(Storage {
+            owner: self.id,
+            ty: Type::Dynamic,
+            mutable: false,
+        });
+        let handle = self.emit(Op::NewCell(cell), &[list], Type::Cell(cell), span)?;
+        function.captures.push(cell);
+        let event = self.cx.module.functions.push(function.clone());
+        let builder = Builder::new(function)?;
+        let mut dispatch = Body {
+            implicit: None,
+            receiver_cell: None,
+            receivers: vec![],
+            cx: self.cx,
+            file: self.file,
+            index: self.index,
+            id: event,
+            builder,
+            current: Some(Block(0)),
+            locals: BTreeMap::new(),
+            loops: vec![],
+            result: Some(Type::Unit),
+        };
+        let params = dispatch.builder.function().blocks[Block(0)].params.clone();
+        let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;
+        let length = dispatch.emit(Op::Member("len".into()), &[handlers], Type::Dynamic, span)?;
+        let length = dispatch.coerce(length, Type::Int, span)?;
+        let start = dispatch.emit(Op::Int(0), &[], Type::Int, span)?;
+        let header = dispatch.builder.block();
+        let body = dispatch.builder.block();
+        let done = dispatch.builder.block();
+        let index = dispatch.builder.param(header, Type::Int)?;
+        dispatch.jump(header, &[start], span)?;
+        // The loop back edge is not known yet; this block only uses explicit SSA parameters.
+        dispatch.current = Some(header);
+        let condition = dispatch.binary("<", index, length, span)?;
+        dispatch.branch(condition, body, done, span)?;
+        dispatch.enter(body)?;
+        let offset = dispatch.coerce(index, Type::Dynamic, span)?;
+        let callee = dispatch.emit(Op::Index, &[handlers, offset], Type::Dynamic, span)?;
+        let mut args = Args::new();
+        args.push(callee);
+        args.extend(params.iter().take(arity).copied());
+        dispatch.emit(Op::CallDyn, &args, Type::Dynamic, span)?;
+        let one = dispatch.emit(Op::Int(1), &[], Type::Int, span)?;
+        let next = dispatch.binary("+", index, one, span)?;
+        dispatch.jump(header, &[next], span)?;
+        dispatch.builder.seal(header)?;
+        dispatch.enter(done)?;
+        dispatch.ret(None, span)?;
+        self.cx.module.functions[event] = dispatch.builder.finish()?;
+
+        self.put_case_field(object, format!("$hidl.event.{name}"), list, span)?;
+        let callable = self.emit(Op::Closure(event), &[handle], Type::Func(event), span)?;
+        self.put_case_field(object, name.into(), callable, span)
+    }
+
+    pub(super) fn assign_member(
+        &mut self,
+        lhs: NodeId,
+        rhs: NodeId,
+        op: Span,
+        span: Span,
+    ) -> Result<()> {
+        let member = &self.file.ast.nodes[lhs];
+        let name = member
+            .name
+            .and_then(|span| span.text(self.file.source))
+            .ok_or("missing member name")?;
+        let receiver = self.expr(member.children[0], None)?;
+        self.assign_object_field(receiver, name, rhs, op, span)
+    }
+
+    pub(super) fn assign_object_field(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        rhs: NodeId,
+        op: Span,
+        span: Span,
+    ) -> Result<()> {
+        let op_str = op
+            .text(self.file.source)
+            .ok_or("missing assignment operator")?;
+        if let Type::Class(cid) = self.builder.ty(receiver)?
+            && !self.cx.class_has_event(cid, name)
+            && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, name)
+        {
+            let value = if op_str == "=" {
+                self.expr(rhs, Some(field_ty))?
+            } else {
+                let old = self.emit(
+                    Op::LoadSlot {
+                        class_id: cid,
+                        slot: slot_idx,
+                    },
+                    &[receiver],
+                    field_ty,
+                    span,
+                )?;
+                let mut rhs_val = self.operand(rhs, field_ty)?;
+                if self.builder.ty(rhs_val)? == Type::Dynamic && field_ty.number() {
+                    rhs_val = self.coerce(rhs_val, field_ty, span)?;
+                }
+                let updated = self.binary(&op_str[..1], old, rhs_val, span)?;
+                self.coerce(updated, field_ty, span)?
+            };
+            self.emit(
+                Op::StoreSlot {
+                    class_id: cid,
+                    slot: slot_idx,
+                },
+                &[receiver, value],
+                Type::Unit,
+                span,
+            )?;
+            return Ok(());
+        }
+        let receiver = self.coerce(receiver, Type::Dynamic, span)?;
+        let value = self.expr(rhs, Some(Type::Dynamic))?;
+        if op_str == "=" {
+            return self.put_case_field(receiver, name.into(), value, span);
+        }
+        let after = if op_str == "+=" {
+            let key = format!("$hidl.event.{name}");
+            let is_event = self.emit(Op::Has(key.clone()), &[receiver], Type::Bool, span)?;
+            let subscribe = self.builder.block();
+            let update = self.builder.block();
+            let after = self.builder.block();
+            self.branch(is_event, subscribe, update, span)?;
+            self.enter(subscribe)?;
+            let list = self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)?;
+            self.emit(Op::Push, &[list, value], Type::Unit, span)?;
+            self.jump(after, &[], span)?;
+            self.enter(update)?;
+            Some(after)
+        } else {
+            None
+        };
+        let old = self.emit(Op::Member(name.into()), &[receiver], Type::Dynamic, span)?;
+        let value = self.binary(&op_str[..1], old, value, span)?;
+        self.put_case_field(receiver, name.into(), value, span)?;
+        if let Some(after) = after {
+            self.jump(after, &[], span)?;
+            self.enter(after)?;
+        }
+        Ok(())
+    }
+}

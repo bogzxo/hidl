@@ -1,0 +1,2 @@
+let ink = oklch(0.18 0.02, 290);
+let next = 4;

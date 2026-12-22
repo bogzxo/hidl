@@ -1,0 +1,10 @@
+# Builds and packaged programs
+target/
+dist/
+node_modules/
+__pycache__/
+*.exe
+
+# What a machine leaves behind
+*.log
+.hex/

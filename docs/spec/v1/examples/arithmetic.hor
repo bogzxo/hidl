@@ -1,0 +1,4 @@
+const high: int = 9_223_372_036_854_775_807;
+func wrap(): int { high + 1 }
+func ratio(x: int, y: int): int { x / y }
+func bounded(x: int): bool => 0 <= x < 1_000_000;

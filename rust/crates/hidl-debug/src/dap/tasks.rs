@@ -1,0 +1,110 @@
+//! Driving `await` inside a debug session, and collecting what `thread func`
+//! tasks executed on worker threads.
+use super::*;
+use hidl_runtime::{Coroutine, Handle, vm::TimerDelay};
+use std::time::{Duration, Instant};
+
+/// How long a silent re-execution waits for one task before giving up.
+const REPLAY_WAIT_LIMIT: Duration = Duration::from_secs(30);
+
+/// An entry blocked on `await`.
+#[derive(Clone, Copy)]
+pub(super) struct Wait {
+    handle: Handle<Coroutine>,
+    /// Frame depth at the `await`, for stepping over it.
+    pub(super) depth: usize,
+    started: Instant,
+    /// When the clocks of a standalone session last moved.
+    since: Instant,
+}
+
+impl Adapter {
+    /// Take over a suspended entry. False when only the host could resume it,
+    /// which leaves the caller to report the suspension.
+    pub(super) fn suspend_on(&mut self, handle: Handle<Coroutine>) -> bool {
+        // A host-driven session owns its timers; tasks need no host.
+        let timer = matches!(self.tick, Tick::Once)
+            && matches!(self.vm().timer_delay(handle), Ok(Some(_)));
+        if !timer && !self.vm().awaits_task(handle) {
+            return false;
+        }
+        self.waiting = Some(Wait {
+            handle,
+            depth: self.previous.map_or(1, |p| p.depth),
+            started: Instant::now(),
+            since: Instant::now(),
+        });
+        true
+    }
+
+    /// Resume the awaiting entry if what it waits for is ready. The result is
+    /// the next boundary.
+    pub(super) fn poll_wait(&mut self) {
+        let Some(mut wait) = self.waiting else {
+            return;
+        };
+        let standalone = matches!(self.tick, Tick::Once);
+        let vm = &mut self.target.vm;
+        let resumed = if vm.awaits_task(wait.handle) {
+            if standalone {
+                vm.poll_task_waiter_unhosted(wait.handle, &mut wait.since)
+            } else {
+                vm.poll_task_waiter(wait.handle)
+            }
+        } else {
+            // Timers of a standalone script elapse at once, as in `hidl run`.
+            vm.timer_delay(wait.handle).and_then(|delay| {
+                match delay {
+                    Some(TimerDelay::Frames(n)) => vm.advance_timers(n, Duration::ZERO)?,
+                    Some(TimerDelay::Time(d)) => vm.advance_timers(0, d)?,
+                    None => {}
+                }
+                Ok(Some(vm.resume(wait.handle, V::Null)))
+            })
+        };
+        match resumed {
+            Ok(None) => self.waiting = Some(wait),
+            Ok(Some(result)) => {
+                self.waiting = None;
+                self.harvest_workers();
+                self.boundary(result);
+            }
+            Err(error) => {
+                self.waiting = None;
+                self.boundary(Err(error));
+            }
+        }
+    }
+
+    /// For silent re-execution, which has to finish the wait it is in: sleep a
+    /// moment. False once the wait has lasted too long.
+    pub(super) fn wait_briefly(&mut self) -> bool {
+        let Some(wait) = self.waiting else {
+            return true;
+        };
+        std::thread::sleep(Duration::from_micros(200));
+        wait.started.elapsed() < REPLAY_WAIT_LIMIT
+    }
+
+    /// Drop the suspended entry, when the session abandons or replaces it.
+    pub(super) fn cancel_wait(&mut self) {
+        if let Some(wait) = self.waiting.take() {
+            let _ = self.target.vm.cancel_suspension(wait.handle);
+        }
+    }
+
+    /// Merge the lines worker tasks have run into the entry's totals.
+    pub(super) fn harvest_workers(&mut self) {
+        self.target.vm.collect_worker_telemetry();
+        for line in self.target.vm.worker_line_execution_counts() {
+            let total = self
+                .worker_lines
+                .entry((line.file, line.line as usize))
+                .or_default();
+            *total = (*total).max(line.executions);
+        }
+        for (function, calls, steps) in self.target.vm.worker_function_counts() {
+            self.costs.workers(function.0, calls, steps);
+        }
+    }
+}

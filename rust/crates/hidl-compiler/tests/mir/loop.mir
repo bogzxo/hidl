@@ -1,0 +1,37 @@
+mir 1
+source s0 "test.hor" "func\ssum(n:\sint):\sint\s{\svar\sx\s=\s0;\svar\si\s=\s0;\swhile\s(i\s<\sn)\s{\si\s+=\s1;\sif\s(i\s==\s2)\scontinue;\sif\s(i\s>\s10)\sbreak;\sx\s+=\si;\s}\sx\s}"
+init f0
+
+fn f0 "<init>" s0 @0..124 - -> unit |
+b0
+  return !pure @0..124
+end
+
+fn f1 "sum" s0 @0..124 - -> int int |
+b0 v0:int
+  i0 v1:int = int:0 !pure @32..33
+  i1 v2:int = int:0 !pure @43..44
+  jump b1 v2 v0 v1 !pure @46..120
+b1 v3:int v4:int v12:int
+  i2 v5:bool = lt v3 v4 !pure @53..58
+  branch v5 b2 | b3 v12 !pure @53..58
+b2
+  i3 v6:int = int:1 !pure @67..68
+  i4 v7:int = add v3 v6 !pure @62..69
+  i5 v8:int = int:2 !pure @79..80
+  i6 v9:bool = eq v7 v8 !pure @74..80
+  branch v9 b4 | b5 !pure @74..80
+b3 v14:int
+  return v14 !pure @0..124
+b4
+  jump b1 v7 v4 v12 !pure @82..91
+b5
+  i7 v10:int = int:10 !pure @100..102
+  i8 v11:bool = gt v7 v10 !pure @96..102
+  branch v11 b6 | b7 !pure @96..102
+b6
+  jump b3 v12 !pure @104..110
+b7
+  i9 v13:int = add v12 v7 !pure @111..118
+  jump b1 v7 v4 v13 !pure @46..120
+end

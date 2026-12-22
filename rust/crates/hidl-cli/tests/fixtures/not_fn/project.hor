@@ -1,0 +1,1 @@
+project { name: "bad", namespace: Bad, version: 1.0.0, entry: Bad.main }

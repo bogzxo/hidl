@@ -1,0 +1,13 @@
+{
+  "target": "windows-x64",
+  "binary": ".\\08_horizon_ui_desktop_app.exe",
+  "binary_bytes": 12168665,
+  "sha256": "ccb5cbb41b37e7527aa6205e2e1fc85c3bbe3c628803e88863ef8cff8a35871d",
+  "modules": 1,
+  "mir_functions": 2,
+  "clif_functions": 2,
+  "baked_constants": 0,
+  "aot_symbols": 2,
+  "aot_bytes": 280,
+  "timings_ms": { "clif": 0.07, "aot": 0.98, "bundle": 5.95, "total": 7.53 }
+}

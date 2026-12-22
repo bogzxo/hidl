@@ -1,0 +1,41 @@
+id	unresolved_names_or_lowering_limit
+layout	label,textbox,horizontal,stack,label,textbox,state,button,actions,rows,label,debug,label,hovered,window
+panel	title
+locales	plural,n
+theme	color,color,oklch,gradient,vec
+units	unsupported literal
+unit_mix	unsupported literal
+bad_motion	motion
+versioned	unsupported statement or declaration
+macros	Syntax,Syntax,Syntax,Syntax,path,Syntax,ident
+project	Build,target,ios,Arena,config,nameof,trace_level
+staged	checked
+references	assets,Hex,Themes,tasks,at,git,moves,moves,preview,goldens
+bad_ref	at,moves
+denied	clock
+budget	staged function
+bounds	complex type annotation
+records	destructuring or annotations
+numbers	unsupported literal
+arithmetic	unsupported statement or declaration
+integer_range	integer out of range
+fraction_int	incompatible types
+paths	complex type annotation
+pipeline	complex type annotation
+map_order	complex type annotation
+object_order	unsupported expression
+await	wait,fetch_text
+moves	frames,frames,never,motion,held
+settings	layer
+misspelled	unsupported statement or declaration
+table_width	unsupported statement or declaration
+nullable	complex type annotation
+null_read	complex type annotation
+cast	unsupported expression
+imports	Move,Loop,moves
+legacy_path	unsupported statement or declaration
+visibility	unsupported statement or declaration
+match	unsupported annotation
+behavior	on_hit
+types	annotations or generics
+missing_case	unsupported annotation

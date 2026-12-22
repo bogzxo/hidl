@@ -1,0 +1,11 @@
+func sum(xs: list<int>): int {
+    var total: int = 0;
+    let middle = xs[1..^1];
+    for (i in 0..middle.length) {
+        total += middle[i];
+    }
+    total
+}
+let values: map<text, int> = { b: 2, a: 1 };
+let keys: list<text> = [];
+for (key, value in values) { keys.push(key); }

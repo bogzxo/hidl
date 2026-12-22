@@ -1,0 +1,2 @@
+func divide(a: int, b: int): int { a / b }
+let bad = divide(8, 0);

@@ -1,0 +1,2 @@
+private let secret = 3;
+func offset(n: int): int => n + 2;

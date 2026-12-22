@@ -1,0 +1,82 @@
+// theme_showcase.hor — Standalone Horizon.UI Widget & Theme Showcase
+// Build: hidl build --release theme_showcase.hor -o theme_showcase.exe
+
+namespace Apps.ThemeShowcase;
+
+func main(args: list<text>): int {
+    let state = core.ui.state(new {
+        dark_mode: true,
+        volume: 72,
+        search: "horizon",
+    });
+
+    let theme = core.ui.theme(new {
+        accent: 0x5eead4,
+        background: 0x0f172a,
+        surface: 0x1e293b,
+        foreground: 0xf8fafc,
+    });
+
+    let root = core.ui.stack(new {
+        id: "shell",
+        direction: "vertical",
+        spacing: 16,
+        padding: 24,
+        children: [
+            core.ui.label(new {
+                id: "banner",
+                text: "Horizon.UI Widget Showcase",
+                bold: true,
+            }),
+            core.ui.row(new {
+                id: "toolbar",
+                spacing: 10,
+                children: [
+                    core.ui.textbox(new {
+                        id: "search_box",
+                        placeholder: "Search widgets...",
+                        binding: core.ui.bind(state, "search"),
+                    }),
+                    core.ui.button(new {
+                        id: "apply_btn",
+                        text: "Apply Theme",
+                    }),
+                ],
+            }),
+            core.ui.panel(new {
+                id: "settings_card",
+                padding: 16,
+                spacing: 12,
+                children: [
+                    core.ui.checkbox(new {
+                        id: "dark_chk",
+                        text: "Enable Dark Surface Theme",
+                        checked: true,
+                    }),
+                    core.ui.slider(new {
+                        id: "vol_slider",
+                        label: "Master Volume",
+                        min: 0,
+                        max: 100,
+                        value: 72,
+                    }),
+                    core.ui.label(new {
+                        id: "footer",
+                        text: "Built with HIDL v1 Native AOT + Horizon.UI",
+                    }),
+                ],
+            }),
+        ],
+    });
+
+    let win = core.ui.window(new {
+        title: "Horizon.UI Theme Showcase",
+        width: 840,
+        height: 520,
+        resizable: true,
+        theme: theme,
+        root: root,
+    });
+
+    core.ui.run(win)
+}

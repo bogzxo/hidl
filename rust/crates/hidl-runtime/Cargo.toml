@@ -1,0 +1,28 @@
+[package]
+name = "hidl-runtime"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = ["vm"]
+vm = ["dep:hidl-compiler"]
+aot = []
+bindings = []
+vm-stats = ["vm"]
+debugger = ["vm"]
+staging = ["vm","bindings"]
+
+[dependencies]
+hidl-compiler = { path = "../hidl-compiler", optional = true }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "vectors"
+harness = false
+
+[[bench]]
+name = "vm"
+harness = false

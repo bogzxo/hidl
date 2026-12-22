@@ -1,0 +1,595 @@
+//! Link static entry references before running any initializer.
+use hidl_compiler::{
+    Profile, Program, Resolution, Slot,
+    bytecode::CompileError,
+    compile_resolved,
+    mir::{Element, FnId, LowerError, Type},
+    packages::Visibility,
+};
+use hidl_runtime::{Trap, Value, Vm};
+use hidl_syntax::NodeKind;
+use std::{io::Write, rc::Rc, sync::Arc};
+
+/// VM-backed implementation of [`hidl_compiler::comptime::ComptimeEvaluator`].
+#[derive(Default)]
+pub struct VmComptimeEvaluator {
+    pub debug_comptime: bool,
+    pub trace: Vec<String>,
+}
+
+impl VmComptimeEvaluator {
+    pub fn new(debug_comptime: bool) -> Self {
+        Self {
+            debug_comptime,
+            trace: Vec::new(),
+        }
+    }
+
+    /// Execute a staged source fragment using `hidl_std::evaluator()`.
+    pub fn eval_stage(&mut self, path: &str, source: &str) -> Result<String, String> {
+        use hidl_compiler::stage::{Budget, Cache, Context};
+        let mut evaluator = hidl_std::evaluator();
+        let mut cache = Cache::default();
+        if self.debug_comptime {
+            self.trace.push(format!("comptime expand: {path}"));
+            eprintln!("[comptime] expanding {path}");
+        }
+        cache
+            .expand(
+                &mut evaluator,
+                hidl_compiler::Module { path, source },
+                &Context::default(),
+                Budget::default(),
+            )
+            .map(|out| out.source)
+            .map_err(|e| e.to_string())
+    }
+}
+
+impl hidl_compiler::comptime::ComptimeEvaluator for VmComptimeEvaluator {
+    fn eval_expr(
+        &mut self,
+        expr_src: &str,
+        ctx: &hidl_compiler::comptime::ComptimeContext,
+    ) -> Result<hidl_compiler::comptime::ComptimeValue, String> {
+        if self.debug_comptime {
+            self.trace.push(format!("comptime expr: {expr_src}"));
+            eprintln!("[comptime] eval expr: {expr_src}");
+        }
+        let mut pure = hidl_compiler::comptime::PureEvaluator;
+        pure.eval_expr(expr_src, ctx)
+    }
+
+    fn eval_block(
+        &mut self,
+        block_src: &str,
+        ctx: &mut hidl_compiler::comptime::ComptimeContext,
+    ) -> Result<hidl_compiler::comptime::ComptimeValue, String> {
+        if self.debug_comptime {
+            self.trace
+                .push(format!("comptime block ({} bytes)", block_src.len()));
+            eprintln!("[comptime] eval block ({} bytes)", block_src.len());
+        }
+        let mut pure = hidl_compiler::comptime::PureEvaluator;
+        pure.eval_block(block_src, ctx)
+    }
+}
+
+pub(crate) fn compile(
+    res: &Resolution<'_>,
+    debug: bool,
+    profile: Profile,
+) -> Result<Program, String> {
+    let program = if debug {
+        hidl_compiler::bytecode::compile_debug(res)
+    } else {
+        compile_resolved(res, profile)
+    };
+    program.map_err(|err| match err {
+        CompileError::Shape(d) | CompileError::Type(d) => super::diagnostics(res, &d)
+            .err()
+            .unwrap_or_else(|| "compilation failed".into()),
+        CompileError::Lower(LowerError::Unsupported(site, why)) => {
+            let file = &res.files[site.file];
+            let (line, col) = super::line_col(file.source, site.span.start);
+            format!("{}:{line}:{col}: {why}", file.path)
+        }
+        other => format!("compilation failed: {other:?}"),
+    })
+}
+pub(crate) struct Launch {
+    pub program: Arc<Program>,
+    pub entry: Option<FnId>,
+    tests: Vec<FnId>,
+}
+pub(crate) fn link(
+    res: &Resolution<'_>,
+    root: &str,
+    mode: &str,
+    profile: Profile,
+) -> Result<Launch, String> {
+    let program = Arc::new(compile(res, mode == "debug", profile)?);
+    link_program(res, root, mode, program)
+}
+pub(crate) fn link_program(
+    res: &Resolution<'_>,
+    root: &str,
+    mode: &str,
+    program: Arc<Program>,
+) -> Result<Launch, String> {
+    let manifest = res
+        .project
+        .as_ref()
+        .map(|p| {
+            p.manifests
+                .values()
+                .find(|m| m.path == root)
+                .ok_or("Root project not found")
+        })
+        .transpose()?;
+    let requested = manifest.and_then(|m| m.entry.as_ref());
+    let location = requested
+        .map(|(path, s)| format!("{root}:{}..{} {path}", s.start, s.end))
+        .unwrap_or_else(|| root.to_string());
+    let functions: std::collections::BTreeMap<_, _> = program
+        .mir()
+        .functions
+        .iter()
+        .filter(|(_, func)| func.parent.is_none())
+        .map(|(id, func)| {
+            (
+                (func.source.0 as usize, func.span.start, func.name.as_str()),
+                id,
+            )
+        })
+        .collect();
+    let mut entry = None;
+    let mut tests = vec![];
+    for (file, f) in res.files.iter().enumerate() {
+        if let (Some(p), Some(m)) = (&res.project, manifest) {
+            if p.packages[file] != m.name {
+                continue;
+            }
+        } else if f.path != root {
+            continue;
+        }
+        for (index, b) in res.frames[file].slots.iter().enumerate() {
+            let target = if let Some(p) = &res.project {
+                requested
+                    .is_some_and(|(name, _)| name == &format!("{}.{}", p.namespaces[file], b.name))
+            } else {
+                b.name == "main"
+            };
+            let test = b.name.starts_with("test_");
+            if !target && !test {
+                continue;
+            }
+            let node = &f.ast.nodes[b.node];
+            if node.kind != NodeKind::Function {
+                if target {
+                    return Err(format!("{location} T007 expected a function"));
+                }
+                continue;
+            }
+            let &id = functions
+                .get(&(file, node.span.start, b.name.as_str()))
+                .ok_or("missing compiled function")?;
+            let signature = program.entry(id).ok_or("invalid function ID")?;
+            if target {
+                if let Some(p) = &res.project
+                    && p.visibility.get(&Slot { frame: file, index }) == Some(&Visibility::Private)
+                {
+                    return Err(format!(
+                        "{location} R002 private entry\n  related {}:{}..{}",
+                        f.path, b.site.span.start, b.site.span.end
+                    ));
+                }
+                let args = signature.params == [Type::List(Element::Text)];
+                let valid = if manifest.is_some() {
+                    (args
+                        || (manifest.is_some_and(|m| m.has_entry_scene)
+                            && signature.params.is_empty()))
+                        && signature.result == Type::Int
+                } else {
+                    (args || signature.params.is_empty())
+                        && matches!(signature.result, Type::Int | Type::Unit)
+                };
+                if !valid {
+                    return Err(format!(
+                        "{location} T007 expected func {}(args: list<text>): int",
+                        b.name
+                    ));
+                }
+                entry = Some(id);
+            }
+            if test && mode == "test" {
+                if !signature.params.is_empty() || signature.result != Type::Bool {
+                    return Err(format!(
+                        "{}:{}..{} T007 expected func {}(): bool",
+                        f.path, b.site.span.start, b.site.span.end, b.name
+                    ));
+                }
+                tests.push(id);
+            }
+        }
+    }
+    if requested.is_some() && entry.is_none() {
+        return Err(format!("{location} R001 unknown entry function"));
+    }
+    if manifest.is_some() && matches!(mode, "run" | "debug") && entry.is_none() {
+        return Err(format!("{root} missing entry reference"));
+    }
+    Ok(Launch {
+        program,
+        entry,
+        tests,
+    })
+}
+pub(crate) fn machine(program: &Arc<Program>) -> Result<Vm, String> {
+    machine_with(program, Default::default())
+}
+/// What the program about to run may touch, decided by its manifest and the command line.
+#[derive(Clone)]
+pub(crate) struct Grant {
+    /// `--sandbox`: the pure modules only, whatever the manifest says.
+    pub sandbox: bool,
+    /// The capability names of the manifest's `uses:`; `None` grants everything.
+    pub uses: Option<Vec<String>>,
+    /// The project folder, where `ffi.plugin` looks for libraries.
+    pub root: Option<std::path::PathBuf>,
+}
+
+static GRANT: std::sync::Mutex<Grant> = std::sync::Mutex::new(Grant {
+    sandbox: false,
+    uses: None,
+    root: None,
+});
+
+pub(crate) fn set_grant(grant: Grant) {
+    *GRANT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = grant;
+}
+
+fn capabilities(grant: &Grant) -> Result<hidl_std::Capabilities, String> {
+    if grant.sandbox {
+        return Ok(hidl_std::Capabilities::sandboxed());
+    }
+    let Some(names) = &grant.uses else {
+        return Ok(hidl_std::Capabilities::full());
+    };
+    let (mut capabilities, unknown) =
+        hidl_std::Capabilities::from_names(names.iter().map(String::as_str));
+    if !unknown.is_empty() {
+        return Err(format!(
+            "R001 unknown capability in `uses`: {}",
+            unknown.join(", ")
+        ));
+    }
+    // The program is run by its author: the sandbox data limits do not apply.
+    capabilities.limits = Some(hidl_std::Limits::HOST);
+    Ok(capabilities)
+}
+
+pub(crate) fn machine_with(
+    program: &Arc<Program>,
+    limits: hidl_runtime::vm::Limits,
+) -> Result<Vm, String> {
+    let grant = GRANT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    hidl_std::set_project_root(grant.root.clone());
+    install(program, limits, capabilities(&grant)?)
+}
+
+/// A machine whose library cannot reach outside the process, for recording and replay.
+pub(crate) fn machine_isolated(program: &Arc<Program>) -> Result<Vm, String> {
+    install(
+        program,
+        Default::default(),
+        hidl_std::Capabilities::desktop(),
+    )
+}
+
+fn install(
+    program: &Arc<Program>,
+    limits: hidl_runtime::vm::Limits,
+    capabilities: hidl_std::Capabilities,
+) -> Result<Vm, String> {
+    let mut vm = Vm::from_shared_arc(program.clone(), limits).map_err(|e| e.to_string())?;
+    hidl_std::install(&mut vm, capabilities).map_err(|e| format!("install core+ui: {e:?}"))?;
+    Ok(vm)
+}
+
+/// Keep serving after the entry function has returned, when it registered a server.
+/// What the handlers print reaches `out` after each round of requests.
+fn serve(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
+    let mut written = Ok(());
+    let served = hidl_std::run_event_loop_with(vm, |vm| {
+        if written.is_ok() {
+            written = write_output(vm, out);
+        }
+    });
+    let last = write_output(vm, out);
+    if let Some(f) = vm.fault() {
+        return Err(format_fault(vm.program(), f));
+    }
+    served.and(written).and(last)
+}
+pub(crate) fn arguments(
+    vm: &mut Vm,
+    id: Option<FnId>,
+    args: &[String],
+) -> Result<Vec<Value>, String> {
+    hidl_std::env::set_script_args(args.to_vec());
+    if id.is_some_and(|id| vm.program().entry(id).is_some_and(|e| !e.params.is_empty())) {
+        let items = args
+            .iter()
+            .map(|s| Value::Text(s.as_str().into()))
+            .collect();
+        return Ok(vec![Value::List(
+            vm.heap_mut().list_from(items).map_err(|e| e.to_string())?,
+        )]);
+    }
+    if !args.is_empty() {
+        return Err("This script takes no arguments".into());
+    }
+    Ok(vec![])
+}
+pub(crate) fn format_fault(program: &Program, f: &hidl_runtime::Fault) -> String {
+    if let Some(file) = program
+        .mir()
+        .files
+        .get(hidl_compiler::mir::Source(f.site.file as u32))
+    {
+        let (_, col) = super::line_col(&file.text, f.site.span.start);
+        let mut message = format!(
+            "{}:{}:{col}: {} {}",
+            file.path,
+            f.line,
+            f.reason.code(),
+            hidl_debug::describe_reason(&f.reason)
+        );
+        if let Some(s) = super::snippet(&file.text, f.site.span.start, f.site.span.end) {
+            message.push('\n');
+            message.push_str(&s);
+        }
+        message
+    } else {
+        format!(
+            "{} {}",
+            f.reason.code(),
+            hidl_debug::describe_reason(&f.reason)
+        )
+    }
+}
+
+/// Run an entry with its compiled functions native and the rest interpreted.
+/// Arguments, timers, output and faults are the VM's in both cases.
+pub(crate) fn invoke_loaded_aot(
+    loaded: &hidl_aot::LoadedAotImage,
+    entry: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+) -> Result<Value, String> {
+    if let Some(why) = loaded.fallback() {
+        eprintln!("Running interpreted: {why}");
+    }
+    let mut vm = machine(loaded.program())?;
+    loaded.install(&mut vm);
+    invoke_on(vm, entry, args, out)
+}
+
+pub(crate) fn invoke_aot(
+    program: &Program,
+    entry: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+) -> Result<Value, String> {
+    let report = hidl_aot::compile_aot_image(program)?;
+    let loaded = hidl_aot::LoadedAotImage::from_bytes(&report.image_bytes)?;
+    invoke_loaded_aot(&loaded, entry, args, out)
+}
+
+/// Run the entry function, then serve whatever it registered.
+pub(crate) fn invoke(
+    program: &Arc<Program>,
+    id: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+) -> Result<Value, String> {
+    invoke_on(machine(program)?, id, args, out)
+}
+fn invoke_on(
+    mut vm: Vm,
+    id: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+) -> Result<Value, String> {
+    let value = call(&mut vm, id, args, out)?;
+    serve(&mut vm, out)?;
+    Ok(value)
+}
+
+/// Run `id`, or only the module initialisers without one, to completion. What the
+/// script printed goes to `out`, also when it faults. Tests use this: they do not
+/// stay behind to serve.
+fn call(
+    vm: &mut Vm,
+    id: Option<FnId>,
+    args: &[String],
+    out: &mut dyn Write,
+) -> Result<Value, String> {
+    let args = arguments(vm, id, args)?;
+    let result = match id {
+        Some(id) => vm.call(id, &args),
+        None => vm.initialize(),
+    };
+    let result = drive_waits(vm, result, out);
+    write_output(vm, out)?;
+    if let Some(f) = vm.fault() {
+        return Err(format_fault(vm.program(), f));
+    }
+    match result {
+        Ok(value) => Ok(value),
+        Err(Trap::Suspended(_)) => Err("Script suspended without a task host".into()),
+        Err(other) => Err(other.to_string()),
+    }
+}
+fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
+    let dropped = vm.heap().output_dropped();
+    out.write_all(vm.take_output().as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|e| format!("script output: {e}"))?;
+    if dropped > 0 {
+        eprintln!("{dropped} script output writes were dropped, too much at once");
+    }
+    Ok(())
+}
+/// Resume an entry suspended on a timer or on a `thread func` task until it
+/// returns, faults, or waits on something only a task host could complete.
+fn drive_waits(
+    vm: &mut Vm,
+    mut result: Result<Value, Trap>,
+    out: &mut dyn Write,
+) -> Result<Value, Trap> {
+    use hidl_runtime::vm::TimerDelay;
+    use std::time::{Duration, Instant};
+
+    let mut since = Instant::now();
+    while let Err(Trap::Suspended(handle)) = result {
+        // A closed pipe is reported by the last write.
+        let _ = out.write_all(vm.take_output().as_bytes());
+        if vm.awaits_task(handle) {
+            result = loop {
+                if let Some(resumed) = vm.poll_task_waiter_unhosted(handle, &mut since)? {
+                    break resumed;
+                }
+                std::thread::sleep(Duration::from_micros(200));
+            };
+            continue;
+        }
+        match vm.timer_delay(handle)? {
+            Some(TimerDelay::Frames(frames)) => vm.advance_timers(frames, Duration::ZERO)?,
+            Some(TimerDelay::Time(delay)) => vm.advance_timers(0, delay)?,
+            None => break,
+        }
+        result = vm.resume(handle, Value::Null);
+    }
+    result
+}
+pub(crate) fn dispatch_with_jit(
+    mode: &str,
+    res: &Resolution<'_>,
+    root: &str,
+    args: &[String],
+    verify_jit: bool,
+) -> Result<u8, String> {
+    if !verify_jit || mode != "run" {
+        return dispatch(mode, res, root, args);
+    }
+    let Launch { program, entry, .. } = link(res, root, mode, Profile::Dev)?;
+    let Some(entry_id) = entry else {
+        return Err("missing entry function for --jit".into());
+    };
+    let mut vm = machine(&program)?;
+    let vm_args = arguments(&mut vm, Some(entry_id), args)?;
+    let vm_result = vm.call(entry_id, &vm_args);
+    let vm_result = drive_waits(&mut vm, vm_result, &mut std::io::stdout());
+    write_output(&mut vm, &mut std::io::stdout())?;
+    let vm_result = vm_result.map_err(|e| format!("VM execution failed: {e}"))?;
+
+    let jit_mod = hidl_native::jit(Rc::new((*program).clone()))
+        .map_err(|e| format!("Cranelift JIT compile failed: {e}"))?;
+    let mut jit_vm = machine(&program)?;
+    let jit_args = arguments(&mut jit_vm, Some(entry_id), args)?;
+    if let Some(reason) = jit_mod.unsupported(entry_id) {
+        println!("[jit] VM fallback: {reason}");
+        return match vm_result {
+            Value::Null => Ok(0),
+            Value::Int(code) => code
+                .try_into()
+                .map_err(|_| format!("exit code {code} outside 0..255")),
+            _ => Err("Invalid entry result".into()),
+        };
+    }
+    let jit_result = jit_mod.call(&mut jit_vm, entry_id, &jit_args);
+    // The VM's run already printed this.
+    let jit_result = drive_waits(&mut jit_vm, jit_result, &mut std::io::sink())
+        .map_err(|e| format!("Cranelift JIT execution failed: {e}"))?;
+
+    if vm_result != jit_result {
+        return Err(format!(
+            "I1 tier equivalence mismatch: vm={vm_result:?} jit={jit_result:?}"
+        ));
+    }
+    println!(
+        "[jit] vm={vm_result:?} jit={jit_result:?} (I1 tier equivalence verified via Cranelift native machine code)"
+    );
+    match jit_result {
+        Value::Null => Ok(0),
+        Value::Int(code) => Ok((code & 0xff) as u8),
+        _ => Ok(0),
+    }
+}
+
+pub(crate) fn dispatch(
+    mode: &str,
+    res: &Resolution<'_>,
+    root: &str,
+    args: &[String],
+) -> Result<u8, String> {
+    let Launch {
+        program,
+        entry,
+        tests,
+    } = link(res, root, mode, Profile::Debug)?;
+    match mode {
+        "debug" => {
+            let mut vm = machine(&program)?;
+            let values = arguments(&mut vm, entry, args)?;
+            let target = hidl_debug::Target {
+                vm,
+                entry,
+                args: values,
+            };
+            hidl_debug::serve_dap_io(std::io::stdin(), std::io::stdout().lock(), target)
+                .map_err(|e| e.to_string())?;
+            Ok(0)
+        }
+        "check" => {
+            println!("Checked {} modules", res.files.len());
+            Ok(0)
+        }
+        "test" => {
+            if tests.is_empty() {
+                return Err(format!("{root} no test_* functions found"));
+            }
+            let mut failed = 0;
+            for id in &tests {
+                let label = program.entry(*id).map_or_else(
+                    || format!("test #{}", id.0),
+                    |f| format!("{}::{}", f.path, f.name),
+                );
+                let done = machine(&program)
+                    .and_then(|mut vm| call(&mut vm, Some(*id), &[], &mut std::io::stdout()));
+                match done {
+                    Ok(Value::Bool(true)) => println!("ok {label}"),
+                    other => {
+                        failed += 1;
+                        let reason = other.err().unwrap_or_else(|| "returned false".into());
+                        eprintln!("FAIL {label}: {reason}")
+                    }
+                }
+            }
+            println!("{} passed, {failed} failed", tests.len() - failed);
+            Ok(u8::from(failed != 0))
+        }
+        _ => match invoke(&program, entry, args, &mut std::io::stdout())? {
+            Value::Null => Ok(0),
+            Value::Int(code) => code
+                .try_into()
+                .map_err(|_| format!("exit code {code} outside 0..255")),
+            _ => Err("Invalid entry result".into()),
+        },
+    }
+}

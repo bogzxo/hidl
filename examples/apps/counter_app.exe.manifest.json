@@ -1,0 +1,13 @@
+{
+  "target": "windows-x64",
+  "binary": ".\\counter_app.exe",
+  "binary_bytes": 12179486,
+  "sha256": "44f61432f3b4724d1c85dcb1f18e0b9102634acfd6b7dfe1902518ef69cf2fe6",
+  "modules": 1,
+  "mir_functions": 2,
+  "clif_functions": 2,
+  "baked_constants": 0,
+  "aot_symbols": 2,
+  "aot_bytes": 280,
+  "timings_ms": { "clif": 0.09, "aot": 1.23, "bundle": 7.00, "total": 9.10 }
+}

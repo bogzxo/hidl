@@ -1,0 +1,522 @@
+use super::*;
+use hidl_compiler::{Resolution, Site, Slot, packages::Visibility};
+use hidl_syntax::{Ast, NodeId, TokenKind as K};
+use queries::{Db, location, parse};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Symbol {
+    pub file: Source,
+    pub node: NodeId,
+    pub span: Span,
+    pub name: String,
+    pub kind: N,
+    pub ty: Option<String>,
+    pub required: bool,
+}
+#[salsa::tracked(returns(ref))]
+fn with_docs(db: &dyn Db, file: Source) -> Ast {
+    hidl_syntax::parse(
+        file.text(db),
+        hidl_syntax::ParseOptions {
+            retain_trivia: true,
+        },
+    )
+    .ast
+}
+
+impl Symbol {
+    fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
+        let node = &ast.nodes[id];
+        let mut ty = node
+            .children
+            .iter()
+            .map(|&i| &ast.nodes[i])
+            .find(|n| n.kind == N::Type)
+            .and_then(|n| n.span.text(ast.source()))
+            .map(str::to_owned);
+        if ty.is_none()
+            && matches!(node.kind, N::Let | N::Var | N::Const | N::Field)
+            && let Some(&last) = node.children.last()
+        {
+            let expr = &ast.nodes[last];
+            if expr.kind == N::Literal {
+                ty = ast
+                    .tokens_in(expr.span)
+                    .first()
+                    .and_then(|t| match t.kind {
+                        K::Decimal | K::Hex => Some("int"),
+                        K::Real => Some("float"),
+                        K::String => Some("text"),
+                        _ if matches!(t.span.text(ast.source()), Some("true" | "false")) => {
+                            Some("bool")
+                        }
+                        _ => None,
+                    })
+                    .map(str::to_owned);
+            } else if matches!(expr.kind, N::Construction | N::Call)
+                && let Some(&c) = expr.children.first()
+            {
+                // `Point(..)`/`Point { .. }` construct a `Point`; a call to a
+                // function such as `collatz(27)` returns its result type,
+                // which `infer` takes from the callee's declaration.
+                ty = ast.nodes[c]
+                    .span
+                    .text(ast.source())
+                    .filter(|name| {
+                        expr.kind == N::Construction
+                            || name.chars().next().is_some_and(char::is_uppercase)
+                    })
+                    .map(str::to_owned);
+            }
+        }
+        let name = span.text(ast.source()).unwrap().to_owned();
+        let required = node.kind == N::Field
+            && !ty.as_deref().is_some_and(|t| t.ends_with('?'))
+            && !ast
+                .tokens_in(node.span)
+                .iter()
+                .any(|t| t.span.text(ast.source()) == Some("="));
+        Self {
+            file,
+            node: id,
+            span,
+            name,
+            kind: node.kind,
+            ty,
+            required,
+        }
+    }
+    pub fn location(&self, db: &dyn Db) -> Location {
+        location(db, self.file, self.span)
+    }
+    pub fn hover(&self, db: &dyn Db) -> Hover {
+        let ast = with_docs(db, self.file);
+        let n = &ast.nodes[self.node];
+        let end = if matches!(
+            self.kind,
+            N::Function | N::Shape | N::Class | N::Interface | N::Enum | N::Union
+        ) {
+            ast.tokens_in(n.span)
+                .iter()
+                .find(|t| matches!(t.span.text(ast.source()), Some("{" | "=>")))
+                .map(|t| t.span.start)
+                .unwrap_or(n.span.end)
+        } else {
+            n.span.end
+        };
+        let text = ast.source()[n.span.start..end].trim();
+        let mut declaration = text.chars().take(240).collect::<String>();
+        if declaration.len() < text.len() {
+            declaration.push('…');
+        }
+        Hover {
+            name: self.name.clone(),
+            declaration,
+            documentation: ast.documentation(self.node, ast.source()),
+            definition: self.location(db),
+        }
+    }
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct Model {
+    pub globals: BTreeMap<String, Symbol>,
+    locals: Vec<(Span, Symbol)>,
+    links: BTreeMap<usize, Symbol>,
+    pub diagnostics: Vec<Diagnostic>,
+    fields: Members,
+}
+impl Model {
+    pub fn errors(diagnostics: Vec<Diagnostic>) -> Self {
+        Self {
+            diagnostics,
+            ..Self::default()
+        }
+    }
+    pub fn visible(&self, byte: usize) -> BTreeMap<&str, &Symbol> {
+        let mut visible = self
+            .globals
+            .values()
+            .map(|s| (s.name.as_str(), s))
+            .collect::<BTreeMap<_, _>>();
+        for (span, s) in &self.locals {
+            if span.start <= byte && byte < span.end {
+                visible.insert(&s.name, s);
+            }
+        }
+        visible
+    }
+}
+
+pub(super) fn extract(
+    db: &dyn Db,
+    file: Source,
+    res: &Resolution<'_>,
+    paths: &BTreeMap<String, Source>,
+    typing_mode: hidl_compiler::TypingMode,
+) -> Model {
+    let mut model = Model::default();
+    let source = |i: usize| paths[&res.files[i].path];
+    let position = |site: Site| location(db, source(site.file), site.span);
+    let Some(index) = res.files.iter().position(|f| paths[&f.path] == file) else {
+        return model;
+    };
+    let symbol = |slot: Slot| {
+        let b = res.binding(slot);
+        Symbol::new(
+            source(b.site.file),
+            &res.files[b.site.file].ast,
+            b.node,
+            b.site.span,
+        )
+    };
+    let ast = &res.files[index].ast;
+    for (name, &s) in &res.file_scopes[index] {
+        model.globals.insert(name.clone(), symbol(s));
+    }
+    let mut scopes = vec![ast.nodes[ast.root].span; ast.nodes.len()];
+    for (id, n) in ast.nodes.iter().enumerate().rev() {
+        let scope = if matches!(
+            n.kind,
+            N::Function
+                | N::Lambda
+                | N::Block
+                | N::For
+                | N::Arm
+                | N::Class
+                | N::Shape
+                | N::Interface
+                | N::Handler
+                | N::Event
+                | N::If
+                | N::While
+        ) {
+            let mut span = n.span;
+            if ast.source()[span.end..].trim().is_empty()
+                && !ast.source()[..span.end].ends_with(['}', ';'])
+            {
+                span.end = ast.source().len() + 1;
+            }
+            span
+        } else {
+            scopes[id]
+        };
+        for &c in &n.children {
+            scopes[c] = scope;
+        }
+    }
+    for frame in res.frames.iter().filter(|f| f.file == index) {
+        for b in &frame.slots {
+            let s = Symbol::new(file, ast, b.node, b.site.span);
+            if ast.nodes[ast.root].children.binary_search(&b.node).is_err() {
+                model.locals.push((scopes[b.node], s.clone()));
+            }
+            model.links.insert(s.span.start, s);
+        }
+    }
+    model
+        .locals
+        .sort_by_key(|(s, _)| std::cmp::Reverse(s.end - s.start));
+    for r in &res.references {
+        if r.site.file == index
+            && let Some(target) = res.target(r)
+        {
+            model.links.insert(r.site.span.start, symbol(target));
+        }
+    }
+    for import in res.imports.iter().filter(|i| i.site.file == index) {
+        for &(span, slot) in &import.selections {
+            model.links.insert(span.start, symbol(slot));
+        }
+    }
+    let convert_diag = |e: &hidl_compiler::Diagnostic| Diagnostic {
+        code: e.code,
+        severity: e.severity,
+        location: position(e.site),
+        message: e.message.clone(),
+        related: e.related.iter().copied().map(position).collect(),
+        related_messages: e
+            .related_messages
+            .iter()
+            .map(|(site, msg)| (position(*site), msg.clone()))
+            .collect(),
+        suggestion: e.suggestion.clone(),
+        help: e.help.clone(),
+        fixes: e
+            .fixes
+            .iter()
+            .map(|f| DiagnosticFix {
+                title: f.title.clone(),
+                edits: f
+                    .edits
+                    .iter()
+                    .map(|(site, text)| (position(*site), text.clone()))
+                    .collect(),
+                applicability: f.applicability,
+            })
+            .collect(),
+        cost: e.cost.clone(),
+        hot: e.hot,
+    };
+    let mut seen_diags = BTreeSet::new();
+    let mut push_diag = |e: &hidl_compiler::Diagnostic| {
+        if e.site.file == index && seen_diags.insert((e.code, e.site.span.start, e.site.span.end)) {
+            model.diagnostics.push(convert_diag(e));
+        }
+    };
+    let checked = hidl_compiler::shapes::analyze(res);
+    for e in &checked.errors {
+        push_diag(e);
+    }
+    // Live isolation diagnostics (C001-C005) while typing.
+    if res.errors.is_empty() {
+        for e in &hidl_compiler::isolation::check(res) {
+            push_diag(e);
+        }
+    }
+    // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
+    if res.errors.is_empty() && checked.errors.is_empty() && res.project.is_none() {
+        let views: Vec<hidl_compiler::Module<'_>> = res
+            .files
+            .iter()
+            .map(|f| hidl_compiler::Module {
+                path: &f.path,
+                source: f.source,
+            })
+            .collect();
+        let report =
+            hidl_compiler::compile_report(&views, hidl_compiler::Profile::Dev, typing_mode);
+        for e in &report.diagnostics {
+            if e.site.file < res.files.len() {
+                push_diag(e);
+            }
+        }
+    }
+    // Consult C2's declaration identities before assembling member lists. A
+    // private declaration in a different file must never leak by simple name.
+    let mut owners = res.file_scopes[index].clone();
+    for r in res.references.iter().filter(|r| r.site.file == index) {
+        if let Some(slot) = res.target(r)
+            && let Some(path) = ast.nodes[r.node].span.text(ast.source())
+            && path.contains('.')
+        {
+            owners.insert(path.split_whitespace().collect::<String>(), slot);
+        }
+    }
+    for (name, &slot) in &owners {
+        let b = res.binding(slot);
+        let f = &res.files[b.site.file];
+        if !matches!(
+            f.ast.nodes[b.node].kind,
+            N::Shape | N::Class | N::Interface | N::Enum | N::Union
+        ) {
+            continue;
+        }
+        let members = model.fields.entry(name.clone()).or_default();
+        if let Some(p) = &res.project
+            && let Some(fields) = p.members.get(&slot)
+        {
+            for (key, m) in fields {
+                if m.visibility == Visibility::Private
+                    || (m.visibility == Visibility::Internal
+                        && p.packages[m.site.file] != p.packages[index])
+                {
+                    continue;
+                }
+                let ast = &res.files[m.site.file].ast;
+                members.insert(
+                    key.clone(),
+                    Symbol::new(source(m.site.file), ast, m.node, m.site.span),
+                );
+            }
+        } else {
+            let mut public = f.ast.nodes[b.node].kind != N::Class;
+            for &c in &f.ast.nodes[b.node].children {
+                let n = &f.ast.nodes[c];
+                if n.kind == N::Access {
+                    public = n.span.text(f.source).unwrap().trim().starts_with("public");
+                }
+                if public
+                    && matches!(
+                        n.kind,
+                        N::Field
+                            | N::Computed
+                            | N::Function
+                            | N::Event
+                            | N::Variant
+                            | N::Let
+                            | N::Var
+                            | N::Const
+                    )
+                    && let Some(span) = n.name
+                {
+                    let s = Symbol::new(source(b.site.file), &f.ast, c, span);
+                    members.insert(s.name.clone(), s);
+                }
+            }
+        }
+    }
+    model
+}
+
+pub(super) type Members = BTreeMap<String, BTreeMap<String, Symbol>>;
+
+pub(super) fn shapes(db: &dyn Db, file: Source, model: &Model) -> Members {
+    let mut members = model.fields.clone();
+    let ast = &parse(db, file).ast;
+    // Recover loose object members even while a constructor is unfinished.
+    for (id, n) in ast.nodes.iter().enumerate() {
+        if matches!(n.kind, N::Let | N::Var)
+            && let Some(name) = n.name
+            && let Some(&last) = n.children.last()
+            && ast.nodes[last].kind == N::Object
+            && let Some(&body) = ast.nodes[last].children.last()
+        {
+            let fields = members.entry(object_key(id, name)).or_default();
+            for &i in &ast.nodes[body].children {
+                if let Some(span) = ast.nodes[i].name {
+                    let s = Symbol::new(file, ast, i, span);
+                    fields.insert(s.name.clone(), s);
+                }
+            }
+        }
+    }
+    members
+}
+
+fn object_key(id: NodeId, name: Span) -> String {
+    format!("#{}@{id}", name.start)
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct Index {
+    links: BTreeMap<usize, (usize, Symbol)>,
+    pub bodies: BTreeMap<NodeId, String>,
+    receivers: BTreeMap<usize, String>,
+}
+impl Index {
+    pub fn receiver(&self, offset: usize) -> Option<&str> {
+        self.receivers.get(&offset).map(String::as_str)
+    }
+    pub fn references(&self, db: &dyn Db, file: Source, symbol: &Symbol) -> Vec<Location> {
+        self.links
+            .iter()
+            .filter(|(_, (_, s))| s.file == symbol.file && s.span == symbol.span)
+            .map(|(&start, (end, _))| location(db, file, Span { start, end: *end }))
+            .collect()
+    }
+    pub fn starting_at(&self, byte: usize) -> Option<&Symbol> {
+        self.links.get(&byte).map(|(_, symbol)| symbol)
+    }
+    pub fn at(&self, byte: usize) -> Option<&Symbol> {
+        self.links
+            .range(..=byte)
+            .next_back()
+            .and_then(|(_, (end, s))| (byte <= *end).then_some(s))
+    }
+}
+pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &Members) -> Index {
+    let mut index = Index::default();
+    let ast = &parse(db, file).ast;
+    let mut types = vec![None::<String>; ast.nodes.len()];
+    let mut inferred = BTreeMap::new();
+    for (&start, s) in &model.links {
+        if let Some(t) = ast
+            .tokens
+            .get(ast.tokens.partition_point(|t| t.span.end <= start))
+        {
+            index.links.insert(start, (t.span.end, s.clone()));
+        }
+    }
+    for (id, n) in ast.nodes.iter().enumerate() {
+        let base = n.children.first().copied();
+        if let Some(span) = n.name
+            && let Some(s) = model.links.get(&span.start)
+        {
+            let loose = object_key(s.node, s.span);
+            types[id] = s.ty.clone().or_else(|| {
+                if s.file == file && members.contains_key(&loose) {
+                    return Some(loose);
+                }
+                if s.file == file
+                    && let Some(ty) = inferred.get(&s.node)
+                {
+                    return Some(String::clone(ty));
+                }
+                if matches!(
+                    s.kind,
+                    N::Shape | N::Class | N::Enum | N::Interface | N::Union
+                ) {
+                    let name = n
+                        .span
+                        .text(ast.source())?
+                        .split_whitespace()
+                        .collect::<String>();
+                    return Some(if members.contains_key(&name) {
+                        name
+                    } else {
+                        s.name.clone()
+                    });
+                }
+                None
+            });
+        }
+        match n.kind {
+            N::Member => {
+                if let Some(owner) = base.and_then(|c| types[c].as_deref())
+                    && let Some(span) = n.name
+                    && let Some(s) = members
+                        .get(owner.trim_end_matches('?'))
+                        .and_then(|fields| fields.get(span.text(ast.source()).unwrap()))
+                {
+                    types[id] = s.ty.clone();
+                    index.links.insert(span.start, (span.end, s.clone()));
+                }
+            }
+            N::Call | N::Group | N::Construction => {
+                if let Some(c) = base {
+                    types[id] = types[c].clone();
+                }
+            }
+            _ => {}
+        }
+        if matches!(n.kind, N::Let | N::Var | N::Const)
+            && !n.children.iter().any(|&c| ast.nodes[c].kind == N::Type)
+            && let Some(ty) = n.children.last().and_then(|&i| types[i].clone())
+        {
+            inferred.insert(id, ty.clone());
+            types[id] = Some(ty);
+        }
+        if matches!(n.kind, N::Name | N::Member | N::Call | N::Group)
+            && let Some(ty) = &types[id]
+        {
+            index.receivers.insert(n.span.end, ty.clone());
+        }
+        if matches!(
+            n.kind,
+            N::Construction | N::Let | N::Var | N::Const | N::Field
+        ) && let Some(ty) = &types[id]
+            && let Some(&last) = n.children.last()
+        {
+            let body = if ast.nodes[last].kind == N::Object {
+                ast.nodes[last].children.last().copied()
+            } else {
+                Some(last)
+            };
+            if let Some(body) = body
+                && ast.nodes[body].kind == N::Body
+                && let Some(fields) = members.get(ty)
+            {
+                index.bodies.insert(body, ty.clone());
+                for &prop in &ast.nodes[body].children {
+                    if let Some(span) = ast.nodes[prop].name
+                        && let Some(s) = fields.get(span.text(ast.source()).unwrap())
+                    {
+                        index.links.insert(span.start, (span.end, s.clone()));
+                    }
+                }
+            }
+        }
+    }
+    index
+}

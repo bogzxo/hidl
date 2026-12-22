@@ -1,0 +1,63 @@
+use hidl_services::analysis::{
+    Analysis, AssetEntry, SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES,
+};
+
+#[test]
+fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
+    let mut analysis = Analysis::new();
+    let path = "ui.layout.hor";
+    let source = concat!(
+        "func draw(value: int) { let frozen_value = value; return frozen_value; }\n",
+        "let config = { missing_key: unknownCall(), world: world };\n",
+        "let sprite = assets.hero; let bad = assets.unknown;\n",
+        "let output = sys.fs.read(\"asset\"); let duration = 12fr;",
+    );
+    analysis.set_file(path, source).unwrap();
+    analysis.knowledge_mut().assets.push(AssetEntry {
+        path: "hero.png".into(),
+        kind: "image".into(),
+    });
+    let tokens = analysis.semantic_tokens(path).unwrap();
+    let token_at = |fragment: &str, offset| {
+        let byte = source.find(fragment).unwrap() + offset;
+        let pos = analysis.position(path, byte).unwrap();
+        tokens
+            .iter()
+            .find(|token| token.line == pos.line && token.start == pos.character)
+    };
+    let assert_kind = |fragment, offset, kind, modifier: Option<&str>| {
+        let token = token_at(fragment, offset).unwrap_or_else(|| {
+            panic!("missing semantic token for {fragment:?} +{offset}; tokens={tokens:?}")
+        });
+        assert_eq!(SEMANTIC_TOKEN_TYPES[token.token_type as usize], kind);
+        if let Some(modifier) = modifier {
+            let bit = SEMANTIC_TOKEN_MODIFIERS
+                .iter()
+                .position(|&name| name == modifier)
+                .unwrap();
+            assert_ne!(token.modifiers & (1 << bit), 0);
+        }
+    };
+
+    assert!(token_at("missing_key:", 0).is_none());
+    assert!(token_at("unknownCall(", 0).is_none());
+    assert!(token_at("world: world", 0).is_none());
+    assert!(token_at("assets.unknown", "assets.".len()).is_none());
+    assert_kind("draw(", 0, "function", Some("declaration"));
+    assert_kind("value:", 0, "parameter", None);
+    assert_kind(
+        "return frozen_value",
+        "return ".len(),
+        "variable",
+        Some("readonly"),
+    );
+    assert_kind(
+        "world: world",
+        "world: ".len(),
+        "variable",
+        Some("worldScope"),
+    );
+    assert_kind("assets.hero", "assets.".len(), "asset", None);
+    assert_kind("sys.fs.read", "sys.fs.".len(), "function", Some("effect"));
+    assert_kind("12fr", 0, "unit", None);
+}

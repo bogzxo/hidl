@@ -1,0 +1,293 @@
+use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*};
+const APP: &str =
+    r#"project { name: "game", namespace: Game, version: 1.0.0, dependencies: { lib: 1.2.3 } }"#;
+const LIB: &str = r#"project { name: "lib", namespace: Core, version: 1.2.3 }"#;
+const FIGHTER: &str = r#"project { name: "fighter", namespace: Fighter, version: 1.0.0 }"#;
+fn file<'a>(path: &'a str, source: &'a str) -> Module<'a> {
+    Module { path, source }
+}
+fn package<'m, 'a>(path: &'a str, source: &'a str, modules: &'m [Module<'a>]) -> Package<'m, 'a> {
+    Package {
+        manifest: file(path, source),
+        modules,
+    }
+}
+fn pair<'a>(app: &[Module<'a>], lib: &[Module<'a>]) -> Resolution<'a> {
+    resolve_packages(&[
+        package("game/project.hor", APP, app),
+        package("lib/project.hor", LIB, lib),
+    ])
+    .unwrap()
+}
+fn good(r: &Resolution<'_>) {
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
+}
+fn codes(r: &Resolution<'_>) -> Vec<&'static str> {
+    r.errors.iter().map(|e| e.code).collect()
+}
+
+#[test]
+fn static_manifest() {
+    let m = parse_manifest(file(
+        "project.hor",
+        include_str!("../../../../docs/spec/v1/examples/project.hor"),
+    ))
+    .unwrap();
+    assert_eq!(
+        (&*m.name, &*m.namespace, m.version),
+        ("arena", "Arena", [0, 4, 0])
+    );
+    assert_eq!(m.dependencies["hidl_std"], [1, 0, 0]);
+    for source in [
+        r#"project {name: "bad", namespace: Bad}"#,
+        r#"project {name: "bad", name: "ok", namespace: Bad, version: 1.0.0}"#,
+        r#"project {name: get(), namespace: Bad, version: 1.0.0}"#,
+        r#"project {name: "../bad", namespace: Bad, version: 1.0.0}"#,
+        r#"project {name: "a", namespace: Bad, version: 1.0.0, dependencies: { a: 1.0.0 }}"#,
+    ] {
+        assert!(
+            parse_manifest(file("bad/project.hor", source)).is_err(),
+            "{source}"
+        );
+    }
+}
+#[test]
+fn package_graph() {
+    for source in [
+        r#"project {name: "lib", namespace: Game.Child, version: 1.2.3}"#,
+        r#"project {name: "lib", namespace: Core, version: 1.0.0}"#,
+        APP,
+    ] {
+        assert!(resolve_packages(&[package("a", APP, &[]), package("b", source, &[])]).is_err());
+    }
+    assert!(resolve_packages(&[package("game", APP, &[])]).is_err());
+    for source in [
+        "namespace Other;",
+        "namespace Game; namespace Game;",
+        "import {x} from \"a.hor\";",
+    ] {
+        assert!(!pair(&[file("main", source)], &[]).errors.is_empty());
+    }
+    assert_eq!(codes(&pair(&[file("../x.hor", "")], &[])), ["R001"]);
+    assert_eq!(
+        codes(&pair(&[file("a/x.hor", ""), file("a/./x.hor", "")], &[])),
+        ["R003"]
+    );
+}
+
+#[test]
+fn direct_dependency_only() {
+    let lib = LIB.replace("1.2.3", "1.2.3, dependencies: { fighter: 1.0.0 }");
+    let r = resolve_packages(&[
+        package(
+            "a",
+            APP,
+            &[file("main", "using Fighter; let x = Fighter.secret;")],
+        ),
+        package("b", &lib, &[file("lib", "using Fighter; let y = secret;")]),
+        package("c", FIGHTER, &[file("secret", "let secret = 1;")]),
+    ])
+    .unwrap();
+    assert_eq!(codes(&r), ["R001", "R001"], "{:?}", r.errors);
+    assert!(
+        r.errors
+            .iter()
+            .all(|e| r.files[e.site.file].path == "game/main")
+    );
+}
+
+#[test]
+fn fixture_imports_and_visibility() {
+    let moves = file(
+        "moves.hor",
+        "namespace Fighter.Moves; shape Move { loop_while: Loop } enum Loop { always, never }",
+    );
+    let support = file(
+        "support.hor",
+        "namespace Fighter.Support; let moves = { jab_2: 1 }; private func secret(): int => 0;",
+    );
+    let imports = file(
+        "imports.hor",
+        include_str!("../../../../docs/spec/v1/examples/imports.hor"),
+    );
+    let hidden = file(
+        "visibility.hor",
+        include_str!("../../../../docs/spec/v1/examples/visibility.hor"),
+    );
+    let files = [moves, support, imports, hidden];
+    let r = resolve_packages(&[package("fighter", FIGHTER, &files)]).unwrap();
+    assert_eq!(codes(&r), ["R002"], "{:#?}", r.errors);
+    let e = &r.errors[0];
+    let site = |s: hidl_compiler::Site| {
+        (
+            &*r.files[s.file].path,
+            s.span.text(r.files[s.file].source).unwrap(),
+        )
+    };
+    assert_eq!(site(e.site), ("fighter/visibility.hor", "secret"));
+    assert_eq!(site(e.related[0]), ("fighter/support.hor", "secret"));
+    let refs: Vec<_> = r
+        .references
+        .iter()
+        .filter_map(|a| r.target(a))
+        .filter(|s| s.frame != 0)
+        .map(|s| r.binding(s).name.as_str())
+        .collect();
+    for name in ["Move", "Loop", "moves"] {
+        assert!(refs.contains(&name), "{refs:?}");
+    }
+}
+
+#[test]
+fn canonical_order_and_linked_lowering() {
+    let app = [file(
+        "main.hor",
+        "namespace Game.Tools; using Core.{twice}; func main(): int => twice(Core.value);",
+    )];
+    let lib = [
+        file("z.hor", "func twice(n: int): int => n * 2;"),
+        file("a.hor", "let value: int = 21;"),
+    ];
+    let r = pair(&app, &lib);
+    good(&r);
+    assert_eq!(r.groups, [vec![1], vec![2], vec![0]]);
+    let other = [lib[1], lib[0]];
+    assert_eq!(
+        r,
+        resolve_packages(&[
+            package("lib/project.hor", LIB, &other),
+            package("game/project.hor", APP, &app)
+        ])
+        .unwrap()
+    );
+    let program = compile_resolved(&r, Profile::Release).unwrap();
+    assert!(program.lookup("game/main.hor", "main").is_some());
+}
+#[test]
+fn precedence_ties_and_no_reexports() {
+    let lib = [
+        file("a", "namespace Core.A; let x = 1;"),
+        file("b", "namespace Core.B; let x = 2;"),
+        file("c", "namespace Core.C; using Core.A; let y = x;"),
+    ];
+    let bad = pair(&[file("m", "using Core.A; using Core.B; let y = x;")], &lib);
+    assert_eq!(codes(&bad), ["R001"]);
+    assert_eq!(bad.errors[0].related.len(), 2);
+    for bad in [
+        "using Core; let z = x;",
+        "using Core.C; let z = x;",
+        "using Core.A.{x}; using Core.B.{x}; let z = x;",
+    ] {
+        assert!(codes(&pair(&[file("m", bad)], &lib)).contains(&"R001"));
+    }
+    let files = [file(
+        "m",
+        "using Core.A; using Core.B.{x}; let y = x; func f(Core: int): int => Core;",
+    )];
+    let r = pair(&files, &lib);
+    good(&r);
+    let s = r.target(&r.references[0]).unwrap();
+    assert_eq!(r.files[s.frame].path, "lib/b");
+}
+
+#[test]
+fn access_control() {
+    let lib = [
+        file(
+            "a",
+            "private let secret = 1; internal let hidden = 2; class Hero { let hp = 0; internal: let tag = 0; public: let score = 0; }",
+        ),
+        file("b", "let good = hidden; let bad = secret;"),
+    ];
+    let app = [file(
+        "m",
+        "using Core; let a = hidden; let b = Core.secret; func f(h: Hero): int => h.hp + h.tag + h.score;",
+    )];
+    let r = pair(&app, &lib);
+    assert_eq!(codes(&r), ["R002"; 5], "{:?}", r.errors);
+    assert!(r.errors.iter().all(|e| e.related.len() == 1));
+    let bad = pair(
+        &[file(
+            "m",
+            "internal shape Secret { id: int } func expose(arg: list<Secret>): Secret => arg[0];",
+        )],
+        &[],
+    );
+    assert_eq!(codes(&bad), ["R002", "R002"], "{:?}", bad.errors);
+}
+#[test]
+fn partial_and_cycles() {
+    let a = file("a", "partial class Hero { let hp = 1; }");
+    let b = file(
+        "b",
+        "partial class Hero { public: func score(): int => this.hp + hp; }",
+    );
+    let files = [b, a];
+    let r = pair(&files, &[]);
+    good(&r);
+    let p = r.project.as_ref().unwrap();
+    assert_eq!(p.parts.values().next().unwrap().len(), 2);
+    assert_eq!(p.members.values().next().unwrap().len(), 2);
+    for src in [
+        "class Hero {}",
+        "partial class Hero<T> {}",
+        "partial class Hero { let hp = 2; }",
+    ] {
+        assert!(codes(&pair(&[a, file("b", src)], &[])).contains(&"R003"));
+    }
+    let files = [file("a", "let a = b;"), file("b", "let b = a;")];
+    let r = pair(&files, &[]);
+    assert_eq!(r.groups, [vec![0, 1]]);
+    assert_eq!(codes(&r), ["R004"]);
+    assert_eq!(r.errors[0].related.len(), 3);
+}
+
+#[test]
+fn receiver_writes_and_aliases() {
+    let lib = [file(
+        "actor",
+        "shape Actor { private: hp: int = 0, public: score: int = 1 }",
+    )];
+    let app = [file(
+        "m",
+        "using Core; let a = Actor { hp: 4 }; let b = a; let c = (b).hp; let d: Actor = { hp: 0 };",
+    )];
+    let r = pair(&app, &lib);
+    assert_eq!(codes(&r), ["R002"; 3], "{:?}", r.errors);
+    for e in r.errors {
+        assert_eq!(e.site.span.text(app[0].source), Some("hp"));
+    }
+}
+#[test]
+fn real_class_and_access_labels() {
+    let modules = [file(
+        "behavior.hor",
+        include_str!("../../../../docs/spec/v1/examples/behavior.hor"),
+    )];
+    let r = resolve_packages(&[package(
+        "arena",
+        r#"project { name: "arena", namespace: Arena, version: 0.4.0 }"#,
+        &modules,
+    )])
+    .unwrap();
+    good(&r);
+    let p = r.project.unwrap();
+    let m = p.members.values().find(|m| m.contains_key("hp")).unwrap();
+    assert_eq!(m["hp"].visibility, Visibility::Private);
+    assert_eq!(m["reset"].visibility, Visibility::Internal);
+    assert_eq!(m["health"].visibility, Visibility::Public);
+    assert!(!m.contains_key("max_health"));
+}
+
+#[test]
+fn no_crash_on_recovered_sources() {
+    let source = include_str!("../../../../docs/spec/v1/examples/project.hor");
+    let step = if cfg!(miri) { 50 } else { 1 };
+    for i in (0..source.len()).step_by(step) {
+        let _ = parse_manifest(file("project", &source[..i]));
+    }
+    let source = include_str!("../../../../docs/spec/v1/examples/imports.hor");
+    for i in (0..source.len()).step_by(step) {
+        let _ = pair(&[file("m", &source[..i])], &[]);
+    }
+}

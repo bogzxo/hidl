@@ -1,0 +1,106 @@
+// 06_comptime_macros_project.hor
+// Proofs: WP-2.8 (comptime), WP-2.9 (project.hor, build(), @if), WP-6.7 (macros, quote,
+//         generators, hygiene), D15, D16 (checked references, nameof, reflection)
+
+namespace Proofs.Metaprogramming;
+
+// Compile-time only function (WP-2.8)
+comptime func build_squares(count: int): list<int> {
+    var out: list<int> = [];
+    for (i in 0..count) {
+        out.push(i * i);
+    }
+    out
+}
+
+// Evaluated once at compile time and embedded as constant data
+const square_table: list<int> = comptime build_squares(16);
+
+// Compile-time block with compile_error guard
+comptime {
+    if (square_table.len() != 16) {
+        compile_error("square_table must have 16 entries");
+    }
+}
+
+// Conditional compilation over any compile-time expression (WP-2.9, SD10)
+@if(config.trace)
+func trace_log(msg: text) {
+    // Only compiled when `-D trace=true`
+    let _ = msg;
+}
+
+func platform_banner(): text {
+    comptime if (target.has_jit) {
+        "JIT enabled"
+    } else {
+        "AOT / VM only"
+    }
+}
+
+// Annotation macro using `quote { ... }` with backtick splices (WP-6.7)
+macro annotation inspector(decl: Syntax.Decl): list<Syntax.Decl> {
+    let type_name = decl.name;
+    [
+        decl,
+        quote {
+            func `ident($"inspect_{type_name}")(): text => nameof(`type_name);
+        },
+    ]
+}
+
+// Function macro invoked with `!` (WP-6.7)
+macro func check_positive(e: Syntax.Expr): Syntax.Expr {
+    quote {
+        if (`e <= 0) {
+            compile_error("expected positive value");
+        }
+    }
+}
+
+// Opt-in runtime reflection via @reflect + annotation macro usage
+@reflect
+@inspector
+shape SampleConfig {
+    /// Maximum entities per world
+    max_entities: int = 1024,
+}
+
+// Generator declared where its result is bound (WP-6.7, D16)
+generator animations(sheet: path): list<Syntax.Decl> {
+    // In a real project this reads `sheet` through the sandboxed comptime evaluator
+    [
+        quote {
+            enum Animation { idle, walk, jab }
+        },
+    ]
+}
+
+// Checked reference usage: `nameof(...)` is rename-safe (D16)
+func config_meta(): text {
+    let n = nameof(SampleConfig);
+    let field_count = comptime SampleConfig.fields.len();
+    $"{n} has {field_count} field(s)"
+}
+
+// Example `project.hor` layout (shown here in comments as a reference;
+// a real project places this in `<project-root>/project.hor`):
+//
+// project {
+//     name: "spec_proofs",
+//     namespace: Proofs,
+//     version: 0.1.0,
+//     entry: Proofs.Standalone.main,
+//     typing: strict,
+//     allow_loose: [Proofs.Data, Proofs.Layouts],
+//     dependencies: { hidl_std: 1.0.0 },
+//     options: {
+//         /// Enable compile-time trace hooks
+//         trace: false,
+//     },
+// }
+//
+// func build(b: Build) {
+//     if (target.os == ios) b.exclude(Proofs.Metaprogramming);
+//     if (config.trace) b.define(nameof(trace_level), 2);
+// }

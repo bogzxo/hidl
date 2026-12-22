@@ -1,0 +1,439 @@
+use super::*;
+use hidl_compiler::mir::Source;
+
+impl Adapter {
+    pub(super) fn visible(&self, index: usize) -> BTreeMap<String, Location> {
+        let mut out = BTreeMap::new();
+        let Some(frame) = self.vm().frames().get(index) else {
+            return out;
+        };
+        let site = self
+            .vm()
+            .program()
+            .entry(frame.function)
+            .unwrap()
+            .debug_info[frame.pc as usize];
+        if let Some(scope) = self.vars.get(index) {
+            for (slot, local) in scope {
+                if local.scope.start <= site.span.start && site.span.start < local.scope.end {
+                    out.insert(local.name.clone(), Location::Local(index, *slot));
+                }
+            }
+        }
+        out
+    }
+    pub(super) fn globals(&self, file: usize) -> BTreeMap<String, Location> {
+        let mut out = BTreeMap::new();
+        if let Some(map) = self.vm().program().symbols() {
+            for (&id, (owner, name)) in &map.globals {
+                if file == *owner && self.vm().global(id).is_ok() {
+                    out.insert(name.clone(), Location::Global(id));
+                }
+            }
+        }
+        out
+    }
+    pub(super) fn fetch(&self, loc: &Location) -> Option<V> {
+        let vm = self.vm();
+        let value = match loc {
+            Location::Local(index, slot) => {
+                let local = self.vars.get(*index)?.get(slot)?;
+                let value = vm.registers(*index)?.get(local.reg as usize)?;
+                if let V::Cell(h) = value {
+                    vm.heap().cell(*h).ok()?.clone()
+                } else {
+                    value.clone()
+                }
+            }
+            Location::Global(id) => vm.global(*id).ok()?.clone(),
+            Location::Field(v, k) => eval::field(vm, v, k)?,
+        };
+        vm.heap().validate(&value).ok()?;
+        Some(value)
+    }
+    pub(super) fn variable(&self, index: usize, name: &str) -> Option<V> {
+        let frame = self.vm().frames().get(index)?;
+        let file = self.vm().program().mir().functions[frame.function].source.0 as usize;
+        self.visible(index)
+            .get(name)
+            .and_then(|loc| self.fetch(loc))
+            .or_else(|| self.globals(file).get(name).and_then(|loc| self.fetch(loc)))
+    }
+    fn reference(&mut self, scope: Scope) -> Result<usize> {
+        if self.refs.len() >= 4096 {
+            return Err("variable reference limit".into());
+        }
+        let id = self.id();
+        self.refs.insert(id, scope);
+        Ok(id)
+    }
+    fn describe(&mut self, name: &str, v: V) -> Result<Json> {
+        let (value, ty) = eval::render(self.vm(), &v);
+        let reference = if matches!(v, V::Object(_) | V::List(_) | V::Map(_) | V::Tuple(_)) {
+            self.reference(Scope::Children(v))?
+        } else {
+            0
+        };
+        Ok(json!({"name":name,"type":ty,"value":value,"variablesReference":reference}))
+    }
+    pub(super) fn frame_index(&self, a: &Json) -> Result<usize> {
+        let id = if a.get("frameId").is_some() {
+            number(a, "frameId")?
+        } else {
+            self.vm().frames().len()
+        };
+        if id == 0 || id > self.vm().frames().len() {
+            return Err("frame ID".into());
+        }
+        Ok(id - 1)
+    }
+    fn location(&self, a: &Json) -> Result<Location> {
+        let name = a["name"].as_str().ok_or("variable name")?;
+        let target = match self
+            .refs
+            .get(&number(a, "variablesReference")?)
+            .ok_or("stale reference")?
+        {
+            Scope::Locals(i) => self.visible(*i).remove(name),
+            Scope::Globals(file) => self.globals(*file).remove(name),
+            Scope::Children(v) => Some(Location::Field(v.clone(), name.to_string())),
+        };
+        target
+            .filter(|t| self.fetch(t).is_some())
+            .ok_or("unknown variable".into())
+    }
+    fn children(&self, scope: Scope, start: usize, count: usize) -> Result<Vec<(String, V)>> {
+        let heap = self.vm().heap();
+        let err = "stale reference";
+        let values = match scope {
+            Scope::Locals(i) => self.visible(i),
+            Scope::Globals(file) => self.globals(file),
+            Scope::Children(v) => {
+                let fields = match v {
+                    V::List(h) | V::Tuple(h) => {
+                        return Ok(heap
+                            .list(h)
+                            .map_err(|_| err)?
+                            .iter()
+                            .enumerate()
+                            .skip(start)
+                            .take(count)
+                            .map(|(i, v)| (i.to_string(), v.clone()))
+                            .collect());
+                    }
+                    V::Map(h) => heap.map(h),
+                    V::Object(h) => heap.object(h),
+                    _ => return Err("not a container".into()),
+                }
+                .map_err(|_| err)?;
+                return Ok(fields
+                    .iter()
+                    .skip(start)
+                    .take(count)
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect());
+            }
+        };
+        Ok(values
+            .into_iter()
+            .skip(start)
+            .take(count)
+            .filter_map(|(name, loc)| self.fetch(&loc).map(|v| (name, v)))
+            .collect())
+    }
+    /// `exceptionInfo` for the trapped fault: code, reason, the faulting
+    /// source line and a rendered stack.
+    pub(super) fn exception_info(&self) -> Result<Json> {
+        let vm = self.vm();
+        let f = vm.fault().ok_or("no exception")?;
+        let files = &vm.program().mir().files;
+        let path = files
+            .get(Source(f.site.file as u32))
+            .map(|x| x.path.clone())
+            .unwrap_or_default();
+        let stack: Vec<String> = (0..vm.frames().len())
+            .rev()
+            .filter_map(|i| vm.paused_frame(i))
+            .map(|v| format!("  at {} ({}:{}:{})", v.function, v.path, v.line, v.column))
+            .collect();
+        let path = self.display_path(f.site.file).unwrap_or(path);
+        let (_, column) = self.line_column(f.site.file, f.site.span.start);
+        let message = crate::describe_reason(&f.reason);
+        Ok(json!({
+            "exceptionId": f.reason.code(),
+            "description": format!("{message} ({}:{}:{column})", path, f.line),
+            "breakMode": "always",
+            "details": {
+                "message": message,
+                "typeName": f.reason.code(),
+                "fullTypeName": format!("{:?}", f.reason),
+                "stackTrace": stack.join("\n"),
+                "path": path,
+                "line": f.line,
+                "column": column,
+                "code": f.reason.code(),
+                "tick": self.ticks,
+                "step": self.step,
+            }
+        }))
+    }
+    /// `hidl/inlineValues { frameId? }`: every visible local and global of
+    /// the frame with its value and the line it was declared on, for
+    /// inline editor values while paused or time-travelled.
+    pub(super) fn inline_values(&mut self, a: &Json) -> Result<Json> {
+        let index = self.frame_index(a)?;
+        let frame = &self.vm().frames()[index];
+        let file = self.vm().program().mir().functions[frame.function].source.0 as usize;
+        let path = self.vm().program().mir().files[Source(file as u32)].path.clone();
+        let line_of = |offset: usize| self.lines[file].partition_point(|&b| b <= offset);
+        let mut values = vec![];
+        let locals: Vec<(String, usize)> = self
+            .vars
+            .get(index)
+            .map(|scope| {
+                let visible = self.visible(index);
+                scope
+                    .values()
+                    .filter(|l| visible.contains_key(&l.name))
+                    .map(|l| (l.name.clone(), l.scope.start))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (name, start) in locals {
+            if let Some(v) = self.variable(index, &name) {
+                let (value, ty) = eval::render(self.vm(), &v);
+                values.push(json!({"name":name,"line":line_of(start),"value":value,"type":ty,"scope":"local"}));
+            }
+        }
+        if let Some(map) = self.vm().program().symbols() {
+            let text = &self.vm().program().mir().files[Source(file as u32)].text;
+            // Globals carry no span: find the declaring line.
+            let declared = |name: &str| {
+                text.lines().position(|l| {
+                    let l = l.trim_start();
+                    ["let ", "var ", "const "].iter().any(|k| {
+                        l.strip_prefix(k).is_some_and(|r| {
+                            r.trim_start()
+                                .strip_prefix(name)
+                                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+                        })
+                    })
+                })
+            };
+            let globals: Vec<(String, usize)> = map
+                .globals
+                .iter()
+                .filter(|(_, (owner, _))| *owner == file)
+                .filter_map(|(_, (_, name))| {
+                    let line = declared(name)?;
+                    Some((name.clone(), self.lines[file][line]))
+                })
+                .collect();
+            for (name, start) in globals {
+                if let Some(loc) = self.globals(file).get(&name)
+                    && let Some(v) = self.fetch(loc)
+                {
+                    let (value, ty) = eval::render(self.vm(), &v);
+                    values.push(json!({"name":name,"line":line_of(start),"value":value,"type":ty,"scope":"global"}));
+                }
+            }
+        }
+        let line = self.position().map(|p| p.line);
+        Ok(json!({"path":path,"line":line,"tick":self.ticks,"step":self.step,"values":values}))
+    }
+    pub(super) fn inspect(&mut self, cmd: &str, a: &Json) -> Result<Json> {
+        match cmd {
+            "stackTrace" => {
+                let vm = self.vm();
+                let mut frames = vec![];
+                let start = number(a, "startFrame").unwrap_or(0);
+                let count = number(a, "levels")
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .unwrap_or(256)
+                    .min(256);
+                for i in (0..vm.frames().len()).rev().skip(start).take(count) {
+                    let f = vm.paused_frame(i).ok_or("bad frame")?;
+                    let file = vm.program().mir().functions[f.frame.function].source;
+                    let src = &vm.program().mir().files[file].text;
+                    let start = self.lines[file.0 as usize][f.line - 1];
+                    let column = 1 + src[start..start + f.column - 1].encode_utf16().count();
+                    let name = std::path::Path::new(f.path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(f.path)
+                        .to_owned();
+                    let path = self.display_path(file.0 as usize).unwrap_or_else(|| f.path.to_string());
+                    frames.push(
+                        json!({"id":i+1,"name":f.function,"line":f.line,"column":column,
+                        "source":{"name":name,"path":path,"sourceReference":file.0+1}}),
+                    );
+                }
+                Ok(json!({"totalFrames":vm.frames().len(),"stackFrames":frames}))
+            }
+            "source" => {
+                let i = number(a, "sourceReference")?
+                    .checked_sub(1)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or("source")?;
+                let file = self
+                    .vm()
+                    .program()
+                    .mir()
+                    .files
+                    .get(Source(i))
+                    .ok_or("unknown source")?;
+                if file.text.len() > 100000 {
+                    return Err("source too large".into());
+                }
+                Ok(json!({"content":file.text,"mimeType":"text/plain"}))
+            }
+            "scopes" => {
+                let index = self.frame_index(a)?;
+                let file = self.vm().program().mir().functions[self.vm().frames()[index].function]
+                    .source
+                    .0 as usize;
+                let locals = self.reference(Scope::Locals(index))?;
+                let globals = self.reference(Scope::Globals(file))?;
+                Ok(
+                    json!({"scopes":[{"name":"Locals","variablesReference":locals,"expensive":false},{"name":"Globals","variablesReference":globals,"expensive":false}]}),
+                )
+            }
+            "variables" => {
+                let scope = self
+                    .refs
+                    .get(&number(a, "variablesReference")?)
+                    .cloned()
+                    .ok_or("stale reference")?;
+                let start = number(a, "start").unwrap_or(0);
+                let count = number(a, "count")
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .unwrap_or(128)
+                    .min(128);
+                let mut vars = vec![];
+                for (name, value) in self.children(scope, start, count)? {
+                    vars.push(self.describe(&name, value)?)
+                }
+                Ok(json!({"variables":vars}))
+            }
+            "evaluate" => {
+                let expr = a["expression"].as_str().ok_or("expression")?;
+                let value = self.evaluate(expr, self.frame_index(a)?)?;
+                let mut out = self.describe(expr, value)?;
+                out["result"] = out["value"].take();
+                Ok(out)
+            }
+            "setVariable" => {
+                let scope_ref = number(a, "variablesReference")?;
+                let name = a["name"].as_str().ok_or("name")?;
+                let raw_value = a["value"].as_str().ok_or("value")?;
+                let scope = self
+                    .refs
+                    .get(&scope_ref)
+                    .cloned()
+                    .ok_or("stale reference")?;
+                match scope {
+                    Scope::Locals(frame_idx) => {
+                        let parsed = self.evaluate(raw_value, frame_idx)?;
+                        let loc = self
+                            .visible(frame_idx)
+                            .get(name)
+                            .cloned()
+                            .ok_or_else(|| format!("unknown local variable '{name}'"))?;
+                        let Location::Local(index, slot) = loc else {
+                            return Err("variable is not a local".into());
+                        };
+                        let local = self
+                            .vars
+                            .get(index)
+                            .and_then(|s| s.get(&slot))
+                            .ok_or("stale local")?;
+                        let reg_idx = local.reg as usize;
+                        let reg_val = self
+                            .vm()
+                            .registers(index)
+                            .and_then(|r| r.get(reg_idx))
+                            .cloned()
+                            .ok_or("missing register")?;
+                        if let V::Cell(handle) = reg_val {
+                            self.target
+                                .vm
+                                .heap_mut()
+                                .set_cell(handle, parsed.clone())
+                                .map_err(|e| format!("failed to update variable: {e}"))?;
+                        } else {
+                            self.target
+                                .vm
+                                .set_frame_register(index, reg_idx, parsed.clone())
+                                .map_err(|e| format!("failed to update register: {e}"))?;
+                        }
+                        self.forked = true;
+                        self.describe(name, parsed)
+                    }
+                    Scope::Globals(file) => {
+                        let frame_idx = self.vm().frames().len().saturating_sub(1);
+                        let parsed = self.evaluate(raw_value, frame_idx)?;
+                        let loc = self
+                            .globals(file)
+                            .get(name)
+                            .cloned()
+                            .ok_or_else(|| format!("unknown global variable '{name}'"))?;
+                        let Location::Global(id) = loc else {
+                            return Err("variable is not a global".into());
+                        };
+                        self.target
+                            .vm
+                            .set_global(id, parsed.clone())
+                            .map_err(|e| format!("failed to update global: {e}"))?;
+                        self.forked = true;
+                        self.describe(name, parsed)
+                    }
+                    Scope::Children(_) => Err(
+                        "compound field mutation through setVariable is not supported; use hidl/fixAndResume"
+                            .into(),
+                    ),
+                }
+            }
+            "dataBreakpointInfo" => {
+                if self.data.len() >= 1024 {
+                    return Err("data reference limit".into());
+                }
+                let loc = self.location(a)?;
+                let id = format!("watch-{}", self.id());
+                self.data.insert(id.clone(), loc);
+                Ok(
+                    json!({"dataId":id,"description":a["name"],"accessTypes":["write"],"canPersist":false}),
+                )
+            }
+            "setDataBreakpoints" => {
+                let reqs = a["breakpoints"].as_array().ok_or("breakpoints")?;
+                if reqs.len() > 64 {
+                    return Err("watchpoint limit".into());
+                }
+                let mut watches = vec![];
+                let mut reported = vec![];
+                for r in reqs {
+                    let id = self.id();
+                    if let Some(target) =
+                        r["dataId"].as_str().and_then(|s| self.data.get(s)).cloned()
+                        && r["accessType"].as_str().is_none_or(|s| s == "write")
+                        && let Some(previous) = self.fetch(&target)
+                    {
+                        watches.push(Watch {
+                            target,
+                            previous: Some(previous),
+                            id,
+                        });
+                        reported.push(json!({"id":id,"verified":true}));
+                    } else {
+                        reported.push(json!({"id":id,"verified":false}))
+                    }
+                }
+                self.watches = watches;
+                Ok(json!({"breakpoints":reported}))
+            }
+            _ => Err(format!("unsupported request {cmd}")),
+        }
+    }
+}

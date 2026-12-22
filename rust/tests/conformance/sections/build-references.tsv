@@ -1,0 +1,4 @@
+build.md	D16 checked references
+id	phase	code	anchor	floor	needs	observations	source
+references	pass	-	-	parse	1.5,1.8,F6,F10,F21	sprite=ref:assets.ryu.jab|action=ref:Hex.Commands.save|theme=ref:Themes.solstice|prerequisite=ref:tasks.build|baseline=frames:6|next=ref:moves.jab_2|matches_preview=bool:true	@
+bad_ref	check	T007	"release"	parse	F10	kind=tag	@

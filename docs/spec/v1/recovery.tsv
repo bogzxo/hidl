@@ -1,0 +1,20 @@
+id	mode	bytes	diagnostics	survivors	source
+encoded_lines	recover	96	2	lead@7 ok@50 next@81	\xEF\xBB\xBFlet lead = "雪🦀";\r\nlet broken = 9__8;\r\nlet ok = 2;\r\nlet missing = ;\r\nfunc next() { ok }\r\n
+punctuation	recover	62	2	start@4 middle@21 end@54	let start = 1;\n#\nlet middle = 2;\nlet bad = "a\\q";\nlet end = 3;
+bad_bytes	bytes	27	1	-	// snow 雪\r\nlet x = "\xFF";\r\n
+bad_number	recover	73	2	keep@21 ready@57	let broken = 0x;\nlet keep = 1;\nvar delay = 12ticks;\nfunc ready() { true }
+escape_eof	recover	31	1	name@4	let name = "é";\r\n/* not closed
+separators	recover	85	2	first@22 second@55 alive@72	let bad = f(1, 2;\nlet first = 3;\nlet more = [4, 5]\nvar second = 6;\nfunc alive() { 7 }
+nested_body	recover	163	2	render@5 render.inside@81 render.last@135 outside@151	func render() {\n    let parts = new { box: new { x: 1 y: 2 }, tail: 3 };\n    let inside = 4;\n    let more = new { a: , b: 6 };\n    let last = 7;\n}\nlet outside = 8;
+bad_header	recover	76	1	retained@39 run@58	namespace First;\nnamespace Second;\nlet retained = 1;\nfunc run() { retained }
+bad_target	recover	62	1	update@5 update.local@36 done@53	func update() {\n    42 = 1;\n    let local = 2;\n}\nlet done = 3;
+control_scope	recover	152	2	outer@5 outer.inner@47 outer.inner.safe@68 outer.local@112 kept@140	func outer() {\n    while (true) {\n        func inner() { break; let safe = 1; }\n        continue;\n    }\n    let local = 2;\n}\nreturn 3;\nfunc kept() { 4 }
+splice_scope	recover	68	2	good@16 tail@59	let a = `x;\nlet good = quote { `x };\nlet b = `(x + 1);\nlet tail = 9;
+missing_type	recover	47	1	Pair@6 Pair.right@21 kept@38	shape Pair { left: , right: int }\nlet kept = 0;
+close_eof	recover	53	1	ready@4 unfinished@20 unfinished.held@43	let ready = 1;\nfunc unfinished() {\n    let held = 2;\n
+terminator_eof	recover	31	1	ready@4 last@20	let ready = 1;\r\nlet last = "λ"
+initializer_eof	recover	36	1	before@5	func before() { 1 }\nlet unfinished =
+percent	clean	72	0	width@4 rem@21 other@39 length@59	let width = 50%;\nlet rem = 50 % 7;\nlet other = (50)%7;\nlet length = 2em;
+dots	clean	78	0	span@4 scale@21 build@38 grouped@57	let span = 1..4;\nlet scale = 1.0;\nlet build = 1.2.3;\nlet grouped = [0, ...xs];
+interpolation	clean	81	0	n@4 line@15 key@53	let n = 3;\nlet line = $"{{{n}}} {$"count {n}"}";\nlet key = $messages.count(n: n);
+size_hex	clean	84	0	window@4 tint@25 zero@46 small@66	let window = 764x28;\nlet tint = 0x123456;\nlet zero = (0, 48);\nlet small: f32 = 0.25;

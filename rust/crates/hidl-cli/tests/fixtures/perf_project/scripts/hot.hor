@@ -1,0 +1,11 @@
+namespace Perf;
+
+// Allocates on every turn of a hot loop, which `--perf-report` names.
+func fixed_tick(n: int): int {
+    var total = 0;
+    for i in 0..n {
+        let pair = [i, i];
+        total += pair.len();
+    }
+    total
+}

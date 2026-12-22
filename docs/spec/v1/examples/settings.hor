@@ -1,0 +1,8 @@
+shape Settings {
+    contrast: int = 1,
+    title: text?,
+    ...
+}
+let defaults = Settings { contrast: 2, owner: "dev" };
+let user = Settings { contrast: 3 };
+let effective = layer(defaults, user);

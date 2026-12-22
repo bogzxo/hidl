@@ -1,0 +1,820 @@
+//! Verified SSA to flat register code. Only the emitter constructs executable code.
+use crate::{
+    Module, Site,
+    mir::{self, Block, FnId, Function, Op, Term, TrapKind, Type, Value},
+    resolve,
+};
+use std::collections::BTreeMap;
+use std::{cmp::Reverse, collections::BinaryHeap};
+mod reload;
+pub use reload::RelinkError;
+pub(crate) use reload::{InitRange, Names};
+
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub name: String,
+    pub slot: crate::Slot,
+    pub scope: hidl_syntax::Span,
+    pub reg: Reg,
+}
+/// Source assignments at the next instruction boundary. The debugging
+/// emitter reserves one register per SSA value to preserve lexical values.
+#[derive(Clone, Debug, Default)]
+pub struct Symbols {
+    pub globals: BTreeMap<mir::Global, (usize, String)>,
+    pub changes: BTreeMap<(FnId, u32), Vec<Local>>,
+    pub(crate) pending: BTreeMap<(FnId, Block, usize), Vec<Local>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    Debug,
+    Dev,
+    Release,
+}
+#[derive(Clone, Debug)]
+pub enum CompileError {
+    Type(Vec<crate::Diagnostic>),
+    Shape(Vec<crate::Diagnostic>),
+    Lower(mir::LowerError),
+    Verify(mir::VerifyError),
+    TooLarge,
+}
+pub type Reg = u32;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edge {
+    pub pc: u32,
+    /// Source -> destination copies on this arm only, in execution order.
+    /// The emitter resolves the block's simultaneous parameter assignment
+    /// into this sequence, breaking any cycle through one spare register.
+    pub copies: Box<[(Reg, Reg)]>,
+}
+
+/// Order a parallel assignment so each destination is written only after
+/// every pending read of it. Returns whether `spare` carried a cycle value.
+fn sequential_copies(mut pending: Vec<(Reg, Reg)>, spare: Reg) -> (Vec<(Reg, Reg)>, bool) {
+    let mut out = Vec::with_capacity(pending.len() + 1);
+    let mut used = false;
+    while !pending.is_empty() {
+        let before = pending.len();
+        let mut i = 0;
+        while i < pending.len() {
+            let dst = pending[i].1;
+            if pending.iter().any(|&(src, _)| src == dst) {
+                i += 1;
+            } else {
+                out.push(pending.remove(i));
+            }
+        }
+        if pending.len() == before {
+            // Only cycles remain. Park one destination's old value.
+            let dst = pending[0].1;
+            out.push((dst, spare));
+            used = true;
+            for (src, _) in &mut pending {
+                if *src == dst {
+                    *src = spare;
+                }
+            }
+        }
+    }
+    (out, used)
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Code {
+    Int(Reg, i64),
+    Bool(Reg, bool),
+    Text(Reg, String),
+    Copy(Reg, Reg),
+    CheckBool(Reg, Reg),
+    GuardType(Reg, Reg, Type),
+    Not(Reg, Reg),
+    Global(Reg, mir::Global),
+    Function(Reg, FnId),
+    /// Dense site number indexes a VM-local field position hint.
+    Member(Reg, Reg, String, u32),
+    Binary(Reg, Reg, Reg, mir::Binary),
+    /// `Binary` on two statically `int` operands, one opcode per operator so
+    /// the VM dispatches once. Other values at run time take the generic path.
+    AddInt(Reg, Reg, Reg),
+    SubInt(Reg, Reg, Reg),
+    MulInt(Reg, Reg, Reg),
+    EqInt(Reg, Reg, Reg),
+    NeInt(Reg, Reg, Reg),
+    LtInt(Reg, Reg, Reg),
+    LeInt(Reg, Reg, Reg),
+    GtInt(Reg, Reg, Reg),
+    GeInt(Reg, Reg, Reg),
+    /// `Binary` on two statically `f32` operands.
+    AddF32(Reg, Reg, Reg),
+    SubF32(Reg, Reg, Reg),
+    MulF32(Reg, Reg, Reg),
+    DivF32(Reg, Reg, Reg),
+    /// `Binary` on two statically `f64` operands.
+    AddF64(Reg, Reg, Reg),
+    SubF64(Reg, Reg, Reg),
+    MulF64(Reg, Reg, Reg),
+    DivF64(Reg, Reg, Reg),
+    /// Fixed-slot class field load: `(dst, obj, class_id, slot)`.
+    LoadSlot(Reg, Reg, u32, u16),
+    /// Fixed-slot class field store: `(obj, val, class_id, slot)`.
+    StoreSlot(Reg, Reg, u32, u16),
+    /// Direct static call without closure indirection.
+    CallStatic {
+        dst: Reg,
+        target: FnId,
+        args: Box<[Reg]>,
+    },
+    /// Typed buffer load: `(dst, buf, idx, elem, unchecked)`.
+    BufLoad(Reg, Reg, Reg, mir::BufferElem, bool),
+    /// Typed buffer store: `(buf, idx, val, elem, unchecked)`.
+    BufStore(Reg, Reg, Reg, mir::BufferElem, bool),
+    /// Typed buffer length: `(dst, buf)`.
+    BufLen(Reg, Reg),
+    /// Typed vector constructors and lane extract.
+    Vec2(Reg, Reg, Reg),
+    Vec3(Reg, Reg, Reg, Reg),
+    Vec4(Reg, Reg, Reg, Reg, Reg),
+    VecLane(Reg, Reg, u8),
+    /// Integer-tagged enum/union construction, tag test, and positional payload read.
+    MakeVariantTag {
+        dst: Reg,
+        enum_id: u32,
+        tag: u32,
+        args: Box<[Reg]>,
+    },
+    VariantTagEq(Reg, Reg, u32),
+    VariantPayload(Reg, Reg, u16),
+    Eval {
+        op: Op,
+        ty: Type,
+        dst: Reg,
+        args: Box<[Reg]>,
+    },
+    Jump(Edge),
+    Branch(Reg, [Edge; 2]),
+    /// Both targets take the registers as-is.
+    BranchDirect(Reg, [u32; 2]),
+    Return(Option<Reg>),
+    Trap(TrapKind),
+}
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub path: String,
+    pub name: String,
+    pub version: u32,
+    pub registers: usize,
+    pub inputs: Box<[Reg]>,
+    pub params: Vec<Type>,
+    pub result: Type,
+    pub code: Vec<Code>,
+    /// Parallel to code, indexed by the frame's instruction pointer.
+    pub debug_info: Vec<Site>,
+}
+/// Full compilation output carrying both the compiled program (when no error
+/// diagnostics occurred) and all diagnostics (errors, warnings, info, hints).
+#[derive(Clone, Debug)]
+pub struct CompileOutput {
+    pub program: Option<Program>,
+    pub diagnostics: Vec<crate::Diagnostic>,
+}
+
+#[derive(Clone, Debug)]
+#[must_use = "inspect Program::error or load the program into a VM"]
+pub struct Program {
+    links: reload::Links,
+    profile: Profile,
+    mir: mir::Module,
+    table: Vec<Entry>,
+    member_sites: u32,
+    error: Option<CompileError>,
+    shapes: Vec<crate::shapes::Shape>,
+    symbols: Option<Symbols>,
+    gameplay: crate::gameplay::Gameplay,
+    diagnostics: Vec<crate::Diagnostic>,
+    thread_fn_bits: Vec<bool>,
+}
+impl Program {
+    pub fn gameplay(&self) -> &crate::gameplay::Gameplay {
+        &self.gameplay
+    }
+    pub fn diagnostics(&self) -> &[crate::Diagnostic] {
+        &self.diagnostics
+    }
+    pub fn symbols(&self) -> Option<&Symbols> {
+        self.symbols.as_ref()
+    }
+    pub fn member_sites(&self) -> usize {
+        self.member_sites as usize
+    }
+    pub fn shapes(&self) -> &[crate::shapes::Shape] {
+        &self.shapes
+    }
+    pub fn classes(&self) -> &[mir::ClassLayout] {
+        &self.mir.classes
+    }
+    pub fn enums(&self) -> &[mir::EnumLayout] {
+        &self.mir.enums
+    }
+    /// A rejected compilation has no executable entries or partial MIR.
+    pub fn error(&self) -> Option<&CompileError> {
+        self.error.as_ref()
+    }
+    pub fn debug_info(&self, id: FnId) -> Option<&[Site]> {
+        self.entry(id).map(|entry| entry.debug_info.as_slice())
+    }
+    #[inline]
+    pub fn profile(&self) -> Profile {
+        self.profile
+    }
+    #[inline]
+    pub fn mir(&self) -> &mir::Module {
+        &self.mir
+    }
+    #[inline]
+    pub fn bytecode(&self) -> &[Entry] {
+        &self.table
+    }
+    #[inline]
+    pub fn entry(&self, id: FnId) -> Option<&Entry> {
+        self.table.get(id.0 as usize)
+    }
+    /// Whether `id` was declared as a `thread func` or `thread` lambda.
+    #[inline]
+    pub fn is_thread_function(&self, id: FnId) -> bool {
+        self.thread_fn_bits
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+    pub fn lookup(&self, path: &str, name: &str) -> Option<FnId> {
+        self.table
+            .iter()
+            .position(|f| f.path == path && f.name == name)
+            .map(|i| FnId(i as u32))
+    }
+}
+
+/// Compile a set of source modules. Inspect [Program::error] before execution.
+pub fn compile(modules: &[Module<'_>], profile: Profile) -> Program {
+    try_compile(modules, profile).unwrap_or_else(|error| Program {
+        links: Default::default(),
+        profile,
+        mir: mir::Module::default(),
+        table: Vec::new(),
+        member_sites: 0,
+        error: Some(error),
+        shapes: vec![],
+        symbols: None,
+        gameplay: Default::default(),
+        diagnostics: Vec::new(),
+        thread_fn_bits: Vec::new(),
+    })
+}
+
+/// Fallible variant for callers that want to propagate errors directly.
+pub fn try_compile(modules: &[Module<'_>], profile: Profile) -> Result<Program, CompileError> {
+    compile_resolved(&resolve(modules), profile)
+}
+
+/// Compile source modules under an explicit [`crate::types::TypingMode`],
+/// returning both the compiled program (when no error diagnostics occurred)
+/// and all diagnostics (including warnings, info, and hints).
+pub fn compile_report(
+    sources: &[crate::packages::SourceView<'_>],
+    profile: crate::mir::Profile,
+    mode: crate::types::TypingMode,
+) -> CompileOutput {
+    let res = resolve(sources);
+    compile_report_resolved(&res, profile, mode)
+}
+
+/// Compile an already-resolved module graph under an explicit [`crate::types::TypingMode`].
+pub fn compile_report_resolved(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    mode: crate::types::TypingMode,
+) -> CompileOutput {
+    if res.errors.iter().any(|d| d.severity.is_error()) {
+        return CompileOutput {
+            program: None,
+            diagnostics: res.errors.clone(),
+        };
+    }
+    match compile_inner(res, profile, false, false, None, Some(mode)) {
+        Ok(program) => {
+            let diagnostics = program.diagnostics().to_vec();
+            CompileOutput {
+                program: Some(program),
+                diagnostics,
+            }
+        }
+        Err(CompileError::Type(diagnostics) | CompileError::Shape(diagnostics)) => CompileOutput {
+            program: None,
+            diagnostics,
+        },
+        Err(CompileError::Lower(err)) => {
+            let (site, msg) = match err {
+                mir::LowerError::Resolution(s) => (s, "Resolution error blocked lowering".into()),
+                mir::LowerError::Unsupported(s, reason) => (s, format!("Unsupported: {reason}")),
+                mir::LowerError::Element(s, message) => (s, message),
+                mir::LowerError::Invalid(v) => (
+                    Site {
+                        file: 0,
+                        span: hidl_syntax::Span::default(),
+                    },
+                    format!("MIR verification failed: {}", v.message),
+                ),
+            };
+            CompileOutput {
+                program: None,
+                diagnostics: vec![site.error("T010", msg)],
+            }
+        }
+        Err(CompileError::Verify(v)) => CompileOutput {
+            program: None,
+            diagnostics: vec![
+                Site {
+                    file: 0,
+                    span: hidl_syntax::Span::default(),
+                }
+                .error("T010", format!("MIR verification failed: {}", v.message)),
+            ],
+        },
+        Err(CompileError::TooLarge) => CompileOutput {
+            program: None,
+            diagnostics: vec![
+                Site {
+                    file: 0,
+                    span: hidl_syntax::Span::default(),
+                }
+                .error("T010", "Compiled bytecode exceeds maximum size"),
+            ],
+        },
+    }
+}
+
+/// Compile a linked project or standalone resolution without relinking file paths.
+pub fn compile_resolved(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+) -> Result<Program, CompileError> {
+    compile_inner(res, profile, false, false, None, None)
+}
+/// Compile against the ambient world and prefab contracts supplied by the host.
+pub fn compile_gameplay(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    schema: &crate::gameplay::WorldSchema,
+) -> Result<Program, CompileError> {
+    compile_inner(res, profile, false, false, Some(schema), None)
+}
+/// Opt in to debugger-only live source bindings and stable registers.
+pub fn compile_debug(res: &crate::Resolution<'_>) -> Result<Program, CompileError> {
+    compile_inner(res, Profile::Debug, true, false, None, None)
+}
+pub(crate) fn effective_typing_mode(
+    res: &crate::Resolution<'_>,
+    override_mode: Option<crate::types::TypingMode>,
+) -> crate::types::TypingMode {
+    if let Some(mode) = override_mode {
+        return mode;
+    }
+    if let Some(project) = &res.project {
+        for manifest in project.manifests.values() {
+            if let Some(mode) = manifest.typing {
+                return mode;
+            }
+        }
+    }
+    crate::types::TypingMode::Loose
+}
+fn compile_inner(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    debug: bool,
+    reload: bool,
+    world: Option<&crate::gameplay::WorldSchema>,
+    typing_override: Option<crate::types::TypingMode>,
+) -> Result<Program, CompileError> {
+    let mut diagnostics = Vec::new();
+    let gameplay = crate::gameplay::collect(res);
+    if let Some(schema) = world {
+        let errors = schema.validate(res, &gameplay);
+        if errors.iter().any(|d| d.severity.is_error()) {
+            return Err(CompileError::Type(errors));
+        }
+        diagnostics.extend(errors);
+    }
+    let shapes = crate::shapes::analyze(res);
+    let res_has_errors = res.errors.iter().any(|d| d.severity.is_error());
+    if !res_has_errors && shapes.errors.iter().any(|d| d.severity.is_error()) {
+        return Err(CompileError::Shape(shapes.errors));
+    }
+    diagnostics.extend(
+        shapes
+            .errors
+            .iter()
+            .filter(|d| !d.severity.is_error())
+            .cloned(),
+    );
+    let iso_errors = crate::isolation::check(res);
+    if iso_errors.iter().any(|d| d.severity.is_error()) {
+        return Err(CompileError::Type(iso_errors));
+    }
+    diagnostics.extend(iso_errors);
+    let mode = effective_typing_mode(res, typing_override);
+    let type_reports = crate::types::check_with_mode(res, mode, &[]);
+    diagnostics.extend(type_reports.into_iter().map(|r| r.diagnostic));
+    let (module, mut symbols, names, lower_warnings) =
+        mir::lower_symbols(res, &shapes, &[], mode, debug, reload, world).map_err(|e| {
+            match crate::types::classify(res, e, &[]) {
+                crate::types::CheckError::Lower(e) => CompileError::Lower(e),
+                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(errors),
+            }
+        })?;
+    diagnostics.extend(lower_warnings);
+    if let Some(names) = &mut symbols {
+        for (id, f) in module.functions.iter() {
+            let mut pc = 0;
+            for (block, data) in f.blocks.iter() {
+                for index in 0..=data.insts.len() {
+                    if let Some(changes) = names.pending.remove(&(id, block, index)) {
+                        names.changes.insert((id, pc), changes);
+                    }
+                    pc += 1;
+                }
+            }
+        }
+    }
+    let mut program = emit_checked(module, profile, shapes.shapes, symbols)?;
+    diagnostics.extend(crate::perf::analyze(res, program.mir(), mode));
+    let diagnostics = crate::perf::apply_lint_controls(res, diagnostics);
+    if diagnostics.iter().any(|d| d.severity.is_error()) {
+        return Err(CompileError::Type(diagnostics));
+    }
+    program.diagnostics = diagnostics;
+    program.gameplay = gameplay;
+    if profile != Profile::Release {
+        program.links = reload::Links::new(&program, res, names);
+    }
+    Ok(program)
+}
+pub fn emit(module: mir::Module, profile: Profile) -> Result<Program, CompileError> {
+    emit_parsed(module, profile, true)
+}
+/// [`emit`] for a module that already went through the optimiser, such as the
+/// one stored next to its machine code. Function numbers stay as they are.
+pub fn emit_optimized(module: mir::Module, profile: Profile) -> Result<Program, CompileError> {
+    emit_parsed(module, profile, false)
+}
+fn emit_parsed(
+    module: mir::Module,
+    profile: Profile,
+    optimize: bool,
+) -> Result<Program, CompileError> {
+    let mut shapes = Vec::new();
+    if !module.records.is_empty() {
+        let input = module
+            .files
+            .values()
+            .map(|f| Module {
+                path: &f.path,
+                source: &f.text,
+            })
+            .collect::<Vec<_>>();
+        shapes = crate::shapes::analyze(&resolve(&input)).shapes;
+    }
+    if !optimize {
+        return emit_table(module, profile, shapes, None);
+    }
+    emit_checked(module, profile, shapes, None)
+}
+fn emit_checked(
+    mut module: mir::Module,
+    profile: Profile,
+    shapes: Vec<crate::shapes::Shape>,
+    symbols: Option<Symbols>,
+) -> Result<Program, CompileError> {
+    mir::verify(&module).map_err(CompileError::Verify)?;
+    if symbols.is_none() {
+        let _reports = mir::opt::optimize_with_shapes(&mut module, profile, &shapes);
+    }
+    emit_table(module, profile, shapes, symbols)
+}
+/// Translate a finished module.
+fn emit_table(
+    module: mir::Module,
+    profile: Profile,
+    shapes: Vec<crate::shapes::Shape>,
+    symbols: Option<Symbols>,
+) -> Result<Program, CompileError> {
+    mir::verify(&module).map_err(CompileError::Verify)?;
+    if !shapes
+        .iter()
+        .map(crate::shapes::Shape::identity)
+        .eq(module.records.iter().cloned())
+    {
+        return Err(CompileError::Verify(mir::VerifyError {
+            function: None,
+            block: None,
+            inst: None,
+            message: "shape identity does not match source",
+        }));
+    }
+    let mut table: Vec<Entry> = Vec::with_capacity(module.functions.len());
+    let mut member_sites = 0;
+    for (_, f) in module.functions.iter() {
+        let mut entry = lower(f, &mut member_sites, symbols.is_some())?;
+        entry.path = module.files[f.source].path.clone();
+        if let Some(parent) = f.parent {
+            entry.name = format!(
+                "{}::{}@{}",
+                table[parent.0 as usize].name, f.name, f.span.start
+            );
+        }
+        table.push(entry);
+    }
+    let mut thread_fn_bits = vec![false; module.functions.len()];
+    for &tid in &module.thread_functions {
+        if let Some(slot) = thread_fn_bits.get_mut(tid.0 as usize) {
+            *slot = true;
+        }
+    }
+    Ok(Program {
+        links: Default::default(),
+        symbols,
+        profile,
+        mir: module,
+        table,
+        member_sites,
+        error: None,
+        shapes,
+        gameplay: Default::default(),
+        diagnostics: Vec::new(),
+        thread_fn_bits,
+    })
+}
+
+fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, CompileError> {
+    let count = f
+        .insts
+        .len()
+        .checked_add(f.blocks.len())
+        .ok_or(CompileError::TooLarge)?;
+    if count >= u32::MAX as usize {
+        return Err(CompileError::TooLarge);
+    }
+    let mut offsets = Vec::with_capacity(f.blocks.len() + 1);
+    let mut pc = 0;
+    for data in f.blocks.values() {
+        offsets.push(pc);
+        pc += data.insts.len() as u32 + 1;
+    }
+    offsets.push(pc);
+    let (regs, registers) = if debug {
+        ((0..f.values.len() as u32).collect(), f.values.len())
+    } else {
+        allocate(f, &offsets)
+    };
+    let reg = |v: Value| regs[v.0 as usize];
+    let spare = registers as Reg;
+    let spare_used = std::cell::Cell::new(false);
+    let edge = |e: &mir::Edge| {
+        let parallel = e
+            .args
+            .iter()
+            .zip(&f.blocks[e.target].params)
+            .map(|(&a, &b)| (reg(a), reg(b)))
+            .filter(|(a, b)| a != b)
+            .collect();
+        let (copies, used) = sequential_copies(parallel, spare);
+        if used {
+            spare_used.set(true);
+        }
+        Edge {
+            pc: offsets[e.target.0 as usize],
+            copies: copies.into_boxed_slice(),
+        }
+    };
+    let mut code = Vec::with_capacity(count);
+    let mut debug_info = Vec::with_capacity(count);
+    let site = |span| Site {
+        file: f.source.0 as usize,
+        span,
+    };
+    for data in f.blocks.values() {
+        for &id in &data.insts {
+            let i = &f.insts[id];
+            let dst = reg(i.result);
+            let ty = f.values[i.result].ty;
+            let arg = |index: usize| reg(i.args[index]);
+            code.push(match &i.op {
+                Op::Int(x) => Code::Int(dst, *x),
+                Op::Bool(x) => Code::Bool(dst, *x),
+                Op::Str(s) => Code::Text(dst, s.clone()),
+                Op::Copy | Op::Box => Code::Copy(dst, arg(0)),
+                Op::LoadSlot { class_id, slot } => Code::LoadSlot(dst, arg(0), *class_id, *slot),
+                Op::StoreSlot { class_id, slot } => {
+                    Code::StoreSlot(arg(0), arg(1), *class_id, *slot)
+                }
+                Op::CallStatic { target } => Code::CallStatic {
+                    dst,
+                    target: *target,
+                    args: i.args.iter().copied().map(reg).collect(),
+                },
+                Op::BufLoad { elem, unchecked } => {
+                    Code::BufLoad(dst, arg(0), arg(1), *elem, *unchecked)
+                }
+                Op::BufStore { elem, unchecked } => {
+                    Code::BufStore(arg(0), arg(1), arg(2), *elem, *unchecked)
+                }
+                Op::BufLen => Code::BufLen(dst, arg(0)),
+                Op::Vec2 => Code::Vec2(dst, arg(0), arg(1)),
+                Op::Vec3 => Code::Vec3(dst, arg(0), arg(1), arg(2)),
+                Op::Vec4 => Code::Vec4(dst, arg(0), arg(1), arg(2), arg(3)),
+                Op::VecLane(lane) => Code::VecLane(dst, arg(0), *lane),
+                Op::MakeVariantTag { enum_id, tag } => Code::MakeVariantTag {
+                    dst,
+                    enum_id: *enum_id,
+                    tag: *tag,
+                    args: i.args.iter().copied().map(reg).collect(),
+                },
+                Op::VariantTagEq { tag } => Code::VariantTagEq(dst, arg(0), *tag),
+                Op::VariantPayload { index } => Code::VariantPayload(dst, arg(0), *index),
+                Op::Guard if ty == Type::Bool => Code::CheckBool(dst, arg(0)),
+                Op::Guard => Code::GuardType(dst, arg(0), ty),
+                Op::GuardType(expected) if *expected == Type::Bool => Code::CheckBool(dst, arg(0)),
+                Op::GuardType(expected) => Code::GuardType(dst, arg(0), *expected),
+                Op::Not => Code::Not(dst, arg(0)),
+                Op::Function(id) => Code::Function(dst, *id),
+                Op::Load(g) => Code::Global(dst, *g),
+                Op::Member(name) => {
+                    let index = *member_sites;
+                    *member_sites = index.checked_add(1).ok_or(CompileError::TooLarge)?;
+                    Code::Member(dst, arg(0), name.clone(), index)
+                }
+                Op::GetFieldDyn { name, ic } => {
+                    let needed = ic.checked_add(1).ok_or(CompileError::TooLarge)?;
+                    *member_sites = (*member_sites).max(needed);
+                    Code::Member(dst, arg(0), name.clone(), *ic)
+                }
+                Op::Binary(op)
+                    if i.args.len() == 2 && i.args.iter().all(|&v| f.values[v].ty == Type::Int) =>
+                {
+                    let (l, r) = (arg(0), arg(1));
+                    use mir::Binary as B;
+                    match op {
+                        B::Add => Code::AddInt(dst, l, r),
+                        B::Sub => Code::SubInt(dst, l, r),
+                        B::Mul => Code::MulInt(dst, l, r),
+                        B::Eq => Code::EqInt(dst, l, r),
+                        B::Ne => Code::NeInt(dst, l, r),
+                        B::Lt => Code::LtInt(dst, l, r),
+                        B::Le => Code::LeInt(dst, l, r),
+                        B::Gt => Code::GtInt(dst, l, r),
+                        B::Ge => Code::GeInt(dst, l, r),
+                        B::Div | B::Rem => Code::Binary(dst, l, r, *op),
+                    }
+                }
+                Op::Binary(op)
+                    if i.args.len() == 2 && i.args.iter().all(|&v| f.values[v].ty == Type::F32) =>
+                {
+                    let (l, r) = (arg(0), arg(1));
+                    use mir::Binary as B;
+                    match op {
+                        B::Add => Code::AddF32(dst, l, r),
+                        B::Sub => Code::SubF32(dst, l, r),
+                        B::Mul => Code::MulF32(dst, l, r),
+                        B::Div => Code::DivF32(dst, l, r),
+                        _ => Code::Binary(dst, l, r, *op),
+                    }
+                }
+                Op::Binary(op)
+                    if i.args.len() == 2 && i.args.iter().all(|&v| f.values[v].ty == Type::F64) =>
+                {
+                    let (l, r) = (arg(0), arg(1));
+                    use mir::Binary as B;
+                    match op {
+                        B::Add => Code::AddF64(dst, l, r),
+                        B::Sub => Code::SubF64(dst, l, r),
+                        B::Mul => Code::MulF64(dst, l, r),
+                        B::Div => Code::DivF64(dst, l, r),
+                        _ => Code::Binary(dst, l, r, *op),
+                    }
+                }
+                Op::Binary(op) => Code::Binary(dst, arg(0), arg(1), *op),
+                _ => Code::Eval {
+                    op: i.op.clone(),
+                    ty,
+                    dst,
+                    args: i.args.iter().copied().map(reg).collect(),
+                },
+            });
+            debug_info.push(site(i.span));
+        }
+        let end = data.end.as_ref().unwrap();
+        code.push(match &end.term {
+            Term::Jump(e) => Code::Jump(edge(e)),
+            Term::Branch(v, [a, b]) => {
+                let arms = [edge(a), edge(b)];
+                if arms.iter().all(|arm| arm.copies.is_empty()) {
+                    Code::BranchDirect(reg(*v), arms.map(|arm| arm.pc))
+                } else {
+                    Code::Branch(reg(*v), arms)
+                }
+            }
+            Term::Return(v) => Code::Return(v.map(reg)),
+            Term::Trap(kind) => Code::Trap(*kind),
+        });
+        debug_info.push(site(end.span));
+    }
+    Ok(Entry {
+        path: String::new(),
+        name: f.name.clone(),
+        version: 1,
+        registers: registers + usize::from(spare_used.get()),
+        inputs: f.blocks[Block(0)].params.iter().copied().map(reg).collect(),
+        params: f.params.clone(),
+        result: f.result,
+        code,
+        debug_info,
+    })
+}
+
+// Build inclusive live intervals, including paths back to a use through
+// arbitrary block layouts. A numeric last-use scan alone misses back edges.
+fn allocate(f: &Function, offsets: &[u32]) -> (Vec<Reg>, usize) {
+    let mut preds = vec![vec![]; f.blocks.len()];
+    let mut defs = vec![0; f.values.len()];
+    let mut uses = vec![vec![]; f.values.len()];
+    let mut ranges = vec![(0, 0); f.values.len()];
+    for (b, data) in f.blocks.iter() {
+        let block = b.0 as usize;
+        let mut pc = offsets[block];
+        let mut define = |v: Value, pos| {
+            defs[v.0 as usize] = block;
+            ranges[v.0 as usize] = (pos, pos);
+        };
+        for &v in &data.params {
+            define(v, pc);
+        }
+        let mut read = |v: Value, pos| uses[v.0 as usize].push((block, pos));
+        for &id in &data.insts {
+            let i = &f.insts[id];
+            define(i.result, pc);
+            for &v in &i.args {
+                read(v, pc);
+            }
+            pc += 1;
+        }
+        let term = &data.end.as_ref().unwrap().term;
+        if let Term::Branch(v, _) | Term::Return(Some(v)) = term {
+            read(*v, pc);
+        }
+        for e in term.edges() {
+            preds[e.target.0 as usize].push(block);
+            for &v in &e.args {
+                read(v, pc);
+            }
+        }
+    }
+    let mut seen = vec![usize::MAX; preds.len()];
+    for (id, mut work) in uses.into_iter().enumerate() {
+        let (start, end) = &mut ranges[id];
+        while let Some((block, pos)) = work.pop() {
+            *end = (*end).max(pos);
+            if block == defs[id] || seen[block] == id {
+                continue;
+            }
+            seen[block] = id;
+            *start = (*start).min(offsets[block]);
+            for &prev in &preds[block] {
+                work.push((prev, offsets[prev + 1] - 1));
+            }
+        }
+    }
+    let mut order: Vec<_> = (0..ranges.len()).collect();
+    order.sort_unstable_by_key(|&i| (ranges[i].0, i));
+    let mut active = BinaryHeap::new();
+    let mut free = vec![];
+    let mut regs = vec![0; order.len()];
+    let mut count = 0;
+    for id in order {
+        let (start, end) = ranges[id];
+        while let Some(&Reverse((until, r))) = active.peek() {
+            if until >= start {
+                break;
+            }
+            active.pop();
+            free.push(r);
+        }
+        let reg = free.pop().unwrap_or_else(|| {
+            count += 1;
+            count - 1
+        });
+        regs[id] = reg;
+        active.push(Reverse((end, reg)));
+    }
+    (regs, count as usize)
+}

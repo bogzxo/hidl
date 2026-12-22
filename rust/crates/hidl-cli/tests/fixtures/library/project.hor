@@ -1,0 +1,1 @@
+project { name: "lib", namespace: Core, version: 1.0.0 }

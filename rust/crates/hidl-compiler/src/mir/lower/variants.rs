@@ -1,0 +1,341 @@
+use super::*;
+
+pub(super) struct Variant {
+    identity: String,
+    enum_id: Option<u32>,
+    tag: u32,
+    arity: usize,
+    parameters: Vec<NodeId>,
+    payload_types: Vec<Type>,
+    file: usize,
+}
+
+impl Body<'_, '_, '_> {
+    fn variant_in(&self, file: usize, owner: NodeId, name: &str) -> Option<Variant> {
+        let source = &self.cx.res.files[file];
+        let ast = &source.ast;
+        let declaration = &ast.nodes[owner];
+        if !matches!(declaration.kind, N::Union | N::Enum) {
+            return None;
+        }
+        let ty = declaration.name?.text(source.source)?;
+        let mut index = 0usize;
+        let mut found_id = None;
+        for &child in &declaration.children {
+            let node = &ast.nodes[child];
+            if node.kind != N::Variant {
+                continue;
+            }
+            if node.name.and_then(|span| span.text(source.source)) == Some(name) {
+                found_id = Some(child);
+                break;
+            }
+            index += 1;
+        }
+        let id = found_id?;
+        let parameters: Vec<_> = ast.nodes[id]
+            .children
+            .iter()
+            .copied()
+            .filter(|&child| ast.nodes[child].kind == N::Parameter)
+            .collect();
+        let enum_id = self.cx.enum_ids.get(&(file, owner)).copied();
+        let layout = enum_id
+            .and_then(|eid| self.cx.module.enums.get(eid as usize))
+            .and_then(|e| e.variants.get(index));
+        let tag = layout.map_or(0, |v| v.tag);
+        let payload_types = layout
+            .map(|v| v.payload_types.clone())
+            .unwrap_or_default();
+        Some(Variant {
+            identity: format!("$hidl.case:{}::{ty}.{name}", source.path),
+            enum_id,
+            tag,
+            arity: parameters.len(),
+            parameters,
+            payload_types,
+            file,
+        })
+    }
+
+    pub(super) fn variant_member(&self, member: NodeId) -> Option<Variant> {
+        let node = &self.file.ast.nodes[member];
+        if node.kind != N::Member {
+            return None;
+        }
+        let name = node.name?.text(self.file.source)?;
+        if let Ok(slot) = self.target(member) {
+            let b = self.cx.res.binding(slot);
+            let nodes = &self.cx.res.files[b.site.file].ast.nodes;
+            if nodes[b.node].kind == N::Variant {
+                let (owner, _) = nodes.iter().enumerate().find(|(_, n)| {
+                    matches!(n.kind, N::Enum | N::Union) && n.children.contains(&b.node)
+                })?;
+                return self.variant_in(b.site.file, owner, name);
+            }
+        }
+        let slot = self.target(*node.children.first()?).ok()?;
+        let b = self.cx.res.binding(slot);
+        self.variant_in(b.site.file, b.node, name)
+    }
+
+    pub(super) fn lower_variant(
+        &mut self,
+        member: NodeId,
+        args: &[NodeId],
+        span: Span,
+    ) -> Result<Option<Value>> {
+        let Some(case) = self.variant_member(member) else {
+            return Ok(None);
+        };
+        if case.arity != args.len() {
+            return Err("wrong variant payload arity");
+        }
+        let mut values = Args::new();
+        let file = &self.cx.res.files[case.file];
+        for (&arg, &param) in args.iter().zip(&case.parameters) {
+            let n = &self.file.ast.nodes[arg];
+            if n.name.is_some() || n.children.len() != 1 {
+                return Err("variant payload arguments must be positional");
+            }
+            let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, case.file, file, param)?;
+            let value = self.expr(n.children[0], ty)?;
+            values.push(value);
+        }
+        if let Some(enum_id) = case.enum_id {
+            self.emit(
+                Op::MakeVariantTag {
+                    enum_id,
+                    tag: case.tag,
+                },
+                &values,
+                Type::Enum(enum_id),
+                span,
+            )
+            .map(Some)
+        } else {
+            self.emit(Op::Variant(case.identity), &values, Type::Dynamic, span)
+                .map(Some)
+        }
+    }
+
+    pub(super) fn put_case_field(
+        &mut self,
+        object: Value,
+        key: String,
+        value: Value,
+        span: Span,
+    ) -> Result<()> {
+        let key = self.emit(Op::Str(key), &[], Type::Str, span)?;
+        let key = self.coerce(key, Type::Dynamic, span)?;
+        let value = self.coerce(value, Type::Dynamic, span)?;
+        self.emit(Op::Put, &[object, key, value], Type::Unit, span)?;
+        Ok(())
+    }
+
+    fn named_variant(&self, file: usize, ty: &str, name: &str) -> Option<Variant> {
+        let binding = self.cx.res.binding(*self.cx.res.file_scopes[file].get(ty)?);
+        self.variant_in(binding.site.file, binding.node, name)
+    }
+
+    pub(super) fn contextual_case(
+        &mut self,
+        type_file: usize,
+        ty: &str,
+        input: &File<'_>,
+        expression: NodeId,
+        span: Span,
+    ) -> Result<Option<Value>> {
+        let node = &input.ast.nodes[expression];
+        if node.kind != N::Name {
+            return Ok(None);
+        }
+        let Some(name) = node.span.text(input.source) else {
+            return Ok(None);
+        };
+        let Some(case) = self.named_variant(type_file, ty.trim_end_matches('?'), name) else {
+            return Ok(None);
+        };
+        if case.arity != 0 {
+            return Err("missing variant payload");
+        }
+        if let Some(enum_id) = case.enum_id {
+            self.emit(
+                Op::MakeVariantTag {
+                    enum_id,
+                    tag: case.tag,
+                },
+                &[],
+                Type::Enum(enum_id),
+                span,
+            )
+            .map(Some)
+        } else {
+            self.emit(Op::Variant(case.identity), &[], Type::Dynamic, span)
+                .map(Some)
+        }
+    }
+
+    fn pattern_variant(&self, path: &str, nominal: Option<(usize, &str)>) -> Option<Variant> {
+        if let Some((ty, case)) = path.rsplit_once('.') {
+            return self.named_variant(self.index, ty, case);
+        }
+        if let Some((file, ty)) = nominal
+            && let Some(case) = self.named_variant(file, ty, path)
+        {
+            return Some(case);
+        }
+        let mut found = self.cx.res.file_scopes[self.index]
+            .values()
+            .filter_map(|&slot| {
+                let b = self.cx.res.binding(slot);
+                self.variant_in(b.site.file, b.node, path)
+            });
+        let first = found.next()?;
+        found
+            .all(|other| other.identity == first.identity)
+            .then_some(first)
+    }
+
+    pub(super) fn lower_switch(&mut self, nodes: &[NodeId], span: Span) -> Result<Value> {
+        let ast = &self.file.ast;
+        let nominal = self.target(nodes[0]).ok().and_then(|slot| {
+            let binding = self.cx.res.binding(slot);
+            let file = &self.cx.res.files[binding.site.file];
+            let ty = file.ast.nodes[binding.node]
+                .children
+                .iter()
+                .find_map(|&id| {
+                    let node = &file.ast.nodes[id];
+                    (node.kind == N::Type)
+                        .then(|| node.span.text(file.source))
+                        .flatten()
+                })?;
+            Some((binding.site.file, ty))
+        });
+        let scrutinee = self.expr(nodes[0], None)?;
+        let scrutinee_ty = self.builder.ty(scrutinee)?;
+        let scrutinee_for_tag = if matches!(scrutinee_ty, Type::Enum(_) | Type::Dynamic) {
+            scrutinee
+        } else {
+            self.coerce(scrutinee, Type::Dynamic, span)?
+        };
+        let join = self.builder.block();
+        let result = self.builder.param(join, Type::Dynamic)?;
+        for &arm in &nodes[1..] {
+            let arm = &ast.nodes[arm];
+            let [pattern, rest @ .., body] = arm.children.as_slice() else {
+                return Err("malformed switch arm");
+            };
+            let pat = &ast.nodes[*pattern];
+            let [head, payload @ ..] = pat.children.as_slice() else {
+                return Err("missing switch pattern");
+            };
+            let head_node = &ast.nodes[*head];
+            let path = (head_node.kind == N::Path)
+                .then(|| crate::shapes::spelling(self.file, head_node.span));
+            if path.as_deref() == Some("_") && rest.is_empty() {
+                let value = self.expr(*body, Some(Type::Dynamic))?;
+                self.jump(join, &[value], arm.span)?;
+                self.enter(join)?;
+                return Ok(result);
+            }
+            let matched = self.builder.block();
+            let next = self.builder.block();
+            let case = path
+                .as_deref()
+                .and_then(|path| self.pattern_variant(path, nominal));
+            let condition = if let Some(case) = &case {
+                if case.arity != payload.len() {
+                    return Err("wrong variant pattern arity");
+                }
+                if case.enum_id.is_some() {
+                    self.emit(
+                        Op::VariantTagEq { tag: case.tag },
+                        &[scrutinee_for_tag],
+                        Type::Bool,
+                        pat.span,
+                    )?
+                } else {
+                    let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, pat.span)?;
+                    self.emit(
+                        Op::VariantIs(case.identity.clone()),
+                        &[s_dyn],
+                        Type::Bool,
+                        pat.span,
+                    )?
+                }
+            } else if path.as_deref() == Some("_") {
+                self.emit(Op::Bool(true), &[], Type::Bool, pat.span)?
+            } else if let Some(name) = path {
+                if !payload.is_empty() {
+                    return Err("unknown variant in pattern");
+                }
+                let value = match name.as_str() {
+                    "true" | "false" | "null" => self.literal(head_node.span, None, false)?,
+                    _ if name.contains('.') => return Err("unknown variant in pattern"),
+                    _ => self.emit(Op::Str(name), &[], Type::Str, head_node.span)?,
+                };
+                let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, pat.span)?;
+                self.binary("==", s_dyn, value, pat.span)?
+            } else {
+                let value = self.expr(*head, Some(Type::Dynamic))?;
+                let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, pat.span)?;
+                self.binary("==", s_dyn, value, pat.span)?
+            };
+            self.branch(condition, matched, next, pat.span)?;
+            self.enter(matched)?;
+            for (index, &arg) in payload.iter().enumerate() {
+                let n = &ast.nodes[arg];
+                if n.name.and_then(|span| span.text(self.file.source)) == Some("_") {
+                    continue;
+                }
+                let slot = *self
+                    .cx
+                    .slots
+                    .get(&(self.index, arg))
+                    .ok_or("missing payload binding")?;
+                let value = if let Some(case) = &case
+                    && case.enum_id.is_some()
+                {
+                    let pty = case
+                        .payload_types
+                        .get(index)
+                        .copied()
+                        .unwrap_or(Type::Dynamic);
+                    self.emit(
+                        Op::VariantPayload {
+                            index: index as u16,
+                        },
+                        &[scrutinee_for_tag],
+                        pty,
+                        n.span,
+                    )?
+                } else {
+                    let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, n.span)?;
+                    self.emit(
+                        Op::Member(format!("$hidl.{index}")),
+                        &[s_dyn],
+                        Type::Dynamic,
+                        n.span,
+                    )?
+                };
+                self.bind(slot, value, n.span)?;
+            }
+            if let [guard] = rest {
+                let condition = self.expr(*guard, Some(Type::Bool))?;
+                let run = self.builder.block();
+                self.branch(condition, run, next, arm.span)?;
+                self.enter(run)?;
+            }
+            let value = self.expr(*body, Some(Type::Dynamic))?;
+            self.jump(join, &[value], arm.span)?;
+            self.enter(next)?;
+        }
+        let fallback = self.emit(Op::Null, &[], Type::Null, span)?;
+        let fallback = self.coerce(fallback, Type::Dynamic, span)?;
+        self.jump(join, &[fallback], span)?;
+        self.enter(join)?;
+        Ok(result)
+    }
+}

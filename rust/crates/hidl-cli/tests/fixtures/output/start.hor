@@ -1,0 +1,8 @@
+namespace Output.Start;
+
+func total(n: int): int { var sum: int = 0; for (i in 0..n) { sum += i * i; } sum }
+func start(args: list<text>): int {
+    core.println($"total {total(100)}");
+    core.println($"tenth {10 / args.length}");
+    7
+}

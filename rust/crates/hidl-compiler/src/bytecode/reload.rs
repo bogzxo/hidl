@@ -1,0 +1,234 @@
+//! Persistent script identities. Register, global and function numbers in MIR
+//! remain dense and local to the compiled image. Closures outlive that image.
+use super::*;
+use crate::{
+    Resolution,
+    mir::{Cell, Global},
+};
+use hidl_syntax::NodeKind as N;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Names {
+    pub starts: Vec<InitRange>,
+    pub globals: BTreeMap<Global, (usize, String)>,
+    pub cells: BTreeMap<Cell, String>,
+}
+#[derive(Clone, Debug)]
+pub(crate) struct InitRange {
+    pub id: FnId,
+    pub start: (Block, usize),
+    pub end: (Block, usize),
+    pub globals: std::ops::Range<usize>,
+}
+#[derive(Clone, Debug, Default)]
+pub(super) struct Links {
+    names: Names,
+    qualified: Vec<String>,
+    functions: Vec<u32>,
+    dispatch: Vec<Option<FnId>>,
+    globals: Vec<usize>,
+    global_count: usize,
+}
+
+#[derive(Debug)]
+pub enum RelinkError {
+    Compile(CompileError),
+    Unsupported,
+    Ambiguous(String),
+    Captures(String),
+    Exhausted,
+}
+
+impl Links {
+    pub(super) fn new(p: &Program, res: &Resolution<'_>, names: Names) -> Self {
+        let mut parents = vec![];
+        for file in &res.files {
+            let mut links = vec![None; file.ast.nodes.len()];
+            for (parent, node) in file.ast.nodes.iter().enumerate() {
+                for &child in &node.children {
+                    links[child] = Some(parent);
+                }
+            }
+            parents.push(links);
+        }
+        let mut qualified: Vec<String> = vec![];
+        for (id, f) in p.mir.functions.iter() {
+            let mut key = f.name.clone();
+            if let Some(parent) = f.parent {
+                if let Some(frame) = res.frames.get(id.0 as usize) {
+                    let file = &res.files[frame.file];
+                    let mut node = frame.owner;
+                    let mut parts = vec![];
+                    while let Some(up) = parents[frame.file][node] {
+                        if up == res.frames[parent.0 as usize].owner {
+                            break;
+                        }
+                        let n = &file.ast.nodes[up];
+                        if matches!(n.kind, N::Property | N::Let | N::Var)
+                            && let Some(name) = n.name.and_then(|s| s.text(file.source))
+                        {
+                            parts.push(name);
+                        }
+                        node = up;
+                    }
+                    parts.reverse();
+                    key = format!("{}::{parts:?}::{key}", qualified[parent.0 as usize]);
+                } else {
+                    key = format!("{}::{key}", qualified[parent.0 as usize]);
+                }
+            }
+            qualified.push(key);
+        }
+        let n = p.table.len() as u32;
+        Self {
+            names,
+            qualified,
+            functions: (0..n).collect(),
+            dispatch: (0..n).map(|n| Some(FnId(n))).collect(),
+            globals: (0..p.mir.globals.len()).collect(),
+            global_count: p.mir.globals.len(),
+        }
+    }
+}
+impl Program {
+    pub fn global_names(&self) -> &BTreeMap<Global, (usize, String)> {
+        &self.links.names.globals
+    }
+    #[inline]
+    pub fn global_slot(&self, id: Global) -> usize {
+        self.links
+            .globals
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(id.0 as usize)
+    }
+    #[inline]
+    pub fn global_count(&self) -> usize {
+        self.links.global_count.max(self.mir.globals.len())
+    }
+    #[inline]
+    pub fn function_count(&self) -> usize {
+        self.links.dispatch.len().max(self.table.len())
+    }
+    #[inline]
+    pub fn function_slot(&self, id: FnId) -> u32 {
+        self.links
+            .functions
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(id.0)
+    }
+    #[inline]
+    pub fn dispatch(&self, slot: u32) -> Option<FnId> {
+        if self.links.dispatch.is_empty() {
+            return self.table.get(slot as usize).map(|_| FnId(slot));
+        }
+        self.links.dispatch.get(slot as usize).copied().flatten()
+    }
+    fn identities(&self) -> Result<BTreeMap<(&str, &str), FnId>, RelinkError> {
+        let mut out = BTreeMap::new();
+        for (i, key) in self.links.qualified.iter().enumerate() {
+            let path = self.table[i].path.as_str();
+            if out.insert((path, key.as_str()), FnId(i as u32)).is_some() {
+                return Err(RelinkError::Ambiguous(format!("{path}::{key}")));
+            }
+        }
+        Ok(out)
+    }
+    /// Compile against the previous image, leaving it executable on any failure.
+    pub fn replacement(&self, res: &Resolution<'_>) -> Result<Self, RelinkError> {
+        if self.profile == Profile::Release || self.links.qualified.is_empty() {
+            return Err(RelinkError::Unsupported);
+        }
+        let mut next = compile_inner(res, self.profile, self.symbols.is_some(), true, None, None)
+            .map_err(RelinkError::Compile)?;
+        let old = self.identities()?;
+        next.identities()?;
+        let mut dispatch = vec![None; self.function_count()];
+        for (i, key) in next.links.qualified.iter().enumerate() {
+            let id = FnId(i as u32);
+            let entry = &mut next.table[i];
+            let slot = if let Some(&was) = old.get(&(entry.path.as_str(), key.as_str())) {
+                let before = &self.table[was.0 as usize];
+                let a = &self.mir.functions[was];
+                let b = &next.mir.functions[id];
+                if !a
+                    .captures
+                    .iter()
+                    .map(|c| (self.links.names.cells.get(c).map(String::as_str), self.mir.cells[*c].ty))
+                    .eq(b
+                        .captures
+                        .iter()
+                        .map(|c| (next.links.names.cells.get(c).map(String::as_str), next.mir.cells[*c].ty)))
+                {
+                    return Err(RelinkError::Captures(key.clone()));
+                }
+                let changed = before.code != entry.code
+                    || before.params != entry.params
+                    || before.result != entry.result
+                    || before.inputs != entry.inputs
+                    || before.registers != entry.registers;
+                entry.version = before
+                    .version
+                    .checked_add(u32::from(changed))
+                    .ok_or(RelinkError::Exhausted)?;
+                self.function_slot(was)
+            } else {
+                let slot = u32::try_from(dispatch.len()).map_err(|_| RelinkError::Exhausted)?;
+                if slot == u32::MAX {
+                    return Err(RelinkError::Exhausted);
+                }
+                dispatch.push(None);
+                slot
+            };
+            next.links.functions[i] = slot;
+            dispatch[slot as usize] = Some(id);
+        }
+        next.links.dispatch = dispatch;
+        let old = self
+            .global_names()
+            .iter()
+            .map(|(&id, (file, name))| {
+                (
+                    (&self.mir.files[mir::Source(*file as u32)].path, name),
+                    self.global_slot(id),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let mut n = self.global_count();
+        for (&id, (file, name)) in &next.links.names.globals {
+            let path = &next.mir.files[mir::Source(*file as u32)].path;
+            next.links.globals[id.0 as usize] =
+                old.get(&(path, name)).copied().unwrap_or_else(|| {
+                    n += 1;
+                    n - 1
+                });
+        }
+        next.links.global_count = n;
+        // Top-level statements can have observable effects. Only run the
+        // declarations that supply new globals. Top-level bindings are stored
+        // in global slots, so later declarations never read skipped registers.
+        for range in std::mem::take(&mut next.links.names.starts) {
+            if next.links.globals[range.globals]
+                .iter()
+                .any(|&slot| slot >= self.global_count())
+            {
+                continue;
+            }
+            let f = &next.mir.functions[range.id];
+            let pc = |(b, i): (Block, usize)| {
+                f.blocks
+                    .values()
+                    .take(b.0 as usize)
+                    .map(|block| block.insts.len() + 1)
+                    .sum::<usize>()
+                    + i
+            };
+            next.table[range.id.0 as usize].code[pc(range.start)] = Code::Jump(Edge {
+                pc: pc(range.end) as u32,
+                copies: Box::new([]),
+            });
+        }
+        Ok(next)
+    }
+}

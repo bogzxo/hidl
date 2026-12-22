@@ -1,0 +1,783 @@
+use super::*;
+use hidl_syntax::NodeKind as N;
+use std::collections::BTreeSet;
+
+// Reserved language and standard prelude types.
+const TYPES: &[&str] = &[
+    "bool", "int", "float", "f32", "f64", "i64", "u8", "byte", "number", "text", "dynamic", "list",
+    "map", "vec", "vec2", "vec3", "vec4", "ivec2", "frames", "fr", "motion", "duration", "ms", "s",
+    "angle", "deg", "length", "px", "pt", "em", "percent", "color", "gradient", "curve", "size",
+    "stack", "row", "column", "panel", "scroll", "label", "button", "textbox", "checkbox", "slider",
+    "image", "Syntax", "path", "ident", "Task", "Buffer", "frozen",
+    // Horizon 2D engine node/component prelude types.
+    "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
+    "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
+    "AudioPlayer2D", "TileMap2D",
+];
+
+// Built-in prelude values, constructors, and standard library modules.
+const BUILTINS: &[&str] = &[
+    "layer",
+    "core",
+    "vec",
+    "math",
+    "len",
+    "typeof",
+    "color",
+    "oklch",
+    "gradient",
+    "curve",
+    "size",
+    "motion",
+    "list",
+    "map",
+    "text",
+    "int",
+    "f32",
+    "f64",
+    "bool",
+    "number",
+    "dynamic",
+    "json",
+    "random",
+    "fs",
+    "path",
+    "env",
+    "process",
+    "time",
+    "net",
+    "task",
+    "log",
+    // Standard-library aliases (see `STD_MODULES`).
+    "std",
+    "print",
+    "println",
+    "hor",
+    "hidl",
+    "toml",
+    "csv",
+    "archive",
+    "compress",
+    "http",
+    "ws",
+    "regex",
+    "crypto",
+    "ffi",
+    "ui",
+    "window",
+    "app",
+    "wait",
+    "next_tick",
+    "freeze",
+    "all",
+    "race",
+    "Buffer",
+    // Horizon 2D engine prelude constructors and math helpers.
+    // Note: ambient world roots (`me`, `nodes`, `scene`, `world`, `assets`,
+    // `prefabs`, `layers`, `tags`, `actions`, `input`) are resolved contextually
+    // in `lookup` (deferred inside behaviours so `WorldSchema::validate` and
+    // semantic `worldScope` highlighting observe them).
+    "vec2",
+    "vec3",
+    "vec4",
+    "ivec2",
+    "spawn",
+    "destroy",
+    // The gameplay host imports it into the scripts that name it.
+    "pipeline",
+    "abs",
+    "sin",
+    "cos",
+    "tan",
+    "sqrt",
+    "min",
+    "max",
+    "clamp",
+    "floor",
+    "ceil",
+    "round",
+    "lerp",
+    "move_toward",
+    "sign",
+    "pow",
+    "atan2",
+    "pi",
+    "plural",
+    "at",
+    "nameof",
+    "compile_error",
+    "ident",
+];
+
+// Horizon.UI layout primitives and common layout enum values available in `layout` files.
+const LAYOUT_BUILTINS: &[&str] = &[
+    "stack",
+    "row",
+    "column",
+    "panel",
+    "scroll",
+    "label",
+    "button",
+    "textbox",
+    "checkbox",
+    "slider",
+    "image",
+    "horizontal",
+    "vertical",
+    "left",
+    "right",
+    "center",
+    "top",
+    "bottom",
+];
+
+pub(crate) fn resolve_files(
+    out: &mut Resolution<'_>,
+    mut scopes: Vec<graph::LinkedScope>,
+    effects: &[&'static str],
+) {
+    let globals: Vec<_> = out.frames.iter().map(|f| f.slots.len()).collect();
+    let mut pending = BTreeSet::new();
+    for (i, frame) in out.frames.iter().enumerate() {
+        for (index, b) in frame.slots.iter().enumerate() {
+            if names::variable(out.files[i].ast.nodes[b.node].kind) {
+                pending.insert(Slot { frame: i, index });
+            }
+        }
+    }
+    for &i in out.groups.iter().flatten() {
+        let file = &out.files[i];
+        let mut implicit = BTreeSet::new();
+        for n in &file.ast.nodes {
+            match n.kind {
+                // Bare enum variants in scope when a field/binding targets the enum (SD22).
+                N::Variant => {
+                    if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+                        implicit.insert(s.to_owned());
+                    }
+                }
+                // `expects { ... }` contract fields, `@preview { ... }` keys, and `event` names.
+                N::Contract => {
+                    for &c in &n.children {
+                        if let Some(s) = file.ast.nodes[c].name.and_then(|sp| sp.text(file.source))
+                        {
+                            implicit.insert(s.to_owned());
+                        }
+                    }
+                }
+                N::Annotation if n.name.and_then(|sp| sp.text(file.source)) == Some("preview") => {
+                    for &body in &n.children {
+                        if file.ast.nodes[body].kind == N::Body {
+                            for &prop in &file.ast.nodes[body].children {
+                                if let Some(s) = file.ast.nodes[prop]
+                                    .name
+                                    .and_then(|sp| sp.text(file.source))
+                                {
+                                    implicit.insert(s.to_owned());
+                                }
+                            }
+                        }
+                    }
+                }
+                N::Panel => {
+                    for &c in &n.children {
+                        let m = &file.ast.nodes[c];
+                        if m.kind == N::Function
+                            && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
+                        {
+                            implicit.insert(s.to_owned());
+                        }
+                    }
+                }
+                N::Event => {
+                    if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+                        implicit.insert(s.to_owned());
+                    }
+                }
+                // `plural(n, ...)` placeholder parameter.
+                N::Call => {
+                    if let Some(&callee) = n.children.first()
+                        && file.ast.nodes[callee].span.text(file.source) == Some("plural")
+                        && let Some(&first_arg) = n.children.get(1)
+                        && let Some(s) = file.ast.nodes[first_arg].span.text(file.source)
+                    {
+                        implicit.insert(s.trim().to_owned());
+                    }
+                }
+                // Standalone single-file `using Namespace.{A, B};` names.
+                N::Using if scopes[i].package.is_none() => {
+                    for &c in n.children.iter().skip(1) {
+                        if let Some(s) = file.ast.nodes[c].span.text(file.source) {
+                            implicit.insert(s.to_owned());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut walk = Walk {
+            effects,
+            file,
+            index: i,
+            current: i,
+            globals: &globals,
+            pending: &mut pending,
+            frames: &mut out.frames,
+            references: &mut out.references,
+            errors: &mut out.errors,
+            deferred: &mut out.deferred,
+            imports: &out.imports,
+            scopes: vec![std::mem::take(&mut scopes[i].names)],
+            invalid: &scopes[i].invalid,
+            package: scopes[i].package.as_ref(),
+            implicit,
+            loops: 0,
+            arguments: 0,
+            receivers: 0,
+            captures: BTreeMap::new(),
+            jobs: vec![Job::Visit(file.ast.root)],
+        };
+        walk.run();
+        out.file_scopes[i] = std::mem::take(&mut walk.scopes[0]);
+    }
+}
+
+enum Job {
+    Visit(NodeId),
+    Branch(NodeId),
+    Initialize(NodeId),
+    Bind(NodeId, Span),
+    Loop(NodeId),
+    EndLoop,
+    EndArgument,
+    EndReceiver,
+    EndScope,
+    EndFunction(usize, usize),
+}
+
+struct Walk<'a, 's> {
+    effects: &'a [&'static str],
+    file: &'a File<'s>,
+    index: usize,
+    current: usize,
+    globals: &'a [usize],
+    frames: &'a mut Vec<Frame>,
+    references: &'a mut Vec<Reference>,
+    errors: &'a mut Vec<Diagnostic>,
+    deferred: &'a mut Vec<Site>,
+    imports: &'a [Import],
+    scopes: Vec<Scope>,
+    invalid: &'a BTreeSet<String>,
+    package: Option<&'a packages::Lookups>,
+    implicit: BTreeSet<String>,
+    loops: usize,
+    arguments: usize,
+    receivers: usize,
+    captures: BTreeMap<(usize, Slot), usize>,
+    pending: &'a mut BTreeSet<Slot>,
+    jobs: Vec<Job>,
+}
+
+impl Walk<'_, '_> {
+    fn scoped_behaviour(&self) -> bool {
+        let mut frame = Some(self.current);
+        while let Some(id) = frame {
+            let scope = &self.frames[id];
+            let node = &self.file.ast.nodes[scope.owner];
+            if node.kind == N::Class {
+                return node.operator.and_then(|span| span.text(self.file.source))
+                    == Some("behaviour");
+            }
+            frame = scope.parent;
+        }
+        false
+    }
+
+    fn is_layout_file(&self) -> bool {
+        self.file.ast.nodes[self.file.ast.root]
+            .children
+            .iter()
+            .any(|&id| {
+                let n = &self.file.ast.nodes[id];
+                n.kind == N::Header
+                    && n.span
+                        .text(self.file.source)
+                        .is_some_and(|t| t.starts_with("layout"))
+            })
+    }
+    fn site(&self, span: Span) -> Site {
+        Site {
+            file: self.index,
+            span,
+        }
+    }
+    fn bind(&mut self, node: NodeId, span: Span, pending: bool) {
+        let name = span.text(self.file.source).unwrap();
+        let site = self.site(span);
+        let scope = self.scopes.last_mut().unwrap();
+        if let Some(prev) = scope.get(name) {
+            self.errors.push(names::duplicate(
+                site,
+                &self.frames[prev.frame].slots[prev.index],
+            ));
+            return;
+        }
+        let frame = &mut self.frames[self.current];
+        let slot = Slot {
+            frame: self.current,
+            index: frame.slots.len(),
+        };
+        scope.insert(name.to_owned(), slot);
+        frame.slots.push(Binding {
+            name: name.to_owned(),
+            site,
+            node,
+            exported: false,
+            captured: false,
+            per_iteration: self.loops > 0,
+        });
+        if pending {
+            self.pending.insert(slot);
+        }
+    }
+    fn declare(&mut self, id: NodeId) {
+        let n = &self.file.ast.nodes[id];
+        if names::declaration(n.kind)
+            || (self.package.is_some() && matches!(n.kind, N::Event | N::Field | N::Computed))
+            || (self.file.ast.nodes[self.frames[self.current].owner].kind == N::Class
+                && matches!(n.kind, N::Event | N::Field))
+        {
+            for span in names::bindings(self.file, id) {
+                self.bind(id, span, names::variable(n.kind));
+            }
+        }
+    }
+    fn access(&mut self, slot: Slot) -> Access {
+        if self
+            .globals
+            .get(slot.frame)
+            .is_some_and(|&n| slot.index < n)
+        {
+            return Access::Global(slot);
+        }
+        if slot.frame == self.current {
+            return Access::Local(slot.index);
+        }
+        self.frames[slot.frame].slots[slot.index].captured = true;
+        let mut chain = vec![];
+        let mut parent = self.current;
+        let mut via = Access::Local(slot.index);
+        while parent != slot.frame {
+            if let Some(&index) = self.captures.get(&(parent, slot)) {
+                via = Access::Capture(index);
+                break;
+            }
+            chain.push(parent);
+            parent = self.frames[parent].parent.unwrap();
+        }
+        for child in chain.into_iter().rev() {
+            let captures = &mut self.frames[child].captures;
+            let index = captures.len();
+            captures.push(Capture {
+                origin: slot,
+                source: via,
+            });
+            self.captures.insert((child, slot), index);
+            via = Access::Capture(index);
+        }
+        via
+    }
+    fn lookup(&mut self, node: NodeId, span: Span) {
+        let site = self.site(span);
+        let name = span.text(self.file.source).unwrap();
+        let access = if let Some(slot) = self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+        {
+            let delayed = self.current != self.index && self.current != slot.frame;
+            if !delayed
+                && self.pending.contains(&slot)
+                && !(self.package.is_some()
+                    && self
+                        .globals
+                        .get(slot.frame)
+                        .is_some_and(|&len| slot.index < len))
+            {
+                let mut err = site.error("R004", format!("Read of '{name}' before initialization"));
+                if let Some(import) = self.imports.iter().find(|e| {
+                    e.site.file == self.index && e.selections.iter().any(|(_, s)| *s == slot)
+                }) {
+                    err.related.push(import.site);
+                }
+                err.related
+                    .push(self.frames[slot.frame].slots[slot.index].site);
+                self.errors.push(err);
+            }
+            self.access(slot)
+        } else if let Some(error) = self.package.and_then(|p| p.inaccessible.get(name)) {
+            self.errors.push(Diagnostic {
+                site,
+                ..error.clone()
+            });
+            return;
+        } else if self.invalid.contains(name) {
+            return;
+        } else if matches!(self.file.ast.nodes[node].kind, N::Name | N::Splice)
+            && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
+        {
+            Access::Builtin(t)
+        } else if self.file.ast.nodes[node].kind == N::Name
+            && self.is_layout_file()
+            && let Some(t) = LAYOUT_BUILTINS.iter().copied().find(|&t| t == name)
+        {
+            Access::Builtin(t)
+        } else if self.file.ast.nodes[node].kind == N::Name
+            && let Some(t) = self.effects.iter().find(|&&t| t == name)
+        {
+            Access::Builtin(t)
+        } else if self.file.ast.nodes[node].kind == N::Path
+            && let Some(t) = TYPES.iter().find(|&&t| t == name)
+        {
+            Access::Builtin(t)
+        } else if matches!(
+            name,
+            "me" | "nodes"
+                | "scene"
+                | "world"
+                | "assets"
+                | "prefabs"
+                | "layers"
+                | "tags"
+                | "actions"
+                | "input"
+        ) && self.scoped_behaviour()
+        {
+            self.deferred.push(site);
+            return;
+        } else if (name == "this" && self.receivers > 0) || (name == "it" && self.arguments > 0) {
+            // Contextual receivers and target-typed lambdas need typed context.
+            self.deferred.push(site);
+            return;
+        } else if self.implicit.contains(name) {
+            self.deferred.push(site);
+            return;
+        } else {
+            let candidates = self
+                .scopes
+                .iter()
+                .flat_map(|s| s.keys().map(String::as_str))
+                .chain(TYPES.iter().copied());
+            self.errors.push(names::unknown(site, name, candidates));
+            return;
+        };
+        self.references.push(Reference {
+            site,
+            node,
+            frame: self.current,
+            access,
+        });
+    }
+    fn children(&mut self, ids: &[NodeId]) {
+        self.jobs.extend(ids.iter().rev().copied().map(Job::Visit));
+    }
+    fn open(&mut self) {
+        self.scopes.push(Scope::new());
+        self.jobs.push(Job::EndScope);
+    }
+    fn function(&mut self, id: NodeId) {
+        self.frames
+            .push(Frame::new(self.index, id, Some(self.current)));
+        self.current = self.frames.len() - 1;
+        self.jobs.push(Job::EndFunction(
+            std::mem::take(&mut self.loops),
+            std::mem::take(&mut self.arguments),
+        ));
+        self.open();
+        let node = &self.file.ast.nodes[id];
+        if node.kind == N::Class {
+            self.receivers += 1;
+            self.jobs.push(Job::EndReceiver);
+            if let Some(scope) = self.package.and_then(|p| p.partial.get(&id)) {
+                self.scopes.last_mut().unwrap().clone_from(scope);
+            } else {
+                for &child in &node.children {
+                    self.declare(child);
+                }
+            }
+        }
+        if node.kind == N::Lambda
+            && let Some(span) = node.name
+        {
+            self.bind(id, span, false);
+        }
+        self.children(&node.children);
+    }
+    fn run(&mut self) {
+        while let Some(job) = self.jobs.pop() {
+            match job {
+                Job::Visit(id) => self.visit(id),
+                Job::Branch(id) => {
+                    if names::declaration(self.file.ast.nodes[id].kind) {
+                        self.open();
+                        self.declare(id);
+                    }
+                    self.visit(id);
+                }
+                Job::Initialize(id) => {
+                    for span in names::bindings(self.file, id) {
+                        let name = span.text(self.file.source).unwrap();
+                        if let Some(slot) = self.scopes.last().unwrap().get(name)
+                            && self.frames[slot.frame].slots[slot.index].node == id
+                        {
+                            self.pending.remove(slot);
+                        }
+                    }
+                }
+                Job::Bind(id, span) => self.bind(id, span, false),
+                Job::Loop(id) => {
+                    self.loops += 1;
+                    self.jobs.push(Job::EndLoop);
+                    self.open();
+                    let node = &self.file.ast.nodes[id];
+                    if let Some((&pattern, body)) = node.children.split_first() {
+                        for span in names::words(self.file, self.file.ast.nodes[pattern].span) {
+                            self.bind(pattern, span, false);
+                        }
+                        self.jobs
+                            .extend(body.iter().skip(1).rev().copied().map(Job::Branch));
+                    }
+                }
+                Job::EndLoop => self.loops -= 1,
+                Job::EndReceiver => self.receivers -= 1,
+                Job::EndArgument => self.arguments -= 1,
+                Job::EndScope => {
+                    self.scopes.pop();
+                }
+                Job::EndFunction(loops, arguments) => {
+                    self.current = self.frames[self.current].parent.unwrap();
+                    self.loops = loops;
+                    self.arguments = arguments;
+                }
+            }
+        }
+    }
+    // Match only declared dotted names. Never reinterpret a receiver, an
+    // optional chain or a locally shadowed root as a host capability.
+    fn qualified_effect(&self, id: NodeId, path: &str) -> bool {
+        let mut node = &self.file.ast.nodes[id];
+        let mut segments = path.rsplit('.').peekable();
+        while let Some(segment) = segments.next() {
+            match node.kind {
+                N::Member
+                    if node.operator.and_then(|s| s.text(self.file.source)) == Some(".")
+                        && node.name.and_then(|s| s.text(self.file.source)) == Some(segment) =>
+                {
+                    node = &self.file.ast.nodes[node.children[0]];
+                }
+                N::Name => {
+                    return segments.peek().is_none()
+                        && node.span.text(self.file.source) == Some(segment)
+                        && !self.scopes.iter().any(|scope| scope.contains_key(segment));
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+    fn visit(&mut self, id: NodeId) {
+        let ast = &self.file.ast;
+        let n = &ast.nodes[id];
+        let children = &n.children;
+        if let Some(pkg) = self.package {
+            if matches!(n.kind, N::Using | N::Namespace) {
+                return;
+            }
+            if let Some(q) = pkg.qualified.get(&id)
+                && !self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .any(|scope| scope.contains_key(q.root.as_str()))
+            {
+                match &q.result {
+                    Ok(slot) => self.references.push(Reference {
+                        site: self.site(q.span),
+                        node: id,
+                        frame: self.current,
+                        access: Access::Global(*slot),
+                    }),
+                    Err(e) => self.errors.push(e.clone()),
+                }
+                return;
+            }
+        }
+        match n.kind {
+            N::Import | N::Header | N::HeaderRow | N::Error | N::Flag => {}
+            N::Using
+            | N::Namespace
+            | N::Stage
+            | N::Project
+            | N::Scene
+            | N::Prefab
+            | N::Migration
+            | N::Generate
+            | N::Annotation => {
+                self.deferred.push(self.site(n.span));
+            }
+            N::Block => {
+                self.open();
+                for &c in children {
+                    self.declare(c);
+                }
+                self.children(children);
+            }
+            N::Function | N::Lambda | N::Handler | N::Macro | N::Generator => self.function(id),
+            N::Reference
+                if n.span
+                    .text(self.file.source)
+                    .is_some_and(|text| text.starts_with("for ")) => {}
+            N::Parameter | N::TypeParameter => {
+                if let Some(span) = n.name {
+                    self.jobs.push(Job::Bind(id, span));
+                }
+                self.children(children);
+            }
+            N::Let | N::Var | N::Const => {
+                self.jobs.push(Job::Initialize(id));
+                self.children(children);
+            }
+            N::For => {
+                self.jobs.push(Job::Loop(id));
+                if let Some(&expr) = children.get(1) {
+                    self.jobs.push(Job::Visit(expr));
+                }
+            }
+            N::If | N::While => {
+                if n.kind == N::While {
+                    self.loops += 1;
+                    self.jobs.push(Job::EndLoop);
+                }
+                if let Some((&condition, body)) = children.split_first() {
+                    self.jobs
+                        .extend(body.iter().rev().copied().map(Job::Branch));
+                    self.jobs.push(Job::Visit(condition));
+                }
+            }
+            N::Arm => {
+                self.open();
+                if let Some((&pattern, body)) = children.split_first() {
+                    let pat_node = &ast.nodes[pattern];
+                    if pat_node.kind == N::Call {
+                        // Tagged union pattern `variant(arg1, arg2)`: skip child 0 (the tag name)
+                        // and recursively bind payload `N::Name` nodes inside each argument.
+                        let mut todo: Vec<NodeId> =
+                            pat_node.children.iter().skip(1).copied().collect();
+                        while let Some(nid) = todo.pop() {
+                            let b = &ast.nodes[nid];
+                            if b.kind == N::Name {
+                                let span = b.name.unwrap_or(b.span);
+                                if span.text(self.file.source) != Some("_") {
+                                    self.bind(nid, span, false);
+                                }
+                            } else {
+                                todo.extend(b.children.iter().copied());
+                            }
+                        }
+                    } else {
+                        for &c in &pat_node.children {
+                            let b = &ast.nodes[c];
+                            if b.kind == N::Name
+                                && let Some(s) = b.name
+                            {
+                                self.bind(c, s, false);
+                            }
+                        }
+                    }
+                    self.deferred.push(self.site(pat_node.span));
+                    self.children(body);
+                }
+            }
+            N::Pattern => {}
+            N::Argument => {
+                self.arguments += 1;
+                self.jobs.push(Job::EndArgument);
+                self.children(children);
+            }
+            N::Body => {
+                self.receivers += 1;
+                self.jobs.push(Job::EndReceiver);
+                self.children(children);
+            }
+            N::Name | N::Path | N::Splice => {
+                if let Some(s) = n.name {
+                    self.lookup(id, s);
+                }
+                self.children(children);
+            }
+            N::Quote => {
+                let mut todo = children.clone();
+                while let Some(c) = todo.pop() {
+                    match ast.nodes[c].kind {
+                        N::Splice => self.jobs.push(Job::Visit(c)),
+                        N::Quote => {}
+                        _ => todo.extend(&ast.nodes[c].children),
+                    }
+                }
+            }
+            N::Property | N::Binding | N::Computed => {
+                for &c in children.iter().rev() {
+                    let child = &ast.nodes[c];
+                    if child.kind != N::Path || child.name != n.name {
+                        self.jobs.push(Job::Visit(c));
+                    }
+                }
+            }
+            N::Location => {
+                self.deferred.push(self.site(n.span));
+                for &c in children.iter().rev() {
+                    if ast.nodes[c].kind == N::Argument {
+                        self.jobs.push(Job::Visit(c));
+                    }
+                }
+            }
+            N::Class => self.function(id),
+            N::Contract if self.scoped_behaviour() => self.deferred.push(self.site(n.span)),
+            N::Shape | N::Interface | N::Panel | N::Extend | N::Union | N::Enum | N::Contract => {
+                self.deferred.push(self.site(n.span));
+                self.receivers += 1;
+                self.jobs.push(Job::EndReceiver);
+                self.open();
+                if let Some(scope) = self.package.and_then(|p| p.partial.get(&id)) {
+                    self.scopes.last_mut().unwrap().clone_from(scope);
+                } else {
+                    for &c in children {
+                        self.declare(c);
+                    }
+                }
+                self.children(children);
+            }
+            N::Variant | N::Event => {
+                self.open();
+                self.children(children);
+            }
+            N::Member => {
+                if let Some(name) = self
+                    .effects
+                    .iter()
+                    .find(|name| self.qualified_effect(id, name))
+                {
+                    self.references.push(Reference {
+                        site: self.site(n.span),
+                        node: id,
+                        frame: self.current,
+                        access: Access::Builtin(name),
+                    });
+                    return;
+                }
+                if let Some(s) = n.name {
+                    self.deferred.push(self.site(s));
+                }
+                self.children(children);
+            }
+            _ => self.children(children),
+        }
+    }
+}

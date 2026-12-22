@@ -1,0 +1,1 @@
+private func main(args: list<text>): int => 0;

@@ -1,0 +1,33 @@
+mir 1
+source s0 "test.hor" "func\smake(seed:\sint)\s{\svar\sn\s=\sseed;\slet\souter\s=\s()\s=>\s()\s=>\s{\sn\s+=\s1;\sn\s};\souter()\s}"
+storage c0 f1 int var
+init f0
+
+fn f0 "<init>" s0 @0..85 - -> unit |
+b0
+  return !pure @0..85
+end
+
+fn f1 "make" s0 @0..85 - -> fn3 int |
+b0 v0:int
+  i0 v1:c0 = cell:c0 v0 !wt @23..36
+  i1 v2:fn2 = closure:f2 v1 !wt @49..74
+  i2 v3:fn3 = call v2 !rwct @76..83
+  return v3 !pure @0..85
+end
+
+fn f2 "<lambda>" s0 @49..74 f1 -> fn3 | c0
+b0 v0:c0
+  i0 v1:fn3 = closure:f3 v0 !wt @55..74
+  return v1 !pure @49..74
+end
+
+fn f3 "<lambda>" s0 @55..74 f2 -> int | c0
+b0 v0:c0
+  i0 v1:int = read v0 !rt @63..64
+  i1 v2:int = int:1 !pure @68..69
+  i2 v3:int = add v1 v2 !pure @63..70
+  i3 v4:unit = write v0 v3 !wt @63..70
+  i4 v5:int = read v0 !rt @71..72
+  return v5 !pure @55..74
+end

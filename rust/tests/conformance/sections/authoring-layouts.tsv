@@ -1,0 +1,5 @@
+authoring.md	Layout construction and localization
+id	phase	code	anchor	floor	needs	observations	source
+layout	pass	-	-	parse	1.5,2.4,4.1,F5	title.key=text:welcome.title|filter.binding=ref:state.filter|children=sequence:title,filter,save,North,South,hint	@
+panel	pass	-	-	parse	1.8,4.1,6.5	on_open()=event:title.focus	@
+locales	pass	-	-	parse	2.5,F5	agents.found(1)=text:found 1 model|result=text:found 3 models|message=text:{found 3 models}	@

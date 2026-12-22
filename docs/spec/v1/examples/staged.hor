@@ -1,0 +1,15 @@
+namespace Arena;
+comptime func twice(x: int): int { x * 2 }
+const steps: int = comptime twice(3);
+comptime {
+    const checked: int = steps;
+    if (steps < 1) compile_error("empty plan");
+}
+comptime if (target.has_jit) {
+    const native = true;
+} else {
+    const native = false;
+}
+@if(config.trace)
+func trace(x: int): int => x;
+func main(args: list<text>): int { checked }

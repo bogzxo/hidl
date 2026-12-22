@@ -1,0 +1,11 @@
+let whole = 1;
+let fraction = 1.0;
+let exponent = 1e3;
+let scaled = 2.5E-1;
+let small: f32 = 0.25;
+let narrow = small + small;
+let whole_div = 5 / 2;
+let real_div = 5 / 2.0;
+let mixed = whole + 0.25;
+let wide = whole + small;
+let release = 1.2.3;

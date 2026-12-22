@@ -1,0 +1,167 @@
+#[path = "../../../../docs/spec/v1/recovery.rs"]
+#[allow(dead_code)]
+mod recovery;
+
+use hidl_syntax::{Ast, ParseOptions, TokenKind as K, format, parse, parse_bytes};
+use std::{fs, path::Path};
+const FULL: ParseOptions = ParseOptions {
+    retain_trivia: true,
+};
+fn comments(ast: &Ast) -> Vec<(K, &str)> {
+    ast.tokens
+        .iter()
+        .filter(|t| matches!(t.kind, K::BlockComment | K::DocComment | K::Comment))
+        .map(|t| (t.kind, t.span.text(ast.source()).unwrap()))
+        .collect()
+}
+fn check(id: &str, src: &str) -> String {
+    let full = parse(src, FULL);
+    let result = format(&full.ast);
+    assert_eq!(
+        result,
+        format(&parse(src, ParseOptions::default()).ast),
+        "{id} compact"
+    );
+    if !full.errors.is_empty() {
+        assert_eq!(src, result, "{id} recovery");
+        return result;
+    }
+    let after = parse(&result, FULL);
+    let padded = format!("{}  \r\n  ", src);
+    assert_eq!(
+        format(&parse(&padded, FULL).ast),
+        result,
+        "{id} noncanonical whitespace or fallback"
+    );
+    assert!(after.errors.is_empty(), "{id}: {:?}", after.errors);
+    assert_eq!(format(&after.ast), result, "{id} not stable");
+    assert_eq!(comments(&full.ast), comments(&after.ast), "{id} comments");
+    assert_eq!(
+        full.ast.nodes.len(),
+        after.ast.nodes.len(),
+        "{id} node count"
+    );
+    for (i, (a, b)) in full.ast.nodes.iter().zip(&after.ast.nodes).enumerate() {
+        assert_eq!(
+            (a.kind, &a.children),
+            (b.kind, &b.children),
+            "{id} node {i}"
+        );
+        if a.name.is_some() {
+            assert_eq!(
+                full.ast.documentation(i, src),
+                after.ast.documentation(i, &result),
+                "{id} docs {i}"
+            );
+        }
+        if a.children.is_empty() {
+            let tokens = |tree: &Ast, span| {
+                tree.tokens_in(span)
+                    .iter()
+                    .filter(|t| !t.kind.is_trivia())
+                    .map(|t| t.span.text(tree.source()).unwrap().to_owned())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                tokens(&full.ast, a.span),
+                tokens(&after.ast, b.span),
+                "{id} leaf {i}"
+            );
+        }
+    }
+    if !src.trim().is_empty() {
+        assert!(result.ends_with('\n'), "{id} missing newline: {result}");
+    }
+    result
+}
+
+#[test]
+fn canonical_comments_types_interpolation_and_control_flow() {
+    let src = "\u{feff}/// Count\r\n@range(0,4)\r\nfunc count(xs:list<int>,a:int):int{let s=$\"x:{a+1}\";// keep\r\nif(a>0){return -a;}else{return xs[^1];}}";
+    assert_eq!(
+        check("function", src),
+        "\u{feff}/// Count\n@range(0, 4) func count(xs: list<int>, a: int): int {\n    let s = $\"x:{a+1}\"; // keep\n    if (a > 0) {\n        return -a;\n    } else {\n        return xs[^1];\n    }\n}\n"
+    );
+    assert_eq!(
+        check("separate", "/// next\n\nlet x=1;"),
+        "/// next\n\nlet x = 1;\n"
+    );
+    assert_eq!(
+        check("block", "let x=/*one\r\n  two*/3;"),
+        "let x = /*one\r\n  two*/ 3;\n"
+    );
+    assert_eq!(
+        check("declaration", "let a:map<text,list<int>>={};"),
+        "let a: map<text, list<int>> = {};\n"
+    );
+    assert_eq!(
+        check("list", "let xs:list<int>=[1,2];let n=xs[1..^1];"),
+        "let xs: list<int> = [1, 2];\nlet n = xs[1..^1];\n"
+    );
+    assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
+    assert_eq!(check("empty", "   "), "");
+}
+
+#[test]
+fn structure_and_declarations() {
+    let src = "shape Pair<A,B>{/// trailing\n first:A,\n/// second\nsecond:B,}let x=Pair{first:1,second:2};";
+    assert_eq!(
+        check("shape", src),
+        "shape Pair<A, B> { /// trailing\n    first: A,\n    /// second\n    second: B,\n}\nlet x = Pair {\n    first: 1,\n    second: 2\n};\n"
+    );
+    assert_eq!(
+        check("table", "let t=table{|a|b||1|2|};"),
+        "let t = table {\n    | a | b |\n    | 1 | 2 |\n};\n"
+    );
+    assert_eq!(
+        check("import", "import{x,y}from \"p.hor\";"),
+        "import { x, y } from \"p.hor\";\n"
+    );
+}
+
+#[test]
+fn corpus() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/spec/v1");
+    let mut count = 0;
+    for row in include_str!("../../../../docs/spec/v1/cases.tsv")
+        .lines()
+        .skip(1)
+    {
+        let id = row.split('\t').next().unwrap();
+        let src = fs::read_to_string(dir.join(format!("examples/{id}.hor"))).unwrap();
+        check(id, &src);
+        count += 1;
+    }
+    assert_eq!(count, 52);
+    for case in recovery::cases() {
+        let file = hidl_syntax::formatter::format_bytes(&case.source);
+        if let Ok(src) = std::str::from_utf8(&case.source) {
+            assert_eq!(file.unwrap(), check(case.id, src));
+        } else {
+            assert!(file.is_err());
+            assert_eq!(parse_bytes(&case.source, FULL).errors[0].code, "L001");
+        }
+        count += 1;
+    }
+    assert_eq!(count, 71);
+    let harness = dir.join("../../../rust/tests/conformance");
+    for file in fs::read_dir(harness.join("sections")).unwrap() {
+        for row in fs::read_to_string(file.unwrap().path())
+            .unwrap()
+            .lines()
+            .skip(2)
+        {
+            let id = row.split('\t').next().unwrap();
+            let src = row.rsplit('\t').next().unwrap();
+            if src != "@" {
+                check(id, src);
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 95);
+    check(
+        "library",
+        &fs::read_to_string(harness.join("support/library.hor")).unwrap(),
+    );
+}

@@ -1,0 +1,406 @@
+use super::*;
+use hidl_syntax::TokenKind as K;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LintLevel {
+    Allow,
+    Warn,
+    Deny,
+}
+
+impl LintLevel {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "allow" => Some(Self::Allow),
+            "warn" => Some(Self::Warn),
+            "deny" => Some(Self::Deny),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Manifest {
+    pub path: String,
+    pub name: String,
+    pub namespace: String,
+    pub version: [u32; 3],
+    pub dependencies: BTreeMap<String, [u32; 3]>,
+    /// Static reference and use site. Resolve the target after linking.
+    pub entry: Option<(String, Span)>,
+    pub has_entry_scene: bool,
+    pub build_hook: Option<Span>,
+    pub typing: Option<crate::types::TypingMode>,
+    pub lints: BTreeMap<String, LintLevel>,
+    /// `uses: [..]`: the capabilities the program asks for. `None` leaves the
+    /// choice to the host.
+    pub uses: Option<Vec<String>>,
+    /// `rust_plugins: [..]`: the plugin crates under `plugins/` the project needs.
+    pub rust_plugins: Vec<String>,
+    sites: BTreeMap<String, Span>,
+    dependency_sites: BTreeMap<String, Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ManifestError {
+    pub path: String,
+    pub start: usize,
+    pub end: usize,
+    pub code: &'static str,
+    pub message: String,
+}
+
+fn error(path: &str, span: Span, code: &'static str, message: impl Into<String>) -> ManifestError {
+    ManifestError {
+        path: path.to_owned(),
+        start: span.start,
+        end: span.end,
+        code,
+        message: message.into(),
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' '))
+}
+
+pub(crate) fn fields(
+    f: &File<'_>,
+    body: NodeId,
+) -> Result<BTreeMap<String, NodeId>, ManifestError> {
+    let mut out = BTreeMap::new();
+    for &id in &f.ast.nodes[body].children {
+        let n = &f.ast.nodes[id];
+        let invalid = || {
+            error(
+                &f.path,
+                n.span,
+                "R001",
+                "Expected a static project property",
+            )
+        };
+        let key = n.name.ok_or_else(invalid)?;
+        let raw = key.text(f.source).ok_or_else(invalid)?;
+        let name = graph::decode(raw).unwrap_or_else(|| raw.to_owned());
+        let value = *n.children.last().ok_or_else(invalid)?;
+        if n.kind != N::Property || (n.children.len() > 1 && f.ast.nodes[n.children[0]].span != key)
+        {
+            return Err(invalid());
+        }
+        if out.insert(name.clone(), value).is_some() {
+            return Err(error(
+                &f.path,
+                key,
+                "R003",
+                format!("Duplicate project property '{name}'"),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// A static list of names, written bare (`[fs, net]`) or quoted.
+fn names_list(f: &File<'_>, id: NodeId, what: &str) -> Result<Vec<String>, ManifestError> {
+    let node = &f.ast.nodes[id];
+    let invalid = |span: Span| {
+        error(
+            &f.path,
+            span,
+            "R001",
+            format!("Expected a list of {what} names"),
+        )
+    };
+    if node.kind != N::List {
+        return Err(invalid(node.span));
+    }
+    node.children
+        .iter()
+        .map(|&item| {
+            let span = f.ast.nodes[item].span;
+            let raw = span.text(f.source).ok_or_else(|| invalid(span))?;
+            let name = graph::decode(raw).unwrap_or_else(|| raw.trim().to_owned());
+            let valid = !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+            if valid { Ok(name) } else { Err(invalid(span)) }
+        })
+        .collect()
+}
+
+fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
+    let span = f.ast.nodes[id].span;
+    let invalid = || {
+        error(
+            &f.path,
+            span,
+            "R001",
+            "Expected a static three-part version",
+        )
+    };
+    if !matches!(f.ast.tokens_in(span),[t] if t.kind==K::Version) {
+        return Err(invalid());
+    }
+    let mut parts = span.text(f.source).unwrap().split('.');
+    let mut next = || {
+        parts
+            .next()
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(invalid)
+    };
+    Ok([next()?, next()?, next()?])
+}
+
+/// Read static metadata. Build functions never run during resolution.
+pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
+    let parsed = parse(input.source, ParseOptions::default());
+    if let Some(e) = parsed.errors.first() {
+        return Err(error(input.path, e.span, e.code, &e.message));
+    }
+    let f = File {
+        source: input.source,
+        path: input.path.into(),
+        ast: parsed.ast,
+    };
+    let nodes = &f.ast.nodes;
+    let mut blocks = nodes[f.ast.root]
+        .children
+        .iter()
+        .map(|&id| &nodes[id])
+        .filter(|n| n.kind == N::Project);
+    let block = blocks
+        .next()
+        .ok_or_else(|| error(input.path, Span::default(), "R001", "Missing project block"))?;
+    if let Some(n) = blocks.next() {
+        return Err(error(input.path, n.span, "R003", "Duplicate project block"));
+    }
+    let props = fields(&f, *block.children.last().unwrap())?;
+    let get = |key: &str| {
+        props.get(key).copied().ok_or_else(|| {
+            error(
+                input.path,
+                block.span,
+                "R001",
+                format!("Missing project property '{key}'"),
+            )
+        })
+    };
+    let span = nodes[get("name")?].span;
+    let name = span
+        .text(f.source)
+        .filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String))
+        .and_then(graph::decode)
+        .filter(|s| valid_name(s))
+        .ok_or_else(|| error(input.path, span, "R001", "Expected a literal package name"))?;
+    let ns = nodes[get("namespace")?].span;
+    let tokens = f.ast.tokens_in(ns);
+    if tokens.len().is_multiple_of(2)
+        || !tokens.iter().enumerate().all(|(i, t)| {
+            if i % 2 == 0 {
+                t.kind == K::Word
+            } else {
+                t.span.text(f.source) == Some(".")
+            }
+        })
+    {
+        return Err(error(
+            input.path,
+            ns,
+            "R001",
+            "Expected a root namespace path",
+        ));
+    }
+    let mut dependencies = BTreeMap::new();
+    let mut dependency_sites = BTreeMap::new();
+    if let Some(&id) = props.get("dependencies") {
+        let n = &nodes[id];
+        if n.kind != N::Object {
+            return Err(error(
+                input.path,
+                n.span,
+                "R001",
+                "Expected a dependency object",
+            ));
+        }
+        for (key, id) in fields(&f, *n.children.last().unwrap())? {
+            let span = nodes[id].span;
+            if !valid_name(&key) || key == name {
+                return Err(error(
+                    input.path,
+                    span,
+                    "R001",
+                    format!("Invalid dependency '{key}'"),
+                ));
+            }
+            dependency_sites.insert(key.clone(), span);
+            dependencies.insert(key, version(&f, id)?);
+        }
+    }
+    let entry = if let Some(&id) = props.get("entry") {
+        let span = nodes[id].span;
+        let ts = f.ast.tokens_in(span);
+        if ts.len() < 3
+            || ts.len().is_multiple_of(2)
+            || !ts.iter().enumerate().all(|(i, t)| {
+                if i % 2 == 0 {
+                    t.kind == K::Word
+                } else {
+                    t.span.text(f.source) == Some(".")
+                }
+            })
+        {
+            return Err(error(
+                input.path,
+                span,
+                "T007",
+                "Expected a qualified function reference for entry",
+            ));
+        }
+        Some((shapes::spelling(&f, span), span))
+    } else {
+        None
+    };
+    let typing = if let Some(&id) = props.get("typing") {
+        let span = nodes[id].span;
+        let raw = span.text(f.source).unwrap_or("");
+        let word = graph::decode(raw).unwrap_or_else(|| raw.trim().to_owned());
+        let parsed = crate::types::TypingMode::parse(&word).ok_or_else(|| {
+            error(
+                input.path,
+                span,
+                "R001",
+                format!("Expected typing mode 'loose', 'checked', or 'strict', got '{word}'"),
+            )
+        })?;
+        Some(parsed)
+    } else {
+        None
+    };
+    let mut lints = BTreeMap::new();
+    if let Some(&id) = props.get("lints") {
+        let n = &nodes[id];
+        if n.kind != N::Object {
+            return Err(error(
+                input.path,
+                n.span,
+                "R001",
+                "Expected a lints object",
+            ));
+        }
+        for (key, val_id) in fields(&f, *n.children.last().unwrap())? {
+            let span = nodes[val_id].span;
+            let raw = span.text(f.source).unwrap_or("");
+            let word = graph::decode(raw).unwrap_or_else(|| raw.trim().to_owned());
+            let level = LintLevel::parse(&word).ok_or_else(|| {
+                error(
+                    input.path,
+                    span,
+                    "R001",
+                    format!("Expected lint level 'allow', 'warn', or 'deny' for '{key}'"),
+                )
+            })?;
+            lints.insert(key, level);
+        }
+    }
+    let uses = props
+        .get("uses")
+        .map(|&id| names_list(&f, id, "capability"))
+        .transpose()?;
+    let rust_plugins = props
+        .get("rust_plugins")
+        .map(|&id| names_list(&f, id, "plugin"))
+        .transpose()?
+        .unwrap_or_default();
+    let build_hook = nodes[f.ast.root]
+        .children
+        .iter()
+        .map(|&id| &nodes[id])
+        .find(|n| n.kind == N::Function && n.name.and_then(|s| s.text(f.source)) == Some("build"))
+        .map(|n| n.span);
+    Ok(Manifest {
+        entry,
+        has_entry_scene: props.contains_key("entry_scene"),
+        build_hook,
+        typing,
+        lints,
+        uses,
+        rust_plugins,
+        path: f.path.clone(),
+        name,
+        namespace: shapes::spelling(&f, ns),
+        version: version(&f, get("version")?)?,
+        dependencies,
+        dependency_sites,
+        sites: props.into_iter().map(|(k, v)| (k, nodes[v].span)).collect(),
+    })
+}
+
+type Inputs<'a> = Vec<(Option<String>, &'a str, &'a str)>;
+pub(super) fn collect<'a>(
+    inputs: &[Package<'_, 'a>],
+) -> Result<(BTreeMap<String, Manifest>, Inputs<'a>), Vec<ManifestError>> {
+    let mut modules = vec![];
+    let mut errors = vec![];
+    let mut manifests = BTreeMap::new();
+    let mut roots = BTreeMap::new();
+    let mut inputs = inputs.iter().collect::<Vec<_>>();
+    inputs.sort_by_key(|p| (p.manifest.path, p.manifest.source));
+    for input in inputs {
+        match parse_manifest(input.manifest) {
+            Err(e) => errors.push(e),
+            Ok(m) => {
+                if manifests.contains_key(&m.name) {
+                    errors.push(error(
+                        &m.path,
+                        m.sites["name"],
+                        "R003",
+                        format!("Duplicate package '{}'", m.name),
+                    ));
+                    continue;
+                }
+                for module in input.modules {
+                    let path = graph::canonical("", module.path).map(|s| format!("{}/{s}", m.name));
+                    modules.push((path, module.path, module.source));
+                }
+                roots.insert(m.namespace.clone(), m.name.clone());
+                manifests.insert(m.name.clone(), m);
+            }
+        }
+    }
+    for m in manifests.values() {
+        for prefix in ancestors(&m.namespace) {
+            if let Some(other) = roots.get(prefix)
+                && other != &m.name
+            {
+                errors.push(error(
+                    &m.path,
+                    m.sites["namespace"],
+                    "R003",
+                    format!("Namespace overlaps package '{other}'"),
+                ));
+            }
+        }
+        for (name, wanted) in &m.dependencies {
+            if manifests.get(name).map(|m| m.version) != Some(*wanted) {
+                errors.push(error(
+                    &m.path,
+                    m.dependency_sites[name],
+                    "R001",
+                    format!(
+                        "Missing dependency '{name}' at {}.{}.{}",
+                        wanted[0], wanted[1], wanted[2]
+                    ),
+                ));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok((manifests, modules))
+    } else {
+        errors.sort();
+        Err(errors)
+    }
+}

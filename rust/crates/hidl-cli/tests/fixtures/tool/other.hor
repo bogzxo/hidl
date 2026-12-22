@@ -1,0 +1,2 @@
+namespace Tool;
+func start(args: list<text>): int => 100;

@@ -1,0 +1,12 @@
+thread func sum(xs: frozen list<int>): int {
+    var total = 0;
+    for x in xs { total += x as int; }
+    total
+}
+
+func main(): int {
+    let xs: frozen list<int> = [5, 6, 7];
+    var here = 0;
+    for x in xs { here += x as int; }
+    here + (await sum(xs))
+}

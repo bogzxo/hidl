@@ -1,0 +1,2 @@
+shape Point { x: int, y: int }
+let points: list<Point> = table { | x | y | | 1 | };

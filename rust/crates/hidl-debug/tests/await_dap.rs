@@ -1,0 +1,324 @@
+//! Debugging across `await`, worker heat, host handle display and
+//! `hidl/lastWrite` on parameters.
+use hidl_compiler::{Module, bytecode::compile_debug, resolve};
+use hidl_debug::{
+    Target,
+    dap::{Pump, State},
+    serve_dap_io,
+};
+use hidl_runtime::{Value, Vm};
+use serde_json::{Value as Json, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// A live stdio session, so the adapter runs its own loop as it does under an
+/// editor.
+struct Session {
+    input: std::io::PipeWriter,
+    messages: mpsc::Receiver<Json>,
+    seen: Vec<Json>,
+    seq: u64,
+}
+
+impl Session {
+    fn launch(source: &str, breakpoints: &[usize]) -> Self {
+        let program = compile_debug(&resolve(&[Module { path: "main.hor", source }])).unwrap();
+        let (server_in, input) = std::io::pipe().unwrap();
+        let (output, server_out) = std::io::pipe().unwrap();
+        // A VM stays on the thread that built it.
+        std::thread::spawn(move || {
+            let vm = Vm::load(program).unwrap();
+            let entry = vm.program().lookup("main.hor", "main");
+            serve_dap_io(server_in, server_out, Target { vm, entry, args: vec![] }).unwrap()
+        });
+        let (tx, messages) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut output = BufReader::new(output);
+            loop {
+                let mut header = String::new();
+                if output.read_line(&mut header).unwrap_or(0) == 0 {
+                    break;
+                }
+                let n: usize = header.trim().strip_prefix("Content-Length: ").unwrap().parse().unwrap();
+                output.read_line(&mut header).unwrap();
+                let mut body = vec![0; n];
+                output.read_exact(&mut body).unwrap();
+                if tx.send(serde_json::from_slice(&body).unwrap()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut session = Self { input, messages, seen: vec![], seq: 0 };
+        session.request("initialize", json!({}));
+        session.request("launch", json!({}));
+        let lines: Vec<Json> = breakpoints.iter().map(|l| json!({"line":l})).collect();
+        session.request("setBreakpoints", json!({"source":{"path":"main.hor"},"breakpoints":lines}));
+        session.request("configurationDone", json!({}));
+        session
+    }
+
+    fn take(&mut self, wanted: impl Fn(&Json) -> bool) -> Json {
+        if let Some(i) = self.seen.iter().position(&wanted) {
+            return self.seen.remove(i);
+        }
+        loop {
+            let message = self
+                .messages
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap_or_else(|e| panic!("{e}; seen {:?}", self.seen));
+            if wanted(&message) {
+                return message;
+            }
+            self.seen.push(message);
+        }
+    }
+
+    fn request(&mut self, command: &str, arguments: Json) -> Json {
+        self.seq += 1;
+        let seq = self.seq;
+        let body = json!({"type":"request","seq":seq,"command":command,"arguments":arguments}).to_string();
+        write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let response = self.take(|m| m["type"] == "response" && m["request_seq"] == seq);
+        assert_eq!(response["success"], true, "{response}");
+        response["body"].clone()
+    }
+
+    fn stopped(&mut self) -> Json {
+        let event = self.take(|m| {
+            matches!(m["event"].as_str(), Some("stopped" | "terminated"))
+        });
+        assert_eq!(event["event"], "stopped", "{event}; seen {:?}", self.seen);
+        event["body"].clone()
+    }
+
+    fn line(&mut self) -> u64 {
+        let trace = self.request("stackTrace", json!({"threadId":1}));
+        trace["stackFrames"][0]["line"].as_u64().unwrap()
+    }
+
+    fn evaluate(&mut self, expression: &str) -> String {
+        let body = self.request("evaluate", json!({"expression":expression}));
+        body["result"].as_str().unwrap().to_owned()
+    }
+}
+
+const AWAIT: &str = "thread func work(n: int): int {
+  var total = 0;
+  for i in 0..n {
+    total += i;
+  }
+  return total;
+}
+
+func main(): int {
+  let handle = work(2000);
+  let total = await handle;
+  let done = total + 1;
+  return done;
+}
+";
+
+fn worker_hits(heat: &Json, line: u64) -> u64 {
+    heat["files"]["main.hor"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row[0] == line)
+        .map_or(0, |row| row[5].as_u64().unwrap())
+}
+
+#[test]
+fn a_breakpoint_after_await_hits_with_worker_heat() {
+    let mut s = Session::launch(AWAIT, &[12]);
+    assert_eq!(s.stopped()["reason"], "breakpoint");
+    assert_eq!(s.line(), 12);
+    assert_eq!(s.evaluate("total"), "1999000");
+    let heat = s.request("hidl/heatmap", json!({}));
+    assert_eq!(worker_hits(&heat, 4), 2000, "{heat}");
+    assert!(heat["workerLines"]["main.hor"]["4"].as_u64().unwrap() > 0);
+
+    // Re-execution waits for the task again and lands on the same stop.
+    s.request("stepBack", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(s.line(), 11);
+    s.request("next", json!({"threadId":1}));
+    assert_eq!(s.stopped()["reason"], "breakpoint");
+    assert_eq!(s.line(), 12);
+}
+
+#[test]
+fn next_steps_over_await() {
+    let mut s = Session::launch(AWAIT, &[11]);
+    s.stopped();
+    s.request("next", json!({"threadId":1}));
+    assert_eq!(s.stopped()["reason"], "step");
+    assert_eq!(s.line(), 12);
+    s.request("continue", json!({"threadId":1}));
+    let exited = s.take(|m| m["event"] == "exited");
+    assert_eq!(exited["body"]["exitCode"], 1999001);
+}
+
+#[test]
+fn await_in_a_callee_and_on_a_timer_completes() {
+    let source = "thread func twice(n: int): int {
+  return n * 2;
+}
+func fetch(n: int): int {
+  let value = await twice(n);
+  return value;
+}
+func main(): int {
+  await wait(2fr);
+  let a = fetch(5);
+  let b = await twice(a) within 600fr;
+  return b;
+}
+";
+    let mut s = Session::launch(source, &[6, 12]);
+    s.stopped();
+    assert_eq!(s.line(), 6);
+    assert_eq!(s.evaluate("value"), "10");
+    s.request("continue", json!({"threadId":1}));
+    let stop = s.stopped();
+    assert_eq!(s.line(), 12, "{stop}; {:?}", s.seen);
+    assert_eq!(s.evaluate("b"), "20");
+}
+
+#[test]
+fn a_task_nobody_awaits_still_reports_worker_heat() {
+    let source = "thread func work(n: int): int {
+  return n + 1;
+}
+func main(): int {
+  let handle = work(1);
+  var spin = 0;
+  for i in 0..200000 {
+    spin += 1;
+  }
+  return spin;
+}
+";
+    let mut s = Session::launch(source, &[10]);
+    s.stopped();
+    assert!(s.evaluate("handle").starts_with("<Task 0:0 "));
+    let heat = s.request("hidl/heatmap", json!({}));
+    assert_eq!(worker_hits(&heat, 2), 1, "{heat}");
+}
+
+#[test]
+fn pause_and_terminate_work_while_awaiting_a_task() {
+    let source = "thread func spin(): int {
+  var n = 0;
+  while (true) {
+    n += 1;
+  }
+  return n;
+}
+func main(): int {
+  let value = await spin();
+  return value;
+}
+";
+    let mut s = Session::launch(source, &[]);
+    std::thread::sleep(Duration::from_millis(50));
+    s.request("pause", json!({"threadId":1}));
+    assert_eq!(s.stopped()["reason"], "pause");
+    s.request("terminate", json!({}));
+    s.take(|m| m["event"] == "terminated");
+}
+
+#[test]
+fn last_write_names_the_call_that_passed_a_parameter() {
+    let source = "func share(batch: int): int {
+  let part = batch / 2;
+  return part;
+}
+func main(): int {
+  let first = share(10);
+  let second = share(20);
+  return first + second;
+}
+";
+    let mut s = Session::launch(source, &[3]);
+    s.stopped();
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    let write = s.request("hidl/lastWrite", json!({"name":"batch"}));
+    assert_eq!(write["found"], true, "{write}");
+    assert_eq!(write["line"], 7, "{write}");
+    assert_eq!(write["new"], "20", "{write}");
+    assert_eq!(write["statement"], "let second = share(20);");
+}
+
+#[test]
+fn host_handles_and_tasks_display_by_name() {
+    let program = compile_debug(&resolve(&[Module {
+        path: "main.hor",
+        source: "func main(server: dynamic): int {\n  let wait = 2fr;\n  return 1;\n}\n",
+    }]))
+    .unwrap();
+    let mut vm = Vm::load(program).unwrap();
+    let entry = vm.program().lookup("main.hor", "main").unwrap();
+    let handle = vm.heap_mut().alloc_object().unwrap();
+    vm.heap_mut().set_field(handle, "id", Value::Int(1)).unwrap();
+    vm.heap_mut().seal_object(handle, "#std.TcpListener", None).unwrap();
+
+    let mut pump = Pump::new(vm);
+    let send = |pump: &mut Pump, command: &str, arguments: Json| {
+        let body = json!({"type":"request","seq":1,"command":command,"arguments":arguments}).to_string();
+        let packet = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        let out = String::from_utf8(pump.receive(packet.as_bytes()).unwrap()).unwrap();
+        let reply = out.split("\r\n\r\n").nth(1).unwrap();
+        let end = reply.find("Content-Length").unwrap_or(reply.len());
+        serde_json::from_str::<Json>(&reply[..end]).unwrap()
+    };
+    send(&mut pump, "initialize", json!({}));
+    send(&mut pump, "setBreakpoints", json!({"source":{"path":"main.hor"},"breakpoints":[{"line":3}]}));
+    send(&mut pump, "configurationDone", json!({}));
+    pump.begin(entry, &[Value::Object(handle)]).unwrap();
+    for _ in 0..100 {
+        pump.poll(16).unwrap();
+        if pump.state() != State::Running {
+            break;
+        }
+    }
+
+    let server = send(&mut pump, "evaluate", json!({"expression":"server","context":"hover"}));
+    assert_eq!(server["body"]["result"], "<TcpListener #1>", "{server}");
+    assert_eq!(server["body"]["type"], "handle");
+    let wait = send(&mut pump, "evaluate", json!({"expression":"wait"}));
+    assert_eq!(wait["body"]["result"], "2fr", "{wait}");
+}
+
+#[test]
+fn last_write_walks_further_back_with_before_step() {
+    let source = "// State changes three times.
+func main(): int {
+  let state = new { hits: 1 };
+  state.hits = 2;
+  state.hits = 3;
+  return state.hits;
+}
+";
+    let mut s = Session::launch(source, &[6]);
+    s.stopped();
+    let mut write = s.request("hidl/lastWrite", json!({"expr":"state.hits"}));
+    for (line, old, new) in [(5, "2", "3"), (4, "1", "2")] {
+        assert_eq!(write["line"], line, "{write}");
+        assert_eq!(write["oldValue"], old, "{write}");
+        assert_eq!(write["newValue"], new, "{write}");
+        assert_eq!(write["column"], 3, "{write}");
+        assert!(write["previousStep"].is_u64(), "{write}");
+        let step = write["step"].clone();
+        let previous = write["previousStep"].clone();
+        write = s.request(
+            "hidl/lastWrite",
+            json!({"expr":"state.hits","beforeStep":step}),
+        );
+        assert_eq!(write["step"], previous, "{write}");
+    }
+    assert_eq!(write["line"], 3, "{write}");
+    assert_eq!(write["newValue"], "1", "{write}");
+    assert!(write["previousStep"].is_null(), "{write}");
+}

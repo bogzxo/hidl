@@ -1,0 +1,6 @@
+project {
+    name: "Perf",
+    namespace: Perf,
+    version: 0.1.0,
+    entry: Perf.main,
+}

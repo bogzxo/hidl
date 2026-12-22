@@ -1,0 +1,17 @@
+namespace Fighter.Moves;
+enum Loop { always, held, never }
+shape Move {
+    /// Frames before the first hit.
+    @range(0, 60) startup: frames,
+    active: frames = this.startup,
+    loop_while: Loop = never,
+    input: motion?,
+}
+let jab = Move { startup: 3, loop_while: held, input: "236P" };
+let frames_by_move: list<Move> = table {
+    | startup | input |
+    | 3fr     | "5P"  |
+    | 8fr     | "236P" |
+};
+let fast = jab with { startup: 2fr };
+let repeat = Loop.always;

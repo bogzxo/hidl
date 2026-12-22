@@ -1,0 +1,60 @@
+using System.Numerics;
+using Fighter2D.Fighters;
+using Fighter2D.Native;
+using Fighter2D.Simulation.Dummy;
+using Fighter2D.Tests.Support;
+using Horizon.Engine;
+using Horizon.Physics;
+
+TestFight.UseGameContent();
+var blueprint = GameScenes.LoadFight(GameScenes.LoadCatalog().Find("practice-japan")!);
+var (setup, map) = blueprint.ToSetup();
+var placed = setup.TestPositions!.Value;
+var root = new SceneNode2D("Fight");
+blueprint.Instantiate(root);
+var world = root.AddComponent<PhysicsWorld>();
+// PhysicsWorld.Initialize sets up debug rendering. Only step CPU physics here.
+world.Enabled = true;
+world.Gravity = new Vector2(0, -8000);
+world.CreateBody(PhysicsBodySimulationType.Static).CreateRectangularFixture(new(-1000,-64),new(4000,64));
+var fight = new FightContext { Effects = new NoEffects() };
+var first = new ScriptedInput().Hold(1, 15, InputFlags.DPadLeft).Hold(26, 68, InputFlags.DPadRight).Tap(72, InputFlags.B);
+var dummy = new DummyPlayerInput { Script = DummyScript.LoadAll().Single(s => s.Name == "Turtle"), Mode = DummyMode.Script };
+var one = root.AddEntity(new Player { Fight = fight, Controller = new PlayerController(first),
+    SpawnPosition = new(placed.One, 64), StartFacing = 1, CharacterId = setup.GetCharacter(0) });
+var two = root.AddEntity(new Player { Fight = fight, Controller = new PlayerController(dummy),
+    SpawnPosition = new(placed.Two, 64), StartFacing = -1, AlternateColours = true, CharacterId = setup.DummyCharacter });
+fight.PlayerOne = one;
+fight.PlayerTwo = two;
+foreach (var player in new[] { one, two }) {
+    player.Initialize();
+    player.Enabled = true;
+    player.InitializeAll();
+    if (player.Atlas is null || player.Boxes is null || player.Body is null || player.PhysicsBody is null
+        || player.FrameCount("idle") < 1) throw new Exception("incomplete player");
+}
+one.ResetForRound();
+two.ResetForRound();
+if (!world.Enabled || world.DynamicBodies.Count != 2) throw new Exception("physics inactive");
+static string State(Player p) {
+    var c = p.Controller;
+    static string Bits(float x) => BitConverter.SingleToInt32Bits(x).ToString("X8");
+    return $"{c.Tick} {Bits(p.Position.X)},{Bits(p.Position.Y)} body={Bits(p.PhysicsBody.Position.X)},{Bits(p.PhysicsBody.Position.Y)} " +
+        $"v={Bits(p.Velocity.X)},{Bits(p.Velocity.Y)} ground={p.IsGrounded} {c.CurrentMove.Id}/{c.Playback.Phase}/{c.Playback.Frame} " +
+        $"{c.State.CurrentStatus} hp{p.Health} m{p.Meter} f{p.Facing} sprite={p.ShownAnimation}/{p.Frame}";
+}
+int grounded = 0;
+var inputs = new HashSet<InputFlags>();
+for (int i = 1; i <= 120; ++i) {
+    one.UpdateState(FightTicks.TICK_TIME);
+    two.UpdateState(FightTicks.TICK_TIME);
+    world.UpdatePhysics(FightTicks.TICK_TIME);
+    one.UpdatePhysics(FightTicks.TICK_TIME);
+    two.UpdatePhysics(FightTicks.TICK_TIME);
+    if (two.Controller.Tick != i || one.Controller.Tick != i) throw new Exception("unexpected tick");
+    var flags = two.Controller.Inputs.At(two.Controller.Tick);
+    inputs.Add(flags);
+    if (two.IsGrounded) grounded++;
+    Console.WriteLine($"@tick {i} {(int)flags} {State(one)} | {State(two)}");
+}
+if (grounded == 0 || inputs.Count < 2) throw new Exception("expected floor contacts and changing inputs");

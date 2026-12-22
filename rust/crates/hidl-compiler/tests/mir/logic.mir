@@ -1,0 +1,29 @@
+mir 1
+source s0 "test.hor" "func\stest(x:\sint):\sbool\s=>\sx\s!=\s0\s&&\s0\s<\s10\s/\sx\s<=\s5;"
+init f0
+
+fn f0 "<init>" s0 @0..53 - -> unit |
+b0
+  return !pure @0..53
+end
+
+fn f1 "test" s0 @0..53 - -> bool int |
+b0 v0:int
+  i0 v1:int = int:0 !pure @32..33
+  i1 v2:bool = ne v0 v1 !pure @27..33
+  branch v2 b1 | b2 v2 !pure @27..52
+b1
+  i2 v4:int = int:0 !pure @37..38
+  i3 v5:int = int:10 !pure @41..43
+  i4 v6:int = div v5 v0 !t @41..47
+  i5 v7:bool = lt v4 v6 !pure @37..47
+  branch v7 b4 | b3 v7 !pure @37..47
+b2 v3:bool
+  return v3 !pure @0..53
+b3 v8:bool
+  jump b2 v8 !pure @27..52
+b4
+  i6 v9:int = int:5 !pure @51..52
+  i7 v10:bool = le v6 v9 !pure @41..52
+  jump b3 v10 !pure @41..52
+end

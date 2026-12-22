@@ -1,0 +1,180 @@
+use hidl_compiler::{Access, Module, Resolution, Slot, resolve};
+
+fn single(source: &str) -> Resolution<'_> {
+    resolve(&[Module {
+        path: "test.hor",
+        source,
+    }])
+}
+fn clean(source: &str) -> Resolution<'_> {
+    let out = single(source);
+    assert!(out.errors.is_empty(), "{:#?}", out.errors);
+    out
+}
+fn names(out: &Resolution<'_>, frame: usize) -> Vec<String> {
+    out.frames[frame]
+        .slots
+        .iter()
+        .map(|b| b.name.clone())
+        .collect()
+}
+
+#[test]
+fn lexical_slot_and_capture_golden() {
+    let src = "let g = 5; func f(p) { var n = p; let outer = () => () => n + p + g + n; let inc = () => { n += 1; }; (outer, inc) }";
+    let out = clean(src);
+    assert_eq!(out.frames.len(), 5);
+    assert_eq!(names(&out, 0), ["g", "f"]);
+    assert_eq!(names(&out, 1), ["p", "n", "outer", "inc"]);
+    let p = Slot { frame: 1, index: 0 };
+    let n = Slot { frame: 1, index: 1 };
+    assert!(out.binding(p).captured && out.binding(n).captured);
+    let captures = |i: usize| {
+        out.frames[i]
+            .captures
+            .iter()
+            .map(|c| (c.origin, c.source))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(captures(2), [(n, Access::Local(1)), (p, Access::Local(0))]);
+    assert_eq!(
+        captures(3),
+        [(n, Access::Capture(0)), (p, Access::Capture(1))]
+    );
+    assert_eq!(captures(4), [(n, Access::Local(1))]);
+    let actual: Vec<_> = out
+        .references
+        .iter()
+        .map(|r| (r.site.span.start, r.frame, r.access))
+        .collect();
+    use Access::*;
+    assert_eq!(
+        actual,
+        [
+            (31, 1, Local(0)),
+            (58, 3, Capture(0)),
+            (62, 3, Capture(1)),
+            (66, 3, Global(Slot { frame: 0, index: 0 })),
+            (70, 3, Capture(0)),
+            (91, 4, Capture(0)),
+            (103, 1, Local(2)),
+            (110, 1, Local(3))
+        ]
+    );
+    for r in &out.references {
+        let binding = out.binding(out.target(r).unwrap());
+        assert_eq!(r.site.span.text(src), Some(binding.name.as_str()));
+    }
+}
+
+#[test]
+fn shadowing_destructuring_and_fresh_iteration_cells() {
+    let src = "let x = 8; func f(a, b = a) { let (x, [z]) = b; { let x = z; x; } for (key, v in x) { let read = () => (key, v, x); } x }";
+    let out = clean(src);
+    assert_eq!(
+        names(&out, 1),
+        ["a", "b", "x", "z", "x", "key", "v", "read"]
+    );
+    let locals = &out.frames[1].slots;
+    assert!(locals[2].captured && !locals[2].per_iteration && !locals[4].captured);
+    assert!(locals[5..7].iter().all(|b| b.per_iteration && b.captured));
+    assert_eq!(out.references.last().unwrap().access, Access::Local(2));
+    assert_eq!(out.references[0].access, Access::Local(0));
+    assert_eq!(out.references[3].access, Access::Local(4));
+    let out = single("let x = 0; if (true) let x = 1; x; for (v in [1]) { v; } v;");
+    assert_eq!(names(&out, 0), ["x", "x", "v"]);
+    assert_eq!(out.errors.len(), 1);
+    assert_eq!(out.errors[0].site.span.text(out.files[0].source), Some("v"));
+}
+
+#[test]
+fn unresolved_and_duplicate_golden() {
+    let unknown = include_str!("../../../../docs/spec/v1/examples/unknown.hor");
+    let out = single(unknown);
+    assert_eq!(out.errors.len(), 1);
+    let e = &out.errors[0];
+    assert_eq!(
+        (e.code, e.site.span.text(unknown), e.suggestion.as_deref()),
+        ("R001", Some("movez"), Some("moves"))
+    );
+    let src = "\u{feff}let cat = \"雪\";\r\nlet bat = 2; let cat = 3; sat; do_not_guess;";
+    let out = single(src);
+    let actual: Vec<_> = out
+        .errors
+        .iter()
+        .map(|e| {
+            (
+                e.code,
+                e.site.span.start,
+                e.site.span.end,
+                e.suggestion.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("R003", 38, 41, None),
+            ("R001", 47, 50, None),
+            ("R001", 52, 64, None)
+        ]
+    );
+    assert_eq!(out.errors[0].related[0].span.start, 7);
+    assert!(out.errors[1].message.contains("bat, cat"));
+    let out = single("func f() { let x = x; let z = later; let later = 1; let z = 3; }");
+    assert_eq!(
+        out.errors.iter().map(|e| e.code).collect::<Vec<_>>(),
+        ["R004", "R004", "R003"]
+    );
+}
+
+#[test]
+fn nested_patterns_and_quoted_names() {
+    clean(include_str!("../../../../docs/spec/v1/examples/match.hor"));
+    clean(include_str!("../../../../docs/spec/v1/examples/paths.hor"));
+    clean(include_str!("../../../../docs/spec/v1/examples/types.hor"));
+    let out = clean("func f(x) { quote { let hidden = not_a_use; \x60x + \x60(x) } }");
+    assert_eq!(out.references.len(), 2);
+    assert!(out.references.iter().all(|r| r.access == Access::Local(0)));
+    let out = single("func f(x = y, y = 1) { y }");
+    assert_eq!(out.errors.len(), 1);
+    assert_eq!(out.errors[0].code, "R001");
+    let out = clean("let x = 1; let f = x => x; let z = new { x: x, on done => f(x) };");
+    assert_eq!(out.references.len(), 4);
+}
+
+#[test]
+fn contextual_names_need_receiver_or_expected_type() {
+    let out = single("let invalid = this; let another = it;");
+    assert_eq!(
+        out.errors.iter().map(|e| e.code).collect::<Vec<_>>(),
+        ["R001", "R001"]
+    );
+    let out = clean("func map(f) => f(1); let values = map(it + 1); func run(it) => map(it);");
+    assert_eq!(out.deferred.len(), 1);
+    assert_eq!(out.deferred[0].span.text(out.files[0].source), Some("it"));
+    assert_eq!(out.references.last().unwrap().access, Access::Local(0));
+}
+
+#[test]
+fn malformed_files_and_long_chains_terminate() {
+    for src in [
+        "let x = ; let ok = 1; ok;",
+        "func f() { let a = ",
+        "for ( in ) {}",
+        "import { } from",
+        "let f = $\"{",
+        "let (,) = x;",
+        "class X { func f( }",
+        "let a = x switch { => };",
+    ] {
+        let result = single(src);
+        assert!(!result.errors.is_empty(), "{src}");
+        for e in result.errors {
+            assert!(e.site.span.text(src).is_some());
+        }
+    }
+    let n = if cfg!(miri) { 10 } else { 20000 };
+    let out = clean(&format!("let x = 1; let y = x{};", ".z".repeat(n))).deferred;
+    assert_eq!(out.len(), n);
+}

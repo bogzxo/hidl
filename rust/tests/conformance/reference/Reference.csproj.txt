@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute><LangVersion>preview</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs.txt;../../../*.cs;../../../Interop/**/*.cs;../../../Lexing/**/*.cs;../../../Library/**/*.cs;../../../Parsing/**/*.cs;../../../Preprocessing/**/*.cs;../../../Runtime/**/*.cs"/>
+    <EmbeddedResource Include="../../../editors/vscode/syntaxes/hidl.tmLanguage.json" LogicalName="hidl.tmLanguage.json" />
+  </ItemGroup>
+</Project>
+

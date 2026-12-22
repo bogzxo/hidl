@@ -1,0 +1,5 @@
+func main(): int {
+    let n = 2;
+    let ratio = n / 0;
+    ratio + 1
+}

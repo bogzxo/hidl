@@ -1,0 +1,1297 @@
+//! What compiled code may assume about each MIR value.
+//!
+//! MIR keeps `dynamic` wherever the source has no annotation: a method looked
+//! up on an instance, the result of `core.math.sqrt`, the join of a `switch`.
+//! Most of those have one possible type. This pass finds it, so the backend
+//! can keep the value in registers, and names the first construct that has
+//! none. A function either compiles whole or stays with the interpreter; no
+//! compiled function ever computes a placeholder (I1).
+
+use crate::rt::{MAX_SLOT, WORDS};
+use hidl_compiler::Program;
+use hidl_compiler::mir::{
+    Binary, Block, BufferElem, Def, Element, FnId, Function, Global, InstData, Module, Op, Term,
+    Type as MirType, Value,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A type compiled code holds in registers. Class and enum values may be null.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ty {
+    Int,
+    Bool,
+    F32,
+    F64,
+    /// Two to four `f32` lanes.
+    Vec(u8),
+    Buf(BufferElem),
+    Class(u32),
+    Enum(u32),
+    /// An instance of a shape, which never changes once made.
+    Record(u32),
+    /// A `list<T>` whose elements [`Layouts::element`] accepts.
+    List(Element),
+}
+
+impl Ty {
+    pub fn number(self) -> bool {
+        matches!(self, Ty::Int | Ty::F32 | Ty::F64)
+    }
+    pub fn mir(self) -> MirType {
+        match self {
+            Ty::Int => MirType::Int,
+            Ty::Bool => MirType::Bool,
+            Ty::F32 => MirType::F32,
+            Ty::F64 => MirType::F64,
+            Ty::Vec(2) => MirType::Vec2,
+            Ty::Vec(3) => MirType::Vec3,
+            Ty::Vec(_) => MirType::Vec4,
+            Ty::Buf(e) => MirType::Buffer(e.to_element()),
+            Ty::Class(c) => MirType::Class(c),
+            Ty::Enum(e) => MirType::Enum(e),
+            Ty::Record(r) => MirType::Record(r),
+            Ty::List(e) => MirType::List(e),
+        }
+    }
+}
+
+/// What the analysis knows about a value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// No definition reaches it (yet).
+    Never,
+    Null,
+    /// A `Ty`; the flag says it may be null as well.
+    Val(Ty, bool),
+    Func(FnId),
+    /// A member of the sealed `core` tree, by path.
+    Core(String),
+    /// Method `index` of the class of `recv`, not called yet.
+    Method {
+        class: u32,
+        index: usize,
+        recv: Value,
+    },
+    /// The cell of capture `n`, which is never written.
+    Captured(usize),
+    /// A text literal, which only names a field of a new record.
+    Text(String),
+    Unknown(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VariantPlan {
+    pub tag: u32,
+    pub identity: String,
+    pub payload: Vec<Ty>,
+}
+/// Registers of an enum: its tag, then `words` payload words. Payload `i`
+/// starts at the same word in every case.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnumPlan {
+    pub words: usize,
+    pub offsets: Vec<usize>,
+    pub variants: Vec<VariantPlan>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClassPlan {
+    /// `None` for a slot whose values compiled code cannot hold.
+    pub fields: Vec<Option<Ty>>,
+    /// Slots of a finished instance: its fields, then its methods.
+    pub slots: usize,
+}
+/// A shape: the names of its fields in declared order, and their types where
+/// compiled code can hold them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordPlan {
+    pub fields: Vec<(String, Option<Ty>)>,
+}
+/// How to make a record: its fields in order, `None` standing for null.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordRecipe {
+    pub shape: u32,
+    /// Fields the source spelled out, when defaults filled in the others.
+    pub supplied: Option<u32>,
+    pub fields: Vec<(String, Option<(Ty, bool)>)>,
+}
+/// How to make a call through the interpreter. `None` stands for null.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recipe {
+    pub target: FnId,
+    pub method: Option<String>,
+    pub args: Vec<Option<(Ty, bool)>>,
+    pub result: Option<(Ty, bool)>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layouts {
+    pub classes: Vec<ClassPlan>,
+    pub enums: Vec<Option<EnumPlan>>,
+    pub globals: Vec<Option<Ty>>,
+    pub calls: Vec<Recipe>,
+    pub records: Vec<RecordPlan>,
+    pub literals: Vec<RecordRecipe>,
+}
+
+/// Words of an enum payload that still fit the return registers.
+const ENUM_WORDS: usize = 5;
+
+impl Layouts {
+    pub fn new(program: &Program) -> Self {
+        let mir = program.mir();
+        let mut out = Self::default();
+        for shape in program.shapes() {
+            let fields = shape.fields.iter().enumerate().map(|(i, f)| {
+                let ty = Some(&f.ty).filter(|_| i <= usize::from(MAX_SLOT));
+                (f.name.clone(), ty.and_then(|t| builtin(t)))
+            });
+            out.records.push(RecordPlan {
+                fields: fields.collect(),
+            });
+        }
+        for e in &mir.enums {
+            let plan = (|| {
+                let variants = e
+                    .variants
+                    .iter()
+                    .map(|v| {
+                        let payload = v.payload_types.iter().map(|&t| scalar(t));
+                        Some(VariantPlan {
+                            tag: v.tag,
+                            identity: v.identity.clone(),
+                            payload: payload.collect::<Option<_>>()?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let most = variants.iter().map(|v| v.payload.len()).max().unwrap_or(0);
+                let mut offsets = Vec::with_capacity(most);
+                let mut words = 0;
+                for i in 0..most {
+                    offsets.push(words);
+                    words += variants
+                        .iter()
+                        .filter_map(|v| v.payload.get(i))
+                        .map(|t| if matches!(t, Ty::Vec(3 | 4)) { 2 } else { 1 })
+                        .max()
+                        .unwrap_or(0);
+                }
+                (words <= ENUM_WORDS).then_some(EnumPlan {
+                    words,
+                    offsets,
+                    variants,
+                })
+            })();
+            out.enums.push(plan);
+        }
+        for c in &mir.classes {
+            let small = c.fields.len() <= usize::from(MAX_SLOT);
+            let fields = c.fields.iter().map(|&(_, t)| out.ty(t).filter(|_| small));
+            out.classes.push(ClassPlan {
+                fields: fields.collect(),
+                slots: c.fields.len() + c.methods.len(),
+            });
+        }
+        out.globals = mir.globals.values().map(|g| out.ty(g.ty)).collect();
+        out
+    }
+
+    /// The register type of a declared type.
+    pub fn ty(&self, ty: MirType) -> Option<Ty> {
+        Some(match ty {
+            MirType::Buffer(e) => Ty::Buf(e.to_buffer_elem()?),
+            MirType::Class(c) => Ty::Class(c),
+            MirType::Enum(e) if self.enums.get(e as usize)?.is_some() => Ty::Enum(e),
+            MirType::Record(r) if self.records.get(r as usize).is_some() => Ty::Record(r),
+            MirType::List(e) => self.element(e).map(|_| Ty::List(e))?,
+            ty => return scalar(ty),
+        })
+    }
+
+    /// The register type of the elements of a `list<el>`. Bytes, texts and
+    /// measures stay with the interpreter.
+    pub fn element(&self, el: Element) -> Option<Ty> {
+        match el {
+            Element::U8 => None,
+            el => self.ty(el.ty()),
+        }
+    }
+
+    fn kind(&self, ty: MirType) -> Kind {
+        match ty {
+            MirType::Null | MirType::Unit => Kind::Null,
+            ty => match self.ty(ty) {
+                Some(t) => Kind::Val(t, false),
+                None => Kind::Unknown(format!("a value of type {ty:?}")),
+            },
+        }
+    }
+}
+
+/// The type a shape field spells, when it is a built-in one. Other names
+/// depend on the imports of the file that declares the shape.
+fn builtin(name: &str) -> Option<Ty> {
+    match name {
+        "vec2" => Some(Ty::Vec(2)),
+        "vec3" => Some(Ty::Vec(3)),
+        "vec4" => Some(Ty::Vec(4)),
+        name => scalar(Element::parse(name)?.ty()),
+    }
+}
+
+fn scalar(ty: MirType) -> Option<Ty> {
+    Some(match ty {
+        MirType::Int => Ty::Int,
+        MirType::Bool => Ty::Bool,
+        MirType::F32 => Ty::F32,
+        MirType::F64 => Ty::F64,
+        MirType::Vec2 => Ty::Vec(2),
+        MirType::Vec3 => Ty::Vec(3),
+        MirType::Vec4 => Ty::Vec(4),
+        _ => return None,
+    })
+}
+
+/// A compiled function: its registers in and out, and what each value holds.
+#[derive(Clone, Debug, Default)]
+pub struct FnPlan {
+    pub params: Vec<Ty>,
+    /// Contents of the captured cells, passed by value after the parameters.
+    pub captured: Vec<Ty>,
+    pub result: Option<(Ty, bool)>,
+    pub kinds: Vec<Kind>,
+    /// Compiled functions it calls directly.
+    pub calls: BTreeSet<FnId>,
+    /// It or something it calls may enter the interpreter, or grow or shrink
+    /// a list, so its callers look addresses up again.
+    pub enters_vm: bool,
+    /// It or something it calls may run code this plan has not seen, such as
+    /// a method the host replaced.
+    pub foreign: bool,
+}
+/// Words of a value in a signature.
+fn words(ty: Ty) -> usize {
+    match ty {
+        Ty::Buf(_) | Ty::List(_) => 4,
+        Ty::Class(_) | Ty::Record(_) => 3,
+        Ty::Vec(_) => 2,
+        Ty::Enum(_) => 1 + ENUM_WORDS,
+        _ => 1,
+    }
+}
+
+pub struct ModulePlan {
+    pub layouts: Layouts,
+    pub functions: BTreeMap<FnId, FnPlan>,
+    pub rejected: BTreeMap<FnId, String>,
+    pub uses_core: bool,
+    /// Methods that capture nothing but their own instance.
+    pub receivers: BTreeSet<FnId>,
+    /// Values of immutable globals initialised with a literal.
+    pub constants: Vec<Option<Op>>,
+}
+
+/// Facts about the whole module the per-function analysis needs.
+struct Shared<'a> {
+    mir: &'a Module,
+    program: &'a Program,
+    layouts: Layouts,
+    constants: Vec<Option<Op>>,
+    /// Cells written after creation, by cell.
+    written: Vec<bool>,
+    /// Functions that may await something.
+    suspends: Vec<bool>,
+    /// The cell holding `this`, for each constructor.
+    receiver: BTreeMap<FnId, hidl_compiler::mir::Cell>,
+}
+
+impl ModulePlan {
+    pub fn new(program: &Program) -> Self {
+        let mir = program.mir();
+        let mut written = vec![false; mir.cells.len()];
+        let mut receiver = BTreeMap::new();
+        for (id, f) in mir.functions.iter() {
+            for inst in f.insts.values() {
+                match &inst.op {
+                    Op::WriteCell => {
+                        if let MirType::Cell(c) = f.values[inst.args[0]].ty {
+                            written[c.0 as usize] = true;
+                        }
+                    }
+                    Op::NewCell(c) => {
+                        if let Def::Inst(def) = f.values[inst.args[0]].def
+                            && f.insts[def].op == Op::Object
+                        {
+                            receiver.insert(id, *c);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let shared = Shared {
+            mir,
+            program,
+            layouts: Layouts::new(program),
+            constants: constants(mir),
+            written,
+            suspends: suspends(mir),
+            receiver,
+        };
+        // Untyped results depend on the callees, and a callee found to need
+        // the interpreter may take its callers with it, so start with every
+        // candidate and repeat until the rejected set stops growing.
+        let mut rejected: BTreeMap<FnId, String> = BTreeMap::new();
+        let mut functions: BTreeMap<FnId, FnPlan> = BTreeMap::new();
+        for (id, f) in mir.functions.iter() {
+            match shared.signature(id, f) {
+                Ok(plan) => {
+                    functions.insert(id, plan);
+                }
+                Err(why) => {
+                    rejected.insert(id, why);
+                }
+            }
+        }
+        loop {
+            for plan in functions.values_mut() {
+                plan.kinds.clear();
+            }
+            let mut results: BTreeMap<FnId, Kind> = functions
+                .keys()
+                .map(|&id| (id, shared.declared_result(id)))
+                .collect();
+            let mut pending: BTreeSet<FnId> = functions.keys().copied().collect();
+            let mut failed = BTreeMap::new();
+            while let Some(id) = pending.pop_first() {
+                let f = &mir.functions[id];
+                let plan = functions.get_mut(&id).expect("pending");
+                match shared.infer(id, f, plan, &results) {
+                    Ok(result) => {
+                        if results[&id] != result {
+                            results.insert(id, result);
+                            pending.extend(callers(mir, id).filter(|c| results.contains_key(c)));
+                        }
+                    }
+                    Err(why) => {
+                        failed.insert(id, why);
+                    }
+                }
+            }
+            for (&id, plan) in &mut functions {
+                match &results[&id] {
+                    Kind::Null => plan.result = None,
+                    Kind::Val(t, n) => plan.result = Some((*t, *n)),
+                    Kind::Never => {
+                        failed
+                            .entry(id)
+                            .or_insert_with(|| "it never returns".into());
+                    }
+                    other => {
+                        failed
+                            .entry(id)
+                            .or_insert_with(|| format!("returns {}", describe(other)));
+                    }
+                }
+            }
+            if failed.is_empty() {
+                break;
+            }
+            for (id, why) in failed {
+                functions.remove(&id);
+                rejected.insert(id, why);
+            }
+        }
+        let marks: [fn(&mut FnPlan) -> &mut bool; 2] = [|p| &mut p.enters_vm, |p| &mut p.foreign];
+        for mark in marks {
+            let mut marked: BTreeSet<FnId> = functions
+                .iter_mut()
+                .filter_map(|(&id, p)| (*mark(p)).then_some(id))
+                .collect();
+            while let Some(id) = marked.pop_first() {
+                for (&caller, plan) in &mut functions {
+                    if plan.calls.contains(&id) && !std::mem::replace(mark(plan), true) {
+                        marked.insert(caller);
+                    }
+                }
+            }
+        }
+        let uses_core = functions
+            .values()
+            .flat_map(|p| &p.kinds)
+            .any(|k| matches!(k, Kind::Core(_)));
+        let receivers = functions
+            .keys()
+            .copied()
+            .filter(|&id| shared.captures_receiver(id))
+            .collect();
+        Self {
+            receivers,
+            layouts: shared.layouts,
+            functions,
+            rejected,
+            uses_core,
+            constants: shared.constants,
+        }
+    }
+}
+
+fn callers(mir: &Module, target: FnId) -> impl Iterator<Item = FnId> {
+    // Methods are reached through their class, so ask every instruction.
+    mir.functions.iter().filter_map(move |(id, f)| {
+        let method = mir
+            .classes
+            .iter()
+            .flat_map(|c| &c.methods)
+            .find(|(_, m)| *m == target)
+            .map(|(name, _)| name);
+        f.insts
+            .values()
+            .any(|i| match &i.op {
+                Op::Function(t) | Op::CallStatic { target: t } => *t == target,
+                Op::Member(name) => method == Some(name),
+                _ => false,
+            })
+            .then_some(id)
+    })
+}
+
+/// Immutable globals whose only initialiser is a scalar literal.
+fn constants(mir: &Module) -> Vec<Option<Op>> {
+    let mut found: Vec<(usize, Option<Op>)> = vec![(0, None); mir.globals.len()];
+    for f in mir.functions.values() {
+        for inst in f.insts.values() {
+            let (Op::Init(g) | Op::Store(g)) = inst.op else {
+                continue;
+            };
+            let entry = &mut found[g.0 as usize];
+            entry.0 += 1;
+            entry.1 = match f.values[inst.args[0]].def {
+                Def::Inst(def) => Some(f.insts[def].op.clone()),
+                Def::Param(..) => None,
+            };
+        }
+    }
+    found
+        .into_iter()
+        .zip(mir.globals.values())
+        .map(|((writes, op), g)| {
+            op.filter(|op| {
+                writes == 1
+                    && !g.mutable
+                    && matches!(
+                        (op, g.ty),
+                        (Op::Int(_), MirType::Int)
+                            | (Op::Bool(_), MirType::Bool)
+                            | (Op::F32(_), MirType::F32)
+                            | (Op::F64(_), MirType::F64)
+                    )
+            })
+        })
+        .collect()
+}
+
+/// Whether running a function can reach an `await`. A callee nothing is known
+/// about counts, because an interpreter called by compiled code must return.
+fn suspends(mir: &Module) -> Vec<bool> {
+    let mut out = vec![false; mir.functions.len()];
+    let mut edges: Vec<Vec<FnId>> = vec![Vec::new(); mir.functions.len()];
+    for (id, f) in mir.functions.iter() {
+        for inst in f.insts.values() {
+            match &inst.op {
+                Op::Yield | Op::TryYield => out[id.0 as usize] = true,
+                Op::CallStatic { target } => edges[id.0 as usize].push(*target),
+                Op::Call | Op::CallDyn => match callee(mir, f, inst.args[0]) {
+                    Callee::Known(t) => edges[id.0 as usize].push(t),
+                    Callee::Core => {}
+                    Callee::Unknown => out[id.0 as usize] = true,
+                },
+                _ => {}
+            }
+        }
+    }
+    loop {
+        let mut changed = false;
+        for i in 0..out.len() {
+            if !out[i] && edges[i].iter().any(|t| out[t.0 as usize]) {
+                out[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}
+enum Callee {
+    Known(FnId),
+    Core,
+    Unknown,
+}
+fn callee(mir: &Module, f: &Function, v: Value) -> Callee {
+    let mut v = v;
+    let mut through_member = None;
+    loop {
+        let Def::Inst(def) = f.values[v].def else {
+            break;
+        };
+        let inst = &f.insts[def];
+        match &inst.op {
+            Op::Function(t) => return Callee::Known(*t),
+            Op::Core => return Callee::Core,
+            Op::Box | Op::Copy => v = inst.args[0],
+            Op::Member(name) => {
+                through_member = Some(name);
+                v = inst.args[0];
+            }
+            _ => break,
+        }
+    }
+    if let (Some(name), MirType::Class(c)) = (through_member, f.values[v].ty)
+        && let Some((_, m)) = mir.classes[c as usize]
+            .methods
+            .iter()
+            .find(|(n, _)| n == name)
+    {
+        return Callee::Known(*m);
+    }
+    Callee::Unknown
+}
+
+fn describe(kind: &Kind) -> String {
+    match kind {
+        Kind::Never => "an unreachable value".into(),
+        Kind::Null => "null".into(),
+        Kind::Val(t, _) => format!("a {:?}", t.mir()),
+        Kind::Func(_) => "a function".into(),
+        Kind::Core(p) => format!("core.{p}"),
+        Kind::Method { .. } => "a bound method".into(),
+        Kind::Captured(_) => "a captured cell".into(),
+        Kind::Text(_) => "a text".into(),
+        Kind::Unknown(why) => why.clone(),
+    }
+}
+
+fn join(a: &Kind, b: &Kind) -> Kind {
+    use Kind::*;
+    match (a, b) {
+        (Never, k) | (k, Never) => k.clone(),
+        // A bound method names a register that need not dominate the join.
+        (Method { .. }, _) | (_, Method { .. }) => Unknown("a method kept in a variable".into()),
+        (a, b) if a == b => a.clone(),
+        (Null, Val(t, _)) | (Val(t, _), Null) => Val(*t, !matches!(t, Ty::Class(_) | Ty::Enum(_))),
+        (Val(a, n), Val(b, m)) if a == b => Val(*a, *n || *m),
+        (Unknown(why), _) | (_, Unknown(why)) => Unknown(why.clone()),
+        (a, b) => Unknown(format!("{} or {}", describe(a), describe(b))),
+    }
+}
+
+/// `core` members compiled code computes itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intrinsic {
+    /// A machine instruction.
+    Sqrt,
+    Floor,
+    Ceil,
+    Trunc,
+    Abs,
+    /// The software implementation `core` uses, by symbol stem.
+    Unary(&'static str),
+    Binary(&'static str),
+    RandomBits,
+    RandomUnit,
+}
+pub fn intrinsic(path: &str) -> Option<Intrinsic> {
+    use Intrinsic::*;
+    Some(match path {
+        "math.sqrt" => Sqrt,
+        "math.floor" => Floor,
+        "math.ceil" => Ceil,
+        "math.trunc" => Trunc,
+        "math.abs" => Abs,
+        "math.sin" => Unary("sin"),
+        "math.cos" => Unary("cos"),
+        "math.tan" => Unary("tan"),
+        "math.asin" => Unary("asin"),
+        "math.acos" => Unary("acos"),
+        "math.atan" => Unary("atan"),
+        "math.exp" => Unary("exp"),
+        "math.exp2" => Unary("exp2"),
+        "math.log" => Unary("log"),
+        "math.log2" => Unary("log2"),
+        "math.log10" => Unary("log10"),
+        "math.cbrt" => Unary("cbrt"),
+        "math.round" => Unary("round"),
+        "math.atan2" => Binary("atan2"),
+        "math.pow" => Binary("pow"),
+        "math.hypot" => Binary("hypot"),
+        "random.bits" => RandomBits,
+        "random.unit" => RandomUnit,
+        _ => return None,
+    })
+}
+
+/// Width both operands convert to for `+ - * / %`, by the VM's rules.
+pub fn arithmetic(a: Ty, b: Ty) -> Option<Ty> {
+    Some(match (a, b) {
+        (Ty::Int, Ty::Int) => Ty::Int,
+        (Ty::F64, Ty::F64 | Ty::Int) | (Ty::Int, Ty::F64) => Ty::F64,
+        (a, b) if a.number() && b.number() => Ty::F32,
+        _ => return None,
+    })
+}
+
+pub fn reverse_postorder(f: &Function) -> Vec<Block> {
+    let mut seen = BTreeSet::new();
+    let mut order = Vec::with_capacity(f.blocks.len());
+    let mut stack = vec![(Block(0), false)];
+    while let Some((b, done)) = stack.pop() {
+        if done {
+            order.push(b);
+            continue;
+        }
+        if !seen.insert(b) {
+            continue;
+        }
+        stack.push((b, true));
+        if let Some(end) = &f.blocks[b].end {
+            for e in end.term.edges().iter().rev() {
+                if !seen.contains(&e.target) {
+                    stack.push((e.target, false));
+                }
+            }
+        }
+    }
+    order.reverse();
+    order
+}
+
+type Checked<T> = Result<T, String>;
+
+impl Shared<'_> {
+    /// Registers in, from the declaration alone.
+    fn signature(&self, id: FnId, f: &Function) -> Checked<FnPlan> {
+        if self.mir.initializers.contains(&id) {
+            return Err("module initialiser".into());
+        }
+        if self.program.is_thread_function(id) {
+            return Err("thread function".into());
+        }
+        let known = |ty: MirType, what: &str| match self.layouts.kind(ty) {
+            Kind::Val(t, _) => Ok(t),
+            _ if ty == MirType::Dynamic => Err(format!("{what} has no type")),
+            _ => Err(format!("{what} of type {ty:?}")),
+        };
+        let mut plan = FnPlan::default();
+        for (i, &ty) in f.params.iter().enumerate() {
+            plan.params
+                .push(known(ty, &format!("parameter {}", i + 1))?);
+        }
+        for &c in &f.captures {
+            if self.written[c.0 as usize] {
+                return Err("captures a variable that changes".into());
+            }
+            plan.captured
+                .push(known(self.mir.cells[c].ty, "a captured variable")?);
+        }
+        let words: usize = plan
+            .params
+            .iter()
+            .chain(&plan.captured)
+            .map(|&t| words(t))
+            .sum();
+        if words > WORDS {
+            return Err("too many arguments".into());
+        }
+        Ok(plan)
+    }
+
+    fn declared_result(&self, id: FnId) -> Kind {
+        match self.mir.functions[id].result {
+            MirType::Dynamic => Kind::Never,
+            ty => self.layouts.kind(ty),
+        }
+    }
+
+    /// Run one function to a fixpoint, then check every reachable instruction.
+    fn infer(
+        &self,
+        id: FnId,
+        f: &Function,
+        plan: &mut FnPlan,
+        results: &BTreeMap<FnId, Kind>,
+    ) -> Checked<Kind> {
+        let order = reverse_postorder(f);
+        if plan.kinds.is_empty() {
+            plan.kinds = vec![Kind::Never; f.values.len()];
+            for (i, &v) in f.blocks[Block(0)].params.iter().enumerate() {
+                plan.kinds[v.0 as usize] = match f.params.get(i) {
+                    Some(_) => Kind::Val(plan.params[i], false),
+                    None => Kind::Captured(i - f.params.len()),
+                };
+            }
+        }
+        let mut result = results[&id].clone();
+        loop {
+            let mut changed = false;
+            for &b in &order {
+                let block = &f.blocks[b];
+                for &i in &block.insts {
+                    let inst = &f.insts[i];
+                    let kind = self
+                        .transfer(f, plan, inst, results)
+                        .unwrap_or_else(Kind::Unknown);
+                    let slot = &mut plan.kinds[inst.result.0 as usize];
+                    if *slot != kind {
+                        *slot = kind;
+                        changed = true;
+                    }
+                }
+                let Some(end) = &block.end else {
+                    return Err("unterminated block".into());
+                };
+                for e in end.term.edges() {
+                    for (&arg, &param) in e.args.iter().zip(&f.blocks[e.target].params) {
+                        let from = &plan.kinds[arg.0 as usize];
+                        let to = &plan.kinds[param.0 as usize];
+                        let kind = match f.values[param].ty {
+                            MirType::Dynamic => join(to, from),
+                            ty if *from != Kind::Never => self.layouts.kind(ty),
+                            _ => continue,
+                        };
+                        if *to != kind {
+                            plan.kinds[param.0 as usize] = kind;
+                            changed = true;
+                        }
+                    }
+                }
+                if let Term::Return(v) = &end.term
+                    && f.result == MirType::Dynamic
+                {
+                    let from = v.map_or(Kind::Null, |v| plan.kinds[v.0 as usize].clone());
+                    result = join(&result, &from);
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        plan.calls.clear();
+        plan.enters_vm = false;
+        plan.foreign = false;
+        for &b in &order {
+            let block = &f.blocks[b];
+            for &i in &block.insts {
+                let inst = &f.insts[i];
+                self.transfer(f, plan, inst, results)?;
+                self.record_call(plan, inst, results);
+            }
+            match &block.end.as_ref().expect("checked above").term {
+                Term::Branch(c, _) => match &plan.kinds[c.0 as usize] {
+                    Kind::Val(Ty::Bool, _) => {}
+                    k => return Err(format!("branch on {}", describe(k))),
+                },
+                Term::Return(Some(v)) => {
+                    let k = &plan.kinds[v.0 as usize];
+                    if !matches!(k, Kind::Val(..) | Kind::Null) {
+                        return Err(format!("returns {}", describe(k)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(result)
+    }
+
+    /// Whether `kind` may be passed where `ty` is declared, checking for null
+    /// at run time if it has to.
+    fn accepts(&self, kind: &Kind, ty: MirType) -> bool {
+        match (kind, self.layouts.ty(ty)) {
+            (Kind::Val(t, _), Some(want)) => *t == want,
+            (Kind::Null, Some(Ty::Class(_) | Ty::Enum(_))) => true,
+            (Kind::Val(..) | Kind::Null, None) => ty == MirType::Dynamic,
+            _ => false,
+        }
+    }
+
+    fn call(
+        &self,
+        plan: &FnPlan,
+        target: FnId,
+        args: &[Value],
+        results: &BTreeMap<FnId, Kind>,
+    ) -> Checked<Kind> {
+        let g = &self.mir.functions[target];
+        if self.mir.initializers.contains(&target) || self.program.is_thread_function(target) {
+            return Err(format!("call to {}, which runs elsewhere", g.name));
+        }
+        if g.params.len() != args.len() || args.len() > hidl_runtime::vm::native::NATIVE_ARGS {
+            return Err(format!("call to {} with other parameters", g.name));
+        }
+        for (i, (&a, &ty)) in args.iter().zip(&g.params).enumerate() {
+            let k = &plan.kinds[a.0 as usize];
+            if *k != Kind::Never && !self.accepts(k, ty) {
+                return Err(format!(
+                    "argument {} of {} is {}",
+                    i + 1,
+                    g.name,
+                    describe(k)
+                ));
+            }
+        }
+        if let Some(kind) = results.get(&target) {
+            return Ok(kind.clone());
+        }
+        if self.suspends[target.0 as usize] {
+            return Err(format!("call to {}, which may await", g.name));
+        }
+        match self.layouts.kind(g.result) {
+            Kind::Unknown(_) => Err(format!("untyped result of interpreted {}", g.name)),
+            kind => Ok(kind),
+        }
+    }
+
+    /// The function a method call reaches, when its class still has it.
+    fn method(&self, class: u32, index: usize) -> FnId {
+        self.mir.classes[class as usize].methods[index].1
+    }
+
+    /// Whether the captures of a method are just its own receiver, which the
+    /// caller has in registers already.
+    fn captures_receiver(&self, target: FnId) -> bool {
+        let f = &self.mir.functions[target];
+        f.captures.is_empty()
+            || f.captures.len() == 1
+                && f.parent
+                    .is_some_and(|p| self.receiver.get(&p) == Some(&f.captures[0]))
+    }
+
+    fn record_call(&self, plan: &mut FnPlan, inst: &InstData, results: &BTreeMap<FnId, Kind>) {
+        let target = match &inst.op {
+            Op::CallStatic { target } => *target,
+            Op::Call | Op::CallDyn => match &plan.kinds[inst.args[0].0 as usize] {
+                Kind::Func(t) => *t,
+                Kind::Method { class, index, .. } => {
+                    // The slow path looks the method up by name.
+                    plan.enters_vm = true;
+                    plan.foreign = true;
+                    let t = self.method(*class, *index);
+                    if !self.captures_receiver(t) {
+                        return;
+                    }
+                    t
+                }
+                _ => return,
+            },
+            Op::ListPush | Op::ListPop => {
+                plan.enters_vm = true;
+                return;
+            }
+            _ => return,
+        };
+        if results.contains_key(&target) {
+            plan.calls.insert(target);
+        } else {
+            plan.enters_vm = true;
+            plan.foreign = true;
+        }
+    }
+
+    fn transfer(
+        &self,
+        f: &Function,
+        plan: &FnPlan,
+        inst: &InstData,
+        results: &BTreeMap<FnId, Kind>,
+    ) -> Checked<Kind> {
+        use Kind::*;
+        let kind = |i: usize| &plan.kinds[inst.args[i].0 as usize];
+        let declared = f.values[inst.result].ty;
+        if inst.args.iter().any(|a| plan.kinds[a.0 as usize] == Never) {
+            return Ok(Never);
+        }
+        // A number, or null checked for at run time.
+        let number = |i: usize, what: &str| match kind(i) {
+            Val(t, _) if t.number() => Ok(*t),
+            k => Err(format!("{what} of {}", describe(k))),
+        };
+        let exactly = |i: usize, want: Ty, what: &str| match kind(i) {
+            Val(t, _) if *t == want => Ok(()),
+            k => Err(format!("{what} of {}", describe(k))),
+        };
+        let of = |t: Ty| Ok(Val(t, false));
+        let class = |i: usize, what: &str| match kind(i) {
+            Val(Ty::Class(c), _) => Ok(*c),
+            k => Err(format!("{what} of {}", describe(k))),
+        };
+        // The element type of a typed list.
+        let list = |i: usize| match kind(i) {
+            Val(Ty::List(el), false) => Ok(*el),
+            k => Err(format!("list operation on {}", describe(k))),
+        };
+        // Whether a list that holds `el` takes the value.
+        let item = |i: usize, el: Element| match self.accepts(kind(i), el.ty()) {
+            true => Ok(()),
+            false => Err(format!("a list<{el:?}> given {}", describe(kind(i)))),
+        };
+        let result = match &inst.op {
+            Op::Int(_) => of(Ty::Int),
+            Op::Bool(_) => of(Ty::Bool),
+            Op::F32(_) => of(Ty::F32),
+            Op::F64(_) => of(Ty::F64),
+            Op::Null => Ok(Null),
+            Op::Str(s) => Ok(Text(s.clone())),
+            Op::Function(t) => Ok(Func(*t)),
+            Op::Core => Ok(Core(String::new())),
+            Op::Box | Op::Copy => Ok(kind(0).clone()),
+            Op::Guard => self.guard(kind(0), declared),
+            Op::GuardType(t) => self.guard(kind(0), *t),
+            Op::Widen => number(0, "widening").and(of(Ty::F64)),
+            Op::CastNum => {
+                number(0, "numeric cast")?;
+                match self.layouts.ty(declared) {
+                    Some(t) if t.number() => of(t),
+                    _ => Err(format!("cast to {declared:?}")),
+                }
+            }
+            Op::IsNull => match kind(0) {
+                Val(..) | Null => of(Ty::Bool),
+                k => Err(format!("null test of {}", describe(k))),
+            },
+            Op::Neg => number(0, "negation").and_then(of),
+            Op::Not => exactly(0, Ty::Bool, "`!`").and(of(Ty::Bool)),
+            Op::Binary(op) => self.binary(*op, kind(0), kind(1)),
+            Op::Vec2 | Op::Vec3 | Op::Vec4 => {
+                for i in 0..inst.args.len() {
+                    exactly(i, Ty::F32, "a vector lane")?;
+                }
+                of(Ty::Vec(inst.args.len() as u8))
+            }
+            Op::Vector if (2..=4).contains(&inst.args.len()) => {
+                for i in 0..inst.args.len() {
+                    number(i, "a vector lane")?;
+                }
+                of(Ty::Vec(inst.args.len() as u8))
+            }
+            Op::VecLane(lane) => match kind(0) {
+                Val(Ty::Vec(n), _) if lane < n => of(Ty::F32),
+                k => Err(format!("lane of {}", describe(k))),
+            },
+            Op::Member(name) => match kind(0) {
+                Core(path) => {
+                    let path = if path.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{path}.{name}")
+                    };
+                    if matches!(path.as_str(), "math" | "random") || intrinsic(&path).is_some() {
+                        Ok(Core(path))
+                    } else {
+                        Err(format!("core.{path}"))
+                    }
+                }
+                Val(Ty::Class(c), _) => {
+                    let methods = &self.mir.classes[*c as usize].methods;
+                    match methods.iter().position(|(n, _)| n == name) {
+                        Some(index) => Ok(Method {
+                            class: *c,
+                            index,
+                            recv: inst.args[0],
+                        }),
+                        None => Err(format!("dynamic field `{name}`")),
+                    }
+                }
+                Val(Ty::Buf(_), false) if matches!(name.as_str(), "len" | "length") => of(Ty::Int),
+                Val(Ty::Vec(n), false) => match lanes(name, *n) {
+                    Some(l) if l.len() == 1 => of(Ty::F32),
+                    Some(l) => of(Ty::Vec(l.len() as u8)),
+                    None => Err(format!("member `{name}` of a vector")),
+                },
+                k => Err(format!("member `{name}` of {}", describe(k))),
+            },
+            Op::LoadSlot { class_id, slot } => {
+                let c = class(0, "field")?;
+                match self.field(c, *class_id, *slot) {
+                    Some(t) => of(t),
+                    None => Err(self.untyped_field(*class_id, *slot)),
+                }
+            }
+            Op::StoreSlot { class_id, slot } => {
+                let c = class(0, "field")?;
+                let Some(t) = self.field(c, *class_id, *slot) else {
+                    return Err(self.untyped_field(*class_id, *slot));
+                };
+                if !self.accepts(kind(1), t.mir()) {
+                    return Err(format!("field assigned {}", describe(kind(1))));
+                }
+                Ok(Null)
+            }
+            Op::BufLoad { elem, .. } => {
+                exactly(0, Ty::Buf(*elem), "element")?;
+                exactly(1, Ty::Int, "index")?;
+                Ok(self.layouts.kind(elem.value_ty()))
+            }
+            Op::Index if matches!(kind(0), Val(Ty::Buf(_), false)) => {
+                exactly(1, Ty::Int, "index")?;
+                let Val(Ty::Buf(elem), _) = kind(0) else {
+                    unreachable!()
+                };
+                Ok(self.layouts.kind(elem.value_ty()))
+            }
+            Op::BufStore { elem, .. } => {
+                exactly(0, Ty::Buf(*elem), "element")?;
+                exactly(1, Ty::Int, "index")?;
+                let t = number(2, "a buffer element")?;
+                if *elem == BufferElem::U8 && t != Ty::Int {
+                    return Err("a float stored as a byte".into());
+                }
+                Ok(Null)
+            }
+            Op::BufLen => match kind(0) {
+                Val(Ty::Buf(_), _) => of(Ty::Int),
+                k => Err(format!("length of {}", describe(k))),
+            },
+            Op::BufferNew(elem) => exactly(0, Ty::Int, "buffer length").and(of(Ty::Buf(*elem))),
+            Op::ListNew | Op::ListCopy => {
+                let Some(t @ Ty::List(el)) = self.layouts.ty(declared) else {
+                    return Err(format!("a new {declared:?}"));
+                };
+                if inst.op == Op::ListCopy {
+                    list(0)?;
+                } else {
+                    (0..inst.args.len()).try_for_each(|i| item(i, el))?;
+                }
+                of(t)
+            }
+            Op::ListLen => list(0).and(of(Ty::Int)),
+            Op::ListGet { .. } => {
+                exactly(1, Ty::Int, "index")?;
+                Ok(self.layouts.kind(list(0)?.ty()))
+            }
+            Op::ListPop => Ok(self.layouts.kind(list(0)?.ty())),
+            Op::ListSet { .. } => {
+                exactly(1, Ty::Int, "index")?;
+                item(2, list(0)?).map(|()| Null)
+            }
+            Op::ListPush => item(1, list(0)?).map(|()| Null),
+            Op::LoadField { shape, offset } => match kind(0) {
+                Val(Ty::Record(r), _) if r == shape => {
+                    match &self.layouts.records[*r as usize].fields[*offset as usize] {
+                        (_, Some(t)) => of(*t),
+                        (name, None) => Err(format!("field `{name}` of a shape")),
+                    }
+                }
+                k => Err(format!("shape field of {}", describe(k))),
+            },
+            Op::Record(shape) | Op::PartialRecord(shape, _) => {
+                let mut total = 0;
+                for i in (0..inst.args.len()).step_by(2) {
+                    total += match (kind(i), kind(i + 1)) {
+                        (Text(_), Val(t, nullable)) => words(*t) + usize::from(*nullable),
+                        (Text(_), Null) => 0,
+                        (_, k) => return Err(format!("a shape holding {}", describe(k))),
+                    };
+                }
+                if total > WORDS {
+                    return Err("a shape with too many fields".into());
+                }
+                of(Ty::Record(*shape))
+            }
+            Op::MakeVariantTag { enum_id, tag } => {
+                let payload = self
+                    .layouts
+                    .enums
+                    .get(*enum_id as usize)
+                    .and_then(Option::as_ref)
+                    .and_then(|e| e.variants.iter().find(|v| v.tag == *tag))
+                    .map(|v| v.payload.clone())
+                    .ok_or("an enum with a reference payload")?;
+                if payload.len() != inst.args.len() {
+                    return Err("an incomplete enum case".into());
+                }
+                for (i, t) in payload.iter().enumerate() {
+                    exactly(i, *t, "an enum payload")?;
+                }
+                of(Ty::Enum(*enum_id))
+            }
+            Op::VariantTagEq { .. } => match kind(0) {
+                Val(Ty::Enum(_), _) | Null => of(Ty::Bool),
+                k => Err(format!("case test of {}", describe(k))),
+            },
+            Op::VariantPayload { index } => match kind(0) {
+                Val(Ty::Enum(e), _) => {
+                    let want = self.layouts.ty(declared);
+                    let plan = self.layouts.enums[*e as usize].as_ref().expect("planned");
+                    match want {
+                        Some(t)
+                            if plan
+                                .variants
+                                .iter()
+                                .any(|v| v.payload.get(usize::from(*index)) == Some(&t)) =>
+                        {
+                            of(t)
+                        }
+                        _ => Err("an enum payload without a type".into()),
+                    }
+                }
+                k => Err(format!("payload of {}", describe(k))),
+            },
+            Op::Load(g) => self.global(*g).and_then(of),
+            Op::Store(g) => {
+                let t = self.global(*g)?;
+                if !self.accepts(kind(0), t.mir()) {
+                    return Err(format!("global assigned {}", describe(kind(0))));
+                }
+                Ok(Null)
+            }
+            Op::ReadCell => match kind(0) {
+                Captured(i) => of(plan.captured[*i]),
+                _ => Err("a variable shared with a closure".into()),
+            },
+            Op::CallStatic { target } => self.call(plan, *target, &inst.args, results),
+            Op::Call | Op::CallDyn => match kind(0) {
+                Func(t) => self.call(plan, *t, &inst.args[1..], results),
+                Method { class, index, .. } => {
+                    let t = self.method(*class, *index);
+                    self.call(plan, t, &inst.args[1..], results)
+                }
+                Core(path) => self.core(path, &inst.args[1..], plan),
+                k => Err(format!("call of {}", describe(k))),
+            },
+            op => {
+                let name = format!("{op:?}");
+                let name = name.split(['(', ' ', '{']).next().unwrap_or(&name);
+                Err(format!("`{name}` needs the interpreter"))
+            }
+        }?;
+        // A typed register promises its type to every use.
+        match (&result, declared) {
+            (_, MirType::Dynamic | MirType::Unit | MirType::Null) => {}
+            (Val(t, _), ty) if self.layouts.ty(ty) == Some(*t) => {}
+            (Null, ty) if matches!(ty, MirType::Class(_) | MirType::Enum(_)) => {
+                return Ok(self.layouts.kind(ty));
+            }
+            (Func(_) | Captured(_) | Text(_), _) => {}
+            (k, ty) => return Err(format!("{} used as {ty:?}", describe(k))),
+        }
+        Ok(result)
+    }
+
+    fn field(&self, receiver: u32, class: u32, slot: u16) -> Option<Ty> {
+        if receiver != class {
+            return None;
+        }
+        *self
+            .layouts
+            .classes
+            .get(class as usize)?
+            .fields
+            .get(usize::from(slot))?
+    }
+    fn untyped_field(&self, class: u32, slot: u16) -> String {
+        let field = self
+            .mir
+            .classes
+            .get(class as usize)
+            .and_then(|c| c.fields.get(usize::from(slot)));
+        match field {
+            Some((name, ty)) => format!("field `{name}` of type {ty:?}"),
+            None => "an unknown field".into(),
+        }
+    }
+    fn global(&self, g: Global) -> Checked<Ty> {
+        self.layouts.globals[g.0 as usize]
+            .ok_or_else(|| format!("a global of type {:?}", self.mir.globals[g].ty))
+    }
+
+    fn guard(&self, kind: &Kind, want: MirType) -> Checked<Kind> {
+        if want == MirType::Dynamic {
+            return Ok(kind.clone());
+        }
+        match (kind, self.layouts.ty(want)) {
+            (Kind::Val(t, _), Some(w)) if *t == w => Ok(Kind::Val(w, false)),
+            (Kind::Null, Some(w @ (Ty::Class(_) | Ty::Enum(_)))) => Ok(Kind::Val(w, false)),
+            (Kind::Null, None) if matches!(want, MirType::Null | MirType::Unit) => Ok(Kind::Null),
+            (Kind::Func(f), _) if want == MirType::Func(*f) => Ok(kind.clone()),
+            (Kind::Unknown(why), _) => Err(why.clone()),
+            _ => Err(format!("{} checked as {want:?}", describe(kind))),
+        }
+    }
+
+    fn binary(&self, op: Binary, a: &Kind, b: &Kind) -> Checked<Kind> {
+        use Kind::*;
+        let none = || Err(format!("{op:?} of {} and {}", describe(a), describe(b)));
+        let equality = matches!(op, Binary::Eq | Binary::Ne);
+        let t = match (a, b) {
+            (Val(Ty::Vec(n), _), Val(Ty::Vec(m), _))
+                if n == m && matches!(op, Binary::Add | Binary::Sub) =>
+            {
+                Ty::Vec(*n)
+            }
+            (Val(Ty::Vec(n), false), Val(Ty::Vec(m), false)) if n == m && equality => Ty::Bool,
+            (Val(Ty::Vec(n), _), Val(t, _))
+                if t.number() && matches!(op, Binary::Mul | Binary::Div) =>
+            {
+                Ty::Vec(*n)
+            }
+            (Val(a, _), Val(b, _)) if a.number() && b.number() => {
+                if op.comparison() {
+                    Ty::Bool
+                } else {
+                    arithmetic(*a, *b).expect("numbers")
+                }
+            }
+            (Val(Ty::Bool, false), Val(Ty::Bool, false)) if equality => Ty::Bool,
+            // Cases compare by content; without payloads that is the tag.
+            (Val(Ty::Enum(a), _), Val(Ty::Enum(b), _))
+                if equality
+                    && a == b
+                    && self.layouts.enums[*a as usize]
+                        .as_ref()
+                        .is_some_and(|e| e.words == 0) =>
+            {
+                Ty::Bool
+            }
+            (Val(..), Null) | (Null, Val(..)) | (Null, Null) if equality => Ty::Bool,
+            _ => return none(),
+        };
+        Ok(Val(t, false))
+    }
+
+    fn core(&self, path: &str, args: &[Value], plan: &FnPlan) -> Checked<Kind> {
+        let arg = |i: usize| match args.get(i).map(|a| &plan.kinds[a.0 as usize]) {
+            Some(Kind::Val(t, false)) => Some(*t),
+            _ => None,
+        };
+        let float = |t: Option<Ty>| t.filter(|t| matches!(t, Ty::F32 | Ty::F64));
+        let result = match (intrinsic(path), args.len()) {
+            (Some(Intrinsic::Abs), 1) => arg(0).filter(|t| t.number()),
+            (Some(Intrinsic::Binary(_)), 2) => float(arg(0)).filter(|_| arg(0) == arg(1)),
+            (Some(Intrinsic::RandomBits), 2) if [arg(0), arg(1)] == [Some(Ty::Int); 2] => {
+                Some(Ty::Int)
+            }
+            (Some(Intrinsic::RandomUnit), 2) if [arg(0), arg(1)] == [Some(Ty::Int); 2] => {
+                Some(Ty::F64)
+            }
+            (Some(Intrinsic::RandomBits | Intrinsic::RandomUnit), _) => None,
+            (Some(_), 1) => float(arg(0)),
+            _ => None,
+        };
+        result
+            .map(|t| Kind::Val(t, false))
+            .ok_or_else(|| format!("core.{path} with these arguments"))
+    }
+}
+
+/// Lane indices of a swizzle such as `xy` on a vector of `n` lanes.
+pub fn lanes(name: &str, n: u8) -> Option<Vec<usize>> {
+    if !(1..=4).contains(&name.len()) {
+        return None;
+    }
+    name.bytes()
+        .map(|c| {
+            b"xyzw"
+                .iter()
+                .position(|&l| l == c)
+                .filter(|&i| i < usize::from(n))
+        })
+        .collect()
+}

@@ -1,0 +1,3 @@
+let duration = 0.5s;
+let equal = duration == 500ms;
+let measures = (12px, 50%, 2em, 10pt, 90deg, 12fr, 0.2ms, 1s);

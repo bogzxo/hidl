@@ -1,0 +1,5 @@
+syntax.md	Resolving overlapping productions
+id	phase	code	anchor	floor	needs	observations	source
+properties	parse	P002	width	parse	-	insert=,	@
+comma	parse	P002	0.02	parse	-	insert=,|keep=next	@
+binding_power	pass	-	-	mir	2.5	product=int:7|relation=bool:true|choice=int:9	let product = 1 + 2 * 3; let relation = 0 < product <= 7; let choice = false || true && relation ? 9 : 4;

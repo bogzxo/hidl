@@ -1,0 +1,2 @@
+import { high } from "arithmetic.hor";
+let maximum: int = high;

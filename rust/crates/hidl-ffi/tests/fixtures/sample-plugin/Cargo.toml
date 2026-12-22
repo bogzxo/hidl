@@ -1,0 +1,16 @@
+# A plugin built by the tests. It is its own workspace, so it is not a member of the
+# HIDL one.
+[workspace]
+
+[package]
+name = "sample-plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The test rewrites this to an absolute path when it copies the crate elsewhere.
+hidl-plugin-sdk = { path = "../../../../hidl-plugin-sdk" }

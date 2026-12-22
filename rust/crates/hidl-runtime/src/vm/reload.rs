@@ -1,0 +1,363 @@
+//! Checked VM transaction for the debugger's prepared module replacement.
+use super::*;
+use crate::{arena::Entry as Row, value::Kind};
+use hidl_compiler::{Resolution, bytecode::RelinkError};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug)]
+pub enum Error {
+    Busy,
+    Stale,
+    Module,
+    Compile(RelinkError),
+    Trap(Trap),
+    Global(String),
+    Field(String),
+    Shape(String),
+    Hook(Option<Fault>),
+    Initializer(Option<Fault>),
+}
+impl From<Trap> for Error {
+    fn from(e: Trap) -> Self {
+        Self::Trap(e)
+    }
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "reload failed: {self:?}")
+    }
+}
+impl std::error::Error for Error {}
+type Checked<T> = std::result::Result<T, Error>;
+
+pub struct Prepared {
+    base: Arc<Program>,
+    next: Arc<Program>,
+    file: usize,
+}
+#[derive(Debug, Default)]
+pub struct Report {
+    pub migrated: usize,
+    pub retained: usize,
+    pub hook: bool,
+}
+impl Vm {
+    /// The caller may compile while execution is paused, but publication is a
+    /// separate operation. File order is also the debugger's source index.
+    pub fn prepare_reload(&self, path: &str, res: &Resolution<'_>) -> Checked<Prepared> {
+        let base = self.current.as_ref().unwrap_or(&self.program);
+        let files = &base.mir().files;
+        let file = files
+            .values()
+            .position(|f| f.path == path)
+            .ok_or(Error::Module)?;
+        if files.len() != res.files.len()
+            || files
+                .values()
+                .zip(&res.files)
+                .enumerate()
+                .any(|(i, (a, b))| a.path != b.path || (i != file && a.text != b.source))
+        {
+            return Err(Error::Module);
+        }
+        let next = base.replacement(res).map_err(Error::Compile)?;
+        Ok(Prepared {
+            base: base.clone(),
+            next: Arc::new(next),
+            file,
+        })
+    }
+
+    pub fn apply_reload(&mut self, change: Prepared) -> Checked<Report> {
+        if self.status != Status::Ready
+            || self.steps != 0
+            || self.current.is_some()
+            || !self.frames.is_empty()
+            || self.initialized != self.program.mir().initializers.len()
+            || self.debug_fuel.is_some_and(|n| n != 0)
+        {
+            return Err(Error::Busy);
+        }
+        if !Arc::ptr_eq(&self.program, &change.base) {
+            return Err(Error::Stale);
+        }
+        let mut vm = Vm::from_shared_arc(change.next.clone(), self.limits)?;
+        // The candidate has no host callbacks or debugger fuel. Existing
+        // registrations stay with the live heap, including across rollback.
+        vm.heap.state = self.heap.state.clone();
+        vm.heap.branch = self.heap.branch;
+        vm.cancel = self.cancel.clone();
+        vm.core = self.core.clone();
+        vm.unit_context = self.unit_context;
+        vm.contracts = self.contracts.clone();
+        vm.functions[..self.functions.len()].clone_from_slice(&self.functions);
+        vm.globals[..self.globals.len()].clone_from_slice(&self.globals);
+        let path = &self.program.mir().files[Source(change.file as u32)].path;
+        let hook = vm.program.lookup(path, "on_reload");
+        let old = if hook.is_some() {
+            Some(self.old_globals(&mut vm.heap, change.file)?)
+        } else {
+            None
+        };
+        let mut report = Report::default();
+        let mut keep = BTreeSet::new();
+        for (&id, (_, name)) in vm.program.global_names() {
+            let slot = vm.program.global_slot(id);
+            keep.insert(slot);
+            if let Some(v) = &vm.globals[slot] {
+                vm.guard(v, vm.program.mir().globals[id].ty)
+                    .map_err(|_| Error::Global(name.clone()))?;
+                report.retained += 1;
+            }
+        }
+        for s in &self.suspended {
+            keep.extend(
+                s.program
+                    .global_names()
+                    .keys()
+                    .map(|&id| s.program.global_slot(id)),
+            );
+        }
+        for (i, slot) in vm.globals.iter_mut().enumerate() {
+            if !keep.contains(&i) {
+                *slot = None;
+            }
+        }
+        vm.migrating = true;
+        if report.retained != vm.program.global_names().len() {
+            if vm.initialize().is_err() || vm.fault.is_some() {
+                return Err(Error::Initializer(vm.fault));
+            }
+        } else {
+            vm.initialized = vm.program.mir().initializers.len();
+        }
+        vm.migrating = false;
+        let roots = self.globals.iter().flatten().cloned().chain(
+            self.suspended
+                .iter()
+                .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
+        );
+        let live = self.heap.reload_marks(roots)?;
+        vm.retag(&self.program)?;
+        let slab = &self.heap.state.slabs.objects;
+        for index in 0..slab.len {
+            let Row::Live(row) = slab.entry(index) else {
+                continue;
+            };
+            if !live[row.slot as usize] {
+                continue;
+            }
+            let Some(name) = row.data.shape() else {
+                continue;
+            };
+            let Some(before) = self.program.shapes().iter().find(|s| s.identity() == name) else {
+                continue;
+            };
+            if before.site.file != change.file {
+                continue;
+            }
+            let after = change
+                .next
+                .shapes()
+                .iter()
+                .find(|s| s.identity() == name)
+                .ok_or_else(|| Error::Shape(name.to_owned()))?;
+            vm.migrate_row(index, &row.data, before, after)?;
+            report.migrated += 1;
+        }
+        if let (Some(id), Some(old)) = (hook, old) {
+            if vm.call(id, &[old]).is_err() || vm.fault.is_some() {
+                return Err(Error::Hook(vm.fault));
+            }
+            report.hook = true;
+        }
+        self.program = vm.program;
+        // Compiled code belongs to the replaced program.
+        self.remove_native();
+        self.variant_names.clear();
+        // Counts of the replaced code no longer index the new code.
+        if self.counters.is_some() {
+            self.counters = None;
+            self.enable_counters();
+        }
+        self.globals = vm.globals;
+        self.functions = vm.functions;
+        self.initializer_bits = vm.initializer_bits;
+        self.literals = vm.literals;
+        self.field_positions = vm.field_positions;
+        self.field_ic = vm.field_ic;
+        self.contracts = vm.contracts;
+        self.initialized = vm.initialized;
+        self.heap.state = vm.heap.state;
+        self.publish_type_names();
+        self.fault = None;
+        self.debug_fuel = None;
+        Ok(report)
+    }
+
+    /// Class and variant numbers index the layouts of one program. Move every
+    /// tagged row to the replacement's numbers, and give a kept class its new
+    /// slot order: fields the class gained start null, dropped ones go last.
+    fn retag(&mut self, before: &Program) -> Checked<()> {
+        let program = self.program.clone();
+        for index in 0..self.heap.state.slabs.objects.len {
+            let Row::Live(row) = self.heap.state.slabs.objects.entry(index) else {
+                continue;
+            };
+            let Some(tag) = row.data.3 else { continue };
+            if tag & CLASS_TAG == 0 {
+                let next = row.data.shape().and_then(|shape| {
+                    let mut variants = program.enums().iter().flat_map(|e| &e.variants);
+                    variants.find(|v| v.identity == shape).map(|v| v.tag)
+                });
+                if next != Some(tag) {
+                    self.heap.state.slabs.objects[index].data.3 = next;
+                }
+                continue;
+            }
+            let id = (tag & !CLASS_TAG) as usize;
+            let next = before.classes().get(id).and_then(|old| {
+                let mut same = program.classes().iter().filter(|c| c.name == old.name);
+                same.next().filter(|_| same.next().is_none())
+            });
+            let Some(next) = next else {
+                self.heap.state.slabs.objects[index].data.3 = None;
+                continue;
+            };
+            let in_order = row.data.0.len() >= next.fields.len()
+                && row
+                    .data
+                    .0
+                    .iter()
+                    .zip(&next.fields)
+                    .all(|((key, _), (name, _))| key.as_str() == name);
+            if !in_order {
+                let mut rest = row.data.0.clone();
+                let mut slots = Vec::with_capacity(rest.len() + next.fields.len());
+                for (name, _) in &next.fields {
+                    slots.push(match rest.iter().position(|(k, _)| k.as_str() == name) {
+                        Some(at) => rest.remove(at),
+                        None => (self.heap.intern(name)?, Value::Null),
+                    });
+                }
+                slots.append(&mut rest);
+                let old = self.heap.state.slabs.objects[index].data.0.len();
+                let grown = (slots.len() - old) * size_of::<(Text, Value)>();
+                if self.heap.state.used + grown > self.heap.state.limit {
+                    return Err(Trap::HeapLimit.into());
+                }
+                self.heap.state.used += grown;
+                self.heap.state.slabs.objects[index].data.0 = slots;
+            }
+            self.heap.state.slabs.objects[index].data.3 = Some(CLASS_TAG | next.id);
+        }
+        Ok(())
+    }
+
+    fn migrate_row(
+        &mut self,
+        index: usize,
+        fields: &crate::Fields,
+        before: &hidl_compiler::shapes::Shape,
+        after: &hidl_compiler::shapes::Shape,
+    ) -> Checked<()> {
+        let input = self.heap.alloc_object()?;
+        let mut supplied = 0;
+        for (i, (key, v)) in fields.iter().enumerate() {
+            let key = key.as_str();
+            let mut value = v.clone();
+            if let Some(f) = after.field(key) {
+                match (f.ty.trim_end_matches('?'), v) {
+                    ("f64" | "float", Value::Int(n)) => value = Value::F64(*n as f64),
+                    ("f64" | "float", Value::F32(n)) => value = Value::F64(*n as f64),
+                    ("f32", Value::Int(n)) => value = Value::F32(*n as f32),
+                    _ => {}
+                }
+            } else if !after.open || before.field(key).is_some() {
+                continue;
+            }
+            self.heap.set_field(input, key, value)?;
+            supplied += usize::from(i < fields.supplied());
+        }
+        let converter = self
+            .program
+            .lookup(&after.module, &format!("<check:{}>", after.name))
+            .ok_or_else(|| Error::Shape(after.identity()))?;
+        let result = self.call(converter, &[Value::Object(input)]);
+        let output = match result {
+            Ok(Value::Object(h)) if self.fault.is_none() => h,
+            _ => {
+                let field = self
+                    .fault
+                    .as_ref()
+                    .and_then(|fault| after.fields.iter().find(|field| field.site == fault.site))
+                    .ok_or_else(|| Error::Shape(after.identity()))?;
+                return Err(Error::Field(format!("{}.{}", after.identity(), field.name)));
+            }
+        };
+        self.heap.mark_supplied(output, supplied)?;
+        let fresh = self.heap.state.table.lookup(Kind::Object, output.key)?;
+        // Exchange payloads only. Existing handles, aliases, cycles and
+        // aggregate heap accounting all remain valid.
+        let slab = &mut self.heap.state.slabs.objects;
+        let new = std::mem::take(&mut slab[fresh].data);
+        slab[fresh].data = std::mem::replace(&mut slab[index].data, new);
+        Ok(())
+    }
+
+    fn old_globals(&self, heap: &mut Heap, file: usize) -> Checked<Value> {
+        let root = heap.alloc_object()?;
+        let mut copies = BTreeMap::new();
+        let mut pending = vec![];
+        let mut copy =
+            |heap: &mut Heap, pending: &mut Vec<(Value, Value)>, v: &Value| -> Host<Value> {
+                self.heap.validate(v)?;
+                let Some((_, key)) = v.reference() else {
+                    return Ok(v.clone());
+                };
+                if let Some(value) = copies.get(&key.slot) {
+                    return Ok(Value::clone(value));
+                }
+                let clone = match v {
+                    Value::Object(_) => Value::Object(heap.alloc_object()?),
+                    Value::List(_) => Value::List(heap.alloc_list()?),
+                    Value::Tuple(_) => Value::Tuple(heap.alloc_list()?),
+                    Value::Map(_) => Value::Map(heap.alloc_map()?),
+                    _ => return Ok(v.clone()),
+                };
+                copies.insert(key.slot, clone.clone());
+                pending.push((v.clone(), clone.clone()));
+                Ok(clone)
+            };
+        for (&id, (f, name)) in self.program.global_names() {
+            if *f == file {
+                let value = copy(heap, &mut pending, self.global(id)?)?;
+                heap.set_field(root, name, value)?;
+            }
+        }
+        while let Some((src, dst)) = pending.pop() {
+            match (src, dst) {
+                (Value::Object(a), Value::Object(b)) => {
+                    for (k, v) in self.heap.object(a)?.iter() {
+                        let value = copy(heap, &mut pending, v)?;
+                        heap.set_field(b, k.as_str(), value)?;
+                    }
+                }
+                (Value::Map(a), Value::Map(b)) => {
+                    for (k, v) in self.heap.map(a)?.iter() {
+                        let value = copy(heap, &mut pending, v)?;
+                        heap.map_insert(b, k.as_str(), value)?;
+                    }
+                }
+                (Value::List(a), Value::List(b)) | (Value::Tuple(a), Value::Tuple(b)) => {
+                    for v in self.heap.list(a)? {
+                        let value = copy(heap, &mut pending, v)?;
+                        heap.push(b, value)?;
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+        Ok(Value::Object(root))
+    }
+}

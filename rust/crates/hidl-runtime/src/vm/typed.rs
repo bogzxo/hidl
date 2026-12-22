@@ -1,0 +1,287 @@
+//! Typed instructions of the register VM: fixed class slots, packed buffers,
+//! vector lanes and integer-tagged variants. The native tiers implement the
+//! same rules, so a change here needs its counterpart in `hidl-native`.
+use super::*;
+use crate::{Buffer, Object, buffer::BufferData};
+use hidl_compiler::mir::BufferElem;
+
+/// Set in [`crate::Fields::variant_tag`] for class instances. The low bits are
+/// the class ID. Enum tags number the variants of a module and never reach it.
+pub const CLASS_TAG: u32 = 1 << 31;
+
+const fn elem(e: BufferElem) -> crate::buffer::BufferElem {
+    match e {
+        BufferElem::U8 => crate::buffer::BufferElem::U8,
+        BufferElem::Int => crate::buffer::BufferElem::Int,
+        BufferElem::F32 => crate::buffer::BufferElem::F32,
+        BufferElem::F64 => crate::buffer::BufferElem::F64,
+    }
+}
+
+/// Whether `v` needs no further check to be a `ty`. Only types that one tag
+/// comparison decides; `false` means "ask [`Vm::guard`]".
+#[inline]
+pub(super) fn plainly(v: &Value, ty: Type) -> bool {
+    matches!(
+        (v, ty),
+        (Value::Int(_), Type::Int)
+            | (Value::F32(_), Type::F32)
+            | (Value::F64(_), Type::F64)
+            | (Value::Bool(_), Type::Bool)
+            | (Value::Vec2(_), Type::Vec2)
+            | (Value::Vec3(_), Type::Vec3)
+            | (Value::Vec4(_), Type::Vec4)
+            | (Value::Text(_), Type::Str)
+    ) || ty == Type::Dynamic
+}
+
+impl Vm {
+    /// Allocate an instance with every declared slot of `class` present, null
+    /// and in layout order, so a slot index never moves afterwards.
+    pub(super) fn alloc_instance(&mut self, class: u32) -> Result<Handle<Object>> {
+        let program = self.program.clone();
+        let layout = program
+            .classes()
+            .get(class as usize)
+            .ok_or(Reason::Invalid)?;
+        Ok(self.heap.alloc_class(
+            layout.fields.iter().map(|(name, _)| name.as_str()),
+            layout.methods.len(),
+            CLASS_TAG | class,
+        )?)
+    }
+
+    /// An instance of the class, or any object that has all of its fields (a
+    /// copy that crossed a thread boundary, or a row from before a reload).
+    pub(super) fn is_instance(&self, h: Handle<Object>, class: u32) -> Result<bool> {
+        let fields = self.heap.object(h)?;
+        if fields.variant_tag() == Some(CLASS_TAG | class) {
+            return Ok(true);
+        }
+        let layout = self
+            .program
+            .classes()
+            .get(class as usize)
+            .ok_or(Reason::Invalid)?;
+        Ok(fields.shape().is_none()
+            && layout
+                .fields
+                .iter()
+                .all(|(name, _)| fields.get(name).is_some()))
+    }
+
+    pub(super) fn load_slot(&self, p: &Program, v: &Value, class: u32, slot: u16) -> Result<Value> {
+        let (name, ty) = p
+            .classes()
+            .get(class as usize)
+            .and_then(|c| c.fields.get(slot as usize))
+            .ok_or(Reason::Invalid)?;
+        let Value::Object(h) = v else {
+            return Err(Reason::Member(name.clone()));
+        };
+        let fields = self.heap.object(*h)?;
+        let value = match fields.slots().get(slot as usize) {
+            Some((key, value)) if key.as_str() == name.as_str() => value,
+            _ => fields
+                .get(name)
+                .ok_or_else(|| Reason::Member(name.clone()))?,
+        };
+        if !plainly(value, *ty) {
+            self.guard(value, *ty)?;
+        }
+        Ok(scalar_clone(value))
+    }
+
+    pub(super) fn store_slot(
+        &mut self,
+        p: &Program,
+        base: usize,
+        [obj, val]: [Reg; 2],
+        class: u32,
+        slot: u16,
+    ) -> Result<()> {
+        let Value::Object(h) = self.regs[base + obj as usize] else {
+            return Err(Reason::Invalid);
+        };
+        let value = scalar_clone(&self.regs[base + val as usize]);
+        self.put_slot(p, &Value::Object(h), class, slot, value)
+    }
+
+    pub(super) fn put_slot(
+        &mut self,
+        p: &Program,
+        v: &Value,
+        class: u32,
+        slot: u16,
+        value: Value,
+    ) -> Result<()> {
+        let &Value::Object(h) = v else {
+            return Err(Reason::Invalid);
+        };
+        let (name, _) = p
+            .classes()
+            .get(class as usize)
+            .and_then(|c| c.fields.get(slot as usize))
+            .ok_or(Reason::Invalid)?;
+        let direct = self
+            .heap
+            .object(h)?
+            .slots()
+            .get(slot as usize)
+            .is_some_and(|(key, _)| key.as_str() == name.as_str());
+        if direct {
+            self.heap.set_slot(h, slot as usize, value)?;
+        } else {
+            self.heap.set_field(h, name, value)?;
+        }
+        Ok(())
+    }
+
+    fn element(&self, h: Handle<Buffer>, e: BufferElem, i: i64) -> Result<(&BufferData, usize)> {
+        let data = self.heap.buffer(h)?;
+        if data.elem != elem(e) {
+            return Err(Reason::Invalid);
+        }
+        let length = data.len();
+        let index = usize::try_from(i)
+            .ok()
+            .filter(|&n| n < length)
+            .ok_or(Reason::Bounds { index: i, length })?;
+        Ok((data, index))
+    }
+
+    #[inline]
+    pub(super) fn buf_load(&self, buf: &Value, index: &Value, e: BufferElem) -> Result<Value> {
+        let (&Value::Buffer(h), &Value::Int(i)) = (buf, index) else {
+            return Err(Reason::Invalid);
+        };
+        let (data, index) = self.element(h, e, i)?;
+        Ok(match e {
+            BufferElem::F32 => Value::F32(data.get_f32(index)?),
+            BufferElem::F64 => Value::F64(data.get_f64(index)?),
+            BufferElem::Int => Value::Int(data.get_i64(index)?),
+            BufferElem::U8 => data.get(index)?,
+        })
+    }
+
+    #[inline]
+    pub(super) fn buf_store(&mut self, base: usize, regs: [Reg; 3], e: BufferElem) -> Result<()> {
+        let [buf, index, val] = regs.map(|r| &self.regs[base + r as usize]);
+        let (&Value::Buffer(h), &Value::Int(i)) = (buf, index) else {
+            return Err(Reason::Invalid);
+        };
+        let value = scalar_clone(val);
+        let (_, index) = self.element(h, e, i)?;
+        self.heap.buffer_mut(h)?.set(index, &value)?;
+        Ok(())
+    }
+
+    pub(super) fn make_variant(
+        &mut self,
+        p: &Program,
+        base: usize,
+        args: &[Reg],
+        enum_id: u32,
+        tag: u32,
+    ) -> Result<Value> {
+        // The registers are only read here, so lend them out of `self`.
+        let regs = std::mem::take(&mut self.regs);
+        let payload = args.iter().map(|&r| scalar_clone(&regs[base + r as usize]));
+        let made = self.alloc_variant(p, enum_id, tag, payload);
+        self.regs = regs;
+        made.map(Value::Object)
+    }
+
+    pub(super) fn alloc_variant(
+        &mut self,
+        p: &Program,
+        enum_id: u32,
+        tag: u32,
+        payload: impl ExactSizeIterator<Item = Value>,
+    ) -> Result<Handle<Object>> {
+        let index = tag as usize;
+        if self.variant_names.len() <= index {
+            self.variant_names.resize(index + 1, None);
+        }
+        let identity = match &self.variant_names[index] {
+            Some(name) => name.clone(),
+            None => {
+                let variant = p
+                    .enums()
+                    .get(enum_id as usize)
+                    .and_then(|e| e.variants.iter().find(|v| v.tag == tag))
+                    .ok_or(Reason::Invalid)?;
+                let name = self.heap.intern(&variant.identity)?;
+                self.variant_names[index] = Some(name.clone());
+                name
+            }
+        };
+        let mut entries = Vec::new();
+        entries
+            .try_reserve_exact(payload.len())
+            .map_err(|_| Reason::Heap)?;
+        for (index, value) in payload.enumerate() {
+            let key = match self.variant_keys.get(index) {
+                Some(key) => key.clone(),
+                None => self.heap.intern(&format!("$hidl.{index}"))?,
+            };
+            entries.push((key, value));
+        }
+        Ok(self.heap.alloc_sealed(entries, identity, tag)?)
+    }
+
+    /// Integer comparison for a row this program tagged. A row without a tag
+    /// (decoded from another isolate) still carries its nominal identity.
+    #[inline]
+    pub(super) fn variant_is(&self, p: &Program, v: &Value, tag: u32) -> Result<bool> {
+        let Value::Object(h) = v else {
+            return Ok(false);
+        };
+        let fields = self.heap.object(*h)?;
+        if let Some(own) = fields.variant_tag() {
+            return Ok(own == tag);
+        }
+        Ok(fields.shape().is_some_and(|shape| {
+            p.enums()
+                .iter()
+                .flat_map(|e| &e.variants)
+                .any(|v| v.tag == tag && v.identity == shape)
+        }))
+    }
+
+    #[inline]
+    pub(super) fn variant_payload(&self, v: &Value, index: u16) -> Result<Value> {
+        let missing = || Reason::Member(format!("$hidl.{index}"));
+        let Value::Object(h) = v else {
+            return Err(missing());
+        };
+        let (_, value) = self
+            .heap
+            .object(*h)?
+            .slots()
+            .get(index as usize)
+            .ok_or_else(missing)?;
+        Ok(scalar_clone(value))
+    }
+
+    /// Push the callee's frame. The verifier matched every argument type with
+    /// its parameter, and a typed register only holds a value of its type.
+    pub(super) fn call_static(
+        &mut self,
+        p: &Program,
+        base: usize,
+        target: FnId,
+        args: &[Reg],
+    ) -> Result<()> {
+        let f = p.entry(target).ok_or(Reason::Invalid)?;
+        if args.len() != f.inputs.len() || self.is_initializer(target) {
+            return Err(Reason::Invalid);
+        }
+        let dest = self.regs.len();
+        self.push(target, f)?;
+        for (&arg, &r) in args.iter().zip(&f.inputs) {
+            self.regs[dest + r as usize] = scalar_clone(&self.regs[base + arg as usize]);
+        }
+        Ok(())
+    }
+}

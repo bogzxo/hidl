@@ -1,0 +1,64 @@
+name: HIDL Rust syntax, compiler and runtime
+
+on:
+  push:
+    paths: ["rust/**", "docs/agent/**", "docs/spec/v1/**", ".github/workflows/hidl-runtime.yml"]
+  pull_request:
+    paths: ["rust/**", "docs/agent/**", "docs/spec/v1/**", ".github/workflows/hidl-runtime.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fmt --all --check
+      - run: cargo +stable check --workspace --locked --all-targets
+      - run: cargo +stable clippy --workspace --locked --all-targets --all-features -- -D warnings
+      - run: cargo +stable doc --workspace --locked --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Test syntax, formatter, resolution, shapes, MIR, VM, collector and binding compile failures
+        run: cargo +stable test --workspace --locked
+      - name: Check host bindings without the VM
+        run: cargo +stable check --locked -p hidl-runtime --no-default-features --features bindings
+      - name: Execute VM conformance in Debug, Dev and Release and list pending cases
+        run: cargo +stable run --locked -p hidl-conformance -- --available
+      - name: Print raw observations and trap traces
+        run: cargo +stable run --locked -p hidl-conformance -- --raw
+      - name: Check C3 without interpreter or compiler
+        run: cargo +stable check --locked -p hidl-runtime --no-default-features --features aot
+      - name: Test standalone collector without the VM
+        run: cargo +stable test --locked -p hidl-runtime --no-default-features --features aot --test collection
+      - run: cargo +stable test --workspace --locked --release
+        env:
+          HIDL_FUZZ_CASES: "250000"
+      - if: runner.os == 'Linux'
+        run: rustup target add --toolchain stable wasm32-unknown-unknown
+      - if: runner.os == 'Linux'
+        run: cargo +stable check --workspace --locked --target wasm32-unknown-unknown
+
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal --component miri,rust-src
+      - run: cargo +nightly miri setup
+      - run: cargo +nightly miri test -p hidl-runtime --locked
+      - run: cargo +nightly miri test -p hidl-bind --locked --test exports
+      - run: cargo +nightly miri test -p hidl-syntax --locked --test syntax --test fuzz --test goldens
+      - run: cargo +nightly miri test -p hidl-syntax --locked --test format -- --skip corpus
+      - name: Check resolution and MIR under Miri
+        run: cargo +nightly miri test -p hidl-compiler --locked --tests

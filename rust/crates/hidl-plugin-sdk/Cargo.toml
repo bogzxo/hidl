@@ -1,0 +1,18 @@
+# This manifest is deliberately self-contained (no workspace inheritance): `hidl plugin
+# build` embeds it and writes it into the user's project.
+[package]
+name = "hidl-plugin-sdk"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+base64 = "0.22"
+serde_json = "1"
+
+# `unsafe` is confined to the small `abi` module, which opts back in.
+[lints.rust]
+unsafe_code = "deny"

@@ -1,0 +1,10 @@
+union Hit { blocked(chip: int), landed(damage: int), whiffed }
+func damage(hit: Hit): int {
+    hit switch {
+        landed(n) when n > 100 => 100,
+        landed(n) => n,
+        blocked(chip) => chip,
+        whiffed => 0,
+    }
+}
+let score = damage(Hit.landed(120));

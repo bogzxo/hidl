@@ -1,0 +1,20 @@
+[package]
+name = "hidl-bind"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hidl"
+proc-macro = true
+
+[dependencies]
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
+
+[dev-dependencies]
+hidl-runtime = { path = "../hidl-runtime", default-features = false, features = ["bindings"] }
+
+[lints]
+workspace = true

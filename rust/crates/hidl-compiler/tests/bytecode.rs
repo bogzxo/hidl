@@ -1,0 +1,107 @@
+use hidl_compiler::{
+    Module, Profile,
+    bytecode::{Code, CompileError},
+    compile, emit,
+    mir::{self, FnId},
+};
+fn program(source: &str) -> hidl_compiler::Program {
+    let program: hidl_compiler::Program = compile(
+        &[Module {
+            path: "main.hor",
+            source,
+        }],
+        Profile::Debug,
+    );
+    assert!(program.error().is_none(), "{:?}", program.error());
+    program
+}
+
+#[test]
+fn compiler_validates_before_emission_and_preserves_each_pc() {
+    let src = "func choose(a: bool, b: int): int => a ? b+1 : b/2; let answer=choose(true, 8);";
+    let p = program(src);
+    for (id, f) in p.mir().functions.iter() {
+        let e = p.entry(id).unwrap();
+        assert_eq!(p.debug_info(id), Some(e.debug_info.as_slice()));
+        assert_eq!(e.code.len(), f.insts.len() + f.blocks.len());
+        assert_eq!(e.debug_info.len(), e.code.len());
+        let mut pc = 0;
+        for block in f.blocks.values() {
+            for &inst in &block.insts {
+                assert_eq!(e.debug_info[pc].span, f.insts[inst].span);
+                pc += 1;
+            }
+            assert_eq!(e.debug_info[pc].span, block.end.as_ref().unwrap().span);
+            pc += 1;
+        }
+        for site in &e.debug_info {
+            assert_eq!(site.file, 0);
+            assert!(site.span.text(src).is_some());
+        }
+    }
+    let mut invalid = p.mir().clone();
+    invalid.functions[FnId(1)].blocks[mir::Block(0)].end = None;
+    assert!(matches!(
+        emit(invalid, Profile::Dev),
+        Err(CompileError::Verify(_))
+    ));
+}
+
+#[test]
+fn stable_qualified_table_and_linear_scan_reuse() {
+    let p = program("func chain(x:int): int { let a=()=>x;let b=()=>x; a()+b()+1+2+3+4+5+6+7+8 }");
+    assert_eq!(p.lookup("main.hor", "chain"), Some(FnId(1)));
+    assert_eq!(p.lookup("other.hor", "chain"), None);
+    let nested = &p.bytecode()[2..];
+    assert_eq!(nested.len(), 2);
+    assert_ne!(nested[0].name, nested[1].name);
+    for e in nested {
+        assert!(e.name.starts_with("chain::"));
+        assert_eq!(e.version, 1);
+    }
+    let f = p.entry(FnId(1)).unwrap();
+    assert!(f.registers < p.mir().functions[FnId(1)].values.len() / 2);
+}
+
+#[test]
+fn every_copy_and_branch_stays_in_its_frame() {
+    let p = program(
+        "func f(x:int): int {var a=1;var b=2;for (i in 0..x) { let c=a; a=b;b=c; if(i==1)continue; b+=i; } a-b}",
+    );
+    let entry = p.entry(FnId(1)).unwrap();
+    let mut copies = 0;
+    for op in &entry.code {
+        let edges = match op {
+            Code::BranchDirect(r, pcs) => {
+                assert!((*r as usize) < entry.registers);
+                assert!(pcs.iter().all(|&pc| (pc as usize) < entry.code.len()));
+                continue;
+            }
+            Code::Jump(e) => std::slice::from_ref(e),
+            Code::Branch(_, arms) => arms.as_slice(),
+            _ => continue,
+        };
+        for edge in edges {
+            assert!((edge.pc as usize) < entry.code.len());
+            for &(a, b) in &edge.copies {
+                assert!(a != b && (a as usize) < entry.registers && (b as usize) < entry.registers);
+                copies += 1;
+            }
+        }
+    }
+    assert!(copies > 0);
+}
+
+#[test]
+fn expanded_ops_survive_mir_text() {
+    for src in [
+        "let v = [1, 2];",
+        "let v = 3.2.1; let xs:list<int> = [1,2,3]; let x = xs[^1]; let y = xs[1..^0];",
+        "func f(x:dynamic): int => await x;",
+        "let m:map<text, int>={k:1}; m[\"b\"]=2; for(k,v in m){let a=new {key:k}; let b=new {...a,value:v};}",
+    ] {
+        let p = program(src);
+        let text = mir::print(p.mir()).unwrap();
+        assert_eq!(mir::parse(&text).unwrap(), *p.mir());
+    }
+}

@@ -1,0 +1,371 @@
+use super::*;
+use crate::List;
+use hidl_compiler::mir::Element;
+
+impl Vm {
+    pub(super) fn equal_structural(&self, l: &Value, r: &Value) -> Result<bool> {
+        let mut todo = vec![(l, r)];
+        let mut compared = std::collections::BTreeSet::new();
+        while let Some((a, b)) = todo.pop() {
+            self.heap.validate(a)?;
+            self.heap.validate(b)?;
+            if let (Value::Tuple(l), Value::Tuple(r)) = (a, b) {
+                let x = self.heap.list(*l)?;
+                let y = self.heap.list(*r)?;
+                if x.len() != y.len() {
+                    return Ok(false);
+                }
+                if compared.insert((l.key.slot, r.key.slot)) {
+                    todo.extend(x.iter().zip(y).rev());
+                }
+                continue;
+            }
+            let (Value::Object(a), Value::Object(b)) = (a, b) else {
+                if self.binary(hidl_compiler::mir::Binary::Eq, a, b)? != Value::Bool(true) {
+                    return Ok(false);
+                }
+                continue;
+            };
+            let x = self.heap.object(*a)?;
+            let y = self.heap.object(*b)?;
+            if x.shape().is_none() || y.shape().is_none() {
+                if a != b {
+                    return Ok(false);
+                }
+                continue;
+            }
+            if !compared.insert((a.key.slot, b.key.slot)) {
+                continue;
+            }
+            if x.shape() != y.shape() || x.iter().len() != y.iter().len() {
+                return Ok(false);
+            }
+            for (k, l) in x.0.iter().rev() {
+                let Some(r) = y.get(k.as_str()) else {
+                    return Ok(false);
+                };
+                todo.push((l, r));
+            }
+        }
+        Ok(true)
+    }
+    // Retain the typed boundary across dynamic aliases. A recycled slot
+    // only inherits a contract if the full generational handle agrees.
+    pub(super) fn check_collection(&self, v: &Value, expected: Type) -> Result<()> {
+        // Every write since the contract was made went through `check_write` or
+        // a typed instruction, so the elements need no second look.
+        if self.has_contract(v, expected) {
+            return Ok(());
+        }
+        match (v, expected) {
+            (Value::Map(h), Type::Map(e)) => {
+                for (_, item) in self.heap.map(*h)?.iter() {
+                    self.guard(item, e.ty())?;
+                }
+            }
+            (Value::List(h), Type::List(e)) => {
+                for item in self.heap.list(*h)? {
+                    self.guard(item, e.ty())?;
+                }
+            }
+            _ => {
+                return Err(Reason::Boundary {
+                    expected,
+                    actual: Type::Dynamic,
+                });
+            }
+        }
+        let slot = v.reference().unwrap().1.slot;
+        let mut types = self.contracts.borrow_mut();
+        if let Some((handle, old)) = types.get(&slot)
+            && handle == v
+            && *old != expected
+        {
+            return Err(Reason::Boundary {
+                expected,
+                actual: *old,
+            });
+        }
+        types.insert(slot, (v.clone(), expected));
+        Ok(())
+    }
+    fn has_contract(&self, v: &Value, expected: Type) -> bool {
+        v.reference().is_some_and(|(_, key)| {
+            self.contracts
+                .borrow()
+                .get(&key.slot)
+                .is_some_and(|(handle, ty)| *ty == expected && handle == v)
+        })
+    }
+    /// Record the element type of a list that was just made from elements
+    /// whose types are known.
+    fn sign(&mut self, h: Handle<List>, el: Element) -> Value {
+        let list = Value::List(h);
+        let entry = (list.clone(), Type::List(el));
+        self.contracts.get_mut().insert(h.key.slot, entry);
+        list
+    }
+    pub(super) fn list_new(
+        &mut self,
+        el: Element,
+        items: impl ExactSizeIterator<Item = Value>,
+    ) -> Result<Value> {
+        let h = self.heap.list_literal(items)?;
+        Ok(self.sign(h, el))
+    }
+    pub(super) fn list_copy(&mut self, list: &Value, el: Element) -> Result<Value> {
+        let &Value::List(h) = list else {
+            return Err(Reason::Invalid);
+        };
+        let items = self.heap.list(h)?.to_vec();
+        let h = self.heap.list_from(items)?;
+        Ok(self.sign(h, el))
+    }
+    pub(super) fn list_len(&self, list: &Value) -> Result<i64> {
+        let &Value::List(h) = list else {
+            return Err(Reason::Invalid);
+        };
+        Ok(self.heap.list(h)?.len() as i64)
+    }
+    /// The host may have written anything into the list, so the element is
+    /// checked against the type the reader was compiled for.
+    pub(super) fn list_get(&self, list: &Value, index: i64, ty: Type) -> Result<Value> {
+        let &Value::List(h) = list else {
+            return Err(Reason::Invalid);
+        };
+        let items = self.heap.list(h)?;
+        let length = items.len();
+        let value = usize::try_from(index)
+            .ok()
+            .and_then(|i| items.get(i))
+            .ok_or(Reason::Bounds { index, length })?;
+        if !typed::plainly(value, ty) {
+            self.guard(value, ty)?;
+        }
+        Ok(scalar_clone(value))
+    }
+    pub(super) fn list_put(&mut self, list: &Value, index: i64, value: Value) -> Result<()> {
+        let &Value::List(h) = list else {
+            return Err(Reason::Invalid);
+        };
+        let length = self.heap.list(h)?.len();
+        let i = usize::try_from(index)
+            .ok()
+            .filter(|&i| i < length)
+            .ok_or(Reason::Bounds { index, length })?;
+        Ok(self.heap.list_set(h, i, value)?)
+    }
+    pub(super) fn list_push(&mut self, list: &Value, value: Value) -> Result<()> {
+        let &Value::List(h) = list else {
+            return Err(Reason::Invalid);
+        };
+        Ok(self.heap.push(h, value)?)
+    }
+    /// The bound method for `name` on a value only known to be a list at run
+    /// time, or `None` when this is not such a method.
+    pub(super) fn list_method(&mut self, v: &Value, name: &str) -> Option<Result<Value>> {
+        if !matches!(v, Value::List(_)) || !matches!(name, "push" | "pop" | "remove") {
+            return None;
+        }
+        Some(
+            self.heap
+                .alloc_bound_list(v.clone(), name)
+                .map(Value::Closure)
+                .map_err(Reason::from),
+        )
+    }
+    /// Call a method made by [`Vm::list_method`].
+    pub(super) fn call_bound_list(
+        &mut self,
+        h: Handle<Closure>,
+        args: &[Value],
+    ) -> Result<Value> {
+        let [list, name] = self.heap.closure(h)?.captures[..] else {
+            return Err(Reason::Invalid);
+        };
+        let list = self.heap.cell(list)?.clone();
+        let Value::Text(name) = self.heap.cell(name)?.clone() else {
+            return Err(Reason::Invalid);
+        };
+        let Value::List(items) = list else {
+            return Err(Reason::Invalid);
+        };
+        match (name.as_str(), args) {
+            ("push", [value]) => {
+                self.check_write(&list, value)?;
+                self.heap.push(items, value.clone())?;
+                Ok(Value::Null)
+            }
+            // `None` and a bad index fault like reading past the end.
+            ("pop", []) => {
+                let length = self.heap.list(items)?.len();
+                self.heap.pop(items)?.ok_or(Reason::Bounds { index: -1, length })
+            }
+            ("remove", &[Value::Int(index)]) => {
+                let length = self.heap.list(items)?.len();
+                let removed = match usize::try_from(index) {
+                    Ok(i) => self.heap.remove_at(items, i)?,
+                    Err(_) => None,
+                };
+                removed.ok_or(Reason::Bounds { index, length })
+            }
+            _ => Err(Reason::Invalid),
+        }
+    }
+    /// Faults like reading `xs[^1]` when the list is empty.
+    pub(super) fn list_pop(&mut self, list: &Value, ty: Type) -> Result<Value> {
+        let last = self.list_len(list)? - 1;
+        let value = self.list_get(list, last, ty)?;
+        let &Value::List(h) = list else {
+            return Err(Reason::Invalid);
+        };
+        self.heap.pop(h)?;
+        Ok(value)
+    }
+    pub(super) fn check_write(&self, target: &Value, value: &Value) -> Result<()> {
+        self.heap.validate(target)?;
+        if let Some((_, key)) = target.reference()
+            && let Some((handle, Type::Map(el) | Type::List(el))) =
+                self.contracts.borrow().get(&key.slot)
+            && handle == target
+        {
+            self.guard(value, el.ty())?;
+        }
+        Ok(())
+    }
+    pub(super) fn put(&mut self, target: Value, key: Value, value: Value) -> Result<()> {
+        self.check_write(&target, &value)?;
+        match (target, key) {
+            (Value::Buffer(h), Value::Int(i)) => {
+                let len = self.heap.buffer(h)?.len();
+                let idx = usize::try_from(i)
+                    .ok()
+                    .filter(|&j| j < len)
+                    .ok_or(Reason::Bounds {
+                        index: i,
+                        length: len,
+                    })?;
+                self.heap.buffer_mut(h)?.set(idx, &value)?;
+            }
+            (Value::Object(h), Value::Text(k)) => {
+                self.heap.set_field(h, k.as_str(), value)?;
+            }
+            (Value::Map(h), Value::Text(k)) => {
+                self.heap.map_insert(h, k.as_str(), value)?;
+            }
+            (Value::List(h), Value::Int(index)) => {
+                let length = self.heap.list(h)?.len();
+                let i = usize::try_from(index)
+                    .ok()
+                    .filter(|&i| i < length)
+                    .ok_or(Reason::Bounds { index, length })?;
+                self.heap.list_set(h, i, value)?;
+            }
+            _ => return Err(Reason::Invalid),
+        }
+        Ok(())
+    }
+    fn fields(&self, source: &Value) -> Result<&crate::Fields> {
+        Ok(match source {
+            Value::Map(h) => self.heap.map(*h)?,
+            Value::Object(h) => self.heap.object(*h)?,
+            _ => return Err(Reason::Invalid),
+        })
+    }
+    pub(super) fn spread(&mut self, target: Value, source: Value) -> Result<()> {
+        let fields = self.fields(&source)?.clone();
+        for (k, v) in fields.0 {
+            self.put(target.clone(), Value::Text(k), v)?;
+        }
+        Ok(())
+    }
+    /// `[key, value, key, value, ...]`, which is what `for` walks.
+    pub(super) fn entries(&mut self, source: Value) -> Result<Value> {
+        let entries = if let Value::Frozen(h) = source {
+            self.frozen_entries(h)?
+        } else if let Value::List(h) | Value::Tuple(h) = source {
+            self.heap
+                .list(h)?
+                .iter()
+                .enumerate()
+                .flat_map(|(i, v)| [Value::Int(i as i64), v.clone()])
+                .collect()
+        } else {
+            self.fields(&source)?
+                .iter()
+                .flat_map(|(k, v)| [Value::Text(k.clone()), v.clone()])
+                .collect()
+        };
+        Ok(Value::List(self.heap.list_from(entries)?))
+    }
+    fn frozen_entries(&mut self, h: Handle<crate::Frozen>) -> Result<Vec<Value>> {
+        use crate::frozen::FrozenNode;
+        let frozen = self.heap.frozen(h)?.clone();
+        let keys: Vec<Value> = match frozen.segment.node(frozen.root) {
+            Some(FrozenNode::List { len, .. } | FrozenNode::Tuple { len, .. }) => {
+                (0..i64::from(*len)).map(Value::Int).collect()
+            }
+            Some(&FrozenNode::Object { start, len, .. } | &FrozenNode::Map { start, len }) => frozen
+                .segment
+                .entry_slice(start, len)
+                .iter()
+                .map(|&(key, len, _)| Value::Text(frozen.segment.str_slice(key, len).into()))
+                .collect(),
+            _ => return Err(Reason::Invalid),
+        };
+        let mut entries = Vec::with_capacity(keys.len() * 2);
+        for key in keys {
+            let value = self.frozen_index(h, &key)?;
+            entries.push(key);
+            entries.push(value);
+        }
+        Ok(entries)
+    }
+    pub(super) fn slice(
+        &mut self,
+        v: Value,
+        a: Value,
+        b: Value,
+        ra: bool,
+        rb: bool,
+    ) -> Result<Value> {
+        let length = match &v {
+            Value::List(h) => self.heap.list(*h)?.len(),
+            Value::Text(s) => s.as_str().chars().count(),
+            _ => return Err(Reason::Invalid),
+        };
+        let bound = |x, reverse, default| match x {
+            Value::Null => Ok(default),
+            Value::Int(index) => {
+                let n = usize::try_from(index)
+                    .ok()
+                    .filter(|&i| i <= length)
+                    .ok_or(Reason::Bounds { index, length })?;
+                Ok(if reverse { length - n } else { n })
+            }
+            _ => Err(Reason::Invalid),
+        };
+        let lo = bound(a, ra, 0)?;
+        let hi = bound(b, rb, length)?;
+        if lo > hi {
+            return Err(Reason::Bounds {
+                index: lo as i64,
+                length: hi,
+            });
+        }
+        match v {
+            Value::List(h) => Ok(Value::List(
+                self.heap.list_from(self.heap.list(h)?[lo..hi].to_vec())?,
+            )),
+            Value::Text(s) => Ok(Value::Text(
+                s.as_str()
+                    .chars()
+                    .skip(lo)
+                    .take(hi - lo)
+                    .collect::<String>()
+                    .into(),
+            )),
+            _ => Err(Reason::Invalid),
+        }
+    }
+}

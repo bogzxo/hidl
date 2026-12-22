@@ -1,0 +1,53 @@
+id	context	phase	code	anchor	decisions	expectation
+arithmetic	script	pass	-	-	SD11 SD13 SD42 SD43 I8	wrap() returns i64 minimum. ratio(-7, 3) truncates to -2. bounded(5) is true.
+numbers	script	pass	-	-	Q6 I8	whole int 1, fraction float 1.0, exponent float 1000, scaled float 0.25, small f32 0.25, narrow f32 0.5, whole_div int 2, real_div float 2.5, mixed and wide float 1.25.
+overflow	script	pass	-	-	Q6 I8	negated and divided wrap to i64 minimum. product is -2. rem is 0. floating is positive infinity.
+remainder_zero	script	trap	V001	x % y	Q6 I8 I4	Integer remainder by zero traps at the operator.
+integer_range	script	check	T009	9223372036854775808	Q6 I8	Positive literal exceeds i64 maximum. Arithmetic overflow alone wraps.
+fraction_int	script	check	T009	1.0	Q6	Explicit int target cannot silently truncate a float literal.
+moves	strict	pass	-	-	SD2 SD5 SD15 SD16 SD17 SD19 SD21 SD22 SD23 SD27 SD28 SD33 SD37 D10 F3 F8 F32 F34	jab.active is 3fr. Defaults read startup. Table builds two Moves in row order.
+layout	ui	pass	-	-	SD4 SD10 SD15 SD16 SD31 SD33 SD34 SD35 SD36 SD39 SD40 SD46 F1 F2 F5 F12	Named title uses welcome.title. Conditional and generated children preserve order. Binding targets state.filter.
+panel	ui	pass	-	-	F1 F2 D14 SD13	Code-behind resolves title through the paired layout contract.
+theme	ui	pass	-	-	SD1 SD2 SD7 SD8 SD9 SD14 SD17 SD27 SD32 SD34 SD44 F4 F8 F9	Swizzles retain lane order. Stops use increasing offsets. Width is 764.
+locales	locales	pass	-	-	SD3 SD4 SD30 F5	One selects singular. Three selects other. Braces around the output are literal.
+paths	script	pass	-	-	SD6 SD11 SD21 SD42 I12	sum returns 9 for [1, 4, 5, 8]. Entries iterate b then a.
+pipeline	script	pass	-	-	SD3 SD18 SD26 SD41 SD42	Implicit it binds to the current element. Rows contain only nonempty names.
+await	effects	pass	-	-	SD24 SD38 SD45 D6 I3 F24	The resumed callback sees the incremented counter. A failed read supplies offline.
+settings	script	pass	-	-	SD20 SD21 D10 D14	Layer applies the last explicit value. The new object retains the original extra entry.
+match	strict	pass	-	-	SD25 D14	damage distinguishes guarded and unguarded unions. Whiff returns 0.
+behavior	strict	pass	-	-	D14 SD12 SD13 SD14 SD38	Only take can raise on_hit. The subscriber observes 7. reset is package-visible.
+types	strict	pass	-	-	D14 SD21 SD23	Generic argument inferred from hero. Sealed override returns 2. Extension doubles it.
+imports	package	pass	-	-	D14 SD12 SD13 F10	Only the selected public type and names from Support enter scope. next is a checked reference.
+legacy_path	standalone	pass	-	-	SD12 D14	Standalone file import resolves a public declaration relative to this source.
+nullable	strict	pass	-	-	D10 I9 SD45	Typed read is dominated by the null check. An invalid dynamic cast returns zero.
+versioned	migration	pass	-	-	F19 SD10	The declared step constructs version 3 data. Current input skips migration.
+project	project	pass	-	-	D14 D15 D16 SD10 SD27 SD28	Read static manifest without build effects. DebugTools excluded only on iOS. Trace option defaults false.
+staged	project	pass	-	-	D13 D15 D16 SD10 SD11	With trace disabled, trace is absent. Native identifies the selected target. main returns 6.
+macros	meta	pass	-	-	D15 D16 SD27 SD28	Spliced identifier names the generated member. twice evaluates its argument once. Generation is lazy.
+references	references	pass	-	-	D16 F6 F10 SD29	All paths resolve against typed generated namespaces. Previous startup is read at the release tag.
+units	script	pass	-	-	SD2 F8	Half a second equals 500ms. Angles, frames, relative lengths and points retain dimensions.
+records	script	pass	-	-	SD11 SD18	Extract first and second, loop until first reaches second, carry remaining fields into result.
+bad_hex	script	lex	L002	0x	SD1 SD34	Hex prefix requires digits.
+bad_escape	script	lex	L003	\q	SD3	Unsupported escape.
+old_directive	script	lex	L001	#	SD10	Directive marker is invalid.
+comma	ui	parse	P002	0.02	SD9 F4	Insert a comma before 0.02. Preserve next.
+properties	script	parse	P002	width	SD16	Insert a comma before width.
+semicolon	script	parse	P002	var	SD16	Insert a semicolon before var.
+unclosed	script	parse	P001	;	SD13	Insert the closing parenthesis before the semicolon. Recover next.
+bad_splice	meta	parse	P006	`	D15	Splice outside quote.
+unknown	script	resolve	R001	movez	D16	Suggest moves.
+visibility	package	resolve	R002	secret	D14 SD12	The private helper is invisible to another file.
+unchecked	checked	warn	W001	x	D10 D14	Unconstrained parameter defaults to dynamic. Return is known.
+untyped	strict	check	T001	x	D10 D14	Constrain the parameter or spell dynamic.
+null_read	strict	check	T002	value.n	D14	A nullable path requires refinement.
+misspelled	script	check	T003	cancle	D10 SD37	Suggest cancel at the key.
+unit_mix	script	check	T004	12fr + 1s	SD2 F8	Frames require an explicit frame rate.
+bad_motion	script	check	T005	"0P"	SD5 F32	Zero is outside the direction alphabet.
+missing_case	strict	check	T006	switch	SD25 D14	Report missing held.
+bad_ref	references	check	T007	"release"	D16 SD29	The first argument requires a Git tag reference.
+table_width	script	check	T008	| 1 |	SD19 F34	The row is short by one cell.
+denied	effects	comptime	C001	clock()	D11 D15	Ambient clock reads are forbidden even when granted to runtime.
+budget	script	comptime	C002	while	D15 I6	A compile-time step budget stops the loop. Include spin in the trace.
+div_zero	script	trap	V001	a / b	I4 I8	Calling divide through the initializer traps even in Release.
+cast	strict	trap	V002	raw as int	I4 I9	A host-supplied text value fails at the cast in every profile.
+bounds	script	trap	V003	xs[^0]	I4	End is not an element.

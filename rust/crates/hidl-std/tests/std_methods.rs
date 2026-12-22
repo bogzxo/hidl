@@ -1,0 +1,197 @@
+//! How scripts reach the library: module aliases, shadowing, bound handle methods,
+//! capability gating and recoverable host failures.
+use hidl_compiler::{Module, Profile, STD_MODULES, try_compile};
+use hidl_runtime::{Trap, Value as V, Vm, bindings::Error, vm::Reason};
+use hidl_std::{Capabilities, install};
+
+const PROFILES: [Profile; 3] = [Profile::Debug, Profile::Dev, Profile::Release];
+
+fn vm(source: &str, profile: Profile, capabilities: Capabilities) -> Vm {
+    let program = try_compile(
+        &[Module {
+            path: "test.hor",
+            source,
+        }],
+        profile,
+    )
+    .unwrap();
+    let mut vm = Vm::load(program).unwrap();
+    install(&mut vm, capabilities).unwrap();
+    vm
+}
+
+fn call(vm: &mut Vm, name: &str, args: &[V]) -> Result<V, Trap> {
+    let id = vm.program().lookup("test.hor", name).unwrap();
+    vm.call(id, args)
+}
+
+fn text(value: &str) -> V {
+    V::Text(value.into())
+}
+
+#[test]
+fn every_alias_names_a_module_of_the_library() {
+    let catalog = hidl_std::catalog();
+    for module in STD_MODULES {
+        assert!(
+            catalog.iter().any(|entry| entry.module == *module),
+            "{module}"
+        );
+    }
+}
+
+#[test]
+fn modules_have_short_and_qualified_names() {
+    let source = r#"
+        func names() => core.json.stringify([
+            std.path.stem("a.txt"),
+            path.stem("b.txt"),
+            core.path.stem("c.txt"),
+            std.math.sqrt(4.0) == math.sqrt(4.0),
+        ]);
+        func output() {
+            print("a");
+            println("b");
+            std.println("c");
+        }
+    "#;
+    for profile in PROFILES {
+        let mut vm = vm(source, profile, Capabilities::default());
+        assert_eq!(
+            call(&mut vm, "names", &[]),
+            Ok(text(r#"["a","b","c",true]"#)),
+            "{profile:?} {:?}",
+            vm.fault()
+        );
+        call(&mut vm, "output", &[]).unwrap();
+        assert_eq!(vm.take_output(), "ab\nc\n", "{profile:?}");
+    }
+}
+
+#[test]
+fn declarations_shadow_the_aliases() {
+    let source = r#"
+        func env() => 3;
+        func shadow(regex: int) {
+            let time = 5;
+            let print = regex;
+            env() + time + print
+        }
+    "#;
+    for profile in PROFILES {
+        let mut vm = vm(source, profile, Capabilities::default());
+        assert_eq!(
+            call(&mut vm, "shadow", &[V::Int(10)]),
+            Ok(V::Int(18)),
+            "{profile:?} {:?}",
+            vm.fault()
+        );
+    }
+}
+
+#[test]
+fn handle_methods_are_bound_to_their_handle() {
+    let source = r#"
+        func apply(action: dynamic) => action();
+        func methods() {
+            let listener = net.tcp_listen("127.0.0.1:0");
+            let stored = listener.local_addr;
+            let seen = [
+                listener.kind,
+                listener.local_addr() == listener.addr,
+                stored() == listener.addr,
+                apply(listener.local_addr) == listener.addr,
+                net.tcp_listener_local_addr(listener) == listener.addr,
+            ];
+            listener.close();
+            let after = try listener.accept(10) else "closed";
+            core.json.stringify([seen, after])
+        }
+    "#;
+    for profile in PROFILES {
+        let mut capabilities = Capabilities::default();
+        capabilities.net = true;
+        let mut vm = vm(source, profile, capabilities);
+        assert_eq!(
+            call(&mut vm, "methods", &[]),
+            Ok(text(r#"[["TcpListener",true,true,true,true],"closed"]"#)),
+            "{profile:?} {:?}",
+            vm.fault()
+        );
+    }
+}
+
+#[test]
+fn an_ungranted_function_does_not_exist() {
+    let source = r#"
+        func pure() => path.stem("a.b");
+        func files() => try fs.exists(".") else "denied";
+        func others() => core.json.stringify([
+            try time.now_ms() else "denied",
+            try env.os() else "denied",
+            try process.id() else "denied",
+            try crypto.random_float() else "denied",
+            try ffi.plugin("x") else "denied",
+            try net.tcp_listen("127.0.0.1:0") else "denied",
+            try path.absolute("a") else "denied",
+        ]);
+        func unguarded() => fs.exists(".");
+    "#;
+    for profile in PROFILES {
+        let mut sandbox = vm(source, profile, Capabilities::default());
+        assert_eq!(call(&mut sandbox, "pure", &[]), Ok(text("a")));
+        assert_eq!(
+            call(&mut sandbox, "files", &[]),
+            Ok(text("denied")),
+            "{profile:?} {:?}",
+            sandbox.fault()
+        );
+        assert_eq!(
+            call(&mut sandbox, "others", &[]),
+            Ok(text(
+                r#"["denied","denied","denied","denied","denied","denied","denied"]"#
+            )),
+            "{profile:?} {:?}",
+            sandbox.fault()
+        );
+        // Only the Debug profile also returns an error; the others return `null` and
+        // keep the fault until the tick ends.
+        let _ = call(&mut sandbox, "unguarded", &[]);
+        assert!(sandbox.fault().is_some(), "{profile:?}");
+
+        let mut capabilities = Capabilities::default();
+        capabilities.fs = true;
+        let mut granted = vm(source, profile, capabilities);
+        assert_eq!(call(&mut granted, "files", &[]), Ok(V::Bool(true)));
+    }
+}
+
+#[test]
+fn host_failures_carry_a_message_and_can_be_recovered() {
+    let source = r#"
+        func read(file: text) => fs.read_text(file);
+        func recover(file: text) => try fs.read_text(file) else "fallback";
+    "#;
+    let file = text("hidl-std-no-such-file");
+    for profile in PROFILES {
+        let mut capabilities = Capabilities::default();
+        capabilities.fs = true;
+        let mut vm = vm(source, profile, capabilities);
+        assert_eq!(
+            call(&mut vm, "recover", std::slice::from_ref(&file)),
+            Ok(text("fallback")),
+            "{profile:?} {:?}",
+            vm.fault()
+        );
+        let _ = call(&mut vm, "read", std::slice::from_ref(&file));
+        let reason = vm.fault().map(|fault| &fault.reason);
+        assert!(
+            matches!(
+                reason,
+                Some(Reason::Host { error: Error::Failed(message), .. })
+                    if message.starts_with("fs.read_text: hidl-std-no-such-file")
+            ),
+            "{profile:?} {reason:?}"
+        );
+    }
+}

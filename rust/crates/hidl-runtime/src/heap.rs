@@ -1,0 +1,1102 @@
+use crate::{
+    Buffer, Cell, Closure, Coroutine, Frozen, Handle, List, Map, Object, Task, Text, Trap, Value,
+    arena::{Row, Slab, Slot, Table, fresh_branch},
+    buffer::{BufferData, BufferSlot},
+    frozen::FrozenRef,
+    task::TaskHandleData,
+    value::Kind,
+};
+use std::collections::BTreeSet;
+
+/// Insertion order is authoritative. Replacing a value keeps its position.
+#[derive(Clone, Default)]
+pub struct Fields(
+    pub(crate) Vec<(Text, Value)>,
+    pub(crate) Option<Text>,
+    pub(crate) Option<u32>,
+    pub(crate) Option<u32>,
+);
+
+impl Fields {
+    pub fn supplied(&self) -> usize {
+        self.2.map_or(self.0.len(), |n| n as usize)
+    }
+    pub fn shape(&self) -> Option<&str> {
+        self.1.as_ref().map(Text::as_str)
+    }
+    /// Integer discriminant tag for compiled enum/union variants (`O(1)` `u32 == u32`).
+    #[inline]
+    pub fn variant_tag(&self) -> Option<u32> {
+        self.3
+    }
+    /// Direct slice of positional `(key, value)` slots.
+    #[inline]
+    pub fn slots(&self) -> &[(Text, Value)] {
+        &self.0
+    }
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Text, &Value)> {
+        self.0.iter().map(|(key, value)| (key, value))
+    }
+
+    #[inline]
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.iter()
+            .find(|(name, _)| name.as_str() == key)
+            .map(|(_, value)| value)
+    }
+
+    fn index(&self, key: &str) -> Option<usize> {
+        self.0.iter().position(|(name, _)| name.as_str() == key)
+    }
+
+    fn bytes(&self) -> usize {
+        self.0.len() * size_of::<(Text, Value)>()
+            + self.0.iter().map(|(_, v)| v.extra()).sum::<usize>()
+    }
+}
+
+#[derive(Clone)]
+pub struct ClosureData {
+    pub function: u32,
+    pub captures: Vec<Handle<Cell>>,
+}
+
+impl ClosureData {
+    /// `function` of a host method bound to its receiver. The captures are two
+    /// cells: the receiver, then the export name as text.
+    pub const BOUND_HOST: u32 = u32::MAX - 1;
+    /// `function` of `push`, `pop` or `remove` bound to a list, for a receiver
+    /// whose type is only known at run time. The captures are two cells: the
+    /// list, then the method name as text.
+    pub const BOUND_LIST: u32 = u32::MAX - 2;
+}
+
+#[derive(Clone)]
+pub struct CoroutineData {
+    pub function: u32,
+    pub version: u32,
+    pub pc: u32,
+    pub stack: Vec<Value>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Slabs {
+    pub objects: Slab<Fields>,
+    pub maps: Slab<Fields>,
+    pub lists: Slab<Vec<Value>>,
+    pub cells: Slab<Value>,
+    pub closures: Slab<ClosureData>,
+    pub coroutines: Slab<CoroutineData>,
+    pub frozens: Slab<FrozenRef>,
+    pub buffers: Slab<BufferSlot>,
+    pub tasks: Slab<TaskHandleData>,
+}
+
+#[derive(Clone)]
+pub(crate) struct State {
+    pub table: Table,
+    pub slabs: Slabs,
+    pub names: BTreeSet<Text>,
+    pub used: usize,
+    pub limit: usize,
+    pub gc_interval: std::num::NonZeroU64,
+    pub fixed_interval: bool,
+    pub last_gc: u64,
+    pub random_stream: (i64, i64),
+    // Generational GC state (WP-2.7) — strictly deterministic and never wall-clock driven (I13).
+    pub nursery: Vec<u32>,
+    pub remembered: Vec<u32>,
+    pub remembered_bits: Vec<bool>,
+    pub gc_phase: crate::gc::GcPhase,
+    pub gc_step_budget: usize,
+    pub gc_worklist: Vec<(Kind, usize)>,
+    pub gc_marks: Vec<bool>,
+    pub gc_sweep_cursor: usize,
+    pub compact_threshold: f32,
+}
+
+/// Single-threaded script world. All reference stores pass through this API.
+pub struct Heap {
+    // Empty allocation only. No values, semantic state, or snapshot data.
+    #[cfg(feature = "vm")]
+    spare_lists: Vec<Vec<Value>>,
+    pub(crate) roots: crate::gc::Roots,
+    pub(crate) managed: bool,
+    pub(crate) world: u32,
+    pub(crate) branch: u32,
+    pub(crate) state: State,
+    // Host-only heap inspector telemetry (excluded from snapshot bytes).
+    pub(crate) alloc_site_line: u32,
+    pub(crate) alloc_counts_by_line: std::collections::BTreeMap<u32, u64>,
+    pub(crate) minor_collections: u64,
+    pub(crate) major_collections: u64,
+    pub(crate) compactions: u64,
+    pub(crate) compacted_rows: u64,
+    // Host-only script output (`core.print`, `core.log.*`), never written to
+    // stdout by the library: the host drains it to its own sink (a terminal,
+    // a DAP `output` event, a recorder). Excluded from snapshots.
+    output: String,
+    output_dropped: u64,
+    // Names of the loaded program's nominal types, for host callbacks that only
+    // see the heap. Derived from the program, so excluded from snapshots.
+    type_names: Option<std::sync::Arc<crate::TypeNames>>,
+}
+
+/// Pending script output a host has not drained yet, at most.
+pub const OUTPUT_LIMIT: usize = 1 << 20;
+
+fn values_bytes(values: &[Value]) -> Result<usize, Trap> {
+    values.iter().try_fold(size_of_val(values), |size, value| {
+        size.checked_add(value.extra()).ok_or(Trap::HeapLimit)
+    })
+}
+
+fn name_bytes(name: &str) -> usize {
+    size_of::<Text>() + size_of::<String>() + 2 * size_of::<usize>() + name.len()
+}
+
+// Objects and text-keyed maps have distinct handle types and slabs,
+// but share the same key interning, store checks and ordering rules.
+macro_rules! fields_api {
+    ($kind:ident, $slab:ident, $alloc:ident, $read:ident, $set:ident, $remove:ident) => {
+        pub fn $alloc(&mut self) -> Result<Handle<$kind>, Trap> {
+            self.allocate(Kind::$kind, |s| &mut s.$slab, Fields::default(), 0)
+        }
+
+        #[inline]
+        pub fn $read(&self, handle: Handle<$kind>) -> Result<&Fields, Trap> {
+            let row = self.state.table.lookup(Kind::$kind, handle.key)?;
+            Ok(&self.state.slabs.$slab[row].data)
+        }
+
+        pub fn $set(
+            &mut self,
+            handle: Handle<$kind>,
+            name: &str,
+            value: Value,
+        ) -> Result<(), Trap> {
+            let row = self.state.table.lookup(Kind::$kind, handle.key)?;
+            self.validate(&value)?;
+            let fields = &self.state.slabs.$slab[row].data;
+            if fields.1.is_some() {
+                return Err(Trap::ReadOnlyRecord);
+            }
+            if let Some(index) = fields.index(name) {
+                let used = self.adjust(fields.0[index].1.extra(), value.extra())?;
+                // A replaced method: calls through the class tag assume the
+                // declared ones, so this instance is looked up by name now.
+                if matches!(fields.0[index].1, Value::Closure(_)) {
+                    self.state.slabs.$slab[row].data.3 = None;
+                }
+                self.state.slabs.$slab[row].data.0[index].1 = value.clone();
+                self.state.used = used;
+            } else {
+                let bytes = size_of::<(Text, Value)>() + value.extra();
+                let (used, existing) = self.plan_intern(name, bytes)?;
+                self.state.slabs.$slab[row].data.0.try_reserve(1)?;
+                // No fallible steps after the key becomes visible.
+                let key = self.commit_intern(name, existing);
+                self.state.slabs.$slab[row]
+                    .data
+                    .0
+                    .push((key, value.clone()));
+                self.state.used = used;
+            }
+            self.write_barrier(handle.key.slot, &value);
+            Ok(())
+        }
+
+        pub fn $remove(
+            &mut self,
+            handle: Handle<$kind>,
+            name: &str,
+        ) -> Result<Option<Value>, Trap> {
+            let row = self.state.table.lookup(Kind::$kind, handle.key)?;
+            let fields = &mut self.state.slabs.$slab[row].data;
+            if fields.1.is_some() {
+                return Err(Trap::ReadOnlyRecord);
+            }
+            let Some(index) = fields.index(name) else {
+                return Ok(None);
+            };
+            let (_, value) = fields.0.remove(index);
+            // The slots moved.
+            fields.3 = None;
+            self.state.used -= size_of::<(Text, Value)>() + value.extra();
+            Ok(Some(value))
+        }
+    };
+}
+
+impl Heap {
+    /// The seed belongs to the VM world. Any external seed source must be
+    /// recorded by its host before calling this method.
+    pub fn seed_random(&mut self, seed: i64) {
+        self.state.random_stream = (seed, 0)
+    }
+    pub fn next_random_position(&mut self) -> (i64, i64) {
+        let current = self.state.random_stream;
+        self.state.random_stream.1 = current.1.wrapping_add(1);
+        current
+    }
+    #[cfg(feature = "vm")]
+    pub(crate) fn mark_supplied(&mut self, h: Handle<Object>, count: usize) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Object, h.key)?;
+        let fields = &mut self.state.slabs.objects[row].data;
+        if count > fields.0.len() {
+            return Err(Trap::InvalidProgram);
+        }
+        fields.2 = if count == fields.0.len() {
+            None
+        } else {
+            Some(count.try_into().map_err(|_| Trap::InvalidProgram)?)
+        };
+        Ok(())
+    }
+    #[cfg(feature = "vm")]
+    pub(crate) fn seal_record(&mut self, h: Handle<Object>, name: &str) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Object, h.key)?;
+        let identity = self.intern(name)?;
+        self.state.slabs.objects[row].data.1 = Some(identity);
+        Ok(())
+    }
+    /// Seal a newly populated object with a shape identity and optional supplied-field count.
+    pub fn seal_object(
+        &mut self,
+        h: Handle<Object>,
+        shape: &str,
+        supplied: Option<u32>,
+    ) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Object, h.key)?;
+        if self.state.slabs.objects[row].data.1.is_some() {
+            return Err(Trap::ReadOnlyRecord);
+        }
+        if supplied.is_some_and(|n| n as usize > self.state.slabs.objects[row].data.0.len()) {
+            return Err(Trap::OutOfBounds);
+        }
+        let identity = self.intern(shape)?;
+        let fields = &mut self.state.slabs.objects[row].data;
+        fields.1 = Some(identity);
+        fields.2 = supplied;
+        Ok(())
+    }
+    /// A logical cap on table slots, live rows, entries and string/vector storage.
+    /// Snapshots are owned by the host and outside this budget.
+    pub fn with_limit(bytes: usize) -> Result<Self, Trap> {
+        let world = fresh_branch()?;
+        Ok(Self {
+            world,
+            roots: Default::default(),
+            managed: false,
+            #[cfg(feature = "vm")]
+            spare_lists: vec![],
+            branch: world,
+            state: State {
+                table: Table::default(),
+                slabs: Slabs::default(),
+                names: BTreeSet::new(),
+                used: 0,
+                limit: bytes,
+                last_gc: 0,
+                random_stream: (0, 0),
+                fixed_interval: false,
+                gc_interval: std::num::NonZeroU64::new((bytes / 1024).clamp(1, 8192) as u64)
+                    .unwrap(),
+                nursery: Vec::new(),
+                remembered: Vec::new(),
+                remembered_bits: Vec::new(),
+                gc_phase: crate::gc::GcPhase::Idle,
+                gc_step_budget: crate::gc::DEFAULT_OLD_GC_BUDGET,
+                gc_worklist: Vec::new(),
+                gc_marks: Vec::new(),
+                gc_sweep_cursor: 0,
+                compact_threshold: 0.5,
+            },
+            alloc_site_line: 0,
+            alloc_counts_by_line: std::collections::BTreeMap::new(),
+            minor_collections: 0,
+            major_collections: 0,
+            compactions: 0,
+            compacted_rows: 0,
+            output: String::new(),
+            output_dropped: 0,
+            type_names: None,
+        })
+    }
+
+    /// Append script output for the host. Past [`OUTPUT_LIMIT`] undrained
+    /// bytes, writes are counted in [`Self::output_dropped`] instead.
+    pub fn write_output(&mut self, text: &str) {
+        if self.output.len().saturating_add(text.len()) > OUTPUT_LIMIT {
+            self.output_dropped = self.output_dropped.saturating_add(1);
+            return;
+        }
+        self.output.push_str(text);
+    }
+
+    /// Names of the program's classes, shape records and enum variants, when a
+    /// VM has published them.
+    pub fn type_names(&self) -> Option<&crate::TypeNames> {
+        self.type_names.as_deref()
+    }
+
+    /// Publish the nominal type names of the program that uses this heap.
+    pub fn set_type_names(&mut self, names: std::sync::Arc<crate::TypeNames>) {
+        self.type_names = Some(names);
+    }
+
+    /// A function value that calls the host export `export` with `receiver` as
+    /// its first argument.
+    pub fn alloc_bound_host(
+        &mut self,
+        receiver: Value,
+        export: &'static str,
+    ) -> Result<Handle<Closure>, Trap> {
+        let receiver = self.alloc_cell(receiver)?;
+        let name = self.alloc_cell(Value::Text(export.into()))?;
+        self.alloc_closure(ClosureData {
+            function: ClosureData::BOUND_HOST,
+            captures: vec![receiver, name],
+        })
+    }
+
+    /// The function value of `list.name`, see [`ClosureData::BOUND_LIST`].
+    #[cfg(feature = "vm")]
+    pub(crate) fn alloc_bound_list(
+        &mut self,
+        list: Value,
+        name: &str,
+    ) -> Result<Handle<Closure>, Trap> {
+        let list = self.alloc_cell(list)?;
+        let name = self.alloc_cell(Value::Text(name.into()))?;
+        self.alloc_closure(ClosureData {
+            function: ClosureData::BOUND_LIST,
+            captures: vec![list, name],
+        })
+    }
+
+    /// Remove and return the element at `index`, `None` when out of bounds.
+    pub fn remove_at(
+        &mut self,
+        handle: Handle<List>,
+        index: usize,
+    ) -> Result<Option<Value>, Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        let data = &mut self.state.slabs.lists[row].data;
+        if index >= data.len() {
+            return Ok(None);
+        }
+        let value = data.remove(index);
+        self.state.used = self.adjust(size_of::<Value>() + value.extra(), 0)?;
+        Ok(Some(value))
+    }
+
+    /// Drain everything scripts wrote since the last call.
+    pub fn take_output(&mut self) -> String {
+        std::mem::take(&mut self.output)
+    }
+
+    /// Writes refused because the host did not drain the output.
+    pub fn output_dropped(&self) -> u64 {
+        self.output_dropped
+    }
+
+    pub fn used_bytes(&self) -> usize {
+        self.state.used
+    }
+
+    pub fn allocations(&self) -> u64 {
+        self.state.table.allocations
+    }
+
+    fn adjust(&self, removed: usize, added: usize) -> Result<usize, Trap> {
+        self.state
+            .used
+            .checked_sub(removed)
+            .and_then(|used| used.checked_add(added))
+            .filter(|&n| n <= self.state.limit)
+            .ok_or(Trap::HeapLimit)
+    }
+
+    fn allocate<T, D: Clone>(
+        &mut self,
+        kind: Kind,
+        slab: fn(&mut Slabs) -> &mut Slab<D>,
+        data: D,
+        extra: usize,
+    ) -> Result<Handle<T>, Trap> {
+        let slot = if self.state.table.free.is_none() {
+            size_of::<Slot>()
+        } else {
+            0
+        };
+        let bytes = (slot + size_of::<Row<D>>())
+            .checked_add(extra)
+            .ok_or(Trap::HeapLimit)?;
+        let used = self.adjust(0, bytes)?;
+        let h = self
+            .state
+            .table
+            .insert(self.branch, kind, slab(&mut self.state.slabs), data)?;
+        self.state.used = used;
+        self.state.nursery.push(h.key.slot);
+        if self.alloc_site_line != 0 {
+            *self
+                .alloc_counts_by_line
+                .entry(self.alloc_site_line)
+                .or_insert(0) += 1;
+        }
+        Ok(h)
+    }
+
+    /// Intern identifiers and keys for the lifetime of this world's state.
+    /// Ordinary text values need no entry in the name pool.
+    pub fn intern(&mut self, name: &str) -> Result<Text, Trap> {
+        let (used, existing) = self.plan_intern(name, 0)?;
+        let text = self.commit_intern(name, existing);
+        self.state.used = used;
+        Ok(text)
+    }
+
+    // Charge a new name and its first use together. A failed reservation
+    // must leave both the intern pool and the destination unchanged.
+    fn plan_intern(&self, name: &str, entry: usize) -> Result<(usize, Option<Text>), Trap> {
+        let existing = self.state.names.get(name);
+        let total = if existing.is_some() {
+            entry
+        } else {
+            entry.checked_add(name_bytes(name)).ok_or(Trap::HeapLimit)?
+        };
+        Ok((self.adjust(0, total)?, existing.cloned()))
+    }
+
+    fn commit_intern(&mut self, name: &str, existing: Option<Text>) -> Text {
+        existing.unwrap_or_else(|| {
+            let text = Text::from(name);
+            self.state.names.insert(text.clone());
+            text
+        })
+    }
+
+    /// Check just this value, as on a reference store or dereference.
+    /// Use [Self::validate_graph] to inspect all reachable edges.
+    #[inline]
+    pub fn validate(&self, value: &Value) -> Result<(), Trap> {
+        if let Some((kind, key)) = value.reference() {
+            self.state.table.lookup(kind, key)?;
+        }
+        Ok(())
+    }
+
+    /// Check a host-supplied graph without recursion or changes to heap state.
+    /// A released target may still be mentioned by a live container.
+    /// Check every edge before deduplicating live slots, including when a
+    /// stale edge and a valid edge refer to the same reused slot.
+    /// Uses temporary host storage proportional to the table size.
+    ///
+    /// ```
+    /// use hidl_runtime::{Heap, Trap, Value};
+    /// let mut heap = Heap::with_limit(4096)?;
+    /// let parent = heap.alloc_list()?;
+    /// let child = heap.alloc_cell(Value::List(parent))?;
+    /// heap.push(parent, Value::Cell(child))?;
+    /// let root = Value::List(parent);
+    /// heap.validate_graph(&root)?;
+    /// heap.release(&Value::Cell(child))?;
+    /// heap.validate(&root)?;
+    /// assert_eq!(heap.validate_graph(&root), Err(Trap::StaleHandle));
+    /// # Ok::<(), Trap>(())
+    /// ```
+    pub fn validate_graph(&self, root: &Value) -> Result<(), Trap> {
+        if root.reference().is_none() {
+            return Ok(());
+        }
+        self.trace(std::iter::once(root.clone()), true).map(|_| ())
+    }
+
+    pub(crate) fn trace(
+        &self,
+        roots: impl Iterator<Item = Value>,
+        strict: bool,
+    ) -> Result<Vec<bool>, Trap> {
+        let table = &self.state.table;
+        let mut visited = Vec::new();
+        visited.try_reserve_exact(table.slots.len())?;
+        visited.resize(table.slots.len(), false);
+        let mut pending = Vec::new();
+        // Bound the initial work list by the number of distinct slots.
+        pending.try_reserve_exact(roots.size_hint().0.min(table.slots.len()))?;
+        let mut enqueue = |pending: &mut Vec<(Kind, usize)>, value: &Value| -> Result<(), Trap> {
+            if let Some((kind, key)) = value.reference() {
+                // A host release or restore can leave stale edges. They cannot
+                // retain a newer allocation even if its slot is already marked.
+                let row = match table.lookup(kind, key) {
+                    Err(Trap::StaleHandle) if !strict => return Ok(()),
+                    result => result?,
+                };
+                if !visited[key.slot as usize] {
+                    pending.try_reserve(1)?;
+                    pending.push((kind, row));
+                    visited[key.slot as usize] = true;
+                }
+            }
+            Ok(())
+        };
+        for root in roots {
+            enqueue(&mut pending, &root)?;
+        }
+        let slabs = &self.state.slabs;
+        while let Some((kind, row)) = pending.pop() {
+            let mut check = |value: &Value| enqueue(&mut pending, value);
+            match kind {
+                Kind::Object => slabs.objects[row]
+                    .data
+                    .iter()
+                    .try_for_each(|(_, v)| check(v))?,
+                Kind::Map => slabs.maps[row]
+                    .data
+                    .iter()
+                    .try_for_each(|(_, v)| check(v))?,
+                Kind::List => slabs.lists[row].data.iter().try_for_each(check)?,
+                Kind::Cell => check(&slabs.cells[row].data)?,
+                Kind::Closure => {
+                    for &cell in &slabs.closures[row].data.captures {
+                        check(&Value::Cell(cell))?;
+                    }
+                }
+                Kind::Coroutine => slabs.coroutines[row]
+                    .data
+                    .stack
+                    .iter()
+                    .try_for_each(check)?,
+                Kind::Frozen | Kind::Buffer | Kind::Task => {}
+            }
+        }
+        Ok(visited)
+    }
+
+    fields_api!(
+        Object,
+        objects,
+        alloc_object,
+        object,
+        set_field,
+        remove_field
+    );
+    fields_api!(Map, maps, alloc_map, map, map_insert, map_remove);
+
+    /// Resolve a field's positional slot index on an object so subsequent
+    /// [`Self::get_slot`] / [`Self::set_slot`] calls bypass linear name scans.
+    #[inline]
+    pub fn resolve_slot(&self, obj: Handle<Object>, name: &str) -> Option<usize> {
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        self.state.slabs.objects[row].data.index(name)
+    }
+
+    /// Read an object field directly by positional slot index (O(1), no string scan).
+    #[inline]
+    pub fn get_slot(&self, obj: Handle<Object>, slot: usize) -> Option<&Value> {
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        self.state.slabs.objects[row]
+            .data
+            .0
+            .get(slot)
+            .map(|(_, value)| value)
+    }
+
+    /// Write an object field directly by positional slot index (O(1), no string scan).
+    #[inline]
+    pub fn set_slot(&mut self, obj: Handle<Object>, slot: usize, value: Value) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Object, obj.key)?;
+        if value.is_reference() {
+            self.validate(&value)?;
+        }
+        let fields = &self.state.slabs.objects[row].data;
+        if fields.1.is_some() {
+            return Err(Trap::ReadOnlyRecord);
+        }
+        let old = fields.0.get(slot).ok_or(Trap::OutOfBounds)?;
+        let used = self.adjust(old.1.extra(), value.extra())?;
+        let is_ref = value.is_reference();
+        self.state.slabs.objects[row].data.0[slot].1 = value.clone();
+        self.state.used = used;
+        if is_ref {
+            self.write_barrier(obj.key.slot, &value);
+        }
+        Ok(())
+    }
+
+    /// Pre-allocate an object with `count` positional slots initialized to `Value::Null`.
+    pub fn alloc_slots(&mut self, count: usize) -> Result<Handle<Object>, Trap> {
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(count)?;
+        let empty = Text::from("");
+        for _ in 0..count {
+            entries.push((empty.clone(), Value::Null));
+        }
+        let extra = count
+            .checked_mul(size_of::<(Text, Value)>())
+            .ok_or(Trap::HeapLimit)?;
+        self.allocate(
+            Kind::Object,
+            |s| &mut s.objects,
+            Fields(entries, None, None, None),
+            extra,
+        )
+    }
+
+    /// Allocate a class instance: every named slot present and null, the class
+    /// tag stamped, and room for its methods so construction does not regrow.
+    #[cfg(feature = "vm")]
+    pub(crate) fn alloc_class<'a>(
+        &mut self,
+        names: impl ExactSizeIterator<Item = &'a str>,
+        methods: usize,
+        tag: u32,
+    ) -> Result<Handle<Object>, Trap> {
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(names.len() + methods)?;
+        for name in names {
+            entries.push((self.intern(name)?, Value::Null));
+        }
+        let extra = entries.len() * size_of::<(Text, Value)>();
+        self.allocate(
+            Kind::Object,
+            |s| &mut s.objects,
+            Fields(entries, None, None, Some(tag)),
+            extra,
+        )
+    }
+
+    /// Every slot of an instance whose tag is exactly `tag`, declared fields
+    /// first, or `None` for anything else. At least `count` slots exist.
+    #[doc(hidden)]
+    #[inline]
+    pub fn tagged_slots(
+        &mut self,
+        obj: Handle<Object>,
+        tag: u32,
+        count: usize,
+    ) -> Option<&mut [(Text, Value)]> {
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        let fields = &self.state.slabs.objects[row].data;
+        if fields.3 != Some(tag) || fields.0.len() < count || fields.1.is_some() {
+            return None;
+        }
+        Some(&mut self.state.slabs.objects[row].data.0)
+    }
+
+    /// Allocate a sealed record in one step.
+    #[cfg(feature = "vm")]
+    pub(crate) fn alloc_sealed(
+        &mut self,
+        entries: Vec<(Text, Value)>,
+        identity: Text,
+        tag: u32,
+    ) -> Result<Handle<Object>, Trap> {
+        for (_, value) in &entries {
+            self.validate(value)?;
+        }
+        let fields = Fields(entries, Some(identity), None, Some(tag));
+        let extra = fields.bytes();
+        self.allocate(Kind::Object, |s| &mut s.objects, fields, extra)
+    }
+
+    /// Read a positional slot with minimal overhead (alias for [`Self::get_slot`]).
+    #[inline]
+    pub fn get_slot_fast(&self, obj: Handle<Object>, slot: usize) -> Option<&Value> {
+        self.get_slot(obj, slot)
+    }
+
+    /// Write a positional slot with minimal overhead (alias for [`Self::set_slot`]).
+    #[inline]
+    pub fn set_slot_fast(
+        &mut self,
+        obj: Handle<Object>,
+        slot: usize,
+        value: Value,
+    ) -> Result<(), Trap> {
+        self.set_slot(obj, slot, value)
+    }
+
+    /// Read the integer variant discriminant tag on an object (`O(1)` `u32` compare).
+    #[inline]
+    pub fn variant_tag(&self, obj: Handle<Object>) -> Option<u32> {
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        self.state.slabs.objects[row].data.3
+    }
+
+    /// Stamp an integer variant discriminant tag onto an object.
+    #[inline]
+    pub fn set_variant_tag(&mut self, obj: Handle<Object>, tag: u32) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Object, obj.key)?;
+        self.state.slabs.objects[row].data.3 = Some(tag);
+        Ok(())
+    }
+
+    /// Fast typed `f32` read from a `Buffer<f32>` handle without `Value` boxing.
+    #[inline]
+    pub fn buffer_get_f32(&self, handle: Handle<Buffer>, index: usize) -> Result<f32, Trap> {
+        self.buffer(handle)?.get_f32(index)
+    }
+
+    /// Fast typed `f32` write to a `Buffer<f32>` handle without `Value` boxing.
+    #[inline]
+    pub fn buffer_set_f32(
+        &mut self,
+        handle: Handle<Buffer>,
+        index: usize,
+        value: f32,
+    ) -> Result<(), Trap> {
+        self.buffer_mut(handle)?.set_f32(index, value)
+    }
+
+    /// Fast typed `i64` read from a `Buffer<int>` handle without `Value` boxing.
+    #[inline]
+    pub fn buffer_get_i64(&self, handle: Handle<Buffer>, index: usize) -> Result<i64, Trap> {
+        self.buffer(handle)?.get_i64(index)
+    }
+
+    /// Fast typed `i64` write to a `Buffer<int>` handle without `Value` boxing.
+    #[inline]
+    pub fn buffer_set_i64(
+        &mut self,
+        handle: Handle<Buffer>,
+        index: usize,
+        value: i64,
+    ) -> Result<(), Trap> {
+        self.buffer_mut(handle)?.set_i64(index, value)
+    }
+
+    /// Raw read-only `(elem, ptr, len)` accessor for native Cranelift JIT/AOT kernels.
+    #[inline]
+    pub fn buffer_raw(
+        &self,
+        handle: Handle<Buffer>,
+    ) -> Result<(crate::buffer::BufferElem, *const u8, usize), Trap> {
+        let buf = self.buffer(handle)?;
+        let (ptr, len) = buf.raw_ptr_len();
+        Ok((buf.elem, ptr, len))
+    }
+
+    /// Raw mutable `(elem, ptr, len)` accessor for native Cranelift JIT/AOT kernels.
+    #[inline]
+    pub fn buffer_raw_mut(
+        &mut self,
+        handle: Handle<Buffer>,
+    ) -> Result<(crate::buffer::BufferElem, *mut u8, usize), Trap> {
+        let buf = self.buffer_mut(handle)?;
+        let elem = buf.elem;
+        let (ptr, len) = buf.raw_mut_ptr_len();
+        Ok((elem, ptr, len))
+    }
+
+    pub fn alloc_list(&mut self) -> Result<Handle<List>, Trap> {
+        self.allocate(Kind::List, |s| &mut s.lists, vec![], 0)
+    }
+
+    pub fn list_from(&mut self, values: Vec<Value>) -> Result<Handle<List>, Trap> {
+        for v in &values {
+            self.validate(v)?;
+        }
+        let bytes = values_bytes(&values)?;
+        self.allocate(Kind::List, |s| &mut s.lists, values, bytes)
+    }
+
+    #[cfg(feature = "vm")]
+    pub(crate) fn list_literal(
+        &mut self,
+        items: impl ExactSizeIterator<Item = Value>,
+    ) -> Result<Handle<List>, Trap> {
+        let mut values = self.spare_lists.pop().unwrap_or_default();
+        // The complete length is known before writing the first element.
+        values.try_reserve_exact(items.len())?;
+        let mut bytes = items
+            .len()
+            .checked_mul(size_of::<Value>())
+            .ok_or(Trap::HeapLimit)?;
+        for item in items {
+            self.validate(&item)?;
+            bytes = bytes.checked_add(item.extra()).ok_or(Trap::HeapLimit)?;
+            values.push(item);
+        }
+        self.allocate(Kind::List, |s| &mut s.lists, values, bytes)
+    }
+
+    #[cfg(feature = "vm-stats")]
+    pub(crate) fn list_capacity(&self, handle: Handle<List>) -> usize {
+        let row = self
+            .state
+            .table
+            .lookup(Kind::List, handle.key)
+            .expect("new list");
+        self.state.slabs.lists[row].data.capacity()
+    }
+    pub fn list(&self, handle: Handle<List>) -> Result<&[Value], Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        Ok(&self.state.slabs.lists[row].data)
+    }
+
+    pub fn push(&mut self, handle: Handle<List>, value: Value) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        self.validate(&value)?;
+        let used = self.adjust(0, size_of::<Value>() + value.extra())?;
+        let list = &mut self.state.slabs.lists[row].data;
+        list.try_reserve(1)?;
+        list.push(value.clone());
+        self.state.used = used;
+        self.write_barrier(handle.key.slot, &value);
+        Ok(())
+    }
+
+    /// Remove and return the last element, `None` when there is none.
+    pub fn pop(&mut self, handle: Handle<List>) -> Result<Option<Value>, Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        let Some(value) = self.state.slabs.lists[row].data.pop() else {
+            return Ok(None);
+        };
+        self.state.used = self.adjust(size_of::<Value>() + value.extra(), 0)?;
+        Ok(Some(value))
+    }
+
+    /// The elements in place, for compiled code that overwrites one with
+    /// another value of the same kind (see `hidl-native`).
+    #[doc(hidden)]
+    #[inline]
+    pub fn list_slice_mut(&mut self, handle: Handle<List>) -> Result<&mut [Value], Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        Ok(&mut self.state.slabs.lists[row].data)
+    }
+
+    pub fn list_set(
+        &mut self,
+        handle: Handle<List>,
+        index: usize,
+        value: Value,
+    ) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        self.validate(&value)?;
+        let old = self.state.slabs.lists[row]
+            .data
+            .get(index)
+            .ok_or(Trap::OutOfBounds)?;
+        self.state.used = self.adjust(old.extra(), value.extra())?;
+        self.state.slabs.lists[row].data[index] = value.clone();
+        self.write_barrier(handle.key.slot, &value);
+        Ok(())
+    }
+
+    pub fn alloc_cell(&mut self, value: Value) -> Result<Handle<Cell>, Trap> {
+        self.validate(&value)?;
+        let extra = value.extra();
+        self.allocate(Kind::Cell, |s| &mut s.cells, value, extra)
+    }
+
+    pub fn cell(&self, handle: Handle<Cell>) -> Result<&Value, Trap> {
+        let row = self.state.table.lookup(Kind::Cell, handle.key)?;
+        Ok(&self.state.slabs.cells[row].data)
+    }
+
+    pub fn set_cell(&mut self, handle: Handle<Cell>, value: Value) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Cell, handle.key)?;
+        self.validate(&value)?;
+        self.state.used = self.adjust(self.state.slabs.cells[row].data.extra(), value.extra())?;
+        self.state.slabs.cells[row].data = value.clone();
+        self.write_barrier(handle.key.slot, &value);
+        Ok(())
+    }
+
+    pub fn alloc_closure(&mut self, data: ClosureData) -> Result<Handle<Closure>, Trap> {
+        for &cell in &data.captures {
+            self.cell(cell)?;
+        }
+        let extra = size_of_val(data.captures.as_slice());
+        self.allocate(Kind::Closure, |s| &mut s.closures, data, extra)
+    }
+
+    pub fn closure(&self, handle: Handle<Closure>) -> Result<&ClosureData, Trap> {
+        let row = self.state.table.lookup(Kind::Closure, handle.key)?;
+        Ok(&self.state.slabs.closures[row].data)
+    }
+
+    pub fn alloc_coroutine(&mut self, data: CoroutineData) -> Result<Handle<Coroutine>, Trap> {
+        for value in &data.stack {
+            self.validate(value)?;
+        }
+        let extra = values_bytes(&data.stack)?;
+        self.allocate(Kind::Coroutine, |s| &mut s.coroutines, data, extra)
+    }
+
+    /// Allocate a coroutine by moving `stack` out only after validation and
+    /// heap-limit checks succeed, avoiding a full register-file clone on suspend.
+    #[cfg(feature = "vm")]
+    pub(crate) fn alloc_coroutine_take(
+        &mut self,
+        function: u32,
+        version: u32,
+        pc: u32,
+        stack: &mut Vec<Value>,
+    ) -> Result<Handle<Coroutine>, Trap> {
+        for value in stack.iter() {
+            self.validate(value)?;
+        }
+        let extra = values_bytes(stack)?;
+        let slot = if self.state.table.free.is_none() {
+            size_of::<Slot>()
+        } else {
+            0
+        };
+        let bytes = (slot + size_of::<Row<CoroutineData>>())
+            .checked_add(extra)
+            .ok_or(Trap::HeapLimit)?;
+        self.adjust(0, bytes)?;
+        let data = CoroutineData {
+            function,
+            version,
+            pc,
+            stack: std::mem::take(stack),
+        };
+        self.allocate(Kind::Coroutine, |s| &mut s.coroutines, data, extra)
+    }
+
+    pub fn coroutine(&self, handle: Handle<Coroutine>) -> Result<&CoroutineData, Trap> {
+        let row = self.state.table.lookup(Kind::Coroutine, handle.key)?;
+        Ok(&self.state.slabs.coroutines[row].data)
+    }
+
+    pub fn alloc_frozen(&mut self, data: FrozenRef) -> Result<Handle<Frozen>, Trap> {
+        self.allocate(Kind::Frozen, |s| &mut s.frozens, data, 0)
+    }
+
+    #[inline]
+    pub fn frozen(&self, handle: Handle<Frozen>) -> Result<&FrozenRef, Trap> {
+        let row = self.state.table.lookup(Kind::Frozen, handle.key)?;
+        Ok(&self.state.slabs.frozens[row].data)
+    }
+
+    pub fn alloc_buffer_data(&mut self, data: BufferData) -> Result<Handle<Buffer>, Trap> {
+        let extra = data.bytes.len();
+        self.allocate(
+            Kind::Buffer,
+            |s| &mut s.buffers,
+            BufferSlot::Live(data),
+            extra,
+        )
+    }
+
+    #[inline]
+    pub fn buffer(&self, handle: Handle<Buffer>) -> Result<&BufferData, Trap> {
+        let row = self.state.table.lookup(Kind::Buffer, handle.key)?;
+        self.state.slabs.buffers[row].data.live()
+    }
+
+    #[inline]
+    pub fn buffer_mut(&mut self, handle: Handle<Buffer>) -> Result<&mut BufferData, Trap> {
+        let row = self.state.table.lookup(Kind::Buffer, handle.key)?;
+        self.state.slabs.buffers[row].data.live_mut()
+    }
+
+    /// Move ownership of a `Buffer<T>` out of the heap in `O(1)` time (zero bytes copied!).
+    pub fn take_buffer(&mut self, handle: Handle<Buffer>) -> Result<BufferData, Trap> {
+        let row = self.state.table.lookup(Kind::Buffer, handle.key)?;
+        let data = self.state.slabs.buffers[row].data.take()?;
+        self.state.used = self.state.used.saturating_sub(data.bytes.len());
+        Ok(data)
+    }
+
+    pub fn alloc_task(&mut self, data: TaskHandleData) -> Result<Handle<Task>, Trap> {
+        self.allocate(Kind::Task, |s| &mut s.tasks, data, 0)
+    }
+
+    #[inline]
+    pub fn task(&self, handle: Handle<Task>) -> Result<&TaskHandleData, Trap> {
+        let row = self.state.table.lookup(Kind::Task, handle.key)?;
+        Ok(&self.state.slabs.tasks[row].data)
+    }
+
+    /// Reset this worker isolate's local heap cleanly for the next task (C2).
+    #[cfg(feature = "vm")]
+    pub(crate) fn reset_for_task(&mut self) {
+        self.state.table = Table::default();
+        self.state.slabs = Slabs::default();
+        self.state.names.clear();
+        self.state.used = 0;
+        self.state.last_gc = 0;
+        self.state.nursery.clear();
+        self.state.remembered.clear();
+        self.state.remembered_bits.clear();
+        self.state.gc_phase = crate::gc::GcPhase::Idle;
+        self.state.gc_worklist.clear();
+        self.state.gc_marks.clear();
+        self.state.gc_sweep_cursor = 0;
+        self.output.clear();
+        self.output_dropped = 0;
+        self.alloc_counts_by_line.clear();
+        #[cfg(feature = "vm")]
+        self.spare_lists.clear();
+    }
+
+    /// Reclaim a row without tracing. Only a host or collector may do this.
+    /// References left in other rows trap when resolved.
+    pub fn release(&mut self, value: &Value) -> Result<(), Trap> {
+        let (kind, key) = value.reference().ok_or(Trap::ExpectedReference)?;
+        let row = self.state.table.lookup(kind, key)?;
+        self.remove_row(kind, row)
+    }
+
+    pub(crate) fn remove_row(&mut self, kind: Kind, row: usize) -> Result<(), Trap> {
+        let slabs = &self.state.slabs;
+        let bytes = match kind {
+            Kind::Object => size_of::<Row<Fields>>() + slabs.objects[row].data.bytes(),
+            Kind::Map => size_of::<Row<Fields>>() + slabs.maps[row].data.bytes(),
+            Kind::List => size_of::<Row<Vec<Value>>>() + values_bytes(&slabs.lists[row].data)?,
+            Kind::Cell => size_of::<Row<Value>>() + slabs.cells[row].data.extra(),
+            Kind::Closure => {
+                size_of::<Row<ClosureData>>()
+                    + size_of_val(slabs.closures[row].data.captures.as_slice())
+            }
+            Kind::Coroutine => {
+                size_of::<Row<CoroutineData>>() + values_bytes(&slabs.coroutines[row].data.stack)?
+            }
+            Kind::Frozen => size_of::<Row<FrozenRef>>(),
+            Kind::Buffer => {
+                let extra = match &slabs.buffers[row].data {
+                    BufferSlot::Live(d) => d.bytes.len(),
+                    BufferSlot::Moved => 0,
+                };
+                size_of::<Row<BufferSlot>>() + extra
+            }
+            Kind::Task => size_of::<Row<TaskHandleData>>(),
+        };
+        let used = self.adjust(bytes, 0)?;
+        let table = &mut self.state.table;
+        let slabs = &mut self.state.slabs;
+        match kind {
+            Kind::Object => table.remove(&mut slabs.objects, row),
+            Kind::Map => table.remove(&mut slabs.maps, row),
+            Kind::List => {
+                #[cfg(feature = "vm")]
+                // Reuse a bounded batch of short literal buffers between
+                // sweeps. The largest batch holds at most 1/16 of the cap
+                // in element storage, even right after a high-survival pass.
+                if (1..=8).contains(&slabs.lists[row].data.capacity())
+                    && self.spare_lists.len() < (self.state.limit / 2048).min(32768)
+                    && self.spare_lists.try_reserve(1).is_ok()
+                {
+                    let values = &mut slabs.lists[row].data;
+                    values.clear();
+                    self.spare_lists.push(std::mem::take(values));
+                }
+                table.remove(&mut slabs.lists, row)
+            }
+            Kind::Cell => table.remove(&mut slabs.cells, row),
+            Kind::Closure => table.remove(&mut slabs.closures, row),
+            Kind::Coroutine => table.remove(&mut slabs.coroutines, row),
+            Kind::Frozen => table.remove(&mut slabs.frozens, row),
+            Kind::Buffer => table.remove(&mut slabs.buffers, row),
+            Kind::Task => table.remove(&mut slabs.tasks, row),
+        }
+        self.state.used = used;
+        Ok(())
+    }
+}
