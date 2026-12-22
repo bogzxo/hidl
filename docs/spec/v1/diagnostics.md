@@ -38,7 +38,7 @@ provenance where applicable. Never emit an address as the identity of a value.
 | T010 | Type, call, override, generic, mutability or constraint failure | Mismatched operand. Relate signature and expected type or bounds. |
 | T011 | Invalid layout binding, preview or localization | Entry. Identify contract, locale, key or missing placeholder. |
 | T016 | Member of a value that may be null, in strict mode | Member. Name the value to check first. |
-| T019 | Unknown member, layer, tag or file of the 3D world | Failing segment. Suggest the nearest name, or list them if they are few. |
+| T019 | Unknown member of the engine's world, or an unknown layer, tag or file | Failing segment. Suggest the nearest name, or list them if they are few. |
 | C001 | Forbidden staged effect or input | Call or read. Show denied capability and staged caller. |
 | C002 | Staged budget exceeded | Operation or loop back-edge. Include limit and staged stack. |
 | C003 | Expansion or query cycle, invalid splice or result | Invocation. Show producer and expansion chain. |
@@ -57,7 +57,8 @@ A project with a `scene 3d` or a `prefab 3d` is checked against the engine as we
 Its scripts and its 3D documents report R001 for an unknown component, T003 for an unknown field,
 T010 for a wrong value, argument, choice or write, and T019 for an unknown member. W001 to W003 of the
 world (a behaviour that is not attached, a missing sibling, an unknown prefab) are errors there.
-A project without 3D documents reports none of this.
+In 2D a script gets T019 for a member that a component of the engine does not have, and T010 for a write to
+one that can only be read. Nothing else is reported there.
 
 For spelling fixes rank candidates in the applicable scope by edit distance
 then lexical name. Offer an automatic correction only for a unique closest

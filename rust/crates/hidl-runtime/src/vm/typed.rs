@@ -53,6 +53,29 @@ impl Vm {
         )?)
     }
 
+    /// [`Op::Object`](hidl_compiler::mir::Op::Object) for compiled code.
+    #[doc(hidden)]
+    pub fn create_instance(&mut self, class: u32) -> std::result::Result<Handle<Object>, Reason> {
+        self.alloc_instance(class)
+    }
+    /// Make the closure of a method and put it into a new instance.
+    #[doc(hidden)]
+    pub fn add_method(
+        &mut self,
+        instance: Handle<Object>,
+        name: &str,
+        method: hidl_compiler::mir::FnId,
+        captures: Vec<Handle<crate::Cell>>,
+    ) -> std::result::Result<(), Reason> {
+        let function = self.program.function_slot(method);
+        let closure = self
+            .heap
+            .alloc_closure(ClosureData { function, captures })?;
+        self.heap
+            .set_field(instance, name, Value::Closure(closure))?;
+        Ok(())
+    }
+
     /// An instance of the class, or any object that has all of its fields (a
     /// copy that crossed a thread boundary, or a row from before a reload).
     pub(super) fn is_instance(&self, h: Handle<Object>, class: u32) -> Result<bool> {

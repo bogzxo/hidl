@@ -176,6 +176,115 @@ pub struct Detail {
     pub definition: Option<Location>,
 }
 
+/// The parameters of `(a: int, b: text) -> bool [engine]` without their brackets, and what comes back.
+pub(super) fn split_signature(detail: &str) -> Option<(&str, &str)> {
+    let inner = detail.strip_prefix('(')?;
+    let mut depth = 1;
+    let end = inner.char_indices().find_map(|(at, ch)| {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        (depth == 0).then_some(at)
+    })?;
+    let rest = inner[end + 1..].trim_start();
+    let result = rest.strip_prefix("->").unwrap_or("").trim();
+    Some((&inner[..end], result.split(" [").next().unwrap_or(result)))
+}
+
+/// Name and type of every parameter.
+pub(super) fn parameters_of(parameters: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut depth = 0;
+    let parts = parameters.split(move |ch| {
+        match ch {
+            '(' | '<' | '[' | '{' => depth += 1,
+            ')' | '>' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        ch == ',' && depth == 0
+    });
+    parts
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let (name, ty) = part.split_once(':').unwrap_or((part, ""));
+            let ty = ty.split('=').next().unwrap_or(ty);
+            (name.trim().trim_end_matches('?'), ty.trim())
+        })
+}
+
+/// How something without a declaration in the project would be declared.
+pub(super) fn declaration_of(
+    label: &str,
+    detail: Option<&str>,
+    kind: CompletionKind,
+    member: bool,
+) -> String {
+    match (detail, detail.and_then(split_signature)) {
+        (_, Some((parameters, result))) if kind == CompletionKind::Function => {
+            let result = Some(result).filter(|result| !matches!(*result, "" | "void"));
+            let result = result.map_or(String::new(), |result| format!(": {result}"));
+            format!("func {label}({parameters}){result}")
+        }
+        (Some(detail), _) if member && kind == CompletionKind::Field => {
+            format!("{label}: {detail}")
+        }
+        (detail, _) => detail.unwrap_or(label).to_owned(),
+    }
+}
+
+/// What another file has and this one doesn't import yet.
+const BROUGHT_IN: &str = "IS12";
+
+/// How well a value of a type fits where another one is wanted.
+fn fits(wanted: Option<&str>, ty: Option<&str>) -> i64 {
+    let (Some(wanted), Some(ty)) = (wanted, ty) else {
+        return 0;
+    };
+    let plain = |ty: &'_ str| {
+        ty.trim_start_matches("func → ")
+            .trim_end_matches('?')
+            .to_owned()
+    };
+    let (wanted, ty) = (plain(wanted), plain(ty));
+    let number = |ty: &str| matches!(ty, "int" | "float" | "f32" | "f64" | "number");
+    match () {
+        () if matches!(&wanted[..], "" | "dynamic") => 0,
+        () if wanted == ty || number(&wanted) && number(&ty) && ty != "int" && wanted != "int" => {
+            60
+        }
+        () if number(&wanted) && number(&ty) => 50,
+        () => 0,
+    }
+}
+
+impl Completion {
+    /// What is behind the name in the list: the names of the parameters in brackets, and the type or the origin.
+    pub fn row(&self) -> (Option<String>, Option<&str>) {
+        let detail = self.candidate.detail.as_deref();
+        if self.candidate.kind != CompletionKind::Function {
+            return (None, detail.or(self.candidate.ty.as_deref()));
+        }
+        match detail.and_then(split_signature) {
+            Some((parameters, result)) => {
+                let names: Vec<_> = parameters_of(parameters).map(|(name, _)| name).collect();
+                let result = Some(result).filter(|result| !matches!(*result, "" | "void"));
+                (Some(format!("({})", names.join(", "))), result)
+            }
+            None => (None, detail),
+        }
+    }
+
+    /// Whether it is called, and if so whether it takes anything.
+    pub fn takes_arguments(&self) -> Option<bool> {
+        let called =
+            self.candidate.kind == CompletionKind::Function && self.candidate.insert_text.is_none();
+        let detail = self.candidate.detail.as_deref().filter(|_| called)?;
+        split_signature(detail).map(|(parameters, _)| !parameters.trim().is_empty())
+    }
+}
+
 fn fuzzy(prefix: &str, label: &str) -> Option<i64> {
     if prefix.is_empty() {
         return Some(0);
@@ -245,11 +354,18 @@ impl Analysis {
                 definition: Some(hover.definition),
             })
         } else {
-            let declaration = item
-                .candidate
-                .detail
-                .clone()
-                .unwrap_or_else(|| item.candidate.label.clone());
+            let (label, detail) = (&item.candidate.label, item.candidate.detail.as_deref());
+            let declaration = match (detail, item.candidate.kind) {
+                (Some(path), _) if item.candidate.catalogue_id == Some(BROUGHT_IN) => {
+                    let there = self.source(path).ok();
+                    let symbol =
+                        there.and_then(|file| queries::resolve(&self.db, file).globals.get(label));
+                    symbol.map_or(String::new(), |symbol| symbol.hover(&self.db).declaration)
+                }
+                (detail, kind) => {
+                    declaration_of(label, detail, kind, item.context == Context::Member)
+                }
+            };
             let documentation = item.candidate.documentation.clone().or_else(|| {
                 self.providers
                     .get(item.provider)
@@ -295,17 +411,32 @@ impl Analysis {
         let dot = before(ast, start).filter(|s| matches!(s.text(text), Some("." | "?.")));
         if let Some(dot) = dot
             && !queries::is_document(path)
-            && let Some(members) = self.member_completions(file, dot.start, byte)
+            && let Some((members, wanted)) = self.member_completions(file, dot.start, byte)
         {
             let prefix = &text[start..byte];
             let replacement = Range {
                 start: self.position(path, start)?,
                 end: position,
             };
+            // What this file does with its values says what it is likely to do next.
+            let mut used: BTreeMap<&str, i64> = BTreeMap::new();
+            for pair in ast.tokens.windows(2) {
+                if matches!(pair[0].span.text(text), Some("." | "?."))
+                    && pair[1].span.start != start
+                {
+                    *used
+                        .entry(pair[1].span.text(text).unwrap_or(""))
+                        .or_default() += 1;
+                }
+            }
             let mut items: Vec<_> = members
                 .into_iter()
                 .filter_map(|(candidate, symbol, definition)| {
                     let mut score = fuzzy(prefix, &candidate.label)?;
+                    score += fits(wanted.as_deref(), candidate.ty.as_deref());
+                    score += used
+                        .get(candidate.label.as_str())
+                        .map_or(0, |times| 2 * times.min(&10));
                     if let Some(&seq) = self.ranking.recent.get(&candidate.label) {
                         score += 80 - (self.ranking.sequence - seq).min(80) as i64;
                     }
@@ -495,7 +626,9 @@ impl Analysis {
             .tokens
             .get(token)
             .is_some_and(|t| t.span.start < byte && matches!(t.kind, K::String | K::Text));
-        if cat == catalogue::CatalogueContext::Standard {
+        // Anything can be an argument, not only its name.
+        let argument = matches!(cat, catalogue::CatalogueContext::CallArg { .. });
+        if argument || cat == catalogue::CatalogueContext::Standard {
             if in_string || (start < text.len() && text.as_bytes()[start].is_ascii_digit()) {
                 return Ok(vec![]);
             }
@@ -563,6 +696,9 @@ impl Analysis {
             available: &available,
         };
         let usage = queries::usage(db, self.workspace);
+        let wanted = (context == Context::Expression)
+            .then(|| self.wanted_at(file, start))
+            .flatten();
         let replacement = Range {
             start: self.position(path, replace_start)?,
             end: position,
@@ -584,6 +720,11 @@ impl Analysis {
             }
             if expected.is_some() && expected == candidate.ty.as_deref() {
                 score += 500;
+            }
+            score += fits(wanted.as_deref(), candidate.ty.as_deref());
+            // What is here already comes before what has to be brought in.
+            if candidate.catalogue_id == Some(BROUGHT_IN) {
+                score -= 60;
             }
             score += i64::from(usage.get(label).copied().unwrap_or(0).min(40));
             score += i64::from(
@@ -626,7 +767,7 @@ impl Analysis {
             &ws_index,
             &mut cat_candidates,
         );
-        if cat != catalogue::CatalogueContext::Standard {
+        if !argument && cat != catalogue::CatalogueContext::Standard {
             for c in cat_candidates {
                 push_candidate(c, usize::MAX);
             }
@@ -645,6 +786,11 @@ impl Analysis {
             }
             for c in cat_candidates {
                 push_candidate(c, usize::MAX);
+            }
+            if context == Context::Expression {
+                for c in Self::globals() {
+                    push_candidate(c, usize::MAX);
+                }
             }
             // The module names themselves, once something has been typed.
             if context == Context::Expression && !prefix.is_empty() {

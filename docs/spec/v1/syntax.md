@@ -149,6 +149,21 @@ Prefer the longest complete token except under these rules.
   a statement. A cast consumes one type. Its nullable suffix wins over a
   following ternary question mark, so group a cast before a ternary.
 
+## Scenes and prefabs
+
+A file that starts with `scene 2d`, `scene 3d` or `prefab` is a document. Its
+only production is `document`. Entries need no commas between lines.
+
+- A name can be in quotes, as in `entity "My Thing" { }`. That goes for
+  entities, components, `remove` and the parts of a path such as
+  `"Left Arm".at`. A script can only name what is an identifier, so an entity
+  with a space in its name can't be reached through `nodes`.
+- With quotes or without, a name is the same. Two siblings called `Hero` and
+  `"Hero"` are P004. An empty name is P003.
+- The base of an entity is a prefab by its name, `entity Player : prefabs.player`,
+  or by its file, `entity Player : "prefabs/player.prefab.hor"`. A file is
+  looked up from the folder of the document first, then from the project's.
+
 ## Syntax diagnostics and recovery
 
 Every diagnostic carries a code, severity, primary byte range, message,

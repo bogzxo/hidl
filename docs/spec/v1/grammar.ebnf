@@ -18,6 +18,13 @@ project = 'project' body ;
 stage = 'comptime' ( stage_body | 'if' '(' expression ')' stage_body [ 'else' stage_body ] ) ;
 stage_body = '{' { item } '}' ;
 
+document = ( 'scene' ( '2d' | '3d' ) | 'prefab' [ '2d' | '3d' ] ) [ ';' ] ( '{' { world_entry } '}' | { world_entry } ) ;
+world_entry = 'settings' body | entity ;
+entity = 'entity' world_name [ ':' ( world_path | string ) ] '{' { part [ ',' ] } '}' ;
+part = entity | 'remove' world_name | path world_name body | world_path ':' expression | 'on' name '=>' result ;
+world_path = world_name { '.' world_name } ;
+world_name = name | string ;
+
 binding = binder pattern [ ':' type ] '=' expression ';' ;
 binder = 'let' | 'var' | 'const' ;
 pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' names ']' | selection ;

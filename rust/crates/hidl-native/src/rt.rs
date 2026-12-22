@@ -17,6 +17,7 @@
 //! compares the tag of every element it touches and never trusts the type.
 
 use crate::getters::{Getter, getter};
+use crate::making::Part;
 use crate::plan::{
     Act, Check, Dynamic, EnumPlan, Exit, Kept, Layouts, Operand, Read, Recipe, RecordRecipe, Route,
     Ty,
@@ -26,7 +27,7 @@ use hidl_compiler::mir::{
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
-    Closure, Handle, Known, Object, Text, Value, Vm,
+    Cell, Closure, Handle, Known, Object, Text, Value, Vm,
     vm::{
         Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
         spatial::reference,
@@ -166,8 +167,9 @@ pub(crate) fn object_tag() -> u8 {
 /// calls. Change it when a helper changes its meaning without changing a layout.
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
-/// the table of known slots, version 5 the exits, version 6 the routes.
-pub const ABI_VERSION: u32 = 6;
+/// the table of known slots, version 5 the exits, version 6 the routes, version 7
+/// the constructors.
+pub const ABI_VERSION: u32 = 7;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -403,6 +405,8 @@ pub struct Tables {
     pub calls: Vec<Recipe>,
     /// Indexed by the number passed to [`hidl_rt_record`].
     pub literals: Vec<RecordRecipe>,
+    /// Indexed by the number passed to [`hidl_rt_make`].
+    pub makings: Vec<crate::making::Recipe>,
     /// Indexed by the number passed to [`hidl_rt_dynamic`].
     pub dynamics: Vec<Dynamic>,
     /// Indexed by the number passed to [`hidl_rt_route`].
@@ -566,6 +570,46 @@ fn take_operands(input: &mut &[u8]) -> Option<Vec<Operand>> {
         })
         .collect()
 }
+fn put_part(out: &mut Vec<u8>, part: &Part<Operand>) {
+    match part {
+        Part::Cell(None) => out.push(0),
+        Part::Cell(Some(v)) => {
+            out.push(1);
+            put_operand(out, v);
+        }
+        Part::Field(slot, v) => {
+            out.push(2);
+            put_u32(out, usize::from(*slot));
+            put_operand(out, v);
+        }
+        Part::Method(name, id, cells) => {
+            out.push(3);
+            put_text(out, name);
+            put_u32(out, id.0 as usize);
+            put_u32(out, cells.len());
+            cells.iter().for_each(|&cell| put_u32(out, cell as usize));
+        }
+    }
+}
+fn take_part(input: &mut &[u8]) -> Option<Part<Operand>> {
+    let operand = |input: &mut &[u8]| {
+        let code = take(input, 1)?[0];
+        take_operand(input, code)
+    };
+    Some(match take(input, 1)?[0] {
+        0 => Part::Cell(None),
+        1 => Part::Cell(Some(operand(input)?)),
+        2 => Part::Field(take_u32(input)? as u16, operand(input)?),
+        3 => {
+            let name = take_text(input)?;
+            let id = FnId(take_u32(input)? as u32);
+            let n = take_count(input)?;
+            let cells = (0..n).map(|_| Some(take_u32(input)? as u32));
+            Part::Method(name, id, cells.collect::<Option<_>>()?)
+        }
+        _ => return None,
+    })
+}
 fn put_route(out: &mut Vec<u8>, route: &Route) {
     put_u32(out, route.function.0 as usize);
     put_operands(out, route.start.as_slice());
@@ -726,6 +770,12 @@ impl Tables {
                 put_ty(out, *ty);
             }
         }
+        put_u32(out, self.makings.len());
+        for (class, parts) in &self.makings {
+            put_u32(out, *class as usize);
+            put_u32(out, parts.len());
+            parts.iter().for_each(|part| put_part(out, part));
+        }
         put_u32(out, self.dynamics.len());
         for dynamic in &self.dynamics {
             put_u32(out, dynamic.function.0 as usize);
@@ -812,6 +862,12 @@ impl Tables {
                 supplied,
                 fields: fields.collect::<Option<_>>()?,
             });
+        }
+        for _ in 0..take_count(input)? {
+            let class = take_u32(input)? as u32;
+            let n = take_count(input)?;
+            let parts = (0..n).map(|_| take_part(input)).collect::<Option<_>>()?;
+            out.makings.push((class, parts));
         }
         for _ in 0..take_count(input)? {
             let function = FnId(take_u32(input)? as u32);
@@ -916,6 +972,7 @@ impl NativeCode {
         layouts.calls = tables.calls;
         layouts.literals = tables.literals;
         layouts.dynamics = tables.dynamics;
+        layouts.makings = tables.makings;
         layouts.routes = tables.routes;
         layouts.exits = tables.exits;
         layouts.exit_words = tables.exit_words;
@@ -1837,6 +1894,52 @@ pub(crate) unsafe extern "C" fn hidl_rt_record(cx: *mut JitContext, literal: u32
         Ok(v) => give(vm, layouts, cx, &v, Ty::Record(recipe.shape)),
         Err(reason) => raise(cx, reason),
     }
+}
+
+/// Make the instance that constructor `making` describes from the word buffer,
+/// in the order the constructor would.
+pub(crate) unsafe extern "C" fn hidl_rt_make(cx: *mut JitContext, making: u32) -> u64 {
+    let (vm, layouts, cx) = unsafe { parts(cx) };
+    let (class, parts) = &layouts.makings[making as usize];
+    match make(vm, layouts, &cx.words, *class, parts) {
+        Ok(v) => {
+            let status = give(vm, layouts, cx, &v, Ty::Class(*class));
+            cx.find_known();
+            status
+        }
+        Err(reason) => raise(cx, reason),
+    }
+}
+fn make(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    words: &[u64],
+    class: u32,
+    parts: &[Part<Operand>],
+) -> Result<Value, Reason> {
+    let instance = vm.create_instance(class)?;
+    let mut cells: SmallVec<[Handle<Cell>; 4]> = SmallVec::new();
+    let mut at = 0;
+    for part in parts {
+        match part {
+            Part::Cell(v) => {
+                let v = match v {
+                    Some(v) => operand(vm, layouts, v, words, &mut at)?,
+                    None => Value::Object(instance),
+                };
+                cells.push(vm.heap_mut().alloc_cell(v)?);
+            }
+            Part::Field(slot, v) => {
+                let v = operand(vm, layouts, v, words, &mut at)?;
+                vm.heap_mut().set_slot(instance, usize::from(*slot), v)?;
+            }
+            Part::Method(name, id, captures) => {
+                let captures = captures.iter().map(|&cell| cells[cell as usize]);
+                vm.add_method(instance, name, *id, captures.collect())?;
+            }
+        }
+    }
+    Ok(Value::Object(instance))
 }
 
 /// Types whose lanes a [`Value`] keeps in a box of its own.
@@ -2931,6 +3034,7 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         hidl_rt_load_slot hidl_rt_store_slot hidl_rt_load_global hidl_rt_store_global
         hidl_rt_list hidl_rt_list_get hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
+        hidl_rt_make
         hidl_rt_exit
         hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_dynamic
         hidl_rt_route hidl_rt_host hidl_rt_admit

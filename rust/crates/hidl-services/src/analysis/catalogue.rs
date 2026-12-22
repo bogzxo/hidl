@@ -783,7 +783,7 @@ impl Analysis {
                             c.ty = Some(pty.clone());
                             c.insert_text = Some(format!("{pname}: ${{1:}}"));
                             c.snippet = true;
-                            c.detail = Some(format!("{} [{}]", pty, b.kind.as_str()));
+                            c.detail = Some(pty.clone());
                             c.catalogue_id = Some("IS13");
                             out.push(c);
                         }
@@ -1026,7 +1026,8 @@ impl Analysis {
                 };
                 let mut c = Candidate::new(name.clone());
                 c.kind = node_to_completion_kind(*kind);
-                c.detail = Some(format!("auto-import from {target_path}"));
+                c.detail = Some(target_path.clone());
+                c.documentation = Some(format!("Comes with `{}`.", import_stmt.trim()));
                 c.additional_edits.push((insert_pos, import_stmt));
                 c.catalogue_id = Some("IS12");
                 out.push(c);

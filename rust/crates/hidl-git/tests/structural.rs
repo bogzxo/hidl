@@ -155,6 +155,19 @@ fn scene_merge_preserves_named_siblings_and_applies_structural_additions() {
     assert_eq!(merged["Root.New.sprite.z"], "22");
 }
 
+#[test]
+fn quotes_do_not_make_another_entity() {
+    let base = "scene 2d\nentity Hero { at: (0, 0) }\nentity \"My Thing\" { at: (0, 0), tag: a }";
+    // Hex writes a name with quotes only if it needs them.
+    let ours = base.replace("Hero", "\"Hero\"");
+    let theirs = base.replace("Hero { at: (0, 0)", "Hero { at: (3, 0)");
+    let theirs = theirs.replace("tag: a", "tag: b");
+    let outcome = merge_three_way(base, &ours, &theirs);
+    let values = extract_values(&outcome.merged);
+    assert_eq!(outcome.merged.matches("Hero").count(), 1, "{}", outcome.merged);
+    assert_eq!(values["\"My Thing\".tag"], "b");
+}
+
 const CODE: &str = "func area(r: float): float { r * r * 3.14 }\nfunc main(): int => 0;\n\nclass Hero {\n    func fire(n: int): int { n + 1 }\n}\n\nbehaviour Walker {\n    on tick(dt) { let step = dt * 2.0; }\n}\n";
 
 fn body(path: &str) -> ValueChange {

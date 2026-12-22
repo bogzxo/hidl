@@ -211,7 +211,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             None => (Some(i), 0),
         };
         let calls = acts.is_some_and(|i| self.runs_script(i));
+        let made = self.me.making.as_ref().is_some_and(|m| m.last == i);
         let again = !calls
+            && !made
             && acts.is_none_or(|i| match self.me.dynamic.contains(&i) {
                 true => routes::reads(&self.f.insts[i].op) || self.paths.named.contains(&i),
                 false => repeats(&self.f.insts[i].op),

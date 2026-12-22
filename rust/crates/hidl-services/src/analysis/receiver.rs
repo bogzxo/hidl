@@ -172,6 +172,187 @@ const MAT4: &[Builtin] = &[
 ];
 const EULER: Builtin = field("euler", "vec3", "The same rotation as pitch, yaw and roll.");
 
+/// What can be called without anything before it.
+const GLOBALS: &[Builtin] = &[
+    method(
+        "abs",
+        "(x: number)",
+        "number",
+        "The number without its sign. An `int` stays an `int`.",
+    ),
+    method(
+        "min",
+        "(a: number, b: number)",
+        "number",
+        "The smaller of two numbers. Two `int` give an `int`.",
+    ),
+    method(
+        "max",
+        "(a: number, b: number)",
+        "number",
+        "The larger of two numbers. Two `int` give an `int`.",
+    ),
+    method(
+        "clamp",
+        "(x: number, lo: number, hi: number)",
+        "number",
+        "The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped.\n\n```hidl\nhealth = clamp(health - damage, 0, 100);\n```",
+    ),
+    method(
+        "lerp",
+        "(a: number, b: number, t: number)",
+        "float",
+        "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
+    ),
+    method(
+        "move_toward",
+        "(current: number, target: number, delta: number)",
+        "float",
+        "A step from `current` to `target` by at most `delta`, which stops exactly there.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
+    ),
+    method(
+        "floor",
+        "(x: number)",
+        "float",
+        "The next whole number down.",
+    ),
+    method("ceil", "(x: number)", "float", "The next whole number up."),
+    method(
+        "round",
+        "(x: number)",
+        "float",
+        "The nearest whole number. A half goes away from zero.",
+    ),
+    method("sqrt", "(x: number)", "float", "The square root."),
+    method(
+        "sin",
+        "(x: number)",
+        "float",
+        "The sine of an angle in radians.",
+    ),
+    method(
+        "cos",
+        "(x: number)",
+        "float",
+        "The cosine of an angle in radians.",
+    ),
+    method(
+        "tan",
+        "(x: number)",
+        "float",
+        "The tangent of an angle in radians.",
+    ),
+    method(
+        "atan2",
+        "(y: number, x: number)",
+        "float",
+        "The angle in radians of the direction `(x, y)`. `y` comes first.",
+    ),
+    method(
+        "vec",
+        "(x: float, y: float, z: float, w: float)",
+        "vec4",
+        "A vector of two, three or four numbers, by how many are given.",
+    ),
+    method(
+        "vec2",
+        "(x: float, y: float)",
+        "vec2",
+        "A vector of two numbers.",
+    ),
+    method(
+        "vec3",
+        "(x: float, y: float, z: float)",
+        "vec3",
+        "A vector of three numbers.",
+    ),
+    method(
+        "vec4",
+        "(x: float, y: float, z: float, w: float)",
+        "vec4",
+        "A vector of four numbers.",
+    ),
+    method(
+        "ivec2",
+        "(x: int, y: int)",
+        "ivec2",
+        "A vector of two whole numbers.",
+    ),
+    method(
+        "len",
+        "(value)",
+        "int",
+        "How many items a list has, or characters a text.",
+    ),
+    method(
+        "slerp",
+        "(from: quat, to: quat, t: float)",
+        "quat",
+        "The rotation between two at `t`, which turns at an even speed.",
+    ),
+    method(
+        "nlerp",
+        "(from: quat, to: quat, t: float)",
+        "quat",
+        "The rotation between two at `t`. It costs less than `slerp`, and its speed isn't quite even.",
+    ),
+    method(
+        "rotate_vec3",
+        "(rotation: quat, v: vec3)",
+        "vec3",
+        "The vector turned by a rotation. The same as `rotation * v`.",
+    ),
+    method(
+        "transform_point",
+        "(m: mat4, point: vec3)",
+        "vec3",
+        "The point moved, turned and scaled by a matrix.",
+    ),
+    method(
+        "transform_vector",
+        "(m: mat4, v: vec3)",
+        "vec3",
+        "The vector turned and scaled by a matrix, but not moved.",
+    ),
+    method(
+        "transpose",
+        "(m: mat4)",
+        "mat4",
+        "The matrix with its rows as columns.",
+    ),
+    method(
+        "inverse",
+        "(of)",
+        "dynamic",
+        "What undoes a `quat` or a `mat4`.",
+    ),
+    method(
+        "normalize",
+        "(v)",
+        "dynamic",
+        "The same direction with a length of one, of a vector or a `quat`.",
+    ),
+    method(
+        "dot",
+        "(a, b)",
+        "float",
+        "The dot product of two vectors of one size, or of two `quat`.",
+    ),
+    method(
+        "cross",
+        "(a: vec3, b: vec3)",
+        "vec3",
+        "The cross product of two `vec3`. For two `vec2` it is one number, the Z of that.",
+    ),
+    method("length", "(v)", "float", "How long a vector is."),
+    method(
+        "distance",
+        "(a, b)",
+        "float",
+        "How far two points are from each other.",
+    ),
+];
+
 /// One row of the list.
 struct Entry {
     label: String,
@@ -572,6 +753,7 @@ impl<'a> Reader<'a> {
                     }
                     "vec2" | "vec3" | "vec4" | "ivec2" | "quat" | "mat4" | "text" | "int"
                     | "f32" | "Buffer" => value(name),
+                    _ if let Some(global) = global(name) => value(&global.ty?),
                     _ => {
                         let name = std_library::canonical(name)?;
                         let function = std_library::bindings().iter().find(|b| b.name == name)?;
@@ -598,6 +780,98 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The type a value at this node has to have, when what stands around it says so.
+    fn wanted(&mut self, id: NodeId) -> Option<String> {
+        self.steps = self.steps.checked_sub(1)?;
+        let ast = self.ast;
+        let parent = (id != ast.root).then(|| self.parents[id])?;
+        let node = &ast.nodes[parent];
+        let at = node.children.iter().position(|&child| child == id)?;
+        match node.kind {
+            N::Group => self.wanted(parent),
+            N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
+            N::Unary if self.operator(parent) == "!" => Some("bool".into()),
+            N::Binary if matches!(self.operator(parent), "&&" | "||") => Some("bool".into()),
+            N::Binary | N::Assignment if at > 0 => {
+                self.expr(node.children[0]).and_then(|ty| self.spell(ty))
+            }
+            N::Let | N::Var | N::Const | N::Field => self.written_type(parent).map(str::to_owned),
+            N::Return => {
+                let inside = |&id: &NodeId| {
+                    matches!(ast.nodes[id].kind, N::Function | N::Lambda | N::Computed)
+                };
+                let function = self.outside(parent).find(inside)?;
+                self.written_type(function).map(str::to_owned)
+            }
+            N::Argument => {
+                let call = self.parents[parent];
+                let place = ast.nodes[call]
+                    .children
+                    .iter()
+                    .position(|&child| child == parent)?;
+                self.parameter(call, place.checked_sub(1)?, self.name(parent))
+            }
+            N::Call if at > 0 => self.parameter(parent, at - 1, None),
+            _ => None,
+        }
+    }
+
+    /// What the name at `byte` is, for the names that aren't declared in the project.
+    fn at(&mut self, byte: usize) -> Option<(Entry, bool)> {
+        let ast = self.ast;
+        let here = |span: Span| span.start <= byte && byte < span.end;
+        let mut nodes = ast.nodes.iter();
+        let id = nodes.position(|n| match n.kind {
+            N::Name => here(n.span),
+            N::Member => n.name.is_some_and(here),
+            _ => false,
+        })?;
+        Some((self.callee(id)?, ast.nodes[id].kind == N::Member))
+    }
+
+    /// The innermost call with `byte` between its brackets.
+    fn call_around(&self, byte: usize) -> Option<NodeId> {
+        let nodes = &self.ast.nodes;
+        let around = nodes.iter().enumerate().filter(|(_, node)| {
+            let callee = node.children.first().map(|&callee| nodes[callee].span.end);
+            node.kind == N::Call && callee.is_some_and(|end| end < byte) && byte <= node.span.end
+        });
+        Some(
+            around
+                .min_by_key(|(_, node)| node.span.end - node.span.start)?
+                .0,
+        )
+    }
+
+    /// What is known about the function at a node that is called.
+    fn callee(&mut self, id: NodeId) -> Option<Entry> {
+        let label = self.name(id)?;
+        if self.ast.nodes[id].kind == N::Member {
+            let of = self.expr(*self.ast.nodes[id].children.first()?)?;
+            let entries = self.members(&of, usize::MAX)?;
+            entries.into_iter().find(|entry| entry.label == label)
+        } else {
+            match self.declaration(label, self.ast.nodes[id].span.start) {
+                Some(id) => self.entry(id),
+                None => global(label),
+            }
+        }
+    }
+
+    /// The type of a parameter of what is called there.
+    fn parameter(&mut self, call: NodeId, place: usize, name: Option<&str>) -> Option<String> {
+        let detail = self
+            .callee(*self.ast.nodes[call].children.first()?)?
+            .detail?;
+        let (parameters, _) = completion::split_signature(&detail)?;
+        let mut all = completion::parameters_of(parameters);
+        let (_, ty) = match name {
+            Some(name) => all.find(|(known, _)| *known == name),
+            None => all.nth(place),
+        }?;
+        Some(ty.to_owned())
+    }
+
     /// Everything that can stand after the dot. `None` when nobody knows what stands before it.
     fn members(&mut self, of: &Ty, byte: usize) -> Option<Vec<Entry>> {
         self.steps = self.steps.checked_sub(1)?;
@@ -609,6 +883,8 @@ impl<'a> Reader<'a> {
                     member
                         .children()
                         .iter()
+                        // A document can call an entity `My Thing`, but no script can say that.
+                        .filter(|(label, _)| world::identifier(label))
                         .map(|(label, member)| self.world_entry(label, member)),
                 );
                 if out.is_empty() && member.kind != WorldKind::Namespace {
@@ -905,6 +1181,20 @@ fn builtin_entry(member: &Builtin, element: &str) -> Entry {
     }
 }
 
+fn candidate(entry: Entry) -> (Candidate, Option<Symbol>, Option<Location>) {
+    let mut candidate = Candidate::new(entry.label);
+    candidate.kind = entry.kind;
+    candidate.ty = entry.ty;
+    candidate.detail = entry.detail;
+    candidate.documentation = entry.documentation;
+    (candidate, entry.symbol, entry.definition)
+}
+
+fn global(name: &str) -> Option<Entry> {
+    let found = GLOBALS.iter().find(|global| global.name == name)?;
+    Some(builtin_entry(found, ""))
+}
+
 fn engine_entry(member: &'static EngineMember) -> Entry {
     let ty = member.ty.to_owned();
     Entry {
@@ -927,30 +1217,101 @@ fn engine_entry(member: &'static EngineMember) -> Entry {
 }
 
 impl Analysis {
-    /// The members of what stands before the dot at `dot`, or `None` when nobody knows what that is.
+    /// Name, signature and documentation of what is called around `byte`, when the project or the engine's world has it.
+    pub(super) fn called_at(
+        &self,
+        file: Source,
+        byte: usize,
+    ) -> Option<(String, String, Option<String>)> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let call = reader.call_around(byte)?;
+        let entry = reader.callee(reader.ast.nodes[call].children[0])?;
+        let documentation = match &entry.symbol {
+            Some(symbol) => symbol.hover(&self.db).documentation,
+            None => entry.documentation,
+        };
+        Some((entry.label, entry.detail?, documentation))
+    }
+
+    /// What the language and its types have at `byte`, as the card of the list says it.
+    pub(super) fn builtin_hover(&self, file: Source, byte: usize) -> Option<Hover> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let (entry, member) = reader.at(byte)?;
+        if entry.symbol.is_some() {
+            return None;
+        }
+        let definition = entry.definition.unwrap_or_else(|| {
+            queries::location(
+                &self.db,
+                file,
+                Span {
+                    start: byte,
+                    end: byte,
+                },
+            )
+        });
+        Some(Hover {
+            declaration: completion::declaration_of(
+                &entry.label,
+                entry.detail.as_deref(),
+                entry.kind,
+                member,
+            ),
+            name: entry.label,
+            documentation: entry.documentation,
+            definition,
+        })
+    }
+
+    /// The functions of the language that need no module.
+    pub(super) fn globals() -> impl Iterator<Item = Candidate> {
+        GLOBALS
+            .iter()
+            .map(|global| candidate(builtin_entry(global, "")).0)
+    }
+
+    /// The type of the value that has to stand where the word at `start` is, when anything says so.
+    pub(super) fn wanted_at(&self, file: Source, start: usize) -> Option<String> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let ast = reader.ast;
+        let word = ast
+            .nodes
+            .iter()
+            .position(|n| n.kind == N::Name && n.span.start == start);
+        if let Some(id) = word {
+            return reader.wanted(id);
+        }
+        // Nothing is written yet between the brackets of a call or behind one of its commas.
+        let call = reader.call_around(start)?;
+        let before = ast.nodes[call].children[1..]
+            .iter()
+            .filter(|&&child| ast.nodes[child].span.end <= start);
+        reader.parameter(call, before.count(), None)
+    }
+
+    /// The members of what stands before the dot at `dot`, and the type that is wanted of them.
+    /// `None` when nobody knows what stands there.
     pub(super) fn member_completions(
         &self,
         file: Source,
         dot: usize,
         byte: usize,
-    ) -> Option<Vec<(Candidate, Option<Symbol>, Option<Location>)>> {
+    ) -> Option<(
+        Vec<(Candidate, Option<Symbol>, Option<Location>)>,
+        Option<String>,
+    )> {
         let mut reader = Reader::new(self, file, MOST_STEPS);
         let nodes = &reader.ast.nodes;
-        let member = nodes
+        let id = nodes
             .iter()
-            .find(|n| n.kind == N::Member && n.operator.is_some_and(|s| s.start == dot))?;
+            .position(|n| n.kind == N::Member && n.operator.is_some_and(|s| s.start == dot))?;
+        let member = &nodes[id];
         let of = reader.expr(*member.children.first()?)?;
         reader.steps = MOST_STEPS;
         let entries = reader.members(&of, byte)?;
-        let row = |entry: Entry| {
-            let mut candidate = Candidate::new(entry.label);
-            candidate.kind = entry.kind;
-            candidate.ty = entry.ty;
-            candidate.detail = entry.detail;
-            candidate.documentation = entry.documentation;
-            (candidate, entry.symbol, entry.definition)
-        };
-        Some(entries.into_iter().map(row).collect())
+        reader.steps = MOST_STEPS;
+        let wanted = reader.wanted(id);
+        Some((entries.into_iter().map(candidate).collect(), wanted))
     }
 
     /// A name the engine puts into a script, with everything below it.

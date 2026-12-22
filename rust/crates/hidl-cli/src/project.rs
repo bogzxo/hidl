@@ -237,14 +237,15 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
-/// Checks what the scripts and documents of a 3D project say about the 3D world, with what the editor uses for
-/// that. Reports nothing in any other project. Returns whether there was a mistake.
+/// Checks what the scripts and documents of a project say about the engine's world, with what the editor uses for
+/// that. In 2D that is what scripts do with the engine's components. Returns whether there was a mistake.
 pub fn check_world(
     trees: &[SourceTree],
     typing: hidl_compiler::TypingMode,
     flags: &Flags,
 ) -> Result<bool, String> {
-    if !is_3d(trees) {
+    // Without a scene or a prefab there is no engine.
+    if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(false);
     }
     let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.name));
@@ -269,7 +270,7 @@ pub fn check_world(
             let _ = analysis.set_asset_file(&format!("{name}/{file}"), true);
         }
     }
-    if !unreadable.is_empty() {
+    if is_3d(trees) && !unreadable.is_empty() {
         return Err(unreadable.join("\n"));
     }
     let failed = |path: &str, e| format!("{path}: {e:?}");
