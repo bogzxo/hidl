@@ -3,6 +3,7 @@
 //! Every pass preserves source spans (I7), instruction effects, and SSA
 //! invariants verified by `mir::verify`.
 
+mod joins;
 mod lists;
 
 use super::*;
@@ -15,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Pass {
     LiteralFold,
     TypeAndConstInference,
+    Joins,
     ShapeLowering,
     Guards,
     Inlining,
@@ -71,6 +73,7 @@ pub fn pipeline(profile: Profile) -> &'static [Pass] {
         Profile::Dev | Profile::Release => &[
             Pass::LiteralFold,
             Pass::TypeAndConstInference,
+            Pass::Joins,
             Pass::ShapeLowering,
             Pass::Guards,
             Pass::Inlining,
@@ -78,6 +81,7 @@ pub fn pipeline(profile: Profile) -> &'static [Pass] {
             Pass::Specialisation,
             Pass::EscapeAndScalarReplacement,
             Pass::CheckElimination,
+            Pass::Joins,
             Pass::BoundsCheckElimination,
             Pass::DirectHostCalls,
             Pass::ConstantHoisting,
@@ -103,6 +107,7 @@ pub fn optimize_with_shapes(
         let changed = match pass {
             Pass::LiteralFold => run_per_fn(module, &ctx, literal_fold),
             Pass::TypeAndConstInference => type_and_const_inference(module, &mut ctx),
+            Pass::Joins => run_per_fn(module, &ctx, |f, _| joins::simplify_joins(f)),
             Pass::ShapeLowering => run_per_fn(module, &ctx, shape_lowering),
             Pass::Guards => run_per_fn(module, &ctx, lower_guards),
             Pass::Inlining => inline_small_functions(module, &ctx),
@@ -112,9 +117,9 @@ pub fn optimize_with_shapes(
             Pass::BoundsCheckElimination => {
                 let facts = lists::Facts::new(module, profile);
                 run_per_fn(module, &ctx, |f, _| {
-                    let copies = facts.as_ref().is_some_and(|facts| {
-                        lists::follow_lists(f) | lists::drop_copies(facts, f)
-                    });
+                    let copies = facts
+                        .as_ref()
+                        .is_some_and(|facts| lists::drop_copies(facts, f));
                     bounds_check_elimination(f, facts.as_ref()) | copies
                 })
             }
@@ -1484,22 +1489,24 @@ fn bounds_check_elimination(f: &mut Function, facts: Option<&lists::Facts>) -> b
     changed
 }
 
+/// Whether control reaches each block, without going through `avoid`.
+fn reached(f: &Function, avoid: Option<Block>) -> Vec<bool> {
+    let mut seen = vec![false; f.blocks.len()];
+    let mut todo = vec![Block(0)];
+    while let Some(b) = todo.pop() {
+        if Some(b) == avoid || std::mem::replace(&mut seen[b.0 as usize], true) {
+            continue;
+        }
+        if let Some(end) = &f.blocks[b].end {
+            todo.extend(end.term.edges().iter().map(|e| e.target));
+        }
+    }
+    seen
+}
+
 /// Blocks that control reaches only through `gate`, `gate` included.
 fn dominated_by(f: &Function, gate: Block) -> Vec<Block> {
-    let reach = |avoid: Option<Block>| {
-        let mut seen = vec![false; f.blocks.len()];
-        let mut todo = vec![Block(0)];
-        while let Some(b) = todo.pop() {
-            if Some(b) == avoid || std::mem::replace(&mut seen[b.0 as usize], true) {
-                continue;
-            }
-            if let Some(end) = &f.blocks[b].end {
-                todo.extend(end.term.edges().iter().map(|e| e.target));
-            }
-        }
-        seen
-    };
-    let (all, without) = (reach(None), reach(Some(gate)));
+    let (all, without) = (reached(f, None), reached(f, Some(gate)));
     f.blocks
         .keys()
         .filter(|b| all[b.0 as usize] && !without[b.0 as usize])
@@ -1767,20 +1774,7 @@ fn hoist_constants(f: &mut Function, steady: impl Fn(Element) -> bool) -> bool {
 /// sees dense IDs with no orphans.
 fn dead_code(f: &mut Function, sweep_insts: bool) -> bool {
     // 1. Find reachable blocks from entry Block(0).
-    let mut reachable = vec![false; f.blocks.len()];
-    let mut todo = vec![Block(0)];
-    reachable[0] = true;
-    while let Some(b) = todo.pop() {
-        if let Some(end) = &f.blocks[b].end {
-            for e in end.term.edges() {
-                let idx = e.target.0 as usize;
-                if idx < reachable.len() && !reachable[idx] {
-                    reachable[idx] = true;
-                    todo.push(e.target);
-                }
-            }
-        }
-    }
+    let reachable = reached(f, None);
     let had_unreachable = reachable.iter().any(|&r| !r);
 
     // 2. Mark live instructions from effectful ops + terminators.
@@ -1830,7 +1824,10 @@ fn dead_code(f: &mut Function, sweep_insts: bool) -> bool {
     }
 
     let had_dead_inst = live_inst.len() < f.insts.len();
-    if !had_unreachable && !had_dead_inst {
+    // A parameter that was dropped is still in the arena.
+    let params: usize = f.blocks.values().map(|b| b.params.len()).sum();
+    let had_orphan = f.values.len() > params + f.insts.len();
+    if !had_unreachable && !had_dead_inst && !had_orphan {
         return false;
     }
 

@@ -116,6 +116,11 @@ the minimum divided by minus one to wrap, zero integer divisors to trap,
 and IEEE operations without fusion. `Binary::integer` implements the signed
 cases. Execution-tier floating-point behavior remains untested here.
 
+Lowering hands every variable in scope to every block. In Dev and Release the
+`Joins` pass removes the block parameters that can only be one value and those
+nothing reads, so neither the interpreter nor compiled code copies them at the
+turn of a loop. Debug keeps them for the variables of the debugger.
+
 ## Typed list instructions
 
 Only checked and strict files produce these. The list operand has the type
