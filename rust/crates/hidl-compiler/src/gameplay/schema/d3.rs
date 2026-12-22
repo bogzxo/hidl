@@ -289,6 +289,7 @@ pub static D3: EngineSchema = EngineSchema {
                 ),
                 field("fog_color", "color", "0xffffff", ""),
                 choice("exposure", &["auto", "manual"], "auto", ""),
+                field("exposure_ev100", "float", "15", "Of a manual exposure, as a camera has it at ISO 100: 15 for full sun, 5 to 8 for a lit room."),
                 field("exposure_bias", "float", "0", "In stops."),
                 field("white_temperature", "float", "6500", "The colour of light that looks white, in kelvin."),
                 field("white_tint", "float", "0", "How much greener that light is, from -1 to 1."),
