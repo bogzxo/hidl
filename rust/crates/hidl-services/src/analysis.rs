@@ -13,6 +13,7 @@ pub mod features;
 pub mod knowledge;
 pub mod preview;
 mod queries;
+mod receiver;
 mod std_library;
 mod semantic;
 pub mod world;
@@ -23,6 +24,7 @@ pub use design::{
 pub use designer::{
     DesignerError, DesignerErrorKind, DesignerOp, DesignerResult, apply_designer_ops,
 };
+pub(crate) use features::is_safe_token_suggestion;
 pub use features::{
     CallHierarchyCall, CallHierarchyItem, CodeAction, CodeLens, ColorInfo, DocumentLink,
     DocumentSymbol, FoldingKind, FoldingRange, HeatmapEntry, InlayHint, InlayHintKind, InlineValue,

@@ -93,6 +93,26 @@ impl Member {
         Self::new("namespace", WorldKind::Namespace, None)
     }
 
+    /// A name of the engine with these members below it.
+    pub(super) fn of_engine(members: impl Iterator<Item = &'static EngineMember>) -> Self {
+        let mut namespace = Self::namespace();
+        namespace.children.extend(members.map(|engine| {
+            let kind = match engine.kind {
+                MemberKind::Field => WorldKind::Field,
+                MemberKind::Method => WorldKind::Method,
+                MemberKind::Event => WorldKind::Event,
+            };
+            let mut member = Self::new(engine.ty, kind, None);
+            member.engine = Some(engine);
+            (engine.name.to_owned(), member)
+        }));
+        namespace
+    }
+
+    pub(super) fn children(&self) -> &BTreeMap<String, Member> {
+        &self.children
+    }
+
     /// Its type, and the parameters of a function.
     pub fn signature(&self) -> String {
         self.engine.map_or_else(|| self.ty.clone(), EngineMember::signature)
@@ -100,25 +120,10 @@ impl Member {
 
     /// What the engine says about it.
     pub fn documentation(&self) -> Option<String> {
-        let mut text = self.engine.map_or(self.doc, |engine| engine.doc).to_owned();
-        if let Some(engine) = self.engine {
-            let mut add = |line: String| {
-                if !text.is_empty() {
-                    text.push_str("\n\n");
-                }
-                text.push_str(&line);
-            };
-            if !engine.values.is_empty() {
-                add(format!("One of {}.", engine.values.join(", ")));
-            }
-            if !engine.default.is_empty() {
-                add(format!("Default: `{}`", engine.default));
-            }
-            if engine.kind == MemberKind::Field && !engine.writable {
-                add("Can only be read.".into());
-            }
+        match self.engine {
+            Some(engine) => engine_documentation(engine),
+            None => (!self.doc.is_empty()).then(|| self.doc.to_owned()),
         }
-        (!text.is_empty()).then_some(text)
     }
 
     pub(super) fn location(&self, db: &dyn Db, workspace: Workspace) -> Option<Location> {
@@ -126,6 +131,24 @@ impl Member {
             .as_ref()
             .map(|origin| origin.location(db, workspace))
     }
+}
+
+/// What the engine's table says about a member, with what it can be set to.
+pub(super) fn engine_documentation(engine: &EngineMember) -> Option<String> {
+    let mut parts = Vec::new();
+    if !engine.doc.is_empty() {
+        parts.push(engine.doc.to_owned());
+    }
+    if !engine.values.is_empty() {
+        parts.push(format!("One of {}.", engine.values.join(", ")));
+    }
+    if !engine.default.is_empty() {
+        parts.push(format!("Default: `{}`", engine.default));
+    }
+    if engine.kind == MemberKind::Field && !engine.writable {
+        parts.push("Can only be read.".into());
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1117,7 +1140,7 @@ impl Project {
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
                     place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
                 } else {
-                    place.open = D3.component(ty).is_none();
+                    place.open = D3.component(ty).or_else(|| D2.component(ty)).is_none();
                 }
             }
             _ => {}
@@ -1163,13 +1186,12 @@ impl Project {
     }
 }
 
-/// What is wrong about the 3D world in one file, apart from the [`Issue`]s. Nothing in a project without it.
+/// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
+/// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
 pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
     let workspace = *file.workspace(db);
-    if !is_3d(db, workspace) {
-        return vec![];
-    }
+    let in_3d = is_3d(db, workspace);
     let project = project_world(db, workspace);
     let ast = &queries::parse(db, file).ast;
     let path = file.path(db);
@@ -1202,23 +1224,24 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return vec![];
     }
     let engine = gameplay::engine_world();
-    let worlds: BTreeMap<_, _> = authored(db, file)
-        .behaviours
-        .iter()
-        .filter_map(|behaviour| {
+    let worlds = |wanted: bool| -> BTreeMap<_, _> {
+        let of = |behaviour: &Behaviour| {
             let start = behaviour.span.start;
-            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d)?;
+            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d == wanted)?;
             Some((start, project.world(scope)))
-        })
-        .collect();
+        };
+        authored(db, file).behaviours.iter().filter_map(of).collect()
+    };
     let types = queries::types(db, file);
-    let mut findings = gameplay::check_script(
-        ast,
-        &|start| worlds.get(&start).unwrap_or(&engine),
-        &|byte| types.starting_at(byte).is_some(),
-        &project.declared,
-        strict,
-    );
+    let shadowed = |byte| types.starting_at(byte).is_some();
+    let flat = worlds(false);
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed);
+    if !in_3d {
+        return findings;
+    }
+    let worlds = worlds(true);
+    let world = |start| worlds.get(&start).unwrap_or(&engine);
+    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
     let folder = queries::package_root(db, workspace, path);
     findings.extend(world::check_annotations(ast, &|asset| {
         let asset = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
@@ -1524,13 +1547,13 @@ impl Analysis {
         is_3d(&self.db, self.workspace)
     }
 
-    /// Everything wrong about the 3D world in one file: what the editor shows, apart from what every project
-    /// is checked for. Nothing in a project without a 3D document.
+    /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
+    /// is checked for. Of a project without a 3D document it is what scripts do with the engine's components.
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
         if !self.is_3d() {
-            return Ok(vec![]);
+            return Ok(findings(db, file, strict).clone());
         }
         let mut result = vec![];
         if queries::is_document(path) {
@@ -1623,6 +1646,41 @@ impl Analysis {
         let at = hits.partition_point(|hit| hit.span.start <= byte);
         hits.get(at.checked_sub(1)?)
             .filter(|hit| byte <= hit.span.end)
+    }
+
+    /// What a name of the world, such as `me` or `assets`, has below it at `byte`.
+    pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
+        let project = project_world(&self.db, self.workspace);
+        let mut namespace = Member::namespace();
+        namespace.children = if name == "assets" && !self.knowledge.assets.is_empty() {
+            self.project_namespaces().remove(name)?.children
+        } else {
+            roots(
+                project,
+                scope(&self.db, self.source(path).ok()?, project, byte),
+                name,
+            )?
+            .clone()
+        };
+        Some(namespace)
+    }
+
+    /// The components of all entities of the project's documents, for an entity that can be any of them.
+    pub(super) fn world_parts(&self) -> Members {
+        let project = project_world(&self.db, self.workspace);
+        let mut parts = Members::new();
+        for (name, part) in project
+            .effective
+            .values()
+            .flat_map(|entity| &entity.components)
+        {
+            let known = parts.entry(name.clone()).or_insert_with(|| part.clone());
+            known.partial = true;
+            if known.origin != part.origin {
+                known.origin = None;
+            }
+        }
+        parts
     }
 
     /// The world member named at `byte`, whether or not it has an authored definition.
