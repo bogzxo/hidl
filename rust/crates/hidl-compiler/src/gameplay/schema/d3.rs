@@ -213,6 +213,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("clearcoat_roughness", "float", "0", ""),
                 field("opacity", "float", "1", ""),
                 field("ior", "float", "1.5", "Index of refraction."),
+                field("translucency", "float", "0", "Of leaves, paper and cloth: how much of the light behind comes through."),
                 field("alpha_cutout", "float", "0", "0 for no alpha test."),
                 field("two_sided", "bool", "false", ""),
                 field("unlit", "bool", "false", ""),
