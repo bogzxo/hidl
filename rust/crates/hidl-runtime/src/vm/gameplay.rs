@@ -64,8 +64,9 @@ impl Vm {
         hook: Lifecycle,
         args: &[Value],
     ) -> Host<Value> {
-        let fields = self.heap.object(instance)?;
-        let Some(Value::List(table)) = fields.get("$hidl.lifecycle") else {
+        let table = self.heap.hinted_field(instance, "$hidl.lifecycle", &self.lifecycle);
+        let Some(Value::List(table)) = table else {
+            self.heap.object(instance)?;
             return Err(Trap::ExpectedReference);
         };
         match self.heap.list(*table)?.get(hook as usize) {

@@ -242,7 +242,7 @@ impl Default for BenchConfig {
             shape_alloc_n: 50_000,
             enum_switch_n: 50_000,
             mover_entities: 10_000,
-            mover_ticks: 1,
+            mover_ticks: 10,
             saxpy_len: 32_768,
             par_map_len: 4_096,
             timer_count: 1_000,

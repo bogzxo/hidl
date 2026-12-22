@@ -22,7 +22,7 @@ use crate::plan::{
     Dynamic, Exit, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Route, Ty,
     arithmetic, intrinsic, lanes, moves, product, reverse_postorder,
 };
-use crate::routes::{self, Paths};
+use crate::routes::{self, Path, Paths};
 use crate::rt::{
     FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
     inline_layout, object_tag, pack_ty,
@@ -535,6 +535,9 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     /// Predecessor blocks, for the enum case checks.
     dominator: BTreeMap<Block, Block>,
     preds: BTreeMap<Block, Vec<Block>>,
+    /// Values without a type whose type was checked, with the block and the
+    /// check.
+    checked: Vec<(Value, Block, Inst)>,
     /// See [`floats::loose_values`].
     loose: Vec<bool>,
     simd: bool,
@@ -603,6 +606,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             dominator: dominators(f, &order),
             loose: floats::loose_values(f, me, &order, &preds),
             preds,
+            checked: Vec::new(),
             simd: false,
         };
         let mut rest = &params[2..];
@@ -1144,7 +1148,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 _ => false,
             };
             let mut val = match path {
-                Some(path) => self.route(i, &path),
+                Some(path) => match self.known_type(block, i, &path) {
+                    Some(val) => val,
+                    None => self.route(i, &path),
+                },
                 None if named => Val::NONE,
                 None if self.me.dynamic.contains(&i) => self.dynamic_inst(i, inst),
                 None => self.inst(block, i, inst)?,
@@ -2091,6 +2098,36 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             self.fault_if(missing, Why::Member(format!("$hidl.{index}")), inst.span);
         }
         self.payload_value(&regs[1 + plan.offsets[index]..], ty)
+    }
+    /// What a check gave that is the same as `i` and always ran before it.
+    fn known_type(&mut self, block: Block, i: Inst, path: &Path) -> Option<Val> {
+        let start = path.start?;
+        if path.check != Some(i) || path.act.is_some() || !path.reads.is_empty() {
+            return None;
+        }
+        let (op, kind) = (&self.f.insts[i].op, self.kind(self.f.insts[i].result));
+        if !matches!(kind, Kind::Val(ty, _) if ty.plain()) {
+            return None;
+        }
+        let known = self.checked.iter().find(|&&(v, at, before)| {
+            let before = &self.f.insts[before];
+            v == start && before.op == *op && self.kind(before.result) == kind && {
+                let mut below = block;
+                loop {
+                    let above = self.dominator.get(&below).copied();
+                    match above {
+                        _ if below == at => break true,
+                        Some(above) if above != below => below = above,
+                        _ => break false,
+                    }
+                }
+            }
+        });
+        let Some(&(_, _, before)) = known else {
+            self.checked.push((start, block, i));
+            return None;
+        };
+        self.vals[self.f.insts[before].result.0 as usize].clone()
     }
     /// The case a dominating branch proved for `v`.
     fn known_case(&self, block: Block, v: Value) -> Option<u32> {

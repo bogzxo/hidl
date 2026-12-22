@@ -32,7 +32,7 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     var seen = null;
 
     on ready { this.x = input.axis("left"); }
-    on fixed_tick(dt) { this.x += input.axis("right") * 2.0; }
+    on fixed_tick(dt) { this.x += input.axis("right") * 2.0; let t: f32 = dt; this.hits += 1; this.x += t * dt; this.seen = dt; }
 
     func ask(): f32 {
         input.axis("left") + input.axis("right") * 10.0 + input.axis("nowhere")
@@ -89,6 +89,17 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     func through_null() { this.hits += 1; me.next.body.velocity }
     func write_through_null() { this.hits += 1; me.next.body = 1; this.hits += 1; }
     func deep(): f32 { me.next = nodes; nodes.next = me; me.next.next.body.velocity.x + me.next.body.fast() }
+
+    // The same check again, where the first one always ran and where it may not have.
+    func checked(x, which: int): f32 {
+        var sum: f32 = 0.0;
+        if (which == 0) { let a: f32 = x; sum += a; } else { this.hits += 1; }
+        let b: f32 = x;
+        this.hits += 1;
+        for (i in 0..which) { let c: f32 = x; let d: f64 = x; sum += c * (d as f32); }
+        let v: vec3 = me.body.velocity;
+        sum + b + v.y
+    }
 
     // Functions of the host.
     func host(x: f32): f32 { this.hits += 1; let y = clamp(x, 0.0, 1.0); this.hits += 1; y + sqrt(4.0) }

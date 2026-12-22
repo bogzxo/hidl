@@ -193,6 +193,14 @@ controller was slower compiled than in the VM. Now:
 - A method that only returns a field, or an entry of a map with a default for
   a missing one, is read without calling it (`getters.rs`). Its steps count.
 
+Two things keep a check from being made twice. A value checked once keeps its
+type in every block behind that check. And a function that is only entered
+through a closure, such as a `fixed_tick(dt)`, takes its parameters with the
+type it checks them to have (`expected` and `enclosed` in `plan.rs`). Called
+with anything else, it runs in the interpreter, which reports the same fault
+as before. The host enters such a function without copying the program or the
+object the closure holds.
+
 A route can stop before its act, during it or behind it. Before it nothing
 happened, so it starts again in the interpreter. Behind it the interpreter
 gets the value the call gave and goes on with the check.

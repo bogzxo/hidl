@@ -10,7 +10,11 @@ fn text(x: &str) -> Value {
     Value::Text(x.into())
 }
 fn usual() -> Calls {
-    let mut calls: Calls = vec![("ask", vec![]), ("fixed_tick", vec![Value::F32(0.5)])];
+    let mut calls: Calls = vec![("ask", vec![])];
+    // The host gives the first, and nothing keeps it from giving the others.
+    for dt in [Value::F32(0.5), Value::F64(0.25), Value::Int(1)] {
+        calls.push(("fixed_tick", vec![dt]));
+    }
     for name in ["left", "right", "gone", "word", "left"] {
         calls.push(("named", vec![text(name)]));
         calls.push(("found", vec![text(name)]));
@@ -21,6 +25,9 @@ fn usual() -> Calls {
     }
     calls.extend([
         ("taken_later", vec![text("left")]),
+        ("checked", vec![Value::F32(1.5), Value::Int(0)]),
+        ("checked", vec![Value::F32(1.5), Value::Int(2)]),
+        ("checked", vec![Value::Int(7), Value::Int(2)]),
         ("counts", vec![]),
         ("changes", vec![]),
         ("counts", vec![]),
@@ -39,11 +46,15 @@ fn usual() -> Calls {
 fn unusual() -> Vec<Calls> {
     let zero = || vec![Value::Int(0)];
     let calls = [
+        ("fixed_tick", vec![text("later")]),
+        ("fixed_tick", vec![Value::Null]),
         ("untyped", vec![]),
         ("no_function", vec![]),
         ("failing", vec![]),
         ("too_many", vec![]),
         ("no_text", vec![]),
+        ("checked", vec![text("left"), Value::Int(0)]),
+        ("checked", vec![text("left"), Value::Int(1)]),
         ("taken", vec![Value::Int(5)]),
         ("taken_later", vec![Value::Int(5)]),
         ("taken_map", vec![Value::Null]),

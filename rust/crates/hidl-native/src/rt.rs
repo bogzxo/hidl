@@ -996,7 +996,11 @@ impl NativeCode {
                     .closure(h)
                     .ok()
                     .and_then(|c| c.captures.get(i).copied())
-                    .and_then(|cell| vm.heap().cell(cell).ok().cloned());
+                    .and_then(|cell| vm.heap().cell(cell).ok())
+                    .map(|v| match *v {
+                        Value::Object(h) => Value::Object(h),
+                        ref v => v.clone(),
+                    });
                 let Some(v) = content else {
                     return NativeOutcome::Declined;
                 };
@@ -1039,12 +1043,13 @@ impl NativeCode {
             passed: None,
         };
         context.find_known();
-        let mut out = [0u64; WORDS];
+        let buffer = words.as_mut_ptr();
         // SAFETY: `code` is the wrapper `backend::lower_entry` emitted with this
         // signature. It reads the words of the parameters written above, writes
-        // at most the words of the result, and everything the context points
-        // to outlives the call. `vm` is not used here until it returns.
-        let status = unsafe { code(&mut context, words.as_ptr(), out.as_mut_ptr(), depth) };
+        // at most the words of the result once it is done with those, and
+        // everything the context points to outlives the call. `vm` is not used
+        // here until it returns.
+        let status = unsafe { code(&mut context, buffer, buffer, depth) };
         if outermost {
             *vm.native_stack_limit() = 0;
         }
@@ -1060,11 +1065,11 @@ impl NativeCode {
             return NativeOutcome::Value(Value::Null);
         };
         let mut at = 0;
-        if nullable && out[0] != 0 {
+        if nullable && words[0] != 0 {
             return NativeOutcome::Value(Value::Null);
         }
         at += usize::from(nullable);
-        match self.layouts.read(vm, ty, &out, &mut at) {
+        match self.layouts.read(vm, ty, &words, &mut at) {
             Ok(v) => NativeOutcome::Value(v),
             Err(reason) => NativeOutcome::Fault(reason, NOWHERE),
         }

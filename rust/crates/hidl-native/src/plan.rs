@@ -448,6 +448,7 @@ struct Shared<'a> {
     /// The cell holding `this`, for each constructor.
     receiver: BTreeMap<FnId, hidl_compiler::mir::Cell>,
     awaits: Awaits,
+    enclosed: BTreeSet<FnId>,
 }
 
 impl ModulePlan {
@@ -483,6 +484,7 @@ impl ModulePlan {
             suspends: suspends(mir),
             receiver,
             awaits: Awaits::new(program),
+            enclosed: enclosed(mir),
         };
         // Untyped results depend on the callees, and a callee found to need
         // the interpreter may take its callers with it, so start with every
@@ -626,6 +628,35 @@ fn callers(mir: &Module, target: FnId) -> impl Iterator<Item = FnId> {
             })
             .then_some(id)
     })
+}
+
+/// Functions that are only entered through their closures, as the hooks of
+/// behaviours are.
+fn enclosed(mir: &Module) -> BTreeSet<FnId> {
+    let insts = || mir.functions.values().flat_map(|f| f.insts.values());
+    let mut out: BTreeSet<FnId> = insts()
+        .filter_map(|inst| match inst.op {
+            Op::Closure(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    for inst in insts() {
+        if let Op::Function(id) | Op::CallStatic { target: id } = inst.op {
+            out.remove(&id);
+        }
+    }
+    let asked: BTreeSet<&str> = insts()
+        .filter_map(|inst| match &inst.op {
+            Op::Member(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    for (name, id) in mir.classes.iter().flat_map(|c| &c.methods) {
+        if asked.contains(name.as_str()) {
+            out.remove(id);
+        }
+    }
+    out
 }
 
 /// Immutable globals whose only initialiser is a scalar literal.
@@ -987,6 +1018,12 @@ impl Shared<'_> {
             known => known,
         };
         for (i, &ty) in f.params.iter().enumerate() {
+            if ty == MirType::Dynamic
+                && let Some(ty) = self.expected(id, f, i)
+            {
+                plan.params.push(ty);
+                continue;
+            }
             plan.params
                 .push(known(ty, &format!("parameter {}", i + 1))?);
         }
@@ -1007,6 +1044,24 @@ impl Shared<'_> {
             return Err("too many arguments".into());
         }
         Ok(plan)
+    }
+
+    /// The type a function checks its parameter to have, `dt` most often. Its
+    /// callers pass nothing else as long as nothing is wrong. An entry refuses
+    /// any other value, and then the interpreter runs the function.
+    fn expected(&self, id: FnId, f: &Function, param: usize) -> Option<Ty> {
+        if !self.enclosed.contains(&id) {
+            return None;
+        }
+        let v = f.blocks[Block(0)].params[param];
+        let mut found = f.insts.values().filter_map(|inst| match inst.op {
+            Op::CastNum | Op::GuardType(_) if inst.args[0] == v => {
+                self.layouts.ty(f.values[inst.result].ty)
+            }
+            _ => None,
+        });
+        let first = found.next().filter(|ty| ty.plain())?;
+        found.all(|ty| ty == first).then_some(first)
     }
 
     /// Whether a type is that of a behaviour's instance.

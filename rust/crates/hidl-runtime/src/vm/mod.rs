@@ -223,6 +223,8 @@ pub struct Vm {
     pub unit_context: UnitContext,
     heap: Heap,
     globals: Vec<Option<Value>>,
+    /// Where instances have the table of their hooks.
+    lifecycle: routes::Hint,
     contracts: std::cell::RefCell<std::collections::BTreeMap<u32, (Value, Type)>>,
     /// Some of `contracts`, by slot modulo the size. A collection that lives
     /// never gets another type, so only a change of all of them clears it.
@@ -305,6 +307,7 @@ impl Vm {
             #[cfg(feature = "vm-stats")]
             stats: VmStats::default(),
             last_collection: None,
+            lifecycle: Default::default(),
             contracts: Default::default(),
             signed: Default::default(),
             globals: vec![None; program.global_count()],
@@ -656,12 +659,16 @@ impl Vm {
         self.enter(id, args, Some(h))
     }
     fn enter(&mut self, id: FnId, args: &[Value], closure: Option<Handle<Closure>>) -> Host<Value> {
+        let done = match self.native_ready(id) {
+            true => self.call_native(id, args, closure),
+            false => None,
+        };
+        if let Some(native::Entered::Value(v)) = done {
+            return Ok(v);
+        }
         let program = self.program.clone();
         let entry = program.entry(id).ok_or(Trap::OutOfBounds)?;
-        if self.native_ready(id)
-            && args.len() == entry.params.len()
-            && let Some(done) = self.call_native(id, args, closure)
-        {
+        if let Some(done) = done {
             return match done {
                 native::Entered::Value(v) => Ok(v),
                 native::Entered::Fault(reason) => {
