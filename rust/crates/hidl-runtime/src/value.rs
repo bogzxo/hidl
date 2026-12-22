@@ -44,10 +44,17 @@ macro_rules! kinds {
             Vec2([f32; 2]),
             Vec3([f32; 3]),
             Vec4(Rc<[f32; 4]>),
-            $($name(Handle<$name>)),*
+            $($name(Handle<$name>),)*
+            // After the handles, so that no earlier tag moves.
+            /// A rotation: `x, y, z, w`.
+            Quat(Rc<[f32; 4]>),
+            /// Four columns of four lanes.
+            Mat4(Rc<[f32; 16]>),
         }
 
         impl Value {
+            /// The lanes of a vector. A `quat` and a `mat4` are not vectors:
+            /// nothing that works on any vector may take them for one.
             pub fn lanes(&self)->Option<&[f32]> {
                 match self{
                     Self::Vec2(v)=>Some(v),Self::Vec3(v)=>Some(v),Self::Vec4(v)=>Some(v.as_ref()),_=>None
@@ -82,7 +89,8 @@ impl Value {
             Self::Text(t) | Self::Motion(t) => {
                 t.as_str().len() + size_of::<String>() + 2 * size_of::<usize>()
             }
-            Self::Vec4(_) => size_of::<[f32; 4]>() + 2 * size_of::<usize>(),
+            Self::Vec4(_) | Self::Quat(_) => size_of::<[f32; 4]>() + 2 * size_of::<usize>(),
+            Self::Mat4(_) => size_of::<[f32; 16]>() + 2 * size_of::<usize>(),
             _ => 0,
         }
     }

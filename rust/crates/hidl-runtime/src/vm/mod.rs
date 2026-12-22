@@ -14,6 +14,7 @@ pub mod native;
 pub use native::{NativeOutcome, NativeTier};
 pub use measures::UnitContext;
 mod ops;
+pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
 mod timers;
@@ -755,7 +756,9 @@ impl Vm {
         self.regs
             .try_reserve(entry.registers)
             .map_err(|_| Reason::Registers)?;
-        self.regs.resize(next, Value::Null);
+        // Not `resize`, which clones the value for every register: that call is a
+        // quarter of the cost of a small function.
+        self.regs.resize_with(next, || Value::Null);
         #[cfg(feature = "vm-stats")]
         {
             self.stats.frames += 1;
@@ -968,6 +971,19 @@ impl Vm {
         self.regs[frame.base + h.dst as usize] = Value::Bool(false);
         self.frames[depth].pc = h.pc + 1;
         true
+    }
+    /// The closure of a function that captures nothing, made once.
+    fn function_value(&mut self, p: &Program, f: FnId) -> Result<Value> {
+        let slot = p.function_slot(f);
+        if let Some(h) = self.functions[slot as usize] {
+            return Ok(Value::Closure(h));
+        }
+        let h = self.heap.alloc_closure(ClosureData {
+            function: slot,
+            captures: vec![],
+        })?;
+        self.functions[slot as usize] = Some(h);
+        Ok(Value::Closure(h))
     }
     /// Every operand pair the integer fast paths do not cover.
     fn binary_slow(&self, op: hidl_compiler::mir::Binary, a: &Value, b: &Value) -> Result<Value> {
@@ -1420,22 +1436,7 @@ impl Vm {
                         };
                         (*d, value)
                     }
-                    Code::Function(d, f) => {
-                        let slot = p.function_slot(*f);
-                        let cache = &mut self.functions[slot as usize];
-                        let h = match cache {
-                            Some(h) => *h,
-                            None => {
-                                let h = checked!(self.heap.alloc_closure(ClosureData {
-                                    function: slot,
-                                    captures: vec![]
-                                }));
-                                *cache = Some(h);
-                                h
-                            }
-                        };
-                        (*d, Value::Closure(h))
-                    }
+                    Code::Function(d, f) => (*d, checked!(self.function_value(p, *f))),
                     Code::AddInt(d, l, r) => {
                         int_op!(d, l, r, Add, |a, b| Value::Int(a.wrapping_add(b)))
                     }
@@ -1524,7 +1525,11 @@ impl Vm {
                         (*d, Value::Vec4([x, y, z, w].into()))
                     }
                     Code::VecLane(d, v, lane) => {
-                        match reg(v).lanes().and_then(|l| l.get(*lane as usize)) {
+                        let lanes = match reg(v) {
+                            Value::Quat(q) => Some(q.as_slice()),
+                            vector => vector.lanes(),
+                        };
+                        match lanes.and_then(|l| l.get(*lane as usize)) {
                             Some(&x) => (*d, Value::F32(x)),
                             None => stop!(Reason::Invalid),
                         }

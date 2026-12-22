@@ -8,6 +8,33 @@ pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
         == Some("behaviour")
 }
 
+/// Slots a behaviour has besides what its declaration lists: the hooks and what
+/// the host gives it.
+pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", "$hidl.world"];
+
+/// Whether a behaviour's field keeps its declared type. Lists, maps, records
+/// and measures stay `dynamic`, with the checks they make themselves.
+pub(super) fn fixed(ty: Type) -> bool {
+    ty.number()
+        || ty.is_vec()
+        || matches!(
+            ty,
+            Type::Bool | Type::Str | Type::Quat | Type::Mat4 | Type::Class(_) | Type::Enum(_)
+        )
+}
+
+/// Whether a function is `on tick` or `on fixed_tick`.
+pub(super) fn is_tick(file: &File<'_>, id: NodeId) -> bool {
+    let node = &file.ast.nodes[id];
+    node.operator.and_then(|s| s.text(file.source)) == Some("on")
+        && matches!(
+            node.name
+                .and_then(|s| s.text(file.source))
+                .and_then(Lifecycle::from_name),
+            Some(Lifecycle::Tick | Lifecycle::FixedTick)
+        )
+}
+
 pub(super) fn parameters(file: &File<'_>, id: NodeId) -> Vec<NodeId> {
     file.ast.nodes[id]
         .children
@@ -105,6 +132,63 @@ impl Body<'_, '_, '_> {
         };
         let ty = self.cx.module.cells[cid].ty;
         self.emit(Op::ReadCell, &[cell], ty, span)
+    }
+
+    /// Whether this code belongs to a behaviour.
+    pub(super) fn behaves(&self) -> bool {
+        self.receiver_cell
+            .and_then(|cell| self.builder.ty(cell).ok())
+            .is_some_and(|ty| {
+                matches!(ty, Type::Cell(cell)
+                    if matches!(self.cx.module.cells[cell].ty, Type::Class(id)
+                        if self.cx.behaviours.contains(&id)))
+            })
+    }
+
+    /// The declared type of `this.name`, in a behaviour.
+    pub(super) fn own_field(&self, name: &str) -> Option<Type> {
+        let Type::Cell(cell) = self.builder.ty(self.receiver_cell?).ok()? else {
+            return None;
+        };
+        let Type::Class(id) = self.cx.module.cells[cell].ty else {
+            return None;
+        };
+        self.cx
+            .behaviours
+            .contains(&id)
+            .then(|| self.cx.class_field_slot(id, name))?
+            .map(|(_, ty)| ty)
+    }
+
+    /// The length of the tick as the host passed it, if that is all `id` names.
+    /// A host may count in whole ticks, which an `int` field can add up.
+    fn host_ticks(&self, id: NodeId) -> Result<Option<Value>> {
+        let Ok(slot) = self.target(id) else {
+            return Ok(None);
+        };
+        let frame = &self.cx.res.frames[slot.frame];
+        if slot.frame != self.id.0 as usize || !is_tick(self.file, frame.owner) {
+            return Ok(None);
+        }
+        let node = self.cx.res.binding(slot).node;
+        let index = parameters(self.file, frame.owner).iter().position(|&p| p == node);
+        Ok(index.and_then(|index| {
+            let raw = *self.builder.function().blocks[Block(0)].params.get(index)?;
+            (self.builder.ty(raw).ok()? == Type::Dynamic).then_some(raw)
+        }))
+    }
+
+    /// `value` as a behaviour's field of type `ty` keeps it. Any number fits a
+    /// float field, as it does when the host sets one.
+    fn keep(&mut self, value: Value, ty: Type, span: Span) -> Result<Value> {
+        let from = self.builder.ty(value)?;
+        if from != ty
+            && matches!(ty, Type::F32 | Type::F64)
+            && (from.number() || from == Type::Dynamic)
+        {
+            return self.emit(Op::CastNum, &[value], ty, span);
+        }
+        self.coerce(value, ty, span)
     }
 
     pub(super) fn call_class(
@@ -437,6 +521,7 @@ impl Body<'_, '_, '_> {
             .and_then(|span| span.text(self.file.source))
             .ok_or("missing member name")?;
         let receiver = self.expr(member.children[0], None)?;
+        self.known_member(self.builder.ty(receiver)?, member)?;
         self.assign_object_field(receiver, name, rhs, op, span)
     }
 
@@ -455,7 +540,34 @@ impl Body<'_, '_, '_> {
             && !self.cx.class_has_event(cid, name)
             && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, name)
         {
-            let value = if op_str == "=" {
+            let value = if self.cx.behaviours.contains(&cid) {
+                let ticks = if field_ty == Type::Int { self.host_ticks(rhs)? } else { None };
+                let mut value = if let Some(ticks) = ticks {
+                    ticks
+                } else if op_str == "=" {
+                    self.contextual(rhs, Some(field_ty))?
+                } else {
+                    self.operand(rhs, field_ty)?
+                };
+                if op_str != "=" {
+                    if matches!(field_ty, Type::F32 | Type::F64)
+                        && self.builder.ty(value)? == Type::Dynamic
+                    {
+                        value = self.emit(Op::CastNum, &[value], field_ty, span)?;
+                    }
+                    let old = self.emit(
+                        Op::LoadSlot {
+                            class_id: cid,
+                            slot: slot_idx,
+                        },
+                        &[receiver],
+                        field_ty,
+                        span,
+                    )?;
+                    value = self.binary(&op_str[..1], old, value, span)?;
+                }
+                self.keep(value, field_ty, span)?
+            } else if op_str == "=" {
                 self.expr(rhs, Some(field_ty))?
             } else {
                 let old = self.emit(

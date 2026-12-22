@@ -231,8 +231,20 @@ pub(super) fn render(vm: &Vm, v: &V) -> (String, &'static str) {
         V::Version([a, b, c]) => (format!("{a}.{b}.{c}"), "version"),
         V::Vec2(_) | V::Vec3(_) | V::Vec4(_) => {
             let lanes = v.lanes().unwrap_or_default();
-            let parts: Vec<String> = lanes.iter().map(f32::to_string).collect();
-            (format!("vec{}({})", lanes.len(), parts.join(", ")), "vector")
+            (format!("vec{}({})", lanes.len(), numbers(lanes)), "vector")
+        }
+        V::Quat(q) => (format!("quat({})", numbers(q.as_slice())), "quat"),
+        V::Mat4(m) => {
+            let columns: Vec<String> = m
+                .chunks(4)
+                .map(|column| format!("vec4({})", numbers(column)))
+                .collect();
+            (format!("mat4({})", columns.join(", ")), "mat4")
         }
     }
+}
+/// Lanes as they are written in source.
+fn numbers(lanes: &[f32]) -> String {
+    let parts: Vec<String> = lanes.iter().map(f32::to_string).collect();
+    parts.join(", ")
 }

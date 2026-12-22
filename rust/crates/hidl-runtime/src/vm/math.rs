@@ -111,6 +111,7 @@ pub(super) fn binary(op: Binary, l: &Value, r: &Value, max_text: usize) -> Resul
             }
             Text(format!("{a}{b}").into())
         }
+        _ if op == Mul => return super::spatial::product(l, r),
         _ => return Err(Reason::Invalid),
     })
 }

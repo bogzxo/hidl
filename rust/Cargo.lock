@@ -1104,7 +1104,10 @@ dependencies = [
 name = "hidl-runtime"
 version = "0.1.0"
 dependencies = [
+ "hidl-aot",
  "hidl-compiler",
+ "hidl-native",
+ "libm",
 ]
 
 [[package]]

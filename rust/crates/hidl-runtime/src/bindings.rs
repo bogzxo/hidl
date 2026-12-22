@@ -124,7 +124,7 @@ impl Bindings {
             || self.functions.values().any(|f| {
                 !matches!(
                     (f.kind, f.invoke, f.name.starts_with("core.")),
-                    (Kind::Engine, _, true) | (Kind::Effect, Callback::Read(_), _)
+                    (Kind::Engine, _, true) | (Kind::Effect, Callback::Read(_) | Callback::Allocate(_), _)
                 )
             })
         {
@@ -159,6 +159,30 @@ impl Bindings {
             params,
             result,
             invoke: Callback::Read(invoke),
+            variadic: false,
+        })
+    }
+    /// Install a question to the host's world, whose answer may be new heap data.
+    ///
+    /// Only for calls that change nothing, neither in the world nor in the host, and that give the same answer
+    /// once the host has put its world back to an earlier tick. A checkpoint is taken as complete without
+    /// them, so one that kept something of its own would make a rewound game go another way, unnoticed.
+    /// Everything else is an [effect](Self::install_effect), which a checkpoint refuses.
+    ///
+    /// Worker isolates have no world to ask and don't get it.
+    pub fn install_query(
+        &mut self,
+        name: &'static str,
+        params: &'static [(&'static str, &'static str)],
+        result: &'static str,
+        invoke: Allocate,
+    ) -> Result<()> {
+        self.install(Export {
+            name,
+            kind: Kind::Effect,
+            params,
+            result,
+            invoke: Callback::Allocate(invoke),
             variadic: false,
         })
     }

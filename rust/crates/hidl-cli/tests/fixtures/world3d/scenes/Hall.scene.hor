@@ -1,0 +1,118 @@
+scene 3d
+settings {
+  gravity: (0, -9.81, 0)
+  tick_rate: 60
+}
+
+entity World {
+  WorldEnvironment3D environment {
+    sky: atmosphere
+    sky_intensity: 1
+    gi: probes
+    gi_intensity: 1
+    ambient: 0x202632
+    fog_density: 0.012
+    fog_height: 2
+    fog_falloff: 0.25
+    fog_anisotropy: 0.6
+    exposure: auto
+    tonemap: agx
+    bloom: true
+    bloom_intensity: 0.25
+  }
+}
+
+entity Sun {
+  rotation: (-38, 32, 0)
+  DirectionalLight3D light {
+    color: 0xfff1dc
+    illuminance: 90000
+    angular_size: 0.53
+    cast_shadows: true
+  }
+}
+
+entity Hall {
+  entity Floor {
+    at: (0, -0.1, 0)
+    PrototypeBlock3D block { shape: box size: (24, 0.2, 16) material: "slate" }
+  }
+  entity SouthWall {
+    at: (0, 2, 8)
+    PrototypeBlock3D block {
+      shape: doorway_wall
+      size: (24, 4, 0.3)
+      opening: (0, 0, 2.2, 3)
+      material: "putty"
+    }
+  }
+  entity Stairs {
+    at: (-8, 0, -4)
+    PrototypeBlock3D block { shape: linear_stairs size: (3, 2.4, 4.2) steps: 14 material: "orange" }
+  }
+  entity Lantern {
+    at: (4, 3.2, 1)
+    OmniLight3D light { color: 0xffb46b intensity: 900 range: 9 source_radius: 0.08 cast_shadows: true }
+  }
+  entity Spot {
+    at: (-4, 3.6, 0)
+    rotation: (-90, 0, 0)
+    SpotLight3D light { color: 0xdfe9ff intensity: 2400 range: 12 inner_angle: 18 outer_angle: 32 }
+  }
+  entity Reflections {
+    at: (0, 2, 0)
+    ReflectionProbe3D probe { size: (24, 4, 16) blend: 1 refresh: once }
+  }
+}
+
+entity Statue {
+  at: (0, 0, 14)
+  rotation: (0, 180, 0)
+  scale: (1.2, 1.2, 1.2)
+  NaniteMesh3D mesh {
+    asset: "assets/models/guardian.glb"
+    cast_shadows: true
+    lod_bias: 0
+  }
+  Material3D bronze {
+    slot: "Armour"
+    base_color: 0xb08050
+    metallic: 1
+    roughness: 0.35
+    normal_map: "assets/textures/bronze_n.png"
+  }
+  Collider3D hull { shape: mesh }
+}
+
+entity Crate {
+  at: (3, 1, 2)
+  PrototypeBlock3D block { shape: box size: (0.8, 0.8, 0.8) material: "blue" collide: false }
+  RigidBody3D body { mass: 25 friction: 0.6 restitution: 0.1 }
+  Collider3D hull { shape: box size: (0.8, 0.8, 0.8) }
+}
+
+entity Fountain {
+  at: (0, 0.4, 26)
+  AudioSource3D water {
+    audio: "assets/audio/fountain.ogg"
+    loop: true
+    volume: 0.8
+    min_distance: 2
+    max_distance: 24
+  }
+}
+
+entity Overview {
+  at: (0, 14, 30)
+  rotation: (-28, 0, 0)
+  Camera3D camera { fov: 55 near: 0.05 active: false }
+}
+
+entity Hero : prefabs.character_controller_3d {
+  at: (0, 0.1, 4)
+  controller.sprint_speed: 8
+}
+
+entity Hud {
+  CanvasLayer layer { layout_path: "layouts/hud.layout.hor" order: 10 }
+}

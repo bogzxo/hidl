@@ -10,7 +10,7 @@ use std::process::Command;
 #[test]
 fn available_stages_and_verified_inputs() {
     let report = suite();
-    assert_eq!(report.rows.len(), 76);
+    assert_eq!(report.rows.len(), 77);
     assert_eq!(report.pending(), 16);
     for (stage, count) in [
         ("lex", 3),
@@ -18,7 +18,7 @@ fn available_stages_and_verified_inputs() {
         ("suspend", 1),
         ("package", 1),
         ("build", 1),
-        ("resolve", 13),
+        ("resolve", 14),
         ("comptime", 2),
         ("check", 6),
         ("mir", 2),
@@ -139,6 +139,6 @@ fn strict_cli_rejects_pending_execution() {
         .unwrap();
     assert_eq!(result.status.code(), Some(2));
     let report = String::from_utf8(result.stdout).unwrap();
-    assert!(report.contains("60 complete, 16 pending, 38 VM inputs, 114 profile runs"));
+    assert!(report.contains("61 complete, 16 pending, 38 VM inputs, 114 profile runs"));
     assert!(report.contains("check T001 12..13\tmir\t6.6\t6.6\tpending"));
 }

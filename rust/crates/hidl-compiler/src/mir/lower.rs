@@ -1,8 +1,11 @@
 mod classes;
 mod collections;
 mod expr;
+mod host;
 mod lists;
+mod members;
 mod records;
+mod spatial;
 mod variants;
 
 use super::*;
@@ -14,8 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum LowerError {
     Resolution(Site),
     Unsupported(Site, &'static str),
-    /// A value of the wrong type for a typed list, with the message to show.
-    Element(Site, String),
+    /// A value of the wrong type for a typed list, or a name its receiver does
+    /// not have: the message to show, and what to write in place of the site.
+    Element(Site, String, Option<String>),
     Invalid(VerifyError),
 }
 type Result<T> = std::result::Result<T, &'static str>;
@@ -45,6 +49,8 @@ impl Items {
                 match (class, cases) {
                     (Some(id), None) if self.classes.contains(&id) => Element::Class(id),
                     (None, Some(id)) => Element::Enum(id),
+                    (None, None) if name == "quat" => Element::Quat,
+                    (None, None) if name == "mat4" => Element::Mat4,
                     _ => return None,
                 }
             }
@@ -56,6 +62,8 @@ struct Context<'r, 's> {
     items: Items,
     /// Set together with the "element type" error.
     mismatch: Option<String>,
+    /// What to write instead of the source `mismatch` is about.
+    suggestion: Option<String>,
     starts: Option<Vec<crate::bytecode::InitRange>>,
     symbols: Option<crate::bytecode::Symbols>,
     shapes: &'r crate::shapes::Analysis,
@@ -84,6 +92,8 @@ struct Context<'r, 's> {
     class_ids: BTreeMap<(usize, NodeId), u32>,
     class_fn_to_id: BTreeMap<FnId, u32>,
     class_events: BTreeMap<u32, BTreeSet<String>>,
+    /// The classes that are behaviours.
+    behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
 }
 
@@ -129,7 +139,9 @@ impl Context<'_, '_> {
                             .get(name)
                             .is_none_or(|c| c.modifier == crate::oop::ClassModifier::Sealed);
                         self.class_ids.insert((file_idx, id), cid);
-                        if sealed && !classes::is_behaviour(file, id) {
+                        if classes::is_behaviour(file, id) {
+                            self.behaviours.insert(cid);
+                        } else if sealed {
                             self.items.classes.insert(cid);
                         }
                         self.module.classes.push(ClassLayout {
@@ -169,13 +181,16 @@ impl Context<'_, '_> {
                         };
                         let mut fields = Vec::new();
                         let mut events = BTreeSet::new();
+                        let behaviour = self.behaviours.contains(&cid);
                         for &child in &n.children {
                             let m = &nodes[child];
                             let Some(mname) = m.name.and_then(|s| s.text(file.source)) else {
                                 continue;
                             };
                             match m.kind {
-                                N::Field | N::Let | N::Var | N::Const => {
+                                // A behaviour keeps its parameters like fields.
+                                N::Parameter if !behaviour => {}
+                                N::Parameter | N::Field | N::Let | N::Var | N::Const => {
                                     let fty = annotation(
                                         &mut self.module,
                                         self.shapes,
@@ -193,7 +208,13 @@ impl Context<'_, '_> {
                                             nodes[init].span.text(file.source) == Some("null")
                                         });
                                     let nullable = matches!(fty, Type::Class(_) | Type::Enum(_));
-                                    let fty = if starts_null && !nullable {
+                                    // A parameter without a default always gets a value.
+                                    let starts_null = starts_null
+                                        && !(m.kind == N::Parameter
+                                            && classes::default_value(file, child).is_none());
+                                    let fty = if starts_null && !nullable
+                                        || behaviour && !classes::fixed(fty)
+                                    {
                                         Type::Dynamic
                                     } else {
                                         fty
@@ -205,6 +226,9 @@ impl Context<'_, '_> {
                                 }
                                 _ => {}
                             }
+                        }
+                        if behaviour {
+                            fields.extend(classes::HIDDEN.map(|name| (name.into(), Type::Dynamic)));
                         }
                         self.module.classes[cid as usize].fields = fields;
                         if !events.is_empty() {
@@ -322,6 +346,7 @@ pub(crate) fn lower_symbols(
             classes: BTreeSet::new(),
         },
         mismatch: None,
+        suggestion: None,
         starts: reload.then(Vec::new),
         symbols: debug.then(Default::default),
         shapes,
@@ -353,6 +378,7 @@ pub(crate) fn lower_symbols(
         class_ids: BTreeMap::new(),
         class_fn_to_id: BTreeMap::new(),
         class_events: BTreeMap::new(),
+        behaviours: BTreeSet::new(),
         enum_ids: BTreeMap::new(),
     };
     cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
@@ -363,7 +389,7 @@ pub(crate) fn lower_symbols(
         .collect();
     if let Err(reason) = cx.build() {
         return Err(match cx.mismatch.take() {
-            Some(message) => LowerError::Element(cx.site, message),
+            Some(message) => LowerError::Element(cx.site, message, cx.suggestion.take()),
             None => LowerError::Unsupported(cx.site, reason),
         });
     }
@@ -534,8 +560,17 @@ fn annotation(
                         single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id))
                     {
                         Type::Enum(id)
-                    } else {
+                    } else if module.classes.iter().any(|c| c.name == name)
+                        || module.enums.iter().any(|e| e.name == name)
+                    {
                         Type::Dynamic
+                    } else {
+                        // A script's own type of this name comes first.
+                        match name {
+                            "quat" => Type::Quat,
+                            "mat4" => Type::Mat4,
+                            _ => Type::Dynamic,
+                        }
                     }
                 }
             }));
@@ -689,18 +724,15 @@ impl Context<'_, '_> {
                     if behaviour {
                         f.params.push(Type::Dynamic);
                     }
-                    let class_ty = if !behaviour
-                        && let Some(&cid) = self.class_ids.get(&(frame.file, frame.owner))
-                    {
-                        self.class_fn_to_id.insert(id, cid);
-                        Type::Class(cid)
-                    } else {
-                        if let Some(&cid) = self.class_ids.get(&(frame.file, frame.owner)) {
+                    let class_ty = match self.class_ids.get(&(frame.file, frame.owner)) {
+                        Some(&cid) => {
                             self.class_fn_to_id.insert(id, cid);
+                            Type::Class(cid)
                         }
-                        Type::Dynamic
+                        None => Type::Dynamic,
                     };
-                    f.result = class_ty;
+                    // The host makes behaviours and holds them as dynamic values.
+                    f.result = if behaviour { Type::Dynamic } else { class_ty };
                     self.known.insert(id);
                     let cell = self.module.cells.push(Storage {
                         owner: id,
@@ -811,8 +843,17 @@ impl Context<'_, '_> {
                 .then_some(frame.owner)
                 .into_iter()
                 .chain(classes::parameters(file, frame.owner));
+            let timed = classes::is_tick(file, frame.owner)
+                && body.cx.inherited_receiver(id).is_some();
             for (parameter, &value) in parameters.zip(&params[..argc]) {
                 let slot = body.cx.slots[&(frame.file, parameter)];
+                let mut value = value;
+                // The host passes the length of a tick, which is a number, so
+                // `on tick(dt)` needs no annotation to be typed.
+                if timed && body.builder.ty(value)? == Type::Dynamic {
+                    let span = body.cx.res.binding(slot).site.span;
+                    value = body.emit(Op::CastNum, &[value], Type::F32, span)?;
+                }
                 body.bind(slot, value, body.cx.res.binding(slot).site.span)?;
             }
         }

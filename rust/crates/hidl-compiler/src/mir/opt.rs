@@ -1073,7 +1073,7 @@ fn scalar_replace(f: &mut Function, ctx: &ModuleCtx<'_>) -> bool {
                 Op::Copy if args.len() == 1 => {
                     copies.insert(res, args[0]);
                 }
-                Op::Vec2 | Op::Vec3 | Op::Vec4 => {
+                Op::Vec2 | Op::Vec3 | Op::Vec4 | Op::Quat => {
                     vec_lanes.insert(res, args.iter().copied().collect());
                 }
                 Op::VecLane(lane) if args.len() == 1 => {
@@ -1118,6 +1118,8 @@ fn scalar_replace(f: &mut Function, ctx: &ModuleCtx<'_>) -> bool {
                                     | Type::Vec2
                                     | Type::Vec3
                                     | Type::Vec4
+                                    | Type::Quat
+                                    | Type::Mat4
                             );
                         let mut new_args = Args::new();
                         new_args.push(src);
@@ -1305,6 +1307,9 @@ fn gvn_op_key(op: &Op, effects: Effects) -> Option<(u8, u64)> {
         Op::Vec3 => Some((6, 3)),
         Op::Vec4 => Some((6, 4)),
         Op::VecLane(lane) => Some((7, *lane as u64)),
+        Op::Quat => Some((8, 4)),
+        Op::Mat4 => Some((8, 16)),
+        Op::Spatial(op) => Some((9, *op as u64)),
         _ => None,
     }
 }
@@ -1521,6 +1526,8 @@ fn type_tag(ty: Type) -> u64 {
             Element::Vec2 => 7,
             Element::Vec3 => 8,
             Element::Vec4 => 9,
+            Element::Quat => 10,
+            Element::Mat4 => 11,
             Element::Class(n) => 2 << 16 | u64::from(n) << 18,
             Element::Enum(n) => 4 << 16 | u64::from(n) << 19,
         },
@@ -1553,6 +1560,8 @@ fn type_tag(ty: Type) -> u64 {
         Type::Buffer(_) => 23,
         Type::Task => 24,
         Type::Frozen => 25,
+        Type::Quat => 26,
+        Type::Mat4 => 27,
     };
     id << 8 | kind
 }
@@ -1662,7 +1671,9 @@ fn hoist_constants(f: &mut Function, steady: impl Fn(Element) -> bool) -> bool {
                     matches!(f.values[inst.args[0]].ty, Type::List(el) if steady(el))
                 }
                 Op::Binary(_) | Op::Neg | Op::Not | Op::Widen | Op::Vec2 | Op::Vec3 | Op::Vec4
-                | Op::VecLane(_) => inst.effects == Effects::PURE,
+                | Op::VecLane(_) | Op::Quat | Op::Mat4 | Op::Spatial(_) => {
+                    inst.effects == Effects::PURE
+                }
                 _ => false,
             }
     };

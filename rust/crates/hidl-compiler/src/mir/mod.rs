@@ -59,6 +59,8 @@ pub enum Element {
     Vec2,
     Vec3,
     Vec4,
+    Quat,
+    Mat4,
     /// Instances of a sealed class, or null.
     Class(u32),
     /// Cases of an enum or union, or null.
@@ -70,6 +72,8 @@ impl Element {
             Self::Vec2 => Type::Vec2,
             Self::Vec3 => Type::Vec3,
             Self::Vec4 => Type::Vec4,
+            Self::Quat => Type::Quat,
+            Self::Mat4 => Type::Mat4,
             Self::Class(id) => Type::Class(id),
             Self::Enum(id) => Type::Enum(id),
             Self::Record(id) => Type::Record(id),
@@ -109,6 +113,8 @@ impl Element {
             Type::Vec2 => Self::Vec2,
             Type::Vec3 => Self::Vec3,
             Type::Vec4 => Self::Vec4,
+            Type::Quat => Self::Quat,
+            Type::Mat4 => Self::Mat4,
             Type::Class(id) => Self::Class(id),
             Type::Enum(id) => Self::Enum(id),
             _ => return None,
@@ -141,6 +147,11 @@ pub enum Type {
     Vec2,
     Vec3,
     Vec4,
+    /// A rotation: `x, y, z, w` as `f32`. Not a vector, so it has its own
+    /// arithmetic and never stands in for a `vec4`.
+    Quat,
+    /// Four columns of four `f32` lanes.
+    Mat4,
     Class(u32),
     Enum(u32),
     Buffer(Element),
@@ -172,6 +183,11 @@ impl Type {
             Self::Vec4 => Some(4),
             _ => None,
         }
+    }
+    /// A rotation or a matrix.
+    #[inline]
+    pub fn spatial(self) -> bool {
+        matches!(self, Self::Quat | Self::Mat4)
     }
     #[inline]
     pub fn public(self) -> bool {
@@ -412,6 +428,125 @@ impl BufferElem {
     }
 }
 
+macro_rules! spatial_ops {
+    ($($(#[$doc:meta])* $op:ident = $name:literal,)*) => {
+        /// The operations of `quat` and `mat4`, and the vector functions that
+        /// go with them. `hidl-std/src/spatial.rs` says what each one computes.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        #[repr(u8)]
+        pub enum SpatialOp {
+            $($(#[$doc])* $op,)*
+        }
+        impl SpatialOp {
+            pub const ALL: &[Self] = &[$(Self::$op,)*];
+            /// Its name in MIR text, after `spatial:`.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$op => $name,)*
+                }
+            }
+        }
+    };
+}
+spatial_ops! {
+    /// `q * q`.
+    QuatMul = "quat.mul",
+    /// `q * v` and `rotate_vec3(q, v)`.
+    QuatRotate = "quat.rotate",
+    Slerp = "quat.slerp",
+    Nlerp = "quat.nlerp",
+    RotateToward = "quat.rotate_toward",
+    AxisAngle = "quat.axis_angle",
+    LookAt = "quat.look_at",
+    FromEuler = "quat.from_euler",
+    /// `q.euler`.
+    ToEuler = "quat.to_euler",
+    /// `m * m`.
+    Mat4Mul = "mat4.mul",
+    /// `m * v` for a `vec4`.
+    Mat4MulVec4 = "mat4.mul_vec4",
+    TransformPoint = "mat4.point",
+    TransformVector = "mat4.vector",
+    Transpose = "mat4.transpose",
+    Trs = "mat4.trs",
+    Perspective = "mat4.perspective",
+    /// Of a `quat` or a `mat4`.
+    Inverse = "inverse",
+    /// Of a vector or a `quat`.
+    Normalize = "normalize",
+    /// Of two vectors of one width, or two `quat`s.
+    Dot = "dot",
+    /// Of two `vec3`, or the Z lane of that for two `vec2`.
+    Cross = "cross",
+    Length = "length",
+    Distance = "distance",
+}
+impl SpatialOp {
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|op| op.name() == name)
+    }
+    /// The operands of an operation that has only one form.
+    pub const fn operands(self) -> Option<&'static [Type]> {
+        use Type::{F32, Mat4, Quat, Vec3, Vec4};
+        Some(match self {
+            Self::QuatMul => &[Quat, Quat],
+            Self::QuatRotate => &[Quat, Vec3],
+            Self::Slerp | Self::Nlerp | Self::RotateToward => &[Quat, Quat, F32],
+            Self::AxisAngle => &[Vec3, F32],
+            Self::LookAt => &[Vec3, Vec3, Vec3],
+            Self::FromEuler => &[Vec3],
+            Self::ToEuler => &[Quat],
+            Self::Mat4Mul => &[Mat4, Mat4],
+            Self::Mat4MulVec4 => &[Mat4, Vec4],
+            Self::TransformPoint | Self::TransformVector => &[Mat4, Vec3],
+            Self::Transpose => &[Mat4],
+            Self::Trs => &[Vec3, Quat, Vec3],
+            Self::Perspective => &[F32, F32, F32],
+            Self::Inverse
+            | Self::Normalize
+            | Self::Dot
+            | Self::Cross
+            | Self::Length
+            | Self::Distance => return None,
+        })
+    }
+    /// The type these operands give, or `None` where the operation has no
+    /// meaning. The operations with several forms also take operands that are
+    /// all `dynamic`: they choose the form at run time and may fault.
+    pub fn result(self, args: &[Type]) -> Option<Type> {
+        use Type as T;
+        if let Some(operands) = self.operands() {
+            return (args == operands).then_some(match self {
+                Self::QuatMul
+                | Self::Slerp
+                | Self::Nlerp
+                | Self::RotateToward
+                | Self::AxisAngle
+                | Self::LookAt
+                | Self::FromEuler => T::Quat,
+                Self::QuatRotate
+                | Self::ToEuler
+                | Self::TransformPoint
+                | Self::TransformVector => T::Vec3,
+                Self::Mat4MulVec4 => T::Vec4,
+                _ => T::Mat4,
+            });
+        }
+        let lanes = |t: T| t.is_vec() || t == T::Dynamic;
+        match (self, args) {
+            (Self::Inverse, &[t @ (T::Quat | T::Mat4 | T::Dynamic)]) => Some(t),
+            (Self::Normalize, &[t]) if lanes(t) || t == T::Quat => Some(t),
+            (Self::Dot, &[a, b]) if a == b && (lanes(a) || a == T::Quat) => Some(T::F32),
+            (Self::Cross, [T::Vec3, T::Vec3]) => Some(T::Vec3),
+            (Self::Cross, [T::Vec2, T::Vec2]) => Some(T::F32),
+            (Self::Cross, [T::Dynamic, T::Dynamic]) => Some(T::Dynamic),
+            (Self::Length, &[t]) if lanes(t) => Some(T::F32),
+            (Self::Distance, &[a, b]) if a == b && lanes(a) => Some(T::F32),
+            _ => None,
+        }
+    }
+}
+
 /// Floating literals retain all bits. Binary operations never fuse.
 /// Mixed numeric comparisons are exact and do not convert through f64.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -478,7 +613,14 @@ pub enum Op {
     Vec3,
     /// Construct a typed `Vec4` from 4 `f32` lanes.
     Vec4,
-    /// Extract lane `0..4` (`x`/`y`/`z`/`w`) as `f32` from a typed vector.
+    /// Construct a `Quat` from 4 `f32` lanes, as they are.
+    Quat,
+    /// Construct a `Mat4` from 4 `Vec4` columns.
+    Mat4,
+    /// An operation on rotations, matrices and vectors. Pure when its operands
+    /// are typed.
+    Spatial(SpatialOp),
+    /// Extract lane `0..4` (`x`/`y`/`z`/`w`) as `f32` from a typed vector or a `Quat`.
     VecLane(u8),
     /// Typed load from a `Buffer<T>` at integer index.
     BufLoad {
@@ -558,6 +700,9 @@ pub enum Op {
     },
     /// Allocate a pending timer for a frame count or duration.
     Wait,
+    /// The operand of an await whose type is not known: a frame count or
+    /// duration becomes a timer, and anything else stays as it is.
+    Awaitable,
     /// Await a host completion. An already available value continues inline.
     Yield,
     /// A (success,value) pair for the protected suspension in try await.
@@ -636,11 +781,14 @@ impl Op {
             Self::MakeVariantTag { .. } => E::WRITE,
             Self::VariantPayload { .. } => E::READ | E::TRAP,
             Self::Vec2 | Self::Vec3 | Self::Vec4 | Self::VecLane(_) | Self::Copy => E::PURE,
+            Self::Spatial(_) if operands.any(|t| t == Type::Dynamic) => E::TRAP,
+            Self::Quat | Self::Mat4 | Self::Spatial(_) => E::PURE,
             Self::Member(_)
             | Self::GetFieldDyn { .. }
             | Self::Index
             | Self::IndexFromEnd
             | Self::Wait
+            | Self::Awaitable
             | Self::WaitWithin
             | Self::Yield
             | Self::TryYield

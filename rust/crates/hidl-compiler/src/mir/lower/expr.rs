@@ -38,6 +38,7 @@ impl Body<'_, '_, '_> {
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
             (t, Type::Dynamic) if t.public() => Op::Box,
+            (a, b) if a.spatial() || b.spatial() => return self.not_a(b, a, s),
             _ => return Err("incompatible types"),
         };
         self.emit(op, &[v], ty, s)
@@ -163,7 +164,19 @@ impl Body<'_, '_, '_> {
     fn hint(&self, id: NodeId) -> Option<Type> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
-            N::Name => self.slot_type(self.target(id).ok()?),
+            N::Name => {
+                let slot = self.target(id).ok()?;
+                match self.cx.class_member(slot) {
+                    Some((name, _)) => self.own_field(&name),
+                    None => self.slot_type(slot),
+                }
+            }
+            N::Member
+                if self.file.ast.nodes[n.children[0]].span.text(self.file.source)
+                    == Some("this") =>
+            {
+                self.own_field(n.name?.text(self.file.source)?)
+            }
             N::Literal => match self.file.ast.tokens_in(n.span)[0].kind {
                 K::Real => Some(Type::F64),
                 K::Decimal | K::Hex => Some(Type::Int),
@@ -184,7 +197,8 @@ impl Body<'_, '_, '_> {
                 {
                     Some(Type::F32)
                 } else if a.number() && b.number() {
-                    Some(Type::F64)
+                    let narrow = self.behaves() && (a == Type::F32 || b == Type::F32);
+                    Some(if narrow { Type::F32 } else { Type::F64 })
                 } else {
                     None
                 }
@@ -242,6 +256,9 @@ impl Body<'_, '_, '_> {
             b = self.coerce(b, Type::Dynamic, s)?;
             return self.emit(Op::Binary(bin), &[a, b], Type::Bool, s);
         }
+        if (l.spatial() || r.spatial()) && l != Type::Dynamic && r != Type::Dynamic {
+            return self.spatial_binary(op, bin, a, b, s);
+        }
         let ty = if bin.comparison() {
             if !(l.number() && r.number()
                 || l.public() && r.public() && (l == Type::Dynamic || r == Type::Dynamic)
@@ -275,6 +292,13 @@ impl Body<'_, '_, '_> {
         } else if l.number() && r.number() {
             if l == r {
                 l
+            } else if (l == Type::F32 || r == Type::F32) && self.behaves() {
+                // The rule of dynamic arithmetic. A behaviour counts in `f32`
+                // like the engine, so its fields keep giving the same numbers
+                // now that they are typed.
+                a = self.narrow(a, s)?;
+                b = self.narrow(b, s)?;
+                Type::F32
             } else {
                 a = self.coerce(a, Type::F64, s)?;
                 b = self.coerce(b, Type::F64, s)?;
@@ -285,12 +309,18 @@ impl Body<'_, '_, '_> {
         };
         self.emit(Op::Binary(bin), &[a, b], ty, s)
     }
+    fn narrow(&mut self, v: Value, s: Span) -> Result<Value> {
+        if self.builder.ty(v)? == Type::F32 {
+            return Ok(v);
+        }
+        self.emit(Op::CastNum, &[v], Type::F32, s)
+    }
     fn short(&mut self, op: &str, left: NodeId, right: NodeId, s: Span) -> Result<Value> {
         let logical = op != "??";
         let mut lhs = self.expr(left, logical.then_some(Type::Bool))?;
         // An element of a typed list is null at most for classes and enums,
         // but `xs[i] ?? fallback` means the same for every element type.
-        if !logical && self.typed() && self.builder.ty(lhs)? != Type::Null {
+        if !logical && (self.typed() || self.behaves()) && self.builder.ty(lhs)? != Type::Null {
             lhs = self.coerce(lhs, Type::Dynamic, s)?;
         }
         let ty = self.builder.ty(lhs)?;
@@ -335,6 +365,21 @@ impl Body<'_, '_, '_> {
         self.enter(no)?;
         let mut b = self.expr(c[2], expected)?;
         let other = self.builder.ty(b)?;
+        if other != ty
+            && self.behaves()
+            && (ty == Type::F32 && other.number() || other == Type::F32 && ty.number())
+        {
+            b = self.narrow(b, s)?;
+            let refused = self.current.take();
+            self.current = chosen;
+            let a = self.narrow(a, s)?;
+            self.builder.retype(v, Type::F32)?;
+            self.jump(join, &[a], s)?;
+            self.current = refused;
+            self.jump(join, &[b], s)?;
+            self.enter(join)?;
+            return Ok(v);
+        }
         let mixed = other != ty;
         if mixed && !(other.public() && (ty == Type::Dynamic || other == Type::Dynamic)) {
             return Err("conditional requires compatible branch types");
@@ -671,6 +716,8 @@ impl Body<'_, '_, '_> {
                 _ => return Err("vec requires two to four lanes"),
             };
             self.emit(op, &lanes, ty, call.span)?
+        } else if let Some(name) = self.spatial_name(id) {
+            self.spatial(name, id, &mut chain)?
         } else if ast.nodes[id].span.text(self.file.source) == Some("len")
             && self.target(id).is_err()
             && chain
@@ -783,7 +830,13 @@ impl Body<'_, '_, '_> {
             let n = &ast.nodes[step];
             self.at(n.span);
             if n.kind == N::Call {
-                v = self.call(v, &n.children[1..], n.span)?;
+                v = match self.absent_arguments(n) {
+                    0 => self.call(v, &n.children[1..], n.span)?,
+                    absent => self.host_call(v, &n.children[1..], absent, n.span)?,
+                };
+                if join.is_none() {
+                    v = self.host_value(step, v)?;
+                }
                 continue;
             }
             if let Type::List(el) = self.builder.ty(v)?
@@ -846,6 +899,14 @@ impl Body<'_, '_, '_> {
                     continue;
                 }
             }
+            if recv_ty.spatial()
+                && n.kind == N::Member
+                && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+            {
+                v = self.spatial_member(v, name, n.span)?;
+                continue;
+            }
             if let Type::Buffer(el) = recv_ty {
                 if n.kind == N::Member
                     && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
@@ -891,6 +952,9 @@ impl Body<'_, '_, '_> {
                 )?;
                 continue;
             }
+            if n.kind == N::Member {
+                self.known_member(recv_ty, n)?;
+            }
             if matches!(
                 recv_ty,
                 Type::Str
@@ -902,6 +966,8 @@ impl Body<'_, '_, '_> {
                     | Type::Vec2
                     | Type::Vec3
                     | Type::Vec4
+                    | Type::Quat
+                    | Type::Mat4
                     | Type::Class(_)
                     | Type::Enum(_)
                     | Type::Buffer(_)
@@ -946,6 +1012,9 @@ impl Body<'_, '_, '_> {
                 .and_then(|s| s.text(self.file.source))
                 .ok_or("missing member")?;
             v = self.emit(Op::Member(name.into()), &[v], Type::Dynamic, n.span)?;
+            if join.is_none() {
+                v = self.host_value(step, v)?;
+            }
             let root = n.children[0];
             if join.is_none()
                 && ast.nodes[root].kind == N::Name
@@ -980,6 +1049,31 @@ impl Body<'_, '_, '_> {
         } else {
             Ok(value)
         }
+    }
+    /// The operand of `await`. A frame count or duration is waited for, as if
+    /// it was written `wait(…)`. What a call or a host value gives back is that
+    /// expression's result, which `await` passes on, also when it is a duration.
+    fn awaitable(&mut self, id: NodeId) -> Result<Value> {
+        let ast = &self.file.ast;
+        let span = ast.nodes[id].span;
+        let value = self.contextual(id, Some(Type::Dynamic))?;
+        let ty = self.builder.ty(value)?;
+        let value = self.coerce(value, Type::Dynamic, span)?;
+        let mut inner = id;
+        while ast.nodes[inner].kind == N::Group {
+            inner = ast.nodes[inner].children[0];
+        }
+        if ast.nodes[inner].kind == N::Call
+            || self.cx.builtins.contains_key(&(self.index, inner))
+        {
+            return Ok(value);
+        }
+        let op = match ty {
+            Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds) => Op::Wait,
+            Type::Dynamic => Op::Awaitable,
+            _ => return Ok(value),
+        };
+        self.emit(op, &[value], Type::Dynamic, span)
     }
     // Put and Push guard the live handle's element contract before mutation,
     // including through aliases. Keep dynamic inputs boxed for that check.
@@ -1044,6 +1138,7 @@ impl Body<'_, '_, '_> {
                             s,
                         )?
                     } else {
+                        self.known_member(self.builder.ty(receiver)?, n)?;
                         let receiver = self.coerce(receiver, Type::Dynamic, s)?;
                         self.emit(Op::Member(name.to_owned()), &[receiver], Type::Dynamic, s)?
                     }
@@ -1202,6 +1297,9 @@ impl Body<'_, '_, '_> {
                 let delay = self.coerce(one, Type::Dynamic, s)?;
                 self.emit(Op::Wait, &[delay], Type::Dynamic, s)?
             }
+            N::Name if let Some(name) = self.spatial_name(id) => {
+                return self.refuse(s, format!("'{name}' is built in and has to be called here."));
+            }
             N::Name | N::Member if let Some(&name) = self.cx.builtins.get(&(self.index, id)) => {
                 self.cx.register_host_function(name);
                 self.emit(Op::Effect(name.into()), &[], Type::Dynamic, s)?
@@ -1355,7 +1453,7 @@ impl Body<'_, '_, '_> {
                     return Err("suspending initializer");
                 }
                 let protected = &ast.nodes[c[0]];
-                let mut arg = self.expr(protected.children[0], Some(Type::Dynamic))?;
+                let mut arg = self.awaitable(protected.children[0])?;
                 if protected.children.len() == 2 {
                     let deadline = self.expr(protected.children[1], Some(Type::Dynamic))?;
                     arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, protected.span)?;
@@ -1432,7 +1530,7 @@ impl Body<'_, '_, '_> {
                 if self.cx.module.initializers.contains(&self.id) {
                     return Err("suspending initializer");
                 }
-                let mut arg = self.expr(c[0], Some(Type::Dynamic))?;
+                let mut arg = self.awaitable(c[0])?;
                 if c.len() == 2 {
                     let deadline = self.expr(c[1], Some(Type::Dynamic))?;
                     arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, s)?;
@@ -1465,6 +1563,13 @@ impl Body<'_, '_, '_> {
                         self.emit(Op::Neg, &[v], ty, s)?
                     }
                     "+" if ty.number() || matches!(ty, Type::Measure(_) | Type::Dynamic) => v,
+                    _ if ty.spatial() => {
+                        let name = self.spelled(ty);
+                        return self.refuse(
+                            s,
+                            format!("'{op}' does not take a {name}. inverse(…) turns it back."),
+                        );
+                    }
                     _ => return Err("unsupported prefix operation"),
                 }
             }

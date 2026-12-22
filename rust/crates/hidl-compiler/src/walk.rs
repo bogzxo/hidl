@@ -1,11 +1,12 @@
 use super::*;
+use crate::gameplay::schema::{self, D3};
 use hidl_syntax::NodeKind as N;
 use std::collections::BTreeSet;
 
 // Reserved language and standard prelude types.
 const TYPES: &[&str] = &[
     "bool", "int", "float", "f32", "f64", "i64", "u8", "byte", "number", "text", "dynamic", "list",
-    "map", "vec", "vec2", "vec3", "vec4", "ivec2", "frames", "fr", "motion", "duration", "ms", "s",
+    "map", "vec", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4", "frames", "fr", "motion", "duration", "ms", "s",
     "angle", "deg", "length", "px", "pt", "em", "percent", "color", "gradient", "curve", "size",
     "stack", "row", "column", "panel", "scroll", "label", "button", "textbox", "checkbox", "slider",
     "image", "Syntax", "path", "ident", "Task", "Buffer", "frozen",
@@ -14,6 +15,12 @@ const TYPES: &[&str] = &[
     "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
     "AudioPlayer2D", "TileMap2D",
 ];
+
+/// The types a script can name: those in [`TYPES`], and in a 3D project those of the 3D engine.
+fn type_name(name: &str, effects: &[&'static str]) -> Option<&'static str> {
+    let is_3d = schema::NAMES_3D.iter().any(|root| effects.contains(root));
+    TYPES.iter().copied().find(|&t| t == name).or_else(|| D3.type_name(name).filter(|_| is_3d))
+}
 
 // Built-in prelude values, constructors, and standard library modules.
 const BUILTINS: &[&str] = &[
@@ -107,6 +114,26 @@ const BUILTINS: &[&str] = &[
     "nameof",
     "compile_error",
     "ident",
+];
+
+/// Rotations, matrices and the vector functions that go with them (see
+/// `mir::SpatialOp`). They have the last word: whatever a script, its imports
+/// or its host calls by one of these names is found first.
+pub(crate) const SPATIAL: &[&str] = &[
+    "quat",
+    "mat4",
+    "slerp",
+    "nlerp",
+    "rotate_vec3",
+    "transform_point",
+    "transform_vector",
+    "transpose",
+    "inverse",
+    "normalize",
+    "dot",
+    "cross",
+    "length",
+    "distance",
 ];
 
 // Horizon.UI layout primitives and common layout enum values available in `layout` files.
@@ -434,7 +461,7 @@ impl Walk<'_, '_> {
         {
             Access::Builtin(t)
         } else if self.file.ast.nodes[node].kind == N::Path
-            && let Some(t) = TYPES.iter().find(|&&t| t == name)
+            && let Some(t) = type_name(name, self.effects)
         {
             Access::Builtin(t)
         } else if matches!(
@@ -459,6 +486,10 @@ impl Walk<'_, '_> {
         } else if self.implicit.contains(name) {
             self.deferred.push(site);
             return;
+        } else if self.file.ast.nodes[node].kind == N::Name
+            && let Some(t) = SPATIAL.iter().find(|&&t| t == name)
+        {
+            Access::Builtin(t)
         } else {
             let candidates = self
                 .scopes

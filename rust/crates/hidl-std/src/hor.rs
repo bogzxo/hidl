@@ -23,9 +23,10 @@
 //! nesting, so at most about 60 nested lists or 30 nested objects can be written.
 
 use crate::json::{
-    CYCLE, INVALID, TOO_LARGE, class_id, data_field, field_limit, read_text_file, simple_name,
-    variant_name, write_text_file,
+    CYCLE, INVALID, TOO_LARGE, class_id, data_field, field_limit, simple_name, variant_name,
 };
+#[cfg(feature = "system")]
+use crate::json::{read_text_file, write_text_file};
 use crate::support::*;
 use base64::Engine as _;
 use hidl_runtime::buffer::BufferElem;
@@ -955,6 +956,7 @@ fn try_decode(h: &mut Heap, a: &[V]) -> Result<V> {
     Ok(decode(h, a).unwrap_or(V::Null))
 }
 
+#[cfg(feature = "system")]
 fn save(h: &mut Heap, a: &[V]) -> Result<V> {
     let path = text(a, 0)?;
     let mut out = to_hor(h, &a[1], true)?;
@@ -963,11 +965,13 @@ fn save(h: &mut Heap, a: &[V]) -> Result<V> {
     Ok(V::Null)
 }
 
+#[cfg(feature = "system")]
 fn load(h: &mut Heap, a: &[V]) -> Result<V> {
     let source = read_text_file("hor.load", text(a, 0)?)?;
     from_hor(h, &source)
 }
 
+#[cfg(feature = "system")]
 fn try_load(h: &mut Heap, a: &[V]) -> Result<V> {
     Ok(load(h, a).unwrap_or(V::Null))
 }
@@ -985,13 +989,18 @@ const PURE: &[Export] = &[
     export!("hor.apply"(target: "dynamic", data: "dynamic") -> "dynamic" => apply),
 ];
 
+#[cfg(feature = "system")]
 const FILES: &[Export] = &[
     export!("hor.save"(path: "text", value: "dynamic") -> "unit" => save),
     export!("hor.load"(path: "text") -> "dynamic" => load),
     export!("hor.try_load"(path: "text") -> "dynamic" => try_load),
 ];
 
-pub(crate) const GROUPS: &[Group] = &[(&[], PURE), (&[Capability::Fs], FILES)];
+pub(crate) const GROUPS: &[Group] = &[
+    (&[], PURE),
+    #[cfg(feature = "system")]
+    (&[Capability::Fs], FILES),
+];
 
 pub(crate) const DOCS: &[Doc] = &[
     ("hor.encode", "Write a value as one line of HIDL data."),

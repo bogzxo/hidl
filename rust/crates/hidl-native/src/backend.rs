@@ -2,13 +2,15 @@
 //! and the `.hni` image compiler (`hidl-aot`).
 //!
 //! [`crate::plan`] decides which functions compile and what every value holds.
-//! Numbers, booleans and vector lanes live in registers. A buffer is its
+//! Numbers, booleans and vector lanes live in registers, a `quat` in one vector
+//! register and a `mat4` in four ([`spatial`]). A buffer is its
 //! handle plus address and length, a class instance its handle plus the
 //! address of its slots, a typed list its handle plus the address and number
 //! of its elements, an enum its tag plus payload words. Fields, elements and
 //! globals are read and written in place after one tag or bounds check;
 //! whatever fails the check goes through a helper of [`crate::rt`] that
-//! applies the interpreter's rules (I1).
+//! applies the interpreter's rules (I1). A value without a type is the number of
+//! a register of the interpreter ([`dynamic`]).
 //!
 //! A compiled function returns a status word before its results. A fault never
 //! executes a hardware trap: it returns the number of its site, and every
@@ -17,12 +19,12 @@
 use crate::NativeError;
 use crate::clif::mangle_symbol;
 use crate::plan::{
-    FnPlan, Intrinsic, Kind, ModulePlan, Recipe, RecordRecipe, Ty, arithmetic, intrinsic, lanes,
-    reverse_postorder,
+    Dynamic, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Ty, arithmetic,
+    intrinsic, lanes, moves, product, reverse_postorder,
 };
 use crate::rt::{
-    FaultSite, GLOBAL, ITEM, SLOT, SLOT_VALUE, Signature, Tables, Why, field, inline_layout,
-    pack_ty,
+    FaultSite, GLOBAL, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
+    inline_layout, pack_ty,
 };
 use cranelift_codegen::ir::{
     self, AbiParam, AliasRegionData, Block as ClifBlock, BlockArg, InstBuilder, MemFlagsData,
@@ -35,7 +37,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{FuncId, Linkage, Module as CraneliftModule};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Edge, Element, FnId, Function, Inst, InstData, Module, Op,
-    Term, Type as MirType, Value,
+    SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Program, Site};
 use hidl_syntax::Span;
@@ -43,8 +45,10 @@ use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod dynamic;
 mod floats;
 mod lists;
+mod spatial;
 
 pub use crate::rt::{JitContext, runtime_symbol_table};
 
@@ -135,11 +139,13 @@ fn abi(ty: Ty, nullable: bool, plan: &ModulePlan, out: &mut Vec<ClifType>) {
         out.push(types::I8);
     }
     match ty {
-        Ty::Int => out.push(types::I64),
+        Ty::Int | Ty::Any => out.push(types::I64),
         Ty::Bool => out.push(types::I8),
         Ty::F32 => out.push(types::F32),
         Ty::F64 => out.push(types::F64),
         Ty::Vec(n) => out.extend(std::iter::repeat_n(types::F32, n.into())),
+        Ty::Quat => out.push(types::F32X4),
+        Ty::Mat4 => out.extend([types::F32X4; 4]),
         Ty::Buf(_) | Ty::List(_) => out.extend([types::I64, types::I32, PTR, types::I64]),
         Ty::Class(_) | Ty::Record(_) => out.extend([types::I64, types::I32, PTR]),
         Ty::Enum(e) => {
@@ -245,6 +251,7 @@ pub fn compile<M: CraneliftModule>(
     let mut simd = BTreeSet::new();
     let mut calls = Vec::new();
     let mut literals = Vec::new();
+    let mut dynamics = Vec::new();
     let mut helpers = BTreeMap::new();
     // Bodies small enough to copy, by module function index.
     let mut bodies: BTreeMap<u32, ir::Function> = BTreeMap::new();
@@ -267,6 +274,7 @@ pub fn compile<M: CraneliftModule>(
             &mut table,
             &mut calls,
             &mut literals,
+            &mut dynamics,
         )?;
         if lanes {
             simd.insert(id);
@@ -316,6 +324,7 @@ pub fn compile<M: CraneliftModule>(
             sites,
             calls,
             literals,
+            dynamics,
             uses_core: plan.uses_core,
         },
         eligibility: Eligibility {
@@ -329,7 +338,8 @@ pub fn compile<M: CraneliftModule>(
 /// Bytes a value takes in the word form of [`crate::rt`].
 fn word_bytes(ty: Ty, plan: &ModulePlan) -> i32 {
     8 * match ty {
-        Ty::Vec(3 | 4) => 2,
+        Ty::Vec(3 | 4) | Ty::Quat => 2,
+        Ty::Mat4 => 8,
         Ty::Buf(_) | Ty::List(_) => 4,
         Ty::Class(_) | Ty::Record(_) => 3,
         Ty::Enum(e) => {
@@ -344,6 +354,8 @@ fn word_bytes(ty: Ty, plan: &ModulePlan) -> i32 {
 fn word_offsets(ty: Ty, plan: &ModulePlan) -> Vec<i32> {
     match ty {
         Ty::Vec(n) => (0..i32::from(n)).map(|i| i * 4).collect(),
+        Ty::Quat => vec![0],
+        Ty::Mat4 => vec![0, 16, 32, 48],
         _ => (0..word_bytes(ty, plan) / 8).map(|i| i * 8).collect(),
     }
 }
@@ -366,7 +378,8 @@ fn lower_entry<M: CraneliftModule>(
     let [cx, input, output, depth] = b.block_params(block)[..] else {
         unreachable!("declared with four parameters")
     };
-    let flags = MemFlagsData::trusted();
+    // Words are aligned for a word, not for a vector.
+    let flags = MemFlagsData::trusted().with_aligned(false);
     let mut args = vec![cx, depth];
     let mut at = 0;
     for &ty in f.params.iter().chain(&f.captured) {
@@ -407,7 +420,7 @@ enum Regs {
     /// Null, functions and `core` members need no register.
     None,
     One(V),
-    /// Vector lanes, or an enum's tag and payload words.
+    /// Vector lanes, the columns of a `mat4`, or an enum's tag and payload words.
     Many(Lanes),
     /// A buffer or a typed list.
     Buf {
@@ -474,6 +487,9 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     sites: &'a mut Vec<FaultSite>,
     calls: &'a mut Vec<Recipe>,
     literals: &'a mut Vec<RecordRecipe>,
+    dynamics: &'a mut Vec<Dynamic>,
+    /// Interpreter registers of this frame, for values without a type.
+    window: dynamic::Window,
     cx: V,
     depth: V,
     /// Whether another call would exceed the depth or the stack, in functions
@@ -512,6 +528,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         sites: &mut Vec<FaultSite>,
         calls: &mut Vec<Recipe>,
         literals: &mut Vec<RecordRecipe>,
+        dynamics: &mut Vec<Dynamic>,
     ) -> Lowered<bool> {
         let config = module.target_config();
         let mir = program.mir();
@@ -538,6 +555,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             sites,
             calls,
             literals,
+            dynamics,
+            window: dynamic::Window::default(),
             cx: params[0],
             depth: params[1],
             too_deep: None,
@@ -556,6 +575,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         for &block in &order {
             low.block(block)?;
         }
+        low.size_window();
         let Lower { mut b, simd, .. } = low;
         b.seal_all_blocks();
         b.finalize(config);
@@ -577,7 +597,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
     }
     fn context(&mut self, ty: ClifType, offset: i32) -> V {
-        let flags = self.flags(Region::Context);
+        let flags = self.flags(Region::Context).with_aligned(!ty.is_vector());
         self.b.ins().load(ty, flags, self.cx, offset)
     }
     /// A context field that never changes during a call.
@@ -588,7 +608,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.ins().load(ty, flags, self.cx, offset)
     }
     fn set_context(&mut self, v: V, offset: i32) {
-        let flags = self.flags(Region::Context);
+        let vector = self.b.func.dfg.value_type(v).is_vector();
+        let flags = self.flags(Region::Context).with_aligned(!vector);
         self.b.ins().store(flags, v, self.cx, offset);
     }
     fn iconst(&mut self, n: i64) -> V {
@@ -683,6 +704,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             match &mut val.regs {
                 Regs::One(x) => *x = self.canonical(*x),
                 Regs::Many(lanes) => {
+                    if let Some(whole) = self.whole(lanes) {
+                        let whole = self.canonical(whole);
+                        *lanes = self.unpack(whole, lanes.len());
+                        return val;
+                    }
                     for x in lanes {
                         *x = self.canonical(*x);
                     }
@@ -709,8 +735,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             (None, regs)
         };
         let regs = match ty {
-            Ty::Int | Ty::Bool | Ty::F32 | Ty::F64 => Regs::One(regs[0]),
-            Ty::Vec(_) | Ty::Enum(_) => Regs::Many(regs.into()),
+            Ty::Int | Ty::Bool | Ty::F32 | Ty::F64 | Ty::Quat | Ty::Any => Regs::One(regs[0]),
+            Ty::Vec(_) | Ty::Mat4 | Ty::Enum(_) => Regs::Many(regs.into()),
             Ty::Buf(_) | Ty::List(_) => Regs::Buf {
                 key: regs[0],
                 branch: regs[1],
@@ -755,6 +781,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         match ty {
             Ty::Class(_) => regs[2] = self.constant(PTR, field::ABSENT),
             Ty::Enum(_) => regs[0] = self.iconst(-1),
+            Ty::Any => regs[0] = self.iconst(NO_REGISTER),
             _ if nullable => regs[0] = self.b.ins().iconst(types::I8, 1),
             _ => {}
         }
@@ -763,6 +790,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     /// Change how a value of kind `from` carries null, as a join, parameter or
     /// result of `(ty, nullable)` wants it. Null where none may be faults.
     fn coerce(&mut self, v: Value, ty: Ty, nullable: bool, span: Span) -> Val {
+        if ty == Ty::Any {
+            return self.any(v, span);
+        }
         let val = self.val(v);
         match *self.kind(v) {
             Kind::Null => self.null_of(ty, nullable),
@@ -867,6 +897,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Ty::F64 => {
                 smallvec![b.ins().bitcast(types::I64, MemFlagsData::new(), val.reg())]
             }
+            Ty::Quat => {
+                let flags = MemFlagsData::new().with_endianness(ir::Endianness::Little);
+                let pairs = b.ins().bitcast(types::I64X2, flags, val.reg());
+                smallvec![b.ins().extractlane(pairs, 0), b.ins().extractlane(pairs, 1)]
+            }
             Ty::Vec(_) => val
                 .all()
                 .chunks(2)
@@ -895,6 +930,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Ty::Bool => b.ins().ireduce(types::I8, words[0]),
             Ty::F32 => float(b, words[0]),
             Ty::F64 => b.ins().bitcast(types::F64, MemFlagsData::new(), words[0]),
+            Ty::Quat => {
+                let low = b.ins().scalar_to_vector(types::I64X2, words[0]);
+                let pairs = b.ins().insertlane(low, words[1], 1);
+                let flags = MemFlagsData::new().with_endianness(ir::Endianness::Little);
+                b.ins().bitcast(types::F32X4, flags, pairs)
+            }
             Ty::Vec(n) => {
                 let lanes = (0..usize::from(n)).map(|i| {
                     let word = words[i / 2];
@@ -951,6 +992,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if back {
             self.cancel = Some(self.constant(PTR, field::CANCEL));
         }
+        self.open_window();
         let mut at = 0;
         let mut take = |low: &mut Self, ty: Ty| {
             let mut regs = Vec::new();
@@ -974,8 +1016,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 self.declare_param(Block(0), p);
             }
             let mut regs = Vec::new();
-            for val in &args {
-                self.flat(val, &mut regs);
+            for (&p, val) in entry.params.iter().zip(&args) {
+                if let Kind::Val(Ty::Any, _) = self.kind(p) {
+                    let home = self.home(p);
+                    self.move_register(home, val.reg());
+                } else {
+                    self.flat(val, &mut regs);
+                }
             }
             let regs: Vec<BlockArg> = regs.into_iter().map(BlockArg::Value).collect();
             self.b.ins().jump(self.blocks[&Block(0)], &regs);
@@ -988,7 +1035,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
 
     fn declare_param(&mut self, block: Block, p: Value) {
-        if let Kind::Val(ty, nullable) = *self.kind(p) {
+        if let Kind::Val(ty, nullable) = *self.kind(p)
+            && ty != Ty::Any
+        {
             let mut regs = Vec::new();
             abi(ty, nullable, self.plan, &mut regs);
             for ty in regs {
@@ -1015,7 +1064,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let regs = self.b.block_params(clif).to_vec();
             let mut at = 0;
             for &p in &data.params {
-                if let Kind::Val(ty, nullable) = *self.kind(p) {
+                if let Kind::Val(Ty::Any, _) = self.kind(p) {
+                    self.vals[p.0 as usize] = Some(Val::one(self.home(p)));
+                } else if let Kind::Val(ty, nullable) = *self.kind(p) {
                     let mut types = Vec::new();
                     abi(ty, nullable, self.plan, &mut types);
                     let val = self.build(ty, nullable, &regs[at..at + types.len()]);
@@ -1026,7 +1077,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         for &i in &data.insts {
             let inst = &self.f.insts[i];
-            let mut val = self.inst(block, i, inst)?;
+            let mut val = match self.me.dynamic.contains(&i) {
+                true => self.dynamic_inst(i, inst),
+                false => self.inst(block, i, inst)?,
+            };
             if let (Regs::None, Kind::Val(ty, nullable)) = (&val.regs, self.kind(inst.result)) {
                 // Null where a class or enum is declared.
                 val = self.null_of(*ty, *nullable);
@@ -1058,17 +1112,24 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Term::Branch(c, [yes, no]) => {
                 let cond = self.val(*c);
                 let cond = self.present(&cond, Why::Invalid, end.span).reg();
-                let [yes_args, no_args] = [yes, no].map(|edge| {
+                // An edge that writes registers does it in a block of its own.
+                let mut between = Vec::new();
+                let [(yes, yes_args), (no, no_args)] = [yes, no].map(|edge| {
+                    if self.writes_registers(edge) {
+                        let block = self.b.create_block();
+                        between.push((block, edge));
+                        return (block, Vec::new());
+                    }
                     let args = self.edge(edge, end.span).into_iter();
-                    args.map(BlockArg::Value).collect::<Vec<_>>()
+                    (self.blocks[&edge.target], args.map(BlockArg::Value).collect())
                 });
-                self.b.ins().brif(
-                    cond,
-                    self.blocks[&yes.target],
-                    &yes_args,
-                    self.blocks[&no.target],
-                    &no_args,
-                );
+                self.b.ins().brif(cond, yes, &yes_args, no, &no_args);
+                for (block, edge) in between {
+                    self.b.switch_to_block(block);
+                    let args = self.edge(edge, end.span).into_iter();
+                    let args: Vec<_> = args.map(BlockArg::Value).collect();
+                    self.b.ins().jump(self.blocks[&edge.target], &args);
+                }
             }
             Term::Return(v) => {
                 let mut out = vec![self.iconst(0)];
@@ -1079,6 +1140,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                     };
                     self.flat(&val, &mut out);
                 }
+                self.close_window();
                 self.b.ins().return_(&out);
             }
             Term::Trap(kind) => self.fault(Why::Explicit(*kind), end.span),
@@ -1108,8 +1170,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn edge(&mut self, edge: &Edge, span: Span) -> Vec<V> {
         let params = &self.f.blocks[edge.target].params;
         let mut regs = Vec::new();
+        self.edge_registers(edge, span);
         for (&arg, &p) in edge.args.iter().zip(params) {
-            if let Kind::Val(ty, nullable) = *self.kind(p) {
+            if let Kind::Val(ty, nullable) = *self.kind(p)
+                && ty != Ty::Any
+            {
                 let val = if self.loose[p.0 as usize] {
                     self.raw(arg)
                 } else {
@@ -1190,8 +1255,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::VecLane(lane) => {
                 let val = self.raw(arg(0));
                 let val = self.present(&val, Why::Invalid, span);
-                Val::one(val.all()[usize::from(*lane)])
+                Val::one(match val.regs {
+                    Regs::One(quat) => self.b.ins().extractlane(quat, *lane),
+                    _ => val.all()[usize::from(*lane)],
+                })
             }
+            Op::Quat => self.quat(inst),
+            Op::Mat4 => self.mat4(inst),
+            Op::Spatial(op) => self.spatial(*op, &inst.args, span),
             Op::Member(name) => self.member(inst, name),
             Op::LoadSlot { class_id, slot } => self.load_slot(arg(0), *class_id, *slot, span),
             Op::StoreSlot { class_id, slot } => {
@@ -1322,9 +1393,15 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 self.b.ins().bxor_imm_u(equal, 1)
             });
         }
+        if let Some((op, _)) = product(lt, rt).filter(|_| op == Binary::Mul) {
+            return self.spatial(op, &[l, r], span);
+        }
         let (a, b) = (self.raw(l), self.raw(r));
         let a = self.present(&a, Why::Invalid, span);
         let b = self.present(&b, Why::Invalid, span);
+        if let Ty::Quat | Ty::Mat4 = lt {
+            return self.same(op, &a, &b);
+        }
         if let (Ty::Vec(_), true) = (lt, equality) {
             let pairs: Vec<_> = a.all().iter().copied().zip(b.all().to_vec()).collect();
             let equal = pairs
@@ -1514,6 +1591,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                     Val::many(picked.into_iter().map(|i| from.all()[i]).collect())
                 }
             }
+            Kind::Val(Ty::Quat, _) => match b"xyzw".iter().position(|&l| name.as_bytes() == [l]) {
+                Some(lane) => {
+                    let quat = self.raw(recv).reg();
+                    Val::one(self.b.ins().extractlane(quat, lane as u8))
+                }
+                None => self.spatial(SpatialOp::ToEuler, &[recv], inst.span),
+            },
             _ => unreachable!("planned member"),
         }
     }
@@ -1990,6 +2074,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let shape = match (self.plan.layouts.ty(want), self.kind(a)) {
                 (Some(ty), _) => Some((ty, false)),
                 (None, Kind::Val(ty, nullable)) => Some((*ty, *nullable)),
+                (None, Kind::Text(_) | Kind::Func(_) | Kind::Core(_)) => Some((Ty::Any, false)),
                 _ => None,
             };
             if let Some((ty, nullable)) = shape {
@@ -2026,7 +2111,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             inst.span,
         );
         match result {
-            Some((ty, nullable)) => self.words(ty, nullable, &mut 0),
+            Some((ty, nullable)) => {
+                let val = self.words(ty, nullable, &mut 0);
+                self.settle(val, inst)
+            }
             None => Val::NONE,
         }
     }
@@ -2037,7 +2125,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         };
         let args: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
         let enters = callee.enters_vm;
-        self.around(id, enters, |low| low.direct(target, &args, &[], inst.span))
+        self.around(id, enters, |low| {
+            let val = low.direct(target, &args, &[], inst.span);
+            low.settle(val, inst)
+        })
     }
 
     fn method_call(
@@ -2087,6 +2178,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 &[key, branch, ptr]
             };
             let val = low.direct(target, &typed, extra, inst.span);
+            let val = low.settle(val, inst);
             low.join(&val, join);
 
             low.b.switch_to_block(join);
@@ -2185,6 +2277,10 @@ fn zero(b: &mut FunctionBuilder<'_>, ty: ClifType) -> V {
     match ty {
         types::F64 => b.ins().f64const(0.0),
         types::F32 => b.ins().f32const(0.0),
+        types::F32X4 => {
+            let zero = b.ins().f32const(0.0);
+            b.ins().splat(types::F32X4, zero)
+        }
         ty => b.ins().iconst(ty, 0),
     }
 }
@@ -2278,10 +2374,10 @@ fn dominators(f: &Function, order: &[Block]) -> BTreeMap<Block, Block> {
 /// For each call and each change of a list's length, the instances, buffers and
 /// lists still used after it.
 fn live_references(f: &Function, plan: &FnPlan, order: &[Block]) -> BTreeMap<Inst, Vec<Value>> {
-    let moves = |t| matches!(t, Ty::Class(_) | Ty::Buf(_) | Ty::List(_));
+    let addressed = |t| matches!(t, Ty::Class(_) | Ty::Buf(_) | Ty::List(_));
     let tracked = |v: &Value| match &plan.kinds[v.0 as usize] {
-        Kind::Val(t, _) => moves(*t),
-        Kind::Captured(i) => moves(plan.captured[*i]),
+        Kind::Val(t, _) => addressed(*t),
+        Kind::Captured(i) => addressed(plan.captured[*i]),
         _ => false,
     };
     // A bound method uses its receiver at the call.
@@ -2318,7 +2414,8 @@ fn live_references(f: &Function, plan: &FnPlan, order: &[Block]) -> BTreeMap<Ins
                 if matches!(
                     inst.op,
                     Op::Call | Op::CallDyn | Op::CallStatic { .. } | Op::ListPush | Op::ListPop
-                ) {
+                ) || plan.dynamic.contains(&i)
+                {
                     out.insert(i, live.iter().copied().collect());
                 }
                 for &a in &inst.args {

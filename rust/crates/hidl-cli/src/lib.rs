@@ -6,7 +6,8 @@ mod project;
 mod replay;
 use hidl_compiler::{
     Module, Resolution, Site,
-    packages::{Package, resolve_packages},
+    gameplay::schema,
+    packages::{Package, resolve_packages_with_effects},
     resolve,
 };
 use std::{
@@ -29,6 +30,19 @@ impl Input {
 struct SourceTree {
     manifest: Input,
     modules: Vec<Input>,
+    /// Its scenes and prefabs. They aren't compiled, but decide which names the modules have.
+    documents: Vec<Document>,
+}
+struct Document {
+    path: String,
+    /// Or why it can't be read, with what can be read of it.
+    source: Result<String, (String, String)>,
+}
+/// Whether this is a 3D project, as the editor and the engine decide it.
+fn is_3d(trees: &[SourceTree]) -> bool {
+    schema::is_3d(trees.iter().flat_map(|tree| &tree.documents).map(|document| match &document.source {
+        Ok(source) | Err((_, source)) => source.as_str(),
+    }))
 }
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
@@ -71,6 +85,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
     };
     let mut todo = vec![root.clone()];
     let mut modules = vec![];
+    let mut documents = vec![];
     while let Some(dir) = todo.pop() {
         let list = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut paths = list
@@ -99,13 +114,16 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 && path.extension().is_some_and(|s| s == "hor")
                 && path != root.join("project.hor")
                 && path != root.join("project.lock.hor")
-                && !is_non_module_hor(&path)
             {
-                let relative = path
-                    .strip_prefix(&root)
-                    .map_err(|e| e.to_string())?
-                    .to_str()
-                    .ok_or("Expected UTF-8 file name")?;
+                let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
+                if is_non_module_hor(&path) {
+                    let relative = relative.to_string_lossy().replace('\\', "/");
+                    if relative.ends_with(".scene.hor") || relative.ends_with(".prefab.hor") {
+                        documents.push(document(&path, relative));
+                    }
+                    continue;
+                }
+                let relative = relative.to_str().ok_or("Expected UTF-8 file name")?;
                 modules.push(Input {
                     path: relative.replace('\\', "/"),
                     source: read(&path)?,
@@ -113,7 +131,17 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
             }
         }
     }
-    Ok(SourceTree { manifest, modules })
+    Ok(SourceTree { manifest, modules, documents })
+}
+fn document(path: &Path, relative: String) -> Document {
+    let bytes = fs::read(path);
+    let source = match bytes {
+        Ok(bytes) => String::from_utf8(bytes).map_err(|e| {
+            (e.utf8_error().to_string(), String::from_utf8_lossy(e.as_bytes()).into_owned())
+        }),
+        Err(e) => Err((e.to_string(), String::new())),
+    };
+    Document { path: relative, source }
 }
 const HELP: &str =
     "hidl build [-D name=value] [--profile debug|dev|release] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--typing loose|checked|strict] [--strict] [--deny-warnings] [--message-format human|json] [--debug-comptime] [--bundle] [--release] [--aot] [--emit-hni FILE] [-o FILE] [ROOT [DEPENDENCY_ROOT ...]] [--help]
@@ -448,7 +476,9 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
                 modules,
             })
             .collect();
-        let res = resolve_packages(&packages)
+        // Only the bundle of a 3D project has a document.
+        let names = schema::host_names(schema::is_3d(embedded.modules.iter().map(|(_, source)| source.as_str())));
+        let res = resolve_packages_with_effects(&packages, names)
             .map_err(|e| format!("embedded program manifest error: {e:?}"))?;
         execute::compile(&res, false, hidl_compiler::Profile::Release)?
     });
@@ -574,7 +604,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             &request.paths,
             false,
             &project::Flags::default(),
-            |res, root, _| {
+            |res, root, _, _| {
                 diagnostics(res, &res.errors)?;
                 replay::run(&request, res, root)
             },
@@ -821,7 +851,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     if help {
         return project::help(&paths[0]);
     }
-    with_sources(&paths, only_resolve, &flags, |res, root, lock| {
+    with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
             if emit_diagnostics(res, &res.errors, &flags, mode == "check")? {
                 return Ok(1);
@@ -862,6 +892,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             } else {
                 let extra = collect_project_diagnostics(res, typing_mode, &allow_loose);
                 if emit_diagnostics(res, &extra, &flags, true)? {
+                    return Ok(1);
+                }
+                if project::check_world(trees, typing_mode, &flags)? {
                     return Ok(1);
                 }
                 let launch = execute::link(res, root, mode, hidl_compiler::Profile::Dev)?;
@@ -1083,7 +1116,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         uses,
                     }
                 } else {
-                    let modules: Vec<(String, String)> = res
+                    let mut modules: Vec<(String, String)> = res
                         .files
                         .iter()
                         .enumerate()
@@ -1096,6 +1129,10 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                             (path.to_owned(), f.source.to_owned())
                         })
                         .collect();
+                    if is_3d(trees) {
+                        // It belongs to no package. Linking again reads from it that this is a 3D project.
+                        modules.push(("bundle.scene.hor".into(), "scene 3d".into()));
+                    }
                     bundle::Bundle {
                         entry_file,
                         entry_fn,
@@ -1245,7 +1282,7 @@ fn with_sources<T>(
     paths: &[PathBuf],
     only_resolve: bool,
     flags: &project::Flags,
-    action: impl FnOnce(&Resolution<'_>, &str, Option<&str>) -> Result<T, String>,
+    action: impl FnOnce(&Resolution<'_>, &str, Option<&str>, &[SourceTree]) -> Result<T, String>,
 ) -> Result<T, String> {
     let unsaved = paths[0]
         .file_name()
@@ -1268,7 +1305,7 @@ fn with_sources<T>(
             uses: None,
             root: std::path::absolute(folder_of(&paths[0])).ok(),
         });
-        return action(&res, &files[0].path, None);
+        return action(&res, &files[0].path, None, &[]);
     }
     let project_folder = if paths[0].file_name().is_some_and(|n| n == "project.hor") {
         folder_of(&paths[0])
@@ -1311,7 +1348,7 @@ fn with_sources<T>(
         uses: granted_names(&res, &trees[0].manifest.path),
         root: std::path::absolute(project_folder).ok(),
     });
-    action(&res, &trees[0].manifest.path, lock.as_deref())
+    action(&res, &trees[0].manifest.path, lock.as_deref(), &trees)
 }
 /// The folder a file is in, `.` for a bare file name.
 fn folder_of(path: &Path) -> &Path {
@@ -1346,7 +1383,8 @@ fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
             modules,
         })
         .collect();
-    let res = resolve_packages(&packages).map_err(|errors| {
+    let names = schema::host_names(is_3d(trees));
+    let res = resolve_packages_with_effects(&packages, names).map_err(|errors| {
         let source = |path: &str| {
             trees
                 .iter()
@@ -1657,7 +1695,7 @@ fn bench_aot(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, S
         profile: hidl_compiler::Profile::Release,
         ..project::Flags::default()
     };
-    with_sources(&paths, false, &flags, |res, root, _| {
+    with_sources(&paths, false, &flags, |res, root, _, _| {
         diagnostics(res, &res.errors)?;
         let launch = execute::link(res, root, "run", hidl_compiler::Profile::Release)?;
         let entry_id = launch.entry;

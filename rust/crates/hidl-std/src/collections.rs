@@ -123,7 +123,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let name=match &a[0]{
             V::Null=>"null",V::Int(_)=>"int",V::F32(_)=>"f32",V::F64(_)=>"float",V::Text(_)=>"text",V::Bool(_)=>"bool",
             V::List(_)=>"list",V::Tuple(_)=>"tuple",V::Map(_)=>"map",V::Object(_)=>"object",V::Closure(_)=>"function",
-            V::Vec2(_)=>"vec2",V::Vec3(_)=>"vec3",V::Vec4(_)=>"vec4",V::Frames(_)=>"frames",V::Motion(_)=>"motion",
+            V::Vec2(_)=>"vec2",V::Vec3(_)=>"vec3",V::Vec4(_)=>"vec4",V::Quat(_)=>"quat",V::Mat4(_)=>"mat4",V::Frames(_)=>"frames",V::Motion(_)=>"motion",
             V::Px(_)|V::Pt(_)|V::Em(_)=>"length",V::Percent(_)=>"percent",V::Degrees(_)=>"angle",V::Milliseconds(_)|V::Seconds(_)=>"duration",V::Version(_)=>"version",V::Coroutine(_)=>"coroutine",V::Frozen(_)=>"frozen",V::Buffer(_)=>"buffer",V::Task(_)=>"task",V::Cell(_)=>return Err(Error::Argument(0))
         };
         Ok(V::Text(name.into()))

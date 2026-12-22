@@ -4,7 +4,11 @@
 use crate::support::*;
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
-pub(crate) const GROUPS: &[Group] = &[(&[], PURE), (&[Capability::Fs], HOST)];
+pub(crate) const GROUPS: &[Group] = &[
+    (&[], PURE),
+    #[cfg(feature = "system")]
+    (&[Capability::Fs], HOST),
+];
 
 const PURE: &[Export] = &[
     export!("path.join"(a: "text", b: "text") -> "text" => join),
@@ -20,6 +24,7 @@ const PURE: &[Export] = &[
     export!("path.separator"() -> "text" => separator),
 ];
 
+#[cfg(feature = "system")]
 const HOST: &[Export] = &[export!("path.absolute"(path: "text") -> "text" => absolute)];
 
 pub(crate) const DOCS: &[Doc] = &[
@@ -186,6 +191,7 @@ fn separator(_: &mut Heap, _: &[V]) -> Result<V> {
     string(MAIN_SEPARATOR.to_string())
 }
 
+#[cfg(feature = "system")]
 fn absolute(_: &mut Heap, a: &[V]) -> Result<V> {
     let path = text(a, 0)?;
     let absolute =

@@ -250,6 +250,7 @@ fn decode_rejects_anything_that_is_not_data() {
     }
 }
 
+#[cfg(feature = "system")]
 #[test]
 fn save_is_atomic_and_load_reads_it_back() {
     let dir = tempfile::tempdir().unwrap();

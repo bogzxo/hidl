@@ -212,3 +212,80 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
     }
     Ok(lock)
 }
+
+/// Every file of a project apart from the sources, by its path from `root`.
+fn files(root: &Path) -> Result<Vec<String>, String> {
+    let mut todo = vec![root.to_owned()];
+    let mut found = vec![];
+    while let Some(folder) = todo.pop() {
+        let entries = fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let (path, kind) = (entry.path(), entry.file_type().map_err(|e| e.to_string())?);
+            if kind.is_dir() {
+                if !is_ignored_dir(&entry.file_name().to_string_lossy()) && !path.join("project.hor").exists() {
+                    todo.push(path);
+                }
+            } else if kind.is_file()
+                && path.extension().is_none_or(|e| e != "hor")
+                && let Some(path) = path.strip_prefix(root).ok().and_then(Path::to_str)
+            {
+                found.push(path.replace('\\', "/"));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Checks what the scripts and documents of a 3D project say about the 3D world, with what the editor uses for
+/// that. Reports nothing in any other project. Returns whether there was a mistake.
+pub fn check_world(
+    trees: &[SourceTree],
+    typing: hidl_compiler::TypingMode,
+    flags: &Flags,
+) -> Result<bool, String> {
+    if !is_3d(trees) {
+        return Ok(false);
+    }
+    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.name));
+    let names = names.collect::<Result<Vec<_>, String>>()?;
+    let mut analysis = hidl_services::Analysis::new();
+    let mut sources = BTreeMap::new();
+    let mut unreadable = vec![];
+    for (tree, name) in trees.iter().zip(&names) {
+        sources.insert(format!("{name}/project.hor"), tree.manifest.source.as_str());
+        sources.extend(tree.modules.iter().map(|m| (format!("{name}/{}", m.path), m.source.as_str())));
+        for document in &tree.documents {
+            let path = format!("{name}/{}", document.path);
+            match &document.source {
+                Ok(source) => {
+                    sources.insert(path, source);
+                }
+                Err((why, _)) => unreadable.push(format!("{path}: {why}")),
+            }
+        }
+        for file in files(folder_of(Path::new(&tree.manifest.path)))? {
+            // A name the editor has no use for can't be in a project's texts either.
+            let _ = analysis.set_asset_file(&format!("{name}/{file}"), true);
+        }
+    }
+    if !unreadable.is_empty() {
+        return Err(unreadable.join("\n"));
+    }
+    let failed = |path: &str, e| format!("{path}: {e:?}");
+    for (path, source) in &sources {
+        analysis.set_file(path, *source).map_err(|e| failed(path, e))?;
+    }
+    let roots: Vec<_> = names.iter().map(String::as_str).collect();
+    analysis.set_package_roots(&roots).map_err(|e| failed("project.hor", e))?;
+    // Printing needs a resolution of the files that are printed, and the documents are in no other.
+    let modules: Vec<_> = sources.iter().map(|(path, source)| Module { path, source }).collect();
+    let printed = resolve(&modules);
+    let mut found = vec![];
+    for (index, file) in printed.files.iter().enumerate() {
+        let strict = typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(file.source);
+        let findings = analysis.findings_3d(&file.path, strict).map_err(|e| failed(&file.path, e))?;
+        found.extend(findings.into_iter().map(|finding| finding.diagnostic(index)));
+    }
+    emit_diagnostics(&printed, &found, flags, true)
+}

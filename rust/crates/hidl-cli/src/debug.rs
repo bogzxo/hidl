@@ -39,7 +39,7 @@ impl CliLauncher {
         }
     }
     fn build(&mut self) -> Result<(), String> {
-        let built = with_sources(&self.paths, false, &self.flags, |res, root, _| {
+        let built = with_sources(&self.paths, false, &self.flags, |res, root, _, _| {
             diagnostics(res, &res.errors)?;
             let launch = execute::link(res, root, "debug", Profile::Debug)?;
             Ok((launch.program, launch.entry))

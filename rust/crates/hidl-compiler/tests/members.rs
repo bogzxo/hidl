@@ -1,0 +1,160 @@
+//! Members of values whose type is known. A name the type does not have is an
+//! error under checked typing, because it would fault once the line runs.
+use hidl_compiler::{Diagnostic, Module, Profile, compile_report, types::TypingMode};
+
+const DECLARATIONS: &str = r#"
+class Door(width: f32) {
+    var angle: f32 = 0.0;
+    event opened(by: int);
+    func open(): f32 { angle = 90.0; angle }
+}
+extend Door { func close(): f32 => 0.0; }
+class Lift : Door { var floor: int = 0; }
+open class Vehicle { var speed: f32 = 0.0; }
+behaviour Walker() { var steps: int = 0; }
+enum Gear { idle, drive(speed: f32) }
+shape Hit { at: vec3, force: f32 = 1.0, half => this.force * 0.5 }
+thread func work(): int => 1;
+extend text { func shout(): text => "!"; }
+"#;
+
+fn errors(body: &str, mode: TypingMode) -> (String, Vec<Diagnostic>) {
+    let source = format!("{DECLARATIONS}\n{body}");
+    let sources = [Module {
+        path: "t.hor",
+        source: &source,
+    }];
+    let output = compile_report(&sources, Profile::Release, mode);
+    let errors = output.diagnostics.into_iter().filter(|d| d.severity.is_error());
+    (source.clone(), errors.collect())
+}
+
+/// The message and suggestion of the only error, which is at `name`.
+fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
+    let body = format!("func test(it_is: {ty}) {{ {expression}; }}");
+    let (source, found) = errors(&body, TypingMode::Checked);
+    let [error] = &found[..] else {
+        panic!("{body}\n{found:?}")
+    };
+    assert_eq!(error.code, "T010", "{body} {}", error.message);
+    assert_eq!(error.site.span.text(&source), Some(name), "{body}");
+    // The same text is a dynamic member access anywhere else.
+    let loose = errors(&body, TypingMode::Loose).1;
+    assert!(loose.is_empty(), "{body} {loose:?}");
+    let dynamic = body.replace(&format!("it_is: {ty}"), "it_is: dynamic");
+    let dynamic = errors(&dynamic, TypingMode::Checked).1;
+    assert!(dynamic.is_empty(), "{body} {dynamic:?}");
+    (error.message.clone(), error.suggestion.clone())
+}
+
+#[test]
+fn an_unknown_member_names_the_type_and_what_to_write() {
+    let cases = [
+        ("list<int>", "remove_at", "it_is.remove_at(0)", Some("remove")),
+        ("list<int>", "remove_at", "it_is?.remove_at(0)", Some("remove")),
+        ("list<text>", "add", "it_is.add(\"a\")", Some("push")),
+        ("list<Door>", "lenght", "it_is.lenght", Some("length")),
+        ("list<int>", "contains", "it_is.contains(1)", None),
+        ("list<int>", "first", "it_is.first = 1", None),
+        ("text", "size", "it_is.size", Some("length")),
+        ("Buffer<f32>", "count", "it_is.count", Some("length")),
+        ("vec3", "w", "it_is.w", None),
+        ("vec2", "xz", "it_is.xz", None),
+        ("vec3", "length", "it_is.length()", None),
+        ("(int, text)", "z", "it_is.z", None),
+        ("(int, text)", "lenght", "it_is.lenght", Some("length")),
+        ("Task<int>", "cancle", "it_is.cancle()", Some("cancel")),
+        ("Hit", "forse", "it_is.forse", Some("force")),
+        ("Hit", "zz", "it_is.zz", None),
+        ("Door", "opne", "it_is.opne()", Some("open")),
+        ("Door", "angel", "it_is.angel = 4.0", Some("angle")),
+        ("Door", "width", "it_is.width", None),
+        ("Gear", "speed", "it_is.speed", None),
+    ];
+    for (ty, name, expression, suggestion) in cases {
+        let (message, found) = reject(ty, name, expression);
+        assert!(
+            message.starts_with(&format!("{} has no member '{name}'.", ty.replace("Task<int>", "Task"))),
+            "{message}"
+        );
+        assert_eq!(found.as_deref(), suggestion, "{expression}: {message}");
+        if let Some(member) = suggestion {
+            assert!(message.ends_with(&format!("Did you mean '{member}'?")), "{message}");
+        }
+    }
+}
+
+#[test]
+fn the_message_says_what_there_is_instead() {
+    for (ty, name, says) in [
+        ("list<int>", "contains", "It has length, len, push, pop, remove, map and filter."),
+        ("vec2", "z", "It has x and y."),
+        ("Door", "zz", "It has angle, opened, open and close."),
+        ("Gear", "speed", "'match' reads what a case holds."),
+        // Declared, but it would fault all the same
+        ("text", "shout", "'extend' adds members to classes only."),
+        ("Hit", "half", "Computed members do not run yet."),
+    ] {
+        let (message, _) = reject(ty, name, &format!("it_is.{name}"));
+        assert_eq!(message, format!("{ty} has no member '{name}'. {says}"));
+    }
+}
+
+/// The type also comes from a literal, a call, a field or `this`.
+#[test]
+fn an_inferred_type_counts() {
+    for body in [
+        "func test(i: int) { let open = [1, 2, 3]; open.remove_at(i); }",
+        "func items(): list<int> => [1]; func test() { items().remove_at(0); }",
+        "class Shelf { var open: list<int> = []; func test(i: int) { open.remove_at(i); } }",
+        "class Shelf { var open: list<int> = []; func test(i: int) { this.open.remove_at(i); } }",
+        "class Shelf { var open: int = 0; func test(): dynamic => this.remove_at; }",
+        "func test(all: list<Hit>) { for (hit in all) { hit.remove_at; } }",
+    ] {
+        let (source, found) = errors(body, TypingMode::Checked);
+        let [error] = &found[..] else {
+            panic!("{body}\n{found:?}")
+        };
+        assert_eq!(error.site.span.text(&source), Some("remove_at"), "{body}");
+        assert!(errors(body, TypingMode::Loose).1.is_empty(), "{body}");
+        let strict = errors(body, TypingMode::Strict).1;
+        assert!(strict.iter().any(|e| e.message == error.message), "{body}");
+    }
+}
+
+#[test]
+fn members_that_exist_and_values_not_fully_known_are_accepted() {
+    for (ty, expression) in [
+        ("list<int>", "it_is.remove(0) + it_is.pop() + it_is.len + it_is.length"),
+        ("list<int>", "it_is.push(1); it_is.map(it + 1).filter(it > 2)"),
+        ("text", "it_is.length + it_is.len"),
+        ("Buffer<f32>", "it_is.length + it_is.len"),
+        ("vec4", "it_is.wzyx.xy.x + it_is.r + it_is.a"),
+        ("(int, int)", "it_is.x + it_is.y + it_is.length"),
+        ("Task<int>", "it_is.done; it_is.detach(); it_is.cancel(); it_is.deliver_after(2fr)"),
+        ("Hit", "it_is.at.x + it_is.force"),
+        ("Door", "it_is.open() + it_is.angle + it_is.close(); it_is.opened += (n: int) => {}"),
+        ("Door", "it_is.angle = 1.0; it_is.angle += 2.0"),
+        // The base, a subclass or the host may add members
+        ("Lift", "it_is.anything"),
+        ("Vehicle", "it_is.anything()"),
+        ("Walker", "it_is.entity"),
+        // Any key may be in a map or an object
+        ("map<text, int>", "it_is.anything"),
+        ("dynamic", "it_is.anything.remove_at(1)"),
+        ("list", "it_is.remove_at(1)"),
+        ("frozen list<int>", "it_is.anything"),
+    ] {
+        let body = format!("func test(it_is: {ty}) {{ {expression}; }}");
+        let found = errors(&body, TypingMode::Checked).1;
+        assert!(found.is_empty(), "{body}\n{found:?}");
+    }
+    for body in [
+        "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.anything; }",
+        "func test(o: dynamic) { let xs = o.items; xs.remove_at(0); xs?.first(); }",
+        "func test() { print(core.json.anything); }",
+    ] {
+        let found = errors(body, TypingMode::Checked).1;
+        assert!(found.is_empty(), "{body}\n{found:?}");
+    }
+}

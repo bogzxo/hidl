@@ -1,0 +1,132 @@
+// Behaviours over a world made of classes, whose types the compiler cannot see
+// through `me`, `nodes` and `input`, as with the host's own objects.
+class Body() {
+    var velocity: vec3 = vec3(0.0, 0.0, 0.0);
+    var left: int = 0;
+    var ground: bool = true;
+    var label = null;
+    func on_floor(): bool => this.ground;
+    func leave_floor() { this.left += 1; this.ground = false; }
+    func floor_at(height) { if (height > 1.0) return this; null }
+}
+class Place() {
+    var at: vec3 = vec3(1.0, 2.0, 3.0);
+    var rotation: vec3 = vec3(0.0, 10.0, 0.0);
+    var facing: quat = quat.identity;
+}
+class Me() { var body = Body(); var place = Place(); var tags = ["a", "b"]; }
+class Keys() {
+    var held_keys: int = 0;
+    var stick: f32 = 0.75;
+    func axis(name) => name == "move_x" ? this.stick : -this.stick;
+    func held(name): bool => name == "sprint" && this.held_keys > 0;
+    func pressed(name): bool { this.held_keys += 1; this.held_keys % 3 == 0 }
+}
+class Nodes() { var Pivot = Place(); var Other = null; }
+
+func make_me() => Me();
+func make_input() => Keys();
+func make_nodes() => Nodes();
+
+enum View { behind, eyes }
+
+behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int = 6) {
+    expects { body: Body }
+    var yaw: f32 = 0.0;
+    var since: int = 99;
+    var seen = null;
+    var word = "start";
+    var count: int = 0;
+
+    on ready {
+        this.yaw = me.place.rotation.y;
+        input.pressed("ready");
+        this.show();
+    }
+
+    on fixed_tick(dt) {
+        this.look();
+        var wish = vec3(input.axis("move_x"), 0.0, -input.axis("move_y"));
+        let asked = length(wish);
+        if (asked > 1.0) wish = wish / asked;
+        wish = quat.from_euler(vec3(0.0, this.yaw, 0.0)) * wish;
+        var speed = this.speed;
+        if (input.held("sprint")) speed = speed * 2.0;
+        let grounded = me.body.on_floor();
+        let velocity = me.body.velocity;
+        let vx = move_toward(velocity.x, wish.x * speed, 50.0 * dt);
+        var vy = velocity.y;
+        this.since = grounded ? 0 : this.since + 1;
+        if (input.pressed("jump") && this.since <= this.steps) {
+            vy = sqrt(2.0 * 22.0 * 1.2);
+            me.body.leave_floor();
+        } else if (grounded) {
+            vy = 0.0;
+        } else {
+            vy -= 22.0 * dt;
+        }
+        me.body.velocity = vec3(vx, vy, wish.z);
+        me.place.facing = quat.rotate_toward(me.place.facing, quat.look_at(vec3(0.0, 0.0, 0.0), wish), 90.0 * dt);
+        this.count += 1;
+    }
+
+    func look() {
+        this.yaw -= input.axis("look_x") * 0.12;
+        nodes.Pivot.rotation = vec3(clamp(this.yaw, -85.0, 85.0), this.yaw, 0.0);
+    }
+    func show() { nodes.Pivot.at = this.view == View.eyes ? vec3(0.0, 0.0, 0.0) : vec3(0.0, 1.65, 4.0); }
+
+    // Registers of values without a type.
+    func pick(which: int) {
+        if (which == 0) return me.body;
+        if (which == 1) return null;
+        if (which == 2) return this.word;
+        if (which == 3) return which + 1;
+        if (which == 4) return 1.5;
+        if (which == 5) return vec3(1.0, 2.0, 3.0);
+        if (which == 6) return quat.identity;
+        if (which == 7) return "literal";
+        me.tags
+    }
+    func pass(value, times: int) {
+        if (times == 0) return value;
+        this.pass(value, times - 1)
+    }
+    func swap(times: int) {
+        var a = me.body;
+        var b = me.place;
+        var c = null;
+        for (i in 0..times) {
+            let t = a;
+            a = b;
+            b = c;
+            c = t;
+        }
+        [a == null, b == null, c == null, a == me.body, b == me.body, c == me.body]
+    }
+    func fall(): int {
+        var total = 0;
+        for (tag in me.tags) { total += tag == "a" ? 1 : 10; }
+        let nothing = nodes.Other;
+        if (nothing == null) total += 100;
+        if (nothing != null) total += 1000;
+        let floor = me.body.floor_at(2.0);
+        if (floor != null) total += 10000;
+        if (me.body.floor_at(0.5) == null) total += 100000;
+        total
+    }
+    func remember(value) { this.seen = value; me.body.label = value; this.word = "seen"; this.seen }
+    func missing() { this.count += 1; me.body.velocity = vec3(9.0, 9.0, 9.0); me.nowhere.at }
+    func not_there() { let gone = nodes.Other; gone.at }
+    func wrong(): int { let n: int = me.body.velocity; n }
+    func not_a_function() => me.place.at();
+    func deep(n: int): int { let keep = me.body; if (n == 0) return keep.left; this.deep(n - 1) + 1 }
+    func grown() {
+        me.extra = 1;
+        let before = this.count;
+        me.body.leave_floor();
+        this.count - before
+    }
+    func slow() { await wait(1fr); me.body }
+    func hands_over() => this.slow();
+}

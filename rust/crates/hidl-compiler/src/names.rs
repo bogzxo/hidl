@@ -130,6 +130,27 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// The one candidate `name` is probably a misspelling of. A short name has to
+/// be closer than a long one, or any two letters would be a typo of the rest.
+/// Of two equally close ones, that is the one of the same length: swapping
+/// letters is likelier than leaving some out.
+pub(crate) fn typo<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut near: Vec<_> = candidates
+        .map(|candidate| {
+            let longer = name.len().abs_diff(candidate.len());
+            ((distance(name, candidate), longer), candidate)
+        })
+        .filter(|&((d, _), candidate)| d <= 2 && d * 2 <= name.len().min(candidate.len()))
+        .collect();
+    near.sort_unstable();
+    near.dedup();
+    match near[..] {
+        [(_, only)] => Some(only.to_owned()),
+        [(first, best), (second, _), ..] if first < second => Some(best.to_owned()),
+        _ => None,
+    }
+}
+
 pub(crate) fn unknown<'a>(
     site: Site,
     name: &str,

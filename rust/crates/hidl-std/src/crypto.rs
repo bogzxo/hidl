@@ -4,9 +4,14 @@
 use crate::support::*;
 use ::base64::Engine as _;
 use ::base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+#[cfg(feature = "system")]
 use ::rand::{Rng as _, RngCore as _, rngs::OsRng};
 
-pub(crate) const GROUPS: &[Group] = &[(&[], PURE), (&[Capability::Entropy], RANDOM)];
+pub(crate) const GROUPS: &[Group] = &[
+    (&[], PURE),
+    #[cfg(feature = "system")]
+    (&[Capability::Entropy], RANDOM),
+];
 
 const PURE: &[Export] = &[
     export!("crypto.sha256"(data: "dynamic") -> "text" => sha256),
@@ -24,6 +29,7 @@ const PURE: &[Export] = &[
     export!("crypto.constant_time_eq"(a: "dynamic", b: "dynamic") -> "bool" => constant_time_eq),
 ];
 
+#[cfg(feature = "system")]
 const RANDOM: &[Export] = &[
     export!("crypto.uuid_v4"() -> "text" => uuid_v4),
     export!("crypto.random_bytes"(count: "int") -> "Buffer<u8>" => random_bytes),
@@ -156,10 +162,12 @@ fn constant_time_eq(h: &mut Heap, a: &[V]) -> Result<V> {
     Ok(V::Bool(equal))
 }
 
+#[cfg(feature = "system")]
 fn uuid_v4(_: &mut Heap, _: &[V]) -> Result<V> {
     string(::uuid::Uuid::new_v4().to_string())
 }
 
+#[cfg(feature = "system")]
 fn random_bytes(h: &mut Heap, a: &[V]) -> Result<V> {
     const CONTEXT: &str = "crypto.random_bytes";
     let count = usize::try_from(int(a, 0)?).map_err(|_| Error::Argument(0))?;
@@ -173,6 +181,7 @@ fn random_bytes(h: &mut Heap, a: &[V]) -> Result<V> {
     buffer(h, out)
 }
 
+#[cfg(feature = "system")]
 fn random_int(_: &mut Heap, a: &[V]) -> Result<V> {
     let (min, max) = (int(a, 0)?, int(a, 1)?);
     if min > max {
@@ -181,6 +190,7 @@ fn random_int(_: &mut Heap, a: &[V]) -> Result<V> {
     Ok(V::Int(OsRng.gen_range(min..=max)))
 }
 
+#[cfg(feature = "system")]
 fn random_float(_: &mut Heap, _: &[V]) -> Result<V> {
     Ok(V::F64(OsRng.gen_range(0.0..1.0)))
 }

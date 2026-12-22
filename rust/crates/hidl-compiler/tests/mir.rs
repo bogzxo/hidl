@@ -367,7 +367,7 @@ fn edited_sources_are_verified_or_rejected() {
             Err(
                 LowerError::Resolution(s)
                 | LowerError::Unsupported(s, _)
-                | LowerError::Element(s, _),
+                | LowerError::Element(s, ..),
             ) => {
                 assert!(s.span.text(&text).is_some(), "{text}")
             }

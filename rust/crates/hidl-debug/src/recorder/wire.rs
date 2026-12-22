@@ -1,4 +1,8 @@
-//! Canonical binary wire format (`HIDLREC1` v1) for buffered and streaming recordings.
+//! Canonical binary wire format (`HIDLREC1`) for buffered and streaming recordings.
+//!
+//! Version 2 added the values `quat` and `mat4`. Everything else is laid out as
+//! in version 1, so both are read, and a recording is written back in the
+//! version of its header.
 //!
 //! Every frame is little-endian, length-prefixed, and bounded. A rolling SHA-256
 //! chain hash links every [`EffectRecord`] to all preceding records, and the
@@ -6,7 +10,7 @@
 //! entire byte stream for tamper and truncation detection.
 use super::{
     EffectKind, EffectOutcome, EffectRecord, RecordedError, RecordedValue, RecorderError,
-    RecordingHeader,
+    RecordingHeader, FORMAT_VERSION,
     hash::{Sha256, normalize_commit_hash},
     value::{MAX_TEXT_BYTES, MAX_VALUE_DEPTH, MAX_VALUE_NODES},
 };
@@ -16,7 +20,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"HIDLREC1";
-const FORMAT_VERSION: u32 = 1;
+const OLDEST_VERSION: u32 = 1;
 
 const FRAME_RECORD: u8 = 0x01;
 const FRAME_FOOTER: u8 = 0x02;
@@ -236,7 +240,7 @@ impl<R: Read> StreamReader<R> {
 }
 
 fn encode_header(header: &RecordingHeader, out: &mut Vec<u8>) -> Result<(), RecorderError> {
-    if header.format_version != FORMAT_VERSION {
+    if !(OLDEST_VERSION..=FORMAT_VERSION).contains(&header.format_version) {
         return Err(RecorderError::UnsupportedVersion(header.format_version));
     }
     if header.data_hashes.len() > MAX_DATA_HASHES {
@@ -273,7 +277,7 @@ fn decode_header<R: Read>(r: &mut HashingReader<R>) -> Result<RecordingHeader, R
         ));
     }
     let format_version = r.read_u32()?;
-    if format_version != FORMAT_VERSION {
+    if !(OLDEST_VERSION..=FORMAT_VERSION).contains(&format_version) {
         return Err(RecorderError::UnsupportedVersion(format_version));
     }
     let cpu_family = r.read_string(MAX_SHORT_STR)?;
@@ -513,6 +517,18 @@ fn encode_value(value: &RecordedValue, out: &mut Vec<u8>) {
                 encode_value(v, out);
             }
         }
+        RecordedValue::Quat(v) => {
+            out.push(23);
+            for lane in v {
+                out.extend_from_slice(&lane.to_le_bytes());
+            }
+        }
+        RecordedValue::Mat4(v) => {
+            out.push(24);
+            for lane in v.iter() {
+                out.extend_from_slice(&lane.to_le_bytes());
+            }
+        }
     }
 }
 
@@ -567,6 +583,20 @@ fn decode_value<R: Read>(
             r.read_u32()?,
             r.read_u32()?,
         ])),
+        23 => {
+            let mut lanes = [0; 4];
+            for lane in &mut lanes {
+                *lane = r.read_u32()?;
+            }
+            Ok(RecordedValue::Quat(lanes))
+        }
+        24 => {
+            let mut lanes = Box::new([0; 16]);
+            for lane in lanes.iter_mut() {
+                *lane = r.read_u32()?;
+            }
+            Ok(RecordedValue::Mat4(lanes))
+        }
         tag @ (19 | 20) => {
             let count = r.read_u32()? as usize;
             if count > MAX_COLLECTION_ITEMS {
@@ -835,5 +865,284 @@ impl<R: Read> HashingReader<R> {
         self.read_exact_hashed(&mut bytes)?;
         String::from_utf8(bytes)
             .map_err(|e| RecorderError::CorruptData(format!("invalid UTF-8: {e}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Recorder, Recording, ReplayPolicy, Retention, ScriptHost, SnapshotRing,
+        replay::{self, Options},
+    };
+    use hidl_compiler::{Module, Profile, compile};
+    use hidl_runtime::{Heap, Value, Vm, frozen::FrozenRef, portable::PortableValue};
+    use std::rc::Rc;
+
+    /// Three ticks of [`SCRIPT`] with a state digest at every boundary, written
+    /// by the version 1 of this crate.
+    const V1_RUN: &str = "\
+        4849444c5245433101000000060000007838365f363400000000070000006669787475726500000000000100\
+        0000000000000000000000000000000000000000000000040a0000006869646c2e7374617465020000000200\
+        0000000000000005400000003964363833356666646630626166653661366335373861626462306234623466\
+        39306330653134336532346264343134623734633165306265643938383766340000c3b23abde66d63590772\
+        712790b5544c3a128f75e653426691d56dddcef7124901010000000000000000000000000000000000000000\
+        000000020a000000686f73742e636c6f636b000000000002000000000000000089baf1e93b6fdea116daa9a7\
+        8f2128d1de2fae827b70dcf60e6c0ee1a5e59425010200000000000000010000000000000000000000000000\
+        00040a0000006869646c2e737461746502000000020100000000000000054000000037623266613164306633\
+        3136336562653866303166333636353332303335343864613534356235653038386263333233343035313336\
+        6538313131653933356200003c569e13b3b6aab711c4cacb2bd072cf703a49b7243e9d0e49dc11883f1f87e9\
+        01030000000000000001000000000000000000000000000000020a000000686f73742e636c6f636b00000000\
+        000200000000000000006fa64a4adbbe0e97510333195c0a2808ce18e5e7867fdd7056b35388f1de2afc0104\
+        0000000000000002000000000000000000000000000000040a0000006869646c2e7374617465020000000202\
+        0000000000000005400000003963666534393630653037333230613430363966346235326365613835336533\
+        35623061616134376431636330313862343134383762363537616232616131650000da430bad713bd9b96f2a\
+        f0e605f6a599c464372c6e9b509e91477cbc1bac115c01050000000000000002000000000000000000000000\
+        000000020a000000686f73742e636c6f636b0000000000020100000000000000823d9265bf3ac5bd42edd4e6\
+        6831a00e61015d5a472799075a7e49f45d3d7c71010600000000000000030000000000000000000000000000\
+        00040a0000006869646c2e737461746502000000020300000000000000054000000062336664383434303162\
+        3637363432343231316233636331396465653436313935666364356365303564646463366638646439373732\
+        3263386538383631386100006a4fc0e8a3795668d6068a131414a70eaef5d19b3027149e874488e42a647e58\
+        0207000000000000006a4fc0e8a3795668d6068a131414a70eaef5d19b3027149e874488e42a647e581cec96\
+        231e3345fd5f424999cc305098c6ce7001e09b20bd944d2afcae54895b";
+    /// One effect with every value there was in version 1, written by it.
+    const V1_VALUES: &str = "\
+        4849444c5245433101000000060000007838365f363400000000070000006669787475726500010000000500\
+        0000612e686f72ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb0100000000\
+        0000000000000000000000000000000000000000040a000000776f726c642e726561641700000000010102fb\
+        ffffffffffffff030000008004000000000000f83f0502000000c3a906040000003233365007070000000000\
+        00000801000000000000000902000000000000000a03000000000000000b04000000000000000c0500000000\
+        0000000d06000000000000000e07000000000000000f010000000200000003000000100000803f0000004011\
+        0100000002000000030000001204000000050000000600000007000000130200000002010000000000000000\
+        14020000000201000000000000000202000000000000001501000000010000006b01001601040000006d3a3a\
+        53010100000001000000010000006102090000000000000000110000803f0000803f0000803f1a832921892a\
+        aff30e239b53eed3da4c5673f0e674dc6e63c3f049e6e1a5a7b20201000000000000001a832921892aaff30e\
+        239b53eed3da4c5673f0e674dc6e63c3f049e6e1a5a7b24a9981ab7e184d49bc4456923d7f64ea7d48aea42c\
+        12f61b451305195ec783a1";
+    const SCRIPT: &str = "var at = vec3(1.0, 2.0, 3.0);\nvar trail = [];\n\
+        func tick(n: int, clock: int) {\n    at = at * 1.5;\n    \
+        trail.push(vec4(at.x, at.y, at.z, n));\n}\n";
+
+    fn unhex(text: &str) -> Vec<u8> {
+        let byte = |i| u8::from_str_radix(&text[i..i + 2], 16).unwrap();
+        (0..text.len()).step_by(2).map(byte).collect()
+    }
+    fn machine(source: &str) -> Vm {
+        let module = Module {
+            path: "tick.hor",
+            source,
+        };
+        let program = compile(&[module], Profile::Debug);
+        assert!(program.error().is_none(), "{:?}", program.error());
+        Vm::load(program).unwrap()
+    }
+    fn script() -> ScriptHost {
+        let vm = machine(SCRIPT);
+        let entry = vm.program().lookup("tick.hor", "tick").unwrap();
+        ScriptHost::new(vm, entry).unwrap()
+    }
+
+    #[test]
+    fn recording_v1_still_replays() {
+        for text in [V1_RUN, V1_VALUES] {
+            let bytes = unhex(text);
+            let recording = Recording::from_bytes(&bytes).unwrap();
+            assert_eq!(recording.header().format_version, 1);
+            // Read, understood and written back without a change
+            assert_eq!(recording.to_bytes().unwrap(), bytes);
+            let copy = Recording::new(recording.header().clone(), recording.records().to_vec());
+            assert_eq!(copy.unwrap(), recording);
+        }
+        let values = Recording::from_bytes(&unhex(V1_VALUES)).unwrap();
+        assert_eq!(values.records()[0].args.len(), 23);
+
+        // The state digests in the recording were made by the old code. The
+        // replay computes them again, so the canonical state bytes are the same.
+        let recording = Recording::from_bytes(&unhex(V1_RUN)).unwrap();
+        let ring = || SnapshotRing::new(Retention::for_rate(60)).unwrap();
+        let recorder = Recorder::replaying_unchecked(recording.clone(), ReplayPolicy::Strict);
+        let run = replay::run(&mut script(), &recorder, &mut ring(), 0..3, Options::default());
+        let summary = run.unwrap();
+        assert_eq!((summary.ticks, summary.digests), (3, 4));
+        assert_eq!(summary.effects, recording.len() as u64);
+        let replayed = recorder.finish().unwrap();
+        assert!(recording.compare(&replayed).is_match());
+
+        // A run that goes on from an old recording may hold new values, so it
+        // is written in the version that has them.
+        let fork = Recorder::fork_from(Rc::new(recording), 0, 0).unwrap();
+        for header in [replayed.header(), fork.timeline().header()] {
+            assert_eq!(header.format_version, FORMAT_VERSION);
+        }
+    }
+
+    #[test]
+    fn versions_nobody_wrote_are_refused() {
+        for version in [0, FORMAT_VERSION + 1] {
+            let mut bytes = unhex(V1_RUN);
+            bytes[MAGIC.len()..][..4].copy_from_slice(&version.to_le_bytes());
+            assert_eq!(
+                Recording::from_bytes(&bytes),
+                Err(RecorderError::UnsupportedVersion(version))
+            );
+        }
+    }
+
+    fn empty_heap() -> Heap {
+        Heap::with_limit(1 << 20).unwrap()
+    }
+    /// The lanes as bits, with the type.
+    fn bits(value: &Value) -> (&'static str, Vec<u32>) {
+        let (name, lanes): (_, &[f32]) = match value {
+            Value::Quat(q) => ("quat", &q[..]),
+            Value::Mat4(m) => ("mat4", &m[..]),
+            other => panic!("{other:?}"),
+        };
+        (name, lanes.iter().map(|x| x.to_bits()).collect())
+    }
+    fn items(heap: &Heap, list: &Value) -> Vec<(&'static str, Vec<u32>)> {
+        let Value::List(list) = list else {
+            panic!("{list:?}")
+        };
+        heap.list(*list).unwrap().iter().map(bits).collect()
+    }
+
+    /// Lanes that a codec could lose: a negative zero, a subnormal, both
+    /// infinities and the canonical NaN. Every lane of the matrix is different,
+    /// so that its order counts.
+    fn values() -> [Value; 2] {
+        let mut matrix: [f32; 16] = std::array::from_fn(|i| i as f32 + 0.1);
+        matrix[3] = f32::from_bits(1);
+        matrix[7] = f32::NEG_INFINITY;
+        matrix[12] = f32::from_bits(0x7fc0_0000);
+        [
+            Value::Quat(Rc::new([-0.0, f32::INFINITY, f32::from_bits(0x7fc0_0000), 0.1])),
+            Value::Mat4(Rc::new(matrix)),
+        ]
+    }
+
+    #[test]
+    fn quat_and_mat4_survive_every_codec() {
+        let mut heap = empty_heap();
+        let expected = values().each_ref().map(bits);
+
+        // Portable: what a worker is given and gives back
+        for (value, expected) in values().iter().zip(&expected) {
+            let (sent, frozen) = PortableValue::extract_for_worker(&mut heap, value).unwrap();
+            assert!(!frozen);
+            let returned = PortableValue::extract_from_worker(&mut heap, value).unwrap();
+            for portable in [sent, returned] {
+                let mut other = empty_heap();
+                assert_eq!(&bits(&portable.into_heap(&mut other).unwrap()), expected);
+            }
+        }
+        let encoded = |value: &Value| {
+            let mut out = Vec::new();
+            PortableValue::extract_from_worker(&mut empty_heap(), value)
+                .unwrap()
+                .encode(&mut out);
+            out
+        };
+        let [quat, matrix] = values();
+        let Value::Quat(lanes) = &quat else {
+            unreachable!()
+        };
+        assert_ne!(encoded(&quat), encoded(&Value::Vec4(lanes.clone())));
+        assert_eq!(encoded(&matrix), encoded(&values()[1]));
+
+        // Frozen: alone, inside a list, and from a portable value
+        for (value, expected) in values().iter().zip(&expected) {
+            let from_heap = FrozenRef::freeze_value(&heap, value).unwrap();
+            let portable = PortableValue::extract_from_worker(&mut heap, value).unwrap();
+            let from_portable = FrozenRef::freeze_portable(&portable).unwrap();
+            let mut encodings = [vec![], vec![]];
+            for (frozen, out) in [from_heap, from_portable].iter().zip(&mut encodings) {
+                assert_eq!(&bits(&frozen.thaw(&mut heap).unwrap()), expected);
+                frozen.encode(out);
+            }
+            assert_eq!(encodings[0], encodings[1]);
+        }
+        let list = Value::List(heap.list_from(values().to_vec()).unwrap());
+        let frozen = FrozenRef::freeze_value(&heap, &list).unwrap();
+        for (i, expected) in expected.iter().enumerate() {
+            let item = frozen.get_value(i, &mut heap).unwrap().unwrap();
+            assert_eq!(&bits(&item), expected);
+        }
+        let thawed = frozen.thaw(&mut heap).unwrap();
+        assert_eq!(items(&heap, &thawed), expected);
+
+        // Snapshot
+        let saved = heap.snapshot();
+        let Value::List(handle) = list else {
+            unreachable!()
+        };
+        let [quat, matrix] = values();
+        heap.list_set(handle, 0, matrix).unwrap();
+        heap.list_set(handle, 1, quat).unwrap();
+        assert_ne!(heap.snapshot().to_bytes(), saved.to_bytes());
+        heap.restore(&saved).unwrap();
+        assert_eq!(items(&heap, &list), expected);
+        assert_eq!(heap.snapshot().to_bytes(), saved.to_bytes());
+
+        // Checkpoint: in a global and in a list
+        let mut vm = machine(
+            "var q = quat(-0.0, 1.0, 2.0, 3.0);\n\
+             var all = [mat4.trs(vec3(1.0, 2.0, 3.0), quat.identity, vec3(4.0, 5.0, 6.0))];\n\
+             func step() { q = q * q; all.push(q); }\n\
+             func read() => [q, all[0]];\n",
+        );
+        let call = |vm: &mut Vm, name: &str| {
+            let id = vm.program().lookup("tick.hor", name).unwrap();
+            let result = vm.call(id, &[]).unwrap();
+            vm.finish_tick().unwrap();
+            result
+        };
+        let read = |vm: &mut Vm| {
+            let list = call(vm, "read");
+            items(vm.heap(), &list)
+        };
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        let saved = vm.checkpoint().unwrap();
+        call(&mut vm, "step");
+        let stepped = vm.checkpoint().unwrap().to_bytes();
+        assert!(stepped != saved.to_bytes());
+        let after = read(&mut vm);
+        let mut copy = saved.restore().unwrap();
+        vm.restore(&saved).unwrap();
+        for vm in [&mut vm, &mut copy] {
+            assert!(vm.checkpoint().unwrap().to_bytes() == saved.to_bytes());
+            call(vm, "step");
+            assert!(vm.checkpoint().unwrap().to_bytes() == stepped);
+            assert_eq!(read(vm), after);
+            vm.restore(&saved).unwrap();
+            let before = read(vm);
+            assert_eq!(before[0].1, [-0.0f32, 1.0, 2.0, 3.0].map(f32::to_bits));
+            assert_eq!((before[0].0, before[1].0), ("quat", "mat4"));
+            assert_ne!(before[0], after[0]);
+            assert_eq!(before[1], after[1]);
+        }
+
+        // Recorder: through the bytes of a recording and back into a heap
+        let recorded = values().map(|v| RecordedValue::from_vm(&heap, &v).unwrap());
+        let recorder = Recorder::recording(RecordingHeader::current("test"));
+        let result = recorded[1].clone();
+        recorder
+            .record_external("world.read", recorded.to_vec(), || Ok(result))
+            .unwrap()
+            .unwrap();
+        let recording = recorder.finish().unwrap();
+        let bytes = recording.to_bytes().unwrap();
+        let read = Recording::from_bytes(&bytes).unwrap();
+        assert_eq!(read.header().format_version, 2);
+        assert_eq!(read, recording);
+        assert_eq!(read.to_bytes().unwrap(), bytes);
+        let record = &read.records()[0];
+        assert_eq!(record.args, recorded);
+        assert_eq!(record.outcome, EffectOutcome::Value(recorded[1].clone()));
+        let mut other = empty_heap();
+        for (value, expected) in record.args.iter().zip(&expected) {
+            assert_eq!(&bits(&value.to_vm(&mut other).unwrap()), expected);
+        }
     }
 }

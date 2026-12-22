@@ -69,6 +69,18 @@ assert_eq!(vm.call(main, &[]), Ok(Value::Text("A/SS".into())));
   `math.pick(list)` advances a deterministic heap stream. The host may
   call `Heap::seed_random`. Snapshots preserve this stream as VM state.
 
+## Cargo features
+
+`system` is on by default and holds everything that needs an operating
+system: files, processes, sockets, HTTP, windows, the clock, the
+environment and `ffi`. With `default-features = false` the crate keeps
+every function that needs no capability and compiles for wasm32, Android
+and iOS. `hidl_std::exports()` returns the same list in both builds, so a
+script sees the same functions on every platform.
+`tests/pure_library.rs` holds that list. Check the small build with
+`cargo test --locked -p hidl-std --no-default-features` and
+`cargo check --locked -p hidl-std --no-default-features --target wasm32-unknown-unknown`.
+
 ## Faults and checks
 
 A missing installation yields V002. Unknown members give V004. A stale

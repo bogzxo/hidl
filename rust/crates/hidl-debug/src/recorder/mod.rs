@@ -3,7 +3,7 @@
 //! All non-determinism enters through [`Recorder`] at the host and `std/sys` boundary (D6, I3):
 //! - `Kind::Effect` calls are recorded and replayed through [`VmEffectInterceptor`].
 //! - `Kind::Engine` calls never pass through the recorder; they re-execute against snapshots.
-//! - Recordings save and stream in canonical `HIDLREC1` v1 format with commit hash, sorted
+//! - Recordings save and stream in canonical `HIDLREC1` format with commit hash, sorted
 //!   file/data SHA-256 hashes, CPU family tag (I2), rolling record chain hashes, and a
 //!   trailing stream SHA-256 digest.
 pub mod hash;
@@ -30,8 +30,8 @@ use std::{
 /// Name of the per-boundary state digest effect written by replay runs.
 pub const STATE_EFFECT: &str = "hidl.state";
 
-/// Current binary recording format version (`HIDLREC1` v1).
-pub const FORMAT_VERSION: u32 = 1;
+/// The `HIDLREC1` format version written now. Version 1 is still read.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Explicit errors returned by recording, persistence, streaming, and replay APIs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,6 +175,15 @@ impl RecordingHeader {
     ) -> Result<Self, RecorderError> {
         let bytes = fs::read(fs_path)?;
         Ok(self.with_data_bytes(logical_path, &bytes))
+    }
+
+    /// This header for a run that follows the recording and may leave it. What
+    /// such a run writes is written now, whatever the recording's version.
+    fn continued(&self) -> Self {
+        Self {
+            format_version: FORMAT_VERSION,
+            ..self.clone()
+        }
     }
 
     /// Verify that the recording matches this machine's CPU family (I2).
@@ -432,14 +441,8 @@ impl Recording {
     }
 
     /// Compare this baseline recording against `other` header-for-header and effect-for-effect.
+    /// The format versions may differ: they say how the bytes were laid out, not what ran.
     pub fn compare(&self, other: &Recording) -> ComparisonReport {
-        if self.header.format_version != other.header.format_version {
-            return ComparisonReport::HeaderMismatch {
-                field: "format_version",
-                expected: self.header.format_version.to_string(),
-                actual: other.header.format_version.to_string(),
-            };
-        }
         if self.header.cpu_family != other.header.cpu_family {
             return ComparisonReport::HeaderMismatch {
                 field: "cpu_family",
@@ -811,7 +814,7 @@ impl Recorder {
 
     /// Start a replay session without rejecting a mismatched CPU family.
     pub fn replaying_unchecked(recording: Recording, policy: ReplayPolicy) -> Self {
-        let header = recording.header.clone();
+        let header = recording.header.continued();
         Self {
             state: Rc::new(RefCell::new(RecorderState {
                 header,
@@ -874,7 +877,7 @@ impl Recorder {
         let chain_hash = cursor
             .checked_sub(1)
             .map_or([0u8; 32], |i| recording.records[i].chain_hash);
-        let header = recording.header.clone();
+        let header = recording.header.continued();
         Ok(Self {
             state: Rc::new(RefCell::new(RecorderState {
                 header,
@@ -926,7 +929,7 @@ impl Recorder {
         let chain_hash = records.last().map_or([0u8; 32], |r| r.chain_hash);
         Ok(Self {
             state: Rc::new(RefCell::new(RecorderState {
-                header: timeline.header.clone(),
+                header: timeline.header.continued(),
                 mode: Mode::Replay {
                     source: timeline,
                     cursor,

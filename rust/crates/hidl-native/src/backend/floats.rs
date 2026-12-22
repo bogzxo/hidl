@@ -19,7 +19,7 @@ pub(super) fn loose_values(
     preds: &BTreeMap<Block, Vec<Block>>,
 ) -> Vec<bool> {
     let ty = |v: Value| match me.kinds[v.0 as usize] {
-        Kind::Val(t @ (Ty::F32 | Ty::F64 | Ty::Vec(_)), false) => Some(t),
+        Kind::Val(t @ (Ty::F32 | Ty::F64 | Ty::Vec(_) | Ty::Quat | Ty::Mat4), false) => Some(t),
         _ => None,
     };
     // Already canonical: a constant, or the result of a conversion.
@@ -32,11 +32,20 @@ pub(super) fn loose_values(
         },
         Def::Param(..) => false,
     };
-    let clean = |v: Value| match f.values[v].def {
-        Def::Inst(i) if matches!(f.insts[i].op, Op::Vec2 | Op::Vec3 | Op::Vec4 | Op::Vector) => {
+    let lanes = |v: Value| match f.values[v].def {
+        Def::Inst(i)
+            if matches!(
+                f.insts[i].op,
+                Op::Vec2 | Op::Vec3 | Op::Vec4 | Op::Vector | Op::Quat
+            ) =>
+        {
             f.insts[i].args.iter().all(|&a| single(a))
         }
         _ => single(v),
+    };
+    let clean = |v: Value| match f.values[v].def {
+        Def::Inst(i) if f.insts[i].op == Op::Mat4 => f.insts[i].args.iter().all(|&a| lanes(a)),
+        _ => lanes(v),
     };
     // Assume every join is loose and take back what an untouched value reaches.
     let mut loose = vec![false; f.values.len()];
@@ -54,13 +63,20 @@ pub(super) fn loose_values(
                 let now = ty(inst.result).is_some()
                     && match &inst.op {
                         Op::Binary(op) => *op != Binary::Rem,
-                        Op::Box | Op::Copy | Op::VecLane(_) | Op::Member(_) => is(inst.args[0]),
-                        Op::Vec2 | Op::Vec3 | Op::Vec4 | Op::Vector => {
+                        Op::Box
+                        | Op::Copy
+                        | Op::VecLane(_)
+                        | Op::Member(_)
+                        // It only moves lanes.
+                        | Op::Spatial(SpatialOp::Transpose) => is(inst.args[0]),
+                        Op::Spatial(_) => true,
+                        Op::Vec2 | Op::Vec3 | Op::Vec4 | Op::Vector | Op::Quat | Op::Mat4 => {
+                            let part = if inst.op == Op::Mat4 { Ty::Vec(4) } else { Ty::F32 };
                             inst.args.iter().any(|&a| is(a))
                                 && inst
                                     .args
                                     .iter()
-                                    .all(|&a| ty(a) == Some(Ty::F32) && (is(a) || clean(a)))
+                                    .all(|&a| ty(a) == Some(part) && (is(a) || clean(a)))
                         }
                         _ => false,
                     };
@@ -112,6 +128,10 @@ fn recognise(
     header: Block,
 ) -> Option<Lanewise> {
     let head = &f.blocks[header];
+    let any = |p: &Value| matches!(me.kinds[p.0 as usize], Kind::Val(Ty::Any, _));
+    if head.params.iter().any(any) {
+        return None;
+    }
     let Term::Branch(test, [into, _]) = &head.end.as_ref()?.term else {
         return None;
     };

@@ -1,8 +1,13 @@
 //! Incremental world indexing, separate from lexical name resolution.
 use super::*;
+use hidl_compiler::gameplay::{
+    self, Declared, Finding, Place,
+    schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
+};
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
+use std::collections::btree_map::Entry;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Anchor {
@@ -62,6 +67,9 @@ pub struct Member {
     pub ty: String,
     pub kind: WorldKind,
     pub partial: bool,
+    /// What the engine's table says about it, in a 3D project.
+    engine: Option<&'static EngineMember>,
+    doc: &'static str,
     origin: Option<Anchor>,
     children: Members,
 }
@@ -74,6 +82,8 @@ impl Member {
             ty: ty.into(),
             kind,
             partial: false,
+            engine: None,
+            doc: "",
             origin,
             children: Members::new(),
         }
@@ -81,6 +91,34 @@ impl Member {
 
     fn namespace() -> Self {
         Self::new("namespace", WorldKind::Namespace, None)
+    }
+
+    /// Its type, and the parameters of a function.
+    pub fn signature(&self) -> String {
+        self.engine.map_or_else(|| self.ty.clone(), EngineMember::signature)
+    }
+
+    /// What the engine says about it.
+    pub fn documentation(&self) -> Option<String> {
+        let mut text = self.engine.map_or(self.doc, |engine| engine.doc).to_owned();
+        if let Some(engine) = self.engine {
+            let mut add = |line: String| {
+                if !text.is_empty() {
+                    text.push_str("\n\n");
+                }
+                text.push_str(&line);
+            };
+            if !engine.values.is_empty() {
+                add(format!("One of {}.", engine.values.join(", ")));
+            }
+            if !engine.default.is_empty() {
+                add(format!("Default: `{}`", engine.default));
+            }
+            if engine.kind == MemberKind::Field && !engine.writable {
+                add("Can only be read.".into());
+            }
+        }
+        (!text.is_empty()).then_some(text)
     }
 
     pub(super) fn location(&self, db: &dyn Db, workspace: Workspace) -> Option<Location> {
@@ -105,6 +143,12 @@ struct Authored {
     types: Members,
     behaviours: Vec<Behaviour>,
     project: Members,
+    /// Whether this is a `project.hor`.
+    manifest: bool,
+    /// The components and behaviours as a document sees them.
+    fields: BTreeMap<String, Place>,
+    enums: BTreeMap<String, Vec<String>>,
+    functions: Vec<(String, Vec<(String, String)>)>,
 }
 
 fn name(ast: &Ast, node: NodeId) -> Option<&str> {
@@ -147,6 +191,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
     let path = file.path(db);
     let mut result = Authored {
         tree: document_tree(db, file).clone(),
+        fields: world::component_types(ast),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -190,7 +235,28 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                 result.behaviours.push(behaviour);
             }
         }
+        if let Some(name) = name(ast, id) {
+            match node.kind {
+                N::Enum => {
+                    let cases = node.children.iter().filter(|&&case| ast.nodes[case].kind == N::Variant);
+                    let cases = cases.filter_map(|&case| self::name(ast, case)).map(str::to_owned).collect();
+                    result.enums.insert(name.into(), cases);
+                }
+                N::Function => {
+                    let params = node.children.iter().filter(|&&child| ast.nodes[child].kind == N::Parameter);
+                    let params = params
+                        .map(|&p| {
+                            let ty = annotation(ast, p).unwrap_or("dynamic");
+                            (self::name(ast, p).unwrap_or("").to_owned(), ty.to_owned())
+                        })
+                        .collect();
+                    result.functions.push((name.into(), params));
+                }
+                _ => {}
+            }
+        }
         if node.kind == N::Project {
+            result.manifest = true;
             for &body in &node.children {
                 for &entry in &ast.nodes[body].children {
                     let Some(namespace @ ("layers" | "tags" | "actions")) = name(ast, entry) else {
@@ -236,140 +302,50 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
     result
 }
 
-/// The engine's built-in components under the names scripts see. Each property is written
-/// `name: type`. A trailing `()` marks a method and a trailing `!` marks an event.
-const BUILTINS: &[(&str, &str)] = &[
-    (
-        "Sprite2D",
-        "asset_path:text sprite_name:text smooth:bool tint:Color color:Color sorting_layer:int \
-         layer:int order_in_layer:int sorting_order:int y_sort:bool flip_x:bool flip_y:bool \
-         visible:bool tiled:bool blend_mode:text nine_slice_border:vec4 casts_shadows:bool \
-         shadow_footprint:float flash_lights:bool normal_path:text orm_path:text \
-         emissive_path:text roughness:float metallic:float normal_strength:float emissive:float \
-         emissive_strength:float",
-    ),
-    ("Animator2D", "speed:float playing:bool"),
-    (
-        "Text2D",
-        "text:text font_path:text scale:vec2 size:float color:Color alignment:text \
-         sorting_layer:int order_in_layer:int offset:vec2",
-    ),
-    (
-        "CharacterBody2D",
-        "velocity:vec2 size:vec2 top_down:bool mass:float max_speed:float acceleration:float \
-         deceleration:float jump_speed:float gravity_scale:float on_floor():bool on_wall():bool",
-    ),
-    (
-        "RigidBody2D",
-        "velocity:vec2 mass:float restitution:float linear_drag:float gravity_scale:float \
-         max_fall_speed:float friction:float simulation_type:text box_size:vec2 offset:vec2",
-    ),
-    (
-        "Collider2D",
-        "shape:text offset:vec2 size:vec2 sensor:bool one_way:bool tag:text enabled:bool",
-    ),
-    (
-        "Hitbox2D",
-        "shape:text rect:vec4 offset:vec2 size:vec2 layer:int mask:int active:bool enabled:bool \
-         damage:int knockback:vec2 one_shot:bool hit!:event",
-    ),
-    (
-        "Hurtbox2D",
-        "shape:text rect:vec4 offset:vec2 size:vec2 layer:int mask:int active:bool enabled:bool \
-         hurt!:event",
-    ),
-    (
-        "Camera2D",
-        "active:bool position:vec2 offset:vec2 zoom:float rotation:angle viewport:vec2 \
-         view_size:vec2 world_bounds:vec4 pixel_snap:bool damping:float deadzone:vec2",
-    ),
-    ("Tilemap2D", "map:Tilemap tile_size:vec2"),
-    (
-        "Light2D",
-        "type:text offset:vec2 radius:float intensity:float direction:float aperture:float \
-         cone_softness:float reach:float height:float softness:float bounce:float glow:float \
-         flicker:float falloff:float sprite_shadow:float enabled:bool cast_shadows:bool \
-         color:Color",
-    ),
-    (
-        "ParticleEmitter2D",
-        "emitting:bool rate:float lifetime:float speed:float spread:float direction:float \
-         gravity:vec2 particle_size:float maximum:int asset_path:text visible:bool",
-    ),
-    (
-        "AudioSource2D",
-        "sound_path:text bus:text volume:float pitch:float loop:bool spatialize:bool \
-         min_distance:float max_distance:float pan_spread:float rolloff:text play():void \
-         stop():void",
-    ),
-    ("AudioListener2D", "active:bool"),
-    ("SpawnPoint2D", "slot:int facing:int active:bool"),
-    (
-        "RenderPipeline2D",
-        "preset:text lighting_mode:text ambient:Color ambient_intensity:float shadows:bool \
-         shadow_softness:float gi_rays:int gi_bounces:int gi_intensity:float gi_scale:float \
-         bloom:bool bloom_intensity:float bloom_threshold:float tonemap:text exposure:float \
-         set_preset():bool is_preset():bool set_lighting_mode():void set_pathtracing():void \
-         set_shadows():void set_ambient():void set_bloom():void set_tonemap():void \
-         set_exposure():void",
-    ),
-    ("CanvasLayer", "layout_path:text order:int layer:int visible:bool"),
-    (
-        "Transform2D",
-        "at:vec2 position:vec2 rotation:angle scale:vec2 size:vec2 z_offset:float \
-         inherit_parent:bool",
-    ),
-];
-
-fn builtin_components() -> Members {
-    BUILTINS
-        .iter()
-        .map(|&(name, fields)| {
-            let mut member = Member::new(name, WorldKind::Component, None);
-            for field in fields.split_ascii_whitespace() {
-                let Some((label, ty)) = field.split_once(':') else {
-                    continue;
-                };
-                let (label, kind) = if let Some(label) = label.strip_suffix("()") {
-                    (label, WorldKind::Method)
-                } else if let Some(label) = label.strip_suffix('!') {
-                    (label, WorldKind::Event)
-                } else {
-                    (label, WorldKind::Field)
-                };
-                member
-                    .children
-                    .insert(label.into(), Member::new(ty, kind, None));
-            }
-            (name.into(), member)
-        })
-        .collect()
+/// The engine's own members, with everything below them that has a name.
+fn engine_members(schema: &'static EngineSchema, members: &'static [EngineMember]) -> Members {
+    let is_3d = std::ptr::eq(schema, &D3);
+    let member = |engine: &'static EngineMember| {
+        let kind = match engine.kind {
+            MemberKind::Field => WorldKind::Field,
+            MemberKind::Method => WorldKind::Method,
+            MemberKind::Event => WorldKind::Event,
+        };
+        let mut member = Member::new(engine.ty, kind, None);
+        if is_3d {
+            member.engine = Some(engine);
+        }
+        if kind == WorldKind::Field {
+            member.children = match engine.ty {
+                "vec2" if is_3d => lanes(&["x", "y"]),
+                "vec3" if is_3d => lanes(&["x", "y", "z"]),
+                "vec4" | "quat" if is_3d => lanes(&["x", "y", "z", "w"]),
+                ty => schema.shape(ty).map_or_else(Members::new, |shape| engine_members(schema, shape)),
+            };
+        }
+        (engine.name.into(), member)
+    };
+    members.iter().map(member).collect()
 }
 
-fn plain_fields(fields: &[(&str, &str)]) -> Members {
-    fields
-        .iter()
-        .map(|&(name, ty)| (name.into(), Member::new(ty, WorldKind::Field, None)))
-        .collect()
+fn lanes(names: &[&str]) -> Members {
+    names.iter().map(|&name| (name.into(), Member::new("float", WorldKind::Field, None))).collect()
 }
 
-fn entity_fields() -> Members {
-    let mut fields = plain_fields(&[
-        ("position", "vec2"),
-        ("world_position", "vec2"),
-        ("at", "vec2"),
-        ("rotation", "angle"),
-        ("scale", "vec2"),
-        ("enabled", "bool"),
-        ("name", "text"),
-        ("tag", "Tag"),
-        ("layer", "Layer"),
-        ("id", "int"),
-    ]);
-    let mut pose = Member::new("Pose", WorldKind::Field, None);
-    pose.children = plain_fields(&[("at", "vec2"), ("rotation", "angle"), ("scale", "vec2")]);
-    fields.insert("pose".into(), pose);
-    fields
+/// The components of the engine under the names scripts see.
+fn builtin_components(schema: &'static EngineSchema) -> impl Iterator<Item = (String, Member)> {
+    schema.components.iter().map(move |component| {
+        let mut member = Member::new(component.name, WorldKind::Component, None);
+        member.children = engine_members(schema, component.members);
+        member.doc = component.doc;
+        (component.name.into(), member)
+    })
+}
+
+/// What an entity has without any component.
+fn entity_fields(is_3d: bool) -> Members {
+    let schema: &EngineSchema = if is_3d { &D3 } else { &D2 };
+    schema.root("me").map_or_else(Members::new, |me| engine_members(schema, me.members))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -377,6 +353,7 @@ pub struct ResolvedEntity {
     entity: Member,
     pub components: Members,
     pub children: BTreeMap<String, ResolvedEntity>,
+    pub is_3d: bool,
 }
 
 impl ResolvedEntity {
@@ -387,7 +364,7 @@ impl ResolvedEntity {
     }
 
     fn members(&self) -> Members {
-        let mut result = entity_fields();
+        let mut result = entity_fields(self.is_3d);
         result.extend(self.components.clone());
         result.extend(
             self.children
@@ -417,6 +394,8 @@ struct Issue {
     message: String,
     related: Vec<Anchor>,
     fix: Option<(Anchor, String)>,
+    /// Whether it is about a 3D document.
+    is_3d: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -424,11 +403,21 @@ pub struct BindingScope {
     pub me: Members,
     pub nodes: Members,
     pub scene: Members,
+    /// Whether everything this behaviour is on, or is written for, is in 3D.
+    pub is_3d: bool,
+    /// Whether one of those has parts nobody knows here.
+    open: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Project {
+    /// Whether one of its documents is 3D. The names of the 3D engine are there only then.
+    is_3d: bool,
     types: Members,
+    /// The engine's roots that no document adds to, in a 3D project.
+    engine: Members,
+    fields: BTreeMap<String, Place>,
+    declared: Declared,
     namespaces: Members,
     documents: BTreeMap<String, BTreeMap<String, ResolvedEntity>>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
@@ -480,6 +469,10 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
+    fn is_3d(&self, path: &str) -> bool {
+        self.sources.get(path).and_then(|raw| raw.tree.as_ref()).is_some_and(|tree| tree.is_3d)
+    }
+
     fn document(&mut self, path: &str) {
         if self.project.documents.contains_key(path) || !self.busy.insert(path.into()) {
             return;
@@ -502,6 +495,7 @@ impl Resolver<'_> {
     ) -> ResolvedEntity {
         let origin = Anchor::new(path, raw.name.span);
         let mut base = inherited;
+        let mut unknown_base = false;
         if !raw.base.is_empty() {
             let key = dotted(&raw.base[..raw.base.len().min(2)]);
             let prefab = self.documents.get(&key).cloned();
@@ -519,9 +513,21 @@ impl Resolver<'_> {
                 }
                 base = found.cloned();
                 if base.is_none() {
+                    unknown_base = true;
                     self.base_issue(path, raw, "Prefab base needs an unambiguous root entity");
                 }
+            } else if key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
+                // It comes with the engine, so what it has can't be told from here.
+                let mut entity = Member::new("Entity", WorldKind::Entity, None);
+                entity.partial = true;
+                base = Some(ResolvedEntity {
+                    entity,
+                    components: Members::new(),
+                    children: BTreeMap::new(),
+                    is_3d: true,
+                });
             } else {
+                unknown_base = true;
                 self.base_issue(path, raw, "Unknown or cyclic prefab base");
             }
             // An explicitly instanced prefab introduces a new entity identity.
@@ -533,10 +539,24 @@ impl Resolver<'_> {
             entity: Member::new("Entity", WorldKind::Entity, Some(origin.clone())),
             components: Members::new(),
             children: BTreeMap::new(),
+            is_3d: false,
         });
+        entity.is_3d = self.is_3d(path);
+        // Without its prefab nobody knows what else it has.
+        entity.entity.partial |= entity.is_3d && unknown_base;
         for removal in &raw.removed {
-            entity.components.remove(&removal.name);
-            entity.children.remove(&removal.name);
+            let component = entity.components.remove(&removal.name).is_some();
+            let child = entity.children.remove(&removal.name).is_some();
+            if entity.is_3d && !component && !child && !entity.entity.partial {
+                self.project.issues.push(Issue {
+                    at: Anchor::new(path, removal.span),
+                    code: "T019",
+                    message: format!("There is no component or entity '{}' to remove.", removal.name),
+                    related: vec![],
+                    fix: None,
+                    is_3d: true,
+                });
+            }
         }
         for component in &raw.components {
             let defined = Anchor::new(path, component.name.span);
@@ -603,6 +623,7 @@ impl Resolver<'_> {
             message: format!("{message} `{}`", dotted(&raw.base)),
             related: vec![],
             fix: None,
+            is_3d: self.is_3d(path),
         });
     }
 }
@@ -686,6 +707,9 @@ impl Resolver<'_> {
                 });
                 if active.is_empty()
                     && let Some(span) = behaviour.target_span
+                    && !(explicit.is_none()
+                        && matches!(&behaviour.target[..], [root, prefab]
+                            if root.name == "prefabs" && schema::ENGINE_PREFABS.contains(&prefab.name.as_str())))
                 {
                     let fix = explicit.and_then(|path| {
                         let tree = self.sources.get(path)?.tree.as_ref()?;
@@ -710,6 +734,7 @@ impl Resolver<'_> {
                         at: Anchor::new(file, span), code: "W001",
                         message: format!("{} is not attached to `{}`. Attach it to an entity in the target document.", behaviour.name, dotted(&behaviour.target)),
                         related: vec![], fix,
+                        is_3d: explicit.is_some_and(|path| self.is_3d(path)),
                     });
                 }
                 for site in &sites {
@@ -731,6 +756,7 @@ impl Resolver<'_> {
                                 ),
                                 related: contract.origin.clone().into_iter().collect(),
                                 fix: None,
+                                is_3d: site.entity.is_3d,
                             };
                             if !self.project.issues.contains(&issue) {
                                 self.project.issues.push(issue);
@@ -741,8 +767,10 @@ impl Resolver<'_> {
                 if active.is_empty() {
                     active.extend(target.as_ref());
                 }
+                let is_3d = !active.is_empty() && active.iter().all(|site| site.entity.is_3d);
+                let open = active.iter().any(|site| site.entity.entity.partial);
                 let mut me = if active.is_empty() {
-                    entity_fields()
+                    entity_fields(false)
                 } else {
                     intersect(
                         &active
@@ -800,7 +828,14 @@ impl Resolver<'_> {
                             .is_some_and(|tree| tree.kind == DocumentKind::Scene)
                         {
                             for (name, member) in entities(path) {
-                                all.entry(name).or_insert(member);
+                                match all.entry(name) {
+                                    Entry::Vacant(slot) => {
+                                        slot.insert(member);
+                                    }
+                                    // Which of the two it is depends on the scene.
+                                    Entry::Occupied(mut slot) if is_3d => slot.get_mut().partial = true,
+                                    Entry::Occupied(_) => {}
+                                }
                             }
                         }
                     }
@@ -836,7 +871,7 @@ impl Resolver<'_> {
                 );
                 self.project
                     .scopes
-                    .insert(key, BindingScope { me, nodes, scene });
+                    .insert(key, BindingScope { me, nodes, scene, is_3d, open });
             }
         }
     }
@@ -852,6 +887,7 @@ pub(crate) fn asset_kind(path: &str) -> Option<(&'static str, &'static str)> {
             "tmx" | "tsx" | "ldtk" => ("maps", "Tilemap"),
             "wav" | "ogg" | "mp3" | "flac" | "opus" => ("audio", "Audio"),
             "ttf" | "otf" | "woff" | "woff2" => ("fonts", "Font"),
+            "glb" | "gltf" | "obj" => ("models", "Model"),
             _ => return None,
         },
     )
@@ -901,6 +937,17 @@ fn add_asset(assets: &mut Member, path: &str, kind: Option<&str>) {
     }
 }
 
+#[salsa::tracked(returns(copy))]
+fn is_3d_document(db: &dyn Db, file: Source) -> bool {
+    schema::is_3d_document(file.text(db))
+}
+
+/// Whether the project has a 3D document, and with it the names of the 3D engine.
+#[salsa::tracked(returns(copy))]
+pub(super) fn is_3d(db: &dyn Db, workspace: Workspace) -> bool {
+    workspace.files(db).values().any(|&file| is_3d_document(db, file))
+}
+
 #[salsa::tracked(returns(ref))]
 fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     let files = workspace.files(db);
@@ -914,7 +961,20 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         busy: BTreeSet::new(),
         project: Project::default(),
     };
-    resolver.project.types = builtin_components();
+    resolver.project.types = builtin_components(&D2).collect();
+    if is_3d(db, workspace) {
+        let project = &mut resolver.project;
+        project.is_3d = true;
+        project.types.extend(builtin_components(&D3));
+        for root in ["world", "input", "physics3d", "pipeline3d"] {
+            let mut member = Member::namespace();
+            if let Some(root) = D3.root(root) {
+                member.children = engine_members(&D3, root.members);
+                member.doc = root.doc;
+            }
+            project.engine.insert(root.into(), member);
+        }
+    }
     let namespaces = &mut resolver.project.namespaces;
     for root in [
         "assets", "prefabs", "scenes", "layouts", "layers", "tags", "actions",
@@ -995,6 +1055,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
                 .insert(name.into(), entry);
         }
     }
+    declare(&mut resolver.project, &sources);
     for asset in workspace.assets(db) {
         add_asset(
             resolver.project.namespaces.get_mut("assets").unwrap(),
@@ -1004,6 +1065,169 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     resolver.scopes();
     resolver.project
+}
+
+/// Collects what the texts, calls and values of a 3D project can name.
+fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
+    if !project.is_3d {
+        return;
+    }
+    let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for source in sources.values() {
+        project.fields.extend(source.fields.clone());
+        for (name, cases) in &source.enums {
+            project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
+        }
+        for (name, params) in &source.functions {
+            functions.entry(name.clone()).or_default().push(params);
+        }
+    }
+    // Of two with one name nobody knows here which is called.
+    let once = functions.into_iter().filter(|(_, all)| all.len() == 1);
+    project.declared.functions = once.map(|(name, all)| (name, all[0].clone())).collect();
+    if sources.values().any(|source| source.manifest) {
+        let names = |of: &str| Some(project.namespaces.get(of)?.children.keys().cloned().collect());
+        project.declared.layers = names("layers");
+        project.declared.tags = names("tags");
+    }
+}
+
+impl Project {
+    /// What the checker of the compiler knows of a member.
+    fn place(&self, member: &Member) -> Place {
+        let ty = member.ty.rsplit('.').next().unwrap_or("");
+        if member.partial {
+            // It isn't the same everywhere the behaviour is.
+            return Place { open: true, ..Place::default() };
+        }
+        let mut place = Place { ty: member.ty.clone(), writable: true, ..Place::default() };
+        match member.kind {
+            WorldKind::Entity => {
+                let parts = (member.children.iter())
+                    .filter(|(_, m)| matches!(m.kind, WorldKind::Entity | WorldKind::Component));
+                place.children = parts.map(|(name, part)| (name.clone(), self.place(part))).collect();
+                place.ty = "Entity".into();
+                place.writable = false;
+            }
+            WorldKind::Component => {
+                place.ty = ty.into();
+                place.writable = false;
+                if let Some(own) = self.fields.get(ty) {
+                    place.open = own.open;
+                    let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
+                    place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
+                } else {
+                    place.open = D3.component(ty).is_none();
+                }
+            }
+            _ => {}
+        }
+        place
+    }
+
+    /// The names a behaviour sees.
+    fn world(&self, scope: &BindingScope) -> gameplay::World {
+        let mut world = gameplay::engine_world();
+        let places = |members: &Members| -> BTreeMap<String, Place> {
+            members.iter().map(|(name, member)| (name.clone(), self.place(member))).collect()
+        };
+        for root in D3.roots {
+            world.insert(root.name.into(), gameplay::root_place(root.name));
+        }
+        let mut add = |name: &str, children, open| {
+            if let Some(root) = world.get_mut(name) {
+                root.children = children;
+                root.open = open;
+            }
+        };
+        let own = |members: &Members| -> Members {
+            let kept = |m: &Member| matches!(m.kind, WorldKind::Entity | WorldKind::Component);
+            members.iter().filter(|(_, m)| kept(m)).map(|(n, m)| (n.clone(), m.clone())).collect()
+        };
+        add("me", places(&own(&scope.me)), scope.open);
+        add("nodes", places(&scope.nodes), scope.open);
+        add("scene", places(&scope.scene), scope.scene.is_empty());
+        add("world", places(&self.namespaces), false);
+        let declared = self.declared.layers.is_some();
+        for name in ["layers", "tags", "actions", "prefabs", "assets"] {
+            let mut children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
+            if name == "prefabs" {
+                for prefab in schema::ENGINE_PREFABS {
+                    children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
+                }
+            }
+            // Which files are assets isn't known well enough to call one missing.
+            add(name, children, name == "assets" || (name != "prefabs" && !declared));
+        }
+        world
+    }
+}
+
+/// What is wrong about the 3D world in one file, apart from the [`Issue`]s. Nothing in a project without it.
+#[salsa::tracked(returns(ref))]
+pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
+    let workspace = *file.workspace(db);
+    if !is_3d(db, workspace) {
+        return vec![];
+    }
+    let project = project_world(db, workspace);
+    let ast = &queries::parse(db, file).ast;
+    let path = file.path(db);
+    if let Some(tree) = document_tree(db, file) {
+        // What follows a syntax error isn't what was meant.
+        if !tree.is_3d || !queries::parse(db, file).errors.is_empty() {
+            return vec![];
+        }
+        let mut entities = vec![];
+        collect_authored_entities(&tree.entities, &mut entities);
+        let places: BTreeMap<_, _> = entities
+            .iter()
+            .filter_map(|entity| {
+                let at = Anchor::new(path, entity.name.span);
+                let mut resolved = project.effective.get(&at)?.as_member();
+                let open = std::mem::take(&mut resolved.partial);
+                Some((entity.name.span.start, Place { open, ..project.place(&resolved) }))
+            })
+            .collect();
+        return world::check_document(
+            ast,
+            &world::Surroundings {
+                declared: &project.declared,
+                types: &project.fields,
+                entity: &|name| places.get(&name.start),
+            },
+        );
+    }
+    if queries::is_document(path) {
+        return vec![];
+    }
+    let engine = gameplay::engine_world();
+    let worlds: BTreeMap<_, _> = authored(db, file)
+        .behaviours
+        .iter()
+        .filter_map(|behaviour| {
+            let start = behaviour.span.start;
+            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d)?;
+            Some((start, project.world(scope)))
+        })
+        .collect();
+    let types = queries::types(db, file);
+    let mut findings = gameplay::check_script(
+        ast,
+        &|start| worlds.get(&start).unwrap_or(&engine),
+        &|byte| types.starting_at(byte).is_some(),
+        &project.declared,
+        strict,
+    );
+    let folder = queries::package_root(db, workspace, path);
+    findings.extend(world::check_annotations(ast, &|asset| {
+        let asset = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
+        // An editor may not have told which other files there are.
+        workspace.files(db).contains_key(&asset)
+            || workspace.assets(db).contains(&asset)
+            || (workspace.assets(db).is_empty() && !asset.ends_with(".hor"))
+    }));
+    findings
 }
 
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> impl Iterator<Item = Diagnostic> + '_ {
@@ -1063,6 +1287,12 @@ fn roots<'a>(
     scope: Option<&'a BindingScope>,
     root: &str,
 ) -> Option<&'a Members> {
+    if let Some(engine) = project.engine.get(root) {
+        let is_3d = scope.is_none_or(|scope| scope.is_3d);
+        if is_3d || schema::NAMES_3D.contains(&root) {
+            return Some(&engine.children);
+        }
+    }
     match root {
         "me" => scope.map(|scope| &scope.me),
         "nodes" => scope.map(|scope| &scope.nodes),
@@ -1235,7 +1465,8 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
             continue;
         }
         if chain.len() == 1 {
-            if matches!(root.name.as_str(), "me" | "nodes" | "scene" | "world") {
+            if matches!(root.name.as_str(), "me" | "nodes" | "scene" | "world")
+                || schema::NAMES_3D.contains(&root.name.as_str()) {
                 push(&mut result, root, &Member::namespace(), false);
             }
         } else {
@@ -1288,6 +1519,41 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
 }
 
 impl Analysis {
+    /// Whether this is a 3D project, by the documents it has.
+    pub fn is_3d(&self) -> bool {
+        is_3d(&self.db, self.workspace)
+    }
+
+    /// Everything wrong about the 3D world in one file: what the editor shows, apart from what every project
+    /// is checked for. Nothing in a project without a 3D document.
+    pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
+        let db = &self.db;
+        let file = self.source(path)?;
+        if !self.is_3d() {
+            return Ok(vec![]);
+        }
+        let mut result = vec![];
+        if queries::is_document(path) {
+            let finding = |e: &hidl_syntax::Diagnostic| Finding {
+                span: e.span,
+                code: e.code,
+                message: e.message.clone(),
+                suggestion: None,
+            };
+            result.extend(queries::parse(db, file).errors.iter().map(finding));
+        }
+        result.extend(findings(db, file, strict).iter().cloned());
+        let issues = &project_world(db, self.workspace).issues;
+        result.extend(issues.iter().filter(|issue| issue.is_3d && issue.at.path == path).map(|issue| Finding {
+            span: issue.at.span,
+            code: issue.code,
+            message: issue.message.clone(),
+            suggestion: None,
+        }));
+        result.sort_by_key(|finding| finding.span.start);
+        Ok(result)
+    }
+
     pub fn document_tree(&self, path: &str) -> Result<Option<&DocumentTree>> {
         Ok(document_tree(&self.db, self.source(path)?).as_ref())
     }
@@ -1398,9 +1664,12 @@ impl Analysis {
                 queries::location(&self.db, self.source(path).expect("indexed file"), span)
             });
         Some(Hover {
-            declaration: format!("{name}: {}", member.ty),
+            declaration: match member.engine {
+                Some(engine) if engine.kind == MemberKind::Method => format!("{name}{}", engine.signature()),
+                _ => format!("{name}: {}", member.ty),
+            },
+            documentation: member.documentation(),
             name,
-            documentation: None,
             definition,
         })
     }
@@ -1464,6 +1733,25 @@ impl Analysis {
             .rev()
             .find(|token| token.span.end <= start && token.kind != TokenKind::Eof)
             .and_then(|t| t.span.text(ast.source()));
+        if previous == Some(":")
+            && let Some(component) = entity.components.iter().find(|c| c.body.start < byte && byte <= c.body.end)
+            && let Some(key) = component.fields.iter().filter_map(|f| f.first()).rfind(|key| key.span.end < start)
+            && ast.source()[key.span.end..start].trim() == ":"
+        {
+            // The names a field of the 3D world can have as its value.
+            let field = project.types.get(&component.ty.name)?.children.get(&key.name)?;
+            let mut values: Vec<_> = field.engine.map_or(&[][..], |engine| engine.values).to_vec();
+            if let Some(cases) = project.declared.enums.get(&field.ty) {
+                values.extend(cases.iter().map(String::as_str));
+            }
+            let value = |name: &str| (name.to_owned(), Member::new(&field.ty, WorldKind::Field, None));
+            return (!values.is_empty()).then(|| Options {
+                context: Context::Expression,
+                start,
+                members: values.into_iter().map(value).collect(),
+                insert_colon: false,
+            });
+        }
         if !matches!(previous, Some("{" | "," | "}" | ";"))
             && !ast.source()[..start]
                 .trim_end_matches([' ', '\t'])
@@ -1477,6 +1765,8 @@ impl Analysis {
             .find(|component| component.body.start < byte && byte <= component.body.end)
         {
             let mut members = project.types.get(&component.ty.name)?.children.clone();
+            // A document can't call functions, or set what the engine works out.
+            members.retain(|_, member| member.engine.is_none_or(|engine| !engine.default.is_empty()));
             for field in &component.fields {
                 if let Some(key) = field.first().filter(|key| key.span.start != start) {
                     members.remove(&key.name);
@@ -1591,7 +1881,8 @@ impl Analysis {
                     WorldKind::Asset => ("asset", 0),
                     WorldKind::Event => ("event", 0),
                     WorldKind::Namespace
-                        if matches!(hit.label.as_str(), "me" | "nodes" | "scene" | "world") =>
+                        if matches!(hit.label.as_str(), "me" | "nodes" | "scene" | "world")
+                            || schema::NAMES_3D.contains(&hit.label.as_str()) =>
                     {
                         ("variable", 1 << 6)
                     }

@@ -529,6 +529,21 @@ impl Vm {
         Ok(Value::Task(handle))
     }
 
+    /// The operand of an `await` whose type the compiler did not know. In a
+    /// worker a task runs at once, so its result stands where the task would,
+    /// and a duration there is a result and not a time to wait.
+    #[inline(never)]
+    pub(super) fn awaitable(&mut self, value: Value) -> Result<Value> {
+        match value {
+            Value::Frames(_) | Value::Seconds(_) | Value::Milliseconds(_)
+                if !self.concurrency.is_worker_isolate =>
+            {
+                self.timer(value)
+            }
+            other => Ok(other),
+        }
+    }
+
     /// Attach a deadline (`await task within Nfr` or duration) to a `Task`.
     pub(super) fn attach_within(
         &mut self,
@@ -644,6 +659,56 @@ impl Vm {
         Ok(self.drain_tasks(current_tick, None)?.0)
     }
 
+    /// [`Self::drain_completed_tasks`] for a host that keeps an owner for every
+    /// suspension. Several waits can finish in one tick, and each may suspend
+    /// again, so each one is reported.
+    ///
+    /// `owner_of` names the owner of a suspension about to be resumed. It is the
+    /// current owner while that script runs, so the tasks it spawns belong to it;
+    /// the owner set before the call is back afterwards. `resumed` then gets the
+    /// old handle and what resuming it returned, with
+    /// `Err(Trap::Suspended(new))` for a script that waits again. Neither is
+    /// called for a suspension that was cancelled.
+    ///
+    /// The drain stops after a script that faults, so that [`Self::fault`] still
+    /// describes it. The waits left over are resumed by the next drain that
+    /// finds the VM ready.
+    pub fn drain_completed_tasks_with(
+        &mut self,
+        tick: u64,
+        mut owner_of: impl FnMut(Handle<Coroutine>) -> Option<u64>,
+        mut resumed: impl FnMut(Handle<Coroutine>, Host<Value>),
+    ) -> Host<Vec<TaskId>> {
+        let delivered = self.deliver_tasks(tick);
+        let previous = self.concurrency.current_owner;
+        let mut due = self.take_due_waiters().into_iter();
+        while self.status == Status::Ready
+            && let Some((waiter, task_id)) = due.next()
+        {
+            if !self.suspended.iter().any(|s| s.handle == waiter) {
+                continue;
+            }
+            self.concurrency.current_owner = owner_of(waiter);
+            let result = match self.task_result(task_id) {
+                Ok(Some(value)) => self.resume(waiter, value),
+                Ok(None) => self.resume_failed(waiter),
+                Err(trap) => {
+                    // The heap has no room for the result. The script cannot go
+                    // on without it, but the other waits still have to be served.
+                    resumed(waiter, self.cancel_suspension(waiter).and(Err(trap)));
+                    continue;
+                }
+            };
+            resumed(waiter, result);
+            if self.fault.is_some() {
+                break;
+            }
+        }
+        self.concurrency.current_owner = previous;
+        self.concurrency.task_waiters.extend(due);
+        Ok(delivered)
+    }
+
     /// Whether `waiter` is a suspension waiting on a task.
     pub fn awaits_task(&self, waiter: Handle<Coroutine>) -> bool {
         self.concurrency
@@ -690,6 +755,49 @@ impl Vm {
         current_tick: u64,
         watched: Option<Handle<Coroutine>>,
     ) -> Host<(Vec<TaskId>, Option<Host<Value>>)> {
+        let delivered = self.deliver_tasks(current_tick);
+        let mut due = self.take_due_waiters();
+        due.sort_by_key(|(h, _)| watched == Some(*h));
+        let mut outcome = None;
+        for (coro, task_id) in due {
+            let result = match self.task_result(task_id)? {
+                Some(value) => self.resume(coro, value),
+                None => self.resume_failed(coro),
+            };
+            if watched == Some(coro) {
+                outcome = Some(result);
+            }
+        }
+
+        Ok((delivered, outcome))
+    }
+
+    /// Take the suspensions whose task was delivered, strictly in `TaskId` order.
+    /// That includes the ones an earlier drain had to leave.
+    fn take_due_waiters(&mut self) -> Vec<(Handle<Coroutine>, TaskId)> {
+        let tasks = &self.concurrency.tasks;
+        let (mut due, waiting): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.concurrency.task_waiters)
+                .into_iter()
+                .partition(|(_, id)| tasks.get(id).is_some_and(|rec| rec.delivered));
+        self.concurrency.task_waiters = waiting;
+        due.sort_by_key(|&(_, id)| id);
+        due
+    }
+
+    /// The value of a delivered task, or `None` if it did not complete.
+    fn task_result(&mut self, id: TaskId) -> Host<Option<Value>> {
+        match self.concurrency.tasks.get(&id).map(|rec| &rec.status) {
+            Some(TaskStatus::Completed(value)) => {
+                Ok(Some(value.clone().into_heap(&mut self.heap)?))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Mark the tasks that are due at `current_tick` as delivered, in `TaskId`
+    /// order. Their waiters are not resumed yet.
+    fn deliver_tasks(&mut self, current_tick: u64) -> Vec<TaskId> {
         self.concurrency.current_tick = current_tick;
         let mut delivered = Vec::new();
 
@@ -821,41 +929,7 @@ impl Vm {
             }
         }
 
-        // Resume any suspended coroutines waiting on the delivered tasks, strictly in `TaskId` order.
-        let mut due: Vec<(Handle<Coroutine>, TaskId)> = Vec::new();
-        for &task_id in &delivered {
-            due.extend(
-                self.concurrency
-                    .task_waiters
-                    .iter()
-                    .filter(|(_, tid)| *tid == task_id)
-                    .copied(),
-            );
-            self.concurrency
-                .task_waiters
-                .retain(|(_, tid)| *tid != task_id);
-        }
-        due.sort_by_key(|(h, _)| watched == Some(*h));
-        let mut outcome = None;
-        for (coro, task_id) in due {
-            let status = self
-                .concurrency
-                .tasks
-                .get(&task_id)
-                .map(|r| r.status.clone());
-            let result = match status {
-                Some(TaskStatus::Completed(pv)) => {
-                    let val = pv.into_heap(&mut self.heap)?;
-                    self.resume(coro, val)
-                }
-                _ => self.resume_failed(coro),
-            };
-            if watched == Some(coro) {
-                outcome = Some(result);
-            }
-        }
-
-        Ok((delivered, outcome))
+        delivered
     }
 
     fn resolve_combinators(&mut self) {

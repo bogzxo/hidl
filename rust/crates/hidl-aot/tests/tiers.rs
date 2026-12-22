@@ -8,8 +8,12 @@ use hidl_runtime::{BufferData, Fault, Value, Vm, buffer::BufferElem};
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "tiers/behaviours.rs"]
+mod behaviours;
 #[path = "tiers/lists.rs"]
 mod lists;
+#[path = "tiers/spatial.rs"]
+mod spatial;
 
 const PATH: &str = "tiers.hor";
 const SOURCE: &str = include_str!("fixtures/tiers.hor");
@@ -63,6 +67,8 @@ fn show(vm: &Vm, v: &Value) -> String {
     match v {
         Value::F32(x) => format!("f32 {:08x}", x.to_bits()),
         Value::F64(x) => format!("f64 {:016x}", x.to_bits()),
+        Value::Quat(q) => format!("quat {:08x?}", q.map(f32::to_bits)),
+        Value::Mat4(m) => format!("mat4 {:08x?}", m.map(f32::to_bits)),
         Value::Buffer(h) => {
             let b = vm.heap().buffer(*h).unwrap();
             let items: Vec<_> = (0..b.len()).map(|i| show(vm, &b.get(i).unwrap())).collect();
@@ -138,6 +144,11 @@ impl Tiers {
         hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
         vm
     }
+    fn image_vm(&self) -> Vm {
+        let mut vm = Vm::from_shared_arc(self.image.program().clone(), Default::default()).unwrap();
+        hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
+        vm
+    }
 
     /// Run a sequence of calls on fresh machines of every kind.
     fn check(&self, calls: &[(&str, Vec<Arg>)]) -> Vec<Outcome> {
@@ -149,16 +160,10 @@ impl Tiers {
 
         let mut hooked = self.vm();
         assert!(self.jit.install(&mut hooked));
-        let image_vm = || {
-            let mut vm =
-                Vm::from_shared_arc(self.image.program().clone(), Default::default()).unwrap();
-            hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
-            vm
-        };
-        let mut image_hooked = image_vm();
+        let mut image_hooked = self.image_vm();
         assert!(self.image.install(&mut image_hooked));
         let mut direct = self.vm();
-        let mut image_direct = image_vm();
+        let mut image_direct = self.image_vm();
         for ((name, args), expected) in calls.iter().zip(&expected) {
             let what = format!("{name}{args:?}");
             assert_eq!(&call(&mut hooked, name, args), expected, "T1 in VM {what}");

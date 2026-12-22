@@ -220,7 +220,7 @@ behaviour Target() {
 | `me.pose.at`, `me.pose.scale`, `me.pose.rotation` | Position, as `(x, y)`. Y points up |
 | `me.enabled`, `me.name` | Switch off, identify |
 | `me.<instance>` | A sibling component |
-| `me.body.velocity`, `me.body.on_floor()`, `me.body.on_wall()` | With a `CharacterBody2D` named `body` |
+| `me.body.velocity`, `me.body.on_floor()`, `me.body.on_wall()` | With a `CharacterBody2D` named `body`. `velocity` is in units per second. The scene's `gravity`, times the body's `gravity_scale`, adds to it every tick, so a script sets a jump speed once and leaves `velocity.y` alone after that |
 | `me.sprite.asset_path`, `flip_x`, `tint`, `order`, `casts_shadows` | With a `Sprite2D` named `sprite` |
 | `nodes.Muzzle.world_position` | A child entity |
 | `scene.Hero` | An entity by name, or `null` |

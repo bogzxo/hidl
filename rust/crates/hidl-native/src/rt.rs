@@ -16,16 +16,19 @@
 //! The host can write any value into a list a script typed, so compiled code
 //! compares the tag of every element it touches and never trusts the type.
 
-use crate::plan::{EnumPlan, Layouts, Recipe, RecordRecipe, Ty};
-use hidl_compiler::mir::{BufferElem, Element, FnId, Global, TrapKind, Type as MirType};
+use crate::plan::{Dynamic, EnumPlan, Layouts, Operand, Recipe, RecordRecipe, Ty};
+use hidl_compiler::mir::{
+    BufferElem, Element, FnId, Global, Inst, SpatialOp, TrapKind, Type as MirType,
+};
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
     Closure, Handle, Object, Text, Value, Vm,
-    vm::{CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason},
+    vm::{CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, spatial::reference},
 };
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::mem::{offset_of, size_of};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Longest argument or result list in words.
@@ -104,11 +107,20 @@ pub(crate) fn inline_layout(ty: Ty) -> Option<(u8, i32)> {
 
 /// Version of the native ABI between compiled code and the runtime helpers it
 /// calls. Change it when a helper changes its meaning without changing a layout.
-pub const ABI_VERSION: u32 = 1;
+/// Version 2 passes `quat` and `mat4` in vector registers and knows them in
+/// lists, tables and helpers. Version 3 adds values without a type.
+pub const ABI_VERSION: u32 = 3;
+
+/// In place of the register of a value without a type: null.
+pub(crate) const NO_REGISTER: i64 = -1;
 
 /// Everything compiled code assumes about this build of the runtime. An image
 /// built against another layout must not run.
 pub fn abi_fingerprint() -> u64 {
+    fingerprint(ABI_VERSION)
+}
+/// What [`abi_fingerprint`] is for a build of this layout with another version.
+pub fn fingerprint(version: u32) -> u64 {
     let mut parts = vec![
         size_of::<Value>(),
         size_of::<JitContext>(),
@@ -122,7 +134,11 @@ pub fn abi_fingerprint() -> u64 {
         let (tag, offset) = inline_layout(ty).expect("inline type");
         parts.extend([usize::from(tag), offset as usize]);
     }
-    parts.push(ABI_VERSION as usize);
+    // Compiled code names an operation by its number.
+    for op in SpatialOp::ALL {
+        parts.extend(op.name().bytes().map(usize::from));
+    }
+    parts.push(version as usize);
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         h = (h ^ part as u64).wrapping_mul(0x0000_0100_0000_01b3);
@@ -157,7 +173,7 @@ pub struct FaultSite {
     pub why: Why,
 }
 
-const TYPES: [MirType; 10] = [
+const TYPES: [MirType; 12] = [
     MirType::Null,
     MirType::Bool,
     MirType::Int,
@@ -168,6 +184,8 @@ const TYPES: [MirType; 10] = [
     MirType::Vec4,
     MirType::Str,
     MirType::Dynamic,
+    MirType::Quat,
+    MirType::Mat4,
 ];
 /// Elements a list in registers can have, with a number for those that name a
 /// declaration.
@@ -183,6 +201,8 @@ fn element_code(e: Element) -> (u8, u32) {
         Element::Class(n) => (7, n),
         Element::Enum(n) => (8, n),
         Element::Record(n) => (9, n),
+        Element::Quat => (10, 0),
+        Element::Mat4 => (11, 0),
         Element::U8 | Element::Text | Element::Motion | Element::Measure(_) => {
             unreachable!("not an element a plan holds")
         }
@@ -200,6 +220,8 @@ fn element_of(code: u8, n: u32) -> Option<Element> {
         7 => Element::Class(n),
         8 => Element::Enum(n),
         9 => Element::Record(n),
+        10 => Element::Quat,
+        11 => Element::Mat4,
         _ => return None,
     })
 }
@@ -315,6 +337,8 @@ pub struct Tables {
     pub calls: Vec<Recipe>,
     /// Indexed by the number passed to [`hidl_rt_record`].
     pub literals: Vec<RecordRecipe>,
+    /// Indexed by the number passed to [`hidl_rt_dynamic`].
+    pub dynamics: Vec<Dynamic>,
     pub uses_core: bool,
 }
 
@@ -352,6 +376,9 @@ fn ty_code(ty: Ty) -> (u8, u32) {
         Ty::Class(c) => (7, c),
         Ty::Enum(e) => (8, e),
         Ty::Record(r) => (9, r),
+        Ty::Quat => (10, 0),
+        Ty::Mat4 => (11, 0),
+        Ty::Any => (12, 0),
         Ty::List(e) => {
             let (code, n) = element_code(e);
             (16 + code, n)
@@ -377,6 +404,9 @@ fn ty_of(code: u8, n: u32) -> Option<Ty> {
         7 => Ty::Class(n),
         8 => Ty::Enum(n),
         9 => Ty::Record(n),
+        10 => Ty::Quat,
+        11 => Ty::Mat4,
+        12 => Ty::Any,
         16..=31 => Ty::List(element_of(code - 16, n)?),
         _ => return None,
     })
@@ -449,6 +479,36 @@ impl Tables {
                 put_ty(out, *ty);
             }
         }
+        put_u32(out, self.dynamics.len());
+        for dynamic in &self.dynamics {
+            put_u32(out, dynamic.function.0 as usize);
+            // No number is none, which only passes a value on.
+            put_u32(out, dynamic.inst.map_or(0, |i| i as usize + 1));
+            put_u32(out, dynamic.args.len());
+            for arg in &dynamic.args {
+                match arg {
+                    Operand::Value(ty, nullable) => {
+                        out.push(0);
+                        put_ty(out, Some((*ty, *nullable)));
+                    }
+                    Operand::Null => out.push(1),
+                    Operand::Text(text) => {
+                        out.push(2);
+                        put_text(out, text);
+                    }
+                    Operand::Func(id) => {
+                        out.push(3);
+                        put_u32(out, id.0 as usize);
+                    }
+                    Operand::Core(path) => {
+                        out.push(4);
+                        put_text(out, path);
+                    }
+                }
+            }
+            put_ty(out, dynamic.result.map(|ty| (ty, false)));
+            out.push(u8::from(dynamic.moves));
+        }
     }
     /// Read the tables off the front of `input`.
     pub fn decode(input: &mut &[u8]) -> Option<Self> {
@@ -490,6 +550,31 @@ impl Tables {
                 shape,
                 supplied,
                 fields: fields.collect::<Option<_>>()?,
+            });
+        }
+        for _ in 0..take_count(input)? {
+            let function = FnId(take_u32(input)? as u32);
+            let inst = (take_u32(input)? as u32).checked_sub(1);
+            let n = take_count(input)?;
+            let args = (0..n).map(|_| {
+                Some(match take(input, 1)?[0] {
+                    0 => {
+                        let (ty, nullable) = take_ty(input)??;
+                        Operand::Value(ty, nullable)
+                    }
+                    1 => Operand::Null,
+                    2 => Operand::Text(take_text(input)?),
+                    3 => Operand::Func(FnId(take_u32(input)? as u32)),
+                    4 => Operand::Core(take_text(input)?),
+                    _ => return None,
+                })
+            });
+            out.dynamics.push(Dynamic {
+                function,
+                inst,
+                args: args.collect::<Option<_>>()?,
+                result: take_ty(input)?.map(|(ty, _)| ty),
+                moves: take(input, 1)?[0] != 0,
             });
         }
         Some(out)
@@ -543,6 +628,7 @@ impl NativeCode {
         let mut layouts = Layouts::new(program);
         layouts.calls = tables.calls;
         layouts.literals = tables.literals;
+        layouts.dynamics = tables.dynamics;
         Self {
             layouts,
             entries,
@@ -575,6 +661,21 @@ impl NativeCode {
         {
             return NativeOutcome::Declined;
         }
+        // Values without a type go into registers behind those in use.
+        let registers = vm.open_registers();
+        let outcome = self.run(vm, *code, entry, args, closure);
+        vm.close_registers(registers);
+        outcome
+    }
+
+    fn run(
+        &self,
+        vm: &mut Vm,
+        code: Entry,
+        entry: &Signature,
+        args: &[Value],
+        closure: Option<Handle<Closure>>,
+    ) -> NativeOutcome {
         let mut words = [0u64; WORDS];
         let mut at = 0;
         for (v, &ty) in args.iter().zip(&entry.params) {
@@ -714,9 +815,14 @@ impl Layouts {
                 put(pack(*x, *y));
                 put(pack(*z, 0.0));
             }
-            (Ty::Vec(4), Value::Vec4(v)) => {
+            (Ty::Vec(4), Value::Vec4(v)) | (Ty::Quat, Value::Quat(v)) => {
                 put(pack(v[0], v[1]));
                 put(pack(v[2], v[3]));
+            }
+            (Ty::Mat4, Value::Mat4(m)) => {
+                for &[a, b] in m.as_chunks().0 {
+                    put(pack(a, b));
+                }
             }
             (Ty::Buf(elem), Value::Buffer(h)) => {
                 let Ok((actual, ptr, len)) = vm.heap_mut().buffer_raw_mut(*h) else {
@@ -771,6 +877,11 @@ impl Layouts {
                 put(ptr);
                 put(len);
             }
+            (Ty::Any, v) => {
+                let register = vm.claim_registers(1);
+                *vm.register(register) = v.clone();
+                put(register as u64);
+            }
             (Ty::Enum(id), v) => {
                 let Some(plan) = self.enums.get(id as usize).and_then(Option::as_ref) else {
                     return false;
@@ -815,6 +926,17 @@ impl Layouts {
                     Value::Vec4([x, y, z, w].into())
                 }
             }
+            Ty::Quat => {
+                let ((x, y), (z, w)) = (split(take()), split(take()));
+                Value::Quat([x, y, z, w].into())
+            }
+            Ty::Mat4 => {
+                let mut lanes = [0.0; 16];
+                for [a, b] in lanes.as_chunks_mut().0 {
+                    (*a, *b) = split(take());
+                }
+                Value::Mat4(lanes.into())
+            }
             Ty::Buf(_) => {
                 let (key, branch) = (take(), take());
                 *at += 2;
@@ -830,6 +952,10 @@ impl Layouts {
                 *at += 2;
                 Value::List(Handle::from_bits(key, branch as u32))
             }
+            Ty::Any => match take() as i64 {
+                NO_REGISTER => Value::Null,
+                at => vm.register(at as usize).clone(),
+            },
             Ty::Enum(id) => {
                 let plan = self
                     .enums
@@ -920,7 +1046,7 @@ fn read_variant(vm: &Vm, plan: &EnumPlan, v: &Value, out: &mut [u64]) -> bool {
                 word[0] = pack(*x, *y);
                 word[1] = pack(*z, 0.0);
             }
-            (Ty::Vec(4), Value::Vec4(v)) => {
+            (Ty::Vec(4), Value::Vec4(v)) | (Ty::Quat, Value::Quat(v)) => {
                 word[0] = pack(v[0], v[1]);
                 word[1] = pack(v[2], v[3]);
             }
@@ -959,7 +1085,17 @@ fn make_variant(vm: &mut Vm, id: u32, plan: &EnumPlan, words: &[u64]) -> Result<
                     Value::Vec4([x, y, z, w].into())
                 }
             }
-            Ty::Buf(_) | Ty::Class(_) | Ty::Enum(_) | Ty::Record(_) | Ty::List(_) => {
+            Ty::Quat => {
+                let ((x, y), (z, w)) = (split(w), split(words[2 + o]));
+                Value::Quat([x, y, z, w].into())
+            }
+            Ty::Mat4
+            | Ty::Buf(_)
+            | Ty::Class(_)
+            | Ty::Enum(_)
+            | Ty::Record(_)
+            | Ty::List(_)
+            | Ty::Any => {
                 unreachable!("not a payload plan holds")
             }
         }
@@ -1276,6 +1412,30 @@ pub(crate) unsafe extern "C" fn hidl_rt_record(cx: *mut JitContext, literal: u32
     }
 }
 
+/// Types whose lanes a [`Value`] keeps in a box of its own.
+fn in_box(ty: Ty) -> bool {
+    matches!(ty, Ty::Vec(4) | Ty::Quat | Ty::Mat4)
+}
+/// Write the words of a `ty` over a value of that type that nothing else
+/// holds, which compiled code does in place for the smaller types. It saves
+/// the box a new value would need. False when there is no such value.
+fn overwrite(old: &mut Value, ty: Ty, words: &[u64]) -> bool {
+    let lanes: Option<&mut [f32]> = match (ty, old) {
+        (Ty::Vec(4), Value::Vec4(v)) | (Ty::Quat, Value::Quat(v)) => {
+            Rc::get_mut(v).map(|v| v.as_mut_slice())
+        }
+        (Ty::Mat4, Value::Mat4(m)) => Rc::get_mut(m).map(|m| m.as_mut_slice()),
+        _ => None,
+    };
+    let Some(lanes) = lanes else {
+        return false;
+    };
+    for (i, lane) in lanes.iter_mut().enumerate() {
+        *lane = f32::from_bits((words[i / 2] >> (32 * (i % 2))) as u32);
+    }
+    true
+}
+
 /// Load a slot by the interpreter's rules and leave its words.
 pub(crate) unsafe extern "C" fn hidl_rt_load_slot(
     cx: *mut JitContext,
@@ -1323,6 +1483,15 @@ pub(crate) unsafe extern "C" fn hidl_rt_store_slot(
     {
         return 0;
     }
+    if let &Value::Object(h) = &target
+        && in_box(ty)
+        && let Some(slots) =
+            vm.heap_mut()
+                .tagged_slots(h, CLASS_TAG | class, layouts.classes[class as usize].slots)
+        && overwrite(&mut slots[slot as usize].1, ty, &cx.words)
+    {
+        return 0;
+    }
     let words = cx.words;
     let stored = layouts
         .read(vm, ty, &words, &mut 0)
@@ -1353,6 +1522,12 @@ pub(crate) unsafe extern "C" fn hidl_rt_store_global(cx: *mut JitContext, global
     let Some(ty) = layouts.globals[global as usize] else {
         return raise(cx, Reason::Invalid);
     };
+    let slot = vm.program().global_slot(Global(global));
+    if let Some(old) = &mut vm.global_slots()[slot]
+        && overwrite(old, ty, &cx.words)
+    {
+        return 0;
+    }
     let words = cx.words;
     let stored = layouts
         .read(vm, ty, &words, &mut 0)
@@ -1442,16 +1617,106 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
                     return 0;
                 }
             }
-            if layouts.write(vm, &v, ty, &mut cx.words, &mut at) {
-                0
-            } else {
-                raise(cx, Reason::Invalid)
+            let word = at;
+            if !layouts.write(vm, &v, ty, &mut cx.words, &mut at) {
+                return raise(cx, Reason::Invalid);
             }
+            if ty == Ty::Any {
+                // The caller moves it before it claims anything.
+                vm.release_registers(cx.words[word] as usize);
+            }
+            0
         }
         Err((reason, site)) => {
             cx.raised = Some((reason, Some(site)));
             1
         }
+    }
+}
+
+/// Registers for the values without a type of one compiled frame.
+pub(crate) unsafe extern "C" fn hidl_rt_window(cx: *mut JitContext, count: u64) -> u64 {
+    let (vm, _, _) = unsafe { parts(cx) };
+    vm.claim_registers(count as usize) as u64
+}
+/// Give the registers of a frame back. A result among them stays readable
+/// until something claims registers again.
+pub(crate) unsafe extern "C" fn hidl_rt_release(cx: *mut JitContext, start: u64) -> u64 {
+    let (vm, _, _) = unsafe { parts(cx) };
+    vm.release_registers(start as usize);
+    0
+}
+pub(crate) unsafe extern "C" fn hidl_rt_move(cx: *mut JitContext, to: u64, from: u64) -> u64 {
+    let (vm, _, _) = unsafe { parts(cx) };
+    *vm.register(to as usize) = match from as i64 {
+        NO_REGISTER => Value::Null,
+        from => vm.register(from as usize).clone(),
+    };
+    0
+}
+
+/// Run an instruction by the interpreter's rules, as recipe `dynamic` says.
+/// The word buffer holds the operands compiled code has, and gets the result if
+/// it has a type. One without goes to the register `to`.
+pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u32, to: u64) -> u64 {
+    let (vm, layouts, cx) = unsafe { parts(cx) };
+    let recipe = &layouts.dynamics[dynamic as usize];
+    cx.epoch += u64::from(recipe.moves);
+    let scratch = vm.claim_registers(recipe.args.len());
+    let done = dynamic_inst(vm, layouts, cx, recipe, scratch);
+    vm.release_registers(scratch);
+    let v = match done {
+        Ok(v) => v,
+        Err(raised) => {
+            cx.raised = Some(raised);
+            return 1;
+        }
+    };
+    match recipe.result {
+        None => 0,
+        Some(Ty::Any) => {
+            *vm.register(to as usize) = v;
+            0
+        }
+        Some(ty) => give(vm, layouts, cx, &v, ty),
+    }
+}
+fn dynamic_inst(
+    vm: &mut Vm,
+    layouts: &Layouts,
+    cx: &JitContext,
+    recipe: &Dynamic,
+    scratch: usize,
+) -> Result<Value, (Reason, Option<Site>)> {
+    let here = |reason| (reason, None);
+    let mut registers = [0; WORDS];
+    let mut at = 0;
+    for (i, arg) in recipe.args.iter().enumerate() {
+        let register = scratch + i;
+        registers[i] = register as u32;
+        let v = match arg {
+            // It is in a register already.
+            Operand::Value(Ty::Any, _) if cx.words[at] as i64 != NO_REGISTER => {
+                registers[i] = cx.words[at] as u32;
+                at += 1;
+                continue;
+            }
+            Operand::Value(ty, nullable) => {
+                let null = *nullable && cx.words[at] != 0;
+                at += usize::from(*nullable);
+                let v = layouts.read(vm, *ty, &cx.words, &mut at).map_err(here)?;
+                if null { Value::Null } else { v }
+            }
+            Operand::Null => Value::Null,
+            Operand::Text(text) => vm.create_text(text).map_err(here)?,
+            Operand::Func(id) => vm.create_function(*id).map_err(here)?,
+            Operand::Core(path) => vm.core_member(path).map_err(here)?,
+        };
+        *vm.register(register) = v;
+    }
+    match recipe.inst {
+        Some(inst) => vm.run_dynamic(recipe.function, Inst(inst), &registers[..recipe.args.len()]),
+        None => Ok(vm.register(registers[0] as usize).clone()),
     }
 }
 
@@ -1500,6 +1765,43 @@ binary! {
     hidl_rt_pow pow hidl_rt_powf powf;
     hidl_rt_hypot hypot hidl_rt_hypotf hypotf;
 }
+/// The operations on rotations that are mostly trigonometry and branches, by the
+/// reference the VM runs. The operands are in the word buffer, one after the
+/// other, and the result takes their place.
+pub(crate) unsafe extern "C" fn hidl_rt_spatial(cx: *mut JitContext, op: u32) -> u64 {
+    // SAFETY: compiled code passes the context of the running call, and this
+    // reads and writes nothing else.
+    let words = unsafe { &mut (*cx).words };
+    let mut at = 0;
+    // The lanes of the next operand, which starts at a whole word.
+    let mut lanes = |n: usize| {
+        let start = at;
+        at += n.div_ceil(2);
+        let lane = |i: usize| f32::from_bits((words[start + i / 2] >> (32 * (i % 2))) as u32);
+        std::array::from_fn::<f32, 4, _>(|i| if i < n { lane(i) } else { 0.0 })
+    };
+    let xyz = |[x, y, z, _]: [f32; 4]| [x, y, z];
+    let xyz0 = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
+    let mut out = [0.0; 16];
+    let first = match SpatialOp::ALL[op as usize] {
+        SpatialOp::Slerp => reference::slerp(lanes(4), lanes(4), lanes(1)[0]),
+        SpatialOp::RotateToward => reference::rotate_toward(lanes(4), lanes(4), lanes(1)[0]),
+        SpatialOp::AxisAngle => reference::quat_axis_angle(xyz(lanes(3)), lanes(1)[0]),
+        SpatialOp::LookAt => reference::quat_look_at(xyz(lanes(3)), xyz(lanes(3)), xyz(lanes(3))),
+        SpatialOp::FromEuler => reference::quat_from_euler(xyz(lanes(3))),
+        SpatialOp::ToEuler => xyz0(reference::quat_to_euler(lanes(4))),
+        SpatialOp::Perspective => {
+            out = reference::mat4_perspective(lanes(1)[0], lanes(1)[0], lanes(1)[0]);
+            [out[0], out[1], out[2], out[3]]
+        }
+        op => unreachable!("{} has code of its own", op.name()),
+    };
+    out[..4].copy_from_slice(&first);
+    for (word, [a, b]) in words.iter_mut().zip(out.as_chunks().0) {
+        *word = u64::from(a.to_bits()) | u64::from(b.to_bits()) << 32;
+    }
+    0
+}
 /// IEEE remainder with the canonical NaN, which has no machine instruction.
 pub extern "C" fn hidl_rt_rem(a: f64, b: f64) -> f64 {
     hidl_runtime::canonical_f64(a % b)
@@ -1538,7 +1840,8 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         hidl_rt_load_slot hidl_rt_store_slot hidl_rt_load_global hidl_rt_store_global
         hidl_rt_list hidl_rt_list_get hidl_rt_list_slots hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
-        hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int
+        hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_dynamic
+        hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
         hidl_rt_sin hidl_rt_sinf hidl_rt_cos hidl_rt_cosf hidl_rt_tan hidl_rt_tanf
         hidl_rt_asin hidl_rt_asinf hidl_rt_acos hidl_rt_acosf hidl_rt_atan hidl_rt_atanf
         hidl_rt_exp hidl_rt_expf hidl_rt_exp2 hidl_rt_exp2f hidl_rt_log hidl_rt_logf

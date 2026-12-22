@@ -1,6 +1,6 @@
 use hidl_compiler::{Module, Profile, compile};
 use hidl_runtime::{
-    BufferData, FrozenRef, PortableValue, TaskId, TaskStatus, Value, Vm,
+    BufferData, Coroutine, FrozenRef, PortableValue, TaskId, TaskStatus, Trap, Value, Vm,
     buffer::BufferElem,
     par_random_u64,
     pool::WorkerPool,
@@ -542,4 +542,147 @@ fn race_cancels_loser_and_within_times_out() {
     let delivered = vm.drain_completed_tasks(2).unwrap();
     assert!(!delivered.is_empty(), "within 2fr must time out at tick 2");
     let _ = coro;
+}
+
+/// Three scripts that wait for a task each, then spawn another and wait for it.
+const THREE_WAITS: &str = r#"
+    thread func work(n: int): int => n * 10;
+    thread func endless(): int { var i = 0; while (true) { i += 1; } i }
+    func script(n: int): int {
+        let first: int = await work(n);
+        if (first == 20) { return first / (n - 2); }
+        let second: int = await endless();
+        first + second
+    }
+    func good(n: int): int {
+        let first: int = await work(n);
+        let second: int = await endless();
+        first + second
+    }
+"#;
+
+/// Starts `name` for the owners 101, 102 and 103, and lets their tasks finish.
+fn three_waits(vm: &mut Vm, name: &str) -> Vec<(hidl_runtime::Handle<Coroutine>, u64)> {
+    vm.set_worker_threads(3);
+    let id = vm.program().lookup("main.hor", name).unwrap();
+    let waits = (1..=3)
+        .map(|n| {
+            vm.set_current_owner(Some(100 + n));
+            match vm.call(id, &[Value::Int(n as i64)]) {
+                Err(Trap::Suspended(wait)) => (wait, 100 + n),
+                other => panic!("{other:?} {:?}", vm.fault()),
+            }
+        })
+        .collect();
+    vm.set_current_owner(Some(7));
+    vm.settle_worker_telemetry(Duration::from_secs(10));
+    waits
+}
+
+#[test]
+fn waits_that_finish_in_one_tick_are_each_reported_with_their_owner() {
+    let mut vm = build_vm(THREE_WAITS);
+    let waits = three_waits(&mut vm, "good");
+    let mut asked = Vec::new();
+    let mut next = Vec::new();
+    let delivered = vm
+        .drain_completed_tasks_with(
+            1,
+            |wait| {
+                asked.push(wait);
+                waits.iter().find(|(h, _)| *h == wait).map(|(_, owner)| *owner)
+            },
+            |wait, result| match result {
+                Err(Trap::Suspended(new)) => next.push((wait, new)),
+                other => panic!("{other:?}"),
+            },
+        )
+        .unwrap();
+    assert_eq!(delivered.len(), 3, "all three finish in one tick");
+    let old: Vec<_> = waits.iter().map(|(h, _)| *h).collect();
+    assert_eq!(asked, old, "in the order of their tasks");
+    assert_eq!(next.iter().map(|(h, _)| *h).collect::<Vec<_>>(), old);
+    for (wait, new) in &next {
+        assert!(!vm.awaits_task(*wait) && vm.awaits_task(*new));
+    }
+
+    // A task spawned between drains belongs to the owner set before the drain.
+    let endless = vm.program().lookup("main.hor", "endless").unwrap();
+    vm.spawn_task_fn(endless, &[]).unwrap();
+    assert_eq!(vm.cancel_owner(7), 1, "the earlier owner is back");
+
+    // The tasks spawned after the resume belong to the script that spawned
+    // them: cancelling one owner fails that script's wait and no other.
+    assert_eq!(vm.cancel_owner(102), 1);
+    let mut failed = Vec::new();
+    vm.drain_completed_tasks_with(2, |_| None, |wait, result| failed.push((wait, result)))
+        .unwrap();
+    assert_eq!(failed, [(next[1].1, Ok(Value::Null))]);
+    assert!(matches!(
+        vm.fault().map(|f| &f.reason),
+        Some(hidl_runtime::vm::Reason::FailedAwait)
+    ));
+    assert_eq!((vm.cancel_owner(101), vm.cancel_owner(103)), (1, 1));
+}
+
+#[test]
+fn a_cancelled_wait_is_not_resumed() {
+    let mut vm = build_vm(THREE_WAITS);
+    let waits = three_waits(&mut vm, "good");
+    vm.cancel_suspension(waits[1].0).unwrap();
+    let mut seen = Vec::new();
+    vm.drain_completed_tasks_with(
+        1,
+        |wait| {
+            assert_ne!(wait, waits[1].0);
+            Some(9)
+        },
+        |wait, _| seen.push(wait),
+    )
+    .unwrap();
+    assert_eq!(seen, [waits[0].0, waits[2].0]);
+    assert_eq!(vm.cancel_owner(9), 2);
+}
+
+/// The second script faults. The third is not lost: it goes on with the next
+/// drain, also when that is asked for one wait only.
+#[test]
+fn a_fault_leaves_the_later_waits_to_the_next_drain() {
+    for profile in [Profile::Debug, Profile::Dev, Profile::Release] {
+        for poll in [false, true] {
+            let sources = [Module { path: "main.hor", source: THREE_WAITS }];
+            let mut vm = Vm::load(compile(&sources, profile)).unwrap();
+            let waits = three_waits(&mut vm, "script");
+            let mut seen = Vec::new();
+            let delivered = vm
+                .drain_completed_tasks_with(1, |_| Some(8), |wait, result| seen.push((wait, result)))
+                .unwrap();
+            assert_eq!(delivered.len(), 3);
+            assert_eq!(seen.len(), 2, "{profile:?} {seen:?}");
+            assert!(matches!(seen[0], (h, Err(Trap::Suspended(_))) if h == waits[0].0));
+            assert_eq!(seen[1].0, waits[1].0);
+            assert_eq!(seen[1].1.is_err(), profile == Profile::Debug);
+            assert!(vm.fault().is_some(), "{profile:?}");
+            assert!(vm.awaits_task(waits[2].0));
+
+            if profile != Profile::Release {
+                // Nothing can run before the host has dealt with the fault.
+                vm.drain_completed_tasks_with(2, |_| panic!(), |_, _| panic!()).unwrap();
+                vm.abandon();
+            }
+            let result = if poll {
+                vm.poll_task_waiter(waits[2].0).unwrap().unwrap()
+            } else {
+                let mut rest = Vec::new();
+                vm.drain_completed_tasks_with(3, |_| Some(8), |wait, result| {
+                    rest.push((wait, result));
+                })
+                .unwrap();
+                assert_eq!(rest.len(), 1);
+                assert_eq!(rest[0].0, waits[2].0);
+                rest.pop().unwrap().1
+            };
+            assert!(matches!(result, Err(Trap::Suspended(_))), "{result:?}");
+        }
+    }
 }

@@ -159,9 +159,20 @@ fn corpus() {
             }
         }
     }
-    assert_eq!(count, 95);
+    assert_eq!(count, 96);
     check(
         "library",
         &fs::read_to_string(harness.join("support/library.hor")).unwrap(),
     );
+}
+
+#[test]
+fn world_documents_without_commas_stay_formatted() {
+    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0) tag: x\n  B b { shape: box size: (1, 2, 1) }\n  b.mass: 2 }";
+    let once = check("world", source);
+    assert_eq!(once, check("world twice", &once));
+    let kinds = |s: &str| parse(s, FULL).ast.nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(source), kinds(&once));
+    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0)\n    tag: x\n    B b {\n        shape: box\n        size: (1, 2, 1)\n    }\n    b.mass: 2\n}\n";
+    assert_eq!(once, expected);
 }

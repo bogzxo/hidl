@@ -315,6 +315,7 @@ impl Analysis {
                     Namespace => CompletionKind::Module,
                 };
                 candidate.ty = Some(member.ty.clone());
+                candidate.documentation = member.documentation();
                 if member.partial {
                     score -= 100;
                     candidate.detail = Some(format!(
@@ -322,7 +323,7 @@ impl Analysis {
                         member.ty
                     ));
                 } else {
-                    candidate.detail = Some(member.ty.clone());
+                    candidate.detail = Some(member.signature());
                 }
                 if options.insert_colon && member.kind == Field {
                     candidate.insert_text = Some(format!("{label}: "));

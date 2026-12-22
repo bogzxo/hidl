@@ -46,6 +46,8 @@ const ENGINE_PREFIXES: &[&str] = &[
     "core.spawn",
     "core.destroy",
     "me.",
+    "physics3d.",
+    "pipeline3d.",
 ];
 
 const AMBIENT_ROOTS: &[&str] = &["me", "nodes", "scene", "world"];

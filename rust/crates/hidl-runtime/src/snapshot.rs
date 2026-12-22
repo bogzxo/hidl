@@ -356,6 +356,14 @@ impl Encoder {
                 self.tag(28);
                 self.key(h.key);
             }
+            Value::Quat(v) => {
+                self.tag(29);
+                self.lanes(v.as_ref());
+            }
+            Value::Mat4(v) => {
+                self.tag(30);
+                self.lanes(v.as_ref());
+            }
         }
     }
 }

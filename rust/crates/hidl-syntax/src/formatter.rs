@@ -127,6 +127,7 @@ impl Layout {
         let mut l = Self::default();
         let mut generic = 0;
         let mut opens = BTreeSet::new();
+        l.entries(ast);
         for n in &ast.nodes {
             let Span { start, end } = n.span;
             match n.kind {
@@ -193,6 +194,31 @@ impl Layout {
             }
         }
         l
+    }
+
+    /// Puts every entry of a scene or prefab on a line of its own. They need no commas, so nothing else
+    /// would keep them apart.
+    fn entries(&mut self, ast: &Ast) {
+        let header = |id: usize| matches!(ast.nodes[id].kind, N::Scene | N::Prefab);
+        let mut todo = ast.nodes[ast.root].children.clone();
+        todo.retain(|&id| header(id));
+        while let Some(id) = todo.pop() {
+            let node = &ast.nodes[id];
+            todo.extend(&node.children);
+            if !header(id) && node.kind != N::Body {
+                continue;
+            }
+            for (i, &child) in node.children.iter().enumerate() {
+                if i == 0 && (!header(id) || ast.nodes[child].kind == N::Body) {
+                    continue;
+                }
+                let start = ast.nodes[child].span.start;
+                let before = ast.tokens.partition_point(|t| t.span.start < start);
+                if let Some(t) = ast.tokens[..before].iter().rev().find(|t| !t.kind.is_trivia()) {
+                    self.breaks.insert(t.span.end);
+                }
+            }
+        }
     }
 }
 

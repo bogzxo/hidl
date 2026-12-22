@@ -4,6 +4,7 @@
 //! object emission (COFF / ELF / Mach-O).
 
 pub mod aot;
+mod awaits;
 pub mod backend;
 pub mod clif;
 pub mod jit;

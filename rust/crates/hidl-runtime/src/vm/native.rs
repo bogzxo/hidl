@@ -45,6 +45,8 @@ pub(super) struct NativeSlot {
     pub(super) nested: u32,
     /// Lowest stack address compiled frames may reach; 0 outside native code.
     pub(super) stack_limit: u64,
+    /// First register no compiled frame uses.
+    top: usize,
 }
 
 pub(super) enum Entered {
@@ -183,6 +185,193 @@ impl Vm {
             let _ = (h, args);
             Err(Reason::FunctionRemoved)
         }
+    }
+
+    /// Start handing out registers for dynamic values of compiled code, behind
+    /// those in use. Returns what [`Self::close_registers`] wants back.
+    #[doc(hidden)]
+    pub fn open_registers(&mut self) -> [usize; 2] {
+        let before = std::mem::replace(&mut self.native.top, self.regs.len());
+        [self.regs.len(), before]
+    }
+    #[doc(hidden)]
+    pub fn close_registers(&mut self, [length, before]: [usize; 2]) {
+        self.regs.truncate(length);
+        self.native.top = before;
+    }
+    /// The first of `count` registers for a compiled frame. They hold whatever
+    /// an earlier frame left there.
+    #[doc(hidden)]
+    pub fn claim_registers(&mut self, count: usize) -> usize {
+        let start = self.native.top;
+        self.native.top += count;
+        if self.regs.len() < self.native.top {
+            self.regs.resize(self.native.top, Value::Null);
+        }
+        start
+    }
+    /// Give back the registers from `start` on. Their values stay readable
+    /// until the next claim.
+    #[doc(hidden)]
+    pub fn release_registers(&mut self, start: usize) {
+        self.native.top = start;
+    }
+    #[doc(hidden)]
+    pub fn register(&mut self, at: usize) -> &mut Value {
+        &mut self.regs[at]
+    }
+
+    #[doc(hidden)]
+    pub fn create_text(&mut self, text: &str) -> std::result::Result<Value, Reason> {
+        Ok(Value::Text(self.heap.intern(text)?))
+    }
+    /// A script function that captures nothing.
+    #[doc(hidden)]
+    pub fn create_function(&mut self, id: FnId) -> std::result::Result<Value, Reason> {
+        let program = self.program.clone();
+        self.function_value(&program, id)
+    }
+    /// A member of the `core` tree, by the names on the way to it.
+    #[doc(hidden)]
+    pub fn core_member(&mut self, path: &str) -> std::result::Result<Value, Reason> {
+        let mut at = self.eval(&Op::Core, Type::Dynamic, 0, &[])?;
+        for name in path.split('.').filter(|name| !name.is_empty()) {
+            at = self.member(&at, name)?;
+        }
+        Ok(at)
+    }
+
+    /// Run an instruction whose operands compiled code cannot hold, by the
+    /// interpreter's rules. `args` are registers, one an operand. A call runs to
+    /// its end, so compiled code has none that may suspend.
+    #[doc(hidden)]
+    pub fn run_dynamic(
+        &mut self,
+        function: FnId,
+        inst: hidl_compiler::mir::Inst,
+        args: &[Reg],
+    ) -> std::result::Result<Value, (Reason, Option<Site>)> {
+        let program = self.program.clone();
+        let f = program.mir().functions.get(function);
+        let Some((f, inst)) = f.and_then(|f| Some((f, f.insts.get(inst)?))) else {
+            return Err((Reason::Invalid, None));
+        };
+        if args.len() != inst.args.len() {
+            return Err((Reason::Invalid, None));
+        }
+        let value = match &inst.op {
+            Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args)?,
+            op => {
+                let ty = f.values[inst.result].ty;
+                self.eval_dynamic(&program, op, ty, args).map_err(|reason| (reason, None))?
+            }
+        };
+        if value.is_reference() {
+            self.heap.validate(&value).map_err(|e| (e.into(), None))?;
+        }
+        Ok(value)
+    }
+
+    fn eval_dynamic(&mut self, p: &Program, op: &Op, ty: Type, args: &[Reg]) -> Result<Value> {
+        let reg = |i: usize| &self.regs[args[i] as usize];
+        Ok(match op {
+            Op::Box | Op::Copy => reg(0).clone(),
+            Op::Int(n) => Value::Int(*n),
+            Op::Bool(v) => Value::Bool(*v),
+            Op::Str(text) => Value::Text(self.heap.intern(text)?),
+            Op::Function(id) => self.function_value(p, *id)?,
+            Op::Not => match reg(0) {
+                Value::Bool(v) => Value::Bool(!v),
+                _ => return Err(Reason::Invalid),
+            },
+            Op::Load(g) => {
+                self.globals[p.global_slot(*g)].clone().ok_or(Reason::Uninitialized)?
+            }
+            Op::Member(name) => match reg(0) {
+                Value::Object(h) => match self.heap.object(*h)?.get(name) {
+                    Some(value) => value.clone(),
+                    None => return Err(Reason::Member(name.clone())),
+                },
+                &Value::Frozen(h) => self.frozen_member(h, name)?,
+                other => {
+                    let other = other.clone();
+                    match self.list_method(&other, name) {
+                        Some(bound) => bound?,
+                        None => self.member(&other, name)?,
+                    }
+                }
+            },
+            Op::Binary(op) => self.binary_slow(*op, reg(0), reg(1))?,
+            Op::LoadSlot { class_id, slot } => self.load_slot(p, reg(0), *class_id, *slot)?,
+            Op::StoreSlot { class_id, slot } => {
+                self.store_slot(p, 0, [args[0], args[1]], *class_id, *slot)?;
+                Value::Null
+            }
+            Op::VariantTagEq { tag } => Value::Bool(self.variant_is(p, reg(0), *tag)?),
+            Op::VariantPayload { index } => self.variant_payload(reg(0), *index)?,
+            Op::MakeVariantTag { enum_id, tag } => self.make_variant(p, 0, args, *enum_id, *tag)?,
+            Op::List => {
+                let items = args.iter().map(|&r| self.regs[r as usize].clone());
+                Value::List(self.heap.list_literal(items)?)
+            }
+            op => self.eval(op, ty, 0, args)?,
+        })
+    }
+
+    fn call_dynamic(
+        &mut self,
+        p: &Program,
+        f: &hidl_compiler::mir::Function,
+        inst: &hidl_compiler::mir::InstData,
+        args: &[Reg],
+    ) -> std::result::Result<Value, (Reason, Option<Site>)> {
+        let here = |reason| (reason, None);
+        #[cfg(feature = "bindings")]
+        if matches!(inst.op, Op::CallDyn)
+            && let Some((name, route, export)) = self.hosts.get(&self.regs[args[0] as usize])
+        {
+            return self.call_host(0, args, name, route, export).map_err(here);
+        }
+        let callee = match self.regs[args[0] as usize] {
+            Value::Closure(h) => h,
+            // `xs.len()`: the member already is the number.
+            Value::Int(n)
+                if args.len() == 1
+                    && matches!(f.values[inst.args[0]].def, hidl_compiler::mir::Def::Inst(def)
+                        if matches!(&f.insts[def].op, Op::Member(name)
+                            if matches!(name.as_str(), "len" | "length"))) =>
+            {
+                return Ok(Value::Int(n));
+            }
+            _ => return Err(here(Reason::Invalid)),
+        };
+        let function = self.heap.closure(callee).map_err(|e| here(e.into()))?.function;
+        let Some(id) = p.dispatch(function) else {
+            // A host method or a list method bound to its receiver, which
+            // pushes no frame.
+            return match self.invoke(p, 0, args) {
+                Ok(Entered::Value(value)) => Ok(value),
+                Ok(Entered::Fault(reason)) | Err(reason) => Err(here(reason)),
+                Ok(Entered::Frame) => unreachable!("only script functions have frames"),
+            };
+        };
+        let mut values = [const { Value::Null }; NATIVE_ARGS];
+        let Some(values) = values.get_mut(..args.len() - 1) else {
+            return Err(here(Reason::Invalid));
+        };
+        // Checked here, because the interpreter reports them at the call.
+        let entry = p.entry(id).ok_or(here(Reason::Invalid))?;
+        if entry.params.len() != values.len() || self.is_initializer(id) {
+            return Err(here(Reason::Invalid));
+        }
+        for ((value, &r), &ty) in values.iter_mut().zip(&args[1..]).zip(&entry.params) {
+            *value = scalar_clone(&self.regs[r as usize]);
+            self.guard(value, ty).map_err(here)?;
+        }
+        if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
+            return self.spawn_task_fn(id, values).map_err(here);
+        }
+        self.call_nested(id, values, Some(callee)).map_err(|(reason, site)| (reason, Some(site)))
     }
 
     /// Lowest stack address compiled code may use, kept across nested calls.

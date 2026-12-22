@@ -16,8 +16,9 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::ser::{self, Serialize, SerializeMap, SerializeSeq, Serializer};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::io::{self, Read};
-use std::path::Path;
+use std::io;
+#[cfg(feature = "system")]
+use std::{io::Read, path::Path};
 
 pub(crate) const INVALID: Error = Error::Data("invalid data");
 pub(crate) const TOO_LARGE: Error = Error::Data("core limit exceeded");
@@ -493,8 +494,13 @@ impl Serialize for Node<'_, '_> {
             | V::Seconds(n) => self.number(*n, s),
             V::Text(t) | V::Motion(t) => s.serialize_str(t.as_str()),
             V::Version([a, b, c]) => s.serialize_str(&format!("{a}.{b}.{c}")),
-            V::Vec2(_) | V::Vec3(_) | V::Vec4(_) => {
-                let lanes = self.value.lanes().unwrap_or_default();
+            // A matrix is sixteen numbers, column after column, as in glTF.
+            V::Vec2(_) | V::Vec3(_) | V::Vec4(_) | V::Quat(_) | V::Mat4(_) => {
+                let lanes = match self.value {
+                    V::Quat(q) => q.as_slice(),
+                    V::Mat4(m) => m.as_slice(),
+                    vector => vector.lanes().unwrap_or_default(),
+                };
                 if lanes.iter().any(|lane| !lane.is_finite()) {
                     return Err(self.stop(INVALID));
                 }
@@ -616,6 +622,7 @@ pub(crate) fn to_json(h: &Heap, v: &V, pretty: bool) -> Result<String> {
 // ---- files --------------------------------------------------------------------
 
 /// Read a UTF-8 file of at most the text limit, without its byte order mark.
+#[cfg(feature = "system")]
 pub(crate) fn read_text_file(context: &str, path: &str) -> Result<String> {
     let max = limits().text_bytes;
     let file = std::fs::File::open(path).map_err(|e| fail(context, format!("{path}: {e}")))?;
@@ -635,6 +642,7 @@ pub(crate) fn read_text_file(context: &str, path: &str) -> Result<String> {
 }
 
 /// Replace a file atomically, creating its parent directories.
+#[cfg(feature = "system")]
 pub(crate) fn write_text_file(context: &str, path: &str, data: &[u8]) -> Result<()> {
     let target = Path::new(path);
     if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -679,11 +687,13 @@ fn encode(h: &mut Heap, a: &[V]) -> Result<V> {
     string(write_json(h, &a[0], options)?)
 }
 
+#[cfg(feature = "system")]
 fn read_file(h: &mut Heap, a: &[V]) -> Result<V> {
     let source = read_text_file("json.read_file", text(a, 0)?)?;
     from_json(h, &source)
 }
 
+#[cfg(feature = "system")]
 fn write_file(h: &mut Heap, a: &[V]) -> Result<V> {
     arity(a, 2, 3)?;
     let path = text(a, 0)?;
@@ -755,12 +765,17 @@ const PURE: &[Export] = &[
     export!("json.get_path"(value: "dynamic", pointer: "text") -> "dynamic" => get_path),
 ];
 
+#[cfg(feature = "system")]
 const FILES: &[Export] = &[
     export!("json.read_file"(path: "text") -> "dynamic" => read_file),
     export_opt!("json.write_file"(path: "text", value: "dynamic", pretty: "bool?") -> "unit" => write_file),
 ];
 
-pub(crate) const GROUPS: &[Group] = &[(&[], PURE), (&[Capability::Fs], FILES)];
+pub(crate) const GROUPS: &[Group] = &[
+    (&[], PURE),
+    #[cfg(feature = "system")]
+    (&[Capability::Fs], FILES),
+];
 
 pub(crate) const DOCS: &[Doc] = &[
     ("json.parse", "Parse JSON text into HIDL values."),

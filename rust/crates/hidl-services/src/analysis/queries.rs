@@ -295,6 +295,17 @@ fn manifest_error(
     }
 }
 
+/// Whether this is a scene or a prefab.
+pub(super) fn is_document(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".scene.hor") || lower.ends_with(".prefab.hor")
+}
+
+/// The folder of the `project.hor` a file belongs to.
+pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str) -> &'a str {
+    directory(workspace.roots(db), path).unwrap_or("")
+}
+
 fn is_non_module_hor(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.contains("/.hex/")
@@ -459,7 +470,9 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
             modules: packages.get(dir.as_str()).map_or(&[][..], Vec::as_slice),
         })
         .collect::<Vec<_>>();
-    match packages::resolve_packages_cached(&entries, |p| map.get(p).map(|&f| parse(db, f))) {
+    let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, *ws));
+    let parsed = |p: &str| map.get(p).map(|&f| parse(db, f));
+    match packages::resolve_packages_cached_with_effects(&entries, parsed, names) {
         Err(errors) => Model::errors(
             errors
                 .into_iter()
@@ -484,6 +497,21 @@ pub(super) fn types(db: &dyn Db, file: Source) -> Index {
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     db.record(file.path(db), |c| &mut c.diagnostics);
     let mut result = resolve(db, file).diagnostics.clone();
+    let strict = project(db, *file.workspace(db)).typing.get(package_root(db, *file.workspace(db), file.path(db)))
+        == Some(&hidl_compiler::TypingMode::Strict);
+    result.extend(world::findings(db, file, strict).iter().map(|finding| Diagnostic {
+        code: finding.code,
+        severity: Severity::Error,
+        location: location(db, file, finding.span),
+        message: finding.message.clone(),
+        related: vec![],
+        related_messages: vec![],
+        suggestion: finding.suggestion.clone(),
+        help: None,
+        fixes: vec![],
+        cost: None,
+        hot: false,
+    }));
     result.extend(world::diagnostics(db, file));
     result
 }

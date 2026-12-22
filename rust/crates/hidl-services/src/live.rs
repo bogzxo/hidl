@@ -5,7 +5,7 @@
 //! each line ran. Only pure `core` functions are installed: nothing the
 //! sample does can touch files, windows or the network, and an infinite
 //! loop just stops at the budget.
-use hidl_compiler::{Module, bytecode::Local};
+use hidl_compiler::{Module, bytecode::Local, gameplay::schema};
 use hidl_runtime::{Trap, Value as V, Vm, vm::Limits};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -132,8 +132,9 @@ fn line_starts(text: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Run `path` from `modules` under `budget`.
-pub fn sample(modules: &[Module<'_>], path: &str, budget: Budget) -> Run {
+/// Run `path` from `modules` under `budget`. `is_3d` says whether they belong to a 3D project, whose scripts
+/// know more names. The sandbox has no engine, so using one of those stops the run with a fault.
+pub fn sample(modules: &[Module<'_>], path: &str, is_3d: bool, budget: Budget) -> Run {
     let started = Instant::now();
     let unavailable = |why: String| Run {
         values: vec![],
@@ -142,7 +143,7 @@ pub fn sample(modules: &[Module<'_>], path: &str, budget: Budget) -> Run {
         elapsed: started.elapsed(),
         outcome: Outcome::Unavailable(why),
     };
-    let resolution = hidl_compiler::resolve(modules);
+    let resolution = hidl_compiler::resolve_with_effects(modules, schema::host_names(is_3d));
     if let Some(e) = resolution.errors.first() {
         return unavailable(format!("{} {}", e.code, e.message));
     }
@@ -336,6 +337,7 @@ mod tests {
                 source: src,
             }],
             "s.hor",
+            false,
             Budget::default(),
         )
     }
@@ -358,6 +360,22 @@ mod tests {
         let i = &value(&r, "i").value;
         assert!(i == "2" || i == "3", "{i}");
         assert_eq!(r.line_hits.get(&5), Some(&3), "{:?}", r.line_hits);
+    }
+    #[test]
+    fn a_script_of_a_3d_project_runs_again_after_each_change() {
+        let sample = |x: i32, is_3d| {
+            let source = format!(
+                "func ground() => physics3d.raycast(vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), 2.0);\n\
+                 func main(): int {{\n    let x = {x};\n    x\n}}\n"
+            );
+            sample(&[Module { path: "s.hor", source: &source }], "s.hor", is_3d, Budget::default())
+        };
+        for x in [1, 2] {
+            let r = sample(x, true);
+            assert_eq!(r.outcome, Outcome::Finished);
+            assert_eq!(value(&r, "x").value, x.to_string());
+        }
+        assert!(matches!(sample(1, false).outcome, Outcome::Unavailable(why) if why.contains("physics3d")));
     }
     #[test]
     fn top_level_scripts_and_infinite_loops_stay_bounded() {

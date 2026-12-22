@@ -6,12 +6,18 @@
 //! can keep the value in registers, and names the first construct that has
 //! none. A function either compiles whole or stays with the interpreter; no
 //! compiled function ever computes a placeholder (I1).
+//!
+//! Functions of behaviours are the exception to "no type, no code". They read
+//! host objects in nearly every line, so what has no type there is a
+//! [`Ty::Any`]: the interpreter keeps the value and runs the operations on it,
+//! and the arithmetic around it still happens in registers.
 
+use crate::awaits::Awaits;
 use crate::rt::{MAX_SLOT, WORDS};
 use hidl_compiler::Program;
 use hidl_compiler::mir::{
-    Binary, Block, BufferElem, Def, Element, FnId, Function, Global, InstData, Module, Op, Term,
-    Type as MirType, Value,
+    Binary, Block, BufferElem, Def, Element, FnId, Function, Global, Inst, InstData, Module, Op,
+    SpatialOp, Term, Type as MirType, Value,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +30,10 @@ pub enum Ty {
     F64,
     /// Two to four `f32` lanes.
     Vec(u8),
+    /// One vector register: `x, y, z, w`.
+    Quat,
+    /// Four vector registers, one a column.
+    Mat4,
     Buf(BufferElem),
     Class(u32),
     Enum(u32),
@@ -31,6 +41,8 @@ pub enum Ty {
     Record(u32),
     /// A `list<T>` whose elements [`Layouts::element`] accepts.
     List(Element),
+    /// Any value, in a register of the interpreter. Null is one of them.
+    Any,
 }
 
 impl Ty {
@@ -46,11 +58,14 @@ impl Ty {
             Ty::Vec(2) => MirType::Vec2,
             Ty::Vec(3) => MirType::Vec3,
             Ty::Vec(_) => MirType::Vec4,
+            Ty::Quat => MirType::Quat,
+            Ty::Mat4 => MirType::Mat4,
             Ty::Buf(e) => MirType::Buffer(e.to_element()),
             Ty::Class(c) => MirType::Class(c),
             Ty::Enum(e) => MirType::Enum(e),
             Ty::Record(r) => MirType::Record(r),
             Ty::List(e) => MirType::List(e),
+            Ty::Any => MirType::Dynamic,
         }
     }
 }
@@ -122,6 +137,27 @@ pub struct Recipe {
     pub args: Vec<Option<(Ty, bool)>>,
     pub result: Option<(Ty, bool)>,
 }
+/// An operand of a [`Dynamic`]. All but the first are the same every time.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Operand {
+    Value(Ty, bool),
+    Null,
+    Text(String),
+    Func(FnId),
+    Core(String),
+}
+/// How to run an instruction by the interpreter's rules.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dynamic {
+    pub function: FnId,
+    /// The instruction, or nothing to pass on the only operand.
+    pub inst: Option<u32>,
+    pub args: Vec<Operand>,
+    pub result: Option<Ty>,
+    /// Whether it can move the fields, elements or buffers compiled code has
+    /// the addresses of.
+    pub moves: bool,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layouts {
     pub classes: Vec<ClassPlan>,
@@ -130,6 +166,7 @@ pub struct Layouts {
     pub calls: Vec<Recipe>,
     pub records: Vec<RecordPlan>,
     pub literals: Vec<RecordRecipe>,
+    pub dynamics: Vec<Dynamic>,
 }
 
 /// Words of an enum payload that still fit the return registers.
@@ -170,7 +207,11 @@ impl Layouts {
                     words += variants
                         .iter()
                         .filter_map(|v| v.payload.get(i))
-                        .map(|t| if matches!(t, Ty::Vec(3 | 4)) { 2 } else { 1 })
+                        .map(|t| match t {
+                            Ty::Vec(3 | 4) | Ty::Quat => 2,
+                            Ty::Mat4 => 8,
+                            _ => 1,
+                        })
                         .max()
                         .unwrap_or(0);
                 }
@@ -233,6 +274,8 @@ fn builtin(name: &str) -> Option<Ty> {
         "vec2" => Some(Ty::Vec(2)),
         "vec3" => Some(Ty::Vec(3)),
         "vec4" => Some(Ty::Vec(4)),
+        "quat" => Some(Ty::Quat),
+        "mat4" => Some(Ty::Mat4),
         name => scalar(Element::parse(name)?.ty()),
     }
 }
@@ -246,6 +289,8 @@ fn scalar(ty: MirType) -> Option<Ty> {
         MirType::Vec2 => Ty::Vec(2),
         MirType::Vec3 => Ty::Vec(3),
         MirType::Vec4 => Ty::Vec(4),
+        MirType::Quat => Ty::Quat,
+        MirType::Mat4 => Ty::Mat4,
         _ => return None,
     })
 }
@@ -266,13 +311,18 @@ pub struct FnPlan {
     /// It or something it calls may run code this plan has not seen, such as
     /// a method the host replaced.
     pub foreign: bool,
+    /// Whether it may hold values without a type.
+    pub wild: bool,
+    /// Instructions the interpreter's rules run.
+    pub dynamic: BTreeSet<Inst>,
 }
 /// Words of a value in a signature.
 fn words(ty: Ty) -> usize {
     match ty {
         Ty::Buf(_) | Ty::List(_) => 4,
         Ty::Class(_) | Ty::Record(_) => 3,
-        Ty::Vec(_) => 2,
+        Ty::Vec(_) | Ty::Quat => 2,
+        Ty::Mat4 => 8,
         Ty::Enum(_) => 1 + ENUM_WORDS,
         _ => 1,
     }
@@ -301,6 +351,7 @@ struct Shared<'a> {
     suspends: Vec<bool>,
     /// The cell holding `this`, for each constructor.
     receiver: BTreeMap<FnId, hidl_compiler::mir::Cell>,
+    awaits: Awaits,
 }
 
 impl ModulePlan {
@@ -335,6 +386,7 @@ impl ModulePlan {
             written,
             suspends: suspends(mir),
             receiver,
+            awaits: Awaits::new(program),
         };
         // Untyped results depend on the callees, and a callee found to need
         // the interpreter may take its callers with it, so start with every
@@ -356,8 +408,8 @@ impl ModulePlan {
                 plan.kinds.clear();
             }
             let mut results: BTreeMap<FnId, Kind> = functions
-                .keys()
-                .map(|&id| (id, shared.declared_result(id)))
+                .iter()
+                .map(|(&id, plan)| (id, shared.declared_result(id, plan)))
                 .collect();
             let mut pending: BTreeSet<FnId> = functions.keys().copied().collect();
             let mut failed = BTreeMap::new();
@@ -380,6 +432,8 @@ impl ModulePlan {
                 match &results[&id] {
                     Kind::Null => plan.result = None,
                     Kind::Val(t, n) => plan.result = Some((*t, *n)),
+                    // It may wait for a function that just failed.
+                    Kind::Never if plan.wild && !failed.is_empty() => {}
                     Kind::Never => {
                         failed
                             .entry(id)
@@ -574,6 +628,7 @@ fn join(a: &Kind, b: &Kind) -> Kind {
     use Kind::*;
     match (a, b) {
         (Never, k) | (k, Never) => k.clone(),
+        (Null, Val(Ty::Any, _)) | (Val(Ty::Any, _), Null) => Val(Ty::Any, false),
         // A bound method names a register that need not dominate the join.
         (Method { .. }, _) | (_, Method { .. }) => Unknown("a method kept in a variable".into()),
         (a, b) if a == b => a.clone(),
@@ -666,6 +721,59 @@ pub fn reverse_postorder(f: &Function) -> Vec<Block> {
 
 type Checked<T> = Result<T, String>;
 
+/// Whether the interpreter can be given a value of this kind.
+fn boxable(kind: &Kind) -> bool {
+    use Kind::*;
+    matches!(kind, Null | Val(..) | Text(_) | Func(_) | Core(_))
+}
+/// The kind of a value once the interpreter has it.
+fn boxed(kind: Kind) -> Kind {
+    match kind {
+        Kind::Text(_) | Kind::Func(_) | Kind::Core(_) => Kind::Val(Ty::Any, false),
+        kind => kind,
+    }
+}
+/// Whether an instruction may give an instance new fields, change the length of
+/// a list or run code that does.
+pub(crate) fn moves(op: &Op) -> bool {
+    !matches!(
+        op,
+        Op::Box
+            | Op::Copy
+            | Op::Str(_)
+            | Op::Function(_)
+            | Op::Effect(_)
+            | Op::Core
+            | Op::Load(_)
+            | Op::Member(_)
+            | Op::Has(_)
+            | Op::Index
+            | Op::IndexFromEnd
+            | Op::LoadSlot { .. }
+            | Op::StoreSlot { .. }
+            | Op::VariantTagEq { .. }
+            | Op::VariantPayload { .. }
+            | Op::MakeVariantTag { .. }
+            | Op::IsNull
+            | Op::Guard
+            | Op::GuardType(_)
+            | Op::CastNum
+            | Op::Widen
+            | Op::Not
+            | Op::Neg
+            | Op::Binary(_)
+            | Op::Format
+            | Op::Vector
+            | Op::Quat
+            | Op::Mat4
+            | Op::Spatial(_)
+            | Op::Tuple
+            | Op::Object
+            | Op::List
+            | Op::Map
+    )
+}
+
 impl Shared<'_> {
     /// Registers in, from the declaration alone.
     fn signature(&self, id: FnId, f: &Function) -> Checked<FnPlan> {
@@ -680,7 +788,14 @@ impl Shared<'_> {
             _ if ty == MirType::Dynamic => Err(format!("{what} has no type")),
             _ => Err(format!("{what} of type {ty:?}")),
         };
-        let mut plan = FnPlan::default();
+        let mut plan = FnPlan {
+            wild: f.captures.iter().any(|&c| self.behaves(self.mir.cells[c].ty)),
+            ..FnPlan::default()
+        };
+        let known = |ty: MirType, what: &str| match known(ty, what) {
+            Err(_) if plan.wild && !matches!(ty, MirType::Cell(_)) => Ok(Ty::Any),
+            known => known,
+        };
         for (i, &ty) in f.params.iter().enumerate() {
             plan.params
                 .push(known(ty, &format!("parameter {}", i + 1))?);
@@ -704,10 +819,33 @@ impl Shared<'_> {
         Ok(plan)
     }
 
-    fn declared_result(&self, id: FnId) -> Kind {
+    /// Whether a type is that of a behaviour's instance.
+    fn behaves(&self, ty: MirType) -> bool {
+        matches!(ty, MirType::Class(c) if self.mir.classes[c as usize]
+            .fields
+            .iter()
+            .any(|(name, _)| name == "$hidl.world"))
+    }
+
+    fn declared_result(&self, id: FnId, plan: &FnPlan) -> Kind {
         match self.mir.functions[id].result {
             MirType::Dynamic => Kind::Never,
-            ty => self.layouts.kind(ty),
+            ty => self.declared(plan, ty),
+        }
+    }
+
+    /// What a declaration promises, in the function `plan` is for.
+    fn declared(&self, plan: &FnPlan, ty: MirType) -> Kind {
+        match self.layouts.kind(ty) {
+            Kind::Unknown(_) if plan.wild => Kind::Val(Ty::Any, false),
+            kind => kind,
+        }
+    }
+
+    fn merge(&self, plan: &FnPlan, a: &Kind, b: &Kind) -> Kind {
+        match join(a, b) {
+            Kind::Unknown(_) if plan.wild && boxable(a) && boxable(b) => Kind::Val(Ty::Any, false),
+            kind => kind,
         }
     }
 
@@ -737,8 +875,8 @@ impl Shared<'_> {
                 for &i in &block.insts {
                     let inst = &f.insts[i];
                     let kind = self
-                        .transfer(f, plan, inst, results)
-                        .unwrap_or_else(Kind::Unknown);
+                        .step(f, plan, inst, results)
+                        .map_or_else(Kind::Unknown, |(kind, _)| kind);
                     let slot = &mut plan.kinds[inst.result.0 as usize];
                     if *slot != kind {
                         *slot = kind;
@@ -753,8 +891,8 @@ impl Shared<'_> {
                         let from = &plan.kinds[arg.0 as usize];
                         let to = &plan.kinds[param.0 as usize];
                         let kind = match f.values[param].ty {
-                            MirType::Dynamic => join(to, from),
-                            ty if *from != Kind::Never => self.layouts.kind(ty),
+                            MirType::Dynamic => self.merge(plan, to, from),
+                            ty if *from != Kind::Never => self.declared(plan, ty),
                             _ => continue,
                         };
                         if *to != kind {
@@ -767,7 +905,8 @@ impl Shared<'_> {
                     && f.result == MirType::Dynamic
                 {
                     let from = v.map_or(Kind::Null, |v| plan.kinds[v.0 as usize].clone());
-                    result = join(&result, &from);
+                    let from = if plan.wild { boxed(from) } else { from };
+                    result = self.merge(plan, &result, &from);
                 }
             }
             if !changed {
@@ -775,14 +914,21 @@ impl Shared<'_> {
             }
         }
         plan.calls.clear();
+        plan.dynamic.clear();
         plan.enters_vm = false;
         plan.foreign = false;
         for &b in &order {
             let block = &f.blocks[b];
             for &i in &block.insts {
                 let inst = &f.insts[i];
-                self.transfer(f, plan, inst, results)?;
-                self.record_call(plan, inst, results);
+                if self.step(f, plan, inst, results)?.1 {
+                    plan.dynamic.insert(i);
+                    let calls = matches!(inst.op, Op::Call | Op::CallDyn);
+                    plan.enters_vm |= moves(&inst.op);
+                    plan.foreign |= calls;
+                } else {
+                    self.record_call(plan, inst, results);
+                }
             }
             match &block.end.as_ref().expect("checked above").term {
                 Term::Branch(c, _) => match &plan.kinds[c.0 as usize] {
@@ -791,7 +937,9 @@ impl Shared<'_> {
                 },
                 Term::Return(Some(v)) => {
                     let k = &plan.kinds[v.0 as usize];
-                    if !matches!(k, Kind::Val(..) | Kind::Null) {
+                    // What a call returns may still be unknown in a recursion.
+                    let loose = plan.wild && (boxable(k) || *k == Kind::Never);
+                    if !matches!(k, Kind::Val(..) | Kind::Null) && !loose {
                         return Err(format!("returns {}", describe(k)));
                     }
                 }
@@ -828,7 +976,8 @@ impl Shared<'_> {
         }
         for (i, (&a, &ty)) in args.iter().zip(&g.params).enumerate() {
             let k = &plan.kinds[a.0 as usize];
-            if *k != Kind::Never && !self.accepts(k, ty) {
+            let loose = plan.wild && boxable(k) && self.layouts.ty(ty).is_none();
+            if *k != Kind::Never && !self.accepts(k, ty) && !loose {
                 return Err(format!(
                     "argument {} of {} is {}",
                     i + 1,
@@ -838,15 +987,118 @@ impl Shared<'_> {
             }
         }
         if let Some(kind) = results.get(&target) {
+            if !plan.wild && (*kind == Kind::Val(Ty::Any, false) || self.takes_any(target)) {
+                return Err(format!("call to {}, which has no types", g.name));
+            }
             return Ok(kind.clone());
         }
-        if self.suspends[target.0 as usize] {
+        let suspends = match plan.wild {
+            true => self.awaits.function(target),
+            false => self.suspends[target.0 as usize],
+        };
+        if suspends {
             return Err(format!("call to {}, which may await", g.name));
         }
-        match self.layouts.kind(g.result) {
+        match self.declared(plan, g.result) {
             Kind::Unknown(_) => Err(format!("untyped result of interpreted {}", g.name)),
             kind => Ok(kind),
         }
+    }
+
+    /// Whether a compiled function has parameters without a type.
+    fn takes_any(&self, id: FnId) -> bool {
+        let f = &self.mir.functions[id];
+        f.captures.iter().any(|&c| self.behaves(self.mir.cells[c].ty))
+            && f.params.iter().any(|&ty| self.layouts.ty(ty).is_none())
+    }
+
+    /// What an instruction gives, and whether the interpreter's rules run it.
+    fn step(
+        &self,
+        f: &Function,
+        plan: &FnPlan,
+        inst: &InstData,
+        results: &BTreeMap<FnId, Kind>,
+    ) -> Checked<(Kind, bool)> {
+        if !plan.wild {
+            return self.transfer(f, plan, inst, results).map(|kind| (kind, false));
+        }
+        let kind = |v: &Value| &plan.kinds[v.0 as usize];
+        // Operations that only pass a value on, and calls that may be direct.
+        let passes = match &inst.op {
+            Op::Box | Op::Copy | Op::Call | Op::CallDyn | Op::CallStatic { .. } => true,
+            Op::Guard => f.values[inst.result].ty == MirType::Dynamic,
+            Op::GuardType(ty) => *ty == MirType::Dynamic,
+            _ => false,
+        };
+        let any = inst.args.iter().any(|v| matches!(kind(v), Kind::Val(Ty::Any, _)));
+        let why = if any && !passes {
+            String::new()
+        } else {
+            match self.transfer(f, plan, inst, results) {
+                Ok(Kind::Unknown(why)) | Err(why) => why,
+                Ok(kind) => return Ok((kind, false)),
+            }
+        };
+        let calls = matches!(inst.op, Op::Call | Op::CallDyn);
+        match self.dynamic(f, plan, inst) {
+            Ok(kind) => Ok((kind, true)),
+            Err(also) if calls || why.is_empty() => Err(also),
+            Err(_) => Err(why),
+        }
+    }
+
+    /// What an instruction gives when the interpreter's rules run it.
+    fn dynamic(&self, f: &Function, plan: &FnPlan, inst: &InstData) -> Checked<Kind> {
+        let kind = |v: &Value| &plan.kinds[v.0 as usize];
+        if inst.args.iter().any(|v| *kind(v) == Kind::Never) {
+            return Ok(Kind::Never);
+        }
+        match &inst.op {
+            Op::Yield
+            | Op::TryYield
+            | Op::TryEnter
+            | Op::TryLeave
+            | Op::SpawnThread(_)
+            | Op::SpawnThreadDyn
+            | Op::ParMap(_)
+            | Op::Init(_)
+            | Op::CallStatic { .. } => {
+                return Err("an instruction only the interpreter runs".into());
+            }
+            // The interpreter runs these together with the call behind them.
+            Op::Member(name) if matches!(name.as_str(), "cancel" | "detach" | "deliver_after") => {
+                return Err(format!("member `{name}`, which may be a task's"));
+            }
+            Op::Call | Op::CallDyn => {
+                if inst.args.len() > hidl_runtime::vm::native::NATIVE_ARGS {
+                    return Err("a call with too many arguments".into());
+                }
+                if self.awaits.call(self.program, f, inst) {
+                    return Err("a call that may await".into());
+                }
+            }
+            _ => {}
+        }
+        let mut total = 0;
+        for v in &inst.args {
+            match kind(v) {
+                Kind::Val(ty, nullable) => total += words(*ty) + usize::from(*nullable),
+                k if boxable(k) => {}
+                k => return Err(describe(k)),
+            }
+        }
+        if total > WORDS {
+            return Err("an instruction with too many operands".into());
+        }
+        let declared = match &inst.op {
+            Op::GuardType(ty) => *ty,
+            _ => f.values[inst.result].ty,
+        };
+        Ok(match declared {
+            MirType::Unit | MirType::Null => Kind::Null,
+            ty => Kind::Val(self.layouts.ty(ty).unwrap_or(Ty::Any), false),
+        })
     }
 
     /// The function a method call reaches, when its class still has it.
@@ -971,8 +1223,23 @@ impl Shared<'_> {
                 }
                 of(Ty::Vec(inst.args.len() as u8))
             }
+            Op::Quat | Op::Mat4 => {
+                let (part, whole) = match inst.op {
+                    Op::Quat => (Ty::F32, Ty::Quat),
+                    _ => (Ty::Vec(4), Ty::Mat4),
+                };
+                for i in 0..4 {
+                    exactly(i, part, "a part of a rotation or a matrix")?;
+                }
+                of(whole)
+            }
+            Op::Spatial(op) => {
+                let kinds: Vec<&Kind> = (0..inst.args.len()).map(kind).collect();
+                self.spatial(*op, &kinds)
+            }
             Op::VecLane(lane) => match kind(0) {
                 Val(Ty::Vec(n), _) if lane < n => of(Ty::F32),
+                Val(Ty::Quat, _) if *lane < 4 => of(Ty::F32),
                 k => Err(format!("lane of {}", describe(k))),
             },
             Op::Member(name) => match kind(0) {
@@ -1004,6 +1271,11 @@ impl Shared<'_> {
                     Some(l) if l.len() == 1 => of(Ty::F32),
                     Some(l) => of(Ty::Vec(l.len() as u8)),
                     None => Err(format!("member `{name}` of a vector")),
+                },
+                Val(Ty::Quat, false) => match name.as_str() {
+                    "x" | "y" | "z" | "w" => of(Ty::F32),
+                    "euler" => of(Ty::Vec(3)),
+                    _ => Err(format!("member `{name}` of a quat")),
                 },
                 k => Err(format!("member `{name}` of {}", describe(k))),
             },
@@ -1169,6 +1441,7 @@ impl Shared<'_> {
             (Null, ty) if matches!(ty, MirType::Class(_) | MirType::Enum(_)) => {
                 return Ok(self.layouts.kind(ty));
             }
+            (Val(Ty::Any, _), ty) if self.layouts.ty(ty).is_none() => {}
             (Func(_) | Captured(_) | Text(_), _) => {}
             (k, ty) => return Err(format!("{} used as {ty:?}", describe(k))),
         }
@@ -1232,6 +1505,15 @@ impl Shared<'_> {
             {
                 Ty::Vec(*n)
             }
+            (Val(Ty::Quat, false), Val(Ty::Quat, false))
+            | (Val(Ty::Mat4, false), Val(Ty::Mat4, false))
+                if equality =>
+            {
+                Ty::Bool
+            }
+            (Val(l, _), Val(r, _)) if op == Binary::Mul && product(*l, *r).is_some() => {
+                product(*l, *r).expect("just found").1
+            }
             (Val(a, _), Val(b, _)) if a.number() && b.number() => {
                 if op.comparison() {
                     Ty::Bool
@@ -1254,6 +1536,25 @@ impl Shared<'_> {
             _ => return none(),
         };
         Ok(Val(t, false))
+    }
+
+    /// An operation on rotations, matrices or vectors. What the program left
+    /// `dynamic` has the form of the operands found here.
+    fn spatial(&self, op: SpatialOp, args: &[&Kind]) -> Checked<Kind> {
+        let types: Option<Vec<MirType>> = args
+            .iter()
+            .map(|k| match k {
+                Kind::Val(t, _) => Some(t.mir()),
+                _ => None,
+            })
+            .collect();
+        types
+            .and_then(|types| self.layouts.ty(op.result(&types)?))
+            .map(|t| Kind::Val(t, false))
+            .ok_or_else(|| {
+                let args: Vec<_> = args.iter().map(|k| describe(k)).collect();
+                format!("{} of {}", op.name(), args.join(" and "))
+            })
     }
 
     fn core(&self, path: &str, args: &[Value], plan: &FnPlan) -> Checked<Kind> {
@@ -1279,6 +1580,17 @@ impl Shared<'_> {
             .map(|t| Kind::Val(t, false))
             .ok_or_else(|| format!("core.{path} with these arguments"))
     }
+}
+
+/// `a * b` of a rotation or a matrix, and the type it has.
+pub fn product(a: Ty, b: Ty) -> Option<(SpatialOp, Ty)> {
+    Some(match (a, b) {
+        (Ty::Quat, Ty::Quat) => (SpatialOp::QuatMul, Ty::Quat),
+        (Ty::Quat, Ty::Vec(3)) => (SpatialOp::QuatRotate, Ty::Vec(3)),
+        (Ty::Mat4, Ty::Mat4) => (SpatialOp::Mat4Mul, Ty::Mat4),
+        (Ty::Mat4, Ty::Vec(4)) => (SpatialOp::Mat4MulVec4, Ty::Vec(4)),
+        _ => return None,
+    })
 }
 
 /// Lane indices of a swizzle such as `xy` on a vector of `n` lanes.

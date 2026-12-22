@@ -95,6 +95,9 @@ struct HniModule {
     code: Vec<u8>,
     fn_offsets: BTreeMap<FuncId, u32>,
     relocs: Vec<PendingReloc>,
+    /// The instructions of each function, by its symbol.
+    #[cfg(test)]
+    listings: BTreeMap<String, String>,
 }
 
 impl HniModule {
@@ -105,6 +108,8 @@ impl HniModule {
             code: Vec::new(),
             fn_offsets: BTreeMap::new(),
             relocs: Vec::new(),
+            #[cfg(test)]
+            listings: BTreeMap::new(),
         }
     }
 
@@ -170,9 +175,19 @@ impl CraneliftModule for HniModule {
         ctx: &mut Context,
         ctrl_plane: &mut ControlPlane,
     ) -> ModuleResult<()> {
+        #[cfg(test)]
+        ctx.set_disasm(true);
         ctx.compile(&*self.isa, ctrl_plane)
             .map_err(|e| ModuleError::Compilation(e.inner))?;
         let compiled = ctx.compiled_code().expect("compiled just above");
+        #[cfg(test)]
+        self.listings.insert(
+            self.declarations
+                .get_function_decl(func)
+                .linkage_name(func)
+                .into_owned(),
+            compiled.vcode.clone().unwrap_or_default(),
+        );
         let alignment = compiled.buffer.min_alignment.max(16) as usize;
         self.align_code(alignment);
         let base_offset = self.code.len() as u32;
@@ -266,6 +281,13 @@ fn backend_error<E: From<std::io::Error>>(message: String) -> E {
     std::io::Error::other(message).into()
 }
 
+/// The canonical text of a program's MIR and its digest.
+fn digest(program: &Program) -> Result<(String, u64), String> {
+    let text = print_mir(program.mir()).map_err(|e| format!("print MIR: {e:?}"))?;
+    let digest = fnv1a_64(text.as_bytes());
+    Ok((text, digest))
+}
+
 /// Compile a verified [`Program`] into a self-contained, linker-free `HZNI0001`
 /// NativeAOT binary image (`T2-S`).
 pub fn compile_aot_image(program: &Program) -> Result<AotBuildReport, String> {
@@ -274,8 +296,7 @@ pub fn compile_aot_image(program: &Program) -> Result<AotBuildReport, String> {
     }
 
     let mir = program.mir();
-    let mir_text = print_mir(mir).map_err(|e| format!("print MIR: {e:?}"))?;
-    let program_digest = fnv1a_64(mir_text.as_bytes());
+    let (mir_text, program_digest) = digest(program)?;
 
     let isa = host_isa()?;
     let required = features(&*isa);
@@ -565,6 +586,24 @@ impl LoadedAotImage {
         })
     }
 
+    /// The image in `bytes` where it is one of `program`, made by this version of
+    /// hidl for a processor like this one. Otherwise `program` is compiled again,
+    /// and the report has the image to keep for the next time.
+    pub fn open_or_rebuild(
+        bytes: &[u8],
+        program: &Program,
+    ) -> Result<(Self, Option<AotBuildReport>), String> {
+        if let Ok(image) = Self::from_bytes(bytes)
+            && image.fallback.is_none()
+            && image.program.profile() == program.profile()
+            && image.program_digest == digest(program)?.1
+        {
+            return Ok((image, None));
+        }
+        let report = compile_aot_image(program)?;
+        Ok((Self::from_bytes(&report.image_bytes)?, Some(report)))
+    }
+
     /// Deserialized [`Program`] embedded inside this image.
     pub fn program(&self) -> &Arc<Program> {
         &self.program
@@ -683,5 +722,44 @@ impl<'a> Reader<'a> {
     fn bytes(&mut self) -> Result<&'a [u8], String> {
         let len = self.u32()? as usize;
         self.take(len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hidl_compiler::Module;
+
+    /// The machine code of the only function in `source`, without its entry from
+    /// the outside.
+    #[cfg(target_arch = "x86_64")]
+    fn listing(source: &str) -> String {
+        let module = Module {
+            path: "listing.hor",
+            source,
+        };
+        let program = hidl_compiler::compile(&[module], Profile::Release);
+        assert!(program.error().is_none(), "{:?}", program.error());
+        let mut module = HniModule::new(host_isa().unwrap());
+        compile(&mut module, &program).unwrap();
+        let mut bodies = module
+            .listings
+            .into_iter()
+            .filter(|(name, _)| !name.ends_with("$entry"));
+        let (_, body) = bodies.next().expect("a compiled function");
+        assert!(bodies.next().is_none(), "one function");
+        body
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn quat_mul_is_at_most_40_instructions() {
+        let listing = listing("func mul(a: quat, b: quat): quat => a * b;");
+        let lines = listing.lines().map(str::trim);
+        // Everything but the labels, the notes for unwinding included.
+        let count = lines.filter(|l| !l.is_empty() && !l.ends_with(':')).count();
+        println!("{count} instructions");
+        assert_eq!(listing.matches("mulps").count(), 4, "{listing}");
+        assert!(count <= 40, "{count} instructions\n{listing}");
     }
 }

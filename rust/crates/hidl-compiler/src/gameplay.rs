@@ -1,7 +1,10 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
 use crate::{Diagnostic, File, Resolution, Site, mir::FnId};
-use hidl_syntax::{NodeId, NodeKind as N};
-use std::collections::BTreeMap;
+use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind};
+use schema::{D2, D3, Member, MemberKind};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub mod schema;
 
 pub const WORLD_BINDINGS: &[&str] = &[
     "me", "nodes", "scene", "world", "assets", "prefabs", "layers", "tags", "actions", "input",
@@ -266,4 +269,793 @@ impl WorldSchema {
         }
         errors
     }
+}
+
+/// What a name of the world leads to: an entity, a component, or a value.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    /// `Entity`, the name of a component, or the type of a field. Its members are those of the
+    /// [`schema`] and the `children`.
+    pub ty: String,
+    pub children: BTreeMap<String, Place>,
+    /// Whether there may be more than is known here, so that no name is wrong.
+    pub open: bool,
+    /// Whether a script can put another value there.
+    pub writable: bool,
+}
+
+/// What a project declares, for the texts and calls that name it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Declared {
+    /// `None` without a `project.hor`.
+    pub layers: Option<BTreeSet<String>>,
+    pub tags: Option<BTreeSet<String>>,
+    /// The cases of every enum.
+    pub enums: BTreeMap<String, Vec<String>>,
+    /// Name and type of the parameters of every top-level function whose name is used once.
+    pub functions: BTreeMap<String, Vec<(String, String)>>,
+}
+
+/// Something wrong in one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub span: Span,
+    pub code: &'static str,
+    pub message: String,
+    pub suggestion: Option<String>,
+}
+
+impl Finding {
+    /// As a diagnostic about the file with this number.
+    pub fn diagnostic(self, file: usize) -> Diagnostic {
+        let mut diagnostic = Site { file, span: self.span }.error(self.code, self.message);
+        diagnostic.suggestion = self.suggestion;
+        diagnostic
+    }
+
+    /// With the nearest of `names` as a suggestion, or all of them if they are few.
+    pub(crate) fn unknown<'a>(
+        span: Span,
+        code: &'static str,
+        what: String,
+        name: &str,
+        names: impl Iterator<Item = &'a str> + Clone,
+    ) -> Self {
+        let suggestion = crate::names::typo(name, names.clone());
+        let mut message = what;
+        if suggestion.is_none() {
+            let all: BTreeSet<_> = names.collect();
+            if (1..=8).contains(&all.len()) {
+                let all: Vec<_> = all.into_iter().collect();
+                message.push_str(&format!(" It has {}.", all.join(", ")));
+            }
+        }
+        Self { span, code, message, suggestion }
+    }
+}
+
+/// The members of a type of the engine, in a 3D project.
+pub(crate) fn members_of(ty: &str) -> Option<&'static [Member]> {
+    D3.shape(ty).or_else(|| D2.shape(ty))
+}
+
+/// What kind of value a type is, as far as mixing it up with another is a mistake.
+fn family(ty: &str) -> Option<&str> {
+    Some(match ty.trim_end_matches('?') {
+        "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
+        "text" | "asset" | "choice" | "tag" => "text",
+        "layer" | "layers" => "layers",
+        ty @ ("bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
+        _ => return None,
+    })
+}
+
+/// Whether a value of type `got` can stand where `want` is asked for. Unknown types fit everywhere.
+fn fits(want: &str, got: &str) -> bool {
+    let (Some(wanted), Some(given)) = (family(want), family(got)) else {
+        return true;
+    };
+    match (wanted, given) {
+        (_, "null") => want.ends_with('?'),
+        ("color", "vec3" | "vec4" | "number" | "text") | ("layers", "number" | "text") => true,
+        _ => wanted == given,
+    }
+}
+
+fn spatial(ty: &str) -> bool {
+    matches!(family(ty), Some("vec2" | "vec3" | "vec4" | "quat" | "mat4"))
+}
+
+#[derive(Clone, Debug)]
+enum Ty<'a> {
+    Place(&'a Place),
+    Value(String),
+}
+
+impl Ty<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Self::Place(place) => &place.ty,
+            Self::Value(ty) => ty,
+        }
+    }
+}
+
+/// A member, before it is read, written or called.
+struct Found<'a> {
+    ty: Option<Ty<'a>>,
+    method: Option<&'static Member>,
+    member: Option<&'static Member>,
+    writable: bool,
+    /// Whether it is known that this can't be called.
+    value: bool,
+}
+
+type Scope<'a> = BTreeMap<String, Option<Ty<'a>>>;
+
+/// The names of the engine that a declaration of a script sees.
+pub type World = BTreeMap<String, Place>;
+
+/// The engine's own names of a 3D project, for scripts that no document is known of.
+pub fn engine_world() -> World {
+    schema::NAMES_3D.iter().map(|&name| (name.to_owned(), root_place(name))).collect()
+}
+
+/// One of the [`Root`](schema::Root)s, with no more than the engine puts there.
+pub fn root_place(name: &str) -> Place {
+    Place { ty: name.into(), ..Place::default() }
+}
+
+struct Checker<'a> {
+    ast: &'a Ast,
+    world: &'a World,
+    shadowed: &'a dyn Fn(usize) -> bool,
+    declared: &'a Declared,
+    strict: bool,
+    /// The fields of the behaviour that is being read, as far as their types are written down.
+    this: Place,
+    scopes: Vec<Scope<'a>>,
+    findings: Vec<Finding>,
+}
+
+/// Compares what a script says about the 3D world with what is there: members and calls, the types of what
+/// it writes and passes, and the names of layers and tags. `world` gives the engine's names for a top-level
+/// declaration, by the byte it starts at. `shadowed` says whether the name at a byte is one of the script's
+/// own. In `strict` mode what may be `null` has to be checked first, like every other `T?`.
+pub fn check_script<'a>(
+    ast: &'a Ast,
+    world: &dyn Fn(usize) -> &'a World,
+    shadowed: &dyn Fn(usize) -> bool,
+    declared: &Declared,
+    strict: bool,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for &id in &ast.nodes[ast.root].children {
+        let node = &ast.nodes[id];
+        let mut this = Place { open: true, ..Place::default() };
+        for &child in &node.children {
+            if matches!(ast.nodes[child].kind, N::Parameter | N::Let | N::Var | N::Const | N::Field)
+                && let (Some(name), Some(ty)) = (text(ast, ast.nodes[child].name), type_of(ast, child))
+            {
+                this.children.insert(name.into(), Place { ty: ty.into(), writable: true, ..Place::default() });
+            }
+        }
+        let mut checker = Checker {
+            ast,
+            world: world(node.span.start),
+            shadowed,
+            declared,
+            strict,
+            this: Place::default(),
+            scopes: vec![Scope::new()],
+            findings,
+        };
+        checker.this = this;
+        checker.expr(id);
+        findings = checker.findings;
+    }
+    findings
+}
+
+fn text(ast: &Ast, span: Option<Span>) -> Option<&str> {
+    span?.text(ast.source())
+}
+
+/// The type a declaration is written with.
+pub(crate) fn type_of(ast: &Ast, id: NodeId) -> Option<&str> {
+    let ty = ast.nodes[id].children.iter().find(|&&c| ast.nodes[c].kind == N::Type)?;
+    ast.nodes[*ty].span.text(ast.source()).map(str::trim)
+}
+
+/// The text of a string without holes.
+pub(crate) fn literal_text(ast: &Ast, id: NodeId) -> Option<String> {
+    let node = &ast.nodes[id];
+    let first = ast.tokens_in(node.span).first()?;
+    (node.kind == N::Literal && first.kind == TokenKind::String)
+        .then(|| crate::graph::decode(node.span.text(ast.source())?))
+        .flatten()
+}
+
+impl<'a> Checker<'a> {
+    fn error(&mut self, span: Span, code: &'static str, message: String) {
+        self.findings.push(Finding { span, code, message, suggestion: None });
+    }
+
+    fn spelled(&self, id: NodeId) -> &'a str {
+        self.ast.nodes[id].span.text(self.ast.source()).unwrap_or("").trim()
+    }
+
+    fn operator(&self, id: NodeId) -> &'a str {
+        text(self.ast, self.ast.nodes[id].operator).unwrap_or("")
+    }
+
+    fn bind(&mut self, name: &str, ty: Option<Ty<'a>>) {
+        self.scopes.last_mut().expect("a scope").insert(name.into(), ty);
+    }
+
+    fn local(&self, name: &str) -> Option<&Option<Ty<'a>>> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    /// Reads `id` in a scope of its own, where `names` are known not to be `null`.
+    fn within(&mut self, id: NodeId, names: &[String]) -> Option<Ty<'a>> {
+        self.scopes.push(Scope::new());
+        self.narrow(names);
+        let ty = self.expr(id);
+        self.scopes.pop();
+        ty
+    }
+
+    fn narrow(&mut self, names: &[String]) {
+        for name in names {
+            if let Some(Some(Ty::Value(ty))) = self.local(name) {
+                let sure = ty.trim_end_matches('?').to_owned();
+                self.bind(name, Some(Ty::Value(sure)));
+            }
+        }
+    }
+
+    /// The names that are not `null` if `condition` came out as `truth`.
+    fn not_null(&self, condition: NodeId, truth: bool) -> Vec<String> {
+        let node = &self.ast.nodes[condition];
+        let c = &node.children;
+        match (node.kind, self.operator(condition)) {
+            (N::Group, _) => self.not_null(c[0], truth),
+            (N::Unary, "!") => self.not_null(c[0], !truth),
+            (N::Binary, "&&") if truth => [self.not_null(c[0], true), self.not_null(c[1], true)].concat(),
+            (N::Binary, "||") if !truth => [self.not_null(c[0], false), self.not_null(c[1], false)].concat(),
+            (N::Binary, op @ ("!=" | "==")) if (op == "!=") == truth => match [c[0], c[1]] {
+                [name, null] | [null, name]
+                    if self.spelled(null) == "null" && self.ast.nodes[name].kind == N::Name =>
+                {
+                    vec![self.spelled(name).to_owned()]
+                }
+                _ => vec![],
+            },
+            _ => vec![],
+        }
+    }
+
+    /// Whether nothing after this statement runs.
+    fn leaves(&self, id: NodeId) -> bool {
+        let node = &self.ast.nodes[id];
+        match node.kind {
+            N::Return | N::Break | N::Continue => true,
+            N::Block => node.children.last().is_some_and(|&last| self.leaves(last)),
+            _ => false,
+        }
+    }
+
+    fn all(&mut self, ids: &[NodeId]) {
+        for &id in ids {
+            self.expr(id);
+        }
+    }
+
+    /// Reads everything below `id`, and gives its type if that is known.
+    fn expr(&mut self, id: NodeId) -> Option<Ty<'a>> {
+        let ast = self.ast;
+        let node = &ast.nodes[id];
+        let c = &node.children;
+        match node.kind {
+            N::Name => {
+                let name = self.spelled(id);
+                if let Some(ty) = self.local(name) {
+                    return ty.clone();
+                }
+                if (self.shadowed)(node.span.start) {
+                    return None;
+                }
+                self.world.get(name).map(Ty::Place)
+            }
+            N::Literal => {
+                let token = ast.tokens_in(node.span).first()?;
+                let ty = match token.kind {
+                    TokenKind::Decimal | TokenKind::Hex => "int",
+                    TokenKind::Real => "float",
+                    TokenKind::String => "text",
+                    _ => match self.spelled(id) {
+                        "true" | "false" => "bool",
+                        "null" => "null",
+                        _ => return None,
+                    },
+                };
+                Some(Ty::Value(ty.into()))
+            }
+            N::Interpolation => {
+                self.all(c);
+                Some(Ty::Value("text".into()))
+            }
+            N::Group | N::Tail if c.len() == 1 => self.expr(c[0]),
+            N::Member => {
+                let found = self.member(id)?;
+                if let Some(method) = found.method {
+                    let message = format!("'{}' is a function. Call it: '{0}()'.", method.name);
+                    self.error(node.name.unwrap_or(node.span), "T010", message);
+                    return None;
+                }
+                found.ty
+            }
+            N::Call => self.call(id),
+            N::Unary => {
+                let ty = self.expr(c[0]);
+                if self.operator(id) == "!" { Some(Ty::Value("bool".into())) } else { ty }
+            }
+            N::Binary | N::CompareChain => self.binary(id),
+            N::Conditional if c.len() == 3 => {
+                self.expr(c[0]);
+                let first = self.within(c[1], &self.not_null(c[0], true));
+                let second = self.within(c[2], &self.not_null(c[0], false));
+                let (first, second) = (first?, second?);
+                (first.name() == second.name()).then_some(first)
+            }
+            N::If => {
+                let (&condition, branches) = c.split_first()?;
+                self.expr(condition);
+                for (index, &branch) in branches.iter().enumerate() {
+                    self.within(branch, &self.not_null(condition, index == 0));
+                }
+                if branches.len() == 1 && self.leaves(branches[0]) {
+                    self.narrow(&self.not_null(condition, false));
+                }
+                None
+            }
+            N::While => {
+                let (&condition, body) = c.split_first()?;
+                self.expr(condition);
+                for &id in body {
+                    self.within(id, &self.not_null(condition, true));
+                }
+                None
+            }
+            N::For => {
+                let (&pattern, rest) = c.split_first()?;
+                let (&list, body) = rest.split_first()?;
+                let list = self.expr(list);
+                self.scopes.push(Scope::new());
+                for word in ast.tokens_in(ast.nodes[pattern].span).iter().filter(|t| t.kind == TokenKind::Word) {
+                    self.bind(word.span.text(ast.source()).unwrap_or(""), None);
+                }
+                if ast.tokens_in(ast.nodes[pattern].span).len() == 1
+                    && let Some(item) = list.as_ref().and_then(|list| list.name().strip_prefix("list<"))
+                {
+                    self.bind(self.spelled(pattern), Some(Ty::Value(item.trim_end_matches('>').into())));
+                }
+                self.all(body);
+                self.scopes.pop();
+                None
+            }
+            N::Assignment => {
+                self.assignment(id);
+                None
+            }
+            N::Let | N::Var | N::Const => {
+                let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                let got = value.and_then(|&value| self.expr(value));
+                let name = text(ast, node.name)?;
+                let Some(written) = type_of(ast, id) else {
+                    // `null` says nothing of what comes later.
+                    self.bind(name, got.filter(|ty| ty.name() != "null"));
+                    return None;
+                };
+                if let Some(got) = &got {
+                    self.fits(written, got.name(), name, ast.nodes[*value?].span);
+                }
+                self.bind(name, Some(Ty::Value(written.into())));
+                None
+            }
+            N::Function | N::Lambda | N::Handler => {
+                self.scopes.push(Scope::new());
+                if let (N::Lambda, Some(name)) = (node.kind, text(ast, node.name)) {
+                    self.bind(name, None);
+                }
+                for &child in c {
+                    let part = &ast.nodes[child];
+                    if part.kind == N::Parameter {
+                        self.all(&part.children);
+                        let hook = node.kind == N::Function && self.operator(id) == "on";
+                        let ty = type_of(ast, child).or(hook.then_some("float").filter(|_| {
+                            matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
+                        }));
+                        if let Some(name) = text(ast, part.name) {
+                            self.bind(name, ty.map(|ty| Ty::Value(ty.into())));
+                        }
+                    } else {
+                        self.expr(child);
+                    }
+                }
+                self.scopes.pop();
+                None
+            }
+            N::Block | N::Arm => {
+                self.scopes.push(Scope::new());
+                self.all(c);
+                self.scopes.pop();
+                None
+            }
+            N::Pattern | N::Annotation | N::Type | N::Reference | N::Contract | N::Path => None,
+            _ => {
+                self.all(c);
+                None
+            }
+        }
+    }
+
+    fn member(&mut self, id: NodeId) -> Option<Found<'a>> {
+        let node = &self.ast.nodes[id];
+        let receiver = node.children[0];
+        let (span, name) = (node.name?, text(self.ast, node.name)?);
+        if self.spelled(receiver) == "this" {
+            let ty = self.this.children.get(name).map(|place| Ty::Value(place.ty.clone()));
+            return Some(Found { ty, method: None, member: None, writable: true, value: false });
+        }
+        let of = self.expr(receiver)?;
+        if self.strict && self.operator(id) != "?." && of.name().ends_with('?') && members_of(of.name()).is_some() {
+            let what = self.spelled(receiver);
+            self.error(span, "T016", format!("Nullable value '{what}' must be null-checked before member access"));
+        }
+        let members = members_of(of.name()).or_else(|| D3.root(of.name()).map(|root| root.members));
+        if let Some(member) = members.and_then(|members| members.iter().find(|m| m.name == name)) {
+            let place = |ty: &str| Ty::Value(ty.to_owned());
+            let method = (member.kind == MemberKind::Method).then_some(member);
+            return Some(Found {
+                ty: method.is_none().then(|| place(member.ty)),
+                method,
+                member: Some(member),
+                writable: member.writable,
+                value: member.kind == MemberKind::Field,
+            });
+        }
+        let (children, open) = match of {
+            Ty::Place(place) => {
+                if let Some(child) = place.children.get(name) {
+                    return Some(Found {
+                        ty: Some(Ty::Place(child)),
+                        method: None,
+                        member: None,
+                        writable: child.writable,
+                        value: false,
+                    });
+                }
+                (Some(&place.children), place.open)
+            }
+            // An entity from a query has components nobody knows here.
+            Ty::Value(ref ty) => (None, ty.trim_end_matches('?') == "Entity"),
+        };
+        let lanes: &[&str] = match of.name() {
+            "vec2" => &["x", "y"],
+            "vec3" => &["x", "y", "z"],
+            "vec4" | "quat" => &["x", "y", "z", "w"],
+            _ => &[],
+        };
+        if !lanes.is_empty() {
+            let colors = &["r", "g", "b", "a"][..lanes.len()];
+            let swizzle = name.len() <= 4 && name.split("").filter(|c| !c.is_empty()).all(|c| lanes.contains(&c));
+            let ty = match (of.name(), name.len()) {
+                ("quat", _) if name == "euler" => "vec3",
+                ("quat", 1) if swizzle => "float",
+                ("quat", _) => "",
+                (_, 1) if swizzle || colors.contains(&name) => "float",
+                (_, 2) if swizzle => "vec2",
+                (_, 3) if swizzle => "vec3",
+                (_, 4) if swizzle => "vec4",
+                _ => "",
+            };
+            if !ty.is_empty() {
+                return Some(Found {
+                    ty: Some(Ty::Value(ty.into())),
+                    method: None,
+                    member: None,
+                    writable: true,
+                    value: true,
+                });
+            }
+        } else if open || (members.is_none() && children.is_none_or(BTreeMap::is_empty)) {
+            return None;
+        }
+        let what = self.spelled(receiver);
+        let ty = of.name();
+        let what = if ty == what { format!("'{what}'") } else { format!("'{what}' ({ty})") };
+        let names = (members.unwrap_or(&[]).iter().map(|m| m.name))
+            .chain(children.into_iter().flat_map(|c| c.keys().map(String::as_str)))
+            .chain(lanes.iter().copied());
+        let finding = Finding::unknown(span, "T019", format!("{what} has no member '{name}'."), name, names);
+        self.findings.push(finding);
+        None
+    }
+
+    fn call(&mut self, id: NodeId) -> Option<Ty<'a>> {
+        let ast = self.ast;
+        let c = &ast.nodes[id].children;
+        let (&callee, arguments) = c.split_first()?;
+        let target = &ast.nodes[callee];
+        let name = self.spelled(callee);
+        let found = if target.kind == N::Member && !name.starts_with("quat.") && !name.starts_with("mat4.") {
+            self.member(callee)
+        } else {
+            if target.kind != N::Name && target.kind != N::Member {
+                self.expr(callee);
+            }
+            None
+        };
+        let given: Vec<_> = arguments
+            .iter()
+            .map(|&argument| {
+                let node = &ast.nodes[argument];
+                let value = node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument);
+                let named = text(ast, node.name).filter(|_| node.kind == N::Argument);
+                (value, named, self.expr(value))
+            })
+            .collect();
+        if let Some(found) = found {
+            let Some(method) = found.method else {
+                if found.value && found.ty.as_ref().is_some_and(|ty| family(ty.name()).is_some()) {
+                    let ty = found.ty.as_ref().map_or("", Ty::name);
+                    let message = format!("'{name}' is a {ty}, not a function.");
+                    self.error(target.name.unwrap_or(target.span), "T010", message);
+                }
+                return None;
+            };
+            self.arguments(id, method, &given);
+            return Some(Ty::Value(method.ty.into()));
+        }
+        if target.kind == N::Name && self.local(name).is_none() {
+            if let Some(params) = self.declared.functions.get(name) {
+                for (index, (value, named, ty)) in given.iter().enumerate() {
+                    let param = match named {
+                        Some(named) => params.iter().find(|(name, _)| name == named),
+                        None => params.get(index),
+                    };
+                    if let (Some((param, want)), Some(ty)) = (param, ty)
+                        && (spatial(want) || spatial(ty.name()))
+                    {
+                        self.fits(want, ty.name(), param, ast.nodes[*value].span);
+                    }
+                }
+                return None;
+            }
+            if (self.shadowed)(target.span.start) && !matches!(name, "vec" | "vec2" | "vec3" | "vec4" | "quat" | "mat4") {
+                return None;
+            }
+        }
+        let first = given.first().and_then(|(_, _, ty)| ty.as_ref()).map(|ty| ty.name().to_owned());
+        let ty = match name {
+            "vec2" | "vec3" | "vec4" | "quat" | "mat4" => name,
+            "vec" => match given.len() {
+                2 => "vec2",
+                3 => "vec3",
+                4 => "vec4",
+                _ => return None,
+            },
+            "quat.from_euler" | "quat.axis_angle" | "quat.look_at" | "quat.rotate_toward" => "quat",
+            "mat4.trs" | "mat4.perspective" => "mat4",
+            "rotate_vec3" | "transform_point" | "transform_vector" | "cross" => "vec3",
+            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" | "atan2" | "move_toward" => "float",
+            "slerp" | "nlerp" | "normalize" | "inverse" | "transpose" => {
+                return first.filter(|ty| spatial(ty)).map(Ty::Value);
+            }
+            _ => return None,
+        };
+        Some(Ty::Value(ty.into()))
+    }
+
+    fn arguments(&mut self, call: NodeId, method: &Member, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
+        let mut seen = vec![false; method.params.len()];
+        for (index, (value, named, ty)) in given.iter().enumerate() {
+            let span = self.ast.nodes[*value].span;
+            let position = match named {
+                Some(named) => method.params.iter().position(|p| p.name == *named),
+                None => (index < method.params.len()).then_some(index),
+            };
+            let Some(position) = position else {
+                let message = format!("'{}' takes {}.", method.name, method.signature());
+                self.error(span, "T010", message);
+                return;
+            };
+            seen[position] = true;
+            let param = &method.params[position];
+            let want = if param.optional { format!("{}?", param.ty) } else { param.ty.to_owned() };
+            if let Some(ty) = ty {
+                self.fits(&want, ty.name(), param.name, span);
+            }
+            self.named_value(*value, param.ty, param.values);
+        }
+        let missing = method.params.iter().zip(seen).find(|(param, seen)| !param.optional && !seen);
+        if let Some((param, _)) = missing {
+            let message = format!("'{}' needs '{}'. It takes {}.", method.name, param.name, method.signature());
+            self.error(self.ast.nodes[call].span, "T010", message);
+        }
+    }
+
+    /// A text that has to be one of a choice, or a layer or tag of the project.
+    fn named_value(&mut self, value: NodeId, ty: &str, values: &'static [&'static str]) {
+        let Some(name) = literal_text(self.ast, value) else {
+            return;
+        };
+        let span = self.ast.nodes[value].span;
+        self.findings.extend(unknown_name(span, &name, ty, values, self.declared));
+    }
+
+    fn fits(&mut self, want: &str, got: &str, name: &str, span: Span) {
+        if !fits(want, got) {
+            let message = if got == "null" {
+                format!("'{name}' is {want} and can't be null.")
+            } else {
+                format!("'{name}' is {}, and this is {got}.", want.trim_end_matches('?'))
+            };
+            self.error(span, "T010", message);
+        }
+    }
+
+    fn assignment(&mut self, id: NodeId) {
+        let ast = self.ast;
+        let node = &ast.nodes[id];
+        let &[target, value, ..] = &node.children[..] else {
+            return self.all(&node.children);
+        };
+        let plain = self.operator(id) == "=";
+        let place = &ast.nodes[target];
+        if place.kind != N::Member {
+            let before = self.expr(target);
+            let got = self.expr(value);
+            if plain && place.kind == N::Name {
+                let name = self.spelled(target);
+                // A variable that takes values of several types has none.
+                let after = match (before, got) {
+                    (Some(before), Some(got)) if family(before.name()) == family(got.name()) => Some(before),
+                    _ => None,
+                };
+                if let Some(slot) = self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(name)) {
+                    *slot = after;
+                }
+            }
+            return;
+        }
+        let found = self.member(target);
+        let got = self.expr(value);
+        let Some(found) = found else { return };
+        let name = text(ast, place.name).unwrap_or("");
+        let span = place.name.unwrap_or(place.span);
+        if let Some(member) = found.method {
+            let message = format!("'{}' is a function and can't be set.", member.name);
+            return self.error(span, "T010", message);
+        }
+        // Neither can a lane of it, such as `forward.x`.
+        let mut fixed = (!found.writable).then_some(name);
+        let mut below = place.children[0];
+        while fixed.is_none() && ast.nodes[below].kind == N::Member {
+            fixed = self.fixed_vector(below);
+            below = ast.nodes[below].children[0];
+        }
+        if let Some(name) = fixed {
+            let message = format!("'{name}' can only be read.");
+            return self.error(span, "T010", message);
+        }
+        if plain
+            && let Some(want) = &found.ty
+        {
+            if let Some(got) = &got {
+                self.fits(want.name(), got.name(), name, ast.nodes[value].span);
+            }
+            if let Some(member) = found.member {
+                self.named_value(value, member.ty, member.values);
+            }
+        }
+    }
+
+    /// The name of a member that is a vector and can only be read.
+    fn fixed_vector(&mut self, id: NodeId) -> Option<&'a str> {
+        // It was read before, and has reported what it had to.
+        let count = self.findings.len();
+        let found = self.member(id);
+        self.findings.truncate(count);
+        let member = found?.member?;
+        (!member.writable && spatial(member.ty)).then_some(member.name)
+    }
+
+    fn binary(&mut self, id: NodeId) -> Option<Ty<'a>> {
+        let c = &self.ast.nodes[id].children;
+        let &[left, right] = &c[..] else {
+            self.all(c);
+            return None;
+        };
+        let op = self.operator(id);
+        let a = self.expr(left);
+        let b = match op {
+            "&&" => self.within(right, &self.not_null(left, true)),
+            "||" => self.within(right, &self.not_null(left, false)),
+            _ => self.expr(right),
+        };
+        let value = |ty: &str| Some(Ty::Value(ty.to_owned()));
+        if matches!(op, "==" | "!=") {
+            for (known, text) in [(left, right), (right, left)] {
+                if self.ast.nodes[known].kind == N::Member && literal_text(self.ast, text).is_some() {
+                    let count = self.findings.len();
+                    let member = self.member(known).and_then(|found| found.member);
+                    self.findings.truncate(count);
+                    if let Some(member) = member {
+                        self.named_value(text, member.ty, member.values);
+                    }
+                }
+            }
+        }
+        if matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||") {
+            return value("bool");
+        }
+        if op == "??" {
+            let (Ty::Value(a), b) = (a?, b?) else { return None };
+            let a = a.trim_end_matches('?');
+            return if a == b.name() { value(a) } else { None };
+        }
+        let (a, b) = (a?, b?);
+        let (x, y) = (family(a.name())?, family(b.name())?);
+        let vector = |ty: &str| matches!(ty, "vec2" | "vec3" | "vec4");
+        match (op, x, y) {
+            ("*", "quat", "quat" | "vec3") => value(y),
+            ("*", "mat4", "mat4" | "vec4") => value(y),
+            (_, "quat", _) | (_, _, "quat") if matches!(op, "+" | "-" | "*" | "/") => {
+                let message = format!("{} {op} {} has no meaning. Rotations are put together with '*'.", x, y);
+                self.error(self.ast.nodes[id].span, "T010", message);
+                None
+            }
+            ("+" | "-" | "*" | "/", ..) if vector(x) && vector(y) && x != y => {
+                self.error(self.ast.nodes[id].span, "T010", format!("{x} {op} {y} has no meaning."));
+                None
+            }
+            ("+" | "-" | "*" | "/", ..) if x == y && (vector(x) || x == "number") => {
+                value(if x == "number" { "float" } else { x })
+            }
+            ("*" | "/", _, "number") if vector(x) => value(x),
+            ("*", "number", _) if vector(y) => value(y),
+            _ => None,
+        }
+    }
+}
+
+/// `name` as the value of a choice, a layer or a tag.
+pub(crate) fn unknown_name(
+    span: Span,
+    name: &str,
+    ty: &str,
+    values: &'static [&'static str],
+    declared: &Declared,
+) -> Option<Finding> {
+    let named = match ty {
+        "choice" if values.contains(&name) => return None,
+        "choice" => {
+            let message = format!("There is no '{name}' here.");
+            return Some(Finding::unknown(span, "T010", message, name, values.iter().copied()));
+        }
+        "layer" | "layers" => &declared.layers,
+        "tag" => &declared.tags,
+        _ => return None,
+    };
+    let named = named.as_ref()?;
+    // `all` is every layer, as in a document.
+    if named.contains(name) || (ty == "tag" && name.is_empty()) || (ty != "tag" && name == "all") {
+        return None;
+    }
+    let kind = if ty == "tag" { "tag" } else { "layer" };
+    let message = format!("project.hor has no {kind} '{name}'.");
+    Some(Finding::unknown(span, "T019", message, name, named.iter().map(String::as_str)))
 }

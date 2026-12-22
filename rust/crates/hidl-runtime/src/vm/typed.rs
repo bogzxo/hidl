@@ -31,6 +31,8 @@ pub(super) fn plainly(v: &Value, ty: Type) -> bool {
             | (Value::Vec2(_), Type::Vec2)
             | (Value::Vec3(_), Type::Vec3)
             | (Value::Vec4(_), Type::Vec4)
+            | (Value::Quat(_), Type::Quat)
+            | (Value::Mat4(_), Type::Mat4)
             | (Value::Text(_), Type::Str)
     ) || ty == Type::Dynamic
 }

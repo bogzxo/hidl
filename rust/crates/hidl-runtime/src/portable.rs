@@ -39,6 +39,9 @@ pub enum PortableValue {
     Frozen(FrozenRef),
     Buffer(BufferData),
     Task(TaskId),
+    Quat([f32; 4]),
+    /// Boxed, so that the other values stay as small as they are.
+    Mat4(Box<[f32; 16]>),
 }
 
 impl PortableValue {
@@ -98,6 +101,8 @@ impl PortableValue {
             Value::Vec2(v) => Self::Vec2(*v),
             Value::Vec3(v) => Self::Vec3(*v),
             Value::Vec4(v) => Self::Vec4(**v),
+            Value::Quat(v) => Self::Quat(**v),
+            Value::Mat4(v) => Self::Mat4(Box::new(**v)),
             Value::List(h) => {
                 let mut out = Vec::new();
                 for item in heap.list(*h)? {
@@ -171,6 +176,8 @@ impl PortableValue {
             Self::Vec2(v) => Value::Vec2(v),
             Self::Vec3(v) => Value::Vec3(v),
             Self::Vec4(v) => Value::Vec4(std::rc::Rc::new(v)),
+            Self::Quat(v) => Value::Quat(std::rc::Rc::new(v)),
+            Self::Mat4(v) => Value::Mat4(v.into()),
             Self::List(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for item in items {
@@ -352,6 +359,18 @@ impl PortableValue {
                 out.extend(id.spawn_tick.to_le_bytes());
                 out.extend(id.spawn_seq.to_le_bytes());
             }
+            Self::Quat(v) => {
+                out.push(26);
+                for x in v {
+                    out.extend(x.to_bits().to_le_bytes());
+                }
+            }
+            Self::Mat4(v) => {
+                out.push(27);
+                for x in v.iter() {
+                    out.extend(x.to_bits().to_le_bytes());
+                }
+            }
         }
     }
 
@@ -371,6 +390,7 @@ impl PortableValue {
                     + fields.len() * 16
             }
             Self::Frozen(fr) => fr.segment.byte_size(),
+            Self::Mat4(_) => size_of::<[f32; 16]>(),
             _ => 16,
         }
     }

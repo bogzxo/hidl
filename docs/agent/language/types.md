@@ -64,6 +64,26 @@ compares the type of the element and faults with V002 when it differs.
 
 Loose files compile as before and none of this applies to them.
 
+## Unknown members
+
+In the same files a member that the type of its receiver does not have is
+T010, reported at the name, with a suggestion where there is a close one:
+`list<int> has no member 'remove_at'. Did you mean 'remove'?` Without this
+check the access would fault with V004 when the line runs. It covers `list<T>`,
+text, `Buffer<T>`, tasks, vectors, tuples, shapes, enums and sealed classes,
+and assignments as well as reads.
+
+A name is accepted when the type does not say everything the value has:
+`dynamic`, maps, frozen values, open shapes, behaviours, and classes that are
+open, abstract or have a base.
+
+## Awaiting a time
+
+`await 30fr`, `await 500ms` and `await 2s` wait that long and give null, as
+`await wait(30fr)` does. So does a variable, field or other expression that
+holds a frame count or duration, also behind `dynamic`. What a call gives back
+is its result, so `await cooldown()` is the duration `cooldown` returned.
+
 ## Scalars and dimensions
 
 - The owner chose int for 1, float for 1.0 and explicit f32 for narrow

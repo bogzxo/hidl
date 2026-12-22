@@ -166,3 +166,31 @@ types and defaults. A changed class hierarchy rejects the swap.
    later omitted defaults, replace lists atomically, then fill remaining
    defaults. This requires retaining presence metadata for layered inputs.
    See [settings](examples/settings.hor) and [moves](examples/moves.hor).
+
+## The 3D world
+
+A project is 3D if one of its documents starts with `scene 3d` or `prefab 3d`. Only then do its scripts
+see `physics3d`, `pipeline3d` and the types of the 3D engine, such as `CharacterBody3D` and `Hit3D`.
+A script's own declaration of such a name wins over the engine's. All of it stands in one table,
+`hidl-compiler/src/gameplay/schema/`, which the compiler, `hidl check` and the editor share.
+
+What `me`, `nodes` and `scene` mean depends on the document a behaviour is written for or attached in:
+
+| Expression | Type |
+| --- | --- |
+| `me.transform.at`, `.rotation`, `.orientation`, `.forward` | `vec3`, `vec3` in degrees, `quat`, `vec3` |
+| `me.body` | The component of that name on the entity, or what `expects` says |
+| `nodes.Pivot.arm.length` | The entity below `me`, its component, the type of the field |
+| `physics3d.raycast(...)` | `Hit3D?`, so check it for `null` first |
+| `pipeline3d.gi` | One of the names in the table |
+
+An unknown member is an error, and so is a write to one that can only be read. A behaviour without a
+target, or with one that isn't found, keeps dynamic nodes. If a behaviour is in several documents that
+differ in a component, that component stays dynamic.
+
+Two annotations tell more about a parameter or a field of a component:
+
+| Annotation | On | Checked |
+| --- | --- | --- |
+| `@color` | `vec3` or `vec4` | The type |
+| `@asset("model")`, or `"texture"`, `"sound"`, `"prefab"`, `"material"` | `text` | The type, the kind, and that the default names a file of the project |

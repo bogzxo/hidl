@@ -60,7 +60,16 @@ type Tree = BTreeMap<String, Namespace>;
 pub fn resolve_packages<'a>(
     inputs: &[Package<'_, 'a>],
 ) -> Result<Resolution<'a>, Vec<ManifestError>> {
-    resolve_packages_inner(inputs, |_| None, false)
+    resolve_packages_inner(inputs, |_| None, false, &[])
+}
+
+/// With names the host provides to every package, as [`resolve_with_effects`](crate::resolve_with_effects)
+/// has them. Those of a Horizon project are its [`host_names`](crate::gameplay::schema::host_names).
+pub fn resolve_packages_with_effects<'a>(
+    inputs: &[Package<'_, 'a>],
+    effects: &[&'static str],
+) -> Result<Resolution<'a>, Vec<ManifestError>> {
+    resolve_packages_inner(inputs, |_| None, false, effects)
 }
 
 /// Keep recovered declarations available to editors. Diagnostics still block compilation.
@@ -68,13 +77,23 @@ pub fn resolve_packages_cached<'a, 'p>(
     inputs: &[Package<'_, 'a>],
     lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
 ) -> Result<Resolution<'a>, Vec<ManifestError>> {
-    resolve_packages_inner(inputs, lookup, true)
+    resolve_packages_cached_with_effects(inputs, lookup, &[])
+}
+
+/// [`resolve_packages_cached`] with names the host provides.
+pub fn resolve_packages_cached_with_effects<'a, 'p>(
+    inputs: &[Package<'_, 'a>],
+    lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
+    effects: &[&'static str],
+) -> Result<Resolution<'a>, Vec<ManifestError>> {
+    resolve_packages_inner(inputs, lookup, true, effects)
 }
 
 fn resolve_packages_inner<'a, 'p>(
     inputs: &[Package<'_, 'a>],
     lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
     recover: bool,
+    effects: &[&'static str],
 ) -> Result<Resolution<'a>, Vec<ManifestError>> {
     let (manifests, input) = manifest::collect(inputs)?;
     let valid_paths = input.iter().all(|(path, _, _)| path.is_some());
@@ -160,7 +179,8 @@ fn resolve_packages_inner<'a, 'p>(
         }
     }
     out.groups = (0..out.files.len()).map(|i| vec![i]).collect();
-    walk::resolve_files(&mut out, scopes, &[]);
+    out.effects = effects.to_vec();
+    walk::resolve_files(&mut out, scopes, effects);
     initialization(&mut out);
     visibility::check(&mut out, &project);
     out.project = Some(project);

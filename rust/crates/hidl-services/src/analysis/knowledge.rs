@@ -176,6 +176,16 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
         "Restrict an integer or frame field to an inclusive range",
     ),
     (
+        "color",
+        "color",
+        "Show a vec3 or vec4 as a colour, in the Inspector and in documents",
+    ),
+    (
+        "asset",
+        "asset(\"${1|model,texture,sound,prefab,material|}\")",
+        "Let a text name a file of the project. Its default has to exist",
+    ),
+    (
         "primary",
         "primary",
         "Mark the unnamed primary field of a shape (SD32)",

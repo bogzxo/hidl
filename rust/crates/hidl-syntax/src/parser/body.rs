@@ -14,8 +14,13 @@ impl<'a> Parser<'a> {
             N::Scene
         } else {
             self.bump();
+            if matches!(self.word(), "2d" | "3d") {
+                self.bump();
+            }
             N::Prefab
         };
+        // As Horizon reads it, whether entities or a `{` follow.
+        self.eat(";");
         // `scene 2d settings { ... }` is an unnamed scene that starts with its settings block.
         let name = if self.kind() == K::Word
             && self.look(1) == "{"
@@ -104,7 +109,9 @@ impl<'a> Parser<'a> {
                 let newline_sep = (world || p.in_world)
                     && p.last <= p.span().start
                     && p.src[p.last..p.span().start].contains(['\n', '\r']);
-                if last_is_block || newline_sep {
+                // `{ shape: box size: (1, 2, 1) }`, as Horizon reads it.
+                let next_field = (world || p.in_world) && p.kind() == K::Word && p.look(1) == ":";
+                if last_is_block || newline_sep || next_field {
                     p.eat(",");
                 } else if !p.at("}") && !p.comma("}") {
                     p.missing(",", None);

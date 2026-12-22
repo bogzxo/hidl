@@ -16,6 +16,7 @@ simple!(type_name,simple_type,Type,
     Type::Version=>"version",
     Type::Unit=>"unit", Type::Int=>"int", Type::F32=>"f32", Type::F64=>"f64",
     Type::Vec2=>"vec2", Type::Vec3=>"vec3", Type::Vec4=>"vec4",
+    Type::Quat=>"quat", Type::Mat4=>"mat4",
     Type::Task=>"task", Type::Frozen=>"frozen",
     Type::Str=>"str", Type::Bool=>"bool", Type::Null=>"null", Type::Dynamic=>"dynamic");
 simple!(op_name,simple_op,Op,
@@ -23,9 +24,9 @@ simple!(op_name,simple_op,Op,
     Op::Null=>"null", Op::Neg=>"neg", Op::Not=>"not",
     Op::Widen=>"widen", Op::Copy=>"copy", Op::Box=>"box", Op::Guard=>"guard", Op::CastNum=>"cast.num", Op::IsNull=>"isnull",
     Op::Format=>"format", Op::Call=>"call", Op::CallDyn=>"call.dyn",
-    Op::Vec2=>"vec2", Op::Vec3=>"vec3", Op::Vec4=>"vec4", Op::BufLen=>"buf.len",
+    Op::Vec2=>"vec2", Op::Vec3=>"vec3", Op::Vec4=>"vec4", Op::Quat=>"quat", Op::Mat4=>"mat4", Op::BufLen=>"buf.len",
     Op::ListNew=>"list.new", Op::ListLen=>"list.len", Op::ListPush=>"list.push", Op::ListPop=>"list.pop", Op::ListCopy=>"list.copy",
-    Op::List=>"list", Op::IndexFromEnd=>"index.end", Op::Wait=>"wait", Op::WaitWithin=>"wait.within", Op::Yield=>"yield",Op::TryYield=>"tryyield",Op::TryEnter=>"try.enter",Op::TryLeave=>"try.leave",
+    Op::List=>"list", Op::IndexFromEnd=>"index.end", Op::Wait=>"wait", Op::Awaitable=>"awaitable", Op::WaitWithin=>"wait.within", Op::Yield=>"yield",Op::TryYield=>"tryyield",Op::TryEnter=>"try.enter",Op::TryLeave=>"try.leave",
     Op::SpawnThreadDyn=>"spawn.dyn", Op::Freeze=>"freeze", Op::TaskAll=>"task.all", Op::TaskRace=>"task.race",
     Op::Object=>"object",Op::Map=>"map",Op::Core=>"core",Op::Put=>"put",Op::Spread=>"spread",Op::Push=>"push",Op::Entries=>"entries",
     Op::Index=>"index", Op::ReadCell=>"read", Op::WriteCell=>"write",Op::Vector=>"vector");
@@ -128,6 +129,7 @@ fn opcode(op: &Op) -> String {
         Op::StoreSlot { class_id, slot } => format!("storeslot:{class_id}:{slot}"),
         Op::CallStatic { target } => format!("call.static:{target}"),
         Op::VecLane(lane) => format!("veclane:{lane}"),
+        Op::Spatial(op) => format!("spatial:{}", op.name()),
         Op::BufLoad { elem, unchecked } => {
             format!("buf.load:{}:{}", elem.as_str(), u8::from(*unchecked))
         }
@@ -360,6 +362,8 @@ fn parse_type(s: &str) -> Option<Type> {
                     "vec2" => Element::Vec2,
                     "vec3" => Element::Vec3,
                     "vec4" => Element::Vec4,
+                    "quat" => Element::Quat,
+                    "mat4" => Element::Mat4,
                     _ => return None,
                 })
             })
@@ -452,6 +456,7 @@ fn parse_op(s: &str) -> Option<Op> {
             target: FnId(number(x, 'f')?),
         },
         "veclane" => Op::VecLane(x.parse().ok()?),
+        "spatial" => Op::Spatial(SpatialOp::parse(x)?),
         "buf.load" => {
             let (el, unc) = x.split_once(':')?;
             Op::BufLoad {

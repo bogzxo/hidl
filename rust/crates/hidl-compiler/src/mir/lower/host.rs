@@ -1,0 +1,178 @@
+//! What the engine gives a behaviour of a 3D project has the types its
+//! [`schema`](crate::gameplay::schema) says. A value that is read from it is
+//! checked once, and what follows is arithmetic on numbers and vectors.
+use super::*;
+use crate::gameplay::schema::{D3, Member, MemberKind, NAMES_3D};
+
+/// Functions of the engine's prelude that give an `f32` for any numbers.
+const FLOATS: [&str; 3] = ["sqrt", "lerp", "move_toward"];
+
+fn named(members: &'static [Member], name: &str) -> Option<&'static Member> {
+    members.iter().find(|m| m.name == name)
+}
+
+impl Body<'_, '_, '_> {
+    /// The type of the engine that `id` has, if it is one of its names or
+    /// something they lead to.
+    fn host_type(&self, id: NodeId) -> Option<&'static str> {
+        let ast = &self.file.ast;
+        let node = &ast.nodes[id];
+        let text = |span: Option<Span>| span?.text(self.file.source);
+        match node.kind {
+            N::Name if self.target(id).is_err() => {
+                let name = text(Some(node.span))?;
+                Some(D3.root(name)?.name)
+            }
+            N::Name => self.host_type(self.constant(id)?),
+            N::Member if text(node.operator) == Some(".") => {
+                let (of, name) = (self.host_type(node.children[0])?, text(node.name)?);
+                // What may be `null` is a fault here if it is, whatever type it has.
+                let member = match of.trim_end_matches('?') {
+                    // Entities by name.
+                    "nodes" | "scene" => return Some("Entity"),
+                    "me" => {
+                        if let Some(sibling) = self.sibling(name) {
+                            return Some(sibling);
+                        }
+                        named(D3.root(of)?.members, name)?
+                    }
+                    of => {
+                        let members = D3.shape(of).or_else(|| D3.root(of).map(|r| r.members));
+                        named(members?, name)?
+                    }
+                };
+                (member.kind == MemberKind::Field).then_some(member.ty)
+            }
+            N::Call => {
+                let callee = node.children[0];
+                let target = &ast.nodes[callee];
+                if target.kind == N::Name {
+                    let known = self.cx.builtins.get(&(self.index, callee))?;
+                    return FLOATS.contains(known).then_some("float");
+                }
+                if target.kind != N::Member || text(target.operator) != Some(".") {
+                    return None;
+                }
+                let of = self.host_type(target.children[0])?;
+                let members = D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?;
+                let method = named(members, text(target.name)?)?;
+                (method.kind == MemberKind::Method).then_some(method.ty)
+            }
+            _ => None,
+        }
+    }
+
+    /// The component a behaviour expects beside it under this name.
+    fn sibling(&self, name: &str) -> Option<&'static str> {
+        let mut id = self.id;
+        while let Some(parent) = self.cx.module.functions[id].parent {
+            id = parent;
+        }
+        let owner = self.cx.res.frames.get(id.0 as usize)?.owner;
+        let ast = &self.file.ast;
+        let field = ast.nodes[owner]
+            .children
+            .iter()
+            .filter(|&&c| ast.nodes[c].kind == N::Contract)
+            .flat_map(|&c| &ast.nodes[c].children)
+            .find(|&&f| ast.nodes[f].name.and_then(|s| s.text(self.file.source)) == Some(name))?;
+        Some(D3.component(crate::gameplay::type_of(ast, *field)?)?.name)
+    }
+
+    /// What a `let` of one name was made from, as in `let hit = physics3d.raycast(..)`.
+    fn constant(&self, id: NodeId) -> Option<NodeId> {
+        let binding = self.cx.res.binding(self.target(id).ok()?);
+        let ast = &self.file.ast;
+        let node = ast.nodes.get(binding.node).filter(|_| binding.site.file == self.index)?;
+        let named = node.name?.text(self.file.source)? == binding.name;
+        (node.kind == N::Let && named).then(|| node.children.last().copied()).flatten()
+    }
+
+    /// The function `call` calls, if it is one of the engine's: `physics3d.raycast` or a method of a component.
+    fn host_method(&self, call: &hidl_syntax::Node) -> Option<&'static Member> {
+        let ast = &self.file.ast;
+        let callee = *call.children.first()?;
+        if let Some(name) = self.cx.builtins.get(&(self.index, callee)) {
+            let (root, name) = name.split_once('.')?;
+            return named(D3.root(root)?.members, name);
+        }
+        let callee = &ast.nodes[callee];
+        if callee.kind != N::Member || !self.in_3d() {
+            return None;
+        }
+        let name = callee.name?.text(self.file.source)?;
+        let of = *callee.children.first()?;
+        let mut methods = match self.host_type(of) {
+            Some(of) => return named(D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?, name),
+            // Something beside or below an entity by the name it has in its document.
+            None if ast.nodes[of].kind == N::Member => {
+                let entity = self.host_type(ast.nodes[of].children[0])?;
+                if !matches!(entity.trim_end_matches('?'), "me" | "Entity") {
+                    return None;
+                }
+                D3.components.iter().flat_map(|c| c.members)
+            }
+            None => return None,
+        };
+        methods.find(|m| m.name == name && m.kind == MemberKind::Method)
+    }
+
+    /// Whether the engine's 3D names are there.
+    fn in_3d(&self) -> bool {
+        NAMES_3D.iter().all(|name| self.cx.res.effects.contains(name))
+    }
+
+    /// How many optional arguments a call of the engine's function, such as `physics3d.raycast`, leaves out.
+    /// What it leaves out by mistake is reported as it is for any function.
+    pub(super) fn absent_arguments(&self, call: &hidl_syntax::Node) -> usize {
+        let Some(method) = self.host_method(call) else { return 0 };
+        let given = call.children.len() - 1;
+        let needed = method.params.iter().filter(|p| !p.optional).count();
+        if given < needed { 0 } else { method.params.len().saturating_sub(given) }
+    }
+
+    /// A call with `null` for the arguments it leaves out, because a function of the engine has a fixed number.
+    pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], absent: usize, span: Span) -> Result<Value> {
+        let mut args = Args::new();
+        args.push(callee);
+        for &arg in given {
+            let arg = &self.file.ast.nodes[arg];
+            if arg.children.len() != 1 {
+                return Err("named or positioned argument");
+            }
+            args.push(self.expr(arg.children[0], Some(Type::Dynamic))?);
+        }
+        for _ in 0..absent {
+            let null = self.emit(Op::Null, &[], Type::Null, span)?;
+            args.push(self.coerce(null, Type::Dynamic, span)?);
+        }
+        self.emit(Op::CallDyn, &args, Type::Dynamic, span)
+    }
+
+    /// `value`, which `id` read from the engine, with the type it has there.
+    pub(super) fn host_value(&mut self, id: NodeId, value: Value) -> Result<Value> {
+        if self.builder.ty(value)? != Type::Dynamic
+            || !self.in_3d()
+            || !self.behaves()
+        {
+            return Ok(value);
+        }
+        let ty = match self.host_type(id) {
+            Some("float") => Type::F32,
+            Some("int") => Type::Int,
+            Some("bool") => Type::Bool,
+            Some("vec2") => Type::Vec2,
+            Some("vec3") => Type::Vec3,
+            Some("vec4") => Type::Vec4,
+            Some("quat") => Type::Quat,
+            Some("mat4") => Type::Mat4,
+            _ => return Ok(value),
+        };
+        let span = self.file.ast.nodes[id].span;
+        // A script may have put another number there.
+        if ty == Type::F32 {
+            return self.emit(Op::CastNum, &[value], ty, span);
+        }
+        self.coerce(value, ty, span)
+    }
+}

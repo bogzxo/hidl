@@ -415,7 +415,7 @@ impl<'a> Parser<'a> {
             self.semi();
             self.end(m, if using { N::Using } else { N::Import });
         }
-        let world = self.at("scene") && matches!(self.look(1), "2d" | "3d")
+        let world = (self.at("scene") || self.at("prefab")) && matches!(self.look(1), "2d" | "3d")
             || self.at("prefab") && matches!(self.look(1), "{" | "entity" | ";" | "")
             || self.at("prefab") && self.look(2) == "{";
         if world {

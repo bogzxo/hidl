@@ -21,7 +21,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Source spelling of a type, for diagnostics.
-    fn spelled(&self, ty: Type) -> String {
+    pub(super) fn spelled(&self, ty: Type) -> String {
         let module = &self.cx.module;
         match ty {
             Type::Str => "text".into(),
@@ -33,6 +33,9 @@ impl Body<'_, '_, '_> {
             Type::Vec2 => "vec2".into(),
             Type::Vec3 => "vec3".into(),
             Type::Vec4 => "vec4".into(),
+            Type::Quat => "quat".into(),
+            Type::Mat4 => "mat4".into(),
+            Type::Dynamic => "dynamic".into(),
             Type::Motion => "motion".into(),
             Type::Measure(unit) => unit.suffix().into(),
             Type::Class(id) => module.classes[id as usize].name.clone(),
@@ -43,6 +46,15 @@ impl Body<'_, '_, '_> {
             }
             Type::List(Element::U8) => "list<u8>".into(),
             Type::List(el) => format!("list<{}>", self.spelled(el.ty())),
+            Type::Buffer(Element::U8) => "Buffer<u8>".into(),
+            Type::Buffer(el) => format!("Buffer<{}>", self.spelled(el.ty())),
+            Type::Task => "Task".into(),
+            Type::Tuple => "tuple".into(),
+            Type::Product(id) => {
+                let items = module.products[id as usize].iter();
+                let items: Vec<_> = items.map(|&ty| self.spelled(ty)).collect();
+                format!("({})", items.join(", "))
+            }
             Type::Func(_) => "a function".into(),
             Type::Unit => "nothing".into(),
             _ => "a value of another type".into(),

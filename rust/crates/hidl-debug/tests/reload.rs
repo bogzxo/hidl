@@ -189,3 +189,30 @@ fn paused_old_frame_finishes_before_publication() {
         .unwrap();
     assert_eq!(tick(&mut vm), Value::Int(8));
 }
+
+#[test]
+fn a_script_of_a_3d_project_reloads() {
+    use hidl_compiler::{bytecode::compile_resolved, gameplay::schema::host_names, resolve_with_effects};
+    const USES: &str = "func ground()=>physics3d.raycast(vec3(0.0,1.0,0.0),vec3(0.0,-1.0,0.0),2.0);func tick()=>1;";
+    const PLAIN: &str = "func tick()=>1;";
+    let document = Module { path: "bundle.scene.hor", source: "scene 3d" };
+    let load = |modules: &[Module<'_>], is_3d| {
+        let resolution = resolve_with_effects(modules, host_names(is_3d));
+        let mut vm = Vm::load(compile_resolved(&resolution, Profile::Dev).unwrap()).unwrap();
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        vm
+    };
+    let script = |source| Module { path: "match.hor", source };
+    // It uses the names already, or its bundle says that it is 3D and it starts to use them.
+    for mut vm in [load(&[script(USES)], true), load(&[document, script(PLAIN)], true)] {
+        assert_eq!(tick(&mut vm), Value::Int(1));
+        for n in [2, 3] {
+            let change = prepare(&vm, "match.hor", &USES.replace("=>1;", &format!("=>{n};"))).unwrap();
+            vm.apply_reload(change).unwrap();
+            assert_eq!(tick(&mut vm), Value::Int(n));
+        }
+    }
+    // Any other project still doesn't have them.
+    assert!(prepare(&load(&[script(PLAIN)], false), "match.hor", USES).is_err());
+}

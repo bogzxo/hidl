@@ -24,6 +24,10 @@ pub enum Capability {
 
 /// Empty by default. The pure library cannot reach the file system, the network,
 /// processes, the environment, the clock, entropy, native libraries or the UI.
+///
+/// Without the crate's `system` feature only the pure library and `sys` exist.
+/// The other grants then add nothing, and a script that uses them faults as if
+/// they had not been granted.
 #[derive(Default)]
 #[non_exhaustive]
 pub struct Capabilities {
@@ -118,6 +122,7 @@ macro_rules! exports {
     }
 }
 mod archive;
+#[cfg(feature = "system")]
 mod clock;
 mod collections;
 pub mod color;
@@ -125,30 +130,43 @@ mod compress;
 mod crypto;
 mod csv_codec;
 mod data;
+#[cfg(feature = "system")]
 pub mod env;
+#[cfg(feature = "system")]
 mod ffi;
+#[cfg(feature = "system")]
 mod fs;
 mod hor;
+#[cfg(feature = "system")]
 mod http_client;
+#[cfg(feature = "system")]
 mod http_server;
 mod io;
 mod json;
 pub mod math;
+#[cfg(feature = "system")]
 mod net;
 mod path;
+#[cfg(feature = "system")]
 mod process;
 mod regex_mod;
+pub mod spatial;
 mod support;
 pub mod sys;
 mod toml_codec;
+#[cfg(feature = "system")]
 pub mod ui;
+#[cfg(feature = "system")]
 pub mod ui_render;
+#[cfg(feature = "system")]
 mod ws;
 
+#[cfg(feature = "system")]
 pub use http_server::{run_event_loop, run_event_loop_with};
 pub use support::Limits;
 
 /// Root used to resolve `ffi.plugin(name)` and relative plugin paths.
+#[cfg(feature = "system")]
 pub fn set_project_root(root: Option<std::path::PathBuf>) {
     support::set_project_root(root);
 }
@@ -197,14 +215,23 @@ const MODULES: &[Module] = &[
     module!(regex_mod),
     module!(crypto),
     module!(path),
+    #[cfg(feature = "system")]
     module!(fs),
+    #[cfg(feature = "system")]
     module!(clock),
+    #[cfg(feature = "system")]
     module!(env),
+    #[cfg(feature = "system")]
     module!(process),
+    #[cfg(feature = "system")]
     module!(net, handles),
+    #[cfg(feature = "system")]
     module!(http_client),
+    #[cfg(feature = "system")]
     module!(http_server, handles),
+    #[cfg(feature = "system")]
     module!(ws, handles),
+    #[cfg(feature = "system")]
     module!(ffi, handles),
 ];
 
@@ -225,6 +252,7 @@ pub fn exports() -> impl Iterator<Item = Export> {
         .flatten()
         .copied()
 }
+#[cfg(feature = "system")]
 pub fn ui_exports() -> impl Iterator<Item = Export> {
     ui::FUNCTIONS
         .iter()
@@ -245,6 +273,7 @@ pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
             .flat_map(|&(_, exports)| exports)
             .copied(),
     );
+    #[cfg(feature = "system")]
     if capabilities.ui {
         funcs.extend(ui_exports());
     }
@@ -298,11 +327,12 @@ fn entry(export: Export, requires: &'static [Capability]) -> CatalogEntry {
 /// Every standard-library function, the earlier `core.*` ones included, in a stable order.
 pub fn catalog() -> Vec<CatalogEntry> {
     let core = CORE.iter().copied().flatten().map(|&e| entry(e, &[]));
-    let ui = ui_exports().map(|e| entry(e, &[Capability::Ui]));
+    #[cfg(feature = "system")]
+    let core = core.chain(ui_exports().map(|e| entry(e, &[Capability::Ui])));
     let modules = groups().flat_map(|&(requires, exports)| {
         exports.iter().map(move |&export| entry(export, requires))
     });
-    core.chain(ui).chain(modules).collect()
+    core.chain(modules).collect()
 }
 
 /// Handle kinds and their `(method, export)` tables, for editor member completion.
@@ -387,7 +417,10 @@ mod tests {
         let undocumented: Vec<_> = exported.difference(&documented).collect();
         let unknown: Vec<_> = documented.difference(&exported).collect();
         assert!(undocumented.is_empty(), "no documentation: {undocumented:?}");
-        assert!(unknown.is_empty(), "no such export: {unknown:?}");
+        // The documentation is the same without the functions of `system`.
+        if cfg!(feature = "system") {
+            assert!(unknown.is_empty(), "no such export: {unknown:?}");
+        }
     }
 
     #[test]

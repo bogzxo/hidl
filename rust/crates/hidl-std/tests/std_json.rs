@@ -148,6 +148,7 @@ fn bad_input_faults_and_try_parse_returns_null() {
     }
 }
 
+#[cfg(feature = "system")]
 #[test]
 fn files_need_the_fs_capability() {
     let dir = tempfile::tempdir().unwrap();

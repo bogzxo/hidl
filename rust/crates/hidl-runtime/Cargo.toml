@@ -6,7 +6,7 @@ publish.workspace = true
 
 [features]
 default = ["vm"]
-vm = ["dep:hidl-compiler"]
+vm = ["dep:hidl-compiler", "dep:libm"]
 aot = []
 bindings = []
 vm-stats = ["vm"]
@@ -15,9 +15,20 @@ staging = ["vm","bindings"]
 
 [dependencies]
 hidl-compiler = { path = "../hidl-compiler", optional = true }
+# The trigonometry of `quat` and `mat4`: the same pinned version as `core.math`.
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"], optional = true }
+
+# The tiers `benches/spatial.rs` compares.
+[dev-dependencies]
+hidl-aot = { path = "../hidl-aot" }
+hidl-native = { path = "../hidl-native" }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "spatial"
+harness = false
 
 [[bench]]
 name = "vectors"

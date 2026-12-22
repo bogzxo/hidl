@@ -315,8 +315,32 @@ entity Parent: prefabs.player {
     assert_eq!(header.kind, N::Prefab);
     assert_eq!(header.name.unwrap().text(prefab), Some("Player"));
     clean("scene 3d { entity Camera {} }");
+    for header in ["prefab", "prefab 2d", "prefab 3d", "prefab 3d;", "scene 3d", "scene 2d;"] {
+        let source = format!("{header}\nentity Root {{ at: (0, 1, 0) }}");
+        let ast = clean(&source);
+        clean(&format!("{header} {{ entity Root {{}} }}"));
+        let root = &ast.nodes[ast.nodes[ast.root].children[0]];
+        assert_eq!(root.kind, if header.starts_with("scene") { N::Scene } else { N::Prefab }, "{header}");
+        assert_eq!(ast.nodes[root.children[0]].kind, N::Entity, "{header}");
+    }
     let bad = "prefab { entity Root { Sprite sprite {} entity sprite {} } }";
     let errors = parse(bad, FULL).errors;
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].span.text(bad), Some("sprite"));
+}
+
+#[test]
+fn fields_of_a_world_document_need_no_comma() {
+    let kinds = |source: &str| clean(source).nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
+    let commas = "prefab 3d\nentity A { B b { shape: box, size: (1, 2, -1), mask: [1, 2], on: true }, tag: x }";
+    let none = "prefab 3d\nentity A { B b { shape: box size: (1, 2, -1) mask: [1, 2] on: true } tag: x }";
+    assert_eq!(kinds(commas), kinds(none));
+    // Only a field may follow, and only here.
+    for bad in [
+        "prefab 3d\nentity A { B b { shape: box 3 } }",
+        "prefab 3d\nentity A { B b { shape: box size } }",
+        "let a = { x: 1 y: 2 };",
+    ] {
+        assert!(parse(bad, FULL).errors.iter().any(|e| e.code == "P002"), "{bad}");
+    }
 }

@@ -1,0 +1,207 @@
+//! Behaviours read their world through values without a type. They run natively
+//! all the same, and do what the interpreter does.
+use super::*;
+use hidl_compiler::{gameplay::Lifecycle, mir::FnId};
+use hidl_runtime::{Handle, Object};
+
+const SOURCE: &str = include_str!("../fixtures/behaviours.hor");
+
+fn number(v: &Value) -> f32 {
+    match v {
+        Value::F32(x) => *x,
+        Value::F64(x) => *x as f32,
+        Value::Int(x) => *x as f32,
+        v => panic!("{v:?} is no number"),
+    }
+}
+
+struct Scene {
+    vm: Vm,
+    walker: Handle<Object>,
+    seen: Vec<Handle<Object>>,
+}
+
+impl Scene {
+    fn new(mut vm: Vm, constructor: FnId) -> Self {
+        // The mathematics a host adds, which scripts call by a bare name.
+        const NAMES: &[(&str, &str)] = &[("a", "f64"), ("b", "f64"), ("c", "f64")];
+        macro_rules! math {
+            ($($name:literal $count:literal $f:expr;)*) => {$(
+                vm.bindings_mut()
+                    .install_stateless_effect($name, &NAMES[..$count], "f64", |_, _, args| {
+                        let f: fn(&[Value]) -> f32 = $f;
+                        Ok(Value::F32(f(args)))
+                    })
+                    .unwrap();
+            )*};
+        }
+        math! {
+            "sqrt" 1 |x| number(&x[0]).sqrt();
+            "length" 1 |x| x[0].lanes().unwrap().iter().map(|x| x * x).sum::<f32>().sqrt();
+            "clamp" 3 |x| number(&x[0]).clamp(number(&x[1]), number(&x[2]));
+            "move_toward" 3 |x| {
+                let [from, to, by] = [0, 1, 2].map(|i| number(&x[i]));
+                from + (to - from).clamp(-by, by)
+            };
+        }
+        let mut make = |name: &str| {
+            let id = vm.program().lookup(PATH, name).unwrap();
+            let Ok(Value::Object(h)) = vm.call(id, &[]) else {
+                panic!("{name}: {:?}", vm.fault());
+            };
+            h
+        };
+        let seen = ["make_me", "make_input", "make_nodes"].map(&mut make).to_vec();
+        // An image does not say what a behaviour is, so call its constructor:
+        // three parameters left to their defaults, and the world.
+        let world = vm.heap_mut().alloc_object().unwrap();
+        for (name, &h) in ["me", "input", "nodes"].iter().zip(&seen) {
+            vm.heap_mut().set_field(world, name, Value::Object(h)).unwrap();
+        }
+        let mut args = vec![Value::Null; 3];
+        args.extend(vec![Value::Bool(false); 3]);
+        args.push(Value::Object(world));
+        let Ok(Value::Object(walker)) = vm.call(constructor, &args) else {
+            panic!("{:?}", vm.fault());
+        };
+        Self { vm, walker, seen }
+    }
+    fn hook(&mut self, hook: Lifecycle, args: &[Value]) -> String {
+        let result = self.vm.call_lifecycle(self.walker, hook, args);
+        self.describe(result.map_err(|e| format!("{e:?}")))
+    }
+    fn method(&mut self, name: &str, args: &[Value]) -> String {
+        let fields = self.vm.heap().object(self.walker).unwrap();
+        let Some(&Value::Closure(method)) = fields.get(name) else {
+            panic!("no method {name}");
+        };
+        let result = self.vm.call_closure(method, args);
+        self.describe(result.map_err(|e| format!("{e:?}")))
+    }
+    /// The result or the fault, and everything the behaviour can change.
+    fn describe(&mut self, result: Result<Value, String>) -> String {
+        let fault = self.vm.fault().map(|f| {
+            let span = f.site.span;
+            format!("{:?} at {}..{} line {}", f.reason, span.start, span.end, f.line)
+        });
+        let result = match (fault, result) {
+            (Some(fault), _) => fault,
+            (None, Ok(v)) => self.deep(&v, 3),
+            (None, Err(e)) => e,
+        };
+        let world: Vec<String> = [self.walker]
+            .iter()
+            .chain(&self.seen)
+            .map(|&h| self.deep(&Value::Object(h), 3))
+            .collect();
+        format!("{result} | {}", world.join(" | "))
+    }
+    fn deep(&self, v: &Value, depth: usize) -> String {
+        match v {
+            Value::Closure(_) => "function".into(),
+            Value::Object(_) if depth == 0 => "object".into(),
+            Value::Object(h) => {
+                let fields = self.vm.heap().object(*h).unwrap();
+                let fields = fields.iter().filter(|(_, v)| !matches!(v, Value::Closure(_)));
+                let fields = fields.filter(|(k, _)| !k.as_str().starts_with('$'));
+                let fields: Vec<_> = fields
+                    .map(|(k, v)| format!("{}: {}", k.as_str(), self.deep(v, depth - 1)))
+                    .collect();
+                format!("{{{}}}", fields.join(", "))
+            }
+            v => show(&self.vm, v),
+        }
+    }
+}
+
+/// The same calls on the interpreter, the JIT and an image.
+fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
+    let walker = &t.program.gameplay().behaviours[0];
+    let mut jit = t.vm();
+    assert!(t.jit.install(&mut jit));
+    let mut image = t.image_vm();
+    assert!(t.image.install(&mut image));
+    let [vm, jit, image] = [t.vm(), jit, image].map(|vm| {
+        let mut scene = Scene::new(vm, walker.constructor);
+        let mut out = vec![scene.hook(Lifecycle::Ready, &[])];
+        for (name, args) in calls {
+            out.push(match *name {
+                "fixed_tick" => scene.hook(Lifecycle::FixedTick, args),
+                name => scene.method(name, args),
+            });
+        }
+        out
+    });
+    for (i, expected) in vm.iter().enumerate() {
+        let what = i.checked_sub(1).map_or("ready", |i| calls[i].0);
+        assert_eq!(&jit[i], expected, "T1 {what}");
+        assert_eq!(&image[i], expected, "T2-S {what}");
+    }
+    vm
+}
+
+fn tiers() -> Tiers {
+    Tiers::new(SOURCE)
+}
+
+#[test]
+fn every_function_of_a_behaviour_is_native_unless_it_waits() {
+    let t = tiers();
+    let mir = t.program.mir();
+    let walker = &t.program.gameplay().behaviours[0];
+    let interpreted: Vec<_> = mir
+        .functions
+        .iter()
+        .filter(|(_, f)| f.parent == Some(walker.constructor))
+        .filter_map(|(id, f)| Some(format!("{}: {}", f.name, t.jit.unsupported(id)?)))
+        .collect();
+    assert_eq!(
+        interpreted,
+        [
+            "slow: an instruction only the interpreter runs",
+            "hands_over: a call that may await"
+        ]
+    );
+}
+
+#[test]
+fn ticks_agree() {
+    let ticks = vec![("fixed_tick", vec![Value::F32(1.0 / 60.0)]); 40];
+    let seen = check(&tiers(), &ticks);
+    assert!(seen.last().unwrap().contains("count: Int(40)"), "{}", seen[40]);
+}
+
+#[test]
+fn values_without_a_type_go_everywhere() {
+    let mut calls = Vec::new();
+    for which in 0..9 {
+        calls.push(("pick", vec![Value::Int(which)]));
+    }
+    for times in 0..7 {
+        calls.push(("swap", vec![Value::Int(times)]));
+    }
+    for value in [
+        Value::Null,
+        Value::Int(5),
+        Value::F32(f32::NAN),
+        Value::Vec3([1.0, 2.0, 3.0]),
+        Value::Text("text".into()),
+    ] {
+        calls.push(("pass", vec![value.clone(), Value::Int(20)]));
+        calls.push(("remember", vec![value]));
+    }
+    calls.push(("fall", vec![]));
+    calls.push(("deep", vec![Value::Int(30)]));
+    calls.push(("grown", vec![]));
+    check(&tiers(), &calls);
+}
+
+#[test]
+fn faults_name_the_same_place() {
+    let calls = ["missing", "not_there", "wrong", "not_a_function"].map(|name| (name, vec![]));
+    let seen = check(&tiers(), &calls);
+    for (seen, reason) in seen[1..].iter().zip(["Member(\"nowhere\")", "", "Boundary", "Invalid"]) {
+        assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
+    }
+    check(&tiers(), &[("deep", vec![Value::Int(100_000)])]);
+}

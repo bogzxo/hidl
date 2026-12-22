@@ -53,6 +53,11 @@ pub enum FrozenNode {
         start: u32,
         len: u32,
     },
+    Quat([f32; 4]),
+    /// Four `Vec4` children, the columns.
+    Mat4 {
+        start: u32,
+    },
 }
 
 /// Immutable contiguous arena backing one frozen graph.
@@ -119,6 +124,19 @@ impl FrozenSegment {
         self.0.entries.get(s..e).unwrap_or(&[])
     }
 
+    /// The lanes of a [`FrozenNode::Mat4`].
+    pub fn matrix(&self, start: u32) -> Option<[f32; 16]> {
+        let mut lanes = [0.0; 16];
+        let columns = self.child_indices(start, 4);
+        for (i, column) in lanes.chunks_exact_mut(4).enumerate() {
+            let FrozenNode::Vec4(v) = self.node(*columns.get(i)?)? else {
+                return None;
+            };
+            column.copy_from_slice(v);
+        }
+        Some(lanes)
+    }
+
     /// Deep-equal structural comparison of two nodes (used by replay / tests).
     pub fn nodes_eq(a: &FrozenRef, b: &FrozenRef) -> bool {
         if a.segment.arc_ptr() == b.segment.arc_ptr() && a.root == b.root {
@@ -150,7 +168,13 @@ impl FrozenSegment {
                 (FrozenNode::Vec3(x), FrozenNode::Vec3(y))
                     if x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits()) => {}
                 (FrozenNode::Vec4(x), FrozenNode::Vec4(y))
+                | (FrozenNode::Quat(x), FrozenNode::Quat(y))
                     if x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits()) => {}
+                (FrozenNode::Mat4 { start: s1 }, FrozenNode::Mat4 { start: s2 }) => {
+                    let columns = a.segment.child_indices(*s1, 4).iter();
+                    let others = b.segment.child_indices(*s2, 4).iter();
+                    stack.extend(columns.copied().zip(others.copied()));
+                }
                 (
                     FrozenNode::Text { start: s1, len: l1 },
                     FrozenNode::Text { start: s2, len: l2 },
@@ -269,6 +293,17 @@ impl Builder {
         Ok(idx)
     }
 
+    fn matrix(&mut self, lanes: &[f32; 16]) -> Result<FrozenNode, Trap> {
+        let mut columns = [0; 4];
+        for (i, column) in columns.iter_mut().enumerate() {
+            let lane = |j: usize| lanes[4 * i + j];
+            *column = self.push_node(FrozenNode::Vec4(std::array::from_fn(lane)))?;
+        }
+        let start = u32::try_from(self.inner.children.len()).map_err(|_| Trap::HeapLimit)?;
+        self.inner.children.extend(columns);
+        Ok(FrozenNode::Mat4 { start })
+    }
+
     fn from_heap(&mut self, heap: &Heap, val: &Value, depth: usize) -> Result<u32, Trap> {
         if depth > 512 {
             return Err(Trap::HeapLimit);
@@ -291,6 +326,8 @@ impl Builder {
             Value::Vec2(v) => FrozenNode::Vec2(*v),
             Value::Vec3(v) => FrozenNode::Vec3(*v),
             Value::Vec4(v) => FrozenNode::Vec4(**v),
+            Value::Quat(v) => FrozenNode::Quat(**v),
+            Value::Mat4(v) => self.matrix(v)?,
             Value::Text(t) => {
                 let (start, len) = self.intern(t.as_str())?;
                 FrozenNode::Text { start, len }
@@ -478,6 +515,8 @@ impl Builder {
             PortableValue::Vec2(v) => FrozenNode::Vec2(*v),
             PortableValue::Vec3(v) => FrozenNode::Vec3(*v),
             PortableValue::Vec4(v) => FrozenNode::Vec4(*v),
+            PortableValue::Quat(v) => FrozenNode::Quat(*v),
+            PortableValue::Mat4(v) => self.matrix(v)?,
             PortableValue::Text(s) => {
                 let (start, len) = self.intern(s)?;
                 FrozenNode::Text { start, len }
@@ -640,6 +679,10 @@ impl FrozenRef {
             FrozenNode::Vec2(v) => Value::Vec2(*v),
             FrozenNode::Vec3(v) => Value::Vec3(*v),
             FrozenNode::Vec4(v) => Value::Vec4(std::rc::Rc::new(*v)),
+            FrozenNode::Quat(v) => Value::Quat(std::rc::Rc::new(*v)),
+            FrozenNode::Mat4 { start } => {
+                Value::Mat4(std::rc::Rc::new(self.segment.matrix(*start)?))
+            }
             FrozenNode::Text { start, len } => {
                 Value::Text(self.segment.str_slice(*start, *len).into())
             }
@@ -805,6 +848,10 @@ impl FrozenRef {
                 FrozenNode::Vec2(v) => Value::Vec2(*v),
                 FrozenNode::Vec3(v) => Value::Vec3(*v),
                 FrozenNode::Vec4(v) => Value::Vec4(std::rc::Rc::new(*v)),
+                FrozenNode::Quat(v) => Value::Quat(std::rc::Rc::new(*v)),
+                FrozenNode::Mat4 { start } => Value::Mat4(std::rc::Rc::new(
+                    self.segment.matrix(*start).ok_or(Trap::StaleHandle)?,
+                )),
                 FrozenNode::Text { start, len } => {
                     Value::Text(self.segment.str_slice(*start, *len).into())
                 }
@@ -946,6 +993,18 @@ impl FrozenRef {
                     out.extend((k.len() as u64).to_le_bytes());
                     out.extend(k.as_bytes());
                     self.encode_node(vi, out);
+                }
+            }
+            FrozenNode::Quat(v) => {
+                out.push(23);
+                for x in v {
+                    out.extend(x.to_bits().to_le_bytes());
+                }
+            }
+            FrozenNode::Mat4 { start } => {
+                out.push(24);
+                for x in self.segment.matrix(*start).unwrap_or_default() {
+                    out.extend(x.to_bits().to_le_bytes());
                 }
             }
             FrozenNode::Map { start, len } => {

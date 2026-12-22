@@ -714,7 +714,7 @@ impl LspServer {
             .iter()
             .map(|(p, s)| hidl_compiler::Module { path: p, source: s })
             .collect();
-        let run = crate::live::sample(&modules, &path, limits);
+        let run = crate::live::sample(&modules, &path, self.analysis.is_3d(), limits);
         let telemetry = &mut self.analysis.knowledge_mut().telemetry;
         let mut live = Json::object();
         for s in &run.values {

@@ -323,8 +323,10 @@ pub enum CheckError {
     Lower(mir::LowerError),
 }
 pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&str]) -> CheckError {
-    if let mir::LowerError::Element(site, message) = err {
-        return CheckError::Diagnostics(vec![site.error("T010", message)]);
+    if let mir::LowerError::Element(site, message, suggestion) = err {
+        let mut diagnostic = site.error("T010", message);
+        diagnostic.suggestion = suggestion;
+        return CheckError::Diagnostics(vec![diagnostic]);
     }
     let mir::LowerError::Unsupported(site, reason) = err else {
         return CheckError::Lower(err);

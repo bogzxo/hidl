@@ -45,7 +45,7 @@ one header and no escaping. Each source is a complete program.
 | needs | Original dependencies. Use the current report for outstanding owners and gaps. |
 | observations | Ordered facts separated by vertical bars. For values use `selector=type:value`. Sequences preserve order. `@numeric` expands all typed rows for the id. Trap metadata includes the entry and relevant operand, type, bound or limit data. Diagnostic metadata records suggestions, related locations and recovery requirements. |
 
-The [87 SHA-256 entries](../../../rust/tests/conformance/baseline.sha256)
+The [88 SHA-256 entries](../../../rust/tests/conformance/baseline.sha256)
 cover all 52 originals, 14 draft and corpus files, 19 sections and two
 support files. Hash UTF-8 with CRLF converted to LF and retain every other
 byte, including the final newline. The runner never rewrites this file.

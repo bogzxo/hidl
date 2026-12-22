@@ -1,0 +1,347 @@
+//! What `hidl check` and the editor say about a 3D project. `fixtures/world3d` holds the character controller,
+//! its prefab and the hall of the engine's plan as they are printed there.
+use hidl_services::{Analysis, analysis::Position};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/world3d");
+const SCRIPT: &str = "scripts/CharacterController3D.hor";
+const PREFAB: &str = "prefabs/character_controller_3d.prefab.hor";
+const HALL: &str = "scenes/Hall.scene.hor";
+
+/// Runs `hidl`, and gives the exit code and everything it printed.
+fn hidl(folder: &Path, args: &[&str]) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(folder).args(args).output().unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.code().unwrap(), String::from_utf8(text).unwrap().replace("\r\n", "\n"))
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            fs::write(target, fs::read(entry.path()).unwrap()).unwrap();
+        }
+    }
+}
+
+/// A copy of the fixture to break. It is made anew for each test.
+struct Project(PathBuf);
+
+impl Project {
+    fn new(name: &str) -> Self {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("world3d_{name}"));
+        let _ = fs::remove_dir_all(&root);
+        copy(Path::new(ROOT), &root);
+        Self(root)
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        fs::write(self.0.join(file), text).unwrap();
+    }
+
+    /// Checks it with `old` replaced by `new` in a file, and puts the file back.
+    fn with(&self, file: &str, old: &str, new: &str) -> (i32, String) {
+        self.with_args(file, old, new, &["check", "."])
+    }
+
+    fn with_args(&self, file: &str, old: &str, new: &str, args: &[&str]) -> (i32, String) {
+        let path = self.0.join(file);
+        let before = fs::read_to_string(&path).unwrap();
+        assert!(before.contains(old), "{file} has no {old:?}");
+        fs::write(&path, before.replacen(old, new, 1)).unwrap();
+        let result = hidl(&self.0, args);
+        fs::write(&path, before).unwrap();
+        result
+    }
+
+    /// That this is a mistake, and that the message has each of `parts`.
+    fn refuses(&self, file: &str, old: &str, new: &str, parts: &[&str]) {
+        let (code, text) = self.with(file, old, new);
+        assert_eq!(code, 1, "{new:?} is accepted: {text}");
+        for part in parts.iter().chain([&file]) {
+            assert!(text.contains(part), "{new:?} doesn't report {part:?}: {text}");
+        }
+        assert_eq!(text.matches(": error[").count(), 1, "{new:?} reports more than itself: {text}");
+    }
+
+    fn accepts(&self, file: &str, old: &str, new: &str) {
+        let (code, text) = self.with(file, old, new);
+        assert_eq!(code, 0, "{new:?} is refused: {text}");
+    }
+}
+
+#[test]
+fn default_controller_checks_clean() {
+    assert_eq!(hidl(Path::new(ROOT), &["check", "."]), (0, "Checked 2 modules\n".into()));
+    assert_eq!(hidl(Path::new(ROOT), &["check", "--message-format", "json", "."]), (0, String::new()));
+}
+
+/// A strict project refuses arithmetic on values whose type nobody knows, in code that runs every tick. The fields
+/// of a behaviour, its `dt` and the members of the engine all have a type.
+#[test]
+fn default_controller_is_fast_enough_for_a_strict_project() {
+    let project = Project::new("strict");
+    let settings = fs::read_to_string(project.0.join("project.hor")).unwrap();
+    project.write("project.hor", &settings.replace("typing: checked", "typing: strict"));
+    assert_eq!(hidl(&project.0, &["check", "."]), (0, "Checked 2 modules\n".into()));
+    let (code, text) =
+        project.with(SCRIPT, "let velocity = me.body.velocity;", "let velocity: dynamic = me.body.velocity;");
+    assert!(code == 1 && text.contains("error[P001]"), "{text}");
+}
+
+#[test]
+fn misspelled_3d_member_is_an_error() {
+    let project = Project::new("misspelled");
+    let check = |old, new, parts: &[&str]| project.refuses(SCRIPT, old, new, parts);
+    // A field of a component, a sibling, a node, and a function of the engine.
+    check("me.hull.offset", "me.hull.ofset", &["T019", "suggestion offset"]);
+    check("me.body.on_floor()", "me.bdy.on_floor()", &["T019", "suggestion body"]);
+    check("nodes.Pivot.arm", "nodes.Pivt.arm", &["T019", "suggestion Pivot"]);
+    check("nodes.Pivot.arm.length", "nodes.Pivot.arm.lenght", &["T019", "suggestion length"]);
+    check("physics3d.raycast", "physics3d.raycst", &["T019", "suggestion raycast"]);
+    check("me.transform.at", "me.transform.att", &["T019", "suggestion at"]);
+    check("input.capture_mouse", "input.capture_mous", &["T019", "suggestion capture_mouse"]);
+    // What may be `null`, if the project is strict about that.
+    // The option makes only the checks of types strict. `typing: strict` in the project also refuses slow
+    // arithmetic (P001), see `default_controller_is_fast_enough_for_a_strict_project`.
+    let strict = |hit| {
+        project.with_args(SCRIPT, "if (hit != null) wanted = true;", hit, &["check", "--typing", "strict", "."])
+    };
+    let guarded = strict("if (hit != null) wanted = hit.distance > 0.1;");
+    assert_eq!(guarded, (0, "Checked 2 modules\n".into()));
+    let (code, text) = strict("wanted = hit.distance > 0.1;");
+    assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
+    // Calls, values and names.
+    check(", \"world\")", ", \"wrld\")", &["T019", "suggestion world"]);
+    check(", this.stand_height - this.crouch_height, \"world\")", ")", &["T010", "'distance'"]);
+    check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
+    check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
+    check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
+    check("this.show_view();", "pipeline3d.gi = \"probe\";", &["T010", "suggestion probes"]);
+    project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = \"probes\";");
+
+    let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
+    assert_eq!(json, (0, String::new()));
+}
+
+#[test]
+fn documents_are_checked() {
+    let project = Project::new("documents");
+    let check = |old, new, parts: &[&str]| project.refuses(PREFAB, old, new, parts);
+    check("slope_limit: 46", "slope_limt: 46", &["T003", "suggestion slope_limit"]);
+    check("walk_speed: 4.5", "walk_sped: 4.5", &["T003", "suggestion walk_speed"]);
+    check("Camera3D camera", "Camra3D camera", &["R001", "suggestion Camera3D"]);
+    check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "suggestion third_person"]);
+    check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
+    check("tag: player", "tag: playr", &["T019", "suggestion player"]);
+    check("layer: actors", "layer: actor", &["T019", "suggestion actors"]);
+    let blockers = "layer: \"camera_blockers\"";
+    check(blockers, "layer: \"camera_blocker\"", &["T019", "suggestion camera_blockers"]);
+    check(blockers, "layer: [world, actor]", &["T019", "suggestion actors"]);
+    check(blockers, "layer: [33]", &["T010", "33"]);
+    check(blockers, "layer: [world, all]", &["T010", "all is neither"]);
+    check(blockers, "layer: true", &["T010", "by name or by number"]);
+    check("at: (0, 1.65, 0)", "size: (0, 1.65, 0)", &["T003", "no 'size'"]);
+    // Things HIDL has in other places, and Horizon can't read here.
+    check("at: (0, 1.65, 0)", "at (0, 1.65, 0)", &["P004", "name: value"]);
+    check("at: (0, 1.65, 0)", "at: vec3(0, 1.65, 0)", &["P004", "plain values"]);
+    check("length: 4", "length: 2 + 2", &["P004", "plain values"]);
+    check("length: 4", "length => 4", &["P004", "name: value"]);
+    check("length: 4", "length: 4, length: 5", &["T003", "twice"]);
+    check("AudioListener3D ears", "AudioListener3D", &["P004", "needs a name"]);
+    project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: vec(0, 1.65, 0)");
+    let check = |old, new, parts: &[&str]| project.refuses(HALL, old, new, parts);
+    check("controller.sprint_speed", "controller.sprint_sped", &["T003", "suggestion sprint_speed"]);
+    check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "suggestion length"]);
+    check("controller.sprint_speed: 8", "remove hul", &["T019", "'hul'"]);
+    check("refresh: once", "refresh: onse", &["T010", "suggestion once"]);
+    check("prefabs.character_controller_3d", "prefabs.charactr", &["W003"]);
+    project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8\n  remove Mannequin");
+    project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "hull: Collider3D"]);
+    for layers in ["all", "[3]", "camera_blockers", "[world, \"actors\", 3]", "5"] {
+        project.accepts(PREFAB, blockers, &format!("layer: {layers}"));
+    }
+}
+
+/// A prefab that nobody can read is no reason to be silent about it.
+#[test]
+fn unreadable_documents_are_reported() {
+    let project = Project::new("unreadable");
+    let (code, text) = project.with(PREFAB, "tag: player", "tag: ");
+    assert!(code == 1 && text.contains(&format!("{PREFAB}:5:8: error[P003]")), "{text}");
+    assert!(!text.contains("error[T"), "{text}");
+    fs::write(project.0.join("prefabs/broken.prefab.hor"), b"prefab 3d\nentity A { tag: \"\xff\" }").unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("prefabs/broken.prefab.hor") && text.contains("utf-8"), "{text}");
+}
+
+/// The fixture as an editor has it open.
+fn editor() -> Analysis {
+    let mut analysis = Analysis::new();
+    for path in ["project.hor", SCRIPT, "scripts/Game.hor", PREFAB, HALL] {
+        analysis.set_file(path, fs::read_to_string(Path::new(ROOT).join(path)).unwrap()).unwrap();
+    }
+    analysis.set_package_roots(&[""]).unwrap();
+    analysis
+}
+
+/// Puts `new` in the place of `old`, and gives where `|` was in it.
+fn edit(analysis: &mut Analysis, file: &str, old: &str, new: &str) -> Position {
+    let text = fs::read_to_string(Path::new(ROOT).join(file)).unwrap();
+    let byte = text.find(old).unwrap() + new.find('|').unwrap();
+    analysis.set_file(file, text.replacen(old, &new.replace('|', ""), 1)).unwrap();
+    analysis.position(file, byte).unwrap()
+}
+
+#[test]
+fn completes_and_hovers_3d_members() {
+    let mut analysis = editor();
+    for path in [SCRIPT, PREFAB, HALL] {
+        assert_eq!(analysis.diagnostics(path).unwrap(), [], "{path}");
+    }
+    let line = "this.show_view();";
+    let complete = |analysis: &mut Analysis, file, old, new: &str, expected: &[&str], absent: &[&str]| {
+        let at = edit(analysis, file, old, new);
+        let found = analysis.completions(file, at).unwrap();
+        let labels: Vec<_> = found.iter().map(|item| item.candidate.label.as_str()).collect();
+        for label in expected {
+            assert!(labels.contains(label), "{new:?} has no {label} in {labels:?}");
+        }
+        for label in absent {
+            assert!(!labels.contains(label), "{new:?} has {label}");
+        }
+        found
+    };
+    let mut script = |new, expected: &[&str]| complete(&mut analysis, SCRIPT, line, new, expected, &["Sprite2D"]);
+    script("me.|;", &["body", "hull", "transform", "position"]);
+    script("me.body.|;", &["on_floor", "leave_floor", "velocity", "slope_limit"]);
+    script("me.transform.|;", &["at", "rotation", "orientation", "forward"]);
+    script("nodes.|;", &["Pivot", "Mannequin", "Eye"]);
+    script("nodes.Pivot.arm.|;", &["length", "return_speed"]);
+    script("input.|;", &["axis", "held", "capture_mouse"]);
+    script("pipeline3d.|;", &["gi", "set_fog"]);
+    let calls = script("physics3d.|;", &["raycast", "sweep_capsule", "overlap"]);
+    let raycast = calls.iter().find(|item| item.candidate.label == "raycast").unwrap();
+    let detail = raycast.candidate.detail.as_deref().unwrap();
+    assert!(detail.starts_with("(from: vec3, direction: vec3, distance: float") && detail.ends_with("Hit3D?"));
+    assert!(raycast.candidate.documentation.is_some());
+    let mut prefab =
+        |old, new, expected: &[&str], absent: &[&str]| complete(&mut analysis, PREFAB, old, new, expected, absent);
+    prefab("slope_limit: 46", "|", &["slope_limit", "skin"], &["length", "on_floor", "push_force"]);
+    prefab("shape: capsule", "shape: |", &["capsule", "box", "mesh"], &["radius"]);
+    prefab("camera_mode: third_person", "camera_mode: |", &["third_person", "first_person"], &[]);
+
+    let mut hover = |new: &str, declaration: &str, says: &str| {
+        let at = edit(&mut analysis, SCRIPT, line, new);
+        let hover = analysis.hover(SCRIPT, at).unwrap().unwrap_or_else(|| panic!("nothing about {new}"));
+        assert!(hover.declaration.starts_with(declaration), "{}", hover.declaration);
+        assert!(hover.documentation.unwrap_or_default().contains(says), "{new}");
+    };
+    hover("me.body.on_fl|oor();", "on_floor() -> bool", "stood on a floor");
+    hover("me.transform.forw|ard;", "forward: vec3", "Can only be read");
+    hover("physics3d.ray|cast();", "raycast(from: vec3", "first thing a ray hits");
+    hover("nodes.Pivot.arm.len|gth;", "length: float", "Default: `4`");
+
+    // The editor finds what `hidl check` finds.
+    edit(&mut analysis, SCRIPT, line, "me.bdy|;");
+    let found = analysis.diagnostics(SCRIPT).unwrap();
+    assert_eq!(found.iter().map(|d| (d.code, d.suggestion.as_deref())).collect::<Vec<_>>(), [("T019", Some("body"))]);
+}
+
+#[test]
+fn asset_annotation_finds_a_missing_file() {
+    let project = Project::new("assets");
+    fs::create_dir_all(project.0.join("assets")).unwrap();
+    project.write("assets/guard.glb", "");
+    let field = "coyote_ticks: int = 6,";
+    let accepts = |new: &str| project.accepts(SCRIPT, field, &format!("{field}\n    {new},"));
+    let refuses = |new: &str, parts: &[&str]| project.refuses(SCRIPT, field, &format!("{field}\n    {new},"), parts);
+    accepts("@asset(\"model\") mesh: text = \"assets/guard.glb\"");
+    accepts("@asset(\"model\") mesh: text = \"\"");
+    accepts("@asset(\"prefab\") other: text = \"prefabs/character_controller_3d.prefab.hor\"");
+    accepts("@color tint: vec3 = vec3(1.0, 1.0, 1.0)");
+    refuses("@asset(\"model\") mesh: text = \"assets/gard.glb\"", &["T019", "no file 'assets/gard.glb'"]);
+    refuses("@asset(\"sound\") mesh: text = \"assets/guard.glb\"", &["T010", "is no sound"]);
+    refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "suggestion model"]);
+    refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
+    refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
+}
+
+/// The names of the 3D engine are there in a 3D project only, and never in place of a script's own.
+#[test]
+fn only_a_3d_project_has_the_3d_names() {
+    let project = Project::new("names");
+    for folder in ["prefabs", "scenes", "scripts"] {
+        fs::remove_dir_all(project.0.join(folder)).unwrap();
+        fs::create_dir(project.0.join(folder)).unwrap();
+    }
+    let script = |body: &str| project.write("scripts/Game.hor", &format!("namespace SolsticeCitadel.Game;\n{body}\n"));
+    let check = || hidl(&project.0, &["check", "."]);
+    let used = "func f() { physics3d.overlap(vec3(0.0, 0.0, 0.0), 1.0); }\nfunc main(args: list<text>): int => 0;";
+
+    script(used);
+    let (code, text) = check();
+    assert!(code == 1 && text.contains("Unknown name 'physics3d'"), "{text}");
+    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Sprte2D b { colr: 1 } }");
+    assert!(check().1.contains("Unknown name 'physics3d'"));
+    script("func f(hull: Collider3D) {}\nfunc main(args: list<text>): int => 0;");
+    assert_eq!(check().0, 1);
+    // Mistakes in a 2D document are not this check's business.
+    script("func main(args: list<text>): int => 0;");
+    assert_eq!(check().0, 0);
+
+    // An empty scene is enough, and every command agrees.
+    project.write("scenes/New.scene.hor", "scene 3d");
+    script(used);
+    for command in ["check", "build", "run"] {
+        let (code, text) = hidl(&project.0, &[command, "."]);
+        assert_eq!(code, 0, "{command}: {text}");
+    }
+    script("func f(hull: Collider3D, hit: Hit3D) {}\nfunc main(args: list<text>): int => 0;");
+    assert_eq!(check(), (0, "Checked 1 modules\n".into()));
+
+    let own = "let physics3d = { raycst: 7 };\nfunc pipeline3d(): int => 1;\n\
+               func main(args: list<text>): int => physics3d.raycst + pipeline3d();";
+    script(own);
+    for scene in ["scene 3d", "scene 2d"] {
+        project.write("scenes/New.scene.hor", scene);
+        assert_eq!(check().0, 0, "{scene}: {}", check().1);
+        assert_eq!(hidl(&project.0, &["run", "."]).0, 8, "{scene}");
+    }
+}
+
+/// A bundled program is compiled again when it starts, without the project's documents.
+#[test]
+fn a_bundle_of_a_3d_project_still_knows_the_names() {
+    let project = Project::new("bundle");
+    let game = "func f() { physics3d.overlap(vec3(0.0, 0.0, 0.0), 1.0); }\nfunc main(args: list<text>): int => 5;";
+    project.write("scripts/Game.hor", &format!("namespace SolsticeCitadel.Game;\n{game}\n"));
+    let exe = project.0.join(format!("game{}", std::env::consts::EXE_SUFFIX));
+    let (code, text) = hidl(&project.0, &["build", "--bundle", "-o", exe.to_str().unwrap(), "."]);
+    assert_eq!(code, 0, "{text}");
+    let output = Command::new(&exe).output().unwrap();
+    assert_eq!(output.status.code(), Some(5), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// Hex's sample games, which are 2D. None of them is on every machine.
+#[test]
+fn every_2d_sample_checks_as_before() {
+    let samples = Path::new(r"D:\Dev\rust\hex\samples");
+    for (name, modules) in [("rad_horizon_racer", 4), ("solstice_dungeon", 5), ("super_solstice", 4)] {
+        let root = samples.join(name);
+        if root.join("project.hor").is_file() {
+            let expected = (0, format!("Checked {modules} modules\n"));
+            assert_eq!(hidl(&root, &["check", "."]), expected, "{name}");
+            assert_eq!(hidl(&root, &["check", "--typing", "strict", "."]), expected, "{name}");
+        }
+    }
+}

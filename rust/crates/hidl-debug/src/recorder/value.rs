@@ -47,6 +47,10 @@ pub enum RecordedValue {
         supplied: Option<u32>,
         fields: Vec<(String, RecordedValue)>,
     },
+    /// Since format version 2.
+    Quat([u32; 4]),
+    /// Four columns. Since format version 2.
+    Mat4(Box<[u32; 16]>),
 }
 
 impl RecordedValue {
@@ -133,6 +137,8 @@ fn capture_value(
             v[2].to_bits(),
             v[3].to_bits(),
         ])),
+        Value::Quat(v) => Ok(RecordedValue::Quat(v.map(f32::to_bits))),
+        Value::Mat4(v) => Ok(RecordedValue::Mat4(Box::new(v.map(f32::to_bits)))),
         Value::List(h) | Value::Tuple(h) => {
             if active.contains(value) {
                 return Err(RecorderError::UnsupportedValue(
@@ -293,6 +299,8 @@ fn materialize_value(
             f32::from_bits(bits[2]),
             f32::from_bits(bits[3]),
         ]))),
+        RecordedValue::Quat(bits) => Ok(Value::Quat(Rc::new(bits.map(f32::from_bits)))),
+        RecordedValue::Mat4(bits) => Ok(Value::Mat4(Rc::new(bits.map(f32::from_bits)))),
         RecordedValue::List(items) | RecordedValue::Tuple(items) => {
             let mut values = Vec::with_capacity(items.len());
             for item in items {

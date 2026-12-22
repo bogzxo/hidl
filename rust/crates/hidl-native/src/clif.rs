@@ -23,6 +23,10 @@ pub enum ClifType {
     F32,
     /// 64-bit IEEE float.
     F64,
+    /// Four `f32` lanes in one register (`quat`).
+    F32X4,
+    /// Four such registers, one a column (`mat4`).
+    Columns,
     /// 128-bit tagged `hidl_runtime::Value` pair `(tag: i64, payload: i64)`.
     TaggedValue,
 }
@@ -34,6 +38,8 @@ impl ClifType {
             Type::F32 => Self::F32,
             Type::F64 => Self::F64,
             Type::Bool => Self::I32,
+            Type::Quat => Self::F32X4,
+            Type::Mat4 => Self::Columns,
             Type::Unit | Type::Null => Self::I32,
             _ => Self::TaggedValue,
         }
@@ -45,6 +51,8 @@ impl ClifType {
             Self::I32 => "i32",
             Self::F32 => "f32",
             Self::F64 => "f64",
+            Self::F32X4 => "f32x4",
+            Self::Columns => "(f32x4, f32x4, f32x4, f32x4)",
             Self::TaggedValue => "(i64, i64)",
         }
     }
@@ -351,6 +359,10 @@ fn lower_inst(
         Op::ParMap(loop_id) => (
             format!("call rt_par_map(ctx, {loop_id})"),
             "deterministic 256-chunk par map (VM fallback)".into(),
+        ),
+        Op::Spatial(op) => (
+            format!("spatial.{}", op.name()),
+            "four lanes at a time".into(),
         ),
         other => (format!("lower.{other:?}"), String::new()),
     };

@@ -314,10 +314,14 @@ pub fn compile_report_resolved(
             diagnostics,
         },
         Err(CompileError::Lower(err)) => {
+            let mut suggestion = None;
             let (site, msg) = match err {
                 mir::LowerError::Resolution(s) => (s, "Resolution error blocked lowering".into()),
                 mir::LowerError::Unsupported(s, reason) => (s, format!("Unsupported: {reason}")),
-                mir::LowerError::Element(s, message) => (s, message),
+                mir::LowerError::Element(s, message, instead) => {
+                    suggestion = instead;
+                    (s, message)
+                }
                 mir::LowerError::Invalid(v) => (
                     Site {
                         file: 0,
@@ -326,9 +330,11 @@ pub fn compile_report_resolved(
                     format!("MIR verification failed: {}", v.message),
                 ),
             };
+            let mut diagnostic = site.error("T010", msg);
+            diagnostic.suggestion = suggestion;
             CompileOutput {
                 program: None,
-                diagnostics: vec![site.error("T010", msg)],
+                diagnostics: vec![diagnostic],
             }
         }
         Err(CompileError::Verify(v)) => CompileOutput {
@@ -483,7 +489,10 @@ fn emit_parsed(
                 source: &f.text,
             })
             .collect::<Vec<_>>();
-        shapes = crate::shapes::analyze(&resolve(&input)).shapes;
+        let mut resolution = resolve(&input);
+        // The source compiled once, with names of a host that the module doesn't list. No shape needs them.
+        resolution.errors.retain(|error| error.code != "R001");
+        shapes = crate::shapes::analyze(&resolution).shapes;
     }
     if !optimize {
         return emit_table(module, profile, shapes, None);

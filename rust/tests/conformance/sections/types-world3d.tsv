@@ -1,0 +1,3 @@
+types.md	The 3D world
+id	phase	code	anchor	floor	needs	observations	source
+outside_3d	resolve	R001	physics3d	resolve	-	-	let hit = physics3d;

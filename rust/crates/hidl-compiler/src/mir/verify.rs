@@ -23,7 +23,7 @@ fn valid(ty: Type, m: &Module) -> bool {
         Type::Class(id) | Type::List(Element::Class(id)) => m.classes.get(id as usize).is_some(),
         Type::Enum(id) | Type::List(Element::Enum(id)) => m.enums.get(id as usize).is_some(),
         // Only lists have these elements.
-        Type::Map(e) | Type::Buffer(e) if matches!(e, Element::Class(_) | Element::Enum(_) | Element::Vec2 | Element::Vec3 | Element::Vec4) => false,
+        Type::Map(e) | Type::Buffer(e) if matches!(e, Element::Class(_) | Element::Enum(_) | Element::Vec2 | Element::Vec3 | Element::Vec4 | Element::Quat | Element::Mat4) => false,
         Type::Buffer(el) => el.to_buffer_elem().is_some(),
         _ => true,
     }
@@ -439,8 +439,14 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::VecLane(lane) => {
             out == T::F32
                 && args.len() == 1
-                && args[0].vec_lanes().is_some_and(|lanes| lane < lanes)
+                && match args[0] {
+                    T::Quat => lane < 4,
+                    vector => vector.vec_lanes().is_some_and(|lanes| lane < lanes),
+                }
         }
+        Op::Quat => out == T::Quat && args == [T::F32, T::F32, T::F32, T::F32],
+        Op::Mat4 => out == T::Mat4 && args == [T::Vec4, T::Vec4, T::Vec4, T::Vec4],
+        Op::Spatial(op) => op.result(args) == Some(out),
         Op::BufLoad { elem, .. } => {
             out == elem.value_ty()
                 && matches!(args, [T::Buffer(el), T::Int] if *el == elem.to_element())
@@ -521,7 +527,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::Effect(ref name) => !name.is_empty() && constant(T::Dynamic),
         Op::TryEnter => out == T::Bool && args.is_empty(),
         Op::TryLeave => out == T::Unit && args.is_empty(),
-        Op::Wait => out == T::Dynamic && args == [T::Dynamic],
+        Op::Wait | Op::Awaitable => out == T::Dynamic && args == [T::Dynamic],
         Op::WaitWithin => out == T::Dynamic && args == [T::Dynamic, T::Dynamic],
         Op::SpawnThread(target) => {
             m.functions.get(target).is_some()

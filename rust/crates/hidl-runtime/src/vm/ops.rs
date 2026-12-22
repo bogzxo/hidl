@@ -34,6 +34,7 @@ impl Vm {
             };
         }
         match v {
+            Value::Quat(q) => spatial::quat_member(q, name),
             Value::Frozen(h) => {
                 let fr = self.heap.frozen(*h)?;
                 if matches!(name, "length" | "len")
@@ -203,6 +204,8 @@ impl Vm {
             Value::Vec2(_) => Type::Vec2,
             Value::Vec3(_) => Type::Vec3,
             Value::Vec4(_) => Type::Vec4,
+            Value::Quat(_) => Type::Quat,
+            Value::Mat4(_) => Type::Mat4,
             Value::Task(_) => Type::Task,
             Value::Frozen(_) => Type::Frozen,
             Value::Version(_) => Type::Version,
@@ -360,6 +363,8 @@ impl Vm {
                 };
                 self.unit_context.convert(get(0), u)?
             }
+            Op::Quat | Op::Mat4 => spatial::construct(op, args.len(), get)?,
+            Op::Spatial(op) => spatial::eval(*op, args.len(), get)?,
             Op::Motion(t) => Motion(t.as_str().into()),
             Op::Tuple => {
                 let items = args.iter().map(|&r| self.regs[base + r as usize].clone());
@@ -399,6 +404,7 @@ impl Vm {
             },
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
+            Op::Awaitable => self.awaitable(get(0).clone())?,
             Op::WaitWithin => {
                 let task = get(0).clone();
                 let deadline = get(1).clone();
