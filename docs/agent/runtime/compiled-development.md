@@ -163,6 +163,12 @@ replaced code unmaps it. `hidl run` waits at most 20 ms for the code before
 the script starts, because a script that is one long loop never makes another
 call. `hidl run --vm` stays interpreted.
 
+The game host does the same for every game started from its sources on a
+desktop. Recording the history no longer counts lines. Lines are counted from
+the moment somebody asks for the heat until nobody asked for five seconds, and
+the VM runs everything in that time. The line that moved an entity is found
+by running the one tick again with counters.
+
 **Types through a reload (2).** A program remembers how strictly it
 was checked, and its replacement is checked the same way.
 

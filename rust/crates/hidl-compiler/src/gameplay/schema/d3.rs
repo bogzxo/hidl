@@ -316,6 +316,17 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "LightProbeVolume3D",
+            doc: "Bounced light for everything inside its box, also the walls at its edge.",
+            members: &[
+                ENABLED,
+                field("size", "vec3", "(10, 4, 10)", "Of its box, around the entity."),
+                field("spacing", "float", "1", "Metres from one probe to the next."),
+                field("blend", "float", "0.5", "How far outside the box it fades."),
+                field("priority", "int", "0", "The higher one wins where boxes overlap."),
+            ],
+        },
+        Component {
             name: "Camera3D",
             doc: "Looks along the entity's -Z.",
             members: &[
