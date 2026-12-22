@@ -31,8 +31,8 @@ success on each tier once its adapters and dependencies are present.
 
 ## Fixtures and revision control
 
-The [19 section files](../../../rust/tests/conformance/sections) cover the
-18 named language subsections and the diagnostic contract exactly once.
+The [21 section files](../../../rust/tests/conformance/sections) cover the
+20 named language subsections and the diagnostic contract exactly once.
 Grammar, review notes and indexes support those sections. The first row
 names the document and heading. Read the remaining rows as UTF-8 TSV with
 one header and no escaping. Each source is a complete program.
@@ -45,8 +45,8 @@ one header and no escaping. Each source is a complete program.
 | needs | Original dependencies. Use the current report for outstanding owners and gaps. |
 | observations | Ordered facts separated by vertical bars. For values use `selector=type:value`. Sequences preserve order. `@numeric` expands all typed rows for the id. Trap metadata includes the entry and relevant operand, type, bound or limit data. Diagnostic metadata records suggestions, related locations and recovery requirements. |
 
-The [88 SHA-256 entries](../../../rust/tests/conformance/baseline.sha256)
-cover all 52 originals, 14 draft and corpus files, 19 sections and two
+The [89 SHA-256 entries](../../../rust/tests/conformance/baseline.sha256)
+cover all 52 originals, 14 draft and corpus files, 21 sections and two
 support files. Hash UTF-8 with CRLF converted to LF and retain every other
 byte, including the final newline. The runner never rewrites this file.
 Review changes to inputs and their digests together. Keep original examples

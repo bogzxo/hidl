@@ -33,7 +33,8 @@ fn owner(id: &str, reached: &str) -> &'static str {
         "vm" => "2.5",
         "lex" => "1.2",
         _ => match id {
-            "properties" | "comma" | "semicolon" | "unclosed" | "bad_splice" => "1.2",
+            "properties" | "comma" | "semicolon" | "unclosed" | "bad_splice" | "same_name"
+            | "empty_name" => "1.2",
             "unknown" | "outside_3d" | "duplicate" | "uninitialized" | "private_import" => "1.4",
             "moves" | "settings" | "misspelled" | "table_width" | "theme" => "1.5",
             "imports" | "visibility" => "1.8",
@@ -592,7 +593,7 @@ fn all_stage_checks_survive_checkout_line_endings() {
         let report = run(&files);
         assert_eq!(
             (report.rows.len(), report.pending(), report.plans.len()),
-            (77, 16, 38)
+            (79, 16, 38)
         );
     }
 }

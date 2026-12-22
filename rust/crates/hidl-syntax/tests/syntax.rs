@@ -371,6 +371,16 @@ entity "My Thing" {
     ] {
         assert!(parse(bad, FULL).errors.iter().any(|e| e.code == code), "{bad}");
     }
+    // One mistake, one message.
+    for bad in [
+        "scene 2d entity \"\" { at: (0, 1) } entity Next {}",
+        "scene 2d entity Hero : \"\" { at: (0, 1) }",
+        "scene 2d entity Hero { remove \"\" at: (0, 1) }",
+    ] {
+        let errors = parse(bad, FULL).errors;
+        assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
+        assert_eq!(errors[0].span.text(bad), Some("\"\""));
+    }
 }
 
 #[test]
