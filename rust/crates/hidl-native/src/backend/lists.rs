@@ -6,6 +6,7 @@
 //! put any value into a list. Other elements, and every change of the length,
 //! go through a helper of [`crate::rt`].
 use super::*;
+use crate::making::{Making, Part};
 
 impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn element_type(&self, list: Value) -> (Element, Ty) {
@@ -225,5 +226,24 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             inst.span,
         );
         self.words(Ty::Record(shape), false, &mut 0)
+    }
+
+    /// Make the instance of a constructor, once all its values are known.
+    pub(super) fn make(&mut self, making: &Making, span: Span) -> Val {
+        let mut at = 0;
+        let mut parts = Vec::with_capacity(making.parts.len());
+        for part in &making.parts {
+            parts.push(match part {
+                Part::Cell(None) => Part::Cell(None),
+                Part::Cell(Some(v)) => Part::Cell(Some(self.given(*v, &mut at))),
+                Part::Field(slot, v) => Part::Field(*slot, self.given(*v, &mut at)),
+                Part::Method(name, id, cells) => Part::Method(name.clone(), *id, cells.clone()),
+            });
+        }
+        self.makings.push((making.class, parts));
+        let index = (self.makings.len() - 1) as i64;
+        let index = self.b.ins().iconst(types::I32, index);
+        self.checked("hidl_rt_make", &[PTR, types::I32], &[self.cx, index], span);
+        self.words(Ty::Class(making.class), false, &mut 0)
     }
 }

@@ -205,6 +205,17 @@ A route can stop before its act, during it or behind it. Before it nothing
 happened, so it starts again in the interpreter. Behind it the interpreter
 gets the value the call gave and goes on with the check.
 
+**Constructors (3).** The compiler writes a class as one function that fills a
+new object field by field, by name and through boxes, and makes a closure for
+each method. If a constructor does nothing else, compiled code works out all
+values first and one call of a helper makes the whole instance (`making.rs`).
+The order in memory is the one of the interpreter. Until that call nothing has
+happened, so anything that fails before it starts the constructor again there.
+Fields that read an earlier field, lists and maps as first values and loops
+leave the constructor to the interpreter. The parameters are taken with the
+types the constructor checks. A call that may pass anything else goes through
+the interpreter's rules, so it fails with the same reason and line.
+
 The host only copies what somebody touched. `Heap::written` gives the number
 of the last write to an object. If it is still the one the host saw last, no
 script wrote to the object, and nothing is compared or copied. Instances of
@@ -213,5 +224,6 @@ classes have no such number, because compiled code writes to them directly.
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to
 enough. `tiers/routes.rs` does the same for routes, with hosts that fail, give
-other types or change what the script holds. The other tests of the tiers run
+other types or change what the script holds, and `tiers/making.rs` compares
+the instances, with every budget and with heaps that are too full. The other tests of the tiers run
 in Dev and Debug as well.

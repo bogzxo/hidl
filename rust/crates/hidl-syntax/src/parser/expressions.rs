@@ -342,7 +342,7 @@ impl Parser<'_> {
                     // empty or holds `key: value` entries, which no switch arm looks like.
                     let component_name =
                         self.in_world && (self.look(2) == "}" || self.look(3) == ":");
-                    let named = self.kind() == K::Word
+                    let named = self.names(0)
                         && (component_name
                             || !matches!(
                                 self.word(),

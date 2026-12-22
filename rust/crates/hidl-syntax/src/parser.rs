@@ -255,12 +255,28 @@ impl<'a> Parser<'a> {
         }
         self.ident()
     }
+    /// Whether the token `n` ahead can be a name. In a scene or a prefab a text
+    /// can, as Horizon reads it.
+    fn names(&self, n: usize) -> bool {
+        match self.token(n).kind {
+            K::Word => true,
+            K::String => self.in_world && !matches!(self.look(n), "\"\"" | "\""),
+            _ => false,
+        }
+    }
+    fn world_name(&mut self) -> Option<Span> {
+        if self.kind() == K::String && self.names(0) {
+            Some(self.bump())
+        } else {
+            self.ident()
+        }
+    }
     fn path(&mut self) -> Option<Span> {
         let m = self.mark();
-        let name = self.ident();
+        let name = self.world_name();
         while self.at(".") && self.look(1) != "{" {
             self.bump();
-            self.ident();
+            self.world_name();
         }
         self.named(m, N::Path, name);
         name

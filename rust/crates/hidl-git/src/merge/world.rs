@@ -1,6 +1,6 @@
 use super::{MergeConflict, MergeOutcome};
 use crate::diff::{canonical, same_value};
-use hidl_syntax::{Ast, NodeId, NodeKind as N, ParseOptions, parse};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, ParseOptions, parse, spoken};
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Item<'a> {
@@ -21,7 +21,9 @@ struct Block<'a> {
 fn item(ast: &Ast, id: NodeId, parent_start: usize) -> Option<Item<'_>> {
     let node = &ast.nodes[id];
     let source = ast.source();
-    let name = node.name.and_then(|span| span.text(source));
+    // With quotes or without, it is the same name.
+    let name = node.name.and_then(|span| span.text(source)).map(spoken);
+    let name = name.as_deref();
     let key = match (node.kind, name) {
         (N::Scene | N::Prefab, None) => String::new(),
         (N::Remove, Some(name)) => format!("remove {name}"),

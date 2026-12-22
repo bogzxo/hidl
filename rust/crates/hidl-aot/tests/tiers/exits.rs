@@ -44,7 +44,7 @@ impl Development {
     }
     /// One call with every budget from `first` on until it is enough, `by`
     /// steps at a time. Compiled code leaves at another place each time.
-    fn sweep(&self, name: &str, args: &[Arg], first: u64, by: usize) {
+    pub(super) fn sweep(&self, name: &str, args: &[Arg], first: u64, by: usize) {
         for steps in (first..).step_by(by) {
             let limits = Limits {
                 steps,
@@ -113,7 +113,7 @@ impl Seen {
     }
 }
 /// A value without its handles, which depend on what else was allocated.
-fn deep(vm: &Vm, v: &Value, depth: usize) -> String {
+pub(super) fn deep(vm: &Vm, v: &Value, depth: usize) -> String {
     match v {
         Value::Null => "Null".into(),
         Value::Object(_) if depth == 0 => "object".into(),
@@ -130,7 +130,9 @@ fn deep(vm: &Vm, v: &Value, depth: usize) -> String {
             let items: Vec<_> = items.map(|v| deep(vm, v, depth.max(1) - 1)).collect();
             format!("[{}]", items.join(", "))
         }
-        v if v.is_reference() && !matches!(v, Value::Buffer(_)) => "reference".into(),
+        v if v.is_reference() && !matches!(v, Value::Buffer(_) | Value::Closure(_)) => {
+            "reference".into()
+        }
         v => show(vm, v),
     }
 }

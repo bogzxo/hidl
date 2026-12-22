@@ -332,16 +332,71 @@ fn a_bundle_of_a_3d_project_still_knows_the_names() {
     assert_eq!(output.status.code(), Some(5), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
-/// Hex's sample games, which are 2D. None of them is on every machine.
+/// The scene as Hex can write it as well: prefabs by their file, and names in quotes.
+fn quoted(scene: &str) -> String {
+    let line = |line: &str| {
+        let Some(rest) = line.trim_start().strip_prefix("entity ") else {
+            return line.to_owned();
+        };
+        let (head, body) = rest.split_once('{').unwrap();
+        let (name, base) = head.split_once(':').unwrap_or((head, ""));
+        let base = match base.trim().strip_prefix("prefabs.") {
+            Some(name) => format!(" : \"prefabs/{name}.prefab.hor\""),
+            None => String::new(),
+        };
+        format!("entity \"{}\"{base} {{{body}", name.trim())
+    };
+    scene.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn entities_can_have_quoted_names_and_the_file_of_their_prefab() {
+    let project = Project::new("quoted");
+    let hall = fs::read_to_string(project.0.join(HALL)).unwrap();
+    let written = quoted(&hall);
+    assert!(written.contains("entity \"Hero\" : \"prefabs/character_controller_3d.prefab.hor\" {"), "{written}");
+    project.write(HALL, &written);
+    assert_eq!(hidl(&project.0, &["check", "."]), (0, "Checked 2 modules\n".into()));
+
+    let hero = "\"prefabs/character_controller_3d.prefab.hor\"";
+    // Beside the scene first, then from the project.
+    project.accepts(HALL, hero, "\"../prefabs/character_controller_3d.prefab.hor\"");
+    project.accepts(HALL, "entity \"Hero\"", "entity \"My Hero\"");
+    project.accepts(HALL, "entity \"Lantern\" {", "entity \"Old Lantern\" {");
+    project.refuses(HALL, "controller.sprint_speed", "controller.sprint_sped", &["T003", "sprint_speed"]);
+    project.refuses(HALL, hero, "\"prefabs/gone.prefab.hor\"", &["W003", "prefabs/gone.prefab.hor"]);
+    project.refuses(HALL, hero, "\"scenes/Hall.scene.hor\"", &["W003"]);
+    project.refuses(HALL, "entity \"Crate\"", "entity \"Statue\"", &["P004"]);
+}
+
+/// Hex's sample games, which are 2D and lie beside this repository. None of them is on every machine.
 #[test]
 fn every_2d_sample_checks_as_before() {
-    let samples = Path::new(r"D:\Dev\rust\hex\samples");
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../hex/samples");
     for (name, modules) in [("rad_horizon_racer", 4), ("solstice_dungeon", 5), ("super_solstice", 4)] {
         let root = samples.join(name);
-        if root.join("project.hor").is_file() {
-            let expected = (0, format!("Checked {modules} modules\n"));
-            assert_eq!(hidl(&root, &["check", "."]), expected, "{name}");
-            assert_eq!(hidl(&root, &["check", "--typing", "strict", "."]), expected, "{name}");
+        if !root.join("project.hor").is_file() {
+            continue;
         }
+        let expected = |(code, text): (i32, String), how: &str| {
+            // The racer sets `order` of a sprite, which is called `order_in_layer`.
+            let known = |line: &&str| name == "rad_horizon_racer" && line.contains("has no member 'order'");
+            let errors: Vec<_> = text.lines().filter(|l| l.contains("error[")).filter(|l| !known(l)).collect();
+            assert_eq!(errors, [""; 0], "{name} {how}");
+            assert!(code == 1 && text.contains("'order'") || text == format!("Checked {modules} modules\n"), "{text}");
+        };
+        expected(hidl(&root, &["check", "."]), "as it is");
+        expected(hidl(&root, &["check", "--typing", "strict", "."]), "strict");
+
+        let copied = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sample_{name}"));
+        let _ = fs::remove_dir_all(&copied);
+        copy(&root, &copied);
+        for scene in fs::read_dir(copied.join("scenes")).unwrap().map(|entry| entry.unwrap().path()) {
+            if scene.to_str().unwrap().ends_with(".scene.hor") {
+                let text = fs::read_to_string(&scene).unwrap();
+                fs::write(&scene, quoted(&text)).unwrap();
+            }
+        }
+        expected(hidl(&copied, &["check", "."]), "with quotes");
     }
 }

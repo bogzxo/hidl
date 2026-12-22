@@ -883,6 +883,8 @@ impl<'a> Reader<'a> {
                     member
                         .children()
                         .iter()
+                        // A document can call an entity `My Thing`, but no script can say that.
+                        .filter(|(label, _)| world::identifier(label))
                         .map(|(label, member)| self.world_entry(label, member)),
                 );
                 if out.is_empty() && member.kind != WorldKind::Namespace {

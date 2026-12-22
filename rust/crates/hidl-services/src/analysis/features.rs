@@ -894,10 +894,17 @@ impl Analysis {
         position: Position,
         new_name: &str,
     ) -> Result<Option<WorkspaceEdit>> {
-        if !is_valid_ident(new_name) {
+        let byte = self.offset(path, position)?;
+        // What only documents name can be called anything, in quotes. Horizon takes a dot for a path.
+        let bare = is_valid_ident(new_name);
+        let written = match bare {
+            true => new_name.to_owned(),
+            false => super::world::quoted(new_name),
+        };
+        let odd = new_name.trim().is_empty() || new_name.contains(|c: char| c == '.' || c.is_control());
+        if !bare && (odd || self.world_rename(path, byte).is_none()) {
             return Ok(None);
         }
-        let byte = self.offset(path, position)?;
         if self.world_reference_locations(path, byte).is_some()
             && (self.world_rename(path, byte).is_none()
                 || self.world_rename_conflict(path, byte, new_name))
@@ -905,14 +912,14 @@ impl Analysis {
             return Ok(None);
         }
         let refs = self.references(path, position)?;
-        if refs.is_empty() {
+        if refs.is_empty() || !bare && refs.iter().any(|loc| !queries::is_document(&loc.path)) {
             return Ok(None);
         }
         let mut changes: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
         for loc in refs {
             changes.entry(loc.path).or_default().push(TextEdit {
                 range: loc.range,
-                new_text: new_name.to_owned(),
+                new_text: written.clone(),
             });
         }
         Ok(Some(WorkspaceEdit { changes }))

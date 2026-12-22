@@ -59,21 +59,32 @@ impl<'a> Parser<'a> {
 
     fn entity(&mut self, mark: Mark) {
         self.bump();
-        let name = self.declaration_name();
+        let name = if self.kind() == K::String {
+            self.world_name()
+        } else {
+            self.declaration_name()
+        };
         if self.eat(":") {
-            self.path();
+            // The file of a prefab, or its name as in `prefabs.player`.
+            if self.kind() == K::String && self.names(0) {
+                let file = self.mark();
+                self.bump();
+                self.end(file, N::Literal);
+            } else {
+                self.path();
+            }
         }
         self.body_entries(true);
         self.named(mark, N::Entity, name);
     }
 
-    fn unique_world_child(&mut self, names: &mut std::collections::BTreeSet<&'a str>) {
+    fn unique_world_child(&mut self, names: &mut std::collections::BTreeSet<std::borrow::Cow<'a, str>>) {
         if let Some(&id) = self.pending.last() {
             let node = &self.nodes[id];
             if matches!(node.kind, N::Entity | N::Construction)
                 && let Some(span) = node.name
                 && let Some(name) = span.text(self.src)
-                && !names.insert(name)
+                && !names.insert(crate::spoken(name))
             {
                 self.errors.push(Diagnostic::new(
                     "P004",
@@ -130,7 +141,7 @@ impl<'a> Parser<'a> {
             "entity" if world && self.look(1) != ":" => self.entity(m),
             "remove" if world && self.look(1) != ":" => {
                 self.bump();
-                let name = self.ident();
+                let name = self.world_name();
                 self.named(m, N::Remove, name);
             }
             "..." => {
@@ -163,8 +174,8 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let mut i = 1;
-                if self.kind() == K::Word {
-                    while self.look(i) == "." && self.token(i + 1).kind == K::Word {
+                if self.names(0) {
+                    while self.look(i) == "." && self.names(i + 1) {
                         i += 2;
                     }
                 }
@@ -178,7 +189,7 @@ impl<'a> Parser<'a> {
                         self.expr();
                         self.close("]", open);
                         None
-                    } else if self.kind() == K::String {
+                    } else if self.kind() == K::String && i == 1 {
                         Some(self.bump())
                     } else {
                         self.path()

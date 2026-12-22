@@ -1,0 +1,62 @@
+// Classes that compiled code makes at once, and some it leaves to the interpreter.
+enum Mood { Calm, Angry(much: int) }
+class Point(x: f32, y: f32) {
+    var at: vec2 = vec2(x, y);
+    var far: f32 = x * x + y;
+    func sum(): f32 => at.x + at.y + far;
+}
+class Named(turned: f32, first: Point) {
+    var name: text = "a name";
+    var next: Named = null;
+    var point: Point = first;
+    var angle: f32 = turned * 0.5;
+    var count: int = 3;
+    var wide: f64 = 0.25;
+    var lit: bool = !false;
+    var pose: quat = quat(0.0, 0.6, 0.0, 0.8);
+    func turn(by: f32): f32 { angle += by * turned; angle }
+    func reach(): f32 => point.sum() + angle;
+}
+class Whole(n: int) {
+    var tenth: int = 1000 / n;
+    var square: int = n * n;
+}
+class Loose(any: dynamic, word: text) {
+    var kept: dynamic = any;
+    var said: text = word;
+    func say(): text => said;
+}
+class Moody(mood: Mood) { var now: Mood = mood; }
+class Bare { func one(): int => 1; }
+class Empty {}
+// Left to the interpreter.
+class Holder(n: int) { var items: list<int> = [n]; var twice: int = n * 2; }
+class Reads(n: int) { var a: int = n; var b: int = a + 1; }
+
+func point(x: f32, y: f32): Point => Point(x, y);
+func sums(n: int): f32 {
+    var s: f32 = 0.0;
+    for (i in 0..n) { let p = Point(i as f32, 0.5); p.far += 1.0; s += p.sum(); }
+    s
+}
+func named(x: f32): Named {
+    let first = Named(x, Point(x, 1.0));
+    first.next = Named(first.turn(2.0), null);
+    first.next.point = first.point;
+    first.next.count = first.next.reach() as int;
+    first
+}
+func whole(n: int): Whole => Whole(n);
+func loose(v: dynamic): dynamic => Loose(v, "a word");
+func said(v: dynamic): text => Loose(1, v).say();
+func passed(x: dynamic, y: dynamic): dynamic => Point(x, y);
+func moods(n: int): Moody => Moody(Mood.Angry(n));
+func bare(): int => Bare().one();
+func empty(): dynamic => Empty();
+func held(n: int): Holder => Holder(n);
+func reads(n: int): Reads => Reads(n);
+func chain(n: int): Named {
+    var last: Named = null;
+    for (i in 0..n) { let one = Named(i as f32, Point(0.0, i as f32)); one.next = last; last = one; }
+    last
+}
