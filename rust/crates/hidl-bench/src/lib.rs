@@ -1552,6 +1552,97 @@ pub fn bench_cold_launch_aot_vs_source(cfg: &BenchConfig) -> ColdLaunchCompariso
     }
 }
 
+/// How long a script takes from its text to the program the VM runs, and on to machine code.
+#[derive(Clone, Debug)]
+pub struct CompileTime {
+    pub name: &'static str,
+    pub lines: usize,
+    /// From the text to verified bytecode, for a game being worked on.
+    pub dev: SampleStats,
+    pub release: SampleStats,
+    /// The machine code on top of `release`.
+    pub jit: SampleStats,
+}
+
+/// `things` small gameplay classes, each with its own state, a step and a helper it calls, and a
+/// `run` that uses all of them.
+pub fn gameplay_source(things: usize) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let mut run = String::from("func run(ticks: int): int {\n    var total: int = 0;\n");
+    for n in 0..things {
+        let _ = write!(
+            out,
+            "// Thing {n} walks until it is tired, rests, and walks on.\n\
+             class Walker{n} {{\n\
+             \x20   var x: f64 = {n}.0;\n\
+             \x20   var speed: f64 = 1.5;\n\
+             \x20   var tired: int = 0;\n\
+             \x20   func step(dt: f64): f64 {{\n\
+             \x20       if (this.tired > 20) {{\n\
+             \x20           this.tired = 0;\n\
+             \x20           return this.x;\n\
+             \x20       }}\n\
+             \x20       this.x = this.x + ease_{n}(this.speed * dt);\n\
+             \x20       this.tired = this.tired + 1;\n\
+             \x20       return this.x;\n\
+             \x20   }}\n\
+             }}\n\
+             func ease_{n}(t: f64): f64 {{\n\
+             \x20   let left: f64 = 1.0 - t;\n\
+             \x20   if (t < 0.5) {{ return 2.0 * t * t; }}\n\
+             \x20   return 1.0 - 2.0 * left * left;\n\
+             }}\n\n"
+        );
+        let _ = write!(
+            run,
+            "    let w{n} = Walker{n}();\n    if (w{n}.step(0.016) > 0.0) {{ total = total + ticks; }}\n"
+        );
+    }
+    run.push_str("    return total;\n}\n");
+    out + &run
+}
+
+/// Times the way from the text of a script to a program, for a small and a large script.
+pub fn bench_compile(cfg: &BenchConfig, large: usize) -> Vec<CompileTime> {
+    [("small", 2), ("large", large)]
+        .into_iter()
+        .map(|(name, things)| {
+            let source = gameplay_source(things);
+            let modules = [Module {
+                path: "bench.hor",
+                source: &source,
+            }];
+            let program = Rc::new(compile_source(&source));
+            let timed = |work: &mut dyn FnMut()| {
+                let samples = (0..cfg.samples.max(1))
+                    .map(|_| {
+                        let began = Instant::now();
+                        work();
+                        began.elapsed().as_nanos() as f64
+                    })
+                    .collect();
+                SampleStats::from_samples(samples)
+            };
+            CompileTime {
+                name,
+                lines: source.lines().count(),
+                dev: timed(&mut || {
+                    let made = compile(&modules, Profile::Dev);
+                    assert!(black_box(made).error().is_none());
+                }),
+                release: timed(&mut || {
+                    let made = compile(&modules, Profile::Release);
+                    assert!(black_box(made).error().is_none());
+                }),
+                jit: timed(&mut || {
+                    black_box(JitModule::compile(program.clone()).expect("jit"));
+                }),
+            }
+        })
+        .collect()
+}
+
 /// Run all Phase 0 suites (a)–(e) with the given configuration.
 pub fn run_all(cfg: &BenchConfig) -> Vec<PairedComparison> {
     vec![

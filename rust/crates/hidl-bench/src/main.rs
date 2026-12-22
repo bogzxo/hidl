@@ -1,4 +1,4 @@
-use hidl_bench::{BenchConfig, bench_cold_launch_aot_vs_source, run_all};
+use hidl_bench::{BenchConfig, bench_cold_launch_aot_vs_source, bench_compile, run_all};
 
 fn main() {
     let mut cfg = BenchConfig::default();
@@ -15,6 +15,23 @@ fn main() {
         } else if !arg.starts_with('-') {
             filter = Some(arg);
         }
+    }
+
+    if filter.as_deref().is_none_or(|f| f == "compile") {
+        for t in bench_compile(&cfg, 250) {
+            println!(
+                "compile {:<6} {:>6} lines  dev {:>9.2} ms  release {:>9.2} ms  jit {:>9.2} ms",
+                t.name,
+                t.lines,
+                t.dev.median_ns / 1e6,
+                t.release.median_ns / 1e6,
+                t.jit.median_ns / 1e6,
+            );
+        }
+        if filter.is_some() {
+            return;
+        }
+        println!();
     }
 
     let results = run_all(&cfg);
