@@ -25,7 +25,7 @@ fn with_docs(db: &dyn Db, file: Source) -> Ast {
 }
 
 impl Symbol {
-    fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
+    pub fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
         let node = &ast.nodes[id];
         let mut ty = node
             .children

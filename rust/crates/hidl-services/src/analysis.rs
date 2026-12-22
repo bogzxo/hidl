@@ -13,6 +13,7 @@ pub mod features;
 pub mod knowledge;
 pub mod preview;
 mod queries;
+mod receiver;
 mod std_library;
 mod semantic;
 pub mod world;
