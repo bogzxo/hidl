@@ -13,7 +13,7 @@ pub mod rt;
 
 pub use aot::{BakedConstant, BakedData, ObjectFile, ObjectFormat, Target, bake_data};
 pub use clif::{ClifBlock, ClifFunction, ClifInst, ClifModule, ClifType, lower_module, print_clif};
-pub use jit::{DevSession, DevTier, JitModule};
+pub use jit::{Compiler, DevSession, DevTier, JitModule};
 
 use hidl_compiler::Program;
 use std::rc::Rc;

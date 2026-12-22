@@ -155,7 +155,15 @@ code does not compare. Its callers allow for its steps.
 
 Cancelling still has a flag of its own at loop edges.
 
-**Types through a reload (part of 2).** A program remembers how strictly it
+**Compiling meanwhile (2).** `Vm::compile_with` takes a compiler. The first
+call after the program changed starts it on its own thread, and every call
+until it is done looks whether the code is there. A reload compiles again, a
+restored checkpoint of the same program keeps its code. The last user of
+replaced code unmaps it. `hidl run` waits at most 20 ms for the code before
+the script starts, because a script that is one long loop never makes another
+call. `hidl run --vm` stays interpreted.
+
+**Types through a reload (2).** A program remembers how strictly it
 was checked, and its replacement is checked the same way.
 
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and

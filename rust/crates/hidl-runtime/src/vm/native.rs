@@ -6,6 +6,8 @@
 //! part (raw pointers into them for the length of one call) stays in its crate.
 use super::*;
 use crate::Object;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 /// How a compiled call ended.
 pub enum NativeOutcome {
@@ -67,6 +69,19 @@ pub trait NativeTier: Send + Sync {
     ) -> NativeOutcome;
 }
 
+/// Makes a [`NativeTier`] for [`Vm::compile_with`].
+pub trait NativeCompiler: Send + Sync {
+    /// Called on a thread of its own. `None` leaves the program to the
+    /// interpreter.
+    fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>>;
+}
+/// A tier that is not there yet.
+enum Pending {
+    /// Nothing ran since the program changed.
+    Wanted,
+    Running(Receiver<Option<Arc<dyn NativeTier>>>),
+}
+
 /// Most parameters a call may have to be handed over.
 pub const NATIVE_ARGS: usize = 8;
 
@@ -74,6 +89,8 @@ pub const NATIVE_ARGS: usize = 8;
 pub(super) struct NativeSlot {
     tier: Option<Arc<dyn NativeTier>>,
     ready: Box<[bool]>,
+    compiler: Option<Arc<dyn NativeCompiler>>,
+    pending: Option<Pending>,
     /// Site of the fault a compiled call just raised, until it is recorded.
     pub(super) site: Option<Site>,
     /// VM calls made by compiled code that are still running.
@@ -125,7 +142,86 @@ impl Vm {
             })
             .collect();
         self.native.tier = Some(tier);
+        self.native.pending = None;
         true
+    }
+    /// Have the program compiled while it already runs, and the ones that
+    /// replace it in a reload too. Calls run natively from the moment their
+    /// code is there. Which call is the first makes no difference to results,
+    /// step counts or faults.
+    pub fn compile_with(&mut self, compiler: Arc<dyn NativeCompiler>) {
+        self.remove_native();
+        // Such a program is never handed over, see `install_native`.
+        if self.program.symbols().is_none() {
+            self.native.pending = Some(Pending::Wanted);
+        }
+        self.native.compiler = Some(compiler);
+    }
+    /// Wait for the compiler, but not longer than `at_most`. Returns whether
+    /// there is compiled code.
+    pub fn await_native(&mut self, at_most: Duration) -> bool {
+        self.start_compiler();
+        if self.current.is_none()
+            && let Some(Pending::Running(done)) = &self.native.pending
+            && let Ok(tier) = done.recv_timeout(at_most)
+        {
+            self.take_compiled(tier);
+        }
+        self.has_native()
+    }
+    fn start_compiler(&mut self) {
+        if let (Some(Pending::Wanted), Some(compiler)) =
+            (&self.native.pending, self.native.compiler.clone())
+        {
+            let (give, done) = channel();
+            let program = self.program.clone();
+            let thread = std::thread::Builder::new().name("hidl compiler".into());
+            let started = thread.spawn(move || {
+                // Nobody waits if the program changed in the meantime.
+                let _ = give.send(compiler.compile(program));
+            });
+            self.native.pending = started.is_ok().then_some(Pending::Running(done));
+        }
+    }
+    fn take_compiled(&mut self, tier: Option<Arc<dyn NativeTier>>) {
+        self.native.pending = None;
+        if let Some(tier) = tier {
+            self.install_native(tier);
+        }
+    }
+    #[cold]
+    fn poll_compiler(&mut self) {
+        self.start_compiler();
+        // A coroutine of a replaced program is running.
+        if self.current.is_some() {
+            return;
+        }
+        if let Some(Pending::Running(done)) = &self.native.pending {
+            match done.try_recv() {
+                Ok(tier) => self.take_compiled(tier),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.native.pending = None,
+            }
+        }
+    }
+    /// Compile again, because the program is another one.
+    pub(super) fn recompile(&mut self) {
+        match self.native.compiler.take() {
+            Some(compiler) => self.compile_with(compiler),
+            None => self.remove_native(),
+        }
+    }
+    /// Go on with the compiled code of the machine this one takes the place of.
+    pub(super) fn inherit_native(&mut self, from: &mut Vm) {
+        let before = std::mem::take(&mut from.native);
+        self.native.compiler = before.compiler;
+        if Arc::ptr_eq(&self.program, &from.program) {
+            self.native.tier = before.tier;
+            self.native.ready = before.ready;
+            self.native.pending = before.pending;
+        } else {
+            self.recompile();
+        }
     }
     /// Interpret everything again.
     pub fn remove_native(&mut self) {
@@ -136,7 +232,10 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub(super) fn native_ready(&self, id: FnId) -> bool {
+    pub(super) fn native_ready(&mut self, id: FnId) -> bool {
+        if self.native.pending.is_some() {
+            self.poll_compiler();
+        }
         self.native.ready.get(id.0 as usize) == Some(&true)
             && self.current.is_none()
             && self.counters.is_none()

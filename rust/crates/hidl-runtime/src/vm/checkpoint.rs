@@ -164,6 +164,7 @@ impl Vm {
         } else if self.concurrency.replay_mode.is_some() {
             restored.concurrency.replay_mode = self.concurrency.replay_mode.clone();
         }
+        restored.inherit_native(self);
         *self = restored;
         Ok(())
     }

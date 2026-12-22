@@ -177,7 +177,7 @@ impl Vm {
         }
         self.program = vm.program;
         // Compiled code belongs to the replaced program.
-        self.remove_native();
+        self.recompile();
         self.variant_names.clear();
         // Counts of the replaced code no longer index the new code.
         if self.counters.is_some() {
