@@ -321,7 +321,7 @@ impl Finding {
         name: &str,
         names: impl Iterator<Item = &'a str> + Clone,
     ) -> Self {
-        let suggestion = crate::names::typo(name, names.clone());
+        let suggestion = crate::names::typo(name, names.clone()).or_else(|| crate::names::longer(name, names.clone()));
         let mut message = what;
         if suggestion.is_none() {
             let all: BTreeSet<_> = names.collect();
@@ -412,6 +412,8 @@ struct Checker<'a> {
     shadowed: &'a dyn Fn(usize) -> bool,
     declared: &'a Declared,
     strict: bool,
+    /// Whether it is a script of a 2D project. Of those only the members of the engine's components are checked.
+    flat: bool,
     /// The fields of the behaviour that is being read, as far as their types are written down.
     this: Place,
     scopes: Vec<Scope<'a>>,
@@ -429,9 +431,31 @@ pub fn check_script<'a>(
     declared: &Declared,
     strict: bool,
 ) -> Vec<Finding> {
+    check(ast, &|start| Some(world(start)), shadowed, declared, strict, false)
+}
+
+/// Looks for members that the engine's 2D components don't have, and for writes to those that can only be read.
+/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D.
+pub fn check_script_2d<'a>(
+    ast: &'a Ast,
+    world: &dyn Fn(usize) -> Option<&'a World>,
+    shadowed: &dyn Fn(usize) -> bool,
+) -> Vec<Finding> {
+    check(ast, world, shadowed, &Declared::default(), false, true)
+}
+
+fn check<'a>(
+    ast: &'a Ast,
+    world: &dyn Fn(usize) -> Option<&'a World>,
+    shadowed: &dyn Fn(usize) -> bool,
+    declared: &Declared,
+    strict: bool,
+    flat: bool,
+) -> Vec<Finding> {
     let mut findings = Vec::new();
     for &id in &ast.nodes[ast.root].children {
         let node = &ast.nodes[id];
+        let Some(world) = world(node.span.start) else { continue };
         let mut this = Place { open: true, ..Place::default() };
         for &child in &node.children {
             if matches!(ast.nodes[child].kind, N::Parameter | N::Let | N::Var | N::Const | N::Field)
@@ -440,17 +464,8 @@ pub fn check_script<'a>(
                 this.children.insert(name.into(), Place { ty: ty.into(), writable: true, ..Place::default() });
             }
         }
-        let mut checker = Checker {
-            ast,
-            world: world(node.span.start),
-            shadowed,
-            declared,
-            strict,
-            this: Place::default(),
-            scopes: vec![Scope::new()],
-            findings,
-        };
-        checker.this = this;
+        let scopes = vec![Scope::new()];
+        let mut checker = Checker { ast, world, shadowed, declared, strict, flat, this, scopes, findings };
         checker.expr(id);
         findings = checker.findings;
     }
@@ -478,6 +493,10 @@ pub(crate) fn literal_text(ast: &Ast, id: NodeId) -> Option<String> {
 
 impl<'a> Checker<'a> {
     fn error(&mut self, span: Span, code: &'static str, message: String) {
+        // The types of the 2D table are for reading.
+        if self.flat {
+            return;
+        }
         self.findings.push(Finding { span, code, message, suggestion: None });
     }
 
@@ -714,8 +733,17 @@ impl<'a> Checker<'a> {
             let what = self.spelled(receiver);
             self.error(span, "T016", format!("Nullable value '{what}' must be null-checked before member access"));
         }
-        let members = members_of(of.name()).or_else(|| D3.root(of.name()).map(|root| root.members));
-        if let Some(member) = members.and_then(|members| members.iter().find(|m| m.name == name)) {
+        let members = if self.flat {
+            D2.shape(of.name())
+        } else {
+            members_of(of.name()).or_else(|| D3.root(of.name()).map(|root| root.members))
+        };
+        // `OrderInLayer` is what a document calls it, and works in 2D scripts as well.
+        let as_written = |m: &Member| {
+            name.starts_with(|c: char| c.is_ascii_uppercase()) && m.name.replace('_', "").eq_ignore_ascii_case(name)
+        };
+        let called = |m: &&Member| m.name == name || (self.flat && (m.aliases.contains(&name) || as_written(m)));
+        if let Some(member) = members.and_then(|members| members.iter().find(called)) {
             let place = |ty: &str| Ty::Value(ty.to_owned());
             let method = (member.kind == MemberKind::Method).then_some(member);
             return Some(Found {
@@ -771,6 +799,9 @@ impl<'a> Checker<'a> {
                 });
             }
         } else if open || (members.is_none() && children.is_none_or(BTreeMap::is_empty)) {
+            return None;
+        }
+        if self.flat && D2.component(of.name()).is_none() {
             return None;
         }
         let what = self.spelled(receiver);
@@ -892,6 +923,9 @@ impl<'a> Checker<'a> {
         let Some(name) = literal_text(self.ast, value) else {
             return;
         };
+        if self.flat {
+            return;
+        }
         let span = self.ast.nodes[value].span;
         self.findings.extend(unknown_name(span, &name, ty, values, self.declared));
     }
@@ -949,7 +983,7 @@ impl<'a> Checker<'a> {
         }
         if let Some(name) = fixed {
             let message = format!("'{name}' can only be read.");
-            return self.error(span, "T010", message);
+            return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
         }
         if plain
             && let Some(want) = &found.ty

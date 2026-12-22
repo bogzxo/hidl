@@ -151,6 +151,13 @@ pub(crate) fn typo<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) ->
     }
 }
 
+/// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
+pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));
+    let only = found.next()?;
+    found.next().is_none().then(|| only.to_owned())
+}
+
 pub(crate) fn unknown<'a>(
     site: Site,
     name: &str,
