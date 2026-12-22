@@ -167,3 +167,41 @@ func literals(n: int): f32 {
   for (i in 0..n) { sum += body.tick(0.015625, 2.5) + body.tick(-(0.5), 1.0) + body.tick((0.75), 1.0); }
   sum
 }
+
+func early(m: Mood, n: int): int {
+  let x = match m {
+    Mood.Idle => { return n; },
+    Mood.Chase => n * 2,
+    Mood.Flee => { if (n > 3) { return -n; } n * 3 }
+  };
+  let y = if (n > 5) { return x; } else { x + 1 };
+  let z = n > 2 ? match n { 3 => { return 33; }, _ => n } : 7;
+  x * 100 + y * 10 + z
+}
+func skipping(n: int): int {
+  var sum: int = 0;
+  for (i in 0..n) {
+    let x = match i { 1 => { continue; }, 6 => { break; }, _ => i };
+    sum = sum * 10 + x;
+  }
+  sum
+}
+func either(m: Mood, n: int): int {
+  match m {
+    Mood.Idle => { return 1; },
+    Mood.Chase => { if (n > 2) { return 2; } else { return 3; } },
+    _ => { return 4; }
+  }
+}
+func leaving(n: int): int {
+  let found: list<int> = [5];
+  let much: int = try found[n % 4] else match n { 1 => { return -1; }, _ => n };
+  much * 2
+}
+func arms(n: int): list<int> {
+  let all: list<int> = [];
+  for (m in [Mood.Idle, Mood.Chase, Mood.Flee]) { all.push(early(m, n)); all.push(either(m, n)); }
+  all.push(skipping(n));
+  all.push(leaving(n));
+  all
+}

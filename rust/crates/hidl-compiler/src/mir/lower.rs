@@ -903,7 +903,8 @@ impl Context<'_, '_> {
             if file.ast.nodes[last].kind == N::Block {
                 body.statements(&file.ast.nodes[last].children, true)?
             } else {
-                Some(body.expr(last, body.result)?)
+                let value = body.expr(last, body.result);
+                body.arrived(value)?
             }
         };
         if body.current.is_some() {
@@ -940,6 +941,9 @@ impl Context<'_, '_> {
         Ok(())
     }
 }
+
+/// What lowering an expression ends with if none of its ways gets to its end.
+const LEFT: &str = "nothing gets to the end of this expression";
 
 #[derive(Clone, Copy)]
 enum Place {
@@ -1165,12 +1169,11 @@ impl Body<'_, '_, '_> {
             }
             let node = &self.file.ast.nodes[id];
             if node.kind == N::Tail {
-                let value = self.expr(
-                    node.children[0],
-                    if result_context { self.result } else { None },
-                )?;
+                let expected = if result_context { self.result } else { None };
+                let value = self.expr(node.children[0], expected);
+                let value = self.arrived(value)?;
                 if result_context {
-                    tail = Some(value);
+                    tail = value;
                 }
             } else {
                 self.statement(id)?;
@@ -1178,7 +1181,47 @@ impl Body<'_, '_, '_> {
         }
         Ok(tail)
     }
+    /// The value of an expression, or nothing if every way through it left, as in
+    /// `match x { 1 => { return a; }, _ => { continue; } }`. Whoever lowers one
+    /// of several ways asks for this. Everything else passes the error on.
+    fn arrived<T>(&self, value: Result<T>) -> Result<Option<T>> {
+        match value {
+            Err(LEFT) if self.current.is_none() => Ok(None),
+            value => value.map(Some),
+        }
+    }
+    /// Whether no way through this node gets to its end.
+    fn leaves(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        let c = &node.children;
+        match node.kind {
+            N::Return | N::Break | N::Continue => true,
+            N::Block | N::Statement | N::Tail | N::Group => {
+                c.last().is_some_and(|&last| self.leaves(last))
+            }
+            N::If => c.len() == 3 && self.leaves(c[1]) && self.leaves(c[2]),
+            N::Switch => {
+                let body = |&arm: &NodeId| self.file.ast.nodes[arm].children.last().copied();
+                self.takes_all(c.last().copied())
+                    && c[1..].iter().all(|arm| body(arm).is_some_and(|body| self.leaves(body)))
+            }
+            _ => false,
+        }
+    }
+    /// Whether this is an arm `_ => …` without a condition.
+    fn takes_all(&self, arm: Option<NodeId>) -> bool {
+        let nodes = &self.file.ast.nodes;
+        let arm = arm.map(|arm| nodes[arm].children.as_slice());
+        let Some(&[pattern, _]) = arm else {
+            return false;
+        };
+        nodes[pattern].span.text(self.file.source).map(str::trim) == Some("_")
+    }
     fn statement(&mut self, id: NodeId) -> Result<()> {
+        let done = self.lower_statement(id);
+        self.arrived(done).map(|_| ())
+    }
+    fn lower_statement(&mut self, id: NodeId) -> Result<()> {
         let ast = &self.file.ast;
         let node = &ast.nodes[id];
         let s = node.span;

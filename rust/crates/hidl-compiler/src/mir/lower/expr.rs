@@ -343,8 +343,10 @@ impl Body<'_, '_, '_> {
         }
         self.end(Term::Branch(test, edges), s)?;
         self.enter(rhs)?;
-        let v = self.expr(right, Some(result))?;
-        self.jump(join, &[v], s)?;
+        let v = self.expr(right, Some(result));
+        if let Some(v) = self.arrived(v)? {
+            self.jump(join, &[v], s)?;
+        }
         self.enter(join)?;
         Ok(value)
     }
@@ -354,7 +356,11 @@ impl Body<'_, '_, '_> {
         let no = self.builder.block();
         self.branch(cond, yes, no, s)?;
         self.enter(yes)?;
-        let a = self.expr(c[1], expected)?;
+        let a = self.expr(c[1], expected);
+        let Some(a) = self.arrived(a)? else {
+            self.enter(no)?;
+            return self.expr(c[2], expected);
+        };
         let ty = self.builder.ty(a)?;
         if !ty.public() {
             return Err("conditional requires values");
@@ -363,7 +369,13 @@ impl Body<'_, '_, '_> {
         let v = self.builder.param(join, ty)?;
         let chosen = self.current.take();
         self.enter(no)?;
-        let mut b = self.expr(c[2], expected)?;
+        let b = self.expr(c[2], expected);
+        let Some(mut b) = self.arrived(b)? else {
+            self.current = chosen;
+            self.jump(join, &[a], s)?;
+            self.enter(join)?;
+            return Ok(v);
+        };
         let other = self.builder.ty(b)?;
         if other != ty
             && self.behaves()
@@ -1332,10 +1344,24 @@ impl Body<'_, '_, '_> {
             N::Tail if c.len() == 1 => self.expr(c[0], expected)?,
             N::Block => {
                 let value = |&last: &NodeId| {
-                    !matches!(ast.nodes[last].kind, N::Assignment | N::While | N::For | N::Let | N::Var | N::Const)
+                    !matches!(
+                        ast.nodes[last].kind,
+                        N::Assignment
+                            | N::While
+                            | N::For
+                            | N::Let
+                            | N::Var
+                            | N::Const
+                            | N::Return
+                            | N::Break
+                            | N::Continue
+                    )
                 };
                 if !c.is_empty() && !c.last().is_some_and(value) {
                     self.statements(c, false)?;
+                    if self.current.is_none() {
+                        return Err(LEFT);
+                    }
                     let null = self.emit(Op::Null, &[], Type::Null, s)?;
                     match expected {
                         Some(expected) => self.coerce(null, expected, s)?,
@@ -1395,23 +1421,35 @@ impl Body<'_, '_, '_> {
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let then_b = self.builder.block();
                 let else_b = self.builder.block();
+                if self.leaves(id) {
+                    self.branch(cond, then_b, else_b, s)?;
+                    self.enter(then_b)?;
+                    self.statement(c[1])?;
+                    self.enter(else_b)?;
+                    self.statement(c[2])?;
+                    return Err(LEFT);
+                }
                 let done = self.builder.block();
                 let merge_ty = expected.unwrap_or(Type::Dynamic);
                 let result = self.builder.param(done, merge_ty)?;
                 self.branch(cond, then_b, else_b, s)?;
                 self.enter(then_b)?;
-                let tv = self.expr(c[1], Some(merge_ty))?;
-                let tv = self.coerce(tv, merge_ty, s)?;
-                self.jump(done, &[tv], s)?;
+                let tv = self.expr(c[1], Some(merge_ty));
+                if let Some(tv) = self.arrived(tv)? {
+                    let tv = self.coerce(tv, merge_ty, s)?;
+                    self.jump(done, &[tv], s)?;
+                }
                 self.enter(else_b)?;
                 let ev = if let Some(&else_node) = c.get(2) {
-                    let v = self.expr(else_node, Some(merge_ty))?;
-                    self.coerce(v, merge_ty, s)?
+                    let v = self.expr(else_node, Some(merge_ty));
+                    self.arrived(v)?
                 } else {
-                    let n = self.emit(Op::Null, &[], Type::Null, s)?;
-                    self.coerce(n, merge_ty, s)?
+                    Some(self.emit(Op::Null, &[], Type::Null, s)?)
                 };
-                self.jump(done, &[ev], s)?;
+                if let Some(ev) = ev {
+                    let ev = self.coerce(ev, merge_ty, s)?;
+                    self.jump(done, &[ev], s)?;
+                }
                 self.enter(done)?;
                 result
             }
@@ -1508,12 +1546,14 @@ impl Body<'_, '_, '_> {
                 let item = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
                 self.jump(done, &[item], s)?;
                 self.enter(no)?;
-                let fallback = self.expr(c[1], Some(Type::Dynamic))?;
-                self.jump(done, &[fallback], s)?;
+                let fallback = self.expr(c[1], Some(Type::Dynamic));
+                if let Some(fallback) = self.arrived(fallback)? {
+                    self.jump(done, &[fallback], s)?;
+                }
                 self.enter(done)?;
                 value
             }
-            N::Switch if !c.is_empty() => self.lower_switch(c, s)?,
+            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), s)?,
             N::Try if c.len() == 2 => {
                 // `try expr else fallback`: the fallback runs only when a
                 // recoverable fault in `expr` unwinds to this handler.
@@ -1555,8 +1595,10 @@ impl Body<'_, '_, '_> {
                 self.enter(handler)?;
                 self.jump(fallback, &[], s)?;
                 self.enter(fallback)?;
-                let alternative = self.expr(c[1], Some(Type::Dynamic))?;
-                self.jump(done, &[alternative], s)?;
+                let alternative = self.expr(c[1], Some(Type::Dynamic));
+                if let Some(alternative) = self.arrived(alternative)? {
+                    self.jump(done, &[alternative], s)?;
+                }
                 self.enter(done)?;
                 result
             }

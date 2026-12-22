@@ -593,7 +593,7 @@ fn all_stage_checks_survive_checkout_line_endings() {
         let report = run(&files);
         assert_eq!(
             (report.rows.len(), report.pending(), report.plans.len()),
-            (79, 16, 38)
+            (80, 16, 39)
         );
     }
 }

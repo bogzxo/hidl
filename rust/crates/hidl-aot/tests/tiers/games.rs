@@ -72,7 +72,7 @@ fn games() -> Vec<(&'static str, Vec<Arg>)> {
     ];
     for n in 0..8 {
         for name in [
-            "out_of", "grown", "replaced", "units", "moods", "loot", "missing",
+            "out_of", "grown", "replaced", "units", "moods", "loot", "missing", "arms",
         ] {
             calls.push((name, vec![int(n)]));
         }
@@ -90,7 +90,8 @@ fn the_scripts_of_games_are_compiled() {
         let jit = JitModule::compile(program.clone()).unwrap();
         for name in [
             "one", "wide", "whole", "two", "three", "at", "near", "grow", "twice", "levels",
-            "out_of", "turn", "units", "moods", "loot", "tick", "literals",
+            "out_of", "turn", "units", "moods", "loot", "tick", "literals", "early", "skipping",
+            "either",
         ] {
             let mut functions = program.mir().functions.iter();
             let (id, _) = functions.find(|(_, f)| f.name == name).unwrap();
@@ -129,6 +130,22 @@ fn methods_cases_and_texts_agree() {
     tiers().with_math().check(&games());
 }
 
+/// `return`, `break` and `continue` in the block of an arm leave the function or
+/// the loop around it.
+#[test]
+fn an_arm_can_leave() {
+    let calls: Vec<_> = (0..9).map(|n| ("arms", vec![int(n)])).collect();
+    let seen = tiers().check(&calls);
+    for (n, expected) in [
+        (1, [1, 1, 237, 3, 347, 4, 0, -1]),
+        (3, [3, 1, 33, 2, 33, 4, 2, 6]),
+        (8, [8, 1, 16, 2, -8, 4, 2345, 10]),
+    ] {
+        let expected = expected.map(|n| format!("Int({n})"));
+        assert_eq!(seen[n].0.clone().unwrap(), format!("{expected:?}"));
+    }
+}
+
 #[test]
 fn games_stop_where_the_interpreter_does() {
     let mut t = Development::new(checked(SOURCE, Profile::Dev));
@@ -142,6 +159,7 @@ fn games_stop_where_the_interpreter_does() {
         ("loot", 2, 1),
         ("missing", 4, 1),
         ("literals", 2, 1),
+        ("arms", 4, 1),
     ] {
         t.sweep(name, &[int(n)], 1, by);
     }
