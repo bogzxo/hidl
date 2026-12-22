@@ -25,7 +25,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn open_window(&mut self) {
         let any = |k: &Kind| matches!(k, Kind::Val(Ty::Any, _));
         let result = matches!(self.me.result, Some((Ty::Any, _)));
-        if self.me.dynamic.is_empty() && !result && !self.me.kinds.iter().any(any) {
+        // A wild function may also pass a value with a type to a parameter
+        // without one.
+        if !self.me.wild && !result && !self.me.kinds.iter().any(any) {
             return;
         }
         let count = self.iconst(0);

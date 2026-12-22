@@ -803,6 +803,18 @@ impl Heap {
         Some(slots)
     }
 
+    /// Have compiled code find a case of an enum or a record in the table of
+    /// [`Self::known_slots`] from now on. Neither changes.
+    #[doc(hidden)]
+    #[inline]
+    pub fn learn_sealed(&self, obj: Handle<Object>, tag: u32, slots: *const (Text, Value)) {
+        self.known.learn(obj, tag, slots.cast_mut());
+    }
+    /// Empty that table, because the program and with it all tags are others.
+    pub(crate) fn forget_known(&self) {
+        self.known.forget_all();
+    }
+
     /// Address and index mask of the table compiled code looks instances up in.
     /// Both change when this is called again with more objects alive.
     #[doc(hidden)]

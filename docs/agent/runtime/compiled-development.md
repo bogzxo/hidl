@@ -216,6 +216,34 @@ leave the constructor to the interpreter. The parameters are taken with the
 types the constructor checks. A call that may pass anything else goes through
 the interpreter's rules, so it fails with the same reason and line.
 
+**What game logic does most (3).** Five suites of `hidl-bench` are small games
+with twins in Rust: particles, a path search, enemies with states, a tile world
+and a battle of rounds. They showed what was missing:
+
+- `sqrt`, `clamp` and the other math functions of the host are calculated in
+  place (`backend/math.rs`, `docs/agent/runtime/bindings.md`).
+- A method that uses the parameters of its class kept them behind its closure,
+  and each call looked them up. A table of sixteen entries in the context now
+  remembers where the last ones are. It is empty after everything that may move
+  or exchange them.
+- Cases of enums without fields, records and instances that a field or a list
+  holds are read through the table of known objects, with one comparison.
+- `worth_it` in `plan.rs` decides whether a function with untyped values is
+  compiled. It weighs instructions by the loops they are in, because one typed
+  loop outweighs many boxes around it.
+- The `Joins` pass (`docs/agent/language/mir.md`) made the interpreter faster
+  as well, by up to a third.
+
+Open, in the order of what they would bring:
+
+- `push` and `pop` go through a helper, which is most of the path search.
+- A case with fields is copied through a helper at every read.
+- A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
+  by the interpreter.
+- A block with `return` as the value of a `match` arm is refused.
+- A number written for an `f32` parameter of a method is an `f64` if the class of
+  the value is not known, and the call fails with V002.
+
 The host only copies what somebody touched. `Heap::written` gives the number
 of the last write to an object. If it is still the one the host saw last, no
 script wrote to the object, and nothing is compared or copied. Instances of

@@ -1,0 +1,169 @@
+// What the scripts of games do most: the host's math functions, methods that use
+// the parameters of their class, cases and records in fields, texts in lists.
+func one(which: int, x: f32): f32 {
+  if (which == 0) { return sqrt(x); }
+  if (which == 1) { return abs(x); }
+  if (which == 2) { return floor(x); }
+  if (which == 3) { return ceil(x); }
+  if (which == 4) { return round(x); }
+  if (which == 5) { return sin(x); }
+  if (which == 6) { return cos(x); }
+  if (which == 7) { return tan(x); }
+  if (which == 8) { return min(x, 2.0); }
+  if (which == 9) { return clamp(x, 0.0, 1); }
+  return clamp(0.1, x, 7);
+}
+func wide(which: int, x: f64): f64 {
+  if (which == 0) { return sqrt(x) as f64; }
+  if (which == 1) { return abs(x) as f64; }
+  if (which == 2) { return floor(x) as f64; }
+  if (which == 3) { return ceil(x) as f64; }
+  if (which == 4) { return round(x) as f64; }
+  if (which == 5) { return sin(x) as f64; }
+  if (which == 6) { return cos(x) as f64; }
+  if (which == 7) { return tan(x) as f64; }
+  if (which == 8) { return min(x, 0.1) as f64; }
+  if (which == 9) { return clamp(x, 0.1, 1) as f64; }
+  return clamp(0.1, x, 7) as f64;
+}
+func whole(x: int, y: int, z: int): list<int> =>
+  [abs(x), min(x, y), max(x, y), clamp(x, y, z)];
+func rounded(x: int): list<f32> => [sqrt(x), floor(x), round(x), lerp(x, 1, 2)];
+func turned(x: int): list<f64> => [sin(x), cos(x), atan2(x, 2)];
+func two(x: f32, y: f32): list<f32> => [min(x, y), max(x, y), atan2(x, y), min(max(x, 0.0), y)];
+func both(x: f64, y: f32): list<f32> => [min(x, y), max(y, x), atan2(x, y), lerp(y, x, 0.25)];
+func three(x: f32, y: f32, z: f32): list<f32> =>
+  [clamp(x, y, z), lerp(x, y, z), move_toward(x, y, z)];
+func mixed(x: f64, y: f64, z: f64): list<f32> =>
+  [clamp(x, y, z), lerp(x, y, z), move_toward(x, y, z)];
+func loose(x: dynamic): dynamic => max(x, 2) + abs(x);
+func handed(x: f32): dynamic { let f: dynamic = sqrt; f(x) }
+
+class Level(columns: int, cells: list<int>, offset: vec2) {
+  var asked: int = 0;
+  func at(x: int, y: int): int {
+    asked += 1;
+    cells[y * columns + x]
+  }
+  func near(place: vec2): f32 => length(place - offset);
+  func grow(x: int) { cells.push(x); }
+  func twice(x: int): int { grow(x); at(x, 0) + at(x, 1) }
+}
+func levels(n: int): list<int> {
+  let cells: list<int> = [];
+  for (i in 0..n * 3) { cells.push(i * i); }
+  let some: list<Level> = [];
+  for (i in 1..40) { some.push(Level(i % n + 1, cells, vec2(0.0, 1.0))); }
+  var sum: int = 0;
+  var asked: int = 0;
+  for (turn in 0..3) {
+    for (level in some) {
+      sum = sum * 3 % 1000003 + level.at(turn, 1);
+      if (turn == 1) { cells.push(sum); }
+      sum += level.at(0, 1);
+    }
+  }
+  for (level in some) { asked += level.asked; }
+  [sum, asked, cells.len()]
+}
+func out_of(x: int): int {
+  let level = Level(3, [1, 2, 3, 4], vec2(0.0, 0.0));
+  let first = level.at(1, 0);
+  first + level.at(x, 0)
+}
+func grown(x: int): int {
+  let level = Level(1, [5], vec2(0.0, 0.0));
+  level.twice(x) + level.twice(x)
+}
+func far(x: f32): f32 => Level(1, [5], vec2(3.0, 4.0)).near(vec2(x, 0.0));
+func replaced(x: int): int {
+  let level = Level(2, [1, 2, 3, 4, 5, 6], vec2(0.0, 0.0));
+  let any: dynamic = level;
+  var sum: int = 0;
+  for (i in 0..4) {
+    sum = sum * 10 + level.at(1, 0);
+    if (i == x) {
+      let other = Level(1, [7, 8, 9], vec2(0.0, 0.0));
+      any.at = other.at;
+    }
+  }
+  sum
+}
+
+enum Mood { Idle, Chase, Flee }
+union Effect { none, burn(turns: int, damage: f32), slow(by: f32), gone }
+shape Stats { attack: int, armor: f32 }
+class Unit(start: Mood) {
+  var mood: Mood = start;
+  var effect: Effect = Effect.none;
+  var stats: Stats = Stats { attack: 3, armor: 0.5 };
+  func turn(n: int): int {
+    match mood {
+      Mood.Idle => { if (n > 1) { mood = Mood.Chase; } },
+      Mood.Chase => { mood = n > 3 ? Mood.Flee : Mood.Idle; effect = Effect.burn(n, 0.5); },
+      Mood.Flee => { mood = Mood.Idle; effect = Effect.slow(1.5); },
+    };
+    match effect {
+      burn(turns, damage) => {
+        effect = turns > 2 ? Effect.burn(turns - 1, damage) : Effect.gone;
+        turns * stats.attack
+      },
+      slow(by) => { effect = Effect.none; stats = Stats { attack: 9, armor: by }; 100 },
+      gone => 5,
+      _ => 1
+    }
+  }
+}
+func units(n: int): list<int> {
+  let all: list<Unit> = [Unit(Mood.Idle), Unit(Mood.Flee), Unit(Mood.Chase)];
+  let out: list<int> = [];
+  for (turn in 0..n) { for (unit in all) { out.push(unit.turn(turn % 6)); } }
+  out
+}
+func moods(n: int): int {
+  let some: list<Mood> = [Mood.Idle, Mood.Chase, Mood.Flee, Mood.Chase];
+  var count: int = 0;
+  for (i in 0..n) { if (some[i % 4] == Mood.Chase) { count += 1; } }
+  count
+}
+func wrong(what: dynamic): int {
+  let unit = Unit(Mood.Idle);
+  let any: dynamic = unit;
+  let before = unit.turn(2);
+  any.mood = what;
+  before + unit.turn(2)
+}
+
+func loot(n: int): int {
+  let names: list<text> = ["gold", "potion", "arrow"];
+  let found: map<text, int> = {};
+  for (name in names) { found[name] = 0; }
+  var seed: int = 7;
+  for (i in 0..n) {
+    for (k in 0..3) { seed = (seed * 31 + k * i) % 1009; }
+    let name = names[seed % 3];
+    found[name] = found[name] + i;
+  }
+  var sum: int = 0;
+  for (name in names) { sum = sum * 31 + found[name]; }
+  sum
+}
+func missing(n: int): int {
+  let found: map<text, int> = {};
+  found["gold"] = n;
+  let names: list<text> = ["gold", "tin"];
+  var sum: int = 0;
+  for (i in 0..3) { sum += found[names[i / 2]] + n; }
+  sum
+}
+
+class Body {
+  var speed: f32 = 1.0;
+  func tick(dt: f32, by: f64): f32 { speed = speed + dt * 2.0; speed + by as f32 }
+}
+func literals(n: int): f32 {
+  let body = Body();
+  var sum: f32 = 0.0;
+  for (i in 0..n) { sum += body.tick(0.015625, 2.5) + body.tick(-(0.5), 1.0) + body.tick((0.75), 1.0); }
+  sum
+}

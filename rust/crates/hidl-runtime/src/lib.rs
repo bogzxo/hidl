@@ -18,6 +18,8 @@ mod known;
 #[cfg(feature = "vm")]
 pub mod pool;
 pub mod portable;
+#[cfg(all(feature = "vm", feature = "bindings"))]
+pub mod prelude;
 mod snapshot;
 pub mod task;
 mod text;
@@ -36,7 +38,7 @@ pub use buffer::{BufferData, BufferSlot};
 pub use frozen::{FrozenNode, FrozenRef, FrozenSegment};
 pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT};
 #[doc(hidden)]
-pub use known::Known;
+pub use known::{Known, RECORD_TAG};
 pub use portable::PortableValue;
 pub use snapshot::Snapshot;
 pub use task::{

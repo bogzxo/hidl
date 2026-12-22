@@ -31,6 +31,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod games;
+pub use games::{bench_battle, bench_enemies, bench_particles, bench_paths, bench_tiles};
+
 /// Canonical positive quiet NaN bit patterns matching HIDL VM & Cranelift (H1).
 pub const CANONICAL_NAN_F32_BITS: u32 = 0x7fc0_0000;
 pub const CANONICAL_NAN_F64_BITS: u64 = 0x7ff8_0000_0000_0000;
@@ -228,6 +231,8 @@ pub struct BenchConfig {
     pub saxpy_len: usize,
     pub par_map_len: usize,
     pub timer_count: usize,
+    /// Ticks of each of the five games.
+    pub game_ticks: i64,
 }
 
 impl Default for BenchConfig {
@@ -246,6 +251,7 @@ impl Default for BenchConfig {
             saxpy_len: 32_768,
             par_map_len: 4_096,
             timer_count: 1_000,
+            game_ticks: 300,
         }
     }
 }
@@ -267,6 +273,7 @@ impl BenchConfig {
             saxpy_len: 512,
             par_map_len: 512,
             timer_count: 64,
+            game_ticks: 100,
         }
     }
 }
@@ -341,7 +348,7 @@ fn run_count(vm: &mut Vm, entry: FnId, n: i64) -> u64 {
     match vm.call(entry, &[Value::Int(n)]).expect("run") {
         Value::Int(out) => d.write_i64(out),
         Value::F32(out) => d.write_f32(out),
-        other => panic!("expected a number, got {other:?}"),
+        other => panic!("expected a number, got {other:?} {:?}", vm.fault()),
     }
     vm.finish_tick().expect("tick");
     d.finish()
@@ -1659,4 +1666,9 @@ pub const SUITES: &[(&str, Suite)] = &[
     ("saxpy_buffer", bench_saxpy_buffer),
     ("par_map_sum", bench_par_map_sum),
     ("await_timer_1k", bench_await_timer_1k),
+    ("game_particles", bench_particles),
+    ("game_paths", bench_paths),
+    ("game_enemies", bench_enemies),
+    ("game_tiles", bench_tiles),
+    ("game_battle", bench_battle),
 ];

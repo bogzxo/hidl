@@ -101,6 +101,8 @@ pub struct Bindings {
     contracts: BTreeMap<&'static str, &'static [(&'static str, &'static str)]>,
     effects: BTreeMap<&'static str, std::cell::RefCell<Box<EffectHandler>>>,
     interceptor: Option<std::cell::RefCell<Box<dyn EffectInterceptor>>>,
+    /// How many functions of the prelude are installed.
+    pub(crate) math: usize,
 }
 type EffectHandler = dyn FnMut(&mut Heap, &[Value]) -> Result<Value>;
 
@@ -160,6 +162,7 @@ impl Bindings {
             result,
             invoke: Callback::Read(invoke),
             variadic: false,
+            math: false,
         })
     }
     /// Install a question to the host's world, whose answer may be new heap data.
@@ -184,6 +187,7 @@ impl Bindings {
             result,
             invoke: Callback::Allocate(invoke),
             variadic: false,
+            math: false,
         })
     }
     /// Install a capability scoped to this VM. Stateful effects may return
@@ -202,6 +206,7 @@ impl Bindings {
             result,
             invoke: Callback::Stateful,
             variadic: false,
+            math: false,
         })?;
         self.effects
             .insert(name, std::cell::RefCell::new(Box::new(call)));
@@ -255,6 +260,7 @@ impl Bindings {
             std::collections::btree_map::Entry::Occupied(_) => Err(Error::Duplicate),
             std::collections::btree_map::Entry::Vacant(e) => {
                 let id = self.export_list.len() as u32;
+                self.math += usize::from(export.math);
                 self.export_list.push(export);
                 self.export_ids.insert(export.name, id);
                 e.insert(export);
@@ -404,7 +410,7 @@ impl Bindings {
                 actual: args.len(),
             });
         }
-        let intercept = route == Kind::Effect && self.interceptor.is_some();
+        let intercept = route == Kind::Effect && self.interceptor.is_some() && !f.math;
         if intercept {
             let Access::Allocate(h) = &mut heap else {
                 return Err(Error::Denied);
@@ -528,6 +534,8 @@ pub struct Export {
     result: &'static str,
     invoke: Callback,
     variadic: bool,
+    /// One of the prelude's, which only calculates.
+    pub(crate) math: bool,
 }
 impl Export {
     #[doc(hidden)]
@@ -545,6 +553,7 @@ impl Export {
             result,
             invoke: Callback::Read(invoke),
             variadic: false,
+            math: false,
         }
     }
     /// Explicit deterministic host operation that can return new heap data.
@@ -561,6 +570,7 @@ impl Export {
             result,
             invoke: Callback::Allocate(invoke),
             variadic: false,
+            math: false,
         }
     }
     /// Variadic deterministic host operation accepting either spec-object or positional args.
@@ -577,6 +587,7 @@ impl Export {
             result,
             invoke: Callback::Allocate(invoke),
             variadic: true,
+            math: false,
         }
     }
     pub fn name(&self) -> &'static str {

@@ -1,0 +1,217 @@
+//! What the scripts of games do most often is compiled in a way of its own. It
+//! gives what the interpreter gives.
+use super::exits::Development;
+use super::lists::checked;
+use super::*;
+use hidl_runtime::bindings::{EffectInterceptor, Result as Hosted};
+use hidl_runtime::{Heap, vm::Limits};
+use std::{cell::RefCell, rc::Rc as Shared};
+
+const SOURCE: &str = include_str!("../fixtures/games.hor");
+
+fn tiers() -> Tiers {
+    Tiers::in_profiles(|profile| checked(SOURCE, profile))
+}
+fn floats() -> [f64; 16] {
+    [
+        0.0,
+        -0.0,
+        0.5,
+        1.0,
+        -1.5,
+        2.5,
+        0.1,
+        -7.25,
+        1e300,
+        -1e-310,
+        9.3e18,
+        16_777_217.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        f64::from_bits(0xfff8_dead_beef_0001),
+    ]
+}
+fn numbers() -> Vec<(&'static str, Vec<Arg>)> {
+    let short = |x: f64| f32(x as f32);
+    let mut calls = Vec::new();
+    for x in floats() {
+        for which in 0..11 {
+            calls.push(("one", vec![int(which), short(x)]));
+            calls.push(("wide", vec![int(which), f64(x)]));
+        }
+        for y in floats() {
+            calls.push(("two", vec![short(x), short(y)]));
+            calls.push(("both", vec![f64(x), short(y)]));
+            for z in [0.0, -1.0, 0.3, f64::INFINITY, f64::NAN] {
+                calls.push(("three", vec![short(x), short(y), short(z)]));
+                calls.push(("mixed", vec![f64(x), f64(y), f64(z)]));
+            }
+        }
+        calls.push(("handed", vec![short(x)]));
+        calls.push(("loose", vec![f64(x)]));
+    }
+    let whole = [0, 1, -1, 7, i64::MAX, i64::MIN, 1 << 53 | 1];
+    for x in whole {
+        for y in whole {
+            calls.push(("whole", vec![int(x), int(y), int(3)]));
+        }
+        calls.push(("rounded", vec![int(x)]));
+        calls.push(("turned", vec![int(x)]));
+        calls.push(("loose", vec![int(x)]));
+    }
+    calls.push(("loose", vec![V(Value::Null)]));
+    calls
+}
+fn games() -> Vec<(&'static str, Vec<Arg>)> {
+    let mut calls = vec![
+        ("far", vec![f32(3.0)]),
+        ("literals", vec![int(3)]),
+        ("wrong", vec![V(Value::Int(3))]),
+        ("wrong", vec![V(Value::Null)]),
+    ];
+    for n in 0..8 {
+        for name in [
+            "out_of", "grown", "replaced", "units", "moods", "loot", "missing",
+        ] {
+            calls.push((name, vec![int(n)]));
+        }
+        calls.push(("levels", vec![int(n + 1)]));
+    }
+    calls.push(("levels", vec![int(60)]));
+    calls.push(("units", vec![int(40)]));
+    calls
+}
+
+#[test]
+fn the_scripts_of_games_are_compiled() {
+    for profile in [Profile::Release, Profile::Dev] {
+        let program = Rc::new(checked(SOURCE, profile));
+        let jit = JitModule::compile(program.clone()).unwrap();
+        for name in [
+            "one", "wide", "whole", "two", "three", "at", "near", "grow", "twice", "levels",
+            "out_of", "turn", "units", "moods", "loot", "tick", "literals",
+        ] {
+            let mut functions = program.mir().functions.iter();
+            let (id, _) = functions.find(|(_, f)| f.name == name).unwrap();
+            assert_eq!(jit.unsupported(id), None, "{name} in {profile:?}");
+        }
+    }
+}
+
+#[test]
+fn math_functions_agree() {
+    let seen = tiers().with_math().check(&numbers());
+    // Which zero and which NaN is the same on every processor.
+    let of = |name: &str, args: &[Arg]| {
+        let calls = numbers();
+        let same = |(at, given): &(&str, Vec<Arg>)| {
+            *at == name && format!("{given:?}") == format!("{args:?}")
+        };
+        seen[calls.iter().position(same).unwrap()]
+            .0
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(of("one", &[int(0), f32(-1.5)]), "f32 7fc00000");
+    assert_eq!(of("one", &[int(4), f32(2.5)]), "f32 40400000");
+    let zeros = of("two", &[f32(0.0), f32(-0.0)]);
+    assert!(zeros.contains("f32 80000000"), "{zeros}");
+    let nan = of("two", &[f32(f64::NAN as f32), f32(0.5)]);
+    assert!(
+        nan.starts_with("[\"f32 3f000000\", \"f32 3f000000\""),
+        "{nan}"
+    );
+}
+
+#[test]
+fn methods_cases_and_texts_agree() {
+    tiers().with_math().check(&games());
+}
+
+#[test]
+fn games_stop_where_the_interpreter_does() {
+    let mut t = Development::new(checked(SOURCE, Profile::Dev));
+    t.math = true;
+    for (name, n, by) in [
+        ("levels", 3, 37),
+        ("out_of", 1, 1),
+        ("grown", 1, 1),
+        ("replaced", 1, 1),
+        ("units", 3, 1),
+        ("loot", 2, 1),
+        ("missing", 4, 1),
+        ("literals", 2, 1),
+    ] {
+        t.sweep(name, &[int(n)], 1, by);
+    }
+}
+
+/// A host with a function of its own by one of the names keeps it.
+#[test]
+fn another_function_of_the_host_is_called() {
+    let source =
+        "func half(x: f32): f32 => sqrt(x) + 1.0;\nfunc outer(x: f32): f32 => half(x) * 2.0;";
+    let program = Rc::new(in_profile(source, Profile::Dev));
+    let jit = JitModule::compile(program.clone()).unwrap();
+    for native in [false, true] {
+        let mut vm = Vm::from_shared(program.clone(), Limits::default()).unwrap();
+        assert!(!native || jit.install(&mut vm));
+        vm.bindings_mut()
+            .install_stateless_effect("sqrt", &[("x", "f64")], "f64", |_, _, args| match args {
+                [Value::F32(x)] => Ok(Value::F32(x * 0.5)),
+                _ => panic!("{args:?}"),
+            })
+            .unwrap();
+        assert_eq!(
+            call(&mut vm, "outer", &[f32(8.0)]).0.unwrap(),
+            "f32 41200000"
+        );
+        assert!(vm.bindings_mut().install_math().is_err());
+    }
+}
+
+/// A recording has nothing about what only calculates.
+#[test]
+fn a_recording_leaves_math_out() {
+    struct Seen(Shared<RefCell<Vec<&'static str>>>);
+    impl EffectInterceptor for Seen {
+        fn before_effect(
+            &mut self,
+            name: &'static str,
+            _: u64,
+            _: &mut Heap,
+            _: &[Value],
+        ) -> Option<Hosted<Value>> {
+            self.0.borrow_mut().push(name);
+            None
+        }
+        fn after_effect(
+            &mut self,
+            _: &'static str,
+            _: u64,
+            _: &Heap,
+            _: &[Value],
+            _: &Hosted<Value>,
+            _: bool,
+        ) {
+        }
+    }
+    let program = Rc::new(in_profile(
+        "func go(x: f32): f32 { sign(x); sqrt(x) }",
+        Profile::Dev,
+    ));
+    let jit = JitModule::compile(program.clone()).unwrap();
+    for native in [false, true] {
+        let mut vm = Vm::from_shared(program.clone(), Limits::default()).unwrap();
+        prepare(&mut vm, true);
+        vm.bindings_mut()
+            .install_stateless_effect("sign", &[("x", "f64")], "f64", |_, _, _| Ok(Value::Null))
+            .unwrap();
+        let seen = Shared::new(RefCell::new(Vec::new()));
+        vm.bindings_mut().set_effect_interceptor(Seen(seen.clone()));
+        assert!(!native || jit.install(&mut vm));
+        assert_eq!(call(&mut vm, "go", &[f32(4.0)]).0.unwrap(), "f32 40000000");
+        assert_eq!(*seen.borrow(), ["sign"], "{native}");
+    }
+}

@@ -20,12 +20,13 @@ use crate::NativeError;
 use crate::clif::mangle_symbol;
 use crate::plan::{
     Dynamic, Exit, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Route, Ty,
-    arithmetic, intrinsic, lanes, moves, product, reverse_postorder,
+    arithmetic, intrinsic, kept_in_words, lanes, math as math_of, moves, product,
+    reverse_postorder,
 };
 use crate::routes::{self, Path, Paths};
 use crate::rt::{
-    FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature, Tables, Why, field,
-    inline_layout, object_tag, pack_ty,
+    BOUND, Bound, FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature,
+    Tables, Why, field, inline_layout, object_tag, pack_ty,
 };
 use cranelift_codegen::ir::{
     self, AbiParam, AliasRegionData, Block as ClifBlock, BlockArg, InstBuilder, MemFlagsData,
@@ -41,16 +42,18 @@ use hidl_compiler::mir::{
     SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Program, Site};
-use hidl_runtime::{Known, vm::CLASS_TAG};
+use hidl_runtime::{Known, RECORD_TAG, vm::CLASS_TAG};
 use hidl_syntax::Span;
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::offset_of;
 
 mod dynamic;
 mod exits;
 mod floats;
 mod lists;
+pub(crate) mod math;
 mod spatial;
 
 pub use crate::rt::{JitContext, runtime_symbol_table};
@@ -334,6 +337,7 @@ pub fn compile<M: CraneliftModule>(
             captured: f.captured.clone(),
             result: f.result,
             steps: plan.bounds.get(&id).copied().unwrap_or(0),
+            math: f.math,
         };
         (id, signature)
     });
@@ -1300,7 +1304,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::Bool(v) => Val::one(self.b.ins().iconst(types::I8, i64::from(*v))),
             Op::F32(bits) => Val::one(self.b.ins().f32const(f32::from_bits(*bits))),
             Op::F64(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
-            Op::Null | Op::Function(_) | Op::Core | Op::Str(_) => Val::NONE,
+            Op::Null | Op::Function(_) | Op::Core | Op::Effect(_) | Op::Str(_) => Val::NONE,
             Op::Box | Op::Copy => self.raw(arg(0)),
             Op::Guard | Op::GuardType(_) => match *self.kind(inst.result) {
                 Kind::Val(ty, nullable) => self.coerce(arg(0), ty, nullable, span),
@@ -1435,6 +1439,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 Kind::Core(path) => self.core(&path, inst),
                 k => unreachable!("planned call of {k:?}"),
             },
+            Op::CallHost(host) => {
+                let which = math_of(self.mir, *host).expect("planned");
+                self.math(which, inst)
+            }
             op => return Err(NativeError::Unsupported(format!("{op:?}"))),
         })
     }
@@ -1736,8 +1744,18 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         offset: i32,
         slow: impl FnOnce(&mut Self),
     ) -> Val {
-        if let Ty::Class(class) = ty {
-            return self.load_instance(class, [tag_region, region], base, offset, slow);
+        let sealed = match ty {
+            Ty::Class(class) => Some(CLASS_TAG | class),
+            Ty::Record(shape) => Some(RECORD_TAG | shape),
+            _ => None,
+        };
+        if let Some(tag) = sealed {
+            return self.load_instance(ty, tag, [tag_region, region], base, offset, slow);
+        }
+        if let Ty::Enum(id) = ty
+            && let Some(cases) = self.bare_cases(id)
+        {
+            return self.load_case(ty, cases, [tag_region, region], base, offset, slow);
         }
         let Some((tag, payload)) = inline_layout(ty) else {
             slow(self);
@@ -1779,7 +1797,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     /// and go to `slow` like null does.
     fn load_instance(
         &mut self,
-        class: u32,
+        ty: Ty,
+        tag: u32,
         [tag_region, region]: [Region; 2],
         base: V,
         offset: i32,
@@ -1794,6 +1813,40 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         for ty in [types::I64, types::I32, PTR] {
             self.b.append_block_param(join, ty);
         }
+        let (key, branch, known) = self.look_up([tag_region, region], base, offset, look, miss);
+        let [known, kind, slots] = known;
+        let wide = self.b.ins().uextend(types::I64, branch);
+        let tag = self.iconst(i64::from(tag) << 32);
+        let want = self.b.ins().bor(wide, tag);
+        let other = self.b.ins().bxor(known, key);
+        let kind = self.b.ins().bxor(kind, want);
+        let other = self.b.ins().bor(other, kind);
+        let found = [key, branch, slots].map(BlockArg::Value);
+        self.b.ins().brif(other, miss, &[], join, &found);
+
+        self.b.switch_to_block(miss);
+        slow(self);
+        let regs = [
+            self.context(types::I64, field::WORDS),
+            self.context(types::I32, field::WORDS + 8),
+            self.context(PTR, field::WORDS + 16),
+        ];
+        self.b.ins().jump(join, &regs.map(BlockArg::Value));
+        self.b.switch_to_block(join);
+        let regs = self.b.block_params(join).to_vec();
+        self.build(ty, false, &regs)
+    }
+    /// Read the handle at `base + offset` and what the table of known slots has
+    /// in its place: the handle it is about, the kind and the slots. Goes to
+    /// `miss` if there is no handle.
+    fn look_up(
+        &mut self,
+        [tag_region, region]: [Region; 2],
+        base: V,
+        offset: i32,
+        look: ClifBlock,
+        miss: ClifBlock,
+    ) -> (V, V, [V; 3]) {
         let flags = self.flags(tag_region);
         let own = self.b.ins().load(types::I8, flags, base, offset);
         let hit = self
@@ -1826,26 +1879,72 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             std::mem::offset_of!(Known, slots),
         ]
         .map(|field| self.b.ins().load(types::I64, flags, entry, field as i32));
-        let wide = self.b.ins().uextend(types::I64, branch);
-        let tag = self.iconst(i64::from(CLASS_TAG | class) << 32);
-        let want = self.b.ins().bor(wide, tag);
-        let other = self.b.ins().bxor(known, key);
-        let kind = self.b.ins().bxor(kind, want);
-        let other = self.b.ins().bor(other, kind);
-        let found = [key, branch, slots].map(BlockArg::Value);
-        self.b.ins().brif(other, miss, &[], join, &found);
+        (key, branch, [known, kind, slots])
+    }
+    /// The first tag of an enum whose tags follow each other, and which of them
+    /// have no payload, as bits. None without such a case.
+    fn bare_cases(&self, id: u32) -> Option<(u32, u64)> {
+        let cases = &self.plan.layouts.enums[id as usize].as_ref()?.variants;
+        let first = cases.first()?.tag;
+        let follow = cases.iter().zip(first..).all(|(case, tag)| case.tag == tag);
+        let bare = cases
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.payload.is_empty());
+        let bits = bare.fold(0u64, |bits, (i, _)| bits | 1 << (i % 64));
+        (follow && cases.len() <= 64 && bits != 0).then_some((first, bits))
+    }
+    /// Read a case of an enum. One without payload is found in the table of
+    /// known slots, any other is up to `slow`.
+    fn load_case(
+        &mut self,
+        ty: Ty,
+        (first, bare): (u32, u64),
+        regions: [Region; 2],
+        base: V,
+        offset: i32,
+        slow: impl FnOnce(&mut Self),
+    ) -> Val {
+        let [look, near, fast, miss, join] = std::array::from_fn(|_| self.b.create_block());
+        self.b.set_cold_block(miss);
+        let mut regs = Vec::new();
+        abi(ty, false, self.plan, &mut regs);
+        for &reg in &regs {
+            self.b.append_block_param(join, reg);
+        }
+        let (key, branch, [known, kind, _]) = self.look_up(regions, base, offset, look, miss);
+        let b = &mut self.b;
+        let branch = b.ins().uextend(types::I64, branch);
+        let of = b.ins().ireduce(types::I32, kind);
+        let of = b.ins().uextend(types::I64, of);
+        let other = b.ins().bxor(known, key);
+        let foreign = b.ins().bxor(of, branch);
+        let other = b.ins().bor(other, foreign);
+        let tag = b.ins().ushr_imm_u(kind, 32);
+        let place = b.ins().iadd_imm_s(tag, -i64::from(first));
+        b.ins().brif(other, miss, &[], near, &[]);
+        b.switch_to_block(near);
+        let inside = b.ins().icmp_imm_u(IntCC::UnsignedLessThan, place, 64);
+        let bits = b.ins().iconst(types::I64, bare as i64);
+        let bit = b.ins().ushr(bits, place);
+        let bit = b.ins().band_imm_u(bit, 1);
+        let inside = b.ins().uextend(types::I64, inside);
+        let hit = b.ins().band(bit, inside);
+        b.ins().brif(hit, fast, &[], miss, &[]);
+        b.switch_to_block(fast);
+        let mut found = vec![BlockArg::Value(tag)];
+        for &reg in &regs[1..] {
+            found.push(BlockArg::Value(zero(b, reg)));
+        }
+        b.ins().jump(join, &found);
 
         self.b.switch_to_block(miss);
         slow(self);
-        let regs = [
-            self.context(types::I64, field::WORDS),
-            self.context(types::I32, field::WORDS + 8),
-            self.context(PTR, field::WORDS + 16),
-        ];
-        self.b.ins().jump(join, &regs.map(BlockArg::Value));
+        let val = self.words(ty, false, &mut 0);
+        self.join(&val, join);
         self.b.switch_to_block(join);
         let regs = self.b.block_params(join).to_vec();
-        self.build(Ty::Class(class), false, &regs)
+        self.build(ty, false, &regs)
     }
     /// Overwrite a `Value` in place when it already has the type.
     fn store_value(
@@ -2388,10 +2487,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let slow = |low: &mut Self| {
                 low.indirect(inst, target, args, Some((name.clone(), key, branch)))
             };
-            let callee = match low.plan.functions.get(&target) {
-                Some(f) if low.plan.receivers.contains(&target) => f,
-                _ => return slow(low),
+            let Some(callee) = low.plan.functions.get(&target) else {
+                return slow(low);
             };
+            let own = low.plan.receivers.contains(&target);
+            if !own && !kept_in_words(callee) {
+                return slow(low);
+            }
             // The slots are only addressable on an instance that still has
             // exactly the members its class declares.
             let absent = low.constant(PTR, field::ABSENT);
@@ -2414,12 +2516,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
             low.b.switch_to_block(fast);
             let typed: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
-            let extra: &[V] = if callee.captured.is_empty() {
-                &[]
-            } else {
-                &[key, branch, ptr]
+            let extra = match own {
+                true if callee.captured.is_empty() => vec![],
+                true => vec![key, branch, ptr],
+                false => {
+                    low.captured_words(callee, target, (class, index), (key, branch, ptr), miss)
+                }
             };
-            let val = low.direct(target, &typed, extra, inst.span);
+            let val = low.direct(target, &typed, &extra, inst.span);
             let val = low.settle(val, inst);
             low.join(&val, join);
 
@@ -2437,6 +2541,72 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 None => Val::NONE,
             }
         })
+    }
+    /// What a method captures besides its instance, most often parameters of the
+    /// constructor. Goes to `miss` if there is something else in its place.
+    fn captured_words(
+        &mut self,
+        callee: &FnPlan,
+        target: FnId,
+        (class, index): (u32, usize),
+        (key, branch, slots): (V, V, V),
+        miss: ClifBlock,
+    ) -> Vec<V> {
+        let flags = MemFlagsData::trusted();
+        let (ask, found) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(ask);
+        let entry = self.b.append_block_param(found, PTR);
+        // Calls of several methods on one instance do not share an entry.
+        let table = self.constant(PTR, field::BOUND);
+        let b = &mut self.b;
+        let place = b.ins().iadd_imm_s(key, i64::from(target.0));
+        let place = b.ins().band_imm_u(place, BOUND as i64 - 1);
+        let place = b.ins().imul_imm_s(place, size_of::<Bound>() as i64);
+        let at = b.ins().iadd(table, place);
+        let [epoch, known, kind] = [
+            offset_of!(Bound, epoch),
+            offset_of!(Bound, key),
+            offset_of!(Bound, kind),
+        ]
+        .map(|field| b.ins().load(types::I64, flags, at, field as i32));
+        let high = b.ins().iconst(types::I64, i64::from(target.0) << 32);
+        let branch = b.ins().uextend(types::I64, branch);
+        let want = b.ins().bor(branch, high);
+        let now = self.context(types::I64, field::EPOCH);
+        let b = &mut self.b;
+        let other = b.ins().bxor(epoch, now);
+        let key_other = b.ins().bxor(known, key);
+        let kind_other = b.ins().bxor(kind, want);
+        let other = b.ins().bor(other, key_other);
+        let other = b.ins().bor(other, kind_other);
+        b.ins().brif(other, ask, &[], found, &[BlockArg::Value(at)]);
+
+        self.b.switch_to_block(ask);
+        let slot = self.mir.classes[class as usize].fields.len() + index;
+        let slot = self.b.ins().iconst(types::I32, slot as i64);
+        let noted = self.helper(
+            "hidl_rt_captured",
+            &[PTR, PTR, types::I32, PTR, types::I64, types::I64],
+            PTR,
+            &[self.cx, slots, slot, at, key, want],
+        );
+        let noted_at = BlockArg::Value(noted);
+        self.b.ins().brif(noted, found, &[noted_at], miss, &[]);
+
+        self.b.switch_to_block(found);
+        let mut out = Vec::new();
+        let mut at = offset_of!(Bound, words) as i32;
+        // Words are aligned for a word, not for a vector.
+        let flags = flags.with_aligned(false);
+        for &ty in &callee.captured {
+            let mut regs = Vec::new();
+            abi(ty, false, self.plan, &mut regs);
+            for (reg, offset) in regs.into_iter().zip(word_offsets(ty, self.plan)) {
+                out.push(self.b.ins().load(reg, flags, entry, at + offset));
+            }
+            at += word_bytes(ty, self.plan);
+        }
+        out
     }
     fn join(&mut self, val: &Val, to: ClifBlock) {
         let mut regs = Vec::new();

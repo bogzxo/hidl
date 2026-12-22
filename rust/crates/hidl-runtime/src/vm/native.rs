@@ -112,6 +112,10 @@ pub(super) struct NativeSlot {
     next: Option<Next>,
     /// Where an exit writes what it hands over.
     exit: Vec<u64>,
+    /// See [`Vm::next_epoch`].
+    epoch: u64,
+    /// What compiled code found out about methods, for one epoch.
+    methods: Vec<u64>,
 }
 
 pub(super) enum Entered {
@@ -149,6 +153,7 @@ impl Vm {
             .collect();
         self.native.tier = Some(tier);
         self.native.pending = None;
+        self.heap.forget_known();
         true
     }
     /// Have the program compiled while it already runs, and the ones that
@@ -320,6 +325,24 @@ impl Vm {
             self.native.exit.resize(words, 0);
         }
         &mut self.native.exit
+    }
+    /// A number for the time until script values may be elsewhere. No two calls
+    /// of compiled code have one in common.
+    #[doc(hidden)]
+    #[inline]
+    pub fn next_epoch(&mut self) -> u64 {
+        self.native.epoch += 1;
+        self.native.epoch
+    }
+    /// Memory compiled code keeps from call to call, `words` long and zero at
+    /// first.
+    #[doc(hidden)]
+    #[inline]
+    pub fn method_words(&mut self, words: usize) -> *mut u64 {
+        if self.native.methods.len() < words {
+            self.native.methods = vec![0; words];
+        }
+        self.native.methods.as_mut_ptr()
     }
     #[doc(hidden)]
     #[inline]
@@ -704,6 +727,14 @@ impl Vm {
     #[inline]
     pub fn has_core(&self) -> bool {
         self.core.is_some()
+    }
+    /// Whether the host's math functions are those of [`crate::prelude`].
+    #[inline]
+    pub fn has_math(&self) -> bool {
+        #[cfg(feature = "bindings")]
+        return self.bindings.has_math();
+        #[cfg(not(feature = "bindings"))]
+        false
     }
     /// The slot rules of `LoadSlot`, for a receiver compiled code cannot
     /// read directly.

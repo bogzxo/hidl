@@ -117,8 +117,6 @@ fn quat_and_mat4_agree_in_a_program_of_mixed_tiers() {
         interpreted,
         [
             "<init>: module initialiser",
-            "Craft: parameter 1 has no type",
-            "fly: call to Craft, which has no types",
             "order: an enum with a reference payload",
             "keep: `NewCell` needs the interpreter",
         ]

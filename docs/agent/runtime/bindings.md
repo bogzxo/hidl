@@ -78,6 +78,21 @@ Unbinding releases the root. A copied handle remains usable until the
 underlying object is reclaimed or released. Resolve views again after
 changing a registration.
 
+## The math functions of a game
+
+`Bindings::install_math` gives scripts `sqrt`, `abs`, `floor`, `ceil`, `round`,
+`min`, `max`, `clamp`, `lerp`, `move_toward`, `sin`, `cos`, `tan` and `atan2`
+without a module. Their rules are in `prelude.rs` of `hidl-runtime`. Compiled
+code relies on them and calculates the functions itself, so a host that
+installs its own under one of these names keeps the functions that use them in
+the interpreter. A recording leaves them out, because they depend on nothing
+but their operands.
+
+Operands go through 64 bits and the result is an `f32`. `abs`, `min`, `max` and
+`clamp` of integers stay integers, and the angles keep the width of their
+operand. Between a positive and a negative zero, `min` and `max` take the second
+operand. A bound that is not a number is no bound.
+
 For host-owned state use `resolve_with_effects(&modules, &["wait"])`
 and install a VM-local callback with `vm.bindings.install_effect`.
 Registering a name in C2 never grants the capability in C3. The host

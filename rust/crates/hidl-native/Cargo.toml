@@ -11,7 +11,7 @@ cranelift-native-backend = []
 [dependencies]
 hidl-compiler = { path = "../hidl-compiler" }
 hidl-syntax = { path = "../hidl-syntax" }
-hidl-runtime = { path = "../hidl-runtime", features = ["aot", "vm"] }
+hidl-runtime = { path = "../hidl-runtime", features = ["aot", "bindings", "vm"] }
 cranelift-codegen = "0.138"
 cranelift-frontend = "0.138"
 cranelift-module = "0.138"

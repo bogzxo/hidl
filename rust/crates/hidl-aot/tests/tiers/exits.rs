@@ -9,6 +9,8 @@ pub(super) struct Development {
     pub(super) program: Rc<Program>,
     jit: JitModule,
     image: LoadedAotImage,
+    /// Whether the host has the math functions of the prelude.
+    pub(super) math: bool,
 }
 
 impl Development {
@@ -19,6 +21,7 @@ impl Development {
             profile: program.profile(),
             jit: JitModule::compile(program.clone()).unwrap(),
             image: LoadedAotImage::from_bytes(&image).unwrap(),
+            math: false,
             program,
         }
     }
@@ -28,7 +31,7 @@ impl Development {
         let shared = self.image.program().clone();
         let mut vms = [make(), make(), Vm::from_shared_arc(shared, limits).unwrap()];
         for vm in &mut vms {
-            hidl_std::install(vm, hidl_std::Capabilities::default()).unwrap();
+            prepare(vm, self.math);
         }
         assert!(self.jit.install(&mut vms[1]));
         assert!(self.image.install(&mut vms[2]));

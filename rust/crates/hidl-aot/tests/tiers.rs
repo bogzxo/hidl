@@ -12,6 +12,8 @@ use std::sync::Arc;
 mod behaviours;
 #[path = "tiers/exits.rs"]
 mod exits;
+#[path = "tiers/games.rs"]
+mod games;
 #[path = "tiers/known.rs"]
 mod known;
 #[path = "tiers/lists.rs"]
@@ -22,6 +24,14 @@ mod making;
 mod routes;
 #[path = "tiers/spatial.rs"]
 mod spatial;
+
+/// What a game's host gives its scripts.
+fn prepare(vm: &mut Vm, math: bool) {
+    hidl_std::install(vm, hidl_std::Capabilities::default()).unwrap();
+    if math {
+        vm.bindings_mut().install_math().unwrap();
+    }
+}
 
 const PATH: &str = "tiers.hor";
 const SOURCE: &str = include_str!("fixtures/tiers.hor");
@@ -146,6 +156,8 @@ struct Tiers {
     image: LoadedAotImage,
     /// The same source in the other profiles.
     development: Vec<exits::Development>,
+    /// Whether the host has the math functions of the prelude.
+    math: bool,
 }
 
 impl Tiers {
@@ -170,16 +182,22 @@ impl Tiers {
             jit,
             image,
             development: Vec::new(),
+            math: false,
         }
+    }
+    fn with_math(mut self) -> Self {
+        self.math = true;
+        self.development.iter_mut().for_each(|t| t.math = true);
+        self
     }
     fn vm(&self) -> Vm {
         let mut vm = Vm::from_shared(self.program.clone(), Default::default()).unwrap();
-        hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
+        prepare(&mut vm, self.math);
         vm
     }
     fn image_vm(&self) -> Vm {
         let mut vm = Vm::from_shared_arc(self.image.program().clone(), Default::default()).unwrap();
-        hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
+        prepare(&mut vm, self.math);
         vm
     }
 

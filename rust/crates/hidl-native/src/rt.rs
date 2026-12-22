@@ -27,7 +27,7 @@ use hidl_compiler::mir::{
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
-    Cell, Closure, Handle, Known, Object, Text, Value, Vm,
+    Cell, Closure, Handle, Known, Object, RECORD_TAG, Text, Value, Vm,
     vm::{
         Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
         spatial::reference,
@@ -58,7 +58,8 @@ pub struct JitContext {
     globals: *mut u8,
     /// Slots of an instance that has none compiled code may touch.
     absent: *const u8,
-    /// Times this call entered the interpreter or resized a list.
+    /// Another number whenever this call entered the interpreter or resized a
+    /// list, see [`Vm::next_epoch`].
     epoch: u64,
     /// The heap's table of [`Known`] slots and the mask of its byte offsets.
     known: *const Known,
@@ -71,6 +72,8 @@ pub struct JitContext {
     depth: u64,
     /// Where an [`Exit`] writes its values.
     exit: *mut u64,
+    /// The table of [`Bound`] methods.
+    bound: *mut Bound,
     /// Words passed to and returned from helpers.
     words: [u64; WORDS],
     // Not read by compiled code.
@@ -117,6 +120,7 @@ pub(crate) mod field {
     pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
     pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
     pub const DEPTH: i32 = offset_of!(JitContext, depth) as i32;
+    pub const BOUND: i32 = offset_of!(JitContext, bound) as i32;
     pub const EXIT: i32 = offset_of!(JitContext, exit) as i32;
     pub const WORDS: i32 = offset_of!(JitContext, words) as i32;
 }
@@ -168,8 +172,8 @@ pub(crate) fn object_tag() -> u8 {
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
-/// the constructors.
-pub const ABI_VERSION: u32 = 7;
+/// the constructors, version 8 the math functions of the prelude.
+pub const ABI_VERSION: u32 = 8;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -392,6 +396,8 @@ pub struct Signature {
     /// Steps the function may run without looking at the budget, if it does
     /// not look at all.
     pub steps: u32,
+    /// Whether it needs a host with the math functions of the prelude.
+    pub math: bool,
 }
 
 /// What a caller needs besides the code. The JIT passes it on; an image
@@ -745,6 +751,7 @@ impl Tables {
             put_types(out, s.captured.iter().map(|&t| Some((t, false))));
             put_ty(out, s.result);
             put_u32(out, s.steps as usize);
+            out.push(u8::from(s.math));
         }
         put_u32(out, self.sites.len());
         for (id, sites) in &self.sites {
@@ -833,6 +840,7 @@ impl Tables {
                 captured: plain(take_types(input)?)?,
                 result: take_ty(input)?,
                 steps: take_u32(input)? as u32,
+                math: take(input, 1)?[0] != 0,
             };
             out.signatures.insert(id, signature);
         }
@@ -1018,6 +1026,7 @@ impl NativeCode {
         if args.len() != entry.params.len()
             || !vm.is_initialized()
             || self.uses_core && !vm.has_core()
+            || entry.math && !vm.has_math()
         {
             return NativeOutcome::Declined;
         }
@@ -1085,13 +1094,14 @@ impl NativeCode {
             cancel: std::ptr::from_ref(vm.cancel_flag()).cast(),
             globals: vm.global_slots().as_mut_ptr().cast(),
             absent: ABSENT.as_ptr().cast(),
-            epoch: 0,
+            epoch: vm.next_epoch(),
             known: std::ptr::null(),
             known_mask: 0,
             steps: vm.steps(),
             step_limit: vm.limits().steps,
             depth,
             exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
+            bound: vm.method_words(BOUND * size_of::<Bound>() / 8).cast(),
             words: [0; WORDS],
             vm: std::ptr::from_mut(vm),
             code: self,
@@ -1258,6 +1268,18 @@ impl Layouts {
         true
     }
 
+    /// Have compiled code find a value of this type itself the next time, if it
+    /// is a case without payload.
+    fn learn(&self, vm: &Vm, v: &Value, ty: Ty) {
+        if let (Ty::Enum(_), &Value::Object(h)) = (ty, v)
+            && let Ok(fields) = vm.heap().object(h)
+            && fields.slots().is_empty()
+            && let Some(tag) = fields.variant_tag()
+        {
+            vm.heap().learn_sealed(h, tag, std::ptr::null());
+        }
+    }
+
     /// Rebuild a value from its words.
     pub(crate) fn read(
         &self,
@@ -1353,6 +1375,8 @@ impl Layouts {
                         .zip(plan)
                         .all(|((key, _), (name, _))| key.as_str() == name) =>
             {
+                vm.heap()
+                    .learn_sealed(h, RECORD_TAG | shape, slots.as_ptr());
                 slots.as_ptr() as u64
             }
             _ => ABSENT.as_ptr() as u64,
@@ -1610,6 +1634,68 @@ pub(crate) unsafe extern "C" fn hidl_rt_slots(
     layouts.slots(vm, Handle::from_bits(key, branch), class)
 }
 
+/// What a method of an instance captures, in words. Compiled code looks here
+/// before it asks [`hidl_rt_captured`].
+#[repr(C)]
+pub(crate) struct Bound {
+    /// The addresses among the words hold as long as this is the current one.
+    pub epoch: u64,
+    /// Slot and generation of the instance.
+    pub key: u64,
+    /// Its branch, and the function in the high half.
+    pub kind: u64,
+    pub words: [u64; BOUND_WORDS],
+}
+/// More than this and the method is called through the interpreter.
+pub(crate) const BOUND_WORDS: usize = 29;
+/// How many of them there are, a power of two.
+pub(crate) const BOUND: usize = 16;
+
+/// Find out what the method in a slot of an instance captures, and return where
+/// it is noted. 0 if something else than `target` is there, or the captured
+/// values are not what it was compiled for.
+pub(crate) unsafe extern "C" fn hidl_rt_captured(
+    cx: *mut JitContext,
+    slots: *const (Text, Value),
+    slot: u32,
+    entry: *mut Bound,
+    key: u64,
+    kind: u64,
+) -> u64 {
+    let (vm, layouts, cx) = unsafe { parts(cx) };
+    // SAFETY: compiled code asks only for instances that have all the slots of
+    // their class, and nothing has moved them since it found out. The entry is
+    // one of those `run` made room for.
+    let (method, entry) = unsafe { (&(*slots.add(slot as usize)).1, &mut *entry) };
+    let target = FnId((kind >> 32) as u32);
+    let &Value::Closure(h) = method else {
+        return 0;
+    };
+    if vm.target(h) != Some(target) {
+        return 0;
+    }
+    let code = unsafe { &*cx.code };
+    let Some(Some((_, signature))) = code.entries.get(target.0 as usize) else {
+        return 0;
+    };
+    // Nothing until all of it is there.
+    entry.key = 0;
+    let mut at = 0;
+    for (i, &ty) in signature.captured.iter().enumerate() {
+        let heap = vm.heap();
+        let cell = heap
+            .closure(h)
+            .ok()
+            .and_then(|c| c.captures.get(i).copied());
+        let content = cell.and_then(|cell| heap.cell(cell).ok()).cloned();
+        if !content.is_some_and(|v| layouts.write(vm, &v, ty, &mut entry.words, &mut at)) {
+            return 0;
+        }
+    }
+    (entry.epoch, entry.key, entry.kind) = (cx.epoch, key, kind);
+    std::ptr::from_mut(entry) as u64
+}
+
 /// Address (returned) and length (first word) of a buffer, looked up again.
 /// One that was moved away reads as empty; its next access reports why.
 pub(crate) unsafe extern "C" fn hidl_rt_buffer(cx: *mut JitContext, key: u64, branch: u32) -> u64 {
@@ -1700,6 +1786,7 @@ fn give_at(
     mut at: usize,
 ) -> u64 {
     if layouts.write(vm, v, ty, &mut cx.words, &mut at) {
+        layouts.learn(vm, v, ty);
         return 0;
     }
     let reason = vm.check_type(v, ty.mir()).err();
@@ -1780,7 +1867,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_list_push(
 ) -> u64 {
     let (vm, layouts, cx) = unsafe { parts(cx) };
     let words = cx.words;
-    cx.epoch += 1;
+    cx.epoch = vm.next_epoch();
     let stored = unpack_ty(ty)
         .ok_or(Reason::Invalid)
         .and_then(|ty| layouts.read(vm, ty, &words, &mut 0))
@@ -1802,7 +1889,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_list_pop(
     let Some(ty) = unpack_ty(ty) else {
         return raise(cx, Reason::Invalid);
     };
-    cx.epoch += 1;
+    cx.epoch = vm.next_epoch();
     match vm.pop_list(&list(key, branch.into()), ty.mir()) {
         Ok(v) => given(vm, layouts, cx, &v, ty),
         Err(reason) => raise(cx, reason),
@@ -1976,6 +2063,20 @@ pub(crate) unsafe extern "C" fn hidl_rt_load_slot(
 ) -> u64 {
     let (vm, layouts, cx) = unsafe { parts(cx) };
     let ty = layouts.classes[class as usize].fields[slot as usize];
+    // The slots of an instance with its class tag are the declared ones, and
+    // what has the words of the type passes its check.
+    if key != 0
+        && let Some(ty) = ty
+        && let Ok(fields) = vm.heap().object(Handle::from_bits(key, branch))
+        && fields.variant_tag() == Some(CLASS_TAG | class)
+        && let Some((_, v)) = fields.slots().get(slot as usize)
+    {
+        let v = v.clone();
+        if layouts.write(vm, &v, ty, &mut cx.words, &mut 0) {
+            layouts.learn(vm, &v, ty);
+            return 0;
+        }
+    }
     match vm.read_slot(&object(key, branch), class, slot as u16) {
         Ok(v) => match ty {
             Some(ty) if layouts.write(vm, &v, ty, &mut cx.words, &mut 0) => 0,
@@ -2135,7 +2236,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             return raise(cx, reason);
         }
     }
-    cx.epoch += 1;
+    cx.epoch = vm.next_epoch();
     cx.lend(vm);
     let outcome = match bound {
         Some(c) => vm.call_bound(c, &args).map_err(Broken::Failed),
@@ -2196,7 +2297,9 @@ pub(crate) unsafe extern "C" fn hidl_rt_move(cx: *mut JitContext, to: u64, from:
 pub(crate) unsafe extern "C" fn hidl_rt_dynamic(cx: *mut JitContext, dynamic: u32, to: u64) -> u64 {
     let (vm, layouts, cx) = unsafe { parts(cx) };
     let recipe = &layouts.dynamics[dynamic as usize];
-    cx.epoch += u64::from(recipe.moves);
+    if recipe.moves {
+        cx.epoch = vm.next_epoch();
+    }
     let scratch = vm.claim_registers(recipe.args.len());
     cx.lend(vm);
     let done = dynamic_inst(vm, layouts, cx, recipe, scratch);
@@ -2583,13 +2686,17 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
             }
             Act::Put { name, hint, .. } => {
                 let value = args.pop().expect("its one operand");
+                if matches!(value, Value::Closure(_)) {
+                    // It may take the place of a method.
+                    cx.epoch = vm.next_epoch();
+                }
                 let left = match v {
                     Value::Object(h) => vm.heap_mut().hinted_set(h, name, hint, value).err(),
                     _ => Some(value),
                 };
                 if let Some(value) = left {
                     // It may get a new field, which moves the others.
-                    cx.epoch += 1;
+                    cx.epoch = vm.next_epoch();
                     let put = vm
                         .literal(name)
                         .map_err(Broken::Refused)
@@ -2609,7 +2716,9 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                 }
                 match done {
                     Ok((v, moves)) => {
-                        cx.epoch += u64::from(moves);
+                        if moves {
+                            cx.epoch = vm.next_epoch();
+                        }
                         acted = true;
                         v
                     }
@@ -2627,7 +2736,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                     None => {
                         let (vm, layouts, cx) = unsafe { parts(context) };
                         args.insert(0, v);
-                        cx.epoch += 1;
+                        cx.epoch = vm.next_epoch();
                         match plainly(vm, layouts, cx, route, *inst, &args) {
                             Ok(v) => v,
                             Err(Broken::Refused(why)) => {
@@ -3030,7 +3139,7 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         ($($name:ident)*) => { vec![$((stringify!($name), $name as *const u8)),*] };
     }
     table! {
-        hidl_rt_slots hidl_rt_buffer hidl_rt_buffer_fault hidl_rt_buffer_new
+        hidl_rt_slots hidl_rt_captured hidl_rt_buffer hidl_rt_buffer_fault hidl_rt_buffer_new
         hidl_rt_load_slot hidl_rt_store_slot hidl_rt_load_global hidl_rt_store_global
         hidl_rt_list hidl_rt_list_get hidl_rt_list_set hidl_rt_list_push hidl_rt_list_pop
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
