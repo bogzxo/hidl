@@ -21,6 +21,38 @@ impl Span {
     }
 }
 
+/// What a string literal says, without its quotes and escapes. `None` if it is
+/// no complete string.
+pub fn unquote(raw: &str) -> Option<String> {
+    let mut chars = raw.strip_prefix('"')?.strip_suffix('"')?.chars();
+    let mut text = String::new();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            text.push(c);
+            continue;
+        }
+        text.push(match chars.next()? {
+            '\\' => '\\',
+            '"' => '"',
+            'r' => '\r',
+            'n' => '\n',
+            't' => '\t',
+            '0' => '\0',
+            'u' if chars.next()? == '{' => {
+                let digits: String = chars.by_ref().take_while(|&c| c != '}').collect();
+                char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?
+            }
+            _ => return None,
+        });
+    }
+    Some(text)
+}
+
+/// A name as it is meant. Scenes and prefabs can write theirs in quotes.
+pub fn spoken(name: &str) -> std::borrow::Cow<'_, str> {
+    unquote(name).map_or(name.into(), Into::into)
+}
+
 /// Diagnostic severity shared across syntax, compiler, services, and CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Severity {

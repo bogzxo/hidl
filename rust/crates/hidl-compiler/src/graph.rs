@@ -25,30 +25,7 @@ pub(crate) fn canonical(base: &str, path: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-pub(crate) fn decode(raw: &str) -> Option<String> {
-    let mut chars = raw.strip_prefix('"')?.strip_suffix('"')?.chars();
-    let mut path = String::new();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            path.push(c);
-            continue;
-        }
-        path.push(match chars.next()? {
-            '\\' => '\\',
-            '"' => '"',
-            'r' => '\r',
-            'n' => '\n',
-            't' => '\t',
-            '0' => '\0',
-            'u' if chars.next()? == '{' => {
-                let digits: String = chars.by_ref().take_while(|&c| c != '}').collect();
-                char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?
-            }
-            _ => return None,
-        });
-    }
-    Some(path)
-}
+pub(crate) use hidl_syntax::unquote as decode;
 
 pub(crate) struct LinkedScope {
     pub names: Scope,

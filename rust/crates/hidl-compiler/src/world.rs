@@ -4,7 +4,7 @@ use crate::gameplay::{
     schema::{self, D2, D3},
     type_of, unknown_name,
 };
-use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind, spoken};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +34,10 @@ pub struct Entity {
     pub name: Segment,
     pub span: Span,
     pub body: Span,
+    /// The prefab by its name, as in `prefabs.player`.
     pub base: Vec<Segment>,
+    /// The prefab by its file, as in `"prefabs/player.prefab.hor"`.
+    pub base_file: Option<Segment>,
     pub components: Vec<Component>,
     pub overrides: Vec<Vec<Segment>>,
     pub removed: Vec<Segment>,
@@ -53,7 +56,7 @@ pub struct DocumentTree {
 
 fn segment(ast: &Ast, span: Span) -> Option<Segment> {
     Some(Segment {
-        name: span.text(ast.source())?.into(),
+        name: spoken(span.text(ast.source())?).into(),
         span,
     })
 }
@@ -61,7 +64,7 @@ fn segment(ast: &Ast, span: Span) -> Option<Segment> {
 pub fn path_segments(ast: &Ast, span: Span) -> Vec<Segment> {
     ast.tokens_in(span)
         .iter()
-        .filter(|token| token.kind == TokenKind::Word)
+        .filter(|token| matches!(token.kind, TokenKind::Word | TokenKind::String))
         .filter_map(|token| segment(ast, token.span))
         .collect()
 }
@@ -142,6 +145,12 @@ fn entity(ast: &Ast, id: NodeId) -> Option<Entity> {
             .map(|&id| &ast.nodes[id])
             .find(|n| n.kind == N::Path)
             .map_or_else(Vec::new, |n| path_segments(ast, n.span)),
+        base_file: node
+            .children
+            .iter()
+            .map(|&id| &ast.nodes[id])
+            .find(|n| n.kind == N::Literal)
+            .and_then(|n| segment(ast, n.span)),
         components: vec![],
         overrides: vec![],
         removed: vec![],

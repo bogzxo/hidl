@@ -1,4 +1,4 @@
-use hidl_syntax::{Ast, Document, NodeKind as N, ParseOptions, TokenKind as K, lex, parse};
+use hidl_syntax::{Ast, Document, NodeKind as N, ParseOptions, TokenKind as K, lex, parse, spoken};
 
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,
@@ -327,6 +327,50 @@ entity Parent: prefabs.player {
     let errors = parse(bad, FULL).errors;
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].span.text(bad), Some("sprite"));
+}
+
+#[test]
+fn names_of_a_world_document_can_be_in_quotes() {
+    let source = r#"scene 3d
+entity Hero : "prefabs/player.prefab.hor" { at: (0, 1, 0) }
+entity "My Thing" {
+    BlockShape3D "the \"block\"" { size: (1, 2, 1) }
+    "Left Arm".at: (1, 0, 0)
+    body."mass": 3
+    remove "Old Hat"
+    entity "Left Arm" : prefabs.arm {}
+}
+"#;
+    let ast = clean(source);
+    let find = |kind| {
+        let nodes = ast.nodes.iter().filter(move |n| n.kind == kind);
+        nodes.map(|n| n.name.and_then(|s| s.text(source)).map(spoken)).collect::<Vec<_>>()
+    };
+    let named = |names: &[&'static str]| names.iter().map(|&n| Some(n.into())).collect::<Vec<_>>();
+    assert_eq!(find(N::Entity), named(&["Hero", "Left Arm", "My Thing"]));
+    assert_eq!(find(N::Construction), named(&["the \"block\""]));
+    assert_eq!(find(N::Remove), named(&["Old Hat"]));
+    let of = |kind| {
+        let nodes = ast.nodes.iter().filter(move |n| n.kind == kind);
+        nodes.map(|n| n.span.text(source).unwrap()).collect::<Vec<_>>()
+    };
+    assert!(of(N::Literal).contains(&"\"prefabs/player.prefab.hor\""));
+    let paths = ["at", "size", "\"Left Arm\".at", "body.\"mass\"", "prefabs.arm"];
+    assert_eq!(of(N::Path), paths);
+
+    for (bad, code) in [
+        // The same name twice, once in quotes.
+        ("scene 2d entity Hero {} entity \"Hero\" {}", "P004"),
+        ("scene 2d entity \"\" {}", "P003"),
+        ("scene 2d entity Hero : \"\" {}", "P003"),
+        ("scene 2d entity Hero : 3 {}", "P003"),
+        ("scene 2d entity $\"a\" {}", "P003"),
+        // Scripts have names without quotes.
+        ("class \"My Thing\" {}", "P003"),
+        ("let x = a.\"b\";", "P003"),
+    ] {
+        assert!(parse(bad, FULL).errors.iter().any(|e| e.code == code), "{bad}");
+    }
 }
 
 #[test]
