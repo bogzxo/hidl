@@ -495,7 +495,17 @@ impl Body<'_, '_, '_> {
         }
         Ok(out)
     }
-    fn call(&mut self, callee: Value, c: &[NodeId], s: Span) -> Result<Value> {
+    /// Whether an argument is written out as a number.
+    fn number_literal(&self, id: NodeId) -> bool {
+        let n = &self.file.ast.nodes[id];
+        match n.kind {
+            N::Literal => matches!(self.file.ast.tokens_in(n.span)[0].kind, K::Real | K::Decimal),
+            N::Group | N::Unary => n.children.iter().all(|&c| self.number_literal(c)),
+            _ => false,
+        }
+    }
+    /// `method` are the floats a method takes, if it is known which one it is.
+    fn call(&mut self, callee: Value, c: &[NodeId], method: &[Option<Type>], s: Span) -> Result<Value> {
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
@@ -527,12 +537,21 @@ impl Body<'_, '_, '_> {
         };
         let mut args = Args::new();
         args.push(callee);
-        for (&arg, ty) in c.iter().zip(params) {
+        for (i, (&arg, ty)) in c.iter().zip(params).enumerate() {
             let a = &self.file.ast.nodes[arg];
             if a.children.len() != 1 {
                 return Err("named or positioned argument");
             }
-            args.push(self.expr(a.children[0], Some(ty))?);
+            let float = method.get(i).copied().flatten();
+            let float = float.filter(|_| op == Op::CallDyn && self.number_literal(a.children[0]));
+            args.push(match float {
+                // A number takes the type of the parameter, as in a call of a function.
+                Some(float) => {
+                    let value = self.expr(a.children[0], Some(float))?;
+                    self.coerce(value, ty, a.span)?
+                }
+                None => self.expr(a.children[0], Some(ty))?,
+            });
         }
         self.emit(op, &args, result, s)
     }
@@ -567,6 +586,7 @@ impl Body<'_, '_, '_> {
             id = ast.nodes[id].children[0];
         }
         let mut join = None;
+        let mut method = self.own_method(id);
         let mut chain = chain.into_iter().rev().peekable();
         let mut v = if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
             n.kind == N::Call && n.operator.and_then(|s| s.text(self.file.source)) == Some("par")
@@ -829,9 +849,10 @@ impl Body<'_, '_, '_> {
         while let Some(step) = chain.next() {
             let n = &ast.nodes[step];
             self.at(n.span);
+            let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.absent_arguments(n) {
-                    0 => self.call(v, &n.children[1..], n.span)?,
+                    0 => self.call(v, &n.children[1..], &takes, n.span)?,
                     absent => self.host_call(v, &n.children[1..], absent, n.span)?,
                 };
                 if join.is_none() {
@@ -954,6 +975,9 @@ impl Body<'_, '_, '_> {
             }
             if n.kind == N::Member {
                 self.known_member(recv_ty, n)?;
+                if let (Type::Class(class), Some(name)) = (recv_ty, n.name.and_then(|s| s.text(self.file.source))) {
+                    method = self.method_floats(class, name);
+                }
             }
             if matches!(
                 recv_ty,
@@ -1307,7 +1331,17 @@ impl Body<'_, '_, '_> {
             N::Reference if c.len() == 1 => self.expr(c[0], expected)?,
             N::Tail if c.len() == 1 => self.expr(c[0], expected)?,
             N::Block => {
-                if let Some(&last) = c.last() {
+                let value = |&last: &NodeId| {
+                    !matches!(ast.nodes[last].kind, N::Assignment | N::While | N::For | N::Let | N::Var | N::Const)
+                };
+                if !c.is_empty() && !c.last().is_some_and(value) {
+                    self.statements(c, false)?;
+                    let null = self.emit(Op::Null, &[], Type::Null, s)?;
+                    match expected {
+                        Some(expected) => self.coerce(null, expected, s)?,
+                        None => null,
+                    }
+                } else if let Some(&last) = c.last() {
                     if c.len() > 1 {
                         self.statements(&c[..c.len() - 1], false)?;
                     }
