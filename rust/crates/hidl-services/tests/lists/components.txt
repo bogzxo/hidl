@@ -245,7 +245,7 @@ NaniteMesh3D
   visible  [Field]  bool
   lod_bias  [Field]  float
   tint  [Field]  color
-  wind  [Field]  text
+  wind  [Field]  choice
   sway  [Field]  float
   enabled  [Field]  bool
 
