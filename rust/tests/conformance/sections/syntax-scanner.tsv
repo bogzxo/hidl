@@ -1,5 +1,0 @@
-syntax.md	Scanner contract
-id	phase	code	anchor	floor	needs	observations	source
-bad_hex	lex	L002	0x	lex	-	-	@
-bad_escape	lex	L003	\q	lex	-	-	@
-old_directive	lex	L001	#	lex	-	-	@

@@ -47,7 +47,9 @@ impl<'a> Parser<'a> {
         } else {
             while !self.eof() {
                 let pos = self.pos;
-                if self.at("entity") {
+                if self.at("@") {
+                    self.annotation_in_world();
+                } else if self.at("entity") {
                     let entity = self.mark();
                     self.entity(entity);
                     self.unique_world_child(m.start);
@@ -127,6 +129,17 @@ impl<'a> Parser<'a> {
         self.end(m, N::Body);
     }
 
+    /// An annotation would do nothing in a scene or a prefab.
+    fn annotation_in_world(&mut self) {
+        self.error(
+            "P004",
+            "An annotation stands in a script. A scene and a prefab have none",
+        );
+        let m = self.mark();
+        self.annotations();
+        self.end(m, N::Error);
+    }
+
     /// What an `if` or a `for` in a body is about: one part, or entries in braces.
     fn governed(&mut self) {
         if self.at("{") {
@@ -138,6 +151,9 @@ impl<'a> Parser<'a> {
 
     fn entry(&mut self, world: bool) {
         let m = self.mark();
+        if world && self.at("@") {
+            self.annotation_in_world();
+        }
         self.annotations();
         match self.word() {
             "entity" if world && self.look(1) != ":" => self.entity(m),
@@ -147,6 +163,12 @@ impl<'a> Parser<'a> {
                 self.named(m, N::Remove, name);
             }
             "..." => {
+                if !self.layout {
+                    self.error(
+                        "P004",
+                        "`...` puts a style into a part of a layout. A struct is copied with `value with { … }`",
+                    );
+                }
                 self.bump();
                 self.expr();
                 self.end(m, N::Spread);
@@ -194,6 +216,10 @@ impl<'a> Parser<'a> {
                         && matches!(self.look(i), ":" | "=>" | "<=>"))
                 {
                     let name = if computed {
+                        self.error(
+                            "P007",
+                            "A name that is worked out can't stand in braces. Write `entries[name] = value;` behind it",
+                        );
                         let open = self.bump();
                         self.expr();
                         self.close("]", open);

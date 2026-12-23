@@ -232,8 +232,6 @@ pub struct VmStats {
 /// Inline field lookups now go through [`crate::IcSlot`].
 
 pub struct Vm {
-    #[cfg(feature = "staging")]
-    pub(crate) staged_bytes: Option<usize>,
     #[cfg(feature = "debugger")]
     debug_fuel: Option<u8>,
     #[cfg(feature = "debugger")]
@@ -294,17 +292,6 @@ pub struct Vm {
     concurrency: concurrency::ConcurrencyState,
 }
 impl Vm {
-    #[cfg(feature = "staging")]
-    pub(crate) fn stage_usage(&self) -> usize {
-        let mut bytes = self
-            .heap
-            .used_bytes()
-            .saturating_add(std::mem::size_of_val(self.frames.as_slice()));
-        for v in self.regs.iter().chain(self.globals.iter().flatten()) {
-            bytes = bytes.saturating_add(size_of::<Value>() + v.extra());
-        }
-        bytes
-    }
     pub fn load(program: Program) -> Host<Self> {
         Self::with_limits(program, Limits::default())
     }
@@ -327,8 +314,6 @@ impl Vm {
         let mut heap = Heap::with_limit(limits.heap_bytes)?;
         heap.managed = true;
         let mut vm = Self {
-            #[cfg(feature = "staging")]
-            staged_bytes: None,
             #[cfg(feature = "debugger")]
             debug_fuel: None,
             #[cfg(feature = "debugger")]
@@ -1257,14 +1242,6 @@ impl Vm {
                 }
                 if BOUNDED && self.steps >= self.limits.steps {
                     stop!(Reason::Steps(self.steps))
-                }
-                #[cfg(feature = "staging")]
-                if BOUNDED && self.staged_bytes.is_some() {
-                    let bytes = self.stage_usage();
-                    if bytes > self.limits.heap_bytes {
-                        stop!(Reason::Heap)
-                    }
-                    self.staged_bytes = Some(self.staged_bytes.unwrap_or(0).max(bytes));
                 }
                 self.steps = self.steps.saturating_add(1);
                 if COUNT && let Some(c) = &mut self.counters {

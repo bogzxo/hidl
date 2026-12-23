@@ -15,8 +15,7 @@ bad_header	P004	17	26	namespace	duplicate_namespace	-
 bad_target	P005	20	22	42	assignment_target	-
 control_scope	P005	57	62	break	loop	-
 control_scope	P005	125	131	return	function	-
-splice_scope	P006	8	9	`	quote	-
-splice_scope	P006	45	46	`	quote	-
+backticks	P007	8	9	`	old_form	-
 missing_type	P003	20	21	,	type	-
 close_eof	P001	53	53	EOF	}	33
 terminator_eof	P002	31	31	EOF	;	-
@@ -29,7 +28,7 @@ dots	decimal	11	12	1	int	-
 dots	range	12	14	..	exclusive	-
 dots	real	29	32	1.0	float	-
 dots	version_number	46	51	1.2.3	version	-
-dots	spread	71	74	...	list	-
+dots	spread	75	78	...	open	-
 interpolation	interpolation	22	47	$"{{{n}}} {$"count {n}"}"	outer	-
 interpolation	interpolation	33	45	$"count {n}"	nested	-
 interpolation	location	59	80	$messages.count(n: n)	named	-

@@ -157,7 +157,12 @@ const PROJECT: &[Key] = &[
     (
         "options",
         "{}",
-        "Values a build can be started with, which `config` has in the code.",
+        "Values a build can be started with. `@if(config.name)` asks for them.",
+    ),
+    (
+        "lints",
+        "{}",
+        "How loud a warning is, by its code, `allow`, `warn` or `deny`.",
     ),
     (
         "keep",

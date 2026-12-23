@@ -112,6 +112,5 @@ The moves and theme fixtures still need enum cases and visual builtins.
 Run `cargo test --locked --test shapes` and
 `cargo test --locked -p hidl-compiler --doc` from rust. The
 [checker tests](../../../rust/crates/hidl-compiler/tests/shapes.rs) and
-[VM tests](../../../rust/crates/hidl-runtime/tests/shapes.rs) adapt
-[the struct examples](../../shapes.md) to the pinned v1 grammar.
-Formal acceptance, agent context review and remote CI are pending.
+[VM tests](../../../rust/crates/hidl-runtime/tests/shapes.rs) run
+the [rules for structs](../../spec/v1/types.md#declarations).

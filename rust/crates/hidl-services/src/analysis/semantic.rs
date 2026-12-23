@@ -125,9 +125,33 @@ impl Symbol {
         Hover {
             name: self.name.clone(),
             declaration,
-            documentation: ast.documentation(self.node, ast.source()),
+            documentation: ast
+                .documentation(self.node, ast.source())
+                .or_else(|| self.called(&ast)),
             definition: self.location(db),
         }
+    }
+    /// When the engine calls this function of a behaviour, if it is one of those.
+    fn called(&self, ast: &Ast) -> Option<String> {
+        let schemas = [
+            &hidl_compiler::gameplay::schema::D2,
+            &hidl_compiler::gameplay::schema::D3,
+        ];
+        let mut calls = schemas.iter().flat_map(|schema| schema.calls);
+        let call = calls.find(|call| self.kind == N::Function && call.name == self.name)?;
+        let of_behaviour = |node: &hidl_syntax::Node| {
+            let word = ast
+                .tokens_in(node.span)
+                .iter()
+                .find(|t| !t.kind.is_trivia());
+            node.kind == N::Class
+                && node.children.contains(&self.node)
+                && word.and_then(|t| t.span.text(ast.source())) == Some("behaviour")
+        };
+        ast.nodes
+            .iter()
+            .any(of_behaviour)
+            .then(|| call.doc.to_owned())
     }
 }
 
@@ -281,12 +305,19 @@ pub(super) fn extract(
     }
     // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
     if res.errors.is_empty() && checked.errors.is_empty() && res.project.is_none() {
+        // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves.
+        let target = hidl_compiler::build::Target::default();
+        let files = res.files.iter();
+        let chosen: Vec<_> = files
+            .map(|f| hidl_compiler::build::choose(f.source, &target).unwrap_or(None))
+            .collect();
         let views: Vec<hidl_compiler::Module<'_>> = res
             .files
             .iter()
-            .map(|f| hidl_compiler::Module {
+            .zip(&chosen)
+            .map(|(f, chosen)| hidl_compiler::Module {
                 path: &f.path,
-                source: f.source,
+                source: chosen.as_deref().unwrap_or(f.source),
             })
             .collect();
         let report =

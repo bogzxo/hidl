@@ -232,7 +232,7 @@ impl Layout {
                     let open = tokens.find(|t| t.span.text(src) == Some("{"));
                     open.map(|t| t.span.start)
                 }
-                N::Class | N::Extend | N::Interface | N::Panel | N::Shape => {
+                N::Class | N::Extend | N::Interface | N::Shape => {
                     let last = node.children.last().map(kind);
                     if node.kind == N::Shape && last == Some(N::Field) {
                         continue;

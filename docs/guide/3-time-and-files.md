@@ -1,0 +1,165 @@
+# 3. Time, tasks and many files
+
+## Waiting
+
+`await` waits without holding anything else up.
+
+```hor run
+func boil(): text {
+    await 20ms;
+    "tea"
+}
+
+func main() {
+    println("The water is on.");
+    println($"Here is your {await boil()}.");
+}
+```
+```text
+The water is on.
+Here is your tea.
+```
+
+Times have their unit behind them: `250ms`, `2s`, and `30fr` for thirty steps of
+a game. In a game a door can open, wait two seconds and close again in three
+lines, while everything else goes on.
+
+## Work beside the game
+
+A `thread func` runs on another core. You get its result with `await`.
+
+```hor run
+thread func sum_to(n: int): int {
+    var sum = 0;
+    for i in 1..n + 1 { sum += i; }
+    sum
+}
+
+func main() {
+    println(await sum_to(100));
+    let (small, big) = await all(sum_to(10), sum_to(1000));
+    println($"{small} and {big}");
+}
+```
+```text
+5050
+55 and 500500
+```
+
+It gets copies of what you pass and can't see the variables of the game, so two
+of them can never write to the same thing. HIDL reports it if you try. Use it
+for what takes long: a new piece of a world, a path through a maze.
+
+`par map` does the same for each item of a list:
+
+```hor run
+func main() {
+    println(par map([1, 2, 3], n => n * n));
+}
+```
+```text
+[1, 4, 9]
+```
+
+## Something may go wrong
+
+`try` takes another value if something fails.
+
+```hor run
+func main() {
+    println(try core.text.int("12") else 0);
+    println(try core.text.int("twelve") else 0);
+}
+```
+```text
+12
+0
+```
+
+## A project
+
+A program of several files is a folder with a `project.hor`:
+
+```hor file=project.hor
+project {
+    name: "Shop",
+    namespace: Shop,
+    version: 1.0.0,
+    entry: Shop.Main.main,
+    typing: checked,
+}
+```
+
+`typing` says how strict HIDL is. `loose` lets you leave types out, `checked`
+warns where one is missing, and `strict` wants every one. New projects are
+`checked`, and that is a good place to stay.
+
+```hor file=scripts/Goods.hor
+namespace Shop.Goods;
+
+struct Item {
+    name: text,
+    @range(0, 1000) price: int = 1,
+}
+
+func total(items: list<Item>): int {
+    var sum = 0;
+    for item in items { sum += item.price; }
+    sum
+}
+
+private func secret(): text => "Only this file sees me.";
+```
+
+```hor file=scripts/Main.hor
+namespace Shop.Main;
+using Shop.Goods;
+
+func main(args: list<text>): int {
+    let bag = [Item { name: "rope", price: 4 }, Item { name: "lamp", price: 9 }];
+    println($"{bag.length} things for {total(bag)} coins");
+    0
+}
+```
+
+```sh
+hidl run .
+```
+```text
+2 things for 13 coins
+```
+
+- A file says which `namespace` it belongs to, and `using` brings the names of
+  another one in. Files of the same namespace see each other without it.
+- The `main` of a project takes the words of the command line and gives the
+  number the program ends with. 0 means that all went well.
+- `@range` is a rule. A price of 2000 is refused, and in Hex the field gets a
+  slider.
+
+`hidl build . -o shop` makes a program out of it that runs without HIDL.
+
+## Tests
+
+A function whose name begins with `test_` and that gives a `bool` is a test.
+`hidl test .` runs them all.
+
+```hor file=scripts/Tests.hor
+namespace Shop.Tests;
+using Shop.Goods;
+
+func test_nothing_costs_nothing(): bool => total([]) == 0;
+
+func test_prices_add_up(): bool {
+    let one = Item { name: "rope", price: 4 };
+    total([one, one]) == 8
+}
+```
+
+```sh
+hidl test .
+```
+```text
+2 passed
+```
+
+Now you know the language. Next: [a small 2D game](4-game-2d.md).

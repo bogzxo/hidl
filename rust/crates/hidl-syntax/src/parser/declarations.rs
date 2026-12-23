@@ -18,14 +18,20 @@ impl Parser<'_> {
     pub(super) fn ty(&mut self) {
         self.nested(|p| {
             let m = p.mark();
-            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func" | "ref" | "%" | "`")
+            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func")
                 || (p.at("frozen") && p.token(1).kind == K::Word)
             {
                 Some(p.bump())
             } else {
                 None
             };
-            let _is_ref = p.eat("ref");
+            if p.at("ref") {
+                p.error(
+                    "P007",
+                    "`ref` is not needed. A class, a list and a map are handed on as themselves",
+                );
+                p.bump();
+            }
             let function = p.eat("func");
             if p.at("(") {
                 let mut arity = 0;
@@ -44,13 +50,11 @@ impl Parser<'_> {
                 }
             } else if function {
                 p.error("P003", "Expected parameter types after func");
-            } else if p.kind() == K::Word || p.at("`") {
+            } else if p.kind() == K::Word {
                 p.path();
                 if p.at("<") {
                     p.type_args(false);
                 }
-            } else if p.at("%") {
-                p.bump();
             } else {
                 p.error("P003", "Expected a type");
             }
@@ -102,19 +106,16 @@ impl Parser<'_> {
     pub(super) fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
         let of_struct = std::mem::take(&mut self.in_struct);
         let name = self.declaration_name();
-        let staged = matches!(kind, N::Macro | N::Generator);
-        if !staged && self.at("<") {
+        if self.at("<") {
             self.type_args(true);
         }
         self.params();
         if self.arrow_from_habit() || self.eat(":") {
             self.ty();
-        } else if staged {
-            self.error("P003", "Expected a syntax result type");
         }
         if !method || !self.eat(";") {
             self.in_function(|p| {
-                if !staged && p.eat("=>") {
+                if p.eat("=>") {
                     p.result();
                     if !p.eof() && !p.at("}") && !(of_struct && p.at(",")) {
                         p.semi();
@@ -195,7 +196,7 @@ impl Parser<'_> {
             return true;
         }
         if self.at("comptime") && self.look(1) == "func" {
-            self.bump();
+            self.once();
         }
         let thread_op = if self.at("thread") && self.look(1) == "func" {
             Some(self.bump())
@@ -206,26 +207,16 @@ impl Parser<'_> {
             self.function(m, false, N::Function, thread_op);
             return true;
         }
-        if self.at("comptime") && matches!(self.look(1), "{" | "if") {
-            self.bump();
-            let conditional = self.eat("if");
-            if conditional {
-                self.condition(false);
-            }
-            self.block(items, !items);
-            if conditional && self.eat("else") {
-                self.block(items, !items);
-            }
-            self.end(m, N::Stage);
-            return true;
-        }
         if !items {
             return false;
+        }
+        if self.dropped(m) {
+            return true;
         }
         let partial = self.at("partial")
             && matches!(
                 self.look(1),
-                "class" | "struct" | "shape" | "panel" | "open" | "abstract"
+                "class" | "struct" | "shape" | "open" | "abstract"
             );
         if partial {
             self.bump();
@@ -237,7 +228,6 @@ impl Parser<'_> {
         let kind = match declaration_word {
             "project" if self.look(1) == "{" => N::Project,
             "expects" if self.look(1) == "{" => N::Contract,
-            "migrate" if self.token(1).kind == K::Decimal => N::Migration,
             "struct" | "component" => N::Shape,
             "shape" if partial || self.token(1).kind == K::Word => {
                 self.old_word(Some("struct"), "'shape' is called 'struct'");
@@ -246,12 +236,9 @@ impl Parser<'_> {
             "class" | "behaviour" => N::Class,
             "interface" => N::Interface,
             "extend" => N::Extend,
-            "panel" if partial => N::Panel,
             "union" => N::Union,
             "enum" => N::Enum,
             "style" => N::Style,
-            "macro" => N::Macro,
-            "generator" => N::Generator,
             _ => return false,
         };
         let declaration = self.bump();
@@ -274,27 +261,10 @@ impl Parser<'_> {
                     p.named(field, N::Field, name);
                 });
             }
-            N::Migration => {
-                for n in 0..2 {
-                    if n == 1 {
-                        self.require("->");
-                    }
-                    if self.kind() == K::Decimal {
-                        self.bump();
-                    } else {
-                        self.error("P004", "Expected migration version");
-                    }
-                }
-                self.block(false, true);
-            }
-            N::Macro | N::Generator => {
-                if kind == N::Macro && !self.eat("annotation") {
-                    self.require("func");
-                }
-                self.function(m, false, kind, None);
-                return true;
-            }
             N::Style => {
+                if !self.layout {
+                    self.error("P004", "A style stands in a file that starts with `layout`");
+                }
                 name = self.declaration_name();
                 self.body();
             }
@@ -303,14 +273,7 @@ impl Parser<'_> {
                 if kind == N::Union && self.at("<") {
                     self.type_args(true);
                 }
-                if kind == N::Enum && self.eat("=") {
-                    let g = self.mark();
-                    self.require("generate");
-                    self.path();
-                    self.arguments();
-                    self.semi();
-                    self.end(g, N::Generate);
-                } else if self.at("{") {
+                if self.at("{") {
                     if self.look(1) == "}" {
                         self.error("P003", "Expected at least one case");
                     }
@@ -382,6 +345,12 @@ impl Parser<'_> {
                 self.end(m, N::Access);
                 continue;
             }
+            if matches!(self.word(), "private" | "internal" | "public") && self.token(1).kind == K::Word {
+                let word = self.word().to_owned();
+                let form = format!("Write `{word}:` in a line of its own. It holds for all members below it");
+                self.old_word(None, &form);
+                self.bump();
+            }
             if shape && self.eat("...") {
                 self.end(m, N::Spread);
                 break;
@@ -408,7 +377,9 @@ impl Parser<'_> {
                             | "reload"
                     )
                 ) {
-                    self.error("P004", "Unknown behaviour lifecycle hook");
+                    let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
+                    let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy` and `on reload(old)`";
+                    self.error("P004", format!("There is no `on {name}`, only {hooks}"));
                 }
                 if self.at("(") {
                     self.params();
@@ -422,7 +393,9 @@ impl Parser<'_> {
                     Some("tick" | "fixed_tick" | "reload")
                 ));
                 if actual != expected {
-                    self.error("P004", format!("Expected {expected} lifecycle parameters"));
+                    let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
+                    let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
+                    self.error("P004", format!("`on {name}` takes {takes}"));
                 }
                 self.in_function(|p| p.block(false, true));
                 self.finish(m, N::Function, name, Some(op));
@@ -448,7 +421,7 @@ impl Parser<'_> {
                 self.semi();
                 self.named(m, N::Event, name);
             } else if !shape && self.from_habit(m, true) {
-            } else if self.kind() == K::Word || self.at("`") {
+            } else if self.kind() == K::Word {
                 let name = self.ident();
                 let mut computed = self.eat("=>");
                 if computed {

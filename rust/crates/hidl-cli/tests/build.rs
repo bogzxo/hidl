@@ -1,80 +1,61 @@
 use hidl_compiler::mir;
 use std::{fs, process::Command};
+
 #[test]
-fn target_and_option_change_emitted_mir() {
-    let scratch = std::env::temp_dir().join(format!(
-        "hidl-build-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&scratch).unwrap();
+fn a_program_has_what_its_target_and_its_options_ask_for() {
+    let folder = std::env::temp_dir().join(format!("hidl-build-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir(&folder).unwrap();
     let run = |args: &[&str], code: i32| {
-        let out = Command::new(env!("CARGO_BIN_EXE_hidl"))
-            .current_dir(&scratch)
-            .args(args)
-            .output()
-            .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let out = command.current_dir(&folder).args(args).output().unwrap();
         let err = String::from_utf8(out.stderr).unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?} {err}");
-        if code == 1 {
-            err
-        } else {
-            String::from_utf8(out.stdout).unwrap()
+        match code {
+            1 => err,
+            _ => String::from_utf8(out.stdout).unwrap(),
         }
     };
-    fs::write(
-        scratch.join("project.hor"),
-        r#"project { name:"arena",namespace:Arena,version:1.0.0,entry:Arena.main,
+    let project = r#"project { name:"arena",namespace:Arena,version:1.0.0,entry:Arena.main,
     options:{
         /// Report each transition.
-        trace:false
+        trace:false,
+        level:0,
     }
 }
-func build(b:Build){
-    b.option("level", int, default: 0);
-    if (config.trace) b.define(nameof(level),2);
-    if (target.os == ios) b.exclude(Arena.DebugTools);
-}"#,
-    )
-    .unwrap();
-    fs::write(
-        scratch.join("main.hor"),
-        r#"namespace Arena;
-@if(config.trace) func trace():int=>config.level;
-@if(debug) func debug_only():bool=>true;
-comptime if(target.has_jit) { const native=10; } else { const native=1; }
-func main(args:list<text>):int=>native+config.level;"#,
-    )
-    .unwrap();
-    fs::write(
-        scratch.join("tools.hor"),
-        "namespace Arena.DebugTools; func tools():int=>42;",
-    )
-    .unwrap();
+"#;
+    let main = r#"namespace Arena;
+@if(config.trace) func trace():int=>1;
+@if(profile.debug) func debug_only():bool=>true;
+@if(target.os == "ios") func small():int=>2;
+@if(config.level == 2) const LEVEL = 2;
+@if(config.level != 2) const LEVEL = 1;
+func main(args:list<text>):int=>10+LEVEL;"#;
+    fs::write(folder.join("project.hor"), project).unwrap();
+    fs::write(folder.join("main.hor"), main).unwrap();
     let help = run(&["build", "--help"], 0);
     assert!(help.contains("Report each transition.") && help.contains("level=<int>"));
-    let lock = scratch.join("project.lock.hor");
+    let lock = folder.join("project.lock.hor");
     assert!(!lock.exists());
-    for (os, trace, profile, expected) in [
-        ("linux", "true", "debug", 12),
-        ("ios", "false", "release", 1),
+    for (os, trace, level, profile) in [
+        ("linux-x64", "true", 2, "debug"),
+        ("ios-arm64", "false", 0, "release"),
     ] {
-        let platform = format!("platform={os}");
-        let flag = format!("trace={trace}");
-        let text = run(
-            &["build", "-D", &platform, "-D", &flag, "--profile", profile],
-            0,
-        );
-        let m = mir::parse(&text.replace("\r\n", "\n")).unwrap();
-        mir::verify(&m).unwrap();
-        let has = |name: &str| m.functions.values().any(|f| f.name == name);
+        let trace_is = format!("trace={trace}");
+        let level_is = format!("level={level}");
+        let options = ["-D", &trace_is, "-D", &level_is];
+        let build = ["build", "--emit-mir", "--target", os, "--profile", profile];
+        let text = run(&[&build[..], &options].concat(), 0);
+        let module = mir::parse(&text.replace("\r\n", "\n")).unwrap();
+        mir::verify(&module).unwrap();
+        let has = |name: &str| module.functions.values().any(|f| f.name == name);
         assert_eq!(has("trace"), trace == "true");
         assert_eq!(has("debug_only"), profile == "debug");
-        assert_eq!(has("tools"), os != "ios");
-        run(&["run", "-D", &platform, "-D", &flag], expected);
+        assert_eq!(has("small"), os == "ios-arm64");
+        run(
+            &[&["run"][..], &options].concat(),
+            if level == 2 { 12 } else { 11 },
+        );
     }
     let contents = fs::read_to_string(lock).unwrap();
     assert!(
@@ -85,4 +66,21 @@ func main(args:list<text>):int=>native+config.level;"#,
     assert!(run(&["build", "-D", "trace=1"], 1).contains("C005 expected bool"));
     assert!(run(&["build", "-D", "trace=true", "-D", "trace=false"], 1).contains("C005 repeated"));
     assert!(run(&["build", "-D", "typo=false"], 1).contains("unknown option"));
+
+    // What is wrong with a condition is said with its place.
+    let twice = main.replace("config.trace", "config.trase");
+    fs::write(folder.join("main.hor"), twice).unwrap();
+    let said = run(&["check", "."], 1);
+    assert!(
+        said.contains("main.hor:2:5: error[C005]: project.hor has no option 'trase'"),
+        "{said}"
+    );
+    fs::write(folder.join("main.hor"), main).unwrap();
+    fs::write(
+        folder.join("project.hor"),
+        format!("{project}func build(b: Build) {{ }}"),
+    )
+    .unwrap();
+    assert!(run(&["check", "."], 1).contains("project.hor has no functions"));
+    fs::remove_dir_all(folder).unwrap();
 }

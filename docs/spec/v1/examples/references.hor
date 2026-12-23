@@ -1,7 +1,0 @@
-let sprite = assets.ryu.jab;
-let action = Hex.Commands.save;
-let theme = Themes.solstice;
-let prerequisite = tasks.build;
-let baseline = at(git.tags.release, moves.sweep.startup);
-let next = ref moves.jab_2;
-let matches_preview = preview matches goldens.welcome_wide;

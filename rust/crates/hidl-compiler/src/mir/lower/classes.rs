@@ -35,6 +35,18 @@ pub(super) fn is_tick(file: &File<'_>, id: NodeId) -> bool {
         )
 }
 
+/// A parameter of the function a call goes to.
+pub(super) struct Taken {
+    pub name: String,
+    /// Its type, if that is a float.
+    pub float: Option<Type>,
+}
+
+pub(super) fn parameter_name(file: &File<'_>, parameter: NodeId) -> String {
+    let name = file.ast.nodes[parameter].name.and_then(|name| name.text(file.source));
+    name.unwrap_or_default().to_owned()
+}
+
 pub(super) fn parameters(file: &File<'_>, id: NodeId) -> Vec<NodeId> {
     file.ast.nodes[id]
         .children
@@ -64,6 +76,15 @@ impl Context<'_, '_> {
                 N::Var | N::Let | N::Const | N::Field | N::Function | N::Event
             ))
         .then(|| (binding.name.clone(), kind))
+    }
+
+    /// Whether a function reads this without capturing it. Members come from the instance, and there are no type
+    /// parameters once the program runs.
+    pub(super) fn needs_no_cell(&self, slot: Slot) -> bool {
+        let frame = &self.res.frames[slot.frame];
+        let node = frame.slots[slot.index].node;
+        self.class_member(slot).is_some()
+            || self.res.files[frame.file].ast.nodes[node].kind == N::TypeParameter
     }
 
     pub(super) fn link_class_extensions(&mut self) {
@@ -160,28 +181,25 @@ impl Body<'_, '_, '_> {
             .map(|(_, ty)| ty)
     }
 
-    /// Which parameters of a method are floats.
-    pub(super) fn method_floats(&mut self, class: u32, name: &str) -> Vec<Option<Type>> {
-        let Some((&(index, node), _)) = self.cx.class_ids.iter().find(|(_, id)| **id == class) else {
-            return vec![];
-        };
+    /// The parameters of a method, and which of them are floats.
+    pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Vec<Taken>> {
+        let (&(index, node), _) = self.cx.class_ids.iter().find(|(_, id)| **id == class)?;
         let file = &self.cx.res.files[index];
         let nodes = &file.ast.nodes;
         let named = |&id: &NodeId| {
             nodes[id].kind == N::Function && nodes[id].name.and_then(|s| s.text(file.source)) == Some(name)
         };
-        let Some(method) = nodes[node].children.iter().copied().find(named) else {
-            return vec![];
-        };
-        let floats = parameters(file, method).into_iter().map(|parameter| {
+        let method = nodes[node].children.iter().copied().find(named)?;
+        let taken = parameters(file, method).into_iter().map(|parameter| {
             let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, index, file, parameter);
-            ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64))
+            let float = ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64));
+            Taken { name: parameter_name(file, parameter), float }
         });
-        floats.collect()
+        Some(taken.collect())
     }
 
     /// The same of a method of this class, if that is what `id` names.
-    pub(super) fn own_method(&mut self, id: NodeId) -> Vec<Option<Type>> {
+    pub(super) fn own_method(&mut self, id: NodeId) -> Option<Vec<Taken>> {
         let n = &self.file.ast.nodes[id];
         let this = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source) == Some("this");
         let name = match n.kind {
@@ -192,10 +210,10 @@ impl Body<'_, '_, '_> {
         let cell = self.receiver_cell.and_then(|cell| self.builder.ty(cell).ok());
         match (name, cell) {
             (Some(name), Some(Type::Cell(cell))) => match self.cx.module.cells[cell].ty {
-                Type::Class(class) => self.method_floats(class, &name),
-                _ => vec![],
+                Type::Class(class) => self.method_takes(class, &name),
+                _ => None,
             },
-            _ => vec![],
+            _ => None,
         }
     }
 
@@ -539,6 +557,34 @@ impl Body<'_, '_, '_> {
         )
     }
 
+    /// Takes the newest of the handlers in `list` away that is `value`, and goes on in `after` if none is.
+    fn unsubscribe(&mut self, list: Value, value: Value, after: Block, span: Span) -> Result<()> {
+        let length = self.emit(Op::Member("len".into()), &[list], Type::Dynamic, span)?;
+        let length = self.coerce(length, Type::Int, span)?;
+        let [header, body, found, again] = std::array::from_fn(|_| self.builder.block());
+        let left = self.builder.param(header, Type::Int)?;
+        self.jump(header, &[length], span)?;
+        // The way back is not known yet, and nothing in the loop reads a variable.
+        self.current = Some(header);
+        let zero = self.emit(Op::Int(0), &[], Type::Int, span)?;
+        let more = self.binary(">", left, zero, span)?;
+        self.branch(more, body, after, span)?;
+        self.enter(body)?;
+        let one = self.emit(Op::Int(1), &[], Type::Int, span)?;
+        let index = self.binary("-", left, one, span)?;
+        let place = self.coerce(index, Type::Dynamic, span)?;
+        let handler = self.emit(Op::Index, &[list, place], Type::Dynamic, span)?;
+        let same = self.binary("==", handler, value, span)?;
+        self.branch(same, found, again, span)?;
+        self.enter(again)?;
+        self.jump(header, &[index], span)?;
+        self.builder.seal(header)?;
+        self.enter(found)?;
+        let remove = self.emit(Op::Member("remove".into()), &[list], Type::Dynamic, span)?;
+        self.emit(Op::CallDyn, &[remove, place], Type::Dynamic, span)?;
+        Ok(())
+    }
+
     fn install_event(&mut self, object: Value, name: &str, id: NodeId, span: Span) -> Result<()> {
         let mut function = Function::new(format!("event {name}"), Source(self.index as u32), span);
         function.parent = Some(self.id);
@@ -574,6 +620,10 @@ impl Body<'_, '_, '_> {
         };
         let params = dispatch.builder.function().blocks[Block(0)].params.clone();
         let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;
+        // A handler can add or take away others, which counts from the next time on.
+        let whole = Op::Slice { lower_end: false, upper_end: false };
+        let open = dispatch.emit(Op::Null, &[], Type::Null, span)?;
+        let handlers = dispatch.emit(whole, &[handlers, open, open], Type::Dynamic, span)?;
         let length = dispatch.emit(Op::Member("len".into()), &[handlers], Type::Dynamic, span)?;
         let length = dispatch.coerce(length, Type::Int, span)?;
         let start = dispatch.emit(Op::Int(0), &[], Type::Int, span)?;
@@ -635,6 +685,20 @@ impl Body<'_, '_, '_> {
             let message = format!(
                 "The fields of a struct can't be changed. Make a new one with `{new}`."
             );
+            self.cx.suggestion = Some(new);
+            return self.refuse(span, message);
+        }
+        if let Some(lanes) = ty.vec_lanes() {
+            let text = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source).unwrap_or("");
+            let (of, value) = (text(member.children[0]), text(rhs));
+            let sign = op.text(self.file.source).unwrap_or("=").trim_end_matches('=');
+            let each = ["x", "y", "z", "w"][..usize::from(lanes)].iter().map(|&lane| match sign {
+                _ if lane != name => format!("{of}.{lane}"),
+                "" => value.to_owned(),
+                _ => format!("{of}.{lane} {sign} {value}"),
+            });
+            let new = format!("{of} = vec{lanes}({})", each.collect::<Vec<_>>().join(", "));
+            let message = format!("A vector is changed as a whole, with `{new}`.");
             self.cx.suggestion = Some(new);
             return self.refuse(span, message);
         }
@@ -726,7 +790,7 @@ impl Body<'_, '_, '_> {
             return self.put_case_field(receiver, name.into(), value, span);
         }
         let value = self.expr(rhs, Some(Type::Dynamic))?;
-        let after = if op_str == "+=" {
+        let after = if matches!(op_str, "+=" | "-=") {
             let key = format!("$hidl.event.{name}");
             let is_event = self.emit(Op::Has(key.clone()), &[receiver], Type::Bool, span)?;
             let subscribe = self.builder.block();
@@ -735,7 +799,11 @@ impl Body<'_, '_, '_> {
             self.branch(is_event, subscribe, update, span)?;
             self.enter(subscribe)?;
             let list = self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)?;
-            self.emit(Op::Push, &[list, value], Type::Unit, span)?;
+            if op_str == "+=" {
+                self.emit(Op::Push, &[list, value], Type::Unit, span)?;
+            } else {
+                self.unsubscribe(list, value, after, span)?;
+            }
             self.jump(after, &[], span)?;
             self.enter(update)?;
             Some(after)

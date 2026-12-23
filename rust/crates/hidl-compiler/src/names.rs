@@ -29,15 +29,19 @@ pub(crate) fn declaration(kind: N) -> bool {
             | N::Var
             | N::Const
             | N::Function
-            | N::Macro
-            | N::Generator
             | N::Class
             | N::Interface
             | N::Enum
             | N::Union
             | N::Style
             | N::Shape
-            | N::Panel
+    )
+}
+
+pub(crate) fn is_type(kind: N) -> bool {
+    matches!(
+        kind,
+        N::Class | N::Interface | N::Enum | N::Union | N::Shape | N::TypeParameter
     )
 }
 
@@ -76,6 +80,13 @@ pub(crate) fn globals(
             let name = span.text(f.source).unwrap().to_owned();
             let site = Site { file: i, span };
             if let Some(prev) = scope.get(&name) {
+                // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
+                if [id, frame.slots[prev.index].node]
+                    .iter()
+                    .any(|&id| crate::chosen::is_guarded(&f.ast, id))
+                {
+                    continue;
+                }
                 errors.push(duplicate(site, &frame.slots[prev.index]));
                 continue;
             }
@@ -93,6 +104,7 @@ pub(crate) fn globals(
                 exported,
                 captured: false,
                 per_iteration: false,
+                is_type: is_type(node.kind),
             });
         }
     }

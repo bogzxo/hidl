@@ -14,6 +14,8 @@ pub struct EngineSchema {
     pub shapes: &'static [Shape],
     /// Types with a name but no members of their own here.
     pub types: &'static [&'static str],
+    /// The functions of a behaviour the engine calls when something happens, if it has them.
+    pub calls: &'static [Member],
 }
 
 pub struct Component {

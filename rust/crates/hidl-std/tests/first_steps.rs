@@ -211,3 +211,45 @@ fn chance_stays_in_its_bounds_and_can_be_repeated() {
         "0\ntrue\ntrue\ntrue\n",
     );
 }
+
+#[test]
+fn several_values_get_their_names_at_once() {
+    let said = printed(
+        r#"func ends(xs: list<int>): (int, int) => (xs[0], xs[^1]);
+func main() {
+    let (first, last) = ends([4, 5, 6]);
+    println($"{first} {last}");
+    let [a, b] = ["x", "y"];
+    println(a + b);
+    var (p, q) = (1, 2.5);
+    p += 1;
+    println($"{p} {q}");
+    let { x, y } = new { x: 1, y: 2 };
+    println(x + y);
+    println(try missing([1]) else "too few");
+}
+func missing(xs: list<int>): int { let (a, b) = xs; a + b }"#,
+    );
+    assert_eq!(said, "4 6\nxy\n2 2.5\n3\ntoo few\n");
+}
+
+#[test]
+fn await_says_that_a_calculated_time_needs_brackets() {
+    let source =
+        |time| format!("func rest(n: f32) {{ await {time}; }}\nfunc main() {{ rest(0.01); }}");
+    for (time, fine) in [("(n * 1s)", true), ("n * 1s", false), ("2.0 * 30fr", false)] {
+        let source = source(time);
+        let module = Module {
+            path: "first.hor",
+            source: &source,
+        };
+        let compiled = try_compile(&[module], Profile::Dev);
+        assert_eq!(compiled.is_ok(), fine, "{time}");
+        if let Err(error) = compiled {
+            assert!(
+                format!("{error:?}").contains("brackets"),
+                "{time}: {error:?}"
+            );
+        }
+    }
+}

@@ -1,6 +1,0 @@
-version 3
-loose;
-migrate 2 -> 3 {
-    new { name: old.title, enabled: true }
-}
-let current = new { name: "dash", enabled: true };

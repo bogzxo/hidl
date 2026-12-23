@@ -18,7 +18,7 @@ const PURE: &[(&str, &str)] = &[
     ("random", "int float pick seed bits unit"),
     ("value", "len typeof"),
     ("format", "render"),
-    ("text", "length trim upper lower contains slice starts_with ends_with replace index_of split join"),
+    ("text", "length trim upper lower contains slice starts_with ends_with replace index_of int float split join"),
     ("list", "slice concat reverse contains index_of sort"),
     ("map", "keys values contains with without"),
     ("color", "from_hex oklch to_oklch lighter darker gradient"),
@@ -61,7 +61,7 @@ fn the_pure_library_has_exactly_these_exports() {
         .collect();
     let exports: Vec<_> = hidl_std::exports().map(|export| export.name()).collect();
     assert_eq!(exports, expected);
-    assert_eq!(exports.len(), 127);
+    assert_eq!(exports.len(), 129);
 }
 
 /// The catalogue is what editors show. It lists the rest only where it exists.

@@ -1,4 +1,3 @@
-#[path = "../../../../docs/spec/v1/recovery.rs"]
 #[allow(dead_code)]
 mod recovery;
 
@@ -227,17 +226,13 @@ fn structure_and_declarations() {
 #[test]
 fn corpus() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/spec/v1");
-    let mut count = 0;
-    for row in include_str!("../../../../docs/spec/v1/cases.tsv")
-        .lines()
-        .skip(1)
-    {
-        let id = row.split('\t').next().unwrap();
-        let src = fs::read_to_string(dir.join(format!("examples/{id}.hor"))).unwrap();
-        check(id, &src);
-        count += 1;
+    for row in include_str!("../../../../docs/spec/v1/cases.tsv").lines().skip(1) {
+        let cells: Vec<_> = row.split('\t').collect();
+        match cells[8] {
+            "@" => check(cells[2], &fs::read_to_string(dir.join(format!("examples/{}.hor", cells[2]))).unwrap()),
+            source => check(cells[2], source),
+        };
     }
-    assert_eq!(count, 52);
     for case in recovery::cases() {
         let file = hidl_syntax::formatter::format_bytes(&case.source);
         if let Ok(src) = std::str::from_utf8(&case.source) {
@@ -246,25 +241,8 @@ fn corpus() {
             assert!(file.is_err());
             assert_eq!(parse_bytes(&case.source, FULL).errors[0].code, "L001");
         }
-        count += 1;
     }
-    assert_eq!(count, 71);
     let harness = dir.join("../../../rust/tests/conformance");
-    for file in fs::read_dir(harness.join("sections")).unwrap() {
-        for row in fs::read_to_string(file.unwrap().path())
-            .unwrap()
-            .lines()
-            .skip(2)
-        {
-            let id = row.split('\t').next().unwrap();
-            let src = row.rsplit('\t').next().unwrap();
-            if src != "@" {
-                check(id, src);
-                count += 1;
-            }
-        }
-    }
-    assert_eq!(count, 104);
     check(
         "library",
         &fs::read_to_string(harness.join("support/library.hor")).unwrap(),

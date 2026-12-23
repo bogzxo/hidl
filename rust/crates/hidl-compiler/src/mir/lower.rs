@@ -65,7 +65,7 @@ struct Context<'r, 's> {
     mismatch: Option<String>,
     /// What to write instead of the source `mismatch` is about.
     suggestion: Option<String>,
-    starts: Option<Vec<crate::bytecode::InitRange>>,
+    starts: Vec<crate::bytecode::InitRange>,
     constructors: Vec<Constructor>,
     symbols: Option<crate::bytecode::Symbols>,
     shapes: &'r crate::shapes::Analysis,
@@ -140,8 +140,6 @@ impl Context<'_, '_> {
     }
 
     fn register_classes_and_enums(&mut self) -> Result<()> {
-        let oop_meta = crate::oop::analyze(self.res);
-
         // Pass 1: register class and enum shells so cross-references resolve in `annotation`.
         for (file_idx, file) in self.res.files.iter().enumerate() {
             let nodes = &file.ast.nodes;
@@ -153,10 +151,8 @@ impl Context<'_, '_> {
                 match n.kind {
                     N::Class => {
                         let cid = self.module.classes.len() as u32;
-                        let sealed = oop_meta
-                            .classes
-                            .get(name)
-                            .is_none_or(|c| c.modifier == crate::oop::ClassModifier::Sealed);
+                        let can_be_built_on = ["open", "abstract"];
+                        let sealed = !can_be_built_on.iter().any(|w| crate::absent::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
@@ -366,7 +362,7 @@ pub(crate) fn lower_symbols(
         },
         mismatch: None,
         suggestion: None,
-        starts: reload.then(Vec::new),
+        starts: vec![],
         constructors: vec![],
         symbols: debug.then(Default::default),
         shapes,
@@ -443,7 +439,7 @@ pub(crate) fn lower_symbols(
             .or_insert_with(|| "<synth_cell>".into());
     }
     let names = crate::bytecode::Names {
-        starts: cx.starts.unwrap_or_default(),
+        starts: cx.starts,
         globals: cx
             .globals
             .into_iter()
@@ -577,6 +573,13 @@ fn annotation(
                     && let Some(kind) = token(4).and_then(Element::parse)
                 {
                     return Ok(Some(Type::Map(kind)));
+                }
+                // Of whatever else, `{}` is a map there and no object.
+                let end = tokens.len().checked_sub(1).and_then(token);
+                if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
+                    && end.is_some_and(|end| end.ends_with('>'))
+                {
+                    return Ok(Some(Type::Map(Element::Any)));
                 }
                 // An instance or a case may be null anyway, so the type says
                 // as much with the mark as without.
@@ -720,15 +723,6 @@ impl Context<'_, '_> {
                     } else {
                         f.parent = frame.parent.map(|n| FnId(n as u32));
                     }
-                    if node.kind == N::Function
-                        && ast
-                            .tokens_in(node.span)
-                            .iter()
-                            .take_while(|t| t.span.text(file.source) != Some("func"))
-                            .any(|t| t.span.text(file.source) == Some("comptime"))
-                    {
-                        return Err("staged function");
-                    }
                     if node.kind == N::Lambda && node.name.is_some() {
                         f.params.push(Type::Dynamic);
                     }
@@ -798,17 +792,14 @@ impl Context<'_, '_> {
                     });
                     self.class_cells.insert(id, cell);
                 }
-                N::Panel
-                | N::Extend
+                N::Extend
                 | N::Shape
                 | N::Interface
                 | N::Handler
                 | N::Event
                 | N::Construction
                 | N::Property
-                | N::Macro
-                | N::Generator
-                | N::Quote => {}
+                => {}
                 _ => return Err("unsupported function owner"),
             }
             self.module.functions.push(f);
@@ -865,7 +856,7 @@ impl Context<'_, '_> {
         let captures: Vec<_> = frame
             .captures
             .iter()
-            .filter(|c| self.class_member(c.origin).is_none())
+            .filter(|c| !self.needs_no_cell(c.origin))
             .collect();
         for capture in &captures {
             let cell = *self
@@ -932,30 +923,20 @@ impl Context<'_, '_> {
             body.record_local(capture.origin, v)?;
         }
         let tail = if node.kind == N::File {
-            if body.cx.starts.is_some() {
-                for &child in &node.children {
-                    let start = body.position()?;
-                    let first = body.cx.module.globals.len();
-                    body.statements(&[child], false)?;
-                    let end = body.position()?;
-                    if start != end {
-                        let globals = first..body.cx.module.globals.len();
-                        body.cx
-                            .starts
-                            .as_mut()
-                            .unwrap()
-                            .push(crate::bytecode::InitRange {
-                                id,
-                                start,
-                                end,
-                                globals,
-                            });
-                    }
+            for &child in &node.children {
+                let start = body.position()?;
+                let first = body.cx.module.globals.len();
+                body.statements(&[child], false)?;
+                let end = body.position()?;
+                if start != end {
+                    let globals = first..body.cx.module.globals.len();
+                    let child = &file.ast.nodes[child];
+                    let fixed = matches!(child.kind, N::Let | N::Const);
+                    let written = child.span.text(file.source).filter(|_| fixed).map(str::to_owned);
+                    body.cx.starts.push(crate::bytecode::InitRange { id, start, end, globals, written });
                 }
-                None
-            } else {
-                body.statements(&node.children, false)?
             }
+            None
         } else if node.kind == N::Class {
             Some(body.class_body(frame.owner, &params[..argc])?)
         } else {
@@ -1270,7 +1251,7 @@ impl Body<'_, '_, '_> {
         let target = self.cx.owners[&(self.index, id)];
         let mut args = Args::new();
         for c in &self.cx.res.frames[target.0 as usize].captures {
-            if self.cx.class_member(c.origin).is_some() {
+            if self.cx.needs_no_cell(c.origin) {
                 continue;
             }
             let Some(Place::Cell(v)) = self.locals.get(&c.origin) else {
@@ -1287,8 +1268,9 @@ impl Body<'_, '_, '_> {
     fn statements(&mut self, list: &[NodeId], result_context: bool) -> Result<Option<Value>> {
         let mut tail = None;
         for (at, &id) in list.iter().enumerate() {
+            // Nobody gets here, as behind a `return` that somebody put in to try something.
             if self.current.is_none() {
-                return Err("unreachable statement");
+                break;
             }
             let node = &self.file.ast.nodes[id];
             if result_context && at + 1 == list.len() && self.gives(id) {
@@ -1324,7 +1306,8 @@ impl Body<'_, '_, '_> {
         let c = &node.children;
         match node.kind {
             N::Return | N::Break | N::Continue => true,
-            N::Block | N::Statement | N::Tail | N::Group => {
+            N::Block => c.iter().any(|&child| self.leaves(child)),
+            N::Statement | N::Tail | N::Group => {
                 c.last().is_some_and(|&last| self.leaves(last))
             }
             N::If => c.len() == 3 && self.leaves(c[1]) && self.leaves(c[2]),
@@ -1384,16 +1367,12 @@ impl Body<'_, '_, '_> {
             | N::Prefab
             | N::Style
             | N::Contract
-            | N::Panel
             | N::Enum
             | N::Union
             | N::Interface
             | N::Class
             | N::Extend
-            | N::Macro
-            | N::Generator
             | N::Project
-            | N::Migration
             | N::Shape => {}
             N::Block => {
                 self.statements(c, false)?;
@@ -1576,7 +1555,7 @@ impl Body<'_, '_, '_> {
                 .mark_hot()
                 .with_cost("runs serially on 1 thread instead of worker pool")
                 .with_help(
-                    "Snapshot read-only outer values into a `let` binding or pass a `Buffer<T>` argument.",
+                    "Let `par map` work out the values, or write a plain `for`.",
                 ),
             );
             let start = self.expr(iter_node.children[0], Some(Type::Int))?;

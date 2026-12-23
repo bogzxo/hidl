@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 const TYPES: &[&str] = &[
     "bool", "int", "float", "f32", "f64", "i64", "u8", "byte", "number", "text", "dynamic", "list",
     "map", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4", "frames", "fr", "motion", "duration", "ms", "s",
-    "angle", "deg", "length", "px", "pt", "em", "percent", "color", "gradient", "curve", "size",
+    "angle", "deg", "length", "px", "pt", "em", "percent", "color", "size",
     "stack", "row", "column", "panel", "scroll", "label", "button", "textbox", "checkbox", "slider",
-    "image", "Syntax", "path", "ident", "Task", "Buffer", "frozen",
+    "image", "path", "Task", "Buffer", "frozen",
     // Horizon 2D engine node/component prelude types.
     "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
     "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
@@ -24,7 +24,7 @@ fn type_name(name: &str, effects: &[&'static str]) -> Option<&'static str> {
 }
 
 // Built-in prelude values, constructors, and standard library modules.
-const BUILTINS: &[&str] = &[
+pub(crate) const BUILTINS: &[&str] = &[
     "layer",
     "core",
     "math",
@@ -105,15 +105,8 @@ const BUILTINS: &[&str] = &[
     "round",
     "lerp",
     "move_toward",
-    "sign",
-    "pow",
     "atan2",
-    "pi",
     "plural",
-    "at",
-    "nameof",
-    "compile_error",
-    "ident",
 ];
 
 /// Rotations, matrices and the vector functions that go with them (see
@@ -219,16 +212,6 @@ pub(crate) fn resolve_file(
                     }
                 }
             }
-            N::Panel => {
-                for &c in &n.children {
-                    let m = &file.ast.nodes[c];
-                    if m.kind == N::Function
-                        && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
-                    {
-                        implicit.insert(s.to_owned());
-                    }
-                }
-            }
             N::Event => {
                 if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
                     implicit.insert(s.to_owned());
@@ -281,7 +264,11 @@ pub(crate) fn resolve_file(
         layout: is_layout(file),
     };
     walk.run();
-    out.file_scopes[i] = std::mem::take(&mut walk.top);
+    let top = std::mem::take(&mut walk.top);
+    out.file_scopes[i] = top;
+    crate::absent::check(&out.files, i, &mut out.errors);
+    let mistakes = crate::library::mistakes(&out.files[i].ast, i, &out.references);
+    out.errors.extend(mistakes);
 }
 
 enum Job {
@@ -374,6 +361,12 @@ impl Walk<'_, '_> {
             None => self.top.get(name),
         };
         if let Some(prev) = get(name).or_else(|| get(hook.as_ref()?)) {
+            // In an editor both sides of an `@if` are there.
+            let before = self.frames[prev.frame].slots[prev.index].node;
+            let guarded = |id| crate::chosen::is_guarded(&self.file.ast, id);
+            if guarded(node) || self.frames[prev.frame].file == self.site(span).file && guarded(before) {
+                return;
+            }
             self.errors.push(names::duplicate(
                 site,
                 &self.frames[prev.frame].slots[prev.index],
@@ -394,6 +387,7 @@ impl Walk<'_, '_> {
             exported: false,
             captured: false,
             per_iteration: self.loops > 0,
+            is_type: names::is_type(self.file.ast.nodes[node].kind),
         });
         if pending {
             self.pending.insert(slot);
@@ -449,8 +443,11 @@ impl Walk<'_, '_> {
     fn lookup(&mut self, node: NodeId, span: Span) {
         let site = self.site(span);
         let name = span.text(self.file.source).unwrap();
-        let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied());
-        let mut found = inner.map(Found::One).or_else(|| self.top.find(name));
+        let wants_type = self.file.ast.nodes[node].kind == N::Path && type_name(name, self.effects).is_some();
+        let fits = |slot: &Slot| !wants_type || self.frames[slot.frame].slots[slot.index].is_type;
+        let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied().filter(fits));
+        let top = || self.top.find(name).filter(|found| !matches!(found, Found::One(slot) if !fits(slot)));
+        let mut found = inner.map(Found::One).or_else(top);
         // In `let jump = input.pressed(jump)` the second one is the action.
         let pending = matches!(found, Some(Found::One(slot)) if self.pending.contains(&slot) && slot.frame == self.current);
         // A function is no name of anything. The `crouch` in `input.held(crouch)` is the action.
@@ -497,7 +494,7 @@ impl Walk<'_, '_> {
             let binding = &self.frames[slot.frame].slots[slot.index];
             self.errors.push(packages::denied(site, binding));
             return;
-        } else if matches!(self.file.ast.nodes[node].kind, N::Name | N::Splice)
+        } else if matches!(self.file.ast.nodes[node].kind, N::Name)
             && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
         {
             Access::Builtin(t)
@@ -703,12 +700,9 @@ impl Walk<'_, '_> {
             N::Import | N::Header | N::HeaderRow | N::Error | N::Flag => {}
             N::Using
             | N::Namespace
-            | N::Stage
             | N::Project
             | N::Scene
             | N::Prefab
-            | N::Migration
-            | N::Generate
             | N::Annotation => {
                 self.deferred.push(self.site(n.span));
             }
@@ -719,7 +713,7 @@ impl Walk<'_, '_> {
                 }
                 self.children(children);
             }
-            N::Function | N::Lambda | N::Handler | N::Macro | N::Generator => self.function(id),
+            N::Function | N::Lambda | N::Handler => self.function(id),
             N::Reference
                 if n.span
                     .text(self.file.source)
@@ -796,21 +790,11 @@ impl Walk<'_, '_> {
                 self.jobs.push(Job::EndReceiver);
                 self.children(children);
             }
-            N::Name | N::Path | N::Splice => {
+            N::Name | N::Path => {
                 if let Some(s) = n.name {
                     self.lookup(id, s);
                 }
                 self.children(children);
-            }
-            N::Quote => {
-                let mut todo = children.to_vec();
-                while let Some(c) = todo.pop() {
-                    match ast.nodes[c].kind {
-                        N::Splice => self.jobs.push(Job::Visit(c)),
-                        N::Quote => {}
-                        _ => todo.extend(&ast.nodes[c].children),
-                    }
-                }
             }
             N::Property | N::Binding | N::Computed => {
                 for &c in children.iter().rev() {
@@ -830,7 +814,7 @@ impl Walk<'_, '_> {
             }
             N::Class => self.function(id),
             N::Contract if self.scoped_behaviour() => self.deferred.push(self.site(n.span)),
-            N::Shape | N::Interface | N::Panel | N::Extend | N::Union | N::Enum | N::Contract => {
+            N::Shape | N::Interface | N::Extend | N::Union | N::Enum | N::Contract => {
                 self.deferred.push(self.site(n.span));
                 self.receivers += 1;
                 self.jobs.push(Job::EndReceiver);

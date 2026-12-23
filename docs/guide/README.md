@@ -1,0 +1,44 @@
+# The HIDL guide
+
+HIDL is the language of games made with Horizon. It has types, it looks like
+the C family, and it changes while the game runs: you save a script and the
+running game goes on with the new one.
+
+This guide is for people who have written some C, C++, C#, Java, JavaScript or
+Rust. It starts with one line and ends with a small 2D game and a small 3D
+game. Read it from the front, each chapter uses the ones before it.
+
+1. [The first script](1-first-script.md): values, functions, loops, lists
+2. [Your own types](2-types.md): structs, enums, unions, classes, null
+3. [Time, tasks and many files](3-time-and-files.md): waiting, threads, projects
+4. [A small 2D game](4-game-2d.md): scenes, prefabs, behaviours, a HUD
+5. [A small 3D game](5-game-3d.md): a character, a camera, rays, contacts
+6. [Finding mistakes, and giving the game away](6-debug-and-publish.md)
+
+To look something up:
+
+- [Everything the engine gives a script](reference.md): components, `me`,
+  `input`, the names of the keys
+- [The standard library](../spec/v1/library.md)
+- [The specification](../spec/v1/README.md), for the exact rules
+
+Every example here is run by a test, and what stands below it is what it
+prints. If you find one that does something else, that is a fault of ours.
+
+## Coming from another language
+
+| You know | In HIDL |
+| --- | --- |
+| `int x = 3;` | `let x = 3;` or `let x: int = 3;` |
+| A variable that changes | `var x = 3;` |
+| `int add(int a, int b) { ... }` | `func add(a: int, b: int): int { ... }` |
+| `for (int i = 0; i < 10; i++)` | `for i in 0..10` |
+| `x++` | `x += 1` |
+| `switch` | `match`, which gives a value |
+| `string` | `text`, always in double quotes |
+| `$"{x}"`, `` `${x}` ``, `format!("{x}")` | `$"{x}"` |
+| `List<int>`, `Vec<i32>`, `int[]` | `list<int>` |
+| `Dictionary<string, int>` | `map<text, int>` |
+| `null` everywhere | Only in a type with `?`, as `text?` |
+| `(float) x` | `x as float` |
+| Conditions such as `if (count)` | `if count > 0`, a condition is a `bool` |

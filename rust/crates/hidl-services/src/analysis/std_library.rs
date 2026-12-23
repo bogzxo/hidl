@@ -87,6 +87,14 @@ const TEXTS: &[(&str, &str)] = &[
         "format.render",
         "Puts the values into the `{}` of the template, in their order.",
     ),
+    (
+        "text.int",
+        "The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none.",
+    ),
+    (
+        "text.float",
+        "The number written in the text, with or without a point.",
+    ),
     ("text.length", "How many letters the text has."),
     (
         "text.trim",
@@ -451,6 +459,13 @@ mod tests {
                 doc += &format!(" Needs {}.", needs.collect::<Vec<_>>().join(", "));
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
+        }
+        page += "\n## Numbers, vectors and rotations\n\nThese need no module either.\n\n\
+                 | Call | Gives | What it does |\n| --- | --- | --- |\n";
+        for [name, params, gives, doc] in crate::analysis::receiver::globals() {
+            // An example has no room in a cell.
+            let doc = doc.split("\n\n").next().unwrap_or_default();
+            page += &format!("| `{name}{params}` | {gives} | {doc} |\n");
         }
         if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
             std::fs::write(place, &page).expect("the list");

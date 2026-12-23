@@ -401,16 +401,12 @@ fn is_reserved(s: &str) -> bool {
             | "with"
             | "when"
             | "as"
-            | "at"
-            | "matches"
-            | "ref"
             | "new"
             | "import"
             | "using"
             | "break"
             | "continue"
             | "await"
-            | "comptime"
             | "on"
     )
 }

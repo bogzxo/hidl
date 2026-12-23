@@ -1,13 +1,13 @@
 //! The original package environment includes the full moves example.
 use super::*;
 use hidl_compiler::packages::{Package, resolve_packages};
-pub fn check(c: &Case<'_>, inputs: &Inputs) -> (&'static str, Option<String>) {
+pub fn check(c: &Case<'_>, inputs: &Inputs) {
     let path = format!("{}.hor", c.id);
     let support = "namespace Fighter.Support; using Fighter.Moves; let moves = new { jab_2: Move { startup: 2fr } }; private func secret(): int => 0;";
     let files = [
         Module {
             path: "moves.hor",
-            source: &inputs["examples/moves.hor"],
+            source: &inputs["moves.hor"],
         },
         Module {
             path: "support.hor",
@@ -63,7 +63,7 @@ pub fn check(c: &Case<'_>, inputs: &Inputs) -> (&'static str, Option<String>) {
             }]
         );
         assert!(!res.file_scopes[file].get("secret").is_some());
-        return ("resolve", None);
+        return;
     }
     assert!(other.is_empty(), "{other:?}");
     let expected = c
@@ -75,18 +75,10 @@ pub fn check(c: &Case<'_>, inputs: &Inputs) -> (&'static str, Option<String>) {
         .collect::<Vec<_>>();
     let project = res.project.as_ref().unwrap();
     assert_eq!(project.namespaces[support_file], expected[2]);
-    let root = c
-        .fact("next")
-        .unwrap()
-        .strip_prefix("ref:")
-        .unwrap()
-        .split_once('.')
-        .unwrap()
-        .0;
     for (name, source) in [
         (expected[0], moves),
         (expected[1], moves),
-        (root, support_file),
+        ("moves", support_file),
     ] {
         let slot = res.file_scopes[file].get(name).unwrap();
         assert_eq!(res.binding(slot).site.file, source);
@@ -97,8 +89,5 @@ pub fn check(c: &Case<'_>, inputs: &Inputs) -> (&'static str, Option<String>) {
             "{name}"
         );
     }
-    (
-        "package",
-        Some("imports linked, moves enum cases and checked member reference still required".into()),
-    )
+    assert!(mir::lower(&res).is_ok());
 }

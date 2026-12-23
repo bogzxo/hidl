@@ -84,13 +84,13 @@ fn default_controller_checks_clean() {
     assert_eq!(hidl(Path::new(ROOT), &["check", "--message-format", "json", "."]), (0, String::new()));
 }
 
-/// A strict project refuses arithmetic on values whose type nobody knows, in code that runs every tick. The fields
+/// A project can refuse arithmetic on values whose type nobody knows, in code that runs every tick. The fields
 /// of a behaviour, its `dt` and the members of the engine all have a type.
 #[test]
-fn default_controller_is_fast_enough_for_a_strict_project() {
+fn default_controller_is_fast_enough_for_a_project_that_asks() {
     let project = Project::new("strict");
     let settings = fs::read_to_string(project.0.join("project.hor")).unwrap();
-    project.write("project.hor", &settings.replace("typing: checked", "typing: strict"));
+    project.write("project.hor", &settings.replace("typing: checked", "typing: strict, lints: { P001: deny }"));
     assert_eq!(hidl(&project.0, &["check", "."]), (0, "Checked 2 modules\n".into()));
     let (code, text) =
         project.with(SCRIPT, "let velocity = me.body.velocity;", "let velocity: dynamic = me.body.velocity;");
@@ -110,8 +110,6 @@ fn misspelled_3d_member_is_an_error() {
     check("me.transform.at", "me.transform.att", &["T019", "suggestion at"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "suggestion capture_mouse"]);
     // What may be `null`, if the project is strict about that.
-    // The option makes only the checks of types strict. `typing: strict` in the project also refuses slow
-    // arithmetic (P001), see `default_controller_is_fast_enough_for_a_strict_project`.
     let strict = |hit| {
         project.with_args(SCRIPT, "if (hit != null) wanted = true;", hit, &["check", "--typing", "strict", "."])
     };
@@ -259,6 +257,146 @@ fn completes_and_hovers_3d_members() {
     assert_eq!(found.iter().map(|d| (d.code, d.suggestion.as_deref())).collect::<Vec<_>>(), [("T019", Some("body"))]);
 }
 
+const GUARD: &str = "prefabs/guard.prefab.hor";
+const GUARD_PREFAB: &str = r#"prefab 3d
+entity Guard {
+    Guard guard {},
+    entity Model {
+        NaniteMesh3D mesh { asset: "models/guard.glb" },
+        Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true },
+        entity Hat { BoneAttachment3D grip { bone: "Head" } },
+    },
+}
+"#;
+const GUARD_SCRIPT: &str = r#"namespace SolsticeCitadel;
+
+behaviour Guard for prefabs.guard {
+    var done: text = "";
+
+    on ready {
+        let animator = nodes.Model.animator;
+        animator.play("Walk", 0.2);
+        animator.play("Walk");
+        animator.stop();
+        animator.speed = 1.5;
+        animator.loop = false;
+        animator.playing = true;
+        animator.clip = "Run";
+        animator.time = animator.time + 0.5;
+        nodes.Model.Hat.grip.bone = "Hand";
+    }
+
+    func on_finished(clip: text) {
+        this.done = clip;
+    }
+}
+"#;
+
+/// `me` has the way down to everything below an entity, `nodes` what is there once.
+#[test]
+fn a_name_that_several_entities_have_is_refused_with_the_ways_to_them() {
+    const PREFAB: &str = r#"prefab 3d
+
+entity Guard {
+    Guard guard {},
+    entity Left { entity Hat { Camera3D eye { fov: 40 } } },
+    entity Right { entity Hat {}, entity Belt { entity Gem {} } },
+}
+"#;
+    const GUARD_SCRIPT: &str = r#"namespace SolsticeCitadel;
+
+behaviour Guard for prefabs.guard {
+    on ready {
+        nodes.Gem.enabled = false;
+        me.Left.Hat.eye.fov = 50;
+        nodes.Right.Hat.enabled = false;
+    }
+}
+"#;
+    let project = Project::new("ways");
+    let script = "scripts/Guard.hor";
+    project.write(GUARD, PREFAB);
+    project.write(script, GUARD_SCRIPT);
+    project.accepts(script, "ready", "ready");
+    let ways = &["2 entities below this one are called 'Hat'. Write `me.Left.Hat` or `me.Right.Hat`."];
+    project.refuses(script, "nodes.Gem", "nodes.Hat", ways);
+    project.refuses(script, "me.Left.Hat.eye.fov", "me.Left.Hat.eye.fovv", &["fov"]);
+    project.refuses(script, "me.Left.Hat.eye", "me.Left.Cap.eye", &["Cap"]);
+    // What an entity has itself is what a script gets, so nothing below it may hide behind the same name.
+    let scene = "scenes/Guards.scene.hor";
+    let two = "scene 3d\n\nentity One : prefabs.guard { entity Boot {} }\nentity Two : prefabs.guard {}\n";
+    project.write(scene, two);
+    project.accepts(scene, "Boot", "Boot");
+    project.refuses(scene, "Boot", "guard", &["P004", "the component Guard", "finds that by `guard`"]);
+    project.refuses(scene, "Boot", "transform", &["P004", "a part of every entity"]);
+    project.refuses(GUARD, "entity Gem {}", "entity Gem {}, entity Gem {}", &["P004"]);
+    fs::remove_file(project.0.join(scene)).unwrap();
+
+    let mut analysis = editor();
+    analysis.set_file(GUARD, PREFAB).unwrap();
+    let text = GUARD_SCRIPT.replace("nodes.Gem.enabled = false;", "nodes.;");
+    analysis.set_file(script, &text).unwrap();
+    let at = analysis.position(script, text.find("nodes.").unwrap() + 6).unwrap();
+    let found = analysis.completions(script, at).unwrap();
+    let found: Vec<_> = found.iter().map(|item| item.candidate.label.as_str()).collect();
+    assert_eq!(found, ["Left", "Right", "Belt", "Gem"]);
+}
+
+#[test]
+fn an_animator_is_checked_and_has_help() {
+    let project = Project::new("animator");
+    let script = "scripts/Guard.hor";
+    fs::create_dir_all(project.0.join("models")).unwrap();
+    fs::write(project.0.join("models/guard.glb"), "").unwrap();
+    project.write(GUARD, GUARD_PREFAB);
+    project.write(script, GUARD_SCRIPT);
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert_eq!(code, 0, "{text}");
+    project.refuses(GUARD, "speed: 1", "sped: 1", &["speed"]);
+    project.refuses(GUARD, "loop: true", "loop: 1", &["loop"]);
+    project.refuses(script, "animator.stop();", "animator.stopp();", &["stop"]);
+    project.refuses(script, "animator.speed = 1.5;", "animator.speeed = 1.5;", &["speed"]);
+
+    let mut analysis = editor();
+    analysis.set_file(GUARD, GUARD_PREFAB).unwrap();
+    analysis.set_file(script, GUARD_SCRIPT).unwrap();
+    assert_eq!(analysis.diagnostics(script).unwrap(), []);
+    assert_eq!(analysis.diagnostics(GUARD).unwrap(), []);
+    let mut at = |file: &str, text: &str, old: &str, new: &str| {
+        let byte = text.find(old).unwrap() + new.find('|').unwrap();
+        analysis.set_file(file, text.replacen(old, &new.replace('|', ""), 1)).unwrap();
+        let at = analysis.position(file, byte).unwrap();
+        let hover = analysis.hover(file, at).unwrap();
+        let hover = hover.map(|hover| hover.declaration + "\n" + &hover.documentation.unwrap_or_default());
+        let found = analysis.completions(file, at).unwrap();
+        let found: Vec<_> = found.into_iter().map(|item| item.candidate).collect();
+        analysis.set_file(file, text).unwrap();
+        (found, hover.unwrap_or_default())
+    };
+    let labels = |found: &[hidl_services::analysis::Candidate]| found.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
+    let (found, _) = at(script, GUARD_SCRIPT, "animator.stop();", "animator.|;");
+    for name in ["clip", "speed", "loop", "playing", "time", "play", "stop"] {
+        let item = found.iter().find(|item| item.label == name);
+        let item = item.unwrap_or_else(|| panic!("no {name} in {:?}", labels(&found)));
+        assert!(item.documentation.is_some(), "{name}");
+    }
+    let play = found.iter().find(|item| item.label == "play").unwrap();
+    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float) -> void"));
+    let (found, _) = at(GUARD, GUARD_PREFAB, "speed: 1,", "|");
+    let found = labels(&found);
+    assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
+    let (found, _) = at(script, GUARD_SCRIPT, "    func on_finished", "    |\n    func on_finished");
+    let call = found.iter().find(|item| item.label == "func on_finished").expect("the function");
+    assert!(call.documentation.as_deref().unwrap_or_default().contains("reaches its end"));
+    let says = |old: &str, new: &str, wanted: &str, at: &mut dyn FnMut(&str, &str, &str, &str) -> (Vec<_>, String)| {
+        let (_, said) = at(script, GUARD_SCRIPT, old, new);
+        assert!(said.contains(wanted), "{new}: {said}");
+    };
+    says("animator.play(\"Walk\", 0.2)", "animator.pl|ay(\"Walk\", 0.2)", "within `fade` seconds", &mut at);
+    says("func on_finished", "func on_fin|ished", "reaches its end", &mut at);
+    says("animator.speed", "animator.sp|eed", "twice as fast", &mut at);
+}
+
 #[test]
 fn asset_annotation_finds_a_missing_file() {
     let project = Project::new("assets");
@@ -330,7 +468,7 @@ fn a_bundle_of_a_3d_project_still_knows_the_names() {
     let game = "func f() { physics3d.overlap(vec3(0.0, 0.0, 0.0), 1.0); }\nfunc main(args: list<text>): int => 5;";
     project.write("scripts/Game.hor", &format!("namespace SolsticeCitadel.Game;\n{game}\n"));
     let exe = project.0.join(format!("game{}", std::env::consts::EXE_SUFFIX));
-    let (code, text) = hidl(&project.0, &["build", "--bundle", "-o", exe.to_str().unwrap(), "."]);
+    let (code, text) = hidl(&project.0, &["build", "-o", exe.to_str().unwrap(), "."]);
     assert_eq!(code, 0, "{text}");
     let output = Command::new(&exe).output().unwrap();
     assert_eq!(output.status.code(), Some(5), "{}", String::from_utf8_lossy(&output.stderr));

@@ -270,29 +270,6 @@ pub fn migrate(old_src: &str) -> (String, Vec<Note>) {
             );
         }
     }
-    // Rename legacy variable `quote` when it is not a `quote { ... }` expression.
-    let uses_quote_var = tokens.windows(2).any(|w| {
-        matches!(w[0].span.text(&raw), Some("let" | "var" | "const"))
-            && w[1].span.text(&raw) == Some("quote")
-    });
-    if uses_quote_var {
-        for (i, tok) in tokens.iter().enumerate() {
-            if tok.span.text(&raw) == Some("quote") {
-                let next_is_brace = tokens
-                    .get(i + 1)
-                    .and_then(|t| t.span.text(&raw))
-                    == Some("{");
-                if !next_is_brace {
-                    syntax.replace(tok.span, "quote_val");
-                }
-            }
-        }
-        syntax.note(
-            0,
-            Kind::Change,
-            "Renamed legacy identifier 'quote' to 'quote_val' (reserved keyword in HIDL)",
-        );
-    }
     // Rewrite legacy `delete obj[key];` statements to `obj.remove(key);`.
     let mut i = 0;
     while i + 5 < tokens.len() {

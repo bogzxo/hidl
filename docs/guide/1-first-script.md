@@ -1,0 +1,257 @@
+# 1. The first script
+
+Write this into a file `hello.hor`:
+
+```hor run
+func main() {
+    println("Hello!");
+}
+```
+
+Run it with `hidl run hello.hor`, or press F5 in Hex. It prints
+
+```text
+Hello!
+```
+
+`main` is where a script starts. Code ends with a semicolon. A text stands in
+double quotes.
+
+## Names for values
+
+`let` gives a value a name that stays as it is. `var` makes one that can change.
+
+```hor run
+func main() {
+    let name = "Ada";
+    var lives = 3;
+    lives -= 1;
+    println($"{name} has {lives} lives.");
+}
+```
+```text
+Ada has 2 lives.
+```
+
+A text with `$` in front has holes in braces. Anything fits in a hole.
+
+HIDL finds out the type of a value by itself. You can write it down too:
+
+```hor run
+func main() {
+    let count: int = 12;
+    let speed: float = 1.5;
+    let near: f32 = 0.25;
+    let ready: bool = count > 10 && speed < 2.0;
+    println($"{count} {speed} {near} {ready}");
+}
+```
+```text
+12 1.5 0.25 true
+```
+
+- `int` is a whole number with 64 bits.
+- `float` has 64 bits. `f32` has 32 and is what the engine works with, for
+  places and speeds.
+- `bool` is `true` or `false`, and `text` is text.
+
+## Numbers
+
+```hor run
+func main() {
+    println(7 / 2);
+    println(7 % 2);
+    println(7 / 2.0);
+    println(7 as float / 2.0);
+    println(3.9 as int);
+    println(max(4, 9));
+    println(math.pow(2.0, 10.0));
+}
+```
+```text
+3
+1
+3.5
+3.5
+3
+9
+1024
+```
+
+Two whole numbers divide to a whole number, as in C. Between number types you
+convert with `as`. `min`, `max`, `clamp`, `abs`, `sqrt`, `sin` and their
+relatives are always there. The [library](../spec/v1/library.md) lists them and
+many more.
+
+## Functions
+
+```hor run
+func add(a: int, b: int): int {
+    return a + b;
+}
+
+func double(x: int): int => x * 2;
+
+func bigger(a: int, b: int): int {
+    if a > b { a } else { b }
+}
+
+func main() {
+    println(add(2, 3));
+    println(double(add(2, 3)));
+    println(bigger(4, 9));
+}
+```
+```text
+5
+10
+9
+```
+
+Each parameter has its type after a colon, and the type of the result stands
+behind the brackets. `=>` is for a function of one expression. The last
+expression of a function is its result if it has no semicolon, so `bigger`
+needs no `return`.
+
+## Deciding and repeating
+
+A condition needs no brackets, but its block needs braces.
+
+```hor run
+func main() {
+    for i in 1..6 {
+        if i % 2 == 0 { continue; }
+        print($"{i} ");
+    }
+    println("");
+
+    var left = 3;
+    while left > 0 {
+        print(left);
+        left -= 1;
+    }
+    println("");
+}
+```
+```text
+1 3 5 
+321
+```
+
+`1..6` goes from 1 up to 5, the end isn't part of it. `break` and `continue`
+do what you know. There is no `++`, write `+= 1`.
+
+A short choice between two values looks as in C:
+
+```hor run
+func main() {
+    let score = 70;
+    println(score >= 50 ? "won" : "lost");
+}
+```
+```text
+won
+```
+
+## Lists
+
+```hor run
+func main() {
+    var names = ["Ann", "Bob"];
+    names.push("Cleo");
+    println(names);
+    println($"{names.length} names, the last one is {names[^1]}.");
+
+    for name in names { print(name + " "); }
+    println("");
+    for i, name in names { println($"{i}: {name}"); }
+
+    let numbers: list<int> = [4, 8, 15, 16];
+    println(numbers.filter(n => n > 5).map(n => n * 10));
+    println(numbers[1..3]);
+}
+```
+```text
+["Ann", "Bob", "Cleo"]
+3 names, the last one is Cleo.
+Ann Bob Cleo 
+0: Ann
+1: Bob
+2: Cleo
+[80, 150, 160]
+[8, 15]
+```
+
+Counting starts at 0, and `^1` counts from the end. `n => n > 5` is a function
+without a name. `core.list` can sort a list, look for something in it and more:
+
+```hor run
+func main() {
+    let numbers = [3, 1, 2];
+    println(core.list.sort(numbers));
+    println(core.list.contains(numbers, 2));
+}
+```
+```text
+[1, 2, 3]
+true
+```
+
+## Maps
+
+A map finds a value by a text.
+
+```hor run
+func main() {
+    let ages: map<text, int> = { "Ann": 30, "Bob": 25 };
+    ages["Cleo"] = 41;
+    for name, age in ages { println($"{name} is {age}."); }
+    println(ages["Bob"]);
+    println(ages["Zed"] ?? 0);
+}
+```
+```text
+Ann is 30.
+Bob is 25.
+Cleo is 41.
+25
+0
+```
+
+A name that isn't there gives `null`, and `??` puts another value in its place.
+
+## When something is wrong
+
+HIDL checks a script before it runs. This one has a mistake:
+
+```hor wrong
+func add(a: int, b: int): int => a + b;
+
+func main() {
+    println(add(2, "three"));
+}
+```
+```text
+4:20: error[T010]
+```
+
+The numbers are the line and the column. In Hex the place is underlined while
+you type, and `hidl check hello.hor` shows the same in a terminal.
+
+Some mistakes only show while the script runs, for example a place in a list
+that isn't there:
+
+```hor fails
+func main() {
+    let names = ["Ann", "Bob"];
+    println(names[2]);
+}
+```
+```text
+3:13: V003
+```
+
+The script stops there and says why. In a game only the function stops that
+went wrong, and the game goes on.
+
+Next: [your own types](2-types.md).

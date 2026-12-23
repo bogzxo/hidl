@@ -77,6 +77,8 @@ pub struct Member {
     doc: &'static str,
     origin: Option<Anchor>,
     children: Members,
+    /// Why this name alone can't be used, if it can't.
+    refused: Option<String>,
 }
 
 type Members = BTreeMap<String, Member>;
@@ -91,6 +93,7 @@ impl Member {
             doc: "",
             origin,
             children: Members::new(),
+            refused: None,
         }
     }
 
@@ -389,27 +392,35 @@ impl ResolvedEntity {
         member
     }
 
+    /// What the entity has itself wins over what is below it, as in the game.
     fn members(&self) -> Members {
-        let mut result = entity_fields(self.is_3d);
+        let children = self.children.iter();
+        let mut result: Members = children.map(|(name, child)| (name.clone(), child.as_member())).collect();
+        result.extend(entity_fields(self.is_3d));
         result.extend(self.components.clone());
-        result.extend(
-            self.children
-                .iter()
-                .map(|(name, child)| (name.clone(), child.as_member())),
-        );
         result
     }
 
-    fn descendants(&self, result: &mut Members) {
-        for (name, child) in &self.children {
-            if result.contains_key(name) {
-                // Keep ambiguous short names out of navigation.
-                result.get_mut(name).unwrap().origin = None;
-            } else {
-                result.insert(name.clone(), child.as_member());
+    /// Everything below it by its name. A name that is there more than once is refused.
+    fn descendants(&self) -> Members {
+        let mut found: BTreeMap<&str, (Member, Vec<String>)> = BTreeMap::new();
+        let mut todo = vec![("me".to_owned(), self)];
+        while let Some((above, entity)) = todo.pop() {
+            for (name, child) in &entity.children {
+                let way = format!("{above}.{name}");
+                let (_, ways) = found.entry(name).or_insert_with(|| (child.as_member(), vec![]));
+                ways.push(way.clone());
+                todo.push((way, child));
             }
-            child.descendants(result);
         }
+        let refuse = |(name, (mut member, ways)): (&str, (Member, Vec<String>))| {
+            if ways.len() > 1 {
+                member.refused = Some(gameplay::several(name, &ways));
+                member.origin = None;
+            }
+            (name.to_owned(), member)
+        };
+        found.into_iter().map(refuse).collect()
     }
 }
 
@@ -682,8 +693,39 @@ impl Resolver<'_> {
                 .children
                 .insert(child.name.name.clone(), self.entity(path, child, inherited));
         }
+        self.hidden_children(path, raw, &entity);
         self.project.effective.insert(origin, entity.clone());
         entity
+    }
+
+    /// Reports what is written here and gives an entity the name of something that the one above it has itself. If both
+    /// are written in one place, that is reported where a document is read.
+    fn hidden_children(&mut self, path: &str, raw: &Entity, entity: &ResolvedEntity) {
+        let own = entity_fields(entity.is_3d);
+        let children = raw.children.iter().map(|child| &child.name);
+        let components = raw.components.iter().map(|component| &component.name);
+        for name in children.clone().chain(components.clone()) {
+            let what = match entity.components.get(&name.name) {
+                Some(component) => format!("the component {}", component.ty),
+                None if own.contains_key(&name.name) => "a part of every entity".into(),
+                None => continue,
+            };
+            let is_it = |other: &Segment| other.name == name.name;
+            let both = children.clone().any(is_it) && components.clone().any(is_it);
+            if entity.children.contains_key(&name.name) && !both {
+                self.project.issues.push(Issue {
+                    at: Anchor::new(path, name.span),
+                    code: "P004",
+                    message: format!(
+                        "An entity below '{}' has the name '{1}', and so has {what}. A script only finds that by `{1}`.",
+                        raw.name.name, name.name
+                    ),
+                    related: vec![],
+                    fix: None,
+                    is_3d: entity.is_3d,
+                });
+            }
+        }
     }
 
     fn base_issue(&mut self, path: &str, raw: &Entity, message: &str) {
@@ -738,6 +780,7 @@ fn intersect(tables: &[Members]) -> Members {
         let mut member = matches[0].clone();
         member.partial =
             matches.len() != tables.len() || matches.iter().any(|m| m.ty != member.ty || m.partial);
+        member.refused = matches.iter().find_map(|m| m.refused.clone());
         if member.partial || matches.iter().any(|m| m.origin != member.origin) {
             member.origin = None;
         }
@@ -858,11 +901,7 @@ impl Resolver<'_> {
                 let nodes = intersect(
                     &active
                         .iter()
-                        .map(|site| {
-                            let mut members = Members::new();
-                            site.entity.descendants(&mut members);
-                            members
-                        })
+                        .map(|site| site.entity.descendants())
                         .collect::<Vec<_>>(),
                 );
                 for (name, contract) in &behaviour.expects {
@@ -1177,6 +1216,9 @@ impl Project {
     /// What the checker of the compiler knows of a member.
     fn place(&self, member: &Member) -> Place {
         let ty = member.ty.rsplit('.').next().unwrap_or("");
+        if member.refused.is_some() {
+            return Place { refused: member.refused.clone(), ..Place::default() };
+        }
         if member.partial {
             // It isn't the same everywhere the behaviour is.
             return Place { open: true, ..Place::default() };
@@ -1293,7 +1335,7 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let project = project_world(db, *layout.workspace(db));
     let scope = layout_scope(db, layout);
     let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();
-    let scene = Place { ty: "scene".into(), children, open: scope.open, writable: false };
+    let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
     findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
     findings
 }
@@ -1708,7 +1750,7 @@ impl Analysis {
     }
 
     /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
-    /// is checked for. Of a project without a 3D document it is what scripts do with the engine's components.
+    /// is checked for.
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
@@ -1723,11 +1765,8 @@ impl Analysis {
             result.extend(queries::parse(db, file).errors.iter().map(finding));
         }
         result.extend(findings(db, file, strict).iter().cloned());
-        if !self.is_3d() {
-            return Ok(result);
-        }
         let issues = &project_world(db, self.workspace).issues;
-        result.extend(issues.iter().filter(|issue| issue.is_3d && issue.at.path == path).map(|issue| Finding {
+        result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
             span: issue.at.span,
             code: issue.code,
             message: issue.message.clone(),
@@ -1834,6 +1873,7 @@ impl Analysis {
             )?
             .clone()
         };
+        namespace.children.retain(|_, member| member.refused.is_none());
         Some(namespace)
     }
 
@@ -2009,6 +2049,7 @@ impl Analysis {
                 &lookup(members, chain)?.children
             };
             let mut members = members.clone();
+            members.retain(|_, member| member.refused.is_none());
             if tree.is_some() {
                 // A document can't call functions, or set what the engine works out.
                 members.retain(|_, member| {

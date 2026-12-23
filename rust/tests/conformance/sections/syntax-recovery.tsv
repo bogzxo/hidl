@@ -1,5 +1,0 @@
-syntax.md	Syntax diagnostics and recovery
-id	phase	code	anchor	floor	needs	observations	source
-semicolon	parse	P002	var	parse	-	insert=;|keep=y	@
-unclosed	parse	P001	;	parse	-	insert=)|keep=next	@
-bad_splice	parse	P006	`	parse	-	-	@

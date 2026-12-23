@@ -2,4 +2,4 @@ namespace Fighter.Client;
 using Fighter.Moves.{Move, Loop};
 using Fighter.Support;
 private func is_loop(move: Move): bool => move.loop_while == Loop.always;
-internal let next = ref moves.jab_2;
+internal let next = moves.jab_2;

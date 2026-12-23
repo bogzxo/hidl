@@ -1544,6 +1544,7 @@ fn type_tag(ty: Type) -> u64 {
             Element::Vec4 => 9,
             Element::Quat => 10,
             Element::Mat4 => 11,
+            Element::Any => 12,
             Element::Class(n) => 2 << 16 | u64::from(n) << 18,
             Element::Enum(n) => 4 << 16 | u64::from(n) << 19,
         },

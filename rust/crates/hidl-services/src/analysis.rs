@@ -34,7 +34,7 @@ pub use features::{
 };
 pub use knowledge::{
     AssetEntry, BlameInfo, ComponentKindMeta, HostBindingKind, HostBindingMeta, HostContractMeta,
-    Knowledge, LiveTelemetry, LiveValue, LocaleEntry, MacroExpansion, MoveInfo, ThemeColor,
+    Knowledge, LiveTelemetry, LiveValue, LocaleEntry, MoveInfo, ThemeColor,
 };
 pub use preview::{Preview, PreviewNode, PreviewOptions, PreviewProperty};
 use queries::{Database, Source, Workspace};
@@ -324,44 +324,7 @@ impl Analysis {
         if let Some(sym) = self.symbol(path, position)? {
             return Ok(Some(sym.location(&self.db)));
         }
-        // WP-3.11: fall back to macro-expanded declarations/members registered in Knowledge.
-        let byte = self.offset(path, position)?;
-        let file = self.source(path)?;
-        let src = file.text(&self.db);
-        if let Some(word) = word_at(src, byte) {
-            for exp in self.knowledge.macros.values() {
-                if (exp.name == word || exp.members.iter().any(|m| m == word))
-                    && let Some(origin_path) = &exp.origin_path
-                {
-                    let line = exp.origin_line.unwrap_or(0);
-                    return Ok(Some(Location {
-                        path: origin_path.clone(),
-                        range: Range {
-                            start: Position::new(line, 0),
-                            end: Position::new(line, 0),
-                        },
-                    }));
-                }
-            }
-        }
         Ok(None)
-    }
-    /// WP-3.11: return the cached macro expansion at `position`, if any.
-    pub fn expand_macro(&self, path: &str, position: Position) -> Result<Option<MacroExpansion>> {
-        let byte = self.offset(path, position)?;
-        let file = self.source(path)?;
-        let src = file.text(&self.db);
-        let Some(word) = word_at(src, byte) else {
-            return Ok(None);
-        };
-        let found = self.knowledge.macros.get(word).cloned().or_else(|| {
-            self.knowledge
-                .macros
-                .values()
-                .find(|m| m.members.iter().any(|member| member == word))
-                .cloned()
-        });
-        Ok(found)
     }
     /// Exact C2 binding identity, including its declaration. Input paths and offsets are sorted.
     pub fn references(&self, path: &str, position: Position) -> Result<Vec<Location>> {
@@ -463,19 +426,4 @@ impl Analysis {
         }
         Ok(Some(hover))
     }
-}
-
-fn word_at(src: &str, byte: usize) -> Option<&str> {
-    let bytes = src.as_bytes();
-    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'!';
-    let mut start = byte.min(bytes.len());
-    let mut end = start;
-    while start > 0 && is_ident(bytes[start - 1]) {
-        start -= 1;
-    }
-    while end < bytes.len() && is_ident(bytes[end]) {
-        end += 1;
-    }
-    let word = src[start..end].trim_end_matches('!');
-    (!word.is_empty()).then_some(word)
 }

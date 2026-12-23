@@ -324,11 +324,11 @@ fn shallow_copies_recheck_but_do_not_recompute_stored_fields() {
         r#"struct Panel{pivot:int=this.anchor,anchor:int=1,tags:list<int>=[1],...}
    let base=Panel{extra:true,anchor:5};
    let changed=base with {anchor:9};
-   let spread=Panel{...new {anchor:4,extra:true},anchor:6};
+   let spread=Panel{anchor:4,extra:true} with {anchor:6};
    let a=changed.pivot; let b=base.anchor; let c=changed.anchor; let d=spread.pivot;"#,
         Profile::Debug,
     );
-    for (i, v) in [5, 5, 9, 6].into_iter().enumerate() {
+    for (i, v) in [5, 5, 9, 4].into_iter().enumerate() {
         assert_eq!(vm.global(Global(3 + i as u32)).unwrap(), &Value::Int(v));
     }
     let [a, b] = [0, 1].map(|i| {

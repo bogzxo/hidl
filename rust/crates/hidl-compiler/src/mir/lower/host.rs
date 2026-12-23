@@ -103,7 +103,11 @@ impl Body<'_, '_, '_> {
             return None;
         }
         let name = callee.name?.text(self.file.source)?;
-        let of = *callee.children.first()?;
+        let mut of = *callee.children.first()?;
+        // `let animator = nodes.Model.animator` stands for what it was made from.
+        while let Some(from) = self.constant(of).filter(|_| ast.nodes[of].kind == N::Name) {
+            of = from;
+        }
         let mut methods = match self.host_type(of) {
             Some(of) => return named(D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?, name),
             // Something beside or below an entity by the name it has in its document.
@@ -128,29 +132,38 @@ impl Body<'_, '_, '_> {
         NAMES_3D.iter().all(|name| self.cx.res.effects.contains(name))
     }
 
-    /// How many optional arguments a call of the engine's function, such as `physics3d.raycast`, leaves out.
-    /// What it leaves out by mistake is reported as it is for any function.
-    pub(super) fn absent_arguments(&self, call: &hidl_syntax::Node) -> usize {
-        let Some(method) = self.host_method(call) else { return 0 };
-        let given = call.children.len() - 1;
+    /// The engine's function that is called, such as `physics3d.raycast`, if the call leaves out optional arguments or
+    /// names some. What it leaves out by mistake is reported as it is for any function.
+    pub(super) fn host_arguments(&self, call: &hidl_syntax::Node) -> Option<&'static Member> {
+        let method = self.host_method(call)?;
+        let given = &call.children[1..];
         let needed = method.params.iter().filter(|p| !p.optional).count();
-        if given < needed { 0 } else { method.params.len().saturating_sub(given) }
+        let some_are_absent = (needed..method.params.len()).contains(&given.len());
+        (some_are_absent || self.names_some(given)).then_some(method)
     }
 
     /// A call with `null` for the arguments it leaves out, because a function of the engine has a fixed number.
-    pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], absent: usize, span: Span) -> Result<Value> {
-        let mut args = Args::new();
-        args.push(callee);
-        for &arg in given {
+    pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], method: &Member, span: Span) -> Result<Value> {
+        let names: Vec<_> = method.params.iter().map(|param| param.name.to_owned()).collect();
+        let places = self.places(given, Some(&names))?;
+        let mut values = vec![None; names.len()];
+        for (&arg, place) in given.iter().zip(places) {
             let arg = &self.file.ast.nodes[arg];
             if arg.children.len() != 1 {
                 return Err("named or positioned argument");
             }
-            args.push(self.expr(arg.children[0], Some(Type::Dynamic))?);
+            values[place] = Some(self.expr(arg.children[0], Some(Type::Dynamic))?);
         }
-        for _ in 0..absent {
-            let null = self.emit(Op::Null, &[], Type::Null, span)?;
-            args.push(self.coerce(null, Type::Dynamic, span)?);
+        let mut args = Args::new();
+        args.push(callee);
+        for value in values {
+            args.push(match value {
+                Some(value) => value,
+                None => {
+                    let null = self.emit(Op::Null, &[], Type::Null, span)?;
+                    self.coerce(null, Type::Dynamic, span)?
+                }
+            });
         }
         self.emit(Op::CallDyn, &args, Type::Dynamic, span)
     }

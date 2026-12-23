@@ -41,7 +41,10 @@ fn invalid_references_and_missing_dependency() {
     bad(&["run", "missing_entry"], "R001");
     bad(&["run", "private_entry"], "R002");
     bad(&["run", "tool"], "Missing dependency");
-    bad(&["run", "app", "library"], "unknown_hook");
+    bad(
+        &["run", "app", "library"],
+        "unknown loose namespace App.Nowhere",
+    );
 }
 #[test]
 fn imports_unicode_arguments_and_initialization() {
@@ -96,13 +99,10 @@ fn help_and_argument_errors() {
 }
 
 #[test]
-fn staging_on_the_cli() {
-    cmd(".", &["run", "scripts/stage.hor"], 12);
+fn examples_of_the_specification_on_the_cli() {
     let dir = "../../../../../docs/spec/v1/examples";
     cmd(dir, &["check", "arithmetic.hor"], 0);
     cmd(dir, &["run", "legacy_path.hor"], 0);
-    let err = cmd(dir, &["check", "budget.hor"], 1).1;
-    assert!(err.contains("C002") && err.contains("spin"), "{err}");
 }
 
 #[test]

@@ -180,10 +180,6 @@ fn layout_staging_and_syntactic_faults() {
     assert_eq!(root.kind, N::Layout);
     assert_eq!(ast.nodes[root.children[0]].kind, N::Annotation);
     assert_eq!(ast.nodes[root.children[1]].kind, N::Construction);
-    let staged = clean(include_str!("../../../../docs/spec/v1/examples/macros.hor"));
-    for kind in [N::Quote, N::Splice, N::MacroCall, N::Generator, N::Generate] {
-        assert!(staged.nodes.iter().any(|n| n.kind == kind), "{kind:?}");
-    }
     for (src, code) in [
         ("let if = 1;", "P003"),
         ("layout\npanel a {} panel b {}", "P004"),
@@ -211,12 +207,8 @@ fn required_elements_and_relation_boundaries() {
         "let x: func int = 1;",
         "let (a) = pair;",
         "let [] = items;",
-        "let x = curve();",
         "let x = match value {};",
         "let x = a in b in c;",
-        "let x = a < b matches C;",
-        "macro func emit() {}",
-        "generator items() {}",
     ] {
         assert!(
             parse(src, FULL).errors.iter().any(|e| e.code == "P003"),
@@ -540,6 +532,8 @@ fn habits_of_other_languages_get_one_clear_message() {
         ),
         ("func f(int a, string b) { }", "'a: int'"),
         ("class A { int x = 1; void go(int by) { } }", "let x = …"),
+        ("class A { public var x: int = 1; }", "Write `public:` in a line of its own"),
+        ("behaviour A { private func go() { } }", "Write `private:` in a line of its own"),
         ("func f() { var x = 1; x++; }", "+= 1"),
         ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),
         (
@@ -588,10 +582,6 @@ fn a_condition_can_have_no_brackets() {
             "let x = if (a) { 1 } else { 2 };",
             "let x = if a { 1 } else { 2 };",
         ),
-        (
-            "comptime if (a) { func b() { } }",
-            "comptime if a { func b() { } }",
-        ),
     ] {
         assert_eq!(kinds(with), kinds(without), "{without}");
     }
@@ -616,4 +606,21 @@ fn a_condition_can_have_no_brackets() {
     assert_eq!(ifs("if a == (B { c: 1 }) { }"), "a == (B { c: 1 })");
     let errors = parse("func f() { if a return; }", FULL).errors;
     assert!(errors[0].message.contains("Expected '{'"), "{errors:?}");
+}
+
+#[test]
+fn an_annotation_in_a_scene_is_said_once() {
+    for source in [
+        "scene 2d\n@if(target.os == \"web\") entity B { at: (0, 0) }\nentity A { }",
+        "scene 2d\nentity A { at: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
+        "prefab 3d\nentity A { @range(0, 1) at: (0, 0, 0) }",
+    ] {
+        let parsed = parse(source, ParseOptions::default());
+        let codes: Vec<_> = parsed
+            .errors
+            .iter()
+            .map(|e| (e.code, e.span.text(source).unwrap()))
+            .collect();
+        assert_eq!(codes, [("P004", "@")], "{source}");
+    }
 }

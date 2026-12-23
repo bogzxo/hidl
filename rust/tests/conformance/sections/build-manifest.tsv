@@ -1,4 +1,0 @@
-build.md	Manifest and staging (D13, D15)
-id	phase	code	anchor	floor	needs	observations	source
-project	pass	-	-	parse	1.8,2.8,2.9	options.trace=bool:false|static.effects=int:0|ios.excludes=ref:Arena.DebugTools|linux.excludes=sequence:	@
-staged	pass	-	-	parse	1.8,2.5,2.8,2.9	trace.present=bool:false|jit.native=bool:true|aot.native=bool:false|main([])=int:6	@

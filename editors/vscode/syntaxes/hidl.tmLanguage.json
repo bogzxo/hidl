@@ -120,19 +120,19 @@
       "patterns": [
         {
           "name": "keyword.control.hidl",
-          "match": "\\b(if|else|for|in|while|return|when|await|try|break|continue|match|on)\\b"
+          "match": "\\b(if|else|for|in|while|return|when|await|within|thread|par|try|break|continue|match|on)\\b"
         },
         {
           "name": "keyword.declaration.hidl",
-          "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|version|comptime|macro|annotation|generator|generate|quote|func|let|var|const|table|uses|loose|project|migrate)\\b"
+          "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|func|let|var|const|table|loose|project|behaviour|component|scene|prefab|entity|remove|settings)\\b"
         },
         {
           "name": "storage.modifier.hidl",
-          "match": "\\b(open|abstract|override|public|internal|private|static)\\b"
+          "match": "\\b(open|abstract|override|public|internal|private)\\b"
         },
         {
           "name": "keyword.operator.word.hidl",
-          "match": "\\b(new|with|ref|as|nameof|where|at|it)\\b"
+          "match": "\\b(new|with|as|where|it)\\b"
         },
         {
           "name": "constant.language.hidl",
@@ -154,10 +154,6 @@
     },
     "functions": {
       "patterns": [
-        {
-          "name": "entity.name.function.macro.hidl",
-          "match": "\\b[a-z_][A-Za-z0-9_]*!"
-        },
         {
           "name": "entity.name.function.hidl",
           "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"

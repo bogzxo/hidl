@@ -89,7 +89,6 @@ pub struct Construction {
 }
 #[derive(Clone, Default, Debug)]
 pub struct Analysis {
-    pub(crate) spreads: BTreeMap<(usize, NodeId), usize>,
     pub(crate) names: BTreeMap<(usize, String), usize>,
     pub shapes: Vec<Shape>,
     pub errors: Vec<Diagnostic>,
@@ -119,7 +118,7 @@ fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
         {
             deps.push((span.text(f.source).unwrap().to_owned(), Site { file, span }));
         }
-        if !matches!(n.kind, N::Construction | N::Object | N::Lambda | N::Quote) {
+        if !matches!(n.kind, N::Construction | N::Object | N::Lambda) {
             todo.extend(n.children.iter().rev());
         }
     }
@@ -305,7 +304,9 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
 impl Analysis {
     pub(crate) fn nominal(&self, file: usize, ty: &str) -> Option<crate::mir::Type> {
         use crate::mir::{Element, Type};
+        // `Pair<int, text>` is made and checked like `Pair`.
         let lookup = |name: &str| {
+            let name = name.split_once('<').map_or(name, |(name, _)| name);
             self.names
                 .get(&(file, name.to_owned()))
                 .map(|id| *id as u32)
@@ -454,14 +455,6 @@ impl Analysis {
             return;
         };
         if f.ast.nodes[body].kind != N::Body {
-            return;
-        }
-        if f.ast.nodes[body]
-            .children
-            .iter()
-            .any(|&child| f.ast.nodes[child].kind == N::Spread)
-        {
-            self.spreads.insert((file, id), shape);
             return;
         }
         let mut fields = vec![];

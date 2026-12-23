@@ -1,8 +1,7 @@
 use super::*;
 use hidl_compiler::{
     Profile,
-    build::{Recipe, Request, Target},
-    stage::{Budget, Cache, Context},
+    build::{Recipe, Target, choose},
 };
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
@@ -28,8 +27,7 @@ pub struct Flags {
     pub deny_warnings: bool,
     pub message_format: MessageFormat,
     pub perf_report: bool,
-    pub debug_comptime: bool,
-    pub bundle: bool,
+    pub emit_mir: bool,
     pub release: bool,
     pub aot: bool,
     pub force_vm: bool,
@@ -52,8 +50,7 @@ impl Default for Flags {
             deny_warnings: false,
             message_format: MessageFormat::Human,
             perf_report: false,
-            debug_comptime: false,
-            bundle: false,
+            emit_mir: false,
             release: false,
             aot: false,
             force_vm: false,
@@ -71,7 +68,7 @@ pub fn help(root: &Path) -> Result<u8, String> {
     } else {
         root.join("project.hor")
     };
-    println!("{HELP}\n-D platform=<os>\n-D arch=<architecture>");
+    println!("{HELP}");
     if path.is_symlink() {
         return Err("symlink manifest".into());
     }
@@ -83,7 +80,7 @@ pub fn help(root: &Path) -> Result<u8, String> {
         for (k, o) in r.options {
             println!(
                 "-D {k}=<{}> (default {}) {}",
-                o.default.spelling().unwrap(),
+                o.default.ty(),
                 o.default.literal(),
                 o.doc
             );
@@ -143,71 +140,52 @@ pub fn write_lock(path: PathBuf, text: &str) -> Result<(), String> {
         .and_then(|mut f| f.write_all(text.as_bytes()))
         .map_err(|e| format!("{} {e}", path.display()))
 }
+/// What the program is made for, by what the command line says.
+pub fn target(flags: &Flags) -> Target {
+    let mut target = Target { debug: flags.profile != Profile::Release, ..Target::default() };
+    // A name such as `macos-arm64`.
+    if let Some((os, arch)) = flags.target.as_deref().and_then(|name| name.split_once('-')) {
+        target.os = os.into();
+        target.arch = if arch == "arm64" { "aarch64" } else { "x86_64" }.into();
+    }
+    target
+}
+/// Leaves out of a script what stands behind an `@if(…)` that isn't so.
+pub fn choose_in(file: &mut Input, target: &Target) -> Result<(), String> {
+    match choose(&file.source, target) {
+        Ok(None) => Ok(()),
+        Ok(Some(chosen)) => {
+            file.source = chosen;
+            Ok(())
+        }
+        Err(wrong) => Err(wrong.iter().map(|wrong| {
+            let (line, col) = line_col(&file.source, wrong.span.start);
+            let shown = snippet(&file.source, wrong.span.start, wrong.span.end).unwrap_or_default();
+            format!("{}:{line}:{col}: error[C005]: {}\n{shown}", file.path, wrong.message)
+        }).collect::<Vec<_>>().join("\n")),
+    }
+}
 pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String> {
-    // Index all source namespaces, including those removed by the build.
-    // Runtime references are resolved only after conditional expansion.
     let index = resolve_trees(trees)?;
     let p = index.project.as_ref().ok_or("missing project")?;
     if p.namespaces.len() != index.files.len() {
         diagnostics(&index, &index.errors)?;
         return Err("incomplete namespace index".into());
     }
-    let map = index
-        .files
-        .iter()
-        .zip(&p.namespaces)
-        .map(|(f, n)| (f.path.clone(), n.clone()))
-        .collect::<BTreeMap<_, _>>();
+    let spaces: Vec<_> = index.files.iter().map(|f| f.path.clone()).zip(p.namespaces.iter().cloned()).collect();
     let recipes = trees
         .iter()
         .map(|t| Recipe::read(t.manifest.view()))
         .collect::<Result<Vec<_>, _>>()?;
     let lock = lock_text(trees, &recipes);
-    let mut cache = Cache::default();
-    let mut vm = hidl_std::evaluator();
-    let mut target = Target {
-        profile: flags.profile,
-        ..Target::default()
-    };
-    for (i, (r, tree)) in recipes.iter().zip(trees).enumerate() {
-        let prefix = format!("{}/", r.manifest.name);
-        let names = map
-            .iter()
-            .filter(|(path, _)| path.starts_with(&prefix))
-            .map(|(_, ns)| ns.clone())
-            .collect();
-        let settings = r.configure(
-            &mut cache,
-            &mut vm,
-            Request {
-                target: target.clone(),
-                overrides: if i == 0 { &flags.defines } else { &[] },
-                namespaces: &names,
-                inputs: Context {
-                    dependency_lock: lock.as_bytes().to_vec(),
-                    ..Context::default()
-                },
-                budget: Budget::default(),
-            },
-        )?;
-        target = settings.target.clone();
-        tree.modules
-            .retain(|m| !settings.excludes(&map[&format!("{prefix}{}", m.path)]));
+    for (i, (recipe, tree)) in recipes.iter().zip(trees).enumerate() {
+        let prefix = format!("{}/", recipe.manifest.name);
+        let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
+        recipe.check_namespaces(&names.collect())?;
+        let target = recipe.target(if i == 0 { &flags.defines } else { &[] }, target(flags))?;
         tree.modules.sort_by(|a, b| a.path.cmp(&b.path));
-        for m in &mut tree.modules {
-            let path = format!("{prefix}{}", m.path);
-            m.source = settings
-                .expand(
-                    &mut cache,
-                    &mut vm,
-                    Module {
-                        path: &path,
-                        source: &m.source,
-                    },
-                    Budget::default(),
-                )
-                .map_err(|e| e.to_string())?
-                .source;
+        for module in &mut tree.modules {
+            choose_in(module, &target)?;
         }
     }
     Ok(lock)

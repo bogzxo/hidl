@@ -9,13 +9,13 @@ class Door(width: f32) {
     func open(): f32 { angle = 90.0; angle }
 }
 extend Door { func close(): f32 => 0.0; }
-class Lift : Door { var floor: int = 0; }
+abstract class Machine { }
+class Lift : Machine { var floor: int = 0; }
 open class Vehicle { var speed: f32 = 0.0; }
 behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
-struct Hit { at: vec3, force: f32 = 1.0, half => this.force * 0.5 }
+struct Hit { at: vec3, force: f32 = 1.0 }
 thread func work(): int => 1;
-extend text { func shout(): text => "!"; }
 "#;
 
 fn errors(body: &str, mode: TypingMode) -> (String, Vec<Diagnostic>) {
@@ -98,9 +98,6 @@ fn the_message_says_what_there_is_instead() {
         ("Door", "zz", "It has angle, opened, open and close."),
         ("Walker", "zz", "It has speed, steps, stepped and walk."),
         ("Gear", "speed", "'match' reads what a case holds."),
-        // Declared, but it would fault all the same
-        ("text", "shout", "'extend' adds members to classes only."),
-        ("Hit", "half", "Computed members do not run yet."),
     ] {
         let (message, _) = reject(ty, name, &format!("it_is.{name}"));
         assert_eq!(message, format!("{ty} has no member '{name}'. {says}"));
@@ -148,8 +145,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         // The base, a subclass or the host may add members
         ("Lift", "it_is.anything"),
         ("Vehicle", "it_is.anything()"),
-        // Any key may be in a map or an object
-        ("map<text, int>", "it_is.anything"),
+        // Any key may be in an object
         ("dynamic", "it_is.anything.remove_at(1)"),
         ("list", "it_is.remove_at(1)"),
         ("frozen list<int>", "it_is.anything"),
@@ -161,7 +157,6 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
     for body in [
         "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.anything; }",
         "func test(o: dynamic) { let xs = o.items; xs.remove_at(0); xs?.first(); }",
-        "func test() { print(core.json.anything); }",
     ] {
         let found = errors(body, TypingMode::Checked).1;
         assert!(found.is_empty(), "{body}\n{found:?}");

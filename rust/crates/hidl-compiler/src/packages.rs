@@ -500,6 +500,7 @@ impl<'a> Linked<'a> {
                     exported: false,
                     captured: false,
                     per_iteration: false,
+                    is_type: false,
                 });
             }
             for &slot in parts {

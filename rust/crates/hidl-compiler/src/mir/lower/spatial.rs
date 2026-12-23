@@ -52,7 +52,7 @@ impl Body<'_, '_, '_> {
             .then_some(name)
     }
 
-    /// `from` where `want` is needed, and one of them is a `quat` or a `mat4`.
+    /// `from` where `want` is needed.
     pub(super) fn not_a(&mut self, want: Type, from: Type, s: Span) -> Result<Value> {
         let help = match (want, from) {
             (Type::Quat, Type::Vec4) => {
@@ -61,6 +61,9 @@ impl Body<'_, '_, '_> {
             (Type::Quat, Type::Vec3) => " quat.from_euler(degrees) makes one from three angles.",
             (Type::F32, Type::Measure(Unit::Deg)) => " Angles here are plain numbers of degrees.",
             (Type::Vec3, Type::Quat) => " '.euler' has its angles in degrees.",
+            (Type::Class(base), Type::Class(id)) if self.builds_on(id, base) => {
+                " One class in the place of another isn't there yet. Both can have an `interface`."
+            }
             _ => "",
         };
         let message = format!(

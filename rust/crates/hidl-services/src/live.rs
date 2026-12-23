@@ -177,6 +177,9 @@ pub fn sample(modules: &[Module<'_>], path: &str, is_3d: bool, budget: Budget) -
     if let Err(e) = hidl_std::install(&mut vm, hidl_std::Capabilities::default()) {
         return unavailable(format!("cannot install core: {e:?}"));
     }
+    if let Err(e) = vm.bindings_mut().install_math() {
+        return unavailable(format!("cannot install math: {e:?}"));
+    }
     if vm.debug_arm().is_err() {
         return unavailable("debug stepping unavailable".into());
     }

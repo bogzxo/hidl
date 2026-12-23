@@ -70,7 +70,7 @@ const WORDS: &[Word] = &[
     (
         "extend",
         FILE,
-        "Adds functions to a type that is there already.",
+        "Adds functions to a class, from another file as well.",
     ),
     (
         "import",
@@ -101,7 +101,7 @@ const WORDS: &[Word] = &[
     (
         "for",
         CODE,
-        "Does something with each item, as in `for (item in items) { }`.",
+        "Does something with each item, as in `for item in items { }`.",
     ),
     ("while", CODE, "Goes on as long as the condition is true."),
     ("return", CODE, "Leaves the function, with its result."),
@@ -117,12 +117,12 @@ const WORDS: &[Word] = &[
     (
         "await",
         VALUE,
-        "Waits for a task or for a time, as in `await wait(10fr)`, without holding up the game.",
+        "Waits for a task or for a time, as in `await 10fr`, without holding up the game.",
     ),
     (
         "match",
         VALUE,
-        "Picks by what a value is, as in `match mood { Calm => 0, _ => 1 }`.",
+        "Picks by what a value is, as in `match mood { calm => 0, _ => 1 }`.",
     ),
     (
         "try",
@@ -137,9 +137,8 @@ const WORDS: &[Word] = &[
     (
         "par",
         VALUE,
-        "`par for` and `par map` spread the work over the cores of the processor.",
+        "`par map(list, f)` spreads the work over the cores of the processor.",
     ),
-    ("comptime", VALUE, "Worked out while the project is built."),
     (
         "as",
         &[Place::After],
@@ -167,7 +166,7 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
     (
         "wait",
         "(time) -> Task",
-        "Waits for frames or for a time when it is awaited, as in `await wait(10fr)`.",
+        "Waits for frames or for a time when it is awaited, as in `await 10fr`.",
     ),
     (
         "all",
@@ -189,8 +188,8 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
 const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
-        "(prefab, at: vec2)",
-        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.position)`.",
+        "(prefab, at)",
+        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.at)`.",
     ),
     (
         "destroy",
@@ -204,7 +203,10 @@ const ROOTS: &[(&str, &str)] = &[
         "me",
         "The entity this behaviour is on, with its components.",
     ),
-    ("nodes", "The entities below this one, by their names."),
+    (
+        "nodes",
+        "The entities below this one, by names that are there once. `me.Hand.Hat` is the way to one.",
+    ),
     (
         "input",
         "What the player holds and presses, as in `input.pressed(\"jump\")`.",
@@ -261,8 +263,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "in", "await", "else", "match", "try", "comptime", "within", "when", "if", "while",
-    "matches",
+    "return", "in", "await", "else", "match", "try", "within", "when", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -279,7 +280,6 @@ const NAMES: &[&str] = &[
     "union",
     "event",
     "style",
-    "macro",
 ];
 
 fn starts_block(words: &[&str], opener: u8) -> Place {
@@ -806,9 +806,21 @@ impl Analysis {
                         row("expects", CompletionKind::Keyword, "", doc).snippet("expects { $0 }"),
                     );
                 }
-                let doc = "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.";
-                let hit = row("func on_hit", CompletionKind::Snippet, "", doc);
-                offers.push(hit.snippet("func on_hit(hit) {\n\t$0\n}"));
+                let schema = if super::is_3d(&self.db, self.workspace) {
+                    &D3
+                } else {
+                    &D2
+                };
+                offers.extend(schema.calls.iter().map(|call| {
+                    let label = format!("func {}", call.name);
+                    let params = call.params.iter().map(|p| match p.ty {
+                        "dynamic" => p.name.to_owned(),
+                        ty => format!("{}: {ty}", p.name),
+                    });
+                    let params = params.collect::<Vec<_>>().join(", ");
+                    let body = format!("{label}({params}) {{\n\t$0\n}}");
+                    row(label, CompletionKind::Snippet, "", call.doc).snippet(body)
+                }));
             }
             return whole(offers);
         }

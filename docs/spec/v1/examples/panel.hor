@@ -1,4 +1,0 @@
-namespace Welcome;
-partial panel welcome {
-    func on_open() { title.focus(); }
-}

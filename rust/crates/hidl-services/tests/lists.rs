@@ -287,7 +287,7 @@ fn lists_in_what_is_known_while_building() {
         "@if(target.|) func f() { }",
         "@if(target.os == |) func f() { }",
         "@if(config.|) func f() { }",
-        "comptime if (target.arch == |) { }",
+        "@if(profile.|) func f() { }",
     ]
     .map(|text| (text, text.to_owned()));
     check("building", &places, "scripts/a.hor");

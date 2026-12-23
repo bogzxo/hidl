@@ -388,7 +388,10 @@ pub fn compile_report_resolved(
             let mut suggestion = None;
             let (site, msg) = match err {
                 mir::LowerError::Resolution(s) => (s, "Resolution error blocked lowering".into()),
-                mir::LowerError::Unsupported(s, reason) => (s, format!("Unsupported: {reason}")),
+                mir::LowerError::Unsupported(s, reason) => {
+                    let diagnostics = vec![crate::types::explained(res, s, reason, &[])];
+                    return CompileOutput { program: None, diagnostics };
+                }
                 mir::LowerError::Element(s, message, instead) => {
                     suggestion = instead;
                     (s, message)

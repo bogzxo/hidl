@@ -11,7 +11,7 @@
   prefabs  [Module]
   if  [Keyword]
   for  [Keyword]
-  spawn  [Function]  func spawn(prefab, at: vec2)
+  spawn  [Function]  func spawn(prefab, at)
   while  [Keyword]
   destroy  [Function]  func destroy(target)
   return  [Keyword]
@@ -29,7 +29,6 @@
   try  [Keyword]
   par  [Keyword]
   assets  [Module]
-  comptime  [Keyword]
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
@@ -235,7 +234,7 @@ spawn(|)
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   thread  [Keyword]
   if  [Keyword]
-  spawn  [Function]  func spawn(prefab, at: vec2)
+  spawn  [Function]  func spawn(prefab, at)
   actions  [Module]
   destroy  [Function]  func destroy(target)
   println  [Function]  func println(value)
@@ -255,7 +254,6 @@ spawn(|)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -309,7 +307,7 @@ destroy(|)
   if  [Keyword]
   actions  [Module]
   destroy  [Function]  func destroy(target)
-  spawn  [Function]  func spawn(prefab, at: vec2)
+  spawn  [Function]  func spawn(prefab, at)
   println  [Function]  func println(value)
   Stats ?  [Struct]  component Stats
   print  [Function]  func print(value)
@@ -327,7 +325,6 @@ destroy(|)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -383,7 +380,7 @@ await |
   thread  [Keyword]
   if  [Keyword]
   actions  [Module]
-  spawn  [Function]  func spawn(prefab, at: vec2)
+  spawn  [Function]  func spawn(prefab, at)
   destroy  [Function]  func destroy(target)
   println  [Function]  func println(value)
   Stats ?  [Struct]  component Stats
@@ -399,7 +396,6 @@ await |
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -437,7 +433,8 @@ in the body of it
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
-  func on_hit  [Snippet]
+  func on_contact  [Snippet]
+  func on_finished  [Snippet]
 
 expects { | }
   body  [Struct]  CharacterBody2D

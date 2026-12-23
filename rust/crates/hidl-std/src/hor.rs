@@ -42,8 +42,8 @@ const PARSER_LEVELS: usize = 62;
 const ROOT_LEVEL: usize = 3;
 
 const RESERVED: &[&str] = &[
-    "Buffer", "as", "await", "break", "comptime", "const", "continue", "curve", "else", "false",
-    "for", "func", "if", "in", "let", "match", "new", "null", "par", "quote", "ref", "return",
+    "Buffer", "as", "await", "break", "const", "continue", "curve", "else", "false",
+    "for", "func", "if", "in", "let", "match", "new", "null", "par", "ref", "return",
     "table", "this", "thread", "true", "try", "var", "while", "with",
 ];
 

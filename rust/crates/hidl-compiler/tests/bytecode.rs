@@ -98,7 +98,7 @@ fn expanded_ops_survive_mir_text() {
         "let v = [1, 2];",
         "let v = 3.2.1; let xs:list<int> = [1,2,3]; let x = xs[^1]; let y = xs[1..^0];",
         "func f(x:dynamic): int => await x;",
-        "let m:map<text, int>={k:1}; m[\"b\"]=2; for(k,v in m){let a=new {key:k}; let b=new {...a,value:v};}",
+        "let m:map<text, int>={k:1}; m[\"b\"]=2; for(k,v in m){let a=new {key:k}; let b=new {key:a.key,value:v};}",
     ] {
         let p = program(src);
         let text = mir::print(p.mir()).unwrap();

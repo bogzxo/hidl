@@ -57,6 +57,10 @@ impl Vm {
         if self.has_contract(v, expected) {
             return Ok(());
         }
+        // Every map is one of anything, and keeps what else it promised.
+        if expected == Type::Map(Element::Any) && matches!(v, Value::Map(_)) {
+            return Ok(());
+        }
         match (v, expected) {
             (Value::Map(h), Type::Map(e)) => {
                 for (_, item) in self.heap.map(*h)?.iter() {
@@ -388,6 +392,10 @@ impl Vm {
                 .enumerate()
                 .flat_map(|(i, v)| [Value::Int(i as i64), v.clone()])
                 .collect()
+        } else if let Value::Text(text) = &source {
+            let letters = text.as_str().chars().enumerate();
+            let entry = |(i, c): (usize, char)| [Value::Int(i as i64), Value::Text(c.to_string().into())];
+            letters.flat_map(entry).collect()
         } else {
             self.fields(&source)?
                 .iter()

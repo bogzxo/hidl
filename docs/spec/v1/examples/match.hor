@@ -7,4 +7,7 @@ func damage(hit: Hit): int {
         whiffed => 0,
     }
 }
-let score = damage(Hit.landed(120));
+let landed = damage(Hit.landed(120));
+let light = damage(Hit.landed(5));
+let blocked = damage(Hit.blocked(3));
+let whiffed = damage(Hit.whiffed);

@@ -9,7 +9,7 @@ impl Body<'_, '_, '_> {
         body: NodeId,
         s: Span,
     ) -> Result<Value> {
-        // Keep the source immutable. Spread and replacement preserve
+        // Keep the source immutable. Replacement preserves
         // existing key positions, then use the normal conversion boundary.
         let obj = self.emit(Op::Object, &[], Type::Dynamic, s)?;
         if let Some(base) = original {
@@ -20,11 +20,6 @@ impl Body<'_, '_, '_> {
         let mut explicit = BTreeSet::new();
         for &child in &ast.nodes[body].children {
             let n = &ast.nodes[child];
-            if n.kind == N::Spread {
-                let value = self.expr(n.children[0], Some(Type::Dynamic))?;
-                self.emit(Op::Spread, &[obj, value], Type::Unit, n.span)?;
-                continue;
-            }
             let name = n
                 .name
                 .and_then(|key| key.text(self.file.source))

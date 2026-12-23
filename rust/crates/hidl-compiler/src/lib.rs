@@ -1,4 +1,5 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
+mod absent;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
 pub mod build;
 pub mod bytecode;
@@ -6,25 +7,23 @@ pub use bytecode::{
     CompileOutput, Profile, Program, compile, compile_report, compile_report_resolved,
     compile_resolved, emit, try_compile,
 };
-pub mod comptime;
-pub use comptime::{ComptimeContext, ComptimeEvaluator, ComptimeValue, PureEvaluator};
+mod chosen;
 pub mod gameplay;
 mod graph;
 pub mod isolation;
+pub mod library;
 pub mod mir;
 mod names;
+mod nulls;
 mod scopes;
 pub use scopes::FileScope;
-pub mod oop;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
 pub mod packages;
 pub mod perf;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
-pub mod stage;
 pub mod types;
 pub use hidl_syntax::{Applicability, Severity};
-pub use stage::Evaluator;
 pub use types::{TypeReport, TypeSeverity, TypingMode};
 mod walk;
 pub mod world;
@@ -149,6 +148,8 @@ pub struct Binding {
     pub captured: bool,
     /// Allocate a fresh cell for each iteration if this binding escapes.
     pub per_iteration: bool,
+    /// It is a type. A variable of the same name, as in `let text: text = ""`, stands in nobody's way.
+    pub is_type: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -307,7 +308,7 @@ pub fn resolve_cached<'a, 'p>(
 }
 
 /// Host declarations visible to this runtime module graph only. Installation
-/// remains a separate VM capability check. Staging never inherits this list.
+/// remains a separate VM capability check.
 pub fn resolve_with_effects<'a>(
     modules: &[Module<'a>],
     effects: &[&'static str],

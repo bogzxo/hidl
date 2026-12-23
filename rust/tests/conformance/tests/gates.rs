@@ -5,52 +5,14 @@ use hidl_conformance::{
     vm::{Action, Detail, Disposition, Outcome, Profile, Scalar},
 };
 use hidl_syntax::Span;
-use std::process::Command;
 
 #[test]
-fn available_stages_and_verified_inputs() {
+fn every_case_ends_where_it_says() {
     let report = suite();
-    assert_eq!(report.rows.len(), 85);
-    assert_eq!(report.pending(), 16);
-    for (stage, count) in [
-        ("lex", 3),
-        ("parse", 12),
-        ("suspend", 1),
-        ("package", 1),
-        ("build", 1),
-        ("resolve", 14),
-        ("comptime", 2),
-        ("check", 6),
-        ("mir", 2),
-        ("vm", 43),
-    ] {
-        assert_eq!(
-            report.rows.iter().filter(|r| r.reached == stage).count(),
-            count
-        );
-    }
-    assert_eq!(report.plans.len(), 43);
-    assert_eq!(report.executions.len(), 129);
-    assert_eq!(
-        report.plans.iter().filter(|p| p.actions.is_empty()).count(),
-        9
-    );
-    for plan in report.plans {
-        let row = report.rows.iter().find(|r| r.id == plan.id).unwrap();
-        assert_eq!(row.reached, "vm");
-        assert!(row.pending.is_none());
-        assert_eq!(
-            row.goal.starts_with("trap "),
-            plan.actions.is_empty() || plan.id == "cast"
-        );
-        let runs = report
-            .executions
-            .iter()
-            .filter(|run| run.id == plan.id)
-            .collect::<Vec<_>>();
-        assert_eq!(runs.len(), 3);
+    assert_eq!(report.executions.len(), 3 * report.plans.len());
+    for (plan, runs) in report.plans.iter().zip(report.executions.chunks(3)) {
         for (profile, run) in hidl_conformance::vm::PROFILES.into_iter().zip(runs) {
-            assert_eq!(run.profile, profile);
+            assert_eq!((&run.id, run.profile), (&plan.id, profile));
             assert!(run.steps > 0);
             plan.check(profile, &run.outcome).unwrap();
         }
@@ -129,16 +91,4 @@ fn oracle_rejects_numeric_and_profile_mismatches() {
         )
         .is_err()
     );
-}
-
-#[test]
-fn strict_cli_rejects_pending_execution() {
-    let result = Command::new(env!("CARGO_BIN_EXE_hidl-conformance"))
-        .arg("--require-all")
-        .output()
-        .unwrap();
-    assert_eq!(result.status.code(), Some(2));
-    let report = String::from_utf8(result.stdout).unwrap();
-    assert!(report.contains("69 complete, 16 pending, 43 VM inputs, 129 profile runs"));
-    assert!(report.contains("check T001 12..13\tmir\t6.6\t6.6\tpending"));
 }

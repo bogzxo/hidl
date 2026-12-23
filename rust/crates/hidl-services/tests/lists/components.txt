@@ -249,6 +249,17 @@ NaniteMesh3D
   sway  [Field]  float
   enabled  [Field]  bool
 
+Animator3D
+  clip  [Field]  text
+  speed  [Field]  float
+  loop  [Field]  bool
+  playing  [Field]  bool
+  enabled  [Field]  bool
+
+BoneAttachment3D
+  bone  [Field]  text
+  enabled  [Field]  bool
+
 PrototypeBlock3D
   shape  [Field]  choice
   size  [Field]  vec3

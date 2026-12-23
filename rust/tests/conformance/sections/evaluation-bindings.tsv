@@ -1,9 +1,0 @@
-evaluation.md	Bindings, control and calls
-id	phase	code	anchor	floor	needs	observations	source
-records	pass	-	-	resolve	2.5,collections	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
-shared_capture	pass	-	-	mir	2.5	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
-nested_capture	pass	-	-	mir	2.5	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);
-loop_edges	pass	-	-	mir	2.5	sum(9)=int:12|sum(0)=int:0	func sum(n: int): int { var i = 0; var total = 0; while (i < n) { i += 1; if (i == 3) continue; if (i > 5) break; total += i; } total }
-call_order	pass	-	-	mir	2.5	result=int:12|log=int:12	var log = 0; func mark(n: int): int { log = log * 10 + n; n } func pair(a: int, b: int): int => a * 10 + b; let result = pair(mark(1), mark(2));
-shadow	pass	-	-	mir	2.5	x=int:10|result=int:5	let x = 10; func probe(x: int): int { var y = x; { let x = 3; y += x; } y } let result = probe(2);
-leaving_arms	pass	-	-	mir	2.5	first=int:7|rest=int:20|sum=int:234	func pick(n: int): int { let x = match n { 1 => { return 7; }, _ => n * 5 }; x * 2 } func skip(n: int): int { var sum = 0; for (i in 0..n) { let x = match i { 1 => { continue; }, 5 => { break; }, _ => i }; sum = sum * 10 + x; } sum } let first = pick(1); let rest = pick(2); let sum = skip(9);

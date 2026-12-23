@@ -360,7 +360,7 @@ pub static D2: EngineSchema = EngineSchema {
                 value("pose", "Pose", "Its place, rotation and scale in one."),
             ],
         },
-        Root { name: "nodes", members: &[], doc: "The entities below `me`, by name." },
+        Root { name: "nodes", members: &[], doc: "The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one." },
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
         Root { name: "world", members: &[QUERY], doc: "Everything that is there, to look for entities by their tag." },
         Root { name: "assets", members: &[], doc: "The project's files, by kind and name." },
@@ -389,4 +389,10 @@ pub static D2: EngineSchema = EngineSchema {
         doc: "",
     }],
     types: &["Node2D", "Area2D", "AudioPlayer2D", "TileMap2D"],
+    calls: &[method(
+        "on_hit",
+        &[param("hit", "dynamic")],
+        "void",
+        "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
+    )],
 };
