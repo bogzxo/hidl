@@ -65,7 +65,7 @@ struct Context<'r, 's> {
     mismatch: Option<String>,
     /// What to write instead of the source `mismatch` is about.
     suggestion: Option<String>,
-    starts: Option<Vec<crate::bytecode::InitRange>>,
+    starts: Vec<crate::bytecode::InitRange>,
     constructors: Vec<Constructor>,
     symbols: Option<crate::bytecode::Symbols>,
     shapes: &'r crate::shapes::Analysis,
@@ -362,7 +362,7 @@ pub(crate) fn lower_symbols(
         },
         mismatch: None,
         suggestion: None,
-        starts: reload.then(Vec::new),
+        starts: vec![],
         constructors: vec![],
         symbols: debug.then(Default::default),
         shapes,
@@ -439,7 +439,7 @@ pub(crate) fn lower_symbols(
             .or_insert_with(|| "<synth_cell>".into());
     }
     let names = crate::bytecode::Names {
-        starts: cx.starts.unwrap_or_default(),
+        starts: cx.starts,
         globals: cx
             .globals
             .into_iter()
@@ -923,30 +923,20 @@ impl Context<'_, '_> {
             body.record_local(capture.origin, v)?;
         }
         let tail = if node.kind == N::File {
-            if body.cx.starts.is_some() {
-                for &child in &node.children {
-                    let start = body.position()?;
-                    let first = body.cx.module.globals.len();
-                    body.statements(&[child], false)?;
-                    let end = body.position()?;
-                    if start != end {
-                        let globals = first..body.cx.module.globals.len();
-                        body.cx
-                            .starts
-                            .as_mut()
-                            .unwrap()
-                            .push(crate::bytecode::InitRange {
-                                id,
-                                start,
-                                end,
-                                globals,
-                            });
-                    }
+            for &child in &node.children {
+                let start = body.position()?;
+                let first = body.cx.module.globals.len();
+                body.statements(&[child], false)?;
+                let end = body.position()?;
+                if start != end {
+                    let globals = first..body.cx.module.globals.len();
+                    let child = &file.ast.nodes[child];
+                    let fixed = matches!(child.kind, N::Let | N::Const);
+                    let written = child.span.text(file.source).filter(|_| fixed).map(str::to_owned);
+                    body.cx.starts.push(crate::bytecode::InitRange { id, start, end, globals, written });
                 }
-                None
-            } else {
-                body.statements(&node.children, false)?
             }
+            None
         } else if node.kind == N::Class {
             Some(body.class_body(frame.owner, &params[..argc])?)
         } else {

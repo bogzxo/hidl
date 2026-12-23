@@ -21,6 +21,8 @@ pub(crate) struct InitRange {
     pub start: (Block, usize),
     pub end: (Block, usize),
     pub globals: std::ops::Range<usize>,
+    /// How it stands in the file, if its names can't get another value while the program runs.
+    pub written: Option<String>,
 }
 #[derive(Clone, Debug, Default)]
 pub(super) struct Links {
@@ -335,11 +337,12 @@ impl Program {
                 )
             })
             .collect::<BTreeMap<_, _>>();
+        let anew = self.worked_out_anew(&next);
         let mut n = self.global_count();
         for (&id, (file, name)) in &next.links.names.globals {
             let path = &next.mir.files[mir::Source(*file as u32)].path;
             next.links.globals[id.0 as usize] =
-                old.get(&(path, name)).copied().unwrap_or_else(|| {
+                old.get(&(path, name)).copied().filter(|_| !anew.contains(&id)).unwrap_or_else(|| {
                     n += 1;
                     n - 1
                 });
@@ -348,8 +351,8 @@ impl Program {
         // Top-level statements can have observable effects. Only run the
         // declarations that supply new globals. Top-level bindings are stored
         // in global slots, so later declarations never read skipped registers.
-        for range in std::mem::take(&mut next.links.names.starts) {
-            if next.links.globals[range.globals]
+        for range in &next.links.names.starts {
+            if next.links.globals[range.globals.clone()]
                 .iter()
                 .any(|&slot| slot >= self.global_count())
             {
@@ -370,5 +373,47 @@ impl Program {
             });
         }
         Ok(next)
+    }
+
+    /// The names of `next` that have a value here already and get another one, as what a script says about a `let`
+    /// or a `const` has changed, or something of this kind that it is made from.
+    fn worked_out_anew(&self, next: &Self) -> BTreeSet<Global> {
+        let mut before = BTreeMap::new();
+        for range in &self.links.names.starts {
+            for id in range.globals.clone() {
+                if let Some((file, name)) = self.links.names.globals.get(&Global(id as u32)) {
+                    before.insert((&self.mir.files[mir::Source(*file as u32)].path, name), range.written.as_ref());
+                }
+            }
+        }
+        let mut anew = BTreeSet::new();
+        loop {
+            let found = anew.len();
+            for range in next.links.names.starts.iter().filter(|range| range.written.is_some()) {
+                let ids = || range.globals.clone().map(|id| Global(id as u32));
+                let changed = |id| {
+                    let Some((file, name)) = next.links.names.globals.get(&id) else {
+                        return false;
+                    };
+                    let path = &next.mir.files[mir::Source(*file as u32)].path;
+                    before.get(&(path, name)).is_some_and(|was| *was != range.written.as_ref())
+                };
+                let f = &next.mir.functions[range.id];
+                let insts = f.blocks.iter().flat_map(|(id, block)| {
+                    block.insts.iter().enumerate().map(move |(at, inst)| ((id, at), *inst))
+                });
+                let own = insts.filter(|(at, _)| (range.start..range.end).contains(at));
+                let mut reads = own.filter_map(|(_, inst)| match f.insts[inst].op {
+                    mir::Op::Load(id) => Some(id),
+                    _ => None,
+                });
+                if ids().any(changed) || reads.any(|id| anew.contains(&id) && !ids().any(|own| own == id)) {
+                    anew.extend(ids());
+                }
+            }
+            if anew.len() == found {
+                return anew;
+            }
+        }
     }
 }
