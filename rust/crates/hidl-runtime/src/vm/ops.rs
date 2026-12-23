@@ -686,6 +686,16 @@ impl Vm {
                     captures,
                 })?)
             }
+            Op::Beside(f) => {
+                let Closure(h) = get(0) else {
+                    return Err(Reason::Invalid);
+                };
+                let captures = self.heap.closure(*h)?.captures.clone();
+                Closure(self.heap.alloc_closure(ClosureData {
+                    function: self.program.function_slot(*f),
+                    captures,
+                })?)
+            }
             Op::Index | Op::IndexFromEnd => {
                 if let Frozen(h) = *get(0) {
                     let key = get(1).clone();

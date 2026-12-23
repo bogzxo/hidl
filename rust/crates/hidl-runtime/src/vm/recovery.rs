@@ -107,6 +107,7 @@ impl Vm {
                     | Op::CallDyn
                     | Op::Yield
                     | Op::Closure(_)
+                    | Op::Beside(_)
                     | Op::ReadCell
                     | Op::Record(_)
                     | Op::PartialRecord(_, _)

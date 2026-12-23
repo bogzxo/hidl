@@ -421,6 +421,11 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
                             .eq(f.captures.iter().copied().map(T::Cell))
                 })
         }
+        Op::Beside(short) => {
+            out == T::Func(short)
+                && matches!(args, [T::Func(of)] if m.twins.get(&short) == Some(of)
+                    && m.functions.get(short).zip(m.functions.get(*of)).is_some_and(|(a, b)| a.captures == b.captures))
+        }
         Op::Call => {
             matches!(args,[T::Func(target),params @ ..] if m.functions.get(*target).is_some_and(|f|f.result==out && f.params==params))
         }

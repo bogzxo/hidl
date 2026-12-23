@@ -50,7 +50,7 @@ pub(crate) fn origin(f: &Function, mut v: Value) -> Option<&InstData> {
 }
 fn function(f: &Function, v: Value) -> Option<FnId> {
     match origin(f, v)?.op {
-        Op::Function(t) | Op::Closure(t) => Some(t),
+        Op::Function(t) | Op::Closure(t) | Op::Beside(t) => Some(t),
         _ => None,
     }
 }
@@ -233,7 +233,7 @@ fn reached(program: &Program, f: &Function, callee: Value) -> Reached {
     };
     let classes = &program.mir().classes;
     match &inst.op {
-        Op::Function(t) | Op::Closure(t) => Reached::One(*t),
+        Op::Function(t) | Op::Closure(t) | Op::Beside(t) => Reached::One(*t),
         Op::Core | Op::Effect(_) => Reached::Nothing,
         Op::LoadSlot { class_id, slot } => Reached::Name(
             classes[*class_id as usize].fields[usize::from(*slot)]

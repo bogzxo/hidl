@@ -343,38 +343,6 @@ impl Body<'_, '_, '_> {
         self.refuse(s, format!("{of} needs a value for '{name}'."))
     }
 
-    /// A call of a function inside of another one. It has the variables around it, and finds what works the default
-    /// values out by the number of values.
-    pub(super) fn call_short(
-        &mut self,
-        callee: Value,
-        short: FnId,
-        values: Vec<Option<Value>>,
-        s: Span,
-    ) -> Result<Value> {
-        if let Some(at) = values.iter().position(Option::is_none) {
-            let Type::Func(target) = self.builder.ty(callee)? else {
-                return Err("non-callable value");
-            };
-            let name = self.parameter_names(target).swap_remove(at);
-            let message = format!(
-                "Write a value for '{name}' too. Only a function outside of others can do without one in the middle."
-            );
-            return self.refuse(s, message);
-        }
-        let mut args = Args::new();
-        args.push(self.coerce(callee, Type::Dynamic, s)?);
-        for value in values.into_iter().flatten() {
-            args.push(self.coerce(value, Type::Dynamic, s)?);
-        }
-        let result = self.cx.module.functions[short].result;
-        let value = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
-        match result {
-            Type::Unit => Ok(value),
-            result => self.coerce(value, result, s),
-        }
-    }
-
     /// The same for a method, whose object knows which function it is. The last values can be missing in any call. If
     /// one before them is, a function of its own works it out and asks the object after that.
     pub(super) fn asked(

@@ -148,7 +148,22 @@ fn a_call_says_which_value_it_needs() {
     );
     let inside =
         "func g(): int { let n = 1; func f(a: int = n, b: int = 2): int => a + b; f(b: 1) }";
-    refuses(inside, "f(b: 1)", "Write a value for 'a' too.");
+    takes(inside);
+    let more = "class A { public: var n: int = 1; } extend A { func f(a: int = this.n, b: int = 2): int => a + b; }";
+    takes(&format!("{more} func g(a: A): int => a.f(b: 1) + a.f(3);"));
+    takes(
+        &more
+            .replace(" } extend", " func h(): int => 1; } extend")
+            .replace(
+                "=> a + b; }",
+                "=> a + b; func k(): int => this.f(b: 1) + this.h() + this.n; }",
+            ),
+    );
+    refuses(
+        &format!("{more} func g(a: A): int => a.f(c: 1);"),
+        "c: 1",
+        "There is no parameter 'c'.",
+    );
 }
 
 #[test]

@@ -120,13 +120,15 @@ impl Context<'_, '_> {
                 if !self.class_cells.contains_key(&class) {
                     continue;
                 }
+                let known = self.class_fn_to_id.get(&class).filter(|id| !self.behaviours.contains(id));
+                let receiver = known.map_or(Type::Dynamic, |&id| Type::Class(id));
                 for &method in &extension.children {
                     if let Some(&function) = self.owners.get(&(file, method)) {
                         self.module.functions[function].parent = None;
-                        self.module.functions[function].params.push(Type::Dynamic);
+                        self.module.functions[function].params.push(receiver);
                         let cell = self.module.cells.push(Storage {
                             owner: function,
-                            ty: Type::Dynamic,
+                            ty: receiver,
                             mutable: false,
                         });
                         self.extension_receivers.insert(function, cell);
@@ -233,18 +235,28 @@ impl Body<'_, '_, '_> {
 
     /// The parameters of a method, and which of them are floats.
     pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Takes> {
-        let (index, method) = self.cx.declared(class, name)?;
+        let target = match self.cx.declared(class, name) {
+            Some((index, method)) if self.cx.res.files[index].ast.nodes[method].kind == N::Function => {
+                *self.cx.owners.get(&(index, method))?
+            }
+            Some(_) => return None,
+            // What an `extend` adds comes behind what the classes have.
+            None => self.cx.module.line(class).find_map(|class| {
+                let make = self.cx.owners.get(&self.cx.class_place(class)?)?;
+                let mut added = self.cx.extensions.get(make)?.iter().copied();
+                added.find(|&one| self.cx.module.functions[one].name == name)
+            })?,
+        };
+        let frame = &self.cx.res.frames[target.0 as usize];
+        let (index, method) = (frame.file, frame.owner);
         let file = &self.cx.res.files[index];
-        if file.ast.nodes[method].kind != N::Function {
-            return None;
-        }
         let taken = parameters(file, method).into_iter().map(|parameter| {
             let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, index, file, parameter);
             let float = ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64));
             Taken { name: parameter_name(file, parameter), float }
         });
         let parameters = taken.collect();
-        Some(Takes { class, target: *self.cx.owners.get(&(index, method))?, parameters })
+        Some(Takes { class, target, parameters })
     }
 
     /// The same of a method of this class, if that is what `id` names.

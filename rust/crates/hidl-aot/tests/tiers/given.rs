@@ -39,7 +39,7 @@ func boss(): text {
     let boss: Fighter = Boss();
     $"{boss.hit()} {boss.hit(1)} {boss.hit(1, 2)} {boss.hit(extra: 1)} {boss.apart()} {boss.own()}"
 }
-func resting(): int { let one = Fighter(6); one.rest() * 100 + one.rest(1) + one.rest(2, 3) * 10000 }
+func resting(): int { let one = Fighter(6); one.rest() * 100 + one.rest(1) + one.rest(more: 3) * 10000 }
 func cries(): text { let one = Fighter(1); let any: dynamic = one; $"{one.cry()} {any.cry("a")} {one.cry(times: 9)} {any.cry()}" }
 func wolf(): int { let one: Beast = Wolf(); one.bite() * 10000 + one.bite(1) + one.bite(deep: 0) }
 func fights(rounds: int): int {
@@ -52,8 +52,8 @@ func fights(rounds: int): int {
 func values(): int {
     let any: dynamic = hurt;
     let inside = 5;
-    func near(n: int, more: int = inside + n): int => n * 10 + more;
-    any(100) * 10000 + near(1) * 100 + near(2, 3)
+    func near(n: int = inside, more: int = inside + n): int => n * 10 + more;
+    any(100) * 10000 + near(1) * 100 + near(more: 3) * 100 + near(2, 3)
 }
 func pairs(): int { let all = [10, 20].map(hurt); all[0] as int + all[1] as int }
 func too_few(): int { let any: dynamic = hurt; any() }
@@ -75,11 +75,11 @@ fn values_that_a_call_leaves_out_are_worked_out_everywhere() {
         // 1 and 4, then 2 and 3, then 6 and 6 with 1 and 7.
         ("fighter", vec![], "Int(142383)"),
         ("boss", vec![], "428 420 418 428 428 4"),
-        ("resting", vec![], "Int(53204)"),
+        ("resting", vec![], "Int(113204)"),
         ("cries", vec![], "ow3 a3 ow9 ow3"),
         ("wolf", vec![], "Int(5070603)"),
         ("fights", vec![int(50)], "Int(17323)"),
-        ("values", vec![], "Int(751623)"),
+        ("values", vec![], "Int(756923)"),
         ("too_few", vec![], "Err"),
         ("too_many", vec![], "Err"),
     ];

@@ -824,7 +824,7 @@ fn specialise_hot_functions(module: &mut Module, ctx: &ModuleCtx<'_>) -> bool {
                     || callee
                         .insts
                         .values()
-                        .any(|i| matches!(i.op, Op::NewCell(_) | Op::Closure(_)))
+                        .any(|i| matches!(i.op, Op::NewCell(_) | Op::Closure(_) | Op::Beside(_)))
                 {
                     continue;
                 }
