@@ -260,6 +260,8 @@ stack hud {
   `if` and `for` around elements make them come and go.
 - **`style name { … }`** is a set of values, and `...name` puts it into an element.
   Only layouts have these two.
+- **`include hp { file: "hp.layout.hor" }`** puts another layout there. The path begins at
+  this file.
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
 

@@ -143,6 +143,11 @@ fn mistakes() {
 }
 
 #[test]
+fn what_an_agent_reads() {
+    read("../../.agents/skills/hidl/SKILL.md", "skill");
+}
+
+#[test]
 fn the_specification_of_words() {
     read("../spec/v1/syntax.md", "words");
 }

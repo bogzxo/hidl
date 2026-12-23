@@ -345,6 +345,12 @@ impl Parser<'_> {
                 self.end(m, N::Access);
                 continue;
             }
+            if matches!(self.word(), "private" | "internal" | "public") && self.token(1).kind == K::Word {
+                let word = self.word().to_owned();
+                let form = format!("Write `{word}:` in a line of its own. It holds for all members below it");
+                self.old_word(None, &form);
+                self.bump();
+            }
             if shape && self.eat("...") {
                 self.end(m, N::Spread);
                 break;
