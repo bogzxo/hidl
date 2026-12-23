@@ -11,6 +11,7 @@ pub mod checkpoint;
 #[cfg(feature = "bindings")]
 pub use checkpoint::Checkpoint;
 mod gameplay;
+pub mod hooks;
 mod math;
 mod measures;
 pub mod native;
@@ -699,10 +700,7 @@ impl Vm {
                     let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
                     self.record(reason, site)
                 }
-                native::Entered::Left => match self.take_over(&program) {
-                    Some(end) => end,
-                    None => self.run(&program),
-                },
+                native::Entered::Left => self.go_on_left(),
                 native::Entered::Frame => unreachable!("the tier pushes no frame"),
             };
         }
@@ -738,6 +736,14 @@ impl Vm {
             }
         }
         self.run(&program)
+    }
+    /// Go on with the frames that compiled code left behind at the end of a call.
+    fn go_on_left(&mut self) -> Host<Value> {
+        let program = self.program.clone();
+        match self.take_over(&program) {
+            Some(end) => end,
+            None => self.run(&program),
+        }
     }
     /// [`Self::call_closure`] for a bound host method: no script frame exists,
     /// so a failure is recorded at the start of the program.

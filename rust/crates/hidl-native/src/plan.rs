@@ -346,7 +346,6 @@ impl Layouts {
     pub fn words(&self, ty: Ty) -> usize {
         match ty {
             Ty::Enum(e) => 1 + self.enums[e as usize].as_ref().map_or(0, |e| e.words),
-            Ty::Vec(2) => 1,
             ty => words(ty),
         }
     }
@@ -418,11 +417,11 @@ pub struct FnPlan {
     pub shown: BTreeSet<Value>,
 }
 /// Words of a value in a signature.
-fn words(ty: Ty) -> usize {
+pub fn words(ty: Ty) -> usize {
     match ty {
         Ty::Buf(_) | Ty::List(_) => 4,
         Ty::Class(_) | Ty::Record(_) => 3,
-        Ty::Vec(_) | Ty::Quat => 2,
+        Ty::Vec(3..) | Ty::Quat => 2,
         Ty::Mat4 => 8,
         Ty::Enum(_) => 1 + ENUM_WORDS,
         _ => 1,

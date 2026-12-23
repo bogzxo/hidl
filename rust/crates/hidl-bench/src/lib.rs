@@ -1066,10 +1066,12 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
                 }
             }
             for _ in 0..ticks {
-                for &inst in &instances {
-                    vm.call_lifecycle(inst, Lifecycle::FixedTick, &[Value::F32(dt)])
-                        .expect("fixed_tick");
-                }
+                let args = [Value::F32(dt)];
+                let hook = Lifecycle::FixedTick;
+                let (count, last) =
+                    vm.call_lifecycle_each(&instances, hook, &args, &mut |_| None);
+                last.expect("fixed_tick");
+                assert_eq!(count, instances.len());
                 vm.finish_tick().expect("tick");
             }
             let mut d = Digest::default();

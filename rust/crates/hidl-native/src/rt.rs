@@ -16,6 +16,8 @@
 //! The host can write any value into a list a script typed, so compiled code
 //! compares the tag of every element it touches and never trusts the type.
 
+mod hooks;
+
 use crate::getters::{Getter, getter};
 use crate::making::Part;
 use crate::plan::{
@@ -30,7 +32,7 @@ use hidl_runtime::{
     Cell, Closure, Handle, Known, Object, RECORD_TAG, Text, Value, Vm,
     vm::{
         Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
-        spatial::reference,
+        hooks::HookCalls, spatial::reference,
     },
 };
 use smallvec::SmallVec;
@@ -1185,12 +1187,53 @@ impl NativeCode {
                 }
             }
         }
+        let Some((mut context, outermost)) = self.context(vm, counts) else {
+            return NativeOutcome::Declined;
+        };
+        let depth = context.depth;
+        let buffer = words.as_mut_ptr();
+        // SAFETY: `code` is the wrapper `backend::lower_entry` emitted with this
+        // signature. It reads the words of the parameters written above, writes
+        // at most the words of the result once it is done with those, and
+        // everything the context points to outlives the call. `vm` is not used
+        // here until it returns.
+        let status = unsafe { code(&mut context, buffer, buffer, depth) };
+        if outermost {
+            *vm.native_stack_limit() = 0;
+        }
+        if vm.leaving() {
+            return NativeOutcome::Left;
+        }
+        vm.set_steps(context.steps);
+        if status != 0 {
+            let (reason, site) = self.fault(status, &mut context);
+            return NativeOutcome::Fault(reason, site);
+        }
+        let Some((ty, nullable)) = entry.result else {
+            return NativeOutcome::Value(Value::Null);
+        };
+        let mut at = 0;
+        if nullable && words[0] != 0 {
+            return NativeOutcome::Value(Value::Null);
+        }
+        at += usize::from(nullable);
+        match self.layouts.read(vm, ty, &words, &mut at) {
+            Ok(v) => NativeOutcome::Value(v),
+            Err(reason) => NativeOutcome::Fault(reason, NOWHERE),
+        }
+    }
+
+    /// What compiled code gets to know about the machine, and whether nothing of
+    /// it runs yet. Then `Vm::native_stack_limit` has to become 0 again in the
+    /// end. Nothing if the call is too deep.
+    #[inline(always)]
+    fn context(&self, vm: &mut Vm, counts: *mut u64) -> Option<(JitContext, bool)> {
         let marker = 0u8;
         let here = std::ptr::addr_of!(marker) as u64;
         let depth = vm.depth() as u64;
         let max_depth = vm.limits().depth as u64;
         if depth >= max_depth {
-            return NativeOutcome::Declined;
+            return None;
         }
         let outermost = *vm.native_stack_limit() == 0;
         if outermost {
@@ -1224,38 +1267,8 @@ impl NativeCode {
             passed: None,
         };
         context.find_known();
-        let buffer = words.as_mut_ptr();
-        // SAFETY: `code` is the wrapper `backend::lower_entry` emitted with this
-        // signature. It reads the words of the parameters written above, writes
-        // at most the words of the result once it is done with those, and
-        // everything the context points to outlives the call. `vm` is not used
-        // here until it returns.
-        let status = unsafe { code(&mut context, buffer, buffer, depth) };
-        if outermost {
-            *vm.native_stack_limit() = 0;
-        }
-        if vm.leaving() {
-            return NativeOutcome::Left;
-        }
-        vm.set_steps(context.steps);
-        if status != 0 {
-            let (reason, site) = self.fault(status, &mut context);
-            return NativeOutcome::Fault(reason, site);
-        }
-        let Some((ty, nullable)) = entry.result else {
-            return NativeOutcome::Value(Value::Null);
-        };
-        let mut at = 0;
-        if nullable && words[0] != 0 {
-            return NativeOutcome::Value(Value::Null);
-        }
-        at += usize::from(nullable);
-        match self.layouts.read(vm, ty, &words, &mut at) {
-            Ok(v) => NativeOutcome::Value(v),
-            Err(reason) => NativeOutcome::Fault(reason, NOWHERE),
-        }
+        Some((context, outermost))
     }
-
     fn fault(&self, status: u64, context: &mut JitContext) -> (Reason, Site) {
         let function = FnId(((status >> 8) & 0xff_ffff) as u32);
         let index = (status >> 32) as usize;
@@ -1469,6 +1482,7 @@ impl Layouts {
 
     /// Address of the first slot of an instance whose shape is exactly as
     /// declared, or of [`ABSENT`].
+    #[inline]
     fn slots(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> u64 {
         let count = self.classes[class as usize].slots;
         vm.heap_mut()
@@ -3344,6 +3358,9 @@ impl NativeTier for Tier {
     }
     fn join(&self, vm: &mut Vm, join: usize, base: usize) -> NativeOutcome {
         self.code.join(vm, join, base)
+    }
+    fn call_hooks(&self, vm: &mut Vm, calls: &mut HookCalls<'_>) -> Option<NativeOutcome> {
+        self.code.call_hooks(vm, calls)
     }
     fn call(
         &self,

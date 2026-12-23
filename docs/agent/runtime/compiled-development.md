@@ -352,3 +352,19 @@ has the exits as well, and what it leaves out is the budget:
 - A way back into a function counts for itself, with a guess for each call. The
   VM asks how far it went before it takes that way again.
 - With counters it gets the code that counts, as in development.
+
+**One hook of all entities.** A game calls `fixed_tick` of every entity, and
+getting from the host into compiled code and back cost several times what a
+small hook does. `Vm::call_lifecycle_each` takes the whole list. Compiled code
+runs one instance after the other with one context (`rt/hooks.rs`), and what
+leads from an instance to its function and its captured values is noted once
+(`vm/hooks.rs`). That can be kept because no compiled function captures a value
+that a script changes. The rows are made again when the code, the timeline or a
+captured value changed, the last by a debugger or a host.
+
+It ends early with a call that waits or fails, and the host goes on behind it.
+An instance that cannot be noted, that has no code or for which the budget may
+not be enough gets the call it always got. With counters or a debugger every
+call is one of its own. `tiers/hooks.rs` compares both ways on every machine,
+with instances that end, faults, waits, a step back in time and every kind of
+budget.

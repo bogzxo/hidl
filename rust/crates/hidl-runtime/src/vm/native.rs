@@ -4,7 +4,10 @@
 //!
 //! This side is safe code: a tier gets handles and slices, and the unsafe
 //! part (raw pointers into them for the length of one call) stays in its crate.
-use super::*;
+use super::{
+    hooks::{HookCalls, HookRows},
+    *,
+};
 use crate::Object;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
@@ -86,6 +89,12 @@ pub trait NativeTier: Send + Sync {
     fn joins(&self) -> &[(FnId, u32)] {
         &[]
     }
+    /// Make one of these calls after the other, as long as each simply returns.
+    /// Gives how the one ended that did not, or nothing at one that is left to
+    /// the VM. [`HookCalls::next`] says which it is.
+    fn call_hooks(&self, _vm: &mut Vm, _calls: &mut HookCalls<'_>) -> Option<NativeOutcome> {
+        None
+    }
     /// Go on at one of [`Self::joins`], with the registers from `base` on. The
     /// result is that of the function.
     fn join(&self, _vm: &mut Vm, _join: usize, _base: usize) -> NativeOutcome {
@@ -156,6 +165,7 @@ impl NativeSlot {
     }
     /// Work out which functions to hand over.
     fn settle(&mut self) {
+        self.changes += 1;
         let watched = |i: usize| self.watched.as_ref().and_then(|w| w.get(i)) == Some(&true);
         let runs = self.now.runs.iter().enumerate();
         let able = !self.barred;
@@ -219,6 +229,9 @@ pub(super) struct NativeSlot {
     exit: Vec<u64>,
     /// See [`Vm::next_epoch`].
     epoch: u64,
+    /// How often it changed what compiled code runs.
+    pub(super) changes: u64,
+    pub(super) hooks: HookRows,
     /// What compiled code found out about methods, for one epoch.
     methods: Vec<u64>,
 }
@@ -369,6 +382,7 @@ impl Vm {
         self.native = NativeSlot {
             counting: self.native.counting,
             barred: self.native.barred,
+            changes: self.native.changes + 1,
             ..NativeSlot::default()
         };
     }
@@ -384,6 +398,29 @@ impl Vm {
         self.native.ready.get(id.0 as usize) == Some(&true)
             && self.current.is_none()
             && !self.stepping()
+    }
+    /// Whether compiled code may run without a look at each call.
+    pub(super) fn native_runs(&mut self) -> bool {
+        if self.native.now.pending.is_some() {
+            self.poll_compiler();
+        }
+        self.native.now.tier.is_some()
+            && self.current.is_none()
+            && self.counters.is_none()
+            && !self.stepping()
+    }
+    pub(super) fn call_native_hooks(&mut self, calls: &mut HookCalls<'_>) -> Option<NativeOutcome> {
+        let tier = self.native.now.tier.clone()?;
+        tier.call_hooks(self, calls)
+    }
+    /// What becomes of a call that compiled code did not finish by itself.
+    pub(super) fn settle_native(&mut self, outcome: NativeOutcome) -> Host<Value> {
+        match outcome {
+            NativeOutcome::Value(v) => Ok(v),
+            NativeOutcome::Fault(reason, site) => self.record(reason, site),
+            NativeOutcome::Left => self.go_on_left(),
+            NativeOutcome::Declined => unreachable!("the VM makes that call"),
+        }
     }
     /// Whether a debugger wants to see every instruction of the next frame.
     #[inline(always)]

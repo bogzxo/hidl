@@ -140,6 +140,7 @@ pub struct Heap {
     pub(crate) managed: bool,
     pub(crate) world: u32,
     pub(crate) branch: u32,
+    cells_set: u64,
     pub(crate) state: State,
     // Host-only heap inspector telemetry (excluded from snapshot bytes).
     pub(crate) alloc_site_line: u32,
@@ -321,6 +322,7 @@ impl Heap {
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             branch: world,
+            cells_set: 0,
             state: State {
                 table: Table::default(),
                 slabs: Slabs::default(),
@@ -795,6 +797,12 @@ impl Heap {
         Some(&mut self.state.slabs.objects[row].data.0)
     }
 
+    #[doc(hidden)]
+    #[inline]
+    pub fn is_object(&self, handle: Handle<Object>) -> bool {
+        self.state.table.lookup(Kind::Object, handle.key).is_ok()
+    }
+
     /// [`Self::tagged_slots`], which compiled code finds in the table of
     /// [`Self::known_slots`] from now on.
     #[doc(hidden)]
@@ -1043,7 +1051,22 @@ impl Heap {
         Ok(&self.state.slabs.cells[row].data)
     }
 
+    /// Change the content of a cell from outside.
     pub fn set_cell(&mut self, handle: Handle<Cell>, value: Value) -> Result<(), Trap> {
+        self.cells_set += 1;
+        self.write_cell(handle, value)
+    }
+    /// How often something else than a script changed a cell.
+    #[cfg(feature = "vm")]
+    pub(crate) fn cells_set(&self) -> u64 {
+        self.cells_set
+    }
+    #[cfg(feature = "vm")]
+    pub(crate) fn branch(&self) -> u32 {
+        self.branch
+    }
+
+    pub(crate) fn write_cell(&mut self, handle: Handle<Cell>, value: Value) -> Result<(), Trap> {
         let row = self.state.table.lookup(Kind::Cell, handle.key)?;
         self.validate(&value)?;
         self.state.used = self.adjust(self.state.slabs.cells[row].data.extra(), value.extra())?;

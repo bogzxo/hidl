@@ -16,6 +16,8 @@ mod debug;
 mod exits;
 #[path = "tiers/games.rs"]
 mod games;
+#[path = "tiers/hooks.rs"]
+mod hooks;
 #[path = "tiers/known.rs"]
 mod known;
 #[path = "tiers/lists.rs"]
