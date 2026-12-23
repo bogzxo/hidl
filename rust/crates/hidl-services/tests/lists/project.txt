@@ -20,6 +20,16 @@ project {
   keep  [Field]
   uses  [Field]
   rust_plugins  [Field]
+  authors  [Field]
+  icon  [Field]
+  theme  [Field]
+  profile  [Field]  debug_vm
+  timeline_ticks  [Field]  1200
+  digest_every  [Field]  1
+  assets  [Field]
+  locales  [Field]
+  capabilities  [Field]
+  window  [Field]
 
 project {
     entry: |
