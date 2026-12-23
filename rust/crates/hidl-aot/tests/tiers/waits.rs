@@ -80,6 +80,86 @@ func maybe(n: int): int {
     if (n > 3) { let part = try work(n) / (n - 4) else 9; sum += part; }
     sum
 }
+// Everything between two waits is in the loops themselves.
+func routine(n: int): f32 {
+    let foe = Foe(0.5);
+    let corners: list<f32> = [1.0, 4.0, 9.0, 16.0];
+    var at = vec2(0.0, 0.0);
+    var goal: int = 0;
+    var before: f32 = 0.0;
+    var turn: int = 0;
+    while (turn < n) {
+        let far = corners[goal] - at.x;
+        let was = before;
+        for (i in 0..goal + 3) { at += vec2(far * 0.1, i as f32); before += at.y * 0.25; }
+        if (at.x > 2.0) { goal = (goal + 1) % 4; if (goal == 2) { turn += 1; continue; } }
+        foe.x += far;
+        await 1fr;
+        // Values from before the wait and of the round before.
+        at = vec2(at.y - was, at.x + far);
+        if (before > 40.0) { before -= 40.0; await 2fr; before += far; }
+        turn += 1;
+        if (foe.x > 1000.0) { break; }
+    }
+    at.x + at.y * before + foe.x
+}
+func grid(n: int): int {
+    var sum: int = 0;
+    var last: int = 1;
+    for (y in 0..n) {
+        let row = y * 10 + last;
+        for (x in 0..n) {
+            let cell = row + x;
+            for (k in 0..4) { sum += cell * k - sum / 7; }
+            if ((x + y) % 3 == 1) { await 1fr; last = cell; }
+            sum += cell - last;
+        }
+        last += row;
+    }
+    sum + last
+}
+// The interpreter gets to the second loop, which waits for nothing.
+func behind(n: int): int {
+    await 1fr;
+    var sum: int = 0;
+    var low: int = 1000;
+    for (i in 0..n) { let v = (i * 37 + sum) % 101; if (v < low) { low = v; } sum += v; }
+    sum * 1000 + low
+}
+func mixed(n: int, start: dynamic): dynamic {
+    var best: dynamic = null;
+    var heat: f32 = 0.0;
+    var sum = start;
+    let name = "x";
+    for (i in 0..n) {
+        sum = sum + i;
+        if (best == null || i % 2 == 0) { best = Foe(i as f32); }
+        for (k in 0..3) { best.move(0.5); sum = sum + k; }
+        let left = await best.strike(i);
+        if (name == "x") { sum = sum + left; }
+        await 1fr;
+        best.x += 1.0;
+        for (k in 0..4) { for (j in 0..3) { heat += (k as f32) * 0.5 + (j as f32) - heat * 0.125; } if (heat > 20.0) { heat = heat * 0.25 - 1.0; } }
+        heat = heat * 1.5 + 2.0 - (i as f32) * 0.125;
+        if (heat < 0.0) { heat += 3.0; }
+    }
+    sum + heat
+}
+func fails_later(n: int): int {
+    let l: list<int> = [1, 2, 3];
+    var sum: int = 0;
+    for (i in 0..n) {
+        await 1fr;
+        for (k in 0..5) { sum += l[i] * k; }
+    }
+    sum
+}
+// The frames of the caller wait as well, and get back at the next round.
+func both(n: int): int {
+    var sum: int = 0;
+    for (i in 0..n) { sum += grid(i) % 1000; for (k in 0..6) { sum += k * i; } }
+    sum
+}
 func untyped(n: dynamic): dynamic {
     var sum = 0;
     for (i in 0..n) { sum += i * i; if (i == 3) { await wait(1fr); } }
@@ -107,6 +187,13 @@ fn calls() -> Vec<(&'static str, Vec<Arg>)> {
         ("maybe", vec![int(6)]),
         ("untyped", vec![int(3)]),
         ("untyped", vec![int(7)]),
+        ("routine", vec![int(12)]),
+        ("grid", vec![int(4)]),
+        ("behind", vec![int(9)]),
+        ("mixed", vec![int(5), int(3)]),
+        ("mixed", vec![int(4), f32(0.5)]),
+        ("fails_later", vec![int(5)]),
+        ("both", vec![int(4)]),
     ]
 }
 
@@ -213,11 +300,18 @@ fn waiting() -> [Development; 2] {
 fn what_waits_goes_on_like_the_interpreter() {
     for t in waiting() {
         let mut vms = t.vms(Limits::default());
-        let mut waits = Vec::new();
+        let (mut waits, mut joined) = (Vec::new(), Vec::new());
         for (name, args) in calls() {
+            let before = vms[1].joined();
             waits.push(to_the_end(&t, &mut vms, name, &args, "").0);
+            joined.push(vms[1].joined() - before);
         }
-        assert_eq!(waits, [0, 1, 2, 0, 1, 6, 0, 1, 1, 2, 0, 1, 1, 1, 0, 2]);
+        assert_eq!(
+            waits,
+            [
+                0, 1, 2, 0, 1, 6, 0, 1, 1, 2, 0, 1, 1, 1, 0, 2, 14, 5, 1, 7, 5, 4, 5
+            ]
+        );
         for name in [
             "sometimes",
             "fight",
@@ -233,6 +327,10 @@ fn what_waits_goes_on_like_the_interpreter() {
             let id = t.program.lookup(PATH, name).unwrap();
             assert_eq!(t.jit.unsupported(id), None, "{name}");
         }
+        let names = ["routine", "grid", "behind", "mixed", "fails_later", "both"];
+        let ways = names.map(|name| t.jit.joins(t.program.lookup(PATH, name).unwrap()));
+        assert_eq!(ways, [2, 1, 1, 1, 1, 1]);
+        assert_eq!(joined[16..], [14, 5, 1, 5, 4, 4, 7]);
     }
 }
 

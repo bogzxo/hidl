@@ -23,7 +23,7 @@ type Script = (
     &'static [&'static str],
     &'static [&'static str],
 );
-const SCRIPTS: [Script; 5] = [
+const SCRIPTS: [Script; 6] = [
     (
         include_str!("sessions/mix.hor"),
         &[
@@ -52,6 +52,11 @@ const SCRIPTS: [Script; 5] = [
         include_str!("sessions/timers.hor"),
         &["beats", "n == 2", "sum > 9", "i", "beats % 2 == 0"],
         &["beats", "n", "sum", "i", "at", "row"],
+    ),
+    (
+        include_str!("sessions/routine.hor"),
+        &["beats", "goal == 2", "sum > 9", "i", "turn % 2 == 0", "foe.x"],
+        &["beats", "goal", "sum", "turn", "at", "far", "foe"],
     ),
     (
         include_str!("sessions/world.hor"),

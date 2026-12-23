@@ -15,6 +15,7 @@
 //! such values.
 
 use crate::awaits::Awaits;
+use crate::joins::{self, Join, Source};
 use crate::backend::math::width;
 use crate::making::{Making, Recipe as MakingRecipe};
 use crate::routes::reads;
@@ -439,6 +440,9 @@ pub struct ModulePlan {
     /// What compiles of the functions that end in the interpreter, see
     /// [`crate::leaves`].
     pub bodies: BTreeMap<FnId, Function>,
+    /// Ways into the middle of functions. Their numbers follow those of the
+    /// program's own functions, and they are among [`Self::functions`].
+    pub joins: BTreeMap<FnId, Join>,
     /// The number of the first block of each function, if compiled code counts
     /// how often it enters a block, see [`hidl_runtime::vm::block_offsets`].
     pub blocks: Option<Vec<u32>>,
@@ -618,15 +622,23 @@ impl ModulePlan {
                 }
             }
         }
-        let uses_core = functions
-            .values()
-            .flat_map(|p| &p.kinds)
-            .any(|k| matches!(k, Kind::Core(_)));
         let receivers = functions
             .keys()
             .copied()
             .filter(|&id| shared.captures_receiver(id))
             .collect();
+        let mut joins = BTreeMap::new();
+        if exits {
+            for (join, plan) in shared.joins(&functions) {
+                let id = FnId((mir.functions.len() + joins.len()) as u32);
+                functions.insert(id, plan);
+                joins.insert(id, join);
+            }
+        }
+        let uses_core = functions
+            .values()
+            .flat_map(|p| &p.kinds)
+            .any(|k| matches!(k, Kind::Core(_)));
         Self {
             receivers,
             layouts: shared.layouts,
@@ -635,6 +647,7 @@ impl ModulePlan {
             uses_core,
             exits,
             bodies,
+            joins,
             blocks: None,
             bounds: BTreeMap::new(),
             constants: shared.constants,
@@ -908,7 +921,14 @@ const BOUND_LIMIT: u32 = 2000;
 impl ModulePlan {
     /// What compiles of a function.
     pub fn body<'a>(&'a self, mir: &'a Module, id: FnId) -> &'a Function {
+        if let Some(join) = self.joins.get(&id) {
+            return &join.body;
+        }
         self.bodies.get(&id).unwrap_or(&mir.functions[id])
+    }
+    /// The function of the program that `id` is a part of.
+    pub fn source(&self, id: FnId) -> FnId {
+        self.joins.get(&id).map_or(id, |join| join.function)
     }
     /// Steps of all instructions of `f` and of the calls that do not look at
     /// the budget themselves.
@@ -959,7 +979,10 @@ impl ModulePlan {
             });
             let known = me.calls.iter().all(|c| self.bounds.contains_key(c));
             let steps = self.steps(program.mir(), me, f);
-            if self.exits && !loops && !me.foreign && known && steps <= BOUND_LIMIT {
+            if self.exits
+                && !self.joins.contains_key(&id)
+                && !loops
+                && !me.foreign && known && steps <= BOUND_LIMIT {
                 self.bounds.insert(id, steps);
             }
         }
@@ -1145,6 +1168,118 @@ impl Shared<'_> {
             .sum();
         if words > WORDS {
             return Err("too many arguments".into());
+        }
+        Ok(plan)
+    }
+
+    /// The ways back into functions that leave the rest to the interpreter.
+    fn joins(&self, functions: &BTreeMap<FnId, FnPlan>) -> Vec<(Join, FnPlan)> {
+        let mut out = Vec::new();
+        for (id, f) in self.mir.functions.iter() {
+            if self.mir.initializers.contains(&id) || self.program.is_thread_function(id) {
+                continue;
+            }
+            let waits = |i: Inst| self.awaits.call(self.program, f, &f.insts[i]);
+            let places = joins::places(f, waits);
+            if places.is_empty() {
+                continue;
+            }
+            let cut = crate::leaves::cut(f);
+            let mut read = BTreeMap::new();
+            if let Some(entry) = self.program.entry(id) {
+                let shown = shown(self.program, id).into_iter();
+                read = shown.map(|v| (entry.homes[v.0 as usize], v)).collect();
+            }
+            let shown = |pc: u32| {
+                let locals = self.program.symbols().map(|s| s.locals(id, pc));
+                let locals = locals.iter().flat_map(|locals| locals.values());
+                locals.filter_map(|local| read.get(&local.reg).copied()).collect()
+            };
+            for (block, at) in places {
+                let source = Source {
+                    id,
+                    f,
+                    cut: cut.as_ref().unwrap_or(f),
+                    kinds: functions.get(&id).map(|plan| &plan.kinds[..]),
+                    shown: &shown,
+                };
+                let Some(join) = joins::join(source, block, at) else {
+                    continue;
+                };
+                let known = functions.get(&id);
+                let wild = known.map_or(self.host_facing(f), |plan| plan.wild);
+                let plan = self.join_plan(&join, known, wild, functions);
+                let plan = match plan {
+                    Err(_) if !wild => self.join_plan(&join, known, true, functions),
+                    plan => plan,
+                };
+                if let Ok(plan) = plan {
+                    out.push((join, plan));
+                }
+            }
+        }
+        out
+    }
+    /// `known` is the plan of the whole function.
+    fn join_plan(
+        &self,
+        join: &Join,
+        known: Option<&FnPlan>,
+        wild: bool,
+        functions: &BTreeMap<FnId, FnPlan>,
+    ) -> Checked<FnPlan> {
+        let f = &join.body;
+        let shown = shown(self.program, join.function);
+        let ours = join.values.iter().zip(0..);
+        let ours = ours.filter(|(of, _)| shown.contains(of));
+        let mut plan = FnPlan {
+            wild,
+            shown: ours.map(|(_, v)| Value(v)).collect(),
+            ..FnPlan::default()
+        };
+        for (&ty, v) in f.params.iter().zip(&join.takes) {
+            let found = known.map(|plan| &plan.kinds[v.0 as usize]);
+            plan.params.push(match (self.layouts.ty(ty), found) {
+                (Some(ty), _) | (None, Some(&Kind::Val(ty, false))) => ty,
+                _ if wild && !matches!(ty, MirType::Cell(_)) => Ty::Any,
+                _ => return Err(format!("a value of type {ty:?}")),
+            });
+        }
+        for &c in &f.captures {
+            let ty = self.mir.cells[c].ty;
+            plan.captured.push(match self.layouts.ty(ty) {
+                _ if self.written[c.0 as usize] => {
+                    return Err("captures a variable that changes".into());
+                }
+                Some(ty) => ty,
+                None if wild => Ty::Any,
+                None => return Err(format!("a captured variable of type {ty:?}")),
+            });
+        }
+        let taken = plan.params.iter().chain(&plan.captured);
+        if taken.map(|&t| words(t)).sum::<usize>() > WORDS {
+            return Err("too many values".into());
+        }
+        // Nothing calls it, so it has no number yet.
+        let id = FnId(u32::MAX);
+        let results = functions.iter().map(|(&id, plan)| {
+            let kind = plan.result.map_or(Kind::Null, |(ty, null)| Kind::Val(ty, null));
+            (id, kind)
+        });
+        let mut results: BTreeMap<FnId, Kind> = results.collect();
+        results.insert(id, self.declared_result(join.function, &plan));
+        plan.result = match self.infer(id, f, &mut plan, &results)? {
+            Kind::Null | Kind::Never => None,
+            Kind::Val(ty, nullable) => Some((ty, nullable)),
+            kind => return Err(format!("returns {}", describe(&kind))),
+        };
+        if wild && !known.is_some_and(|plan| plan.wild) && !self.worth_it(f, &plan) {
+            return Err("too little with types".into());
+        }
+        for called in plan.calls.iter().filter_map(|id| functions.get(id)) {
+            plan.enters_vm |= called.enters_vm;
+            plan.foreign |= called.foreign;
+            plan.math |= called.math;
         }
         Ok(plan)
     }

@@ -1,0 +1,42 @@
+var beats = 0;
+class Foe(start: f32) {
+  var x: f32 = start;
+  func move(by: f32): f32 {
+    this.x += by;
+    return this.x;
+  }
+}
+func patrol(n: int): f32 {
+  let foe = Foe(0.5);
+  let corners: list<f32> = [1.0, 4.0, 9.0, 16.0];
+  var at: f32 = 0.0;
+  var goal = 0;
+  var turn = 0;
+  while (turn < n) {
+    let far = corners[goal] - foe.x;
+    for (i in 0..goal + 6) {
+      at += far * 0.25;
+      if (at > 5.0) at -= 4.5;
+    }
+    if (at > 2.0) goal = (goal + 1) % 4;
+    foe.move(at * 0.1);
+    beats += 1;
+    await wait(1fr);
+    var sum = 0;
+    for (k in 0..5) {
+      sum += k * turn;
+    }
+    foe.x += sum as f32;
+    turn += 1;
+  }
+  return foe.x + at;
+}
+func main(): int {
+  let x = await patrol(7);
+  var sum = 0;
+  for (i in 0..3) {
+    sum += i * beats;
+  }
+  println($"end {x} {sum}");
+  return sum % 90;
+}

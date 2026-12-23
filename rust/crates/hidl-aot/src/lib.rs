@@ -579,7 +579,8 @@ impl LoadedAotImage {
 
         Ok(Self {
             program_digest,
-            native_functions: entries.len(),
+            // Without the ways into the middle of one.
+            native_functions: entries.len() - tables.joins.len().min(entries.len()),
             // SAFETY: the image was written by `compile_aot_image` for this
             // program, and the mapping moves into the code that points at it.
             code: Arc::new(unsafe {

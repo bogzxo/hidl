@@ -259,6 +259,8 @@ pub struct Vm {
     regs: Vec<Value>,
     scratch: Vec<Value>,
     suspended: Vec<Suspension>,
+    /// Where a suspension was last, by the slot of its handle. Only a guess.
+    suspended_at: Vec<u32>,
     timer_frames: u64,
     timer_nanos: u64,
     timer_deadlines: BTreeMap<u32, (u32, u64)>,
@@ -348,6 +350,7 @@ impl Vm {
             regs: vec![],
             scratch: vec![],
             suspended: vec![],
+            suspended_at: vec![],
             timer_frames: 0,
             timer_nanos: 0,
             timer_deadlines: BTreeMap::new(),
@@ -887,15 +890,28 @@ impl Vm {
             .map(Value::Coroutine)
     }
     pub fn waiting_on(&self, h: Handle<Coroutine>) -> Option<Handle<Coroutine>> {
-        self.suspended
-            .iter()
-            .find(|s| s.handle == h)
-            .map(|s| s.waiting)
+        Some(self.suspended[self.suspension(h)?].waiting)
+    }
+    /// The place of a suspension. A game may have thousands of them.
+    fn suspension(&self, h: Handle<Coroutine>) -> Option<usize> {
+        let guess = self.suspended_at.get(h.key.slot as usize);
+        let is = |&n: &usize| self.suspended.get(n).is_some_and(|s| s.handle == h);
+        let guess = guess.map(|&n| n as usize).filter(is);
+        guess.or_else(|| self.suspended.iter().position(|s| s.handle == h))
+    }
+    fn suspension_moved(&mut self, to: usize) {
+        let Some(moved) = self.suspended.get(to) else {
+            return;
+        };
+        let slot = moved.handle.key.slot as usize;
+        if self.suspended_at.len() <= slot {
+            self.suspended_at.resize(slot + 1, 0);
+        }
+        self.suspended_at[slot] = to as u32;
     }
     /// How many frames wait with an entry that suspended.
     pub fn suspended_depth(&self, h: Handle<Coroutine>) -> Option<usize> {
-        let s = self.suspended.iter().find(|s| s.handle == h)?;
-        Some(s.frames.len())
+        Some(self.suspended[self.suspension(h)?].frames.len())
     }
     fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Host<Value> {
         if self.native.nested > 0 && self.keeps_frames() {
@@ -924,6 +940,7 @@ impl Vm {
                     frames: std::mem::take(&mut self.frames),
                     handlers: std::mem::take(&mut self.handlers),
                 });
+                self.suspension_moved(self.suspended.len() - 1);
                 self.register_timer_waiter(handle, waiting);
                 if let Some(task) = task {
                     self.concurrency.task_waiters.push((handle, task));
@@ -940,11 +957,7 @@ impl Vm {
     }
     fn complete(&mut self, h: Handle<Coroutine>, value: Option<Value>) -> Host<Value> {
         self.ready()?;
-        let n = self
-            .suspended
-            .iter()
-            .position(|s| s.handle == h)
-            .ok_or(Trap::StaleHandle)?;
+        let n = self.suspension(h).ok_or(Trap::StaleHandle)?;
         let data = self.heap.coroutine(h)?;
         let waiting = self.suspended[n].waiting;
         self.heap.coroutine(waiting)?;
@@ -972,6 +985,7 @@ impl Vm {
         self.regs.clone_from(&data.stack);
         self.heap.release(&Value::Coroutine(h))?;
         let suspension = self.suspended.swap_remove(n);
+        self.suspension_moved(n);
         self.unregister_timer_waiter(h);
         self.frames = suspension.frames;
         self.handlers = suspension.handlers;
@@ -995,6 +1009,7 @@ impl Vm {
         }
         self.regs[output] = value;
         self.frames.last_mut().unwrap().pc += 1;
+        self.native.resumed = true;
         self.run(&program)
     }
     /// Unwind a recoverable fault to the innermost `try` handler: drop the
@@ -1141,6 +1156,30 @@ impl Vm {
                 };
             }
             attend!();
+            // Compiled code took over the frame, up to its end or up to here.
+            macro_rules! joined {
+                ($done:expr) => {
+                    match $done {
+                        native::Entered::Value(result) => {
+                            let Some(caller) = self.frames.last_mut() else {
+                                return Ok(result);
+                            };
+                            let (Code::Eval { dst, .. } | Code::CallStatic { dst, .. }) =
+                                table[caller.function.0 as usize].code[caller.pc as usize]
+                            else {
+                                unreachable!()
+                            };
+                            self.regs[caller.base + dst as usize] = result;
+                            caller.pc += 1;
+                            continue 'frames;
+                        }
+                        _ => match self.take_over(p) {
+                            Some(end) => return end,
+                            None => continue 'frames,
+                        },
+                    }
+                };
+            }
             macro_rules! backedge {
                 ($from:expr) => {
                     if pc <= $from {
@@ -1148,8 +1187,16 @@ impl Vm {
                             stop!(Reason::Cancelled)
                         }
                         attend!();
+                        if BOUNDED && self.native.joins && let Some(done) = self.join_native(pc) {
+                            joined!(done);
+                        }
                     }
                 };
+            }
+            if BOUNDED && std::mem::take(&mut self.native.resumed) && self.native.joins {
+                if let Some(done) = self.join_native(pc) {
+                    joined!(done);
+                }
             }
             #[cfg(feature = "debugger")]
             let looks = self.looks(id);

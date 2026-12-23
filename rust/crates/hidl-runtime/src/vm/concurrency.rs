@@ -686,7 +686,7 @@ impl Vm {
         while self.status == Status::Ready
             && let Some((waiter, task_id)) = due.next()
         {
-            if !self.suspended.iter().any(|s| s.handle == waiter) {
+            if self.suspension(waiter).is_none() {
                 continue;
             }
             self.concurrency.current_owner = owner_of(waiter);

@@ -35,10 +35,9 @@ Exits replace four separate mechanisms:
 - **Instructions without machine code.** The function can compile up to such
   an instruction and leave there, where today it does not compile at all.
 
-There is no way back into the middle of a compiled function. A function that
-left continues in the VM until it returns, and its next call is compiled
-again. If a long loop turns out to need more, an entry at the loop is the
-next step.
+A function that left continues in the VM until it returns, and its next call
+is compiled again. A routine that waits in a loop never returns, so such a
+function has ways back into its middle. See waiting.
 
 Release keeps its short fault paths. The backend is the same, and one flag
 decides about exits, so an image does not grow.
@@ -323,6 +322,17 @@ everything that calls it.
   value.
 - What a call left behind when it waits is put aside by the interpreter that
   runs below the compiled code, with every frame up to there.
+- What handed its frame over has *ways back* (`joins.rs`), at most eight in a
+  function. One is behind each `await` in a loop, one at the head of a loop the
+  interpreter may be in after a wait. The rest of the function from there on is
+  a function of its own. It takes the values that are still needed from the
+  registers, and where a value may come from before the way in or from the last
+  round, the block gets a parameter for it. Instructions, homes and counts are
+  those of the original. The VM looks for a way when it goes on after a wait and
+  at every loop edge. There is none for less than about 40 instructions without
+  a loop, because going there and back costs about 300 ns. A way that keeps
+  handing the frame back at once is left out for a while. A frame with a
+  breakpoint or one that is stepped through takes no way back.
 
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to
@@ -330,4 +340,4 @@ enough. `tiers/routes.rs` does the same for routes, with hosts that fail, give
 other types or change what the script holds, and `tiers/making.rs` compares
 the instances, with every budget and with heaps that are too full.
 `tiers/waits.rs` compares every wait of a call, the frames put aside and what
-runs after it. The other tests of the tiers run in Dev and Debug as well.
+runs after it, and checks that the ways back are taken. The other tests of the tiers run in Dev and Debug as well.

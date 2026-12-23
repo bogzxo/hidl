@@ -58,6 +58,15 @@ pub(crate) fn before(inst: &InstData, set: &mut Set) {
 
 /// The values each block leaves to the ones behind it.
 pub(crate) fn live_out(f: &Function, order: &[Block]) -> BTreeMap<Block, Set> {
+    live_and(f, order, |_, _, _| {}).0
+}
+/// The same, and the values each block is given. `looks` adds those something
+/// else reads at a place of a block.
+pub(crate) fn live_and(
+    f: &Function,
+    order: &[Block],
+    looks: impl Fn(Block, usize, &mut Set),
+) -> (BTreeMap<Block, Set>, BTreeMap<Block, Set>) {
     let empty = Set::new(f.values.len());
     let mut out: BTreeMap<Block, Set> = order.iter().map(|&b| (b, empty.clone())).collect();
     let mut into = out.clone();
@@ -75,10 +84,11 @@ pub(crate) fn live_out(f: &Function, order: &[Block]) -> BTreeMap<Block, Set> {
                 out.insert(b, set.clone());
             }
             before_end(f, b, &mut set);
-            data.insts
-                .iter()
-                .rev()
-                .for_each(|&i| before(&f.insts[i], &mut set));
+            looks(b, data.insts.len(), &mut set);
+            for (at, &i) in data.insts.iter().enumerate().rev() {
+                before(&f.insts[i], &mut set);
+                looks(b, at, &mut set);
+            }
             data.params.iter().for_each(|&p| set.remove(p));
             if into[&b] != set {
                 into.insert(b, set);
@@ -86,7 +96,7 @@ pub(crate) fn live_out(f: &Function, order: &[Block]) -> BTreeMap<Block, Set> {
             }
         }
         if !changed {
-            return out;
+            return (out, into);
         }
     }
 }
@@ -95,8 +105,9 @@ pub(crate) fn live_out(f: &Function, order: &[Block]) -> BTreeMap<Block, Set> {
 /// compiled gets to one of its own, which is behind a [`Op::TryEnter`].
 pub(crate) const END: Op = Op::TryLeave;
 
-/// The first instruction of a block that only the interpreter runs.
-fn leaves(f: &Function, block: Block) -> Option<usize> {
+/// The first instruction of a block that only the interpreter runs, from `from`
+/// on.
+pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
     let insts = &f.blocks[block].insts;
     let awaited = |i: Inst| {
         insts.iter().any(|&y| {
@@ -105,13 +116,14 @@ fn leaves(f: &Function, block: Block) -> Option<usize> {
                 && origin(f, inst.args[0]).is_some_and(|of| of.result == f.insts[i].result)
         })
     };
-    let at = insts.iter().position(|&i| match f.insts[i].op {
+    let at = insts[from..].iter().position(|&i| match f.insts[i].op {
         Op::TryYield | Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::ParMap(_) => {
             true
         }
         Op::Wait | Op::WaitWithin => awaited(i),
         _ => false,
-    })?;
+    });
+    let at = from + at?;
     // The constants in front of it as well, how long to wait most often.
     let constant = |i: &&Inst| {
         matches!(
@@ -119,11 +131,16 @@ fn leaves(f: &Function, block: Block) -> Option<usize> {
             Op::Measure(..) | Op::Int(_) | Op::Box | Op::Literal(..) | Op::Copy
         )
     };
-    Some(at - insts[..at].iter().rev().take_while(constant).count())
+    Some(at - insts[from..at].iter().rev().take_while(constant).count())
 }
 
 /// The blocks that lead to one of `from` without passing `head`.
-fn within(f: &Function, order: &[Block], head: Block, from: &[Block]) -> BTreeSet<Block> {
+pub(crate) fn within(
+    f: &Function,
+    order: &[Block],
+    head: Block,
+    from: &[Block],
+) -> BTreeSet<Block> {
     let mut inside = BTreeSet::from([head]);
     let mut open = from.to_vec();
     while let Some(b) = open.pop() {
@@ -134,7 +151,7 @@ fn within(f: &Function, order: &[Block], head: Block, from: &[Block]) -> BTreeSe
     }
     inside
 }
-fn edges(f: &Function, block: Block) -> &[Edge] {
+pub(crate) fn edges(f: &Function, block: Block) -> &[Edge] {
     f.blocks[block].end.as_ref().expect("planned").term.edges()
 }
 
@@ -200,15 +217,22 @@ pub(crate) fn bodies(mir: &Module) -> BTreeMap<FnId, Function> {
 /// `None` for a function that has no such instruction, and for one that is not
 /// worth it.
 fn body(f: &Function) -> Option<Function> {
+    let mut out = cut(f)?;
+    forget(&mut out);
+    worth(f, &out).then_some(out)
+}
+/// The body of a function that has such an instruction, worth it or not. What
+/// comes behind the instruction is still there, for the ways back to it.
+pub(crate) fn cut(f: &Function) -> Option<Function> {
     let order = crate::plan::reverse_postorder(f);
-    if !order.iter().any(|&b| leaves(f, b).is_some()) {
+    if !order.iter().any(|&b| leaves(f, b, 0).is_some()) {
         return None;
     }
     let mut out = f.clone();
     let live = live_out(f, &order);
     for &b in &order {
         let data = &f.blocks[b];
-        let Some(at) = leaves(f, b) else {
+        let Some(at) = leaves(f, b, 0) else {
             continue;
         };
         let mut needs = live[&b].clone();
@@ -224,20 +248,20 @@ fn body(f: &Function) -> Option<Function> {
         // Nothing gets there.
         block.end.as_mut()?.term = Term::Trap(TrapKind::TypeCheck);
     }
-    if !worth(f, &out) {
-        return None;
-    }
-    let order = crate::plan::reverse_postorder(&out);
-    // What is left of the rest is not looked at by its place.
+    Some(out)
+}
+/// Drop the instructions nothing gets to, which some look at without their
+/// place.
+pub(crate) fn forget(f: &mut Function) {
+    let order = crate::plan::reverse_postorder(f);
     let kept: BTreeSet<Inst> = order
         .iter()
-        .flat_map(|&b| out.blocks[b].insts.iter().copied())
+        .flat_map(|&b| f.blocks[b].insts.iter().copied())
         .collect();
-    for (i, inst) in out.insts.iter_mut() {
+    for (i, inst) in f.insts.iter_mut() {
         if !kept.contains(&i) {
             inst.op = Op::Null;
             inst.args.clear();
         }
     }
-    Some(out)
 }

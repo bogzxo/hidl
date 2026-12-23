@@ -69,9 +69,16 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn open_exits(&mut self, steps: V) {
         let mut offsets = Vec::with_capacity(self.f.blocks.len());
         let mut pc = 0;
-        for data in self.mir.functions[self.id].blocks.values() {
+        for data in self.mir.functions[self.source].blocks.values() {
             offsets.push(pc);
             pc += data.insts.len() as u32 + 1;
+        }
+        let mut steps = steps;
+        if let Some(join) = self.join {
+            offsets.push(join.pc);
+            // Its first block does not count.
+            let own = self.f.blocks[Block(0)].insts.len() as i64 + 1;
+            steps = self.b.ins().iadd_imm_s(steps, -own);
         }
         self.exits = Some(Exits {
             offsets,
@@ -86,13 +93,21 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         });
     }
 
-    /// The instructions that allocate something in the interpreter, which
-    /// compiled code does by itself.
-    pub(super) fn makes(&self) -> impl Iterator<Item = u32> {
-        let mut pc = 0;
+    /// The instructions that allocate something in the interpreter, and whether
+    /// compiled code does it by itself.
+    pub(super) fn makes(&self) -> impl Iterator<Item = (u32, bool)> {
         let mut makes = Vec::new();
-        for (block, whole) in self.mir.functions[self.id].blocks.iter() {
+        let offsets = &self
+            .exits
+            .as_ref()
+            .expect("counting code has exits")
+            .offsets;
+        for &block in self.order.keys() {
+            if self.join.is_some() && block == Block(0) {
+                continue;
+            }
             let data = &self.f.blocks[block];
+            let pc = offsets[block.0 as usize];
             for (&i, at) in data.insts.iter().zip(pc..) {
                 let op = &self.f.insts[i].op;
                 let one = matches!(
@@ -107,11 +122,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         | Op::NewCell(_)
                         | Op::Closure(_)
                 );
-                if one && !self.me.dynamic.contains(&i) && !self.on_route(i) {
-                    makes.push(at);
+                if one {
+                    makes.push((at, !self.me.dynamic.contains(&i) && !self.on_route(i)));
                 }
             }
-            pc += whole.insts.len() as u32 + 1;
         }
         makes.into_iter()
     }
@@ -126,7 +140,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         exits.count = Count { steps, since: 0 };
         exits.block = block;
         (exits.at, exits.from, exits.to) = (0, 0, None);
-        if block == Block(0) && !self.plan.bounds.contains_key(&self.id) {
+        let first = self.join.map_or(Block(0), |join| join.start);
+        if block == first && !self.plan.bounds.contains_key(&self.id) {
             self.check_steps();
         }
     }
@@ -277,7 +292,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         let exits = self.exits.as_ref().expect("steps are counted");
         if let Some(&i) = self.f.blocks[exits.block].insts.get(exits.at) {
-            let at = self.iconst((u64::from(self.id.0) << 32 | u64::from(i.0)) as i64);
+            let i = self.join.map_or(i, |join| join.insts[i.0 as usize]);
+            let at = self.iconst((u64::from(self.source.0) << 32 | u64::from(i.0)) as i64);
             self.set_context(at, field::AT);
         }
     }
@@ -348,10 +364,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let offsets = std::mem::take(&mut exits.offsets);
         let entry = self
             .program
-            .entry(self.id)
+            .entry(self.source)
             .expect("a function of the program");
         // The interpreter goes on in the whole function.
-        let f = &self.mir.functions[self.id];
+        let f = &self.mir.functions[self.source];
         let out = live_out(f, &reverse_postorder(f));
         let leave = self.b.create_block();
         self.b.set_cold_block(leave);
@@ -364,14 +380,19 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let mut at = (Block(0), 0);
         let mut first = true;
         while let Some(exit) = pending.pop() {
-            let data = &f.blocks[exit.block];
+            // Where that is in the whole function.
+            let (block, from) = match self.join {
+                Some(join) if exit.block == join.start => join.rest,
+                _ => (exit.block, 0),
+            };
+            let data = &f.blocks[block];
             if first || at.0 != exit.block {
-                live = out[&exit.block].clone();
-                before_end(f, exit.block, &mut live);
+                live = out[&block].clone();
+                before_end(f, block, &mut live);
                 at = (exit.block, data.insts.len());
                 first = false;
             }
-            while at.1 > exit.at {
+            while at.1 > from + exit.at {
                 at.1 -= 1;
                 before(&f.insts[data.insts[at.1]], &mut live);
             }
@@ -382,21 +403,23 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let pc = offsets[exit.block.0 as usize] + exit.at as u32;
             let mut kept = live.clone();
             if let Some(symbols) = self.program.symbols() {
-                let locals = symbols.locals(self.id, pc);
+                let locals = symbols.locals(self.source, pc);
                 let read: BTreeSet<u32> = locals.values().map(|local| local.reg).collect();
-                let shown = self.me.shown.iter();
-                shown
-                    .filter(|v| read.contains(&entry.homes[v.0 as usize]))
-                    .for_each(|&v| kept.insert(v));
+                let homes = entry.homes.iter().zip(0..);
+                homes
+                    .filter(|(home, _)| read.contains(home))
+                    .for_each(|(_, v)| kept.insert(Value(v)));
             }
             for v in kept.iter() {
+                let home = entry.homes[v.0 as usize];
+                let v = self.join.map_or(v, |join| join.version(exit.block, v));
                 if let Some(kept) = self.keep(v, room, &mut words) {
-                    values.push((entry.homes[v.0 as usize], kept, self.loose[v.0 as usize]));
+                    values.push((home, kept, self.loose[v.0 as usize]));
                 }
             }
             self.exit_table.words = self.exit_table.words.max(words);
             self.exit_table.exits.push(Exit {
-                function: self.id,
+                function: self.source,
                 pc,
                 values,
             });

@@ -25,7 +25,7 @@ use crate::plan::{
 use hidl_compiler::mir::{
     BufferElem, Element, FnId, Global, Inst, SpatialOp, TrapKind, Type as MirType,
 };
-use hidl_compiler::{Program, Site};
+use hidl_compiler::{Program, Site, bytecode::Reg};
 use hidl_runtime::{
     Cell, Closure, Handle, Known, Object, RECORD_TAG, Text, Value, Vm,
     vm::{
@@ -192,7 +192,7 @@ pub(crate) fn object_tag() -> u8 {
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
 /// version 9 the debugger, version 10 the counts.
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -444,6 +444,22 @@ pub struct Tables {
     pub counts: bool,
     /// See [`NativeTier::makes`].
     pub makes: Vec<(FnId, u32)>,
+    /// See [`NativeTier::joins`].
+    pub joins: Vec<JoinEntry>,
+}
+
+/// A way into the middle of a function.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinEntry {
+    pub function: FnId,
+    /// The instruction it starts with.
+    pub pc: u32,
+    /// Its number among the signatures.
+    pub id: FnId,
+    /// The registers its parameters are in.
+    pub takes: Vec<Reg>,
+    /// How many of the last ones hold a cell with the parameter in it.
+    pub cells: usize,
 }
 
 fn put_u32(out: &mut Vec<u8>, n: usize) {
@@ -820,6 +836,15 @@ impl Tables {
         }
         put_u32(out, self.routes.len());
         self.routes.iter().for_each(|route| put_route(out, route));
+        put_u32(out, self.joins.len());
+        for join in &self.joins {
+            put_u32(out, join.function.0 as usize);
+            put_u32(out, join.pc as usize);
+            put_u32(out, join.id.0 as usize);
+            put_u32(out, join.cells);
+            put_u32(out, join.takes.len());
+            join.takes.iter().for_each(|&r| put_u32(out, r as usize));
+        }
         put_u32(out, self.exit_words);
         put_u32(out, self.exits.len());
         for exit in &self.exits {
@@ -919,6 +944,20 @@ impl Tables {
         for _ in 0..take_count(input)? {
             out.routes.push(take_route(input)?);
         }
+        for _ in 0..take_count(input)? {
+            let function = FnId(take_u32(input)? as u32);
+            let pc = take_u32(input)? as u32;
+            let id = FnId(take_u32(input)? as u32);
+            let cells = take_u32(input)?;
+            let takes = (0..take_count(input)?).map(|_| Some(take_u32(input)? as Reg));
+            out.joins.push(JoinEntry {
+                function,
+                pc,
+                id,
+                takes: takes.collect::<Option<_>>()?,
+                cells,
+            });
+        }
         out.exit_words = take_u32(input)?;
         for _ in 0..take_count(input)? {
             let function = FnId(take_u32(input)? as u32);
@@ -963,6 +1002,9 @@ pub struct NativeCode {
     uses_core: bool,
     counts: bool,
     makes: Vec<(FnId, u32)>,
+    joins: Vec<JoinEntry>,
+    /// The places of those.
+    places: Vec<(FnId, u32)>,
     /// Whatever keeps the machine code mapped.
     _memory: Box<dyn Any + Send + Sync>,
 }
@@ -993,7 +1035,9 @@ impl NativeCode {
         memory: Box<dyn Any + Send + Sync>,
     ) -> Self {
         let mut entries: Vec<Option<(Entry, Signature)>> = Vec::new();
-        entries.resize_with(program.mir().functions.len(), || None);
+        // Those of the ways into functions are behind them.
+        let own = program.mir().functions.len();
+        entries.resize_with(own + tables.signatures.len(), || None);
         for (id, signature) in tables.signatures {
             if let (Some(&ptr), Some(slot)) = (code.get(&id), entries.get_mut(id.0 as usize)) {
                 // SAFETY: promised by the caller.
@@ -1027,6 +1071,8 @@ impl NativeCode {
             uses_core: tables.uses_core,
             counts: tables.counts,
             makes: tables.makes,
+            places: tables.joins.iter().map(|join| (join.function, join.pc)).collect(),
+            joins: tables.joins,
             _memory: memory,
         }
     }
@@ -1038,6 +1084,9 @@ impl NativeCode {
         steps != 0 && vm.steps().saturating_add(steps) > vm.step_limit()
     }
 
+    pub(crate) fn joins_of(&self, id: FnId) -> usize {
+        self.joins.iter().filter(|join| join.function == id).count()
+    }
     pub fn compiled(&self, id: FnId) -> bool {
         self.entries.get(id.0 as usize).is_some_and(Option::is_some)
     }
@@ -1077,6 +1126,24 @@ impl NativeCode {
         let outcome = self.run(vm, *code, entry, args, closure, counts);
         vm.close_registers(registers);
         outcome
+    }
+
+    /// Go on in the middle of a function, whose registers start at `base`.
+    /// Declines like [`Self::call`].
+    fn join(&self, vm: &mut Vm, join: usize, base: usize) -> NativeOutcome {
+        let join = &self.joins[join];
+        let mut args: SmallVec<[Value; 8]> = SmallVec::new();
+        for (n, &register) in join.takes.iter().enumerate() {
+            let value = vm.register(base + register as usize).clone();
+            args.push(match value {
+                Value::Cell(h) if n + join.cells >= join.takes.len() => match vm.heap().cell(h) {
+                    Ok(content) => content.clone(),
+                    Err(_) => return NativeOutcome::Declined,
+                },
+                value => value,
+            });
+        }
+        self.call(vm, join.id, &args, None)
     }
 
     fn run(
@@ -3271,6 +3338,12 @@ impl NativeTier for Tier {
     }
     fn makes(&self) -> &[(FnId, u32)] {
         &self.code.makes
+    }
+    fn joins(&self) -> &[(FnId, u32)] {
+        &self.code.places
+    }
+    fn join(&self, vm: &mut Vm, join: usize, base: usize) -> NativeOutcome {
+        self.code.join(vm, join, base)
     }
     fn call(
         &self,
