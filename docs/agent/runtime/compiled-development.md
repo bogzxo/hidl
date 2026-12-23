@@ -368,3 +368,21 @@ not be enough gets the call it always got. With counters or a debugger every
 call is one of its own. `tiers/hooks.rs` compares both ways on every machine,
 with instances that end, faults, waits, a step back in time and every kind of
 budget.
+
+**Copying between the world and the scripts.** Scripts see an entity through
+heap objects, its views. The host copies the world into them before the hooks
+and what scripts wrote back after them, and looks only at what somebody
+changed. The heap keeps a list of the watched objects that were written
+(`Heap::watch`, `Heap::take_touched`), and writing the same bits again is no
+change. The scene gives an entity another number whenever its own pose or a
+component may have changed (`World::changed`). A component whose updates
+change nothing says so with `Component::stays_as_it_is`. One that says so and
+is wrong would show scripts an old value.
+
+Whatever makes the lists doubtful empties them: a rewind, a reload, entities
+that come or go. Then the next tick looks at everything. A host with
+`look_at_everything(true)` does that in every tick, and the tests compare with
+it (`copying_what_changed_is_the_same_as_copying_everything`, and the debugger
+that stops anywhere). In a debug build the host also compares everything it
+skips. `a_component_that_says_it_stays_as_it_is_does` goes through the
+registry, so a new component is covered.

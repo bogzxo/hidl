@@ -134,7 +134,7 @@ impl Vm {
     pub fn hook_time(&self) -> HookTime {
         HookTime {
             code: self.native.changes,
-            branch: self.heap.branch(),
+            branch: self.heap.timeline(),
             cells: self.heap.cells_set(),
         }
     }
