@@ -343,6 +343,8 @@ WorldEnvironment3D
   detail_error  [Field]  float
   triangle_budget  [Field]  int
   detail_distance  [Field]  float
+  wind_strength  [Field]  float
+  wind_direction  [Field]  float
   enabled  [Field]  bool
 
 ReflectionProbe3D
