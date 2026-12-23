@@ -126,6 +126,8 @@ struct FnSummary {
     ambient: BTreeMap<String, Site>,
     /// Mutable local `var` bindings captured by this lambda/function.
     var_captures: BTreeMap<String, Site>,
+    /// What it uses of the function around it, whether or not it can change.
+    around: BTreeMap<String, Site>,
     /// Direct callees (resolved `Slot` pointing to a `N::Function` / `N::Lambda`).
     callees: BTreeSet<Slot>,
 }
@@ -389,7 +391,17 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         }
         // Check var captures for this frame.
         for cap in &frame.captures {
-            if var_slots.contains(&cap.origin) && !module_var_slots.contains(&cap.origin) {
+            let around = &res.frames[cap.origin.frame];
+            let in_function =
+                matches!(res.files[around.file].ast.nodes[around.owner].kind, N::Function | N::Lambda);
+            if in_function {
+                let b = res.binding(cap.origin);
+                summaries[frame_idx].around.insert(b.name.clone(), b.site);
+            }
+            // A thread gets the values it is called with and nothing else.
+            if in_function && summaries[frame_idx].is_thread
+                || var_slots.contains(&cap.origin) && !module_var_slots.contains(&cap.origin)
+            {
                 let b = res.binding(cap.origin);
                 summaries[frame_idx]
                     .var_captures
@@ -599,11 +611,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                     .error(
                         "C002",
                         format!(
-                            "`thread` lambda cannot capture mutable `var` `{name}`. Pass it as a parameter or `freeze(...)` it first."
+                            "A `thread` function can't use `{name}` from the function around it. Give it a parameter for that."
                         ),
                     )
-                    .with_related_msg(site, "mutable `var` declared here")
-                    .with_help("Bind an immutable `let` copy or pass it as an argument."),
+                    .with_related_msg(site, "declared here")
+                    .with_help("`thread (n: int) => n * 2` takes its value when it is called."),
             );
         }
     }
@@ -643,6 +655,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                             "a `par map` worker",
                             &mut errors,
                         );
+                        report_around(&summaries[fn_frame], site, &mut errors);
                     } else if let Some(r) = ref_by_node.get(&(file_idx, arg_expr))
                         && let Some(target) = res.target(r)
                         && let Some(&fn_frame) = slot_to_fn_frame.get(&target)
@@ -657,6 +670,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                             "a `par map` worker",
                             &mut errors,
                         );
+                        report_around(&summaries[fn_frame], site, &mut errors);
                     }
                 }
             }
@@ -878,6 +892,17 @@ fn check_par_subtree(
         for &c in &n.children {
             stack.push(c);
         }
+    }
+}
+
+/// The function of a `par map` gets one item and nothing else.
+fn report_around(summary: &FnSummary, site: Site, errors: &mut Vec<Diagnostic>) {
+    for (name, &declared) in summary.around.iter().filter(|(name, _)| !summary.var_captures.contains_key(*name)) {
+        errors.push(
+            site.error("C002", format!("The function of a `par map` can't use `{name}` from around it."))
+                .with_related_msg(declared, "declared here")
+                .with_help("Put the value into the items, or fill a `Buffer` in a `par for`, which can use it."),
+        );
     }
 }
 

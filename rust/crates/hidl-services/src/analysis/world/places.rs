@@ -188,8 +188,8 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
 const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
-        "(prefab, at: vec2)",
-        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.position)`.",
+        "(prefab, at)",
+        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.at)`.",
     ),
     (
         "destroy",
