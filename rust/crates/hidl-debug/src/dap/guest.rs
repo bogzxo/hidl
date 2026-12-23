@@ -352,6 +352,7 @@ impl Guest {
                 let stopped = self.is_stopped();
                 let a = &mut self.adapter;
                 a.stops.breaks.clear();
+                a.unmet.clear();
                 a.stops.watches.clear();
                 a.watched = None;
                 a.stops.running = stopped.then_some(Run::Continue);

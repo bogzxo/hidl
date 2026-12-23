@@ -392,6 +392,15 @@ impl Adapter {
         };
         self.data.retain(|_, loc| update(loc));
         self.stops.watches.retain_mut(|w| update(&mut w.target));
+        // A new script may be the one that breakpoints waited for.
+        for (asked, ids) in std::mem::take(&mut self.unmet) {
+            let body = self.set_breakpoints_with(&asked, Some(&ids)).unwrap_or_default();
+            for bp in body["breakpoints"].as_array().into_iter().flatten() {
+                if bp["verified"] == true {
+                    self.event("breakpoint", json!({"reason":"changed","breakpoint":bp}));
+                }
+            }
+        }
     }
 
     /// Fix-and-resume inside the current entry (WP-5.5) for sessions
@@ -942,18 +951,11 @@ impl Adapter {
         if source.len() > SOURCE_LIMIT {
             return Err("source too large".into());
         }
-        let known = self
-            .vm()
-            .program()
-            .mir()
-            .files
-            .values()
-            .filter(|f| paths_match(&path, &f.path))
-            .map(|f| f.path.clone())
-            .collect::<Vec<_>>();
-        let [path] = &known[..] else {
+        let files: Vec<String> = self.vm().program().mir().files.values().map(|f| f.path.clone()).collect();
+        let [file] = paths::find(&path, files.iter().map(String::as_str))[..] else {
             return Err("unknown or ambiguous source".into());
         };
+        let path = &files[file];
         if self.host_travel.is_none() {
             if self.stops.running.is_some() || !matches!(self.tick, Tick::Active | Tick::Once) {
                 return Err("stop the entry before fix-and-resume".into());
