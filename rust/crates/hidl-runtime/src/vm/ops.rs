@@ -500,6 +500,13 @@ impl Vm {
                 Object(h) => Bool(self.is_instance(*h, *class)?),
                 _ => Bool(false),
             },
+            Op::IsRecord(record) => Bool(match get(0) {
+                Object(h) => {
+                    let name = self.program.mir().records.get(*record as usize);
+                    self.heap.object(*h)?.shape().is_some_and(|shape| name.is_some_and(|name| name == shape))
+                }
+                _ => false,
+            }),
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,

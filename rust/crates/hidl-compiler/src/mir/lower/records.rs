@@ -114,6 +114,10 @@ impl Body<'_, '_, '_> {
             } else {
                 s
             };
+            // What is written in the literal sees the `this` around it. Only default values see the new struct.
+            let outside = matches!(item.source, Init::Explicit(_))
+                .then(|| self.receivers.pop())
+                .flatten();
             let value = match item.source {
                 Init::Null => self.emit(Op::Null, &[], Type::Null, span)?,
                 Init::Flag => self.emit(Op::Bool(true), &[], Type::Bool, span)?,
@@ -195,6 +199,7 @@ impl Body<'_, '_, '_> {
                     value
                 }
             };
+            self.receivers.extend(outside);
             self.check_range(field, value, span)?;
             self.receivers
                 .last_mut()

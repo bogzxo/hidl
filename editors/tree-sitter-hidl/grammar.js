@@ -88,8 +88,19 @@ module.exports = grammar({
         "struct",
         field("name", $.identifier),
         optional($.type_params),
-        optional(seq(":", commaSep1($.type_ref))),
-        $.object_body
+        "{",
+        repeat(choice(seq($.struct_field, optional(",")), $.function_decl)),
+        optional("..."),
+        "}"
+      ),
+
+    struct_field: ($) =>
+      seq(
+        repeat($.annotation),
+        field("name", $.identifier),
+        ":",
+        $.type_ref,
+        optional(seq("=", $.expression))
       ),
 
     class_decl: ($) =>

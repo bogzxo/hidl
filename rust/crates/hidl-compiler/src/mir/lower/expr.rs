@@ -668,7 +668,7 @@ impl Body<'_, '_, '_> {
     }
     /// The number an argument is written out as, in both sizes. Nothing if it is
     /// no number, or too large for an `f32`.
-    fn number(&self, id: NodeId) -> Option<(f32, f64)> {
+    pub(super) fn number(&self, id: NodeId) -> Option<(f32, f64)> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
             N::Literal if self.number_literal(id) => {
@@ -734,7 +734,15 @@ impl Body<'_, '_, '_> {
         }
     }
     /// `method` is what the function takes, if it is a method and known which one.
-    fn call(&mut self, callee: Value, c: &[NodeId], method: Option<&classes::Takes>, s: Span) -> Result<Value> {
+    /// `object` is the struct whose function is called, which it gets behind its other values.
+    pub(super) fn call(
+        &mut self,
+        callee: Value,
+        c: &[NodeId],
+        method: Option<&classes::Takes>,
+        object: Option<Value>,
+        s: Span,
+    ) -> Result<Value> {
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
@@ -745,7 +753,7 @@ impl Body<'_, '_, '_> {
                     self.at(s);
                 }
                 let f = &self.cx.module.functions[target];
-                if c.len() > f.params.len() {
+                if c.len() + usize::from(object.is_some()) > f.params.len() {
                     return Err("wrong argument count");
                 }
                 if self.cx.thread_functions.contains(&target) {
@@ -761,7 +769,7 @@ impl Body<'_, '_, '_> {
                         }
                         values[place] = Some(self.expr(a.children[0], Some(ty))?);
                     }
-                    let args: Args = values.into_iter().flatten().collect();
+                    let args: Args = values.into_iter().flatten().chain(object).collect();
                     let target = self.with_defaults(target, places, s)?;
                     return self.emit(Op::SpawnThread(target), &args, Type::Dynamic, s);
                 }
@@ -844,7 +852,7 @@ impl Body<'_, '_, '_> {
         };
         let mut args = Args::new();
         args.push(callee);
-        args.extend(values.into_iter().flatten());
+        args.extend(values.into_iter().flatten().chain(object));
         if effect {
             self.math_values(&args, c)?;
         }
@@ -1150,6 +1158,13 @@ impl Body<'_, '_, '_> {
                 other_val.or(one_val).or(last_val).unwrap_or(count)
             };
             selected
+        } else if let Some(target) = self.own_struct_function(id)
+            && let Some(&next) = chain.peek()
+            && ast.nodes[next].kind == N::Call
+        {
+            chain.next();
+            let object = self.this_value(ast.nodes[id].span)?;
+            self.call_struct(target, object, &ast.nodes[next].children[1..], ast.nodes[next].span)?
         } else {
             self.expr(id, None)?
         };
@@ -1159,7 +1174,7 @@ impl Body<'_, '_, '_> {
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.host_arguments(n) {
-                    None => self.call(v, &n.children[1..], takes.as_ref(), n.span)?,
+                    None => self.call(v, &n.children[1..], takes.as_ref(), None, n.span)?,
                     Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
                 if join.is_none() {
@@ -1304,6 +1319,34 @@ impl Body<'_, '_, '_> {
                 self.field_present(v, cid, name);
                 continue;
             }
+            if let Type::Record(record) = recv_ty
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && let Some(target) = self.cx.struct_function(record, name)
+            {
+                v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
+                    Some(next) => self.call_struct(target, v, &ast.nodes[next].children[1..], ast.nodes[next].span)?,
+                    None => self.bound(target, v, n.span)?,
+                };
+                continue;
+            }
+            if recv_ty == Type::Dynamic
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && let of = self.may_be_struct(v, n)
+                && !of.is_empty()
+            {
+                if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
+                    self.skip_null(v, &mut join, n.span)?;
+                }
+                v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
+                    Some(next) => {
+                        self.call_of_any(v, name, &of, &ast.nodes[next].children[1..], ast.nodes[next].span)?
+                    }
+                    None => self.member_of_any(v, name, &of, n.span)?,
+                };
+                continue;
+            }
             if n.kind == N::Member {
                 self.engine_member(n, false)?;
                 self.known_member(recv_ty, n)?;
@@ -1404,7 +1447,7 @@ impl Body<'_, '_, '_> {
     }
     /// The type of what a field of a struct holds, if its declaration says so.
     /// It was checked when the struct was made, and a struct doesn't change.
-    fn struct_field(&self, receiver: Type, name: &str) -> Option<Type> {
+    pub(super) fn struct_field(&self, receiver: Type, name: &str) -> Option<Type> {
         let Type::Record(id) = receiver else {
             return None;
         };
@@ -1528,8 +1571,13 @@ impl Body<'_, '_, '_> {
                     .name
                     .and_then(|s| s.text(self.file.source))
                     .ok_or("missing receiver key")?;
-                if let Some(fields) = self.receivers.last() {
-                    *fields.get(name).ok_or("uninitialized receiver field")?
+                if self.receivers.is_empty()
+                    && let Some(record) = self.this_struct()
+                {
+                    self.known_member(Type::Record(record), n)?;
+                }
+                if let Some(value) = self.own_struct_member(name, s)? {
+                    value
                 } else {
                     let receiver = self.this_value(s)?;
                     if let Type::Class(cid) = self.builder.ty(receiver)?

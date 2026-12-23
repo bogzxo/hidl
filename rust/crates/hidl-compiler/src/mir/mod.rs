@@ -674,6 +674,8 @@ pub enum Op {
     GuardType(Type),
     /// Whether a value is an object of this class, or of one that builds on it.
     IsA(u32),
+    /// Whether a value is this struct.
+    IsRecord(u32),
     IsNull,
     Format,
     Function(FnId),
@@ -857,7 +859,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

@@ -179,6 +179,14 @@ fn lists_in_a_script() {
     let mut places = vec![
         ("a class".to_owned(), "class A {\n    |\n}\n".to_owned()),
         ("a struct".to_owned(), "struct A {\n    |\n}\n".to_owned()),
+        (
+            "a struct behind a field".to_owned(),
+            "struct A {\n    x: int = 1,\n    |\n}\n".to_owned(),
+        ),
+        (
+            "a function of a struct".to_owned(),
+            "struct A {\n    x: int = 1,\n    func twice(): int { return this.| }\n}\n".to_owned(),
+        ),
         ("func f(|".to_owned(), "func f(|) { }\n".to_owned()),
         ("a new file".to_owned(), "|".to_owned()),
         ("between declarations".to_owned(), put(GAME, "$top", "|")),

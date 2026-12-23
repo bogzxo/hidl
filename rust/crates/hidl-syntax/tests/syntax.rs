@@ -474,10 +474,11 @@ fn data_has_commas_and_code_has_semicolons() {
         assert_eq!(text, good);
         assert!(codes.iter().all(|&c| c == "P002"), "{bad}: {codes:?}");
     }
-    // A method of a struct can have a comma behind it and needs none.
-    clean(
-        "struct A { a: int, func b(): int { 1 }, func c(): int => 2, func d(): int => 3; func e() { } f: int }",
-    );
+    // A function of a struct is code, and only its fields are data.
+    clean("struct A { a: int, func b(): int { 1 } thread func c(): int => 2; func e() { } f: int }");
+    let (text, codes) = fixed("struct A { a: int, func b(): int { 1 }, func c(): int => 2, f: int }");
+    assert_eq!(text, "struct A { a: int, func b(): int { 1 } func c(): int => 2; f: int }");
+    assert_eq!(codes, ["P002"; 2]);
 }
 
 #[test]

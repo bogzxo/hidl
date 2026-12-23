@@ -160,8 +160,45 @@ which type it has. If it has another one, that is V002.
 ## Declarations
 
 **A struct** is data. A field with a value behind `=` can be left out when one is
-made. A struct can't be changed; `with` makes another one. `...` at its end lets
-a value have more fields than those that are written.
+made, and that value can use the other fields. A struct can't be changed; `with`
+makes another one. `...` at its end lets a value have more fields than those that
+are written.
+
+It can have functions, plain ones and `thread` ones. In them the fields and the
+other functions stand by their names, and `this` is the whole struct. Everybody
+sees all of a struct, so `public:` and `private:` don't stand in one (P004), nor
+do `open` and `override`, because nothing builds on a struct. `extend` is for
+classes. A field and a function can't have the same name (R003), and what gives
+a field its value can't call the functions, because the struct isn't there yet
+(T010).
+
+```hor run
+struct Rect {
+    width: float,
+    height: float = width,
+
+    func area(): float => width * height;
+    func grown(by: float = 1): Rect {
+        return this with { width: width + by, height: height + by };
+    }
+}
+
+func main() {
+    let square = Rect { width: 2 };
+    println(square.area());
+    println(square.grown().area());
+    println(square.grown(by: 3).width);
+
+    let area = square.area;
+    println(area());
+}
+```
+```text
+4
+9
+5
+4
+```
 
 **A function** says the type of each parameter and of its result. Behind the type
 a parameter can have a default value for calls that leave it out. No parameter
@@ -449,8 +486,8 @@ Button { label: "Go", wide: true }
 
 What stands in a literal is worked out from top to bottom. Then the fields that
 were left out get their values, in the order the struct has them, and each time
-anew, so two values never share a list from there. `this.x` is a field that is
-already there. A field with a `?` that is left out is `null`. Two that wait for
+anew, so two values never share a list from there. `this` between the braces is
+what it is around them, as in `Point { x: this.x }` in a function. A field with a `?` that is left out is `null`. Two that wait for
 each other are R004.
 
 `with` takes over all other fields as they are and doesn't work anything out

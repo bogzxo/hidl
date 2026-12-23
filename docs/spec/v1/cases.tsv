@@ -46,6 +46,12 @@ types.md	Declarations	field_too_early	script	trap	V002	legs@65	entry=init|expect
 types.md	Declarations	default_before	script	check	T010	b@19	-	func f(a: int = 1, b: int): int => a - b;
 types.md	Declarations	default_of_lambda	script	check	T010	2	-	let f = (b: int = 2) => b;
 types.md	Declarations	default_of_override	script	check	T010	4	-	open class A { open func f(a: int = 1): int => a; } class B: A { override func f(a: int = 4): int => a; }
+types.md	Declarations	struct_functions	script	pass	-	-	a=int:12|b=int:20|c=int:7	struct R { w: int, h: int = w, func area(): int => w * this.h; func grown(by: int = 1): R => this with { w: w + by, h: h + by }; func more(): int { return area() - 5; } } let r = R { w: 3, h: 4 }; let a = r.area(); let b = r.grown().area(); let c = r.more();
+types.md	Declarations	struct_function_dynamic	script	pass	-	-	a=int:2|b=int:9	struct A { n: int, func go(): int => n + 1; } struct B { func go(): int => 9; } let all: list<dynamic> = [A { n: 1 }, B { }]; let a = all[0].go(); let b = all[1].go();
+types.md	Declarations	struct_private	script	parse	P004	private	says=Everybody sees all of a struct	struct P { x: int, private: func a(): int => 1; }
+types.md	Declarations	struct_same_name	script	resolve	R003	x@24	-	struct P { x: int, func x(): int => 1; }
+types.md	Declarations	struct_default_calls	script	check	T010	twice@28	-	struct P { x: int, y: int = twice(), func twice(): int => x * 2; } let p = P { x: 1 };
+types.md	Declarations	struct_assign	script	check	T010	x = 3;@30	says=this with	struct P { x: int, func a() { x = 3; } } func f(p: P) { p.a(); }
 evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
 evaluation.md	Names, control and calls	shared_capture	script	pass	-	-	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
 evaluation.md	Names, control and calls	nested_capture	script	pass	-	-	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);

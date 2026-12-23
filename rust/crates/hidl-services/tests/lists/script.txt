@@ -8,7 +8,14 @@ a class
   abstract  [Keyword]
 
 a struct
-  nothing
+  func  [Keyword]
+
+a struct behind a field
+  func  [Keyword]
+
+a function of a struct
+  twice ?  [Function]  func twice(): int
+  x ?  [Field]  x: int = 1
 
 func f(|
   nothing

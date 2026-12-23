@@ -11,6 +11,8 @@ pub(in crate::analysis) enum Place {
     File,
     /// Between the members of a class.
     Class,
+    /// Between the members of a struct.
+    Struct,
     /// Between the members of a behaviour.
     Behaviour,
     /// Where a statement starts.
@@ -45,7 +47,11 @@ const WORDS: &[Word] = &[
         ],
         "A variable, a value that can change.",
     ),
-    ("func", DECLARED, "A function."),
+    (
+        "func",
+        &[Place::File, Place::Class, Place::Struct, Place::Behaviour],
+        "A function.",
+    ),
     ("const", DECLARED, "A value known while it is compiled."),
     ("event", MEMBERS, "Something that others can be told of."),
     (
@@ -63,7 +69,11 @@ const WORDS: &[Word] = &[
         FILE,
         "A type with functions. Its values are shared, not copied.",
     ),
-    ("struct", FILE, "A type with fields and nothing else."),
+    (
+        "struct",
+        FILE,
+        "A type with fields that never change, and functions. Its values are copied, not shared.",
+    ),
     ("enum", FILE, "A type with a fixed set of names for values."),
     ("interface", FILE, "What a class has to have."),
     ("union", FILE, "A type that is one of several."),
@@ -325,6 +335,7 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
         () if opener != b'{' => Place::Value,
         () if has("func") || words.first() == Some(&"on") => Place::Statement,
         () if has("behaviour") => Place::Behaviour,
+        () if has("struct") => Place::Struct,
         () if has("class") || has("extend") || has("interface") => Place::Class,
         () if matches!(words.last(), Some(&("=>" | ")" | "else")))
             || words
@@ -585,7 +596,9 @@ impl Analysis {
         Some(Order {
             place: spot.place(),
             in_behaviour: blocks.contains(&Place::Behaviour),
-            in_type: blocks.contains(&Place::Behaviour) || blocks.contains(&Place::Class),
+            in_type: [Place::Behaviour, Place::Class, Place::Struct]
+                .iter()
+                .any(|place| blocks.contains(place)),
             builds_on: spot
                 .frames
                 .iter()
@@ -720,7 +733,9 @@ impl Analysis {
             && header.iter().any(|word| fields.contains(word))
             && !header.contains(&"func");
         if named || fields && line.is_empty() {
-            return whole(Vec::new());
+            let func = |_| row("func", CompletionKind::Keyword, "", "A function.");
+            let place = Some(block).filter(|&block| !named && block == Place::Struct);
+            return whole(place.map(func).into_iter().collect());
         }
         if frame.opener == b'(' && spot.header(frame).as_slice() == ["for"] && line.len() == 1 {
             return whole(vec![row(

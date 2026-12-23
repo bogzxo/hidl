@@ -652,14 +652,26 @@ impl<'a> Reader<'a> {
         None
     }
 
+    /// Whether the braces are those of a new struct, where `this` goes on meaning what it means outside, or of a
+    /// project.
+    fn is_of_struct(&self, body: NodeId) -> bool {
+        let around = self.parents[body];
+        match self.ast.nodes[around].kind {
+            N::Project => true,
+            N::Construction => self
+                .children(around)
+                .next()
+                .is_some_and(|(name, _)| self.type_declaration(self.spelled(name)).is_some()),
+            _ => false,
+        }
+    }
+
     /// What `this` means at a node: the innermost thing around it with fields of its own.
     fn this(&self, id: NodeId) -> Option<Ty> {
         self.outside(id)
             .find_map(|at| match self.ast.nodes[at].kind {
                 N::Class | N::Shape | N::Interface | N::Extend => Some(Ty::This(at)),
-                N::Body if self.ast.nodes[self.parents[at]].kind != N::Project => {
-                    Some(Ty::Object(at))
-                }
+                N::Body if !self.is_of_struct(at) => Some(Ty::Object(at)),
                 _ => None,
             })
     }

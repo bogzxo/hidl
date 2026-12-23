@@ -38,6 +38,8 @@ mod making;
 mod routes;
 #[path = "tiers/spatial.rs"]
 mod spatial;
+#[path = "tiers/structs.rs"]
+mod structs;
 #[path = "tiers/waits.rs"]
 mod waits;
 #[path = "tiers/workers.rs"]

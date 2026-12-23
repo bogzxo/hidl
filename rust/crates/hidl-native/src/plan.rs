@@ -971,6 +971,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::MakeVariantTag { .. }
             | Op::IsNull
             | Op::IsA(_)
+            | Op::IsRecord(_)
             | Op::Guard
             | Op::GuardType(_)
             | Op::CastNum

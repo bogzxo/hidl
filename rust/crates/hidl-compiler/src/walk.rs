@@ -846,11 +846,6 @@ impl Walk<'_, '_> {
                 self.jobs.push(Job::EndArgument);
                 self.children(children);
             }
-            N::Body => {
-                self.receivers += 1;
-                self.jobs.push(Job::EndReceiver);
-                self.children(children);
-            }
             N::Name | N::Path => {
                 if let Some(s) = n.name {
                     self.lookup(id, s);
@@ -884,7 +879,13 @@ impl Walk<'_, '_> {
                     self.scopes.last_mut().unwrap().clone_from(scope);
                 } else {
                     for &c in children {
-                        self.declare(c);
+                        if n.kind == N::Shape && self.file.ast.nodes[c].kind == N::Field {
+                            for span in names::bindings(self.file, c) {
+                                self.bind(c, span, false);
+                            }
+                        } else {
+                            self.declare(c);
+                        }
                     }
                 }
                 self.children(children);

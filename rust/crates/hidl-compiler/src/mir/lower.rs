@@ -9,6 +9,7 @@ mod locals;
 mod members;
 mod records;
 mod spatial;
+mod structs;
 mod variants;
 
 use super::*;
@@ -96,11 +97,16 @@ struct Context<'r, 's> {
     called: BTreeSet<(u32, String)>,
     extensions: BTreeMap<FnId, Vec<FnId>>,
     extension_receivers: BTreeMap<FnId, Cell>,
+    /// The functions of structs by their name, each with the number of its struct.
+    struct_functions: BTreeMap<String, Vec<(u32, FnId)>>,
+    /// The fields and functions of structs, by where they are declared.
+    struct_members: BTreeSet<(usize, NodeId)>,
     active_defaults: BTreeSet<(usize, NodeId)>,
     expanded_fields: usize,
     conversions: BTreeMap<u32, FnId>,
     /// The functions that take only some of the values of another one.
     filled: Vec<given::Filled>,
+    fronts: Vec<structs::Front>,
     thread_functions: BTreeSet<FnId>,
     par_loop_id: u32,
     class_ids: BTreeMap<(usize, NodeId), u32>,
@@ -152,7 +158,7 @@ impl Context<'_, '_> {
     pub(super) fn named_function(&self, name: &str) -> bool {
         self.res.files.iter().any(|file| {
             let nodes = &file.ast.nodes;
-            let classes = nodes.iter().filter(|node| node.kind == N::Class);
+            let classes = nodes.iter().filter(|node| matches!(node.kind, N::Class | N::Shape));
             let mut functions = classes.flat_map(|class| &class.children);
             functions.any(|&id| {
                 nodes[id].kind == N::Function
@@ -435,10 +441,13 @@ pub(crate) fn lower_symbols(
         called: BTreeSet::new(),
         extensions: BTreeMap::new(),
         extension_receivers: BTreeMap::new(),
+        struct_functions: BTreeMap::new(),
+        struct_members: BTreeSet::new(),
         active_defaults: BTreeSet::new(),
         expanded_fields: 0,
         conversions: BTreeMap::new(),
         filled: vec![],
+        fronts: vec![],
         thread_functions: BTreeSet::new(),
         par_loop_id: 0,
         class_ids: BTreeMap::new(),
@@ -848,6 +857,7 @@ impl Context<'_, '_> {
             self.module.functions.push(f);
         }
         self.link_class_extensions();
+        self.link_struct_functions();
         self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
@@ -855,6 +865,9 @@ impl Context<'_, '_> {
             self.compile(id)?;
         }
         for id in self.functions.values().copied().collect::<Vec<_>>() {
+            self.compile(id)?;
+        }
+        for (_, id) in self.struct_functions.values().flatten().copied().collect::<Vec<_>>() {
             self.compile(id)?;
         }
         self.fill()?;
@@ -952,13 +965,8 @@ impl Context<'_, '_> {
                 body.bind(slot, value, body.cx.res.binding(slot).site.span)?;
             }
         }
-        if let Some(&cell) = body.cx.extension_receivers.get(&id) {
-            body.receiver_cell = Some(body.emit(
-                Op::NewCell(cell),
-                &[params[argc - 1]],
-                Type::Cell(cell),
-                node.span,
-            )?);
+        if body.cx.extension_receivers.contains_key(&id) {
+            body.receiver_cell = Some(params[argc - 1]);
         } else if body.cx.inherited_receiver(id).is_some() {
             body.receiver_cell = params.last().copied();
         }
@@ -1042,6 +1050,7 @@ enum Place {
 }
 struct Body<'a, 'r, 's> {
     implicit: Option<Value>,
+    /// What `this` is, in a cell unless the function got it as one of its values.
     receiver_cell: Option<Value>,
     receivers: Vec<BTreeMap<String, Value>>,
     cx: &'a mut Context<'r, 's>,
@@ -1260,6 +1269,11 @@ impl Body<'_, '_, '_> {
     }
     fn read_slot(&mut self, slot: Slot, s: Span) -> Result<Value> {
         if let Some((name, _)) = self.cx.class_member(slot) {
+            if self.cx.of_struct(slot)
+                && let Some(value) = self.own_struct_member(&name, s)?
+            {
+                return Ok(value);
+            }
             let receiver = self.this_value(s)?;
             if let Type::Class(cid) = self.builder.ty(receiver)?
                 && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, &name)
@@ -1307,8 +1321,12 @@ impl Body<'_, '_, '_> {
             };
             args.push(*v);
         }
-        if self.cx.inherited_receiver(target).is_some() {
-            args.push(self.receiver_cell.ok_or("missing class receiver capture")?);
+        if let Some(cell) = self.cx.inherited_receiver(target) {
+            let this = self.receiver_cell.ok_or("missing class receiver capture")?;
+            args.push(match self.builder.ty(this)? {
+                Type::Cell(_) => this,
+                _ => self.emit(Op::NewCell(cell), &[this], Type::Cell(cell), s)?,
+            });
         }
         self.cx.compile(target)?;
         self.emit(Op::Closure(target), &args, Type::Func(target), s)
@@ -1629,6 +1647,9 @@ impl Body<'_, '_, '_> {
         let slot = self.target(lhs)?;
         if let Some((name, kind)) = self.cx.class_member(slot) {
             let op = n.operator.unwrap();
+            if self.cx.of_struct(slot) {
+                return self.keeps(&name, n.span);
+            }
             if kind != N::Var && !(kind == N::Event && op.text(self.file.source) == Some("+=")) {
                 return Err("immutable target");
             }

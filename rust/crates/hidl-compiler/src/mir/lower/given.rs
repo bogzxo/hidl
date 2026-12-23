@@ -1,7 +1,7 @@
 //! Default values of parameters. A call that leaves some out runs a function of its own, which works them out in the
 //! order of the parameters and calls the one the script wrote.
 use super::classes::{default_value, parameter_name, parameters};
-use super::*;
+use super::{structs::own_name, *};
 
 /// The parameters whose default values a function has.
 pub(super) struct Defaults {
@@ -147,10 +147,17 @@ impl Context<'_, '_> {
 
     /// Write the bodies. A default value can need further functions.
     pub(super) fn fill(&mut self) -> Result<()> {
-        let mut at = 0;
-        while let Some(one) = self.filled.get(at).cloned() {
-            self.fill_one(one)?;
-            at += 1;
+        let (mut at, mut front) = (0, 0);
+        loop {
+            if let Some(&one) = self.fronts.get(front) {
+                self.fill_front(one)?;
+                front += 1;
+            } else if let Some(one) = self.filled.get(at).cloned() {
+                self.fill_one(one)?;
+                at += 1;
+            } else {
+                break;
+            }
         }
         Ok(())
     }
@@ -178,20 +185,13 @@ impl Context<'_, '_> {
         builder.only = (defaults.replaced || defaults.file != source.0 as usize).then_some(span);
         let params = builder.function().blocks[Block(0)].params.clone();
         let inherits = method.is_none() && self.inherited_receiver(id).is_some();
-        let own_cell = match &method {
-            Some((class, _)) => {
-                let ty = Type::Class(*class);
-                Some(self.module.cells.push(Storage {
-                    owner: id,
-                    ty,
-                    mutable: false,
-                }))
-            }
-            None => self.extension_receivers.get(&target).copied(),
-        };
+        let of_object = method.is_some() || self.extension_receivers.contains_key(&target);
+        let this = of_object
+            .then_some(given.len())
+            .or(inherits.then_some(params.len().wrapping_sub(1)));
         let mut body = Body {
             implicit: None,
-            receiver_cell: params.last().copied().filter(|_| inherits),
+            receiver_cell: this.and_then(|at| params.get(at)).copied(),
             receivers: vec![],
             cx: self,
             file,
@@ -205,16 +205,7 @@ impl Context<'_, '_> {
             present: BTreeMap::new(),
             tuples: BTreeMap::new(),
         };
-        let receiver = own_cell.map(|_| params[given.len()]);
-        // A cell is only made for default values that ask the object for something.
-        let missing = (0..defaults.parameters.len()).filter(|at| !given.contains(at));
-        let asks = missing
-            .filter_map(|at| default_value(file, defaults.parameters[at]))
-            .any(|value| body.uses_this(value));
-        if let (Some(cell), Some(receiver)) = (own_cell.filter(|_| asks), receiver) {
-            body.receiver_cell =
-                Some(body.emit(Op::NewCell(cell), &[receiver], Type::Cell(cell), span)?);
-        }
+        let receiver = of_object.then(|| params[given.len()]);
         body.record_receiver()?;
         let cells = params[params.len() - captures.len().min(params.len())..].to_vec();
         if method.is_none() && !defaults.replaced {
@@ -289,23 +280,6 @@ impl Context<'_, '_> {
 }
 
 impl Body<'_, '_, '_> {
-    fn uses_this(&self, value: NodeId) -> bool {
-        let nodes = &self.file.ast.nodes;
-        let mut open = vec![value];
-        while let Some(id) = open.pop() {
-            let member = self
-                .cx
-                .refs
-                .get(&(self.index, id))
-                .is_some_and(|&slot| self.cx.class_member(slot).is_some());
-            if member || nodes[id].span.text(self.file.source) == Some("this") {
-                return true;
-            }
-            open.extend(&nodes[id].children);
-        }
-        false
-    }
-
     /// Let the parameter at `at` have a value, for the default values behind it.
     fn take(&mut self, defaults: &Defaults, at: usize, value: Value) -> Result<()> {
         let slot = self.cx.slots[&(defaults.file, defaults.parameters[at])];
@@ -322,7 +296,9 @@ impl Body<'_, '_, '_> {
         mut places: Vec<usize>,
         s: Span,
     ) -> Result<FnId> {
-        if places.len() == self.cx.module.functions[target].params.len() {
+        // One of a struct gets that behind the others.
+        let object = usize::from(self.cx.extension_receivers.contains_key(&target));
+        if places.len() + object == self.cx.module.functions[target].params.len() {
             return Ok(target);
         }
         places.sort_unstable();
@@ -334,7 +310,7 @@ impl Body<'_, '_, '_> {
         let Some(name) = self.cx.lacking(target, places) else {
             return Ok(());
         };
-        let function = self.cx.module.functions[target].name.clone();
+        let function = own_name(&self.cx.module.functions[target].name).to_owned();
         let of = if function.starts_with('<') {
             "The function".to_owned()
         } else {

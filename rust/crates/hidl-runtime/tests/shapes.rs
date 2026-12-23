@@ -64,7 +64,7 @@ fn defaults_observe_explicit_values_without_aliases_or_reordering() {
     let p=Panel {extra:true,anchor:7,bold};
     let q:Panel={};
     let r=Panel{};
-    let s=Panel{anchor:3,pivot:this.anchor+2};
+    let s=Panel{anchor:3,pivot:5};
     "#;
     for profile in [Profile::Debug, Profile::Dev, Profile::Release] {
         let mut vm = load(src, profile);

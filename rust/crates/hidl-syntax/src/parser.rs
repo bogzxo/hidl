@@ -79,7 +79,6 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
         loops: 0,
         in_world: false,
         layout: false,
-        in_struct: false,
         siblings: HashSet::new(),
     };
     p.word = p.text(p.now);
@@ -119,8 +118,6 @@ struct Parser<'a> {
     in_world: bool,
     /// Whether the file starts with `layout`. Only there are styles.
     layout: bool,
-    /// The function that comes is one of a `struct`, where a `,` can end it.
-    in_struct: bool,
     /// The names of entities and components, with where the body they are in starts.
     siblings: HashSet<(usize, Cow<'a, str>)>,
 }

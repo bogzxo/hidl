@@ -74,6 +74,8 @@ dear
   with `override func`, which calls the one before with `base.name()`.
   `if animal is Dog { … }` asks for the class, and `animal` is a `Dog` in there.
 - A struct doesn't change. `with` makes another one. What changes is a class.
+  A struct can have functions, `struct Rect { width: float, func half(): float => width / 2; }`,
+  with nothing like `private:` in it.
 - `text?` may be null, `text` never. `?.` and `??` deal with it.
 - In a game names that are known have no quotes: tags, layers, actions, the values of a field.
 - An old or foreign form gets P007, and the message has the right one. Do what it says:

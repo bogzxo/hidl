@@ -83,7 +83,6 @@ fn documentation_layout_and_default_order() {
 fn diagnostics_keep_source_keys_and_constraints() {
     for (src, code) in [
         ("struct P{x:int} let p=P{};", "T003"),
-        ("struct P{x:int,x:int}", "T003"),
         ("struct P{x:int} let p=P{x:1,x:2};", "T003"),
         ("struct P{@primary x:int,@primary y:int}", "T003"),
         ("struct P{x:int} let p=P{x:true};", "T010"),
@@ -136,6 +135,18 @@ fn dependencies_are_per_instance_and_overrides_can_break_cycles() {
         a.constructions.values().next().unwrap().evaluation,
         [0, 2, 1]
     );
-    let a = analyze("struct P{x:int,y:int} let p=P{x:this.y,y:2};");
-    assert!(!a.errors.is_empty());
+    // `this` is the thing around the braces there, and here nothing is.
+    for (source, code) in [
+        ("struct P{x:int,y:int} let p=P{x:this.y,y:2};", "R001"),
+        ("struct P{x:int,x:int}", "R003"),
+        ("struct P{x:int,func x():int=>1;}", "R003"),
+    ] {
+        let path = "main.hor";
+        let found = resolve(&[Module { path, source }]).errors;
+        assert_eq!(
+            found.iter().map(|d| d.code).collect::<Vec<_>>(),
+            [code],
+            "{source}"
+        );
+    }
 }

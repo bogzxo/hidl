@@ -1,4 +1,4 @@
-use super::*;
+use super::{structs::{member_name, own_name}, *};
 use crate::gameplay::Lifecycle;
 
 pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
@@ -78,6 +78,9 @@ impl Context<'_, '_> {
         let file = &self.res.files[frame.file];
         let binding = &frame.slots[slot.index];
         let kind = self.res.files[binding.site.file].ast.nodes[binding.node].kind;
+        if self.of_struct(slot) {
+            return Some((binding.name.clone(), kind));
+        }
         (file.ast.nodes[frame.owner].kind == N::Class
             && matches!(
                 kind,
@@ -124,8 +127,11 @@ impl Context<'_, '_> {
                 let receiver = known.map_or(Type::Dynamic, |&id| Type::Class(id));
                 for &method in &extension.children {
                     if let Some(&function) = self.owners.get(&(file, method)) {
-                        self.module.functions[function].parent = None;
-                        self.module.functions[function].params.push(receiver);
+                        let f = &mut self.module.functions[function];
+                        f.parent = None;
+                        f.params.push(receiver);
+                        // The file can have a function of the same name.
+                        f.name = member_name(nodes[path].span.text(source.source).unwrap_or(""), &f.name);
                         let cell = self.module.cells.push(Storage {
                             owner: function,
                             ty: receiver,
@@ -199,32 +205,31 @@ impl Context<'_, '_> {
 
 impl Body<'_, '_, '_> {
     pub(super) fn this_value(&mut self, span: Span) -> Result<Value> {
-        let cell = self.receiver_cell.ok_or("missing class receiver")?;
-        let Type::Cell(cid) = self.builder.ty(cell)? else {
-            return Err("invalid class receiver cell");
-        };
-        let ty = self.cx.module.cells[cid].ty;
-        self.emit(Op::ReadCell, &[cell], ty, span)
+        let this = self.receiver_cell.ok_or("missing class receiver")?;
+        match self.builder.ty(this)? {
+            Type::Cell(cell) => self.emit(Op::ReadCell, &[this], self.cx.module.cells[cell].ty, span),
+            _ => Ok(this),
+        }
+    }
+
+    /// The type of `this`.
+    pub(super) fn this_type(&self) -> Option<Type> {
+        match self.builder.ty(self.receiver_cell?).ok()? {
+            Type::Cell(cell) => Some(self.cx.module.cells[cell].ty),
+            ty => Some(ty),
+        }
     }
 
     /// Whether this code belongs to a behaviour.
     pub(super) fn behaves(&self) -> bool {
-        self.receiver_cell
-            .and_then(|cell| self.builder.ty(cell).ok())
-            .is_some_and(|ty| {
-                matches!(ty, Type::Cell(cell)
-                    if matches!(self.cx.module.cells[cell].ty, Type::Class(id)
-                        if self.cx.behaviours.contains(&id)))
-            })
+        matches!(self.this_type(), Some(Type::Class(id)) if self.cx.behaviours.contains(&id))
     }
 
     /// The declared type of `this.name`, in a behaviour.
     pub(super) fn own_field(&self, name: &str) -> Option<Type> {
-        let Type::Cell(cell) = self.builder.ty(self.receiver_cell?).ok()? else {
-            return None;
-        };
-        let Type::Class(id) = self.cx.module.cells[cell].ty else {
-            return None;
+        let id = match self.this_type()? {
+            Type::Class(id) => id,
+            of => return self.struct_field(of, name),
         };
         self.cx
             .behaviours
@@ -244,7 +249,7 @@ impl Body<'_, '_, '_> {
             None => self.cx.module.line(class).find_map(|class| {
                 let make = self.cx.owners.get(&self.cx.class_place(class)?)?;
                 let mut added = self.cx.extensions.get(make)?.iter().copied();
-                added.find(|&one| self.cx.module.functions[one].name == name)
+                added.find(|&one| own_name(&self.cx.module.functions[one].name) == name)
             })?,
         };
         let frame = &self.cx.res.frames[target.0 as usize];
@@ -268,12 +273,8 @@ impl Body<'_, '_, '_> {
             N::Member if this(n.children[0]) || self.is_base(n.children[0]) => n.name.and_then(|s| s.text(self.file.source)).map(str::to_owned),
             _ => None,
         };
-        let cell = self.receiver_cell.and_then(|cell| self.builder.ty(cell).ok());
-        match (name, cell) {
-            (Some(name), Some(Type::Cell(cell))) => match self.cx.module.cells[cell].ty {
-                Type::Class(class) => self.method_takes(class, &name),
-                _ => None,
-            },
+        match (name, self.this_type()) {
+            (Some(name), Some(Type::Class(class))) => self.method_takes(class, &name),
             _ => None,
         }
     }
@@ -467,10 +468,7 @@ impl Body<'_, '_, '_> {
 
     /// The class whose code this is.
     fn own_class(&self) -> Option<u32> {
-        let Type::Cell(cell) = self.builder.ty(self.receiver_cell?).ok()? else {
-            return None;
-        };
-        match self.cx.module.cells[cell].ty {
+        match self.this_type()? {
             Type::Class(id) => Some(id),
             _ => None,
         }
@@ -679,9 +677,9 @@ impl Body<'_, '_, '_> {
             .cloned()
             .unwrap_or_default()
         {
-            let name = self.cx.module.functions[method].name.clone();
+            let name = own_name(&self.cx.module.functions[method].name).to_owned();
             let present = ast.nodes[id].children.iter().any(|&child| {
-                ast.nodes[child].name.and_then(|s| s.text(self.file.source)) == Some(&name)
+                ast.nodes[child].name.and_then(|s| s.text(self.file.source)) == Some(name.as_str())
             });
             if !present {
                 let start = self.position()?;
@@ -891,6 +889,9 @@ impl Body<'_, '_, '_> {
         self.engine_member(member, true)?;
         self.known_member(ty, member)?;
         if matches!(ty, Type::Record(_)) {
+            if self.file.ast.nodes[member.children[0]].span.text(self.file.source) == Some("this") {
+                return self.keeps(name, span);
+            }
             let text = |span: Span| span.text(self.file.source).unwrap_or("");
             let (of, value) = (
                 text(self.file.ast.nodes[member.children[0]].span),

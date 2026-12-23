@@ -265,6 +265,24 @@ fn skip_false_condition_and_step_over_call() {
     c.finish(4);
 }
 #[test]
+fn a_function_of_a_struct_shows_the_struct() {
+    let mut c = Client::start("points.hor", false);
+    c.points("points.hor", json!([{"line":14}]));
+    c.get("configurationDone");
+    c.stop("breakpoint");
+    c.get("stepIn");
+    c.stop("step");
+    assert_eq!(c.get("stackTrace")["stackFrames"][0]["name"], "Point.sum");
+    assert_eq!(c.eval("this.y + more", 2), "12");
+    assert_eq!(c.eval("this.twice()", 2), "6");
+    let id = c.locals(2);
+    let names: Vec<_> = c.vars(&id).iter().map(|v| v["name"].clone()).collect();
+    assert_eq!(names, ["more", "own", "this"]);
+    assert_eq!(c.eval("point.sum(1)", 1), "6");
+    c.get("continue");
+    c.finish(15);
+}
+#[test]
 fn watches_variable_and_field() {
     let mut c = Client::start("state.hor", false);
     c.points("state.hor", json!([{"line":9,"hitCondition":"1"}]));

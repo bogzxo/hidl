@@ -9,11 +9,12 @@ const NO_DEFAULT: &str = "Only a function with a name has default values. Give t
 const INTERFACE_DEFAULT: &str = "An interface has no default values. Write them in the class.";
 const OVERRIDE_DEFAULT: &str = "A function that replaces another one has the default values of that one. Leave this one out.";
 const FUNCTION_DEFAULT: &str = "A default value can't have a function in it. Write the function by itself and give its name.";
-const STRUCT_METHOD: &str =
-    "Methods on a struct aren't there yet. Write a function that takes the struct, or make it a class.";
+const COMPONENT_FUNCTION: &str =
+    "A component only holds values. Write the function in a behaviour, or one that takes the component.";
+const STRUCT_WORD: &str = "Nothing builds on a struct, so its functions are written without this word.";
 const STRUCT_BASE: &str = "A struct can't build on another type. Write the fields in it.";
 const COMPUTED: &str = "Members that are computed aren't there yet. Write a function";
-const STATIC: &str = "Members without an instance aren't there yet. Write it outside of the class.";
+const STATIC: &str = "Members without an instance aren't there yet. Write it outside.";
 const TRANSLATION: &str = "Texts in several languages aren't there yet. Write the text itself.";
 const BINDING: &str = "`<=>` ties a part of a layout to a value. In a script, write `name: value`.";
 const MEMBERSHIP: &str = "`in` only stands in a `for`. Asking whether something is in a list, a map, a text or a \
@@ -71,12 +72,17 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             }
             N::Shape => {
                 for (_, child) in children() {
-                    let (span, text) = match child.kind {
-                        N::Function => (child.name.unwrap_or(child.span), STRUCT_METHOD),
+                    let (span, message) = match child.kind {
+                        N::Function if text(ast, node.operator) == "component" => {
+                            (child.name.unwrap_or(child.span), COMPONENT_FUNCTION)
+                        }
+                        N::Function if ["open", "abstract", "override"].iter().any(|word| has_word(ast, child, word)) => {
+                            (child.name.unwrap_or(child.span), STRUCT_WORD)
+                        }
                         N::Type => (child.span, STRUCT_BASE),
                         _ => continue,
                     };
-                    found.push(site(span).error("T020", text));
+                    found.push(site(span).error("T010", message));
                 }
             }
             N::Location => found.push(site(node.span).error("T020", TRANSLATION)),
@@ -92,13 +98,17 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                     && let Some(name) = plain(text(ast, Some(target.span)))
                     && classes(files, name).next().is_none()
                 {
-                    let message = format!("`extend` adds functions to a class. For {name}, write a function that takes it.");
+                    let instead = match named(files, name, |kind| kind == N::Shape).next() {
+                        Some(_) => format!("{name} is a struct, so write its functions in it."),
+                        None => format!("For {name}, write a function that takes it."),
+                    };
+                    let message = format!("`extend` adds functions to a class. {instead}");
                     found.push(site(target.span).error("T010", message));
                 }
             }
             _ => {}
         }
-        if matches!(node.kind, N::Class | N::Interface | N::Extend) {
+        if matches!(node.kind, N::Shape | N::Class | N::Interface | N::Extend) {
             for (_, child) in children().filter(|(_, c)| has_word(ast, c, "static")) {
                 found.push(site(child.name.unwrap_or(child.span)).error("T020", STATIC));
             }
@@ -106,11 +116,8 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
         if matches!(node.kind, N::Shape | N::Class | N::Interface | N::Extend) {
             for (_, child) in children().filter(|(_, c)| c.kind == N::Computed) {
                 let name = text(ast, child.name);
-                let instead = match node.kind {
-                    N::Shape => " that takes the struct.".to_owned(),
-                    _ => format!(", `func {name}() => …`."),
-                };
-                found.push(site(child.name.unwrap_or(child.span)).error("T020", format!("{COMPUTED}{instead}")));
+                let message = format!("{COMPUTED}, `func {name}() => …`.");
+                found.push(site(child.name.unwrap_or(child.span)).error("T020", message));
                 names.push((node.span, BTreeSet::from([name])));
             }
         }
@@ -155,10 +162,13 @@ type Place = (usize, NodeId);
 
 /// All classes and interfaces with this name, the parts of a partial one among them.
 fn classes<'a>(files: &'a [File<'_>], name: &'a str) -> impl Iterator<Item = Place> + 'a {
+    named(files, name, |kind| matches!(kind, N::Class | N::Interface))
+}
+fn named<'a>(files: &'a [File<'_>], name: &'a str, of: fn(N) -> bool) -> impl Iterator<Item = Place> + 'a {
     files.iter().enumerate().flat_map(move |(file, f)| {
         let nodes = f.ast.nodes.iter().enumerate();
         nodes
-            .filter(move |(_, n)| matches!(n.kind, N::Class | N::Interface) && text(&f.ast, n.name) == name)
+            .filter(move |(_, n)| of(n.kind) && text(&f.ast, n.name) == name)
             .map(move |(id, _)| (file, id))
     })
 }
