@@ -94,7 +94,8 @@ fn anchor(heading: &str) -> String {
 fn every_link_leads_somewhere() {
     let mut wrong = vec![];
     let mut links = 0;
-    for folder in ["docs/spec/v1", "docs/guide", ".agents/skills/hidl", ".agents/skills/hidl/references"] {
+    let folders = ["docs/spec/v1", "docs/guide", "docs/agent/language", "docs/agent/runtime", ".agents/skills/hidl"];
+    for folder in folders.into_iter().chain([".agents/skills/hidl/references", "rust"]) {
         for entry in fs::read_dir(root().join(folder)).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_none_or(|kind| kind != "md") {

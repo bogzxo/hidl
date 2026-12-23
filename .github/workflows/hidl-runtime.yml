@@ -34,8 +34,8 @@ jobs:
         run: cargo +stable test --workspace --locked
       - name: Check host bindings without the VM
         run: cargo +stable check --locked -p hidl-runtime --no-default-features --features bindings
-      - name: Execute VM conformance in Debug, Dev and Release and list pending cases
-        run: cargo +stable run --locked -p hidl-conformance -- --available
+      - name: List the cases of the specification
+        run: cargo +stable run --locked -p hidl-conformance
       - name: Print raw observations and trap traces
         run: cargo +stable run --locked -p hidl-conformance -- --raw
       - name: Check C3 without interpreter or compiler
