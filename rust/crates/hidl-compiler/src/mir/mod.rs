@@ -259,6 +259,47 @@ pub struct Module {
     pub thread_functions: Vec<FnId>,
 }
 impl Module {
+    /// How a script writes a type, for messages.
+    pub fn spelled(&self, ty: Type) -> String {
+        match ty {
+            Type::Str => "text".into(),
+            Type::F64 => "float".into(),
+            Type::Bool => "bool".into(),
+            Type::Int => "int".into(),
+            Type::F32 => "f32".into(),
+            Type::Null => "null".into(),
+            Type::Vec2 => "vec2".into(),
+            Type::Vec3 => "vec3".into(),
+            Type::Vec4 => "vec4".into(),
+            Type::Quat => "quat".into(),
+            Type::Mat4 => "mat4".into(),
+            Type::Dynamic => "dynamic".into(),
+            Type::Motion => "motion".into(),
+            Type::Measure(unit) => unit.suffix().into(),
+            Type::Class(id) => self.classes[id as usize].name.clone(),
+            Type::Enum(id) => self.enums[id as usize].name.clone(),
+            Type::Record(id) => {
+                let name = &self.records[id as usize];
+                name.rsplit([':', '.', '/']).next().unwrap_or(name).into()
+            }
+            Type::List(Element::U8) => "list<u8>".into(),
+            Type::List(el) => format!("list<{}>", self.spelled(el.ty())),
+            Type::Map(Element::U8) => "map<text, u8>".into(),
+            Type::Map(el) => format!("map<text, {}>", self.spelled(el.ty())),
+            Type::Buffer(Element::U8) => "Buffer<u8>".into(),
+            Type::Buffer(el) => format!("Buffer<{}>", self.spelled(el.ty())),
+            Type::Task => "Task".into(),
+            Type::Tuple => "tuple".into(),
+            Type::Product(id) => {
+                let items = self.products[id as usize].iter();
+                let items: Vec<_> = items.map(|&ty| self.spelled(ty)).collect();
+                format!("({})", items.join(", "))
+            }
+            Type::Func(_) => "a function".into(),
+            Type::Unit => "nothing".into(),
+            _ => "a value of another type".into(),
+        }
+    }
     pub fn invalid_motion<'a>(&self, text: &'a str) -> Option<&'a str> {
         if self.motion_buttons.is_empty() {
             crate::types::invalid_motion(text, &["P", "K"])
@@ -569,6 +610,11 @@ pub enum Op {
     Widen,
     Copy,
     Box,
+    /// A number written out in the source for something only the running program
+    /// knows: a parameter, a field or an entry. If that is an `f32` or an `f64`
+    /// it gets these bits, as where the compiler knows it. For everything else
+    /// this is `Box`.
+    Literal(u32, u64),
     Guard,
     /// Numeric cast (`int as f32`, `f64 as int`, `dynamic as f32`, etc.).
     CastNum,

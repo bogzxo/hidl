@@ -68,6 +68,24 @@ fn a_typed_list_parameter_is_the_workers_own_list() {
     }
 }
 
+/// A written number is the float a worker's parameter wants, also if only the
+/// running call finds out that it starts a worker.
+#[test]
+fn a_worker_takes_written_numbers() {
+    let mut vm = build_vm(
+        "thread func half(x: f32): f32 => x * 0.5;\n\
+         func start(): dynamic { let any: dynamic = half; any(3) }",
+    );
+    let start = vm.program().lookup("main.hor", "start").unwrap();
+    let Ok(Value::Task(h)) = vm.call(start, &[]) else {
+        panic!("expected a task");
+    };
+    let task = vm.heap().task(h).unwrap().id;
+    vm.wait_and_drain_tasks(&[task], Duration::from_secs(10)).unwrap();
+    let status = vm.task_status(task);
+    assert!(matches!(status, Some(TaskStatus::Completed(PortableValue::F32(1.5)))), "{status:?}");
+}
+
 #[test]
 fn stress_1000_worker_tasks_zero_races() {
     let mut vm = build_vm(

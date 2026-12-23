@@ -65,7 +65,7 @@ impl Changes {
 /// The value behind boxes and copies, which keep identity.
 fn origin(f: &Function, mut v: Value) -> Value {
     while let Def::Inst(id) = f.values[v].def
-        && matches!(f.insts[id].op, Op::Box | Op::Copy | Op::Guard)
+        && matches!(f.insts[id].op, Op::Box | Op::Literal(..) | Op::Copy | Op::Guard)
         && !f.insts[id].args.is_empty()
     {
         // A record or class guard does not change the object either.
@@ -81,7 +81,7 @@ fn known_type(f: &Function, mut v: Value) -> Type {
             return ty;
         }
         match f.values[v].def {
-            Def::Inst(id) if matches!(f.insts[id].op, Op::Box | Op::Copy) => {
+            Def::Inst(id) if matches!(f.insts[id].op, Op::Box | Op::Literal(..) | Op::Copy) => {
                 v = f.insts[id].args[0];
             }
             _ => return ty,
@@ -375,71 +375,6 @@ fn untouched(
         );
         !matters(&facts.of(f, inst), el) || direct && younger(f, at, list, inst.args[0])
     })
-}
-
-/// Use a list by its own name where a block parameter can only be that list,
-/// as in a loop that never assigns the variable holding it.
-pub(super) fn follow_lists(f: &mut Function) -> bool {
-    let mut changed = false;
-    loop {
-        // By block, what each parameter receives from every edge.
-        let mut incoming = BTreeMap::<Value, BTreeSet<Value>>::new();
-        for e in f
-            .blocks
-            .values()
-            .flat_map(|b| &b.end)
-            .flat_map(|end| end.term.edges())
-        {
-            for (&arg, &param) in e.args.iter().zip(&f.blocks[e.target].params) {
-                if arg != param && matches!(f.values[param].ty, Type::List(_)) {
-                    incoming.entry(param).or_default().insert(arg);
-                }
-            }
-        }
-        let used = |v: Value| {
-            f.insts.values().any(|i| i.args.contains(&v))
-                || f.blocks.values().any(|b| {
-                    b.end.iter().any(|end| {
-                        matches!(end.term, Term::Return(Some(r)) if r == v)
-                            || end.term.edges().iter().any(|e| {
-                                let params = &f.blocks[e.target].params;
-                                e.args.iter().zip(params).any(|(&a, &p)| a == v && p != v)
-                            })
-                    })
-                })
-        };
-        let single = incoming.iter().find_map(|(&param, from)| {
-            let mut from = from.iter();
-            let source = *from.next()?;
-            let same = from.next().is_none() && f.values[source].ty == f.values[param].ty;
-            // The entry block also gets its parameters from the caller.
-            let joined = !f.blocks[Block(0)].params.contains(&param);
-            (same && joined && used(param)).then_some((param, source))
-        });
-        let Some((param, source)) = single else {
-            return changed;
-        };
-        for inst in f.insts.values_mut() {
-            inst.args
-                .iter_mut()
-                .filter(|a| **a == param)
-                .for_each(|a| *a = source);
-        }
-        for end in f.blocks.values_mut().filter_map(|b| b.end.as_mut()) {
-            if let Term::Return(Some(v)) = &mut end.term
-                && *v == param
-            {
-                *v = source;
-            }
-            for e in end.term.edges_mut() {
-                e.args
-                    .iter_mut()
-                    .filter(|a| **a == param)
-                    .for_each(|a| *a = source);
-            }
-        }
-        changed = true;
-    }
 }
 
 /// Walk the list itself instead of a copy where the loop cannot tell.

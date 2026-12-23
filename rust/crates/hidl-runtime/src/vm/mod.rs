@@ -2,6 +2,8 @@
 mod collections;
 mod concurrency;
 mod counters;
+#[cfg(feature = "debugger")]
+pub mod debug;
 pub use counters::LineCount;
 #[cfg(feature = "bindings")]
 pub mod checkpoint;
@@ -97,6 +99,16 @@ pub enum Reason {
         expected: Type,
         actual: Type,
     },
+    /// A value a field of an instance can not have.
+    Field {
+        class: String,
+        field: String,
+        /// The types as a script writes them.
+        declared: String,
+        given: String,
+        expected: Type,
+        actual: Type,
+    },
     Invalid,
     Bounds {
         index: i64,
@@ -124,7 +136,10 @@ impl Reason {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Zero(..) | Self::Explicit(TrapKind::ZeroDivisor) => "V001",
-            Self::Invalid | Self::Boundary { .. } | Self::Explicit(TrapKind::TypeCheck) => "V002",
+            Self::Invalid
+            | Self::Boundary { .. }
+            | Self::Field { .. }
+            | Self::Explicit(TrapKind::TypeCheck) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",
             Self::Member(_) | Self::Explicit(TrapKind::Member) => "V004",
             Self::Stale => "V005",
@@ -213,6 +228,8 @@ pub struct Vm {
     pub(crate) staged_bytes: Option<usize>,
     #[cfg(feature = "debugger")]
     debug_fuel: Option<u8>,
+    #[cfg(feature = "debugger")]
+    debug: debug::Debug,
     #[cfg(feature = "vm-stats")]
     stats: VmStats,
     last_collection: Option<crate::Collection>,
@@ -304,6 +321,8 @@ impl Vm {
             staged_bytes: None,
             #[cfg(feature = "debugger")]
             debug_fuel: None,
+            #[cfg(feature = "debugger")]
+            debug: Default::default(),
             #[cfg(feature = "vm-stats")]
             stats: VmStats::default(),
             last_collection: None,
@@ -872,6 +891,11 @@ impl Vm {
             .find(|s| s.handle == h)
             .map(|s| s.waiting)
     }
+    /// How many frames wait with an entry that suspended.
+    pub fn suspended_depth(&self, h: Handle<Coroutine>) -> Option<usize> {
+        let s = self.suspended.iter().find(|s| s.handle == h)?;
+        Some(s.frames.len())
+    }
     fn suspend(&mut self, waiting: Handle<Coroutine>) -> Host<Value> {
         if self.native.nested > 0 && self.keeps_frames() {
             return self.leave_run(native::Next::Suspend(waiting));
@@ -1041,35 +1065,6 @@ impl Vm {
             regs[dst as usize] = scalar_clone(&regs[src as usize]);
         }
     }
-    /// Stop before the first instruction of the next entry, including
-    /// initializers. Debug stops never consume or replenish the tick budget.
-    #[cfg(feature = "debugger")]
-    pub fn debug_arm(&mut self) -> Host<()> {
-        if self.status != Status::Ready || self.program.profile() != Profile::Debug {
-            return Err(Trap::Busy);
-        }
-        self.debug_fuel = Some(0);
-        Ok(())
-    }
-    #[cfg(feature = "debugger")]
-    pub fn debug_step(&mut self) -> Host<Value> {
-        if self.status != Status::Paused || self.fault.is_some() || self.debug_fuel != Some(0) {
-            return Err(Trap::Busy);
-        }
-        self.status = Status::Ready;
-        self.debug_fuel = Some(1);
-        let program = self.program.clone();
-        let initializing = self.is_initializer(self.frames[0].function);
-        let value = self.run(&program)?;
-        if initializing {
-            self.initialized += 1;
-            self.initialize()?;
-            if let Some((id, args)) = self.deferred_entry.take() {
-                return self.call(id, &args);
-            }
-        }
-        Ok(value)
-    }
     // The caller PC stays on Call until the callee returns. Publish the
     // local instruction pointer before any fault, suspension or stack change.
     fn run(&mut self, p: &Program) -> Host<Value> {
@@ -1133,22 +1128,36 @@ impl Vm {
             if self.cancel.load(Ordering::Relaxed) {
                 stop!(Reason::Cancelled)
             }
-            macro_rules! backedge {
-                ($from:expr) => {
-                    if pc <= $from && self.cancel.load(Ordering::Relaxed) {
-                        stop!(Reason::Cancelled)
+            // Where a script can be cancelled a debugger can pause it.
+            macro_rules! attend {
+                () => {
+                    #[cfg(feature = "debugger")]
+                    if self.attended() {
+                        self.frames.last_mut().unwrap().pc = pc;
+                        return self.pause();
                     }
                 };
             }
+            attend!();
+            macro_rules! backedge {
+                ($from:expr) => {
+                    if pc <= $from {
+                        if self.cancel.load(Ordering::Relaxed) {
+                            stop!(Reason::Cancelled)
+                        }
+                        attend!();
+                    }
+                };
+            }
+            #[cfg(feature = "debugger")]
+            let looks = self.looks(id);
             loop {
                 #[cfg(feature = "debugger")]
-                if let Some(fuel) = &mut self.debug_fuel {
-                    if *fuel == 0 {
-                        self.frames.last_mut().unwrap().pc = pc;
-                        self.status = Status::Paused;
-                        return Err(Trap::DebugStop);
+                if looks {
+                    self.frames.last_mut().unwrap().pc = pc;
+                    if let Some(end) = self.look() {
+                        return end;
                     }
-                    *fuel -= 1;
                 }
                 if BOUNDED && self.steps >= self.limits.steps {
                     stop!(Reason::Steps(self.steps))
@@ -1302,10 +1311,19 @@ impl Vm {
                             && let Some(target) = p.dispatch(data.function)
                             && p.is_thread_function(target)
                         {
-                            let call_args: Vec<Value> = args[1..]
+                            let mut call_args: Vec<Value> = args[1..]
                                 .iter()
                                 .map(|&r| self.regs[base + r as usize].clone())
                                 .collect();
+                            let params = p.entry(target).map_or(&[][..], |f| &f.params);
+                            for l in self.numbers_at(&p) {
+                                let at = l.argument as usize;
+                                if let Some(&ty) = params.get(at)
+                                    && let Some(value) = ops::float(ty, l.f32, l.f64)
+                                {
+                                    call_args[at] = value;
+                                }
+                            }
                             let task = checked!(self.spawn_task_fn(target, &call_args));
                             self.regs[base + *_dst as usize] = task;
                             pc += 1;
@@ -1745,6 +1763,21 @@ impl Vm {
                             self.stats.list_capacity += self.heap.list_capacity(list) as u64;
                         }
                         self.regs[base + *dst as usize] = Value::List(list);
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Eval {
+                        op: Op::Put,
+                        dst,
+                        args,
+                        ..
+                    } => {
+                        let [target, key, value] = [0, 1, 2].map(|i| reg(&args[i]).clone());
+                        self.frames.last_mut().unwrap().pc = pc;
+                        let written = self.numbers_at(p).first();
+                        let written = written.map(|l| (l.f32, l.f64));
+                        checked!(self.put_given(target, key, value, written));
+                        self.regs[base + *dst as usize] = Value::Null;
                         pc += 1;
                         continue;
                     }

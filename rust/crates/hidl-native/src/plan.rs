@@ -15,14 +15,16 @@
 //! such values.
 
 use crate::awaits::Awaits;
+use crate::backend::math::width;
 use crate::making::{Making, Recipe as MakingRecipe};
 use crate::routes::reads;
-use crate::rt::{MAX_SLOT, WORDS};
+use crate::rt::{BOUND_WORDS, MAX_SLOT, WORDS};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Element, FnId, Function, Global, Inst, InstData, Module, Op,
     SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Profile, Program};
+use hidl_runtime::prelude::{Math, Width};
 use hidl_runtime::vm::routes::Hint;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -403,12 +405,16 @@ pub struct FnPlan {
     /// It or something it calls may run code this plan has not seen, such as
     /// a method the host replaced.
     pub foreign: bool,
+    /// It or something it calls has math functions of the prelude in its code.
+    pub math: bool,
     /// Whether it may hold values without a type.
     pub wild: bool,
     /// Instructions the interpreter's rules run.
     pub dynamic: BTreeSet<Inst>,
     /// Of a constructor, how it makes the instance.
     pub making: Option<Making>,
+    /// The values a debugger reads as variables.
+    pub shown: BTreeSet<Value>,
 }
 /// Words of a value in a signature.
 fn words(ty: Ty) -> usize {
@@ -583,7 +589,8 @@ impl ModulePlan {
                 rejected.insert(id, first.remove(&id).unwrap_or(why));
             }
         }
-        let marks: [fn(&mut FnPlan) -> &mut bool; 2] = [|p| &mut p.enters_vm, |p| &mut p.foreign];
+        let marks: [fn(&mut FnPlan) -> &mut bool; 3] =
+            [|p| &mut p.enters_vm, |p| &mut p.foreign, |p| &mut p.math];
         for mark in marks {
             let mut marked: BTreeSet<FnId> = functions
                 .iter_mut()
@@ -751,7 +758,7 @@ fn callee(mir: &Module, f: &Function, v: Value) -> Callee {
         match &inst.op {
             Op::Function(t) => return Callee::Known(*t),
             Op::Core => return Callee::Core,
-            Op::Box | Op::Copy => v = inst.args[0],
+            Op::Box | Op::Literal(..) | Op::Copy => v = inst.args[0],
             Op::Member(name) => {
                 through_member = Some(name);
                 v = inst.args[0];
@@ -973,6 +980,7 @@ pub(crate) fn moves(op: &Op) -> bool {
     !matches!(
         op,
         Op::Box
+            | Op::Literal(..)
             | Op::Copy
             | Op::Str(_)
             | Op::Function(_)
@@ -1016,14 +1024,56 @@ impl Shared<'_> {
         cells.any(|&c| self.behaves(self.mir.cells[c].ty))
     }
     /// Whether another function with values without a type gains by being
-    /// compiled: all it does with them is to read, write and call, which goes
-    /// by [`crate::routes`]. The interpreter is as fast at everything else.
+    /// compiled. To read, write and call with them goes by [`crate::routes`].
+    /// The interpreter is faster at everything else, so there has to be more to
+    /// gain from the instructions with types. One in a loop counts for as many
+    /// as a short loop runs.
     fn worth_it(&self, f: &Function, plan: &FnPlan) -> bool {
-        plan.dynamic.iter().all(|&i| match &f.insts[i].op {
-            Op::Binary(_) | Op::Not | Op::Neg => false,
-            Op::Put | Op::Call | Op::CallDyn | Op::CallHost(_) | Op::Effect(_) => true,
-            op => reads(op),
-        })
+        const TURNS: usize = 8;
+        const LOSS: usize = 4;
+        let order = reverse_postorder(f);
+        let place = |b: Block| order.iter().position(|&o| o == b);
+        let leads = |b: Block| {
+            let end = f.blocks[b].end.as_ref().expect("planned");
+            end.term.edges().iter().filter_map(|e| place(e.target))
+        };
+        let mut before = vec![Vec::new(); order.len()];
+        for (from, &b) in order.iter().enumerate() {
+            leads(b).for_each(|to: usize| before[to].push(from));
+        }
+        let mut weights = vec![1usize; order.len()];
+        for (from, &b) in order.iter().enumerate() {
+            for head in leads(b).filter(|&to| to <= from) {
+                // The loop is what gets back to its head.
+                let mut inside = BTreeSet::from([head]);
+                let mut todo = vec![from];
+                while let Some(at) = todo.pop() {
+                    if inside.insert(at) {
+                        todo.extend(&before[at]);
+                    }
+                }
+                for at in inside {
+                    weights[at] = weights[at].saturating_mul(TURNS);
+                }
+            }
+        }
+        let (mut gain, mut loss) = (0usize, 0usize);
+        for (&b, &weight) in order.iter().zip(&weights) {
+            for &i in &f.blocks[b].insts {
+                let op = &f.insts[i].op;
+                let slow = match op {
+                    Op::Binary(_) | Op::Not | Op::Neg => true,
+                    Op::Put | Op::Call | Op::CallDyn | Op::CallHost(_) | Op::Effect(_) => false,
+                    op => !reads(op),
+                };
+                if plan.dynamic.contains(&i) {
+                    loss = loss.saturating_add(if slow { weight * LOSS } else { 0 });
+                } else if !matches!(op, Op::Box | Op::Literal(..) | Op::Copy | Op::Null | Op::Str(_)) {
+                    gain = gain.saturating_add(weight);
+                }
+            }
+        }
+        loss == 0 || gain >= loss
     }
 
     /// Registers in, from the declaration alone. `wild` allows values without
@@ -1043,6 +1093,7 @@ impl Shared<'_> {
         let mut plan = FnPlan {
             wild,
             making: self.makings.get(&id).cloned(),
+            shown: shown(self.program, id),
             ..FnPlan::default()
         };
         let known = |ty: MirType, what: &str| match known(ty, what) {
@@ -1196,6 +1247,7 @@ impl Shared<'_> {
         plan.dynamic.clear();
         plan.enters_vm = false;
         plan.foreign = false;
+        plan.math = false;
         for &b in &order {
             let block = &f.blocks[b];
             for &i in &block.insts {
@@ -1210,6 +1262,7 @@ impl Shared<'_> {
                     plan.enters_vm |= moves(&inst.op);
                     plan.foreign |= calls;
                 } else {
+                    plan.math |= matches!(inst.op, Op::CallHost(_));
                     self.record_call(plan, inst, results);
                 }
             }
@@ -1227,6 +1280,11 @@ impl Shared<'_> {
                     }
                 }
                 _ => {}
+            }
+        }
+        for v in &plan.shown {
+            if let Kind::Unknown(why) = &plan.kinds[v.0 as usize] {
+                return Err(why.clone());
             }
         }
         Ok(result)
@@ -1340,7 +1398,7 @@ impl Shared<'_> {
         let kind = |v: &Value| &plan.kinds[v.0 as usize];
         // Operations that only pass a value on, and calls that may be direct.
         let passes = match &inst.op {
-            Op::Box | Op::Copy | Op::Call | Op::CallDyn | Op::CallStatic { .. } => true,
+            Op::Box | Op::Literal(..) | Op::Copy | Op::Call | Op::CallDyn | Op::CallStatic { .. } => true,
             Op::Guard => f.values[inst.result].ty == MirType::Dynamic,
             Op::GuardType(ty) => *ty == MirType::Dynamic,
             _ => false,
@@ -1423,21 +1481,21 @@ impl Shared<'_> {
         })
     }
 
-    /// What the entries of a map are, if it comes from a field declared to have
-    /// one of plain values. What is not there reads as null.
+    /// What the entries of a map are, if it is declared to have plain values.
+    /// What is not there reads as null.
     fn entry(&self, f: &Function, map: Value) -> Option<Ty> {
         let mut v = map;
-        while let Def::Inst(i) = f.values[v].def {
-            let inst = &f.insts[i];
-            match (&inst.op, f.values[inst.result].ty) {
-                (Op::Box | Op::Copy, _) => v = inst.args[0],
-                (Op::LoadSlot { .. }, MirType::Map(el)) => {
-                    return self.layouts.ty(el.ty()).filter(|ty| ty.plain());
+        loop {
+            if let MirType::Map(el) = f.values[v].ty {
+                return self.layouts.ty(el.ty()).filter(|ty| ty.plain());
+            }
+            match f.values[v].def {
+                Def::Inst(i) if matches!(f.insts[i].op, Op::Box | Op::Literal(..) | Op::Copy) => {
+                    v = f.insts[i].args[0];
                 }
-                _ => break,
+                _ => return None,
             }
         }
-        None
     }
 
     /// The function a method call reaches, when its class still has it.
@@ -1465,9 +1523,6 @@ impl Shared<'_> {
                     plan.enters_vm = true;
                     plan.foreign = true;
                     let t = self.method(*class, *index);
-                    if !self.captures_receiver(t) {
-                        return;
-                    }
                     t
                 }
                 _ => return,
@@ -1499,6 +1554,8 @@ impl Shared<'_> {
         };
         if direct && results.contains_key(&target) {
             plan.calls.insert(target);
+            // A debugger may have it interpreted.
+            plan.enters_vm |= self.program.symbols().is_some();
         } else {
             plan.enters_vm = true;
             plan.foreign = true;
@@ -1551,7 +1608,7 @@ impl Shared<'_> {
             Op::Str(s) => Ok(Text(s.clone())),
             Op::Function(t) => Ok(Func(*t)),
             Op::Core => Ok(Core(String::new())),
-            Op::Box | Op::Copy => Ok(kind(0).clone()),
+            Op::Box | Op::Literal(..) | Op::Copy => Ok(kind(0).clone()),
             Op::Guard => self.guard(kind(0), declared),
             Op::GuardType(t) => self.guard(kind(0), *t),
             Op::Widen => number(0, "widening").and(of(Ty::F64)),
@@ -1786,6 +1843,22 @@ impl Shared<'_> {
                 Core(path) => self.core(path, &inst.args[1..], plan),
                 k => Err(format!("call of {}", describe(k))),
             },
+            // The call has the name as well.
+            Op::Effect(name) if Math::of(name).is_some() && !read(f, inst.result) && !plan.shown.contains(&inst.result) => Ok(Null),
+            Op::CallHost(host) => {
+                let width = |i: usize| match kind(i) {
+                    Val(ty, false) => width(*ty),
+                    _ => None,
+                };
+                let widths: Option<Vec<Width>> = (0..inst.args.len()).map(width).collect();
+                let result = math(self.mir, *host).zip(widths);
+                match result.and_then(|(which, widths)| which.result(&widths)) {
+                    Some(Width::Int) => of(Ty::Int),
+                    Some(Width::F32) => of(Ty::F32),
+                    Some(Width::F64) => of(Ty::F64),
+                    None => Err("a call of the host".into()),
+                }
+            }
             op => {
                 let name = format!("{op:?}");
                 let name = name.split(['(', ' ', '{']).next().unwrap_or(&name);
@@ -1938,6 +2011,36 @@ impl Shared<'_> {
             .map(|t| Kind::Val(t, false))
             .ok_or_else(|| format!("core.{path} with these arguments"))
     }
+}
+
+/// Whether what a function captures can be handed to it from outside.
+pub fn kept_in_words(f: &FnPlan) -> bool {
+    let count: usize = f.captured.iter().map(|&ty| words(ty)).sum();
+    count <= BOUND_WORDS && !f.captured.contains(&Ty::Any)
+}
+
+/// The function of the prelude a host call reaches.
+pub fn math(mir: &Module, host: u32) -> Option<Math> {
+    Math::of(mir.host_functions.get(host as usize)?)
+}
+/// The values a debugger reads as variables, by their registers.
+fn shown(program: &Program, id: FnId) -> BTreeSet<Value> {
+    let (Some(symbols), Some(entry)) = (program.symbols(), program.entry(id)) else {
+        return BTreeSet::new();
+    };
+    let named: BTreeSet<u32> = symbols.of(id).map(|local| local.reg).collect();
+    let homes = entry.homes.iter().zip(0..);
+    let homes = homes.filter(|(reg, _)| named.contains(reg));
+    homes.map(|(_, v)| Value(v)).collect()
+}
+/// Whether anything reads a value.
+fn read(f: &Function, v: Value) -> bool {
+    let ends = f.blocks.values().filter_map(|b| b.end.as_ref());
+    let reads = |term: &Term| match term {
+        Term::Return(Some(r)) | Term::Branch(r, _) if *r == v => true,
+        term => term.edges().iter().any(|e| e.args.contains(&v)),
+    };
+    f.insts.values().any(|i| i.args.contains(&v)) || ends.map(|end| &end.term).any(reads)
 }
 
 /// `a * b` of a rotation or a matrix, and the type it has.

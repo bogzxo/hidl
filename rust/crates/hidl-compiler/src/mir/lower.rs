@@ -3,6 +3,7 @@ mod collections;
 mod expr;
 mod host;
 mod lists;
+mod locals;
 mod members;
 mod records;
 mod spatial;
@@ -903,7 +904,8 @@ impl Context<'_, '_> {
             if file.ast.nodes[last].kind == N::Block {
                 body.statements(&file.ast.nodes[last].children, true)?
             } else {
-                Some(body.expr(last, body.result)?)
+                let value = body.expr(last, body.result);
+                body.arrived(value)?
             }
         };
         if body.current.is_some() {
@@ -932,7 +934,7 @@ impl Context<'_, '_> {
             body.ret(tail, exit)?;
         }
         let result = body.result.unwrap_or(Type::Unit);
-        let mut function = body.builder.finish()?;
+        let mut function = body.finish()?;
         function.result = result;
         self.module.functions[id] = function;
         self.known.insert(id);
@@ -940,6 +942,9 @@ impl Context<'_, '_> {
         Ok(())
     }
 }
+
+/// What lowering an expression ends with if none of its ways gets to its end.
+const LEFT: &str = "nothing gets to the end of this expression";
 
 #[derive(Clone, Copy)]
 enum Place {
@@ -964,6 +969,29 @@ impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
         let b = self.here()?;
         Ok((b, self.builder.function().blocks[b].insts.len()))
+    }
+    /// The function, and for a debugger where its variables are.
+    fn finish(self) -> Result<Function> {
+        let own = match self.cx.symbols {
+            Some(_) => self.builder.own().clone(),
+            None => BTreeMap::new(),
+        };
+        let mut function = self.builder.finish()?;
+        let Some(symbols) = &mut self.cx.symbols else {
+            return Ok(function);
+        };
+        let changes = symbols.pending.range((self.id, Block(0), 0)..(FnId(self.id.0 + 1), Block(0), 0));
+        let changes: Vec<_> = changes
+            .map(|(&(_, block, index), locals)| ((block, index), locals.as_slice()))
+            .collect();
+        let vars = |slot| match self.locals.get(&slot) {
+            Some(&Place::Ssa(var)) => Some(var),
+            _ => None,
+        };
+        for (block, start) in locals::settle(&mut function, &own, vars, &changes) {
+            symbols.begins.insert((self.id, block), start);
+        }
+        Ok(function)
     }
     fn at(&mut self, span: Span) {
         self.cx.site = Site {
@@ -1165,12 +1193,11 @@ impl Body<'_, '_, '_> {
             }
             let node = &self.file.ast.nodes[id];
             if node.kind == N::Tail {
-                let value = self.expr(
-                    node.children[0],
-                    if result_context { self.result } else { None },
-                )?;
+                let expected = if result_context { self.result } else { None };
+                let value = self.expr(node.children[0], expected);
+                let value = self.arrived(value)?;
                 if result_context {
-                    tail = Some(value);
+                    tail = value;
                 }
             } else {
                 self.statement(id)?;
@@ -1178,7 +1205,47 @@ impl Body<'_, '_, '_> {
         }
         Ok(tail)
     }
+    /// The value of an expression, or nothing if every way through it left, as in
+    /// `match x { 1 => { return a; }, _ => { continue; } }`. Whoever lowers one
+    /// of several ways asks for this. Everything else passes the error on.
+    fn arrived<T>(&self, value: Result<T>) -> Result<Option<T>> {
+        match value {
+            Err(LEFT) if self.current.is_none() => Ok(None),
+            value => value.map(Some),
+        }
+    }
+    /// Whether no way through this node gets to its end.
+    fn leaves(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        let c = &node.children;
+        match node.kind {
+            N::Return | N::Break | N::Continue => true,
+            N::Block | N::Statement | N::Tail | N::Group => {
+                c.last().is_some_and(|&last| self.leaves(last))
+            }
+            N::If => c.len() == 3 && self.leaves(c[1]) && self.leaves(c[2]),
+            N::Switch => {
+                let body = |&arm: &NodeId| self.file.ast.nodes[arm].children.last().copied();
+                self.takes_all(c.last().copied())
+                    && c[1..].iter().all(|arm| body(arm).is_some_and(|body| self.leaves(body)))
+            }
+            _ => false,
+        }
+    }
+    /// Whether this is an arm `_ => …` without a condition.
+    fn takes_all(&self, arm: Option<NodeId>) -> bool {
+        let nodes = &self.file.ast.nodes;
+        let arm = arm.map(|arm| nodes[arm].children.as_slice());
+        let Some(&[pattern, _]) = arm else {
+            return false;
+        };
+        nodes[pattern].span.text(self.file.source).map(str::trim) == Some("_")
+    }
     fn statement(&mut self, id: NodeId) -> Result<()> {
+        let done = self.lower_statement(id);
+        self.arrived(done).map(|_| ())
+    }
+    fn lower_statement(&mut self, id: NodeId) -> Result<()> {
         let ast = &self.file.ast;
         let node = &ast.nodes[id];
         let s = node.span;
@@ -1301,14 +1368,15 @@ impl Body<'_, '_, '_> {
                 self.jump(head, &[], s)?;
                 self.current = Some(head);
                 let i = self.builder.read(head, cursor)?;
-                let test = self.binary("<", i, bound, range.span)?;
-                self.branch(test, body, exit, range.span)?;
-                self.enter(body)?;
                 let slot = *self
                     .cx
                     .slots
                     .get(&(self.index, c[0]))
                     .ok_or("missing iteration slot")?;
+                self.record_local(slot, i)?;
+                let test = self.binary("<", i, bound, range.span)?;
+                self.branch(test, body, exit, range.span)?;
+                self.enter(body)?;
                 self.bind(slot, i, pattern.span)?;
                 let one = self.emit(Op::Int(1), &[], Type::Int, range.span)?;
                 let next = self.binary("+", i, one, range.span)?;
@@ -1402,6 +1470,7 @@ impl Body<'_, '_, '_> {
             self.jump(head, &[], s)?;
             self.current = Some(head);
             let i = self.builder.read(head, cursor)?;
+            self.record_local(iter_slot, i)?;
             let test = self.binary("<", i, bound, iter_node.span)?;
             self.branch(test, body, exit, iter_node.span)?;
             self.enter(body)?;
@@ -1492,7 +1561,7 @@ impl Body<'_, '_, '_> {
             };
             child_body.end(Term::Return(Some(ret)), body_span)?;
         }
-        let finished = child_body.builder.finish()?;
+        let finished = child_body.finish()?;
         self.cx.module.functions[child_id] = finished;
         let closure = self.emit(Op::Closure(child_id), &[], Type::Func(child_id), s)?;
         let closure_dyn = self.coerce(closure, Type::Dynamic, s)?;

@@ -294,7 +294,12 @@ impl WorkerPool {
 
 impl Drop for WorkerPool {
     fn drop(&mut self) {
-        self.shared.shutdown.store(true, Ordering::Release);
+        {
+            // A worker that just looked at the flag still holds the queue. Without
+            // this lock it would go to sleep after the call that wakes it.
+            let _queue = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+            self.shared.shutdown.store(true, Ordering::Release);
+        }
         self.shared.wake.notify_all();
         for handle in self.handles.drain(..) {
             let _ = handle.join();
@@ -534,4 +539,16 @@ fn run_par_chunk_on_isolate(
     }
     vm.reset_isolate_for_task();
     Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pool_that_ends_at_once_wakes_its_workers() {
+        for _ in 0..2000 {
+            drop(WorkerPool::new(2));
+        }
+    }
 }

@@ -113,7 +113,12 @@ as an explicit alias. Keep f32 distinct. Exponent notation, with or without a
 point, infers float. Non-color hex infers int. Retain digits, sign operator,
 radix, point and exponent through resolution. A literal directly expected as
 f32 rounds to f32 once. No trailing f suffix. A whole literal directly expected
-as float initializes float. A typed f32 peer contextualizes a real literal to
+as float initializes float. A call that finds its function only when it runs
+gives a literal to an `f32` or `float` parameter the same way, and so does a
+write to a field, an entry or an element of a value of unknown type. Every other
+number has the type it was calculated in. A parameter, a typed field, or an
+entry or element of a typed collection that has another type is V002, at the
+call or at the write. A typed f32 peer contextualizes a real literal to
 f32. Otherwise default each operand independently before promotion. An outer
 assignment never changes an operator's meaning. Sizes, versions, units, colors
 and motion literals have their own contextual rules.

@@ -493,12 +493,11 @@ fn quat_and_mat4_agree_wherever_they_are_kept() {
     let interpreted: Vec<_> = (t.program.mir().functions.iter())
         .filter_map(|(id, f)| Some(format!("{}: {}", f.name, t.jit.unsupported(id)?)))
         .collect();
-    // The initialiser, the constructor, and an enum too large for registers.
     let names: Vec<_> = interpreted
         .iter()
         .map(|f| f.split(':').next().unwrap())
         .collect();
-    assert_eq!(names, ["<init>", "Craft", "obey"], "{interpreted:?}");
+    assert_eq!(names, ["<init>"], "{interpreted:?}");
     let vectors = [[1.0, -2.0, 0.5], [0.0, -0.0, f32::NAN], [1e20, 1e20, 1e-20]];
     let vectors = vectors.map(|v| V(Value::Vec3(v)));
     let (quats, matrices) = (quats(), matrices());
@@ -748,12 +747,12 @@ fn of_version(image: &[u8], version: u32) -> Vec<u8> {
 
 #[test]
 fn old_images_are_refused_and_rebuilt() {
-    assert_eq!(rt::ABI_VERSION, 7);
+    assert_eq!(rt::ABI_VERSION, 9);
     let source = "func turn(q: quat, v: vec3): vec3 => q * v;";
     let program = checked(source);
     let image = compile_aot_image(&program).unwrap().image_bytes;
     assert_eq!(of_version(&image, rt::ABI_VERSION), image);
-    let old = [1, 2, 3, 4, 5, 6].map(|version| of_version(&image, version));
+    let old = [1, 2, 3, 4, 5, 6, 7, 8].map(|version| of_version(&image, version));
     for image in &old {
         let why = LoadedAotImage::from_bytes(image).err().unwrap();
         assert!(why.contains("different version of hidl"), "{why}");

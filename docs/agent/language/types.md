@@ -84,12 +84,21 @@ open, abstract or have a base.
 holds a frame count or duration, also behind `dynamic`. What a call gives back
 is its result, so `await cooldown()` is the duration `cooldown` returned.
 
+A block used as a value is worth its last expression. If it ends in an
+assignment, a declaration or a loop, it is worth null, as in the arm
+`Mood.Idle => { mood = Mood.Chase; }` of a `match`.
+
 ## Scalars and dimensions
 
 - The owner chose int for 1, float for 1.0 and explicit f32 for narrow
   values. Here int is wrapping i64, float is f64 and f64 is also accepted
   by name. A direct f32 literal rounds once. A typed f32 peer can supply
-  context for a real literal. Assignment does not retype division. I8
+  context for a real literal. A number written as an argument takes the float
+  type of the parameter, also if only the running call finds out what it calls.
+  A write to a field of a value of unknown class, or to a typed list or map
+  behind such a value, follows the same rule. A calculated `float` never changes
+  by itself. The call or the write fails with V002, and `as f32` behind
+  the value converts it. Assignment does not retype division. I8
   requires zero integer divisors to trap and no implicit float fusion.
 - F8, SD2 and SD33 give a bare literal the unit of its target field.
   Length defaults to px, angle to deg, duration to ms and frames to fr.

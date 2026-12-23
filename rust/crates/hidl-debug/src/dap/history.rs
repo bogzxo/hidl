@@ -213,7 +213,6 @@ impl Adapter {
         self.target.vm.reset_worker_telemetry();
         self.waiting = None;
         self.alloc_mark = self.vm().heap().allocations();
-        self.vars.clear();
         self.refs.clear();
         self.previous = None;
         self.literals.get_mut().clear();
@@ -396,7 +395,6 @@ impl Adapter {
         for bp in self.breaks.values_mut().flatten() {
             bp.hits = hits.get(&bp.id).copied().unwrap_or(0);
         }
-        self.vars.clear();
         self.refs.clear();
         self.previous = None;
         for i in 0..self.watches.len() {
@@ -447,7 +445,6 @@ impl Adapter {
         for bp in self.breaks.values_mut().flatten() {
             bp.hits = hits.get(&bp.id).copied().unwrap_or(0);
         }
-        self.vars.clear();
         self.refs.clear();
         self.previous = None;
         for i in 0..self.watches.len() {

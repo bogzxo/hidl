@@ -267,6 +267,10 @@ impl<'a> Parser<'a> {
     fn world_name(&mut self) -> Option<Span> {
         if self.kind() == K::String && self.names(0) {
             Some(self.bump())
+        } else if self.in_world && self.at("\"\"") {
+            self.error("P003", "A name can't be empty");
+            self.bump();
+            None
         } else {
             self.ident()
         }

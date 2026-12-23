@@ -13,13 +13,17 @@
 use crate::{Handle, Object, Text, Value};
 use std::cell::Cell;
 
+/// Tells the shape of a record from the tags of classes and cases.
+pub const RECORD_TAG: u32 = 1 << 30;
+
 /// One entry, 32 bytes for a cheap index. A `key` of zero is no live handle.
 #[repr(C, align(32))]
 #[derive(Clone, Copy)]
 pub struct Known {
     /// Slot and generation of the handle, as [`Handle::to_bits`] gives them.
     pub key: u64,
-    /// Its branch, and the class tag in the high half.
+    /// Its branch, and in the high half the tag of its class or its case, or
+    /// the shape of a record with [`RECORD_TAG`].
     pub kind: u64,
     /// The first slot.
     pub slots: *mut (Text, Value),

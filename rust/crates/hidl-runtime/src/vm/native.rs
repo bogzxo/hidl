@@ -51,6 +51,9 @@ pub(super) enum Next {
     /// Raise one that no `try` takes.
     Fail(Reason),
     Suspend(Handle<Coroutine>),
+    /// Wait for the debugger.
+    #[cfg(feature = "debugger")]
+    Stop,
 }
 
 /// Compiled code for one [`Program`]. Install it with [`Vm::install_native`].
@@ -90,10 +93,29 @@ impl NativeSlot {
     pub(super) fn ready(&self, id: FnId) -> bool {
         self.ready.get(id.0 as usize) == Some(&true)
     }
+    /// Leave these functions to the interpreter, by function.
+    #[cfg(feature = "debugger")]
+    pub(super) fn watch(&mut self, functions: &Arc<[bool]>) {
+        if !self.watched.as_ref().is_some_and(|w| Arc::ptr_eq(w, functions)) {
+            self.watched = Some(functions.clone());
+            self.settle();
+        }
+    }
+    /// Work out which functions to hand over.
+    fn settle(&mut self) {
+        let watched = |i: usize| self.watched.as_ref().and_then(|w| w.get(i)) == Some(&true);
+        let runs = self.runs.iter().enumerate();
+        self.ready = runs.map(|(i, &runs)| runs && !watched(i)).collect();
+    }
 }
 #[derive(Default)]
 pub(super) struct NativeSlot {
     tier: Option<Arc<dyn NativeTier>>,
+    /// The functions the tier has code for.
+    runs: Box<[bool]>,
+    /// The functions a debugger looks at.
+    watched: Option<Arc<[bool]>>,
+    /// Which functions to hand over, from the two above. Compiled code reads it.
     ready: Box<[bool]>,
     compiler: Option<Arc<dyn NativeCompiler>>,
     pending: Option<Pending>,
@@ -112,6 +134,10 @@ pub(super) struct NativeSlot {
     next: Option<Next>,
     /// Where an exit writes what it hands over.
     exit: Vec<u64>,
+    /// See [`Vm::next_epoch`].
+    epoch: u64,
+    /// What compiled code found out about methods, for one epoch.
+    methods: Vec<u64>,
 }
 
 pub(super) enum Entered {
@@ -126,18 +152,18 @@ pub(super) enum Entered {
 
 impl Vm {
     /// Run compiled functions natively from now on. Returns whether the tier
-    /// was accepted; code of another program is not. Neither is code for a
-    /// program with debug symbols, whose registers keep every local readable.
+    /// was accepted; code of another program is not.
     pub fn install_native(&mut self, tier: Arc<dyn NativeTier>) -> bool {
-        if self.program.symbols().is_some()
-            || self.current.is_some()
+        if self.current.is_some()
             || !(std::ptr::eq(tier.program(), &*self.program)
-                || tier.program().mir() == self.program.mir())
+                // Debug symbols come with registers of their own.
+                || tier.program().symbols().is_some() == self.program.symbols().is_some()
+                    && tier.program().mir() == self.program.mir())
         {
             return false;
         }
         let mir = self.program.mir();
-        self.native.ready = mir
+        self.native.runs = mir
             .functions
             .iter()
             .map(|(id, f)| {
@@ -147,8 +173,10 @@ impl Vm {
                     && tier.runs(id)
             })
             .collect();
+        self.native.settle();
         self.native.tier = Some(tier);
         self.native.pending = None;
+        self.heap.forget_known();
         true
     }
     /// Have the program compiled while it already runs, and the ones that
@@ -157,10 +185,7 @@ impl Vm {
     /// step counts or faults.
     pub fn compile_with(&mut self, compiler: Arc<dyn NativeCompiler>) {
         self.remove_native();
-        // Such a program is never handed over, see `install_native`.
-        if self.program.symbols().is_none() {
-            self.native.pending = Some(Pending::Wanted);
-        }
+        self.native.pending = Some(Pending::Wanted);
         self.native.compiler = Some(compiler);
     }
     /// Wait for the compiler, but not longer than `at_most`. Returns whether
@@ -226,7 +251,8 @@ impl Vm {
         self.native.compiler = before.compiler;
         if Arc::ptr_eq(&self.program, &from.program) {
             self.native.tier = before.tier;
-            self.native.ready = before.ready;
+            self.native.runs = before.runs;
+            self.native.settle();
             self.native.pending = before.pending;
         } else {
             self.recompile();
@@ -250,11 +276,11 @@ impl Vm {
             && self.counters.is_none()
             && !self.stepping()
     }
-    /// Whether a debugger runs the script one instruction at a time.
+    /// Whether a debugger wants to see every instruction of the next frame.
     #[inline(always)]
     fn stepping(&self) -> bool {
         #[cfg(feature = "debugger")]
-        return self.debug_fuel.is_some();
+        return self.looks_above();
         #[cfg(not(feature = "debugger"))]
         false
     }
@@ -320,6 +346,24 @@ impl Vm {
             self.native.exit.resize(words, 0);
         }
         &mut self.native.exit
+    }
+    /// A number for the time until script values may be elsewhere. No two calls
+    /// of compiled code have one in common.
+    #[doc(hidden)]
+    #[inline]
+    pub fn next_epoch(&mut self) -> u64 {
+        self.native.epoch += 1;
+        self.native.epoch
+    }
+    /// Memory compiled code keeps from call to call, `words` long and zero at
+    /// first.
+    #[doc(hidden)]
+    #[inline]
+    pub fn method_words(&mut self, words: usize) -> *mut u64 {
+        if self.native.methods.len() < words {
+            self.native.methods = vec![0; words];
+        }
+        self.native.methods.as_mut_ptr()
     }
     #[doc(hidden)]
     #[inline]
@@ -388,6 +432,8 @@ impl Vm {
             }
             Next::Fail(reason) => Some(self.fail(reason)),
             Next::Suspend(waiting) => Some(self.suspend(waiting)),
+            #[cfg(feature = "debugger")]
+            Next::Stop => Some(self.pause()),
         }
     }
     /// Finish a call that a tier answered with [`NativeOutcome::Left`], for a
@@ -562,6 +608,13 @@ impl Vm {
         }
         let value = match &inst.op {
             Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args, below)?,
+            Op::Put => {
+                let [target, key, value] = [0, 1, 2].map(|i| self.regs[args[i] as usize].clone());
+                let written = written(f, inst.args[2]);
+                let put = self.put_given(target, key, value, written);
+                put.map_err(Broken::Refused)?;
+                Value::Null
+            }
             op => {
                 let ty = f.values[inst.result].ty;
                 self.eval_dynamic(&program, op, ty, args).map_err(Broken::Refused)?
@@ -576,7 +629,7 @@ impl Vm {
     fn eval_dynamic(&mut self, p: &Program, op: &Op, ty: Type, args: &[Reg]) -> Result<Value> {
         let reg = |i: usize| &self.regs[args[i] as usize];
         Ok(match op {
-            Op::Box | Op::Copy => reg(0).clone(),
+            Op::Box | Op::Literal(..) | Op::Copy => reg(0).clone(),
             Op::Int(n) => Value::Int(*n),
             Op::Bool(v) => Value::Bool(*v),
             Op::Str(text) => Value::Text(self.heap.literal(text)?),
@@ -651,6 +704,12 @@ impl Vm {
         let Some(id) = p.dispatch(function) else {
             // A host method or a list method bound to its receiver, which
             // pushes no frame.
+            if function == crate::ClosureData::BOUND_LIST {
+                let values = args[1..].iter().map(|&r| self.regs[r as usize].clone());
+                let values: Vec<Value> = values.collect();
+                let written = inst.args.get(1).and_then(|&v| written(f, v));
+                return self.call_bound_list(callee, &values, written).map_err(Broken::Failed);
+            }
             return match self.invoke(p, 0, args) {
                 Ok(Entered::Value(value)) => Ok(value),
                 Ok(Entered::Fault(reason)) => Err(Broken::Failed(reason)),
@@ -667,8 +726,14 @@ impl Vm {
         if entry.params.len() != values.len() || self.is_initializer(id) {
             return Err(here(Reason::Invalid));
         }
-        for ((value, &r), &ty) in values.iter_mut().zip(&args[1..]).zip(&entry.params) {
+        let given = args[1..].iter().zip(&inst.args[1..]);
+        for ((value, (&r, &v)), &ty) in values.iter_mut().zip(given).zip(&entry.params) {
             *value = scalar_clone(&self.regs[r as usize]);
+            if let Some((short, long)) = written(f, v)
+                && let Some(float) = super::ops::float(ty, short, long)
+            {
+                *value = float;
+            }
             self.guard(value, ty).map_err(here)?;
         }
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
@@ -695,6 +760,29 @@ impl Vm {
     pub fn limits(&self) -> Limits {
         self.limits
     }
+    /// How many instructions may have run when compiled code hands over.
+    #[doc(hidden)]
+    #[inline]
+    pub fn step_limit(&self) -> u64 {
+        #[cfg(feature = "debugger")]
+        return self.limits.steps.min(self.sight_end());
+        #[cfg(not(feature = "debugger"))]
+        self.limits.steps
+    }
+    /// What makes a program for a debugger pause, see `Vm::attention`.
+    #[doc(hidden)]
+    pub fn pause_flag(&self) -> &AtomicBool {
+        #[cfg(feature = "debugger")]
+        return self.attention_flag();
+        #[cfg(not(feature = "debugger"))]
+        &self.cancel
+    }
+    /// By function, whether compiled code may call it directly.
+    #[doc(hidden)]
+    #[inline]
+    pub fn ready_flags(&self) -> &[bool] {
+        &self.native.ready
+    }
     /// Whether every module initialiser has run.
     #[inline]
     pub fn is_initialized(&self) -> bool {
@@ -704,6 +792,14 @@ impl Vm {
     #[inline]
     pub fn has_core(&self) -> bool {
         self.core.is_some()
+    }
+    /// Whether the host's math functions are those of [`crate::prelude`].
+    #[inline]
+    pub fn has_math(&self) -> bool {
+        #[cfg(feature = "bindings")]
+        return self.bindings.has_math();
+        #[cfg(not(feature = "bindings"))]
+        false
     }
     /// The slot rules of `LoadSlot`, for a receiver compiled code cannot
     /// read directly.
@@ -805,5 +901,16 @@ impl Vm {
     ) -> std::result::Result<Handle<Object>, Reason> {
         let program = self.program.clone();
         self.alloc_variant(&program, enum_id, tag, payload)
+    }
+}
+
+/// The bits of a value that is a number written out in the source.
+fn written(f: &hidl_compiler::mir::Function, v: hidl_compiler::mir::Value) -> Option<(u32, u64)> {
+    let hidl_compiler::mir::Def::Inst(def) = f.values[v].def else {
+        return None;
+    };
+    match f.insts[def].op {
+        Op::Literal(short, long) => Some((short, long)),
+        _ => None,
     }
 }

@@ -46,7 +46,6 @@ fn only_what_uses_a_dynamic_value_is_interpreted() {
         [
             "<init>: module initialiser",
             "Body: parameter 1 has no type",
-            "evens: `Closure` needs the interpreter",
         ]
     );
 }

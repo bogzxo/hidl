@@ -343,8 +343,10 @@ impl Body<'_, '_, '_> {
         }
         self.end(Term::Branch(test, edges), s)?;
         self.enter(rhs)?;
-        let v = self.expr(right, Some(result))?;
-        self.jump(join, &[v], s)?;
+        let v = self.expr(right, Some(result));
+        if let Some(v) = self.arrived(v)? {
+            self.jump(join, &[v], s)?;
+        }
         self.enter(join)?;
         Ok(value)
     }
@@ -354,7 +356,11 @@ impl Body<'_, '_, '_> {
         let no = self.builder.block();
         self.branch(cond, yes, no, s)?;
         self.enter(yes)?;
-        let a = self.expr(c[1], expected)?;
+        let a = self.expr(c[1], expected);
+        let Some(a) = self.arrived(a)? else {
+            self.enter(no)?;
+            return self.expr(c[2], expected);
+        };
         let ty = self.builder.ty(a)?;
         if !ty.public() {
             return Err("conditional requires values");
@@ -363,7 +369,13 @@ impl Body<'_, '_, '_> {
         let v = self.builder.param(join, ty)?;
         let chosen = self.current.take();
         self.enter(no)?;
-        let mut b = self.expr(c[2], expected)?;
+        let b = self.expr(c[2], expected);
+        let Some(mut b) = self.arrived(b)? else {
+            self.current = chosen;
+            self.jump(join, &[a], s)?;
+            self.enter(join)?;
+            return Ok(v);
+        };
         let other = self.builder.ty(b)?;
         if other != ty
             && self.behaves()
@@ -495,7 +507,46 @@ impl Body<'_, '_, '_> {
         }
         Ok(out)
     }
-    fn call(&mut self, callee: Value, c: &[NodeId], s: Span) -> Result<Value> {
+    /// A value for something only the running program knows: a parameter, a
+    /// field or an entry. A written number takes the type that has.
+    pub(super) fn handed(&mut self, id: NodeId) -> Result<Value> {
+        let Some((short, long)) = self.number(id) else {
+            return self.expr(id, Some(Type::Dynamic));
+        };
+        let value = self.expr(id, None)?;
+        let op = Op::Literal(short.to_bits(), long.to_bits());
+        let span = self.file.ast.nodes[id].span;
+        self.emit(op, &[value], Type::Dynamic, span)
+    }
+    /// The number an argument is written out as, in both sizes. Nothing if it is
+    /// no number, or too large for an `f32`.
+    fn number(&self, id: NodeId) -> Option<(f32, f64)> {
+        let n = &self.file.ast.nodes[id];
+        match n.kind {
+            N::Literal if self.number_literal(id) => {
+                let digits = n.span.text(self.file.source)?.trim().replace('_', "");
+                let short = digits.parse::<f32>().ok().filter(|x| x.is_finite())?;
+                Some((short, digits.parse().ok()?))
+            }
+            N::Group if n.children.len() == 1 => self.number(n.children[0]),
+            N::Unary if n.operator?.text(self.file.source) == Some("-") => {
+                let (short, long) = self.number(n.children[0])?;
+                Some((-short, -long))
+            }
+            _ => None,
+        }
+    }
+    /// Whether an argument is written out as a number.
+    fn number_literal(&self, id: NodeId) -> bool {
+        let n = &self.file.ast.nodes[id];
+        match n.kind {
+            N::Literal => matches!(self.file.ast.tokens_in(n.span)[0].kind, K::Real | K::Decimal),
+            N::Group | N::Unary => n.children.iter().all(|&c| self.number_literal(c)),
+            _ => false,
+        }
+    }
+    /// `method` are the floats a method takes, if it is known which one it is.
+    fn call(&mut self, callee: Value, c: &[NodeId], method: &[Option<Type>], s: Span) -> Result<Value> {
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
@@ -525,14 +576,27 @@ impl Body<'_, '_, '_> {
             Type::Dynamic => (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()]),
             _ => return Err("non-callable value"),
         };
+        // A host function takes the numbers it can.
+        let effect = matches!(self.builder.op(callee), Some(Op::Effect(_)));
+        let late = op == Op::CallDyn && !effect;
         let mut args = Args::new();
         args.push(callee);
-        for (&arg, ty) in c.iter().zip(params) {
+        for (i, (&arg, ty)) in c.iter().zip(params).enumerate() {
             let a = &self.file.ast.nodes[arg];
             if a.children.len() != 1 {
                 return Err("named or positioned argument");
             }
-            args.push(self.expr(a.children[0], Some(ty))?);
+            let float = method.get(i).copied().flatten();
+            let float = float.filter(|_| op == Op::CallDyn && self.number_literal(a.children[0]));
+            args.push(match float {
+                // A number takes the type of the parameter, as in a call of a function.
+                Some(float) => {
+                    let value = self.expr(a.children[0], Some(float))?;
+                    self.coerce(value, ty, a.span)?
+                }
+                None if late => self.handed(a.children[0])?,
+                None => self.expr(a.children[0], Some(ty))?,
+            });
         }
         self.emit(op, &args, result, s)
     }
@@ -567,6 +631,7 @@ impl Body<'_, '_, '_> {
             id = ast.nodes[id].children[0];
         }
         let mut join = None;
+        let mut method = self.own_method(id);
         let mut chain = chain.into_iter().rev().peekable();
         let mut v = if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
             n.kind == N::Call && n.operator.and_then(|s| s.text(self.file.source)) == Some("par")
@@ -829,9 +894,10 @@ impl Body<'_, '_, '_> {
         while let Some(step) = chain.next() {
             let n = &ast.nodes[step];
             self.at(n.span);
+            let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.absent_arguments(n) {
-                    0 => self.call(v, &n.children[1..], n.span)?,
+                    0 => self.call(v, &n.children[1..], &takes, n.span)?,
                     absent => self.host_call(v, &n.children[1..], absent, n.span)?,
                 };
                 if join.is_none() {
@@ -954,6 +1020,9 @@ impl Body<'_, '_, '_> {
             }
             if n.kind == N::Member {
                 self.known_member(recv_ty, n)?;
+                if let (Type::Class(class), Some(name)) = (recv_ty, n.name.and_then(|s| s.text(self.file.source))) {
+                    method = self.method_floats(class, name);
+                }
             }
             if matches!(
                 recv_ty,
@@ -1080,6 +1149,9 @@ impl Body<'_, '_, '_> {
     // A shape boundary must still construct the record before the write.
     pub(super) fn collection_item(&mut self, id: NodeId, expected: Type) -> Result<Value> {
         let s = self.file.ast.nodes[id].span;
+        if expected == Type::Dynamic && self.number(id).is_some() {
+            return self.handed(id);
+        }
         let value = self.contextual(id, Some(expected))?;
         if self.builder.ty(value)? == Type::Dynamic && !matches!(expected, Type::Record(_)) {
             return Ok(value);
@@ -1307,7 +1379,32 @@ impl Body<'_, '_, '_> {
             N::Reference if c.len() == 1 => self.expr(c[0], expected)?,
             N::Tail if c.len() == 1 => self.expr(c[0], expected)?,
             N::Block => {
-                if let Some(&last) = c.last() {
+                let value = |&last: &NodeId| {
+                    !matches!(
+                        ast.nodes[last].kind,
+                        N::Assignment
+                            | N::Statement
+                            | N::While
+                            | N::For
+                            | N::Let
+                            | N::Var
+                            | N::Const
+                            | N::Return
+                            | N::Break
+                            | N::Continue
+                    )
+                };
+                if !c.is_empty() && !c.last().is_some_and(value) {
+                    self.statements(c, false)?;
+                    if self.current.is_none() {
+                        return Err(LEFT);
+                    }
+                    let null = self.emit(Op::Null, &[], Type::Null, s)?;
+                    match expected {
+                        Some(expected) => self.coerce(null, expected, s)?,
+                        None => null,
+                    }
+                } else if let Some(&last) = c.last() {
                     if c.len() > 1 {
                         self.statements(&c[..c.len() - 1], false)?;
                     }
@@ -1361,23 +1458,35 @@ impl Body<'_, '_, '_> {
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let then_b = self.builder.block();
                 let else_b = self.builder.block();
+                if self.leaves(id) {
+                    self.branch(cond, then_b, else_b, s)?;
+                    self.enter(then_b)?;
+                    self.statement(c[1])?;
+                    self.enter(else_b)?;
+                    self.statement(c[2])?;
+                    return Err(LEFT);
+                }
                 let done = self.builder.block();
                 let merge_ty = expected.unwrap_or(Type::Dynamic);
                 let result = self.builder.param(done, merge_ty)?;
                 self.branch(cond, then_b, else_b, s)?;
                 self.enter(then_b)?;
-                let tv = self.expr(c[1], Some(merge_ty))?;
-                let tv = self.coerce(tv, merge_ty, s)?;
-                self.jump(done, &[tv], s)?;
+                let tv = self.expr(c[1], Some(merge_ty));
+                if let Some(tv) = self.arrived(tv)? {
+                    let tv = self.coerce(tv, merge_ty, s)?;
+                    self.jump(done, &[tv], s)?;
+                }
                 self.enter(else_b)?;
                 let ev = if let Some(&else_node) = c.get(2) {
-                    let v = self.expr(else_node, Some(merge_ty))?;
-                    self.coerce(v, merge_ty, s)?
+                    let v = self.expr(else_node, Some(merge_ty));
+                    self.arrived(v)?
                 } else {
-                    let n = self.emit(Op::Null, &[], Type::Null, s)?;
-                    self.coerce(n, merge_ty, s)?
+                    Some(self.emit(Op::Null, &[], Type::Null, s)?)
                 };
-                self.jump(done, &[ev], s)?;
+                if let Some(ev) = ev {
+                    let ev = self.coerce(ev, merge_ty, s)?;
+                    self.jump(done, &[ev], s)?;
+                }
                 self.enter(done)?;
                 result
             }
@@ -1474,12 +1583,14 @@ impl Body<'_, '_, '_> {
                 let item = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
                 self.jump(done, &[item], s)?;
                 self.enter(no)?;
-                let fallback = self.expr(c[1], Some(Type::Dynamic))?;
-                self.jump(done, &[fallback], s)?;
+                let fallback = self.expr(c[1], Some(Type::Dynamic));
+                if let Some(fallback) = self.arrived(fallback)? {
+                    self.jump(done, &[fallback], s)?;
+                }
                 self.enter(done)?;
                 value
             }
-            N::Switch if !c.is_empty() => self.lower_switch(c, s)?,
+            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), s)?,
             N::Try if c.len() == 2 => {
                 // `try expr else fallback`: the fallback runs only when a
                 // recoverable fault in `expr` unwinds to this handler.
@@ -1521,8 +1632,10 @@ impl Body<'_, '_, '_> {
                 self.enter(handler)?;
                 self.jump(fallback, &[], s)?;
                 self.enter(fallback)?;
-                let alternative = self.expr(c[1], Some(Type::Dynamic))?;
-                self.jump(done, &[alternative], s)?;
+                let alternative = self.expr(c[1], Some(Type::Dynamic));
+                if let Some(alternative) = self.arrived(alternative)? {
+                    self.jump(done, &[alternative], s)?;
+                }
                 self.enter(done)?;
                 result
             }

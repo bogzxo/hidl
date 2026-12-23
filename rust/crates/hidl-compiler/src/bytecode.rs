@@ -23,7 +23,28 @@ pub struct Local {
 pub struct Symbols {
     pub globals: BTreeMap<mir::Global, (usize, String)>,
     pub changes: BTreeMap<(FnId, u32), Vec<Local>>,
+    /// Where every variable is that exists at the start of a block.
+    starts: BTreeMap<(FnId, u32), Vec<Local>>,
     pub(crate) pending: BTreeMap<(FnId, Block, usize), Vec<Local>>,
+    pub(crate) begins: BTreeMap<(FnId, Block), Vec<Local>>,
+}
+impl Symbols {
+    /// Every variable of a function, once for each value it gets.
+    pub fn of(&self, function: FnId) -> impl Iterator<Item = &Local> {
+        let all = (function, 0)..=(function, u32::MAX);
+        let starts = self.starts.range(all.clone());
+        starts.chain(self.changes.range(all)).flat_map(|(_, locals)| locals)
+    }
+    /// The variables that exist where `pc` is about to run, in every scope.
+    pub fn locals(&self, function: FnId, pc: u32) -> BTreeMap<crate::Slot, &Local> {
+        let to = (function, pc);
+        let start = self.starts.range((function, 0)..=to).next_back();
+        let from = start.map_or(0, |(&(_, at), _)| at);
+        let changes = self.changes.range((function, from)..=to);
+        let of = start.map(|(_, locals)| locals).into_iter();
+        let of = of.chain(changes.map(|(_, locals)| locals)).flatten();
+        of.map(|local| (local.slot, local)).collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +193,18 @@ pub struct Entry {
     pub code: Vec<Code>,
     /// Parallel to code, indexed by the frame's instruction pointer.
     pub debug_info: Vec<Site>,
+    /// The numbers written out for calls and writes that find out only when they
+    /// run what they reach, in the order of their instructions.
+    pub literals: Box<[Literal]>,
+}
+/// A number that takes the type of what it is given to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Literal {
+    pub pc: u32,
+    /// Its place behind the callee, or behind the object written to.
+    pub argument: u32,
+    pub f32: u32,
+    pub f64: u64,
 }
 /// Full compilation output carrying both the compiled program (when no error
 /// diagnostics occurred) and all diagnostics (errors, warnings, info, hints).
@@ -384,6 +417,13 @@ pub fn compile_gameplay(
 pub fn compile_debug(res: &crate::Resolution<'_>) -> Result<Program, CompileError> {
     compile_inner(res, Profile::Debug, true, false, None, None)
 }
+/// [`compile_debug`] with a typing mode instead of the package's own.
+pub fn compile_debug_with(
+    res: &crate::Resolution<'_>,
+    mode: crate::types::TypingMode,
+) -> Result<Program, CompileError> {
+    compile_inner(res, Profile::Debug, true, false, None, Some(mode))
+}
 pub(crate) fn effective_typing_mode(
     res: &crate::Resolution<'_>,
     override_mode: Option<crate::types::TypingMode>,
@@ -449,6 +489,8 @@ fn compile_inner(
         for (id, f) in module.functions.iter() {
             let mut pc = 0;
             for (block, data) in f.blocks.iter() {
+                let start = names.begins.remove(&(id, block)).unwrap_or_default();
+                names.starts.insert((id, pc), start);
                 for index in 0..=data.insts.len() {
                     if let Some(changes) = names.pending.remove(&(id, block, index)) {
                         names.changes.insert((id, pc), changes);
@@ -619,9 +661,25 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
         file: f.source.0 as usize,
         span,
     };
+    let mut literals = Vec::new();
     for data in f.blocks.values() {
         for &id in &data.insts {
             let i = &f.insts[id];
+            if matches!(i.op, Op::CallDyn | Op::Put) {
+                for (argument, &v) in (0..).zip(&i.args[1..]) {
+                    if let mir::Def::Inst(def) = f.values[v].def
+                        && let Op::Literal(f32, f64) = f.insts[def].op
+                    {
+                        let pc = code.len() as u32;
+                        literals.push(Literal {
+                            pc,
+                            argument,
+                            f32,
+                            f64,
+                        });
+                    }
+                }
+            }
             let dst = reg(i.result);
             let ty = f.values[i.result].ty;
             let arg = |index: usize| reg(i.args[index]);
@@ -629,7 +687,7 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
                 Op::Int(x) => Code::Int(dst, *x),
                 Op::Bool(x) => Code::Bool(dst, *x),
                 Op::Str(s) => Code::Text(dst, s.clone()),
-                Op::Copy | Op::Box => Code::Copy(dst, arg(0)),
+                Op::Copy | Op::Box | Op::Literal(..) => Code::Copy(dst, arg(0)),
                 Op::LoadSlot { class_id, slot } => Code::LoadSlot(dst, arg(0), *class_id, *slot),
                 Op::StoreSlot { class_id, slot } => {
                     Code::StoreSlot(arg(0), arg(1), *class_id, *slot)
@@ -756,6 +814,7 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
         result: f.result,
         code,
         debug_info,
+        literals: literals.into(),
     })
 }
 

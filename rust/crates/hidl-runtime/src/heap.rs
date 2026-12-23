@@ -415,6 +415,9 @@ impl Heap {
         Ok(Some(value))
     }
 
+    pub fn has_output(&self) -> bool {
+        !self.output.is_empty()
+    }
     /// Drain everything scripts wrote since the last call.
     pub fn take_output(&mut self) -> String {
         std::mem::take(&mut self.output)
@@ -801,6 +804,18 @@ impl Heap {
         let slots = self.tagged_slots(obj, tag, count)?.as_mut_ptr();
         self.known.learn(obj, tag, slots);
         Some(slots)
+    }
+
+    /// Have compiled code find a case of an enum or a record in the table of
+    /// [`Self::known_slots`] from now on. Neither changes.
+    #[doc(hidden)]
+    #[inline]
+    pub fn learn_sealed(&self, obj: Handle<Object>, tag: u32, slots: *const (Text, Value)) {
+        self.known.learn(obj, tag, slots.cast_mut());
+    }
+    /// Empty that table, because the program and with it all tags are others.
+    pub(crate) fn forget_known(&self) {
+        self.known.forget_all();
     }
 
     /// Address and index mask of the table compiled code looks instances up in.

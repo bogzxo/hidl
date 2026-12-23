@@ -197,7 +197,13 @@ impl Body<'_, '_, '_> {
             .then_some(first)
     }
 
-    pub(super) fn lower_switch(&mut self, nodes: &[NodeId], span: Span) -> Result<Value> {
+    /// `leaves` if no arm gets to the end of the switch.
+    pub(super) fn lower_switch(
+        &mut self,
+        nodes: &[NodeId],
+        leaves: bool,
+        span: Span,
+    ) -> Result<Value> {
         let ast = &self.file.ast;
         let nominal = self.target(nodes[0]).ok().and_then(|slot| {
             let binding = self.cx.res.binding(slot);
@@ -220,8 +226,12 @@ impl Body<'_, '_, '_> {
         } else {
             self.coerce(scrutinee, Type::Dynamic, span)?
         };
-        let join = self.builder.block();
-        let result = self.builder.param(join, Type::Dynamic)?;
+        let join = if leaves {
+            None
+        } else {
+            let join = self.builder.block();
+            Some((join, self.builder.param(join, Type::Dynamic)?))
+        };
         for &arm in &nodes[1..] {
             let arm = &ast.nodes[arm];
             let [pattern, rest @ .., body] = arm.children.as_slice() else {
@@ -235,8 +245,8 @@ impl Body<'_, '_, '_> {
             let path = (head_node.kind == N::Path)
                 .then(|| crate::shapes::spelling(self.file, head_node.span));
             if path.as_deref() == Some("_") && rest.is_empty() {
-                let value = self.expr(*body, Some(Type::Dynamic))?;
-                self.jump(join, &[value], arm.span)?;
+                self.lower_arm(*body, join, arm.span)?;
+                let (join, result) = join.ok_or(LEFT)?;
                 self.enter(join)?;
                 return Ok(result);
             }
@@ -328,14 +338,23 @@ impl Body<'_, '_, '_> {
                 self.branch(condition, run, next, arm.span)?;
                 self.enter(run)?;
             }
-            let value = self.expr(*body, Some(Type::Dynamic))?;
-            self.jump(join, &[value], arm.span)?;
+            self.lower_arm(*body, join, arm.span)?;
             self.enter(next)?;
         }
+        let (join, result) = join.ok_or("malformed switch arm")?;
         let fallback = self.emit(Op::Null, &[], Type::Null, span)?;
         let fallback = self.coerce(fallback, Type::Dynamic, span)?;
         self.jump(join, &[fallback], span)?;
         self.enter(join)?;
         Ok(result)
+    }
+    /// Hand the value of an arm to the end of its switch, if it gets there.
+    fn lower_arm(&mut self, body: NodeId, join: Option<(Block, Value)>, span: Span) -> Result<()> {
+        let value = self.expr(body, Some(Type::Dynamic));
+        match (self.arrived(value)?, join) {
+            (Some(value), Some((join, _))) => self.jump(join, &[value], span),
+            (None, _) => Ok(()),
+            (Some(_), None) => Err("malformed switch arm"),
+        }
     }
 }
