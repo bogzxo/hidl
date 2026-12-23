@@ -37,6 +37,25 @@ After a dot the list has the members of what stands before it and nothing else. 
 from the syntax trees alone, so the list doesn't wait until the file is resolved and works in the middle of an
 unfinished expression. There are no postfix templates.
 
+## Documents
+
+Scenes, prefabs, `project.hor` and layouts have lists of their own, because what can be written there is not code.
+They are tried first, in the order of `completions` in `analysis/completion.rs`. One that knows the place gives the
+whole list, also an empty one, and nothing of the catalogue above is added.
+
+| Where | What is offered | Code | Where it comes from |
+| --- | --- | --- | --- |
+| `*.scene.hor`, `*.prefab.hor` | entities, prefabs after `:`, components, their fields that aren't set yet, values, files between quotes, layers and tags | `analysis/world/documents.rs` | the engine tables `D2` and `D3`, the scripts of the workspace, the files of the project |
+| `project.hor` | keys and values | `analysis/world/documents.rs` | the keys the engine reads |
+| `*.layout.hor` | parts after `compositor.`, properties, values, parents | `analysis/world/layouts.rs` | `analysis/layouts.txt` |
+| `@if(`, `comptime if (` and what is behind `target.`, `config.`, `profile.` | names known while compiling | `analysis/world/staged.rs` | the compiler and the project |
+
+- `analysis/layouts.txt` is written by a test of Hex from the code that reads a layout. The test fails when they
+  differ. `HEX_WRITE_TABLES=1 cargo test --lib layout_table` in Hex writes it again.
+- A test of the engine compares `D2` with what its components read, their types and their defaults.
+- The space is a trigger character for the value behind `layer: `. Without a colon before it the answer is empty.
+- Values bring the text of their field, and fields of scripts bring their `///` comment and their default.
+
 (IS25 runtime-observed member ranking uses `Analysis::set_runtime_evidence` and completes in WP-5.6.)
 
 ## Remaining gaps

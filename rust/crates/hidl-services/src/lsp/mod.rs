@@ -382,7 +382,7 @@ impl LspServer {
         comp.insert(
             "triggerCharacters",
             Json::array(
-                [".", ":", "@", "$", "\"", "/", "(", "<"]
+                [".", ":", "@", "$", "\"", "/", "(", "<", " "]
                     .into_iter()
                     .map(Json::from)
                     .collect(),
@@ -727,8 +727,33 @@ impl LspServer {
         Ok(report)
     }
 
+    /// Whether nothing but a colon and spaces is in front of the caret.
+    fn after_colon(&self, path: &str, pos: Position) -> bool {
+        let line = self
+            .analysis
+            .text(path)
+            .ok()
+            .and_then(|text| text.lines().nth(pos.line));
+        let units = line.unwrap_or("").encode_utf16().take(pos.character);
+        let before: String = char::decode_utf16(units)
+            .map(|letter| letter.unwrap_or(' '))
+            .collect();
+        before.trim_end().ends_with(':')
+    }
+
     fn req_completion(&mut self, params: &Json) -> Result<Json, (i64, String)> {
         let (path, pos) = self.doc_and_pos(params)?;
+        let typed = params
+            .get("context")
+            .and_then(|context| context.get("triggerCharacter"));
+        if typed.and_then(Json::as_str) == Some(" ") && !self.after_colon(&path, pos) {
+            // A space asks for the value behind `layer: `. Anywhere else nobody waits for a list.
+            self.last_completions.clear();
+            let mut list = Json::object();
+            list.insert("isIncomplete", Json::Bool(false));
+            list.insert("items", Json::array(vec![]));
+            return Ok(list);
+        }
         let brackets = self.snippets && self.brackets_wanted(&path, pos);
         let items = self
             .analysis
@@ -779,6 +804,7 @@ impl LspServer {
                 edit.insert("newText", Json::from(text));
                 o.insert("textEdit", edit);
                 let commit: &[&str] = match item.candidate.kind {
+                    _ if item.candidate.snippet => &[],
                     CompletionKind::Function => &["("],
                     CompletionKind::Field if item.context == Context::Member => {
                         &[".", ",", ";", ")"]

@@ -367,3 +367,28 @@ fn registered_providers_are_lazy_fuzzy_ranked_and_versioned() {
     a.remove_file("m").unwrap();
     assert_eq!(a.accepted(&hits[0]), Err(Error::Stale));
 }
+
+#[test]
+fn the_value_of_a_key_is_not_a_type() {
+    let labels = |text: &str| {
+        let caret = text.find('|').unwrap();
+        let mut analysis = Analysis::new();
+        analysis
+            .set_file("a.hor", text.replacen('|', "", 1))
+            .unwrap();
+        let items = analysis
+            .completions("a.hor", Position::new(0, caret))
+            .unwrap();
+        items
+            .into_iter()
+            .map(|item| item.candidate.label)
+            .collect::<Vec<_>>()
+    };
+    let has = |text: &str, wanted: &str| labels(text).iter().any(|label| label == wanted);
+    assert!(has("let gap = 4; let a = { spacing: | };", "gap"));
+    assert!(has("let gap = 4; draw({ spacing: | });", "gap"));
+    assert!(has("let gap = 4; let a = { b: { c: 1, d: | } };", "gap"));
+    // Behind the name of a field, a parameter or a variable a type follows.
+    assert!(has("class A { var b: | }", "int") && !has("let gap = 4; class A { var b: | }", "gap"));
+    assert!(has("let a: |", "int"));
+}
