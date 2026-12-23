@@ -35,6 +35,18 @@ pub(super) fn is_tick(file: &File<'_>, id: NodeId) -> bool {
         )
 }
 
+/// A parameter of the function a call goes to.
+pub(super) struct Taken {
+    pub name: String,
+    /// Its type, if that is a float.
+    pub float: Option<Type>,
+}
+
+pub(super) fn parameter_name(file: &File<'_>, parameter: NodeId) -> String {
+    let name = file.ast.nodes[parameter].name.and_then(|name| name.text(file.source));
+    name.unwrap_or_default().to_owned()
+}
+
 pub(super) fn parameters(file: &File<'_>, id: NodeId) -> Vec<NodeId> {
     file.ast.nodes[id]
         .children
@@ -169,28 +181,25 @@ impl Body<'_, '_, '_> {
             .map(|(_, ty)| ty)
     }
 
-    /// Which parameters of a method are floats.
-    pub(super) fn method_floats(&mut self, class: u32, name: &str) -> Vec<Option<Type>> {
-        let Some((&(index, node), _)) = self.cx.class_ids.iter().find(|(_, id)| **id == class) else {
-            return vec![];
-        };
+    /// The parameters of a method, and which of them are floats.
+    pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Vec<Taken>> {
+        let (&(index, node), _) = self.cx.class_ids.iter().find(|(_, id)| **id == class)?;
         let file = &self.cx.res.files[index];
         let nodes = &file.ast.nodes;
         let named = |&id: &NodeId| {
             nodes[id].kind == N::Function && nodes[id].name.and_then(|s| s.text(file.source)) == Some(name)
         };
-        let Some(method) = nodes[node].children.iter().copied().find(named) else {
-            return vec![];
-        };
-        let floats = parameters(file, method).into_iter().map(|parameter| {
+        let method = nodes[node].children.iter().copied().find(named)?;
+        let taken = parameters(file, method).into_iter().map(|parameter| {
             let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, index, file, parameter);
-            ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64))
+            let float = ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64));
+            Taken { name: parameter_name(file, parameter), float }
         });
-        floats.collect()
+        Some(taken.collect())
     }
 
     /// The same of a method of this class, if that is what `id` names.
-    pub(super) fn own_method(&mut self, id: NodeId) -> Vec<Option<Type>> {
+    pub(super) fn own_method(&mut self, id: NodeId) -> Option<Vec<Taken>> {
         let n = &self.file.ast.nodes[id];
         let this = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source) == Some("this");
         let name = match n.kind {
@@ -201,10 +210,10 @@ impl Body<'_, '_, '_> {
         let cell = self.receiver_cell.and_then(|cell| self.builder.ty(cell).ok());
         match (name, cell) {
             (Some(name), Some(Type::Cell(cell))) => match self.cx.module.cells[cell].ty {
-                Type::Class(class) => self.method_floats(class, &name),
-                _ => vec![],
+                Type::Class(class) => self.method_takes(class, &name),
+                _ => None,
             },
-            _ => vec![],
+            _ => None,
         }
     }
 

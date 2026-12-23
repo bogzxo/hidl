@@ -44,7 +44,7 @@ func main(args:list<text>):int=>10+LEVEL;"#;
         let trace_is = format!("trace={trace}");
         let level_is = format!("level={level}");
         let options = ["-D", &trace_is, "-D", &level_is];
-        let build = ["build", "--target", os, "--profile", profile];
+        let build = ["build", "--emit-mir", "--target", os, "--profile", profile];
         let text = run(&[&build[..], &options].concat(), 0);
         let module = mir::parse(&text.replace("\r\n", "\n")).unwrap();
         mir::verify(&module).unwrap();

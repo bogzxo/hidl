@@ -180,11 +180,13 @@ impl Parser<'_> {
             None,
             form,
         );
-        let m = self.mark();
         for _ in 1..equals.unwrap_or(1) {
             self.bump();
         }
-        let name = self.token(0).span();
+        // The name alone, so that the body knows it.
+        let m = self.mark();
+        let name = self.span();
+        self.bump();
         self.named(m, N::Pattern, Some(name));
         let m = self.mark();
         while self.pos < end {

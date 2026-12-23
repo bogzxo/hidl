@@ -24,6 +24,7 @@ fn valid(ty: Type, m: &Module) -> bool {
         Type::Enum(id) | Type::List(Element::Enum(id)) => m.enums.get(id as usize).is_some(),
         // Only lists have these elements.
         Type::Map(e) | Type::Buffer(e) if matches!(e, Element::Class(_) | Element::Enum(_) | Element::Vec2 | Element::Vec3 | Element::Vec4 | Element::Quat | Element::Mat4) => false,
+        Type::List(Element::Any) => false,
         Type::Buffer(el) => el.to_buffer_elem().is_some(),
         _ => true,
     }

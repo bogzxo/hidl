@@ -1750,7 +1750,7 @@ impl Analysis {
     }
 
     /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
-    /// is checked for. Of a project without a 3D document it is what scripts do with the engine's components.
+    /// is checked for.
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
@@ -1765,11 +1765,8 @@ impl Analysis {
             result.extend(queries::parse(db, file).errors.iter().map(finding));
         }
         result.extend(findings(db, file, strict).iter().cloned());
-        if !self.is_3d() {
-            return Ok(result);
-        }
         let issues = &project_world(db, self.workspace).issues;
-        result.extend(issues.iter().filter(|issue| issue.is_3d && issue.at.path == path).map(|issue| Finding {
+        result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
             span: issue.at.span,
             code: issue.code,
             message: issue.message.clone(),

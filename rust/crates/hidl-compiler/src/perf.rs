@@ -373,12 +373,10 @@ fn emit_p002(
             .iter()
             .copied()
             .find(|&c| nodes[c].kind == N::Type);
-        let is_explicit_dyn = ty_child
-            .and_then(|c| nodes[c].span.text(file.source))
-            .is_some_and(|t| t.trim() == "dynamic");
 
+        // How strict a project is with its types says nothing about how fast it has to be. Who wants an error asks
+        // for it with `lints`.
         let severity = match mode {
-            TypingMode::Strict if !is_explicit_dyn => Severity::Error,
             TypingMode::Checked | TypingMode::Strict => Severity::Warning,
             TypingMode::Loose if is_hot => Severity::Warning,
             TypingMode::Loose => Severity::Info,
@@ -584,8 +582,7 @@ fn emit_hot_fn_diags(
                 }
                 let severity = match mode {
                     TypingMode::Loose => Severity::Info,
-                    TypingMode::Checked => Severity::Warning,
-                    TypingMode::Strict => Severity::Error,
+                    TypingMode::Checked | TypingMode::Strict => Severity::Warning,
                 };
                 if emitted_spans.insert((inst.span.start, inst.span.end, "P001")) {
                     out.push(

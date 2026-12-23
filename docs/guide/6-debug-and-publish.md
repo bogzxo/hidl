@@ -42,9 +42,10 @@ to the moment before, look, and go forwards again.
 
 ## When a script fails
 
-If a function fails, the console names the file, the line and the reason, and
-the game goes on without that call. Put the mistake right, save, and the running
-game has the new script.
+If a function fails while you play in Hex, the console names the file, the line
+and the reason, and all scripts stand still so that you can look. Put the mistake
+right, save, and the game goes on with the new script. A game that was given away
+doesn't stop: it leaves out the call that failed and does everything else.
 
 What happens to the values when you save:
 
@@ -112,7 +113,7 @@ into machine code on the way.
 A program without a scene becomes one file:
 
 ```
-hidl build . --release -o shop
+hidl build . --aot -o shop
 ```
 
 ## Where to go from here

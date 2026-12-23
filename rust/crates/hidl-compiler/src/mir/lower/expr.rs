@@ -692,8 +692,48 @@ impl Body<'_, '_, '_> {
             _ => false,
         }
     }
-    /// `method` are the floats a method takes, if it is known which one it is.
-    fn call(&mut self, callee: Value, c: &[NodeId], method: &[Option<Type>], s: Span) -> Result<Value> {
+    pub(super) fn names_some(&self, given: &[NodeId]) -> bool {
+        given.iter().any(|&argument| self.file.ast.nodes[argument].name.is_some())
+    }
+    /// For each argument the place of its parameter. `names` are those of the parameters, if it is known here which
+    /// function is called.
+    pub(super) fn places(&mut self, given: &[NodeId], names: Option<&[String]>) -> Result<Vec<usize>> {
+        if !self.names_some(given) {
+            return match names {
+                Some(names) if given.len() > names.len() => Err("wrong argument count"),
+                _ => Ok((0..given.len()).collect()),
+            };
+        }
+        let mut places = vec![];
+        for &argument in given {
+            let node = &self.file.ast.nodes[argument];
+            let named = node.name.and_then(|name| name.text(self.file.source));
+            let place = match (named, names) {
+                (Some(name), Some(names)) => match names.iter().position(|known| known == name) {
+                    Some(place) => place,
+                    None => return self.refuse(node.span, format!("There is no parameter '{name}'.")),
+                },
+                (Some(name), None) => {
+                    let message = format!("Which function this is, is known only when it runs. Leave out `{name}:` and keep the order.");
+                    return self.refuse(node.span, message);
+                }
+                (None, _) if self.names_some(&given[..places.len()]) => {
+                    return self.refuse(node.span, "Arguments without a name go before those with one.".into());
+                }
+                (None, _) => places.len(),
+            };
+            if places.contains(&place) {
+                return self.refuse(node.span, "This parameter already has a value.".into());
+            }
+            places.push(place);
+        }
+        match names {
+            Some(names) if places.iter().any(|&place| place >= names.len()) => Err("wrong argument count"),
+            _ => Ok(places),
+        }
+    }
+    /// `method` is what the function takes, if it is a method and known which one.
+    fn call(&mut self, callee: Value, c: &[NodeId], method: Option<&[classes::Taken]>, s: Span) -> Result<Value> {
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
@@ -708,14 +748,19 @@ impl Body<'_, '_, '_> {
                     return Err("wrong argument count");
                 }
                 if self.cx.thread_functions.contains(&target) {
-                    let mut args = Args::new();
-                    for (&arg, ty) in c.iter().zip(f.params.clone()) {
+                    let types = f.params.clone();
+                    let names = self.parameter_names(target);
+                    let places = self.places(c, Some(&names))?;
+                    let mut values = vec![None; types.len()];
+                    for (&arg, &place) in c.iter().zip(&places) {
+                        let ty = types[place];
                         let a = &self.file.ast.nodes[arg];
                         if a.children.len() != 1 {
                             return Err("named or positioned argument");
                         }
-                        args.push(self.expr(a.children[0], Some(ty))?);
+                        values[place] = Some(self.expr(a.children[0], Some(ty))?);
                     }
+                    let args: Args = values.into_iter().flatten().collect();
                     return self.emit(Op::SpawnThread(target), &args, Type::Dynamic, s);
                 }
                 (Op::Call, f.result, f.params.clone())
@@ -734,16 +779,32 @@ impl Body<'_, '_, '_> {
             }
             _ => vec![],
         };
-        let mut args = Args::new();
-        args.push(callee);
-        for (i, (&arg, ty)) in c.iter().zip(params).enumerate() {
+        let names = match (self.builder.ty(callee)?, method) {
+            _ if !self.names_some(c) => None,
+            (Type::Func(target), _) => Some(self.parameter_names(target)),
+            (_, Some(method)) => Some(method.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
+            // The functions of the engine that need nobody in front of them.
+            _ => match self.builder.op(callee) {
+                Some(Op::Effect(name)) if name == "spawn" => Some(vec!["prefab".into(), "at".into()]),
+                Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
+                _ => None,
+            },
+        };
+        if names.as_ref().is_some_and(|names| names.len() != c.len()) {
+            return Err("wrong argument count");
+        }
+        let places = self.places(c, names.as_deref())?;
+        // They are worked out in the order they are written, and handed on in that of the parameters.
+        let mut values = vec![None; c.len()];
+        for (&arg, i) in c.iter().zip(places) {
+            let ty = params[i];
             let a = &self.file.ast.nodes[arg];
             if a.children.len() != 1 {
                 return Err("named or positioned argument");
             }
-            let float = method.get(i).copied().flatten();
+            let float = method.and_then(|method| method.get(i)?.float);
             let float = float.filter(|_| op == Op::CallDyn && self.number_literal(a.children[0]));
-            args.push(match float {
+            values[i] = Some(match float {
                 // A number takes the type of the parameter, as in a call of a function.
                 Some(float) => {
                     let value = self.expr(a.children[0], Some(float))?;
@@ -756,6 +817,9 @@ impl Body<'_, '_, '_> {
                 },
             });
         }
+        let mut args = Args::new();
+        args.push(callee);
+        args.extend(values.into_iter().flatten());
         let given = self.emit(op, &args, result, s)?;
         if let Type::Func(target) = self.builder.ty(callee)?
             && result == Type::Dynamic
@@ -764,6 +828,12 @@ impl Body<'_, '_, '_> {
             self.declared_present(given, frame.file, frame.owner);
         }
         Ok(given)
+    }
+    fn parameter_names(&self, target: FnId) -> Vec<String> {
+        let frame = &self.cx.res.frames[target.0 as usize];
+        let file = &self.cx.res.files[frame.file];
+        let parameters = classes::parameters(file, frame.owner).into_iter();
+        parameters.map(|parameter| classes::parameter_name(file, parameter)).collect()
     }
     // A group is a hard boundary. All optional tests in a contiguous
     // chain jump to one join, skipping subsequent calls and index operands.
@@ -1059,9 +1129,9 @@ impl Body<'_, '_, '_> {
             self.at(n.span);
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
-                v = match self.absent_arguments(n) {
-                    0 => self.call(v, &n.children[1..], &takes, n.span)?,
-                    absent => self.host_call(v, &n.children[1..], absent, n.span)?,
+                v = match self.host_arguments(n) {
+                    None => self.call(v, &n.children[1..], takes.as_deref(), n.span)?,
+                    Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
                 if join.is_none() {
                     v = self.host_value(step, v)?;
@@ -1208,7 +1278,7 @@ impl Body<'_, '_, '_> {
             if n.kind == N::Member {
                 self.known_member(recv_ty, n)?;
                 if let (Type::Class(class), Some(name)) = (recv_ty, n.name.and_then(|s| s.text(self.file.source))) {
-                    method = self.method_floats(class, name);
+                    method = self.method_takes(class, name);
                 }
             }
             if matches!(
@@ -1244,7 +1314,9 @@ impl Body<'_, '_, '_> {
                 }
                 let index = self.expr(n.children[1], Some(Type::Dynamic))?;
                 v = self.emit(Op::Index, &[v, index], Type::Dynamic, n.span)?;
-                if let Type::Map(el) | Type::List(el) = recv_ty {
+                if let Type::Map(el) | Type::List(el) = recv_ty
+                    && el != Element::Any
+                {
                     self.present.insert(v, el.ty());
                 }
                 continue;
@@ -1810,11 +1882,19 @@ impl Body<'_, '_, '_> {
                     return Err("suspending initializer");
                 }
                 let protected = &ast.nodes[c[0]];
+                // What is called may fail before there is anything to wait for. A plain function that waits does
+                // all of its work in the call.
+                let entered = self.emit(Op::TryEnter, &[], Type::Bool, s)?;
+                let operand = self.builder.block();
+                let handler = self.builder.block();
+                self.branch(entered, operand, handler, s)?;
+                self.enter(operand)?;
                 let mut arg = self.awaitable(protected.children[0], protected.children.len() == 2)?;
                 if protected.children.len() == 2 {
                     let deadline = self.expr(protected.children[1], Some(Type::Dynamic))?;
                     arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, protected.span)?;
                 }
+                self.emit(Op::TryLeave, &[], Type::Unit, s)?;
                 let result = self.emit(Op::TryYield, &[arg], Type::Dynamic, protected.span)?;
                 let index = self.emit(Op::Int(0), &[], Type::Int, s)?;
                 let index = self.coerce(index, Type::Dynamic, s)?;
@@ -1830,6 +1910,8 @@ impl Body<'_, '_, '_> {
                 let index = self.coerce(index, Type::Dynamic, s)?;
                 let item = self.emit(Op::Index, &[result, index], Type::Dynamic, s)?;
                 self.jump(done, &[item], s)?;
+                self.enter(handler)?;
+                self.jump(no, &[], s)?;
                 self.enter(no)?;
                 let fallback = self.expr(c[1], Some(Type::Dynamic));
                 if let Some(fallback) = self.arrived(fallback)? {

@@ -1,10 +1,7 @@
 # Running scripts and static projects
 
-WP-3.1 supplies C9 commands using the D2 reference VM, D9 Rust toolchain,
-D16 checked entry paths, SD12 visibility, SD13 functions, SD21 lists,
-SD42 block values and the I4, I6, I7 and I9 fault and guard contracts.
-Use `cargo run --locked -p hidl-cli -- --help` from the Rust workspace,
-or call the built `hidl` binary. The fixture project lives in
+The [specification](../../spec/v1/build.md#the-commands) has the commands. This is how
+they are tested. The project lives in
 [tool](../../../rust/crates/hidl-cli/tests/fixtures/tool).
 
 Its project.hor declares a reference into its own package.
@@ -32,8 +29,8 @@ process status 4. `hidl test tool library` passes two tests.
 initialization. Use `hidl check --packages tool library` for static
 resolution alone. Dependency roots are explicit. A directory or project.hor
 selects a package. Omitting the input selects the current directory.
-See [project builds](build.md) for staged hooks, options, target selection
-and the verified MIR emitted by `hidl build`.
+See [project builds](build.md) for options and targets. `hidl build --emit-mir`
+prints the verified MIR.
 
 An executable project requires a qualified entry accepting one list of text
 and returning an int. An unknown reference is R001, a private entry is R002
@@ -63,5 +60,5 @@ Malformed input reports a syntax error and produces no replacement.
 `hidl migrate ../legacy/old.hor` writes migrated source to standard output
 and review notes to standard error. Neither command edits the input.
 
-Run `cargo test --locked -p hidl-cli` and repeat with `--release`.
+Run `cargo test -p hidl-cli`.
 The tests compare the fragments above with the executed fixtures.
