@@ -416,10 +416,17 @@ pub fn root_place(name: &str) -> Place {
     Place { ty: name.into(), ..Place::default() }
 }
 
+/// What a name of the script's own is.
+pub struct Own {
+    pub function: bool,
+    /// Its type, if that is known.
+    pub ty: Option<String>,
+}
+
 struct Checker<'a> {
     ast: &'a Ast,
     world: &'a World,
-    shadowed: &'a dyn Fn(usize) -> bool,
+    shadowed: &'a dyn Fn(usize) -> Option<Own>,
     declared: &'a Declared,
     strict: bool,
     /// Whether it is a script of a 2D project. Of those only the members of the engine's components are checked.
@@ -434,12 +441,12 @@ struct Checker<'a> {
 
 /// Compares what a script says about the 3D world with what is there: members and calls, the types of what
 /// it writes and passes, and the names of layers and tags. `world` gives the engine's names for a top-level
-/// declaration, by the byte it starts at. `shadowed` says whether the name at a byte is one of the script's
-/// own. In `strict` mode what may be `null` has to be checked first, like every other `T?`.
+/// declaration, by the byte it starts at. `shadowed` says what the name at a byte is if it is one of the
+/// script's own. In `strict` mode what may be `null` has to be checked first, like every other `T?`.
 pub fn check_script<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> &'a World,
-    shadowed: &dyn Fn(usize) -> bool,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
     strict: bool,
 ) -> Vec<Finding> {
@@ -451,7 +458,7 @@ pub fn check_script<'a>(
 pub fn check_script_2d<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
-    shadowed: &dyn Fn(usize) -> bool,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
 ) -> Vec<Finding> {
     check(ast, world, shadowed, declared, false, true)
@@ -460,7 +467,7 @@ pub fn check_script_2d<'a>(
 fn check<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
-    shadowed: &dyn Fn(usize) -> bool,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
     strict: bool,
     flat: bool,
@@ -471,10 +478,11 @@ fn check<'a>(
     let plain = if flat { words::words(ast) } else { BTreeMap::new() };
     for (&id, kind) in &plain {
         let span = ast.nodes[id].span;
-        if !shadowed(span.start)
-            && let Some(name) = span.text(ast.source())
-        {
-            findings.extend(unknown_name(span, name, kind.ty, kind.values, declared));
+        let Some(name) = span.text(ast.source()) else { continue };
+        match shadowed(span.start) {
+            // A function is none of the known names, so there is no doubt which is meant.
+            Some(own) if !own.function => findings.extend(own_name(span, name, kind, own.ty.as_deref())),
+            _ => findings.extend(unknown_name(span, name, kind.ty, kind.values, declared)),
         }
     }
     for &id in &ast.nodes[ast.root].children {
@@ -614,7 +622,7 @@ impl<'a> Checker<'a> {
                 if let Some(ty) = self.local(name) {
                     return ty.clone();
                 }
-                if (self.shadowed)(node.span.start) {
+                if (self.shadowed)(node.span.start).is_some() {
                     return None;
                 }
                 self.world.get(name).map(Ty::Place)
@@ -901,7 +909,7 @@ impl<'a> Checker<'a> {
                 }
                 return None;
             }
-            if (self.shadowed)(target.span.start) && !matches!(name, "vec2" | "vec3" | "vec4" | "quat" | "mat4") {
+            if (self.shadowed)(target.span.start).is_some() && !matches!(name, "vec2" | "vec3" | "vec4" | "quat" | "mat4") {
                 return None;
             }
         }
@@ -1114,6 +1122,29 @@ pub(crate) fn plain_name(name: &str) -> bool {
 pub(crate) fn quoted(span: Span, name: String) -> Finding {
     let message = format!("One of the known names is written without quotes, `{name}`.");
     Finding { span, code: "P007", message, suggestion: Some(name) }
+}
+
+/// A variable of the script that stands where a known name can, and is something else than a name.
+fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Option<Finding> {
+    let ty = ty?;
+    let bare = ty.trim_end_matches('?');
+    let wanted = kind.ty.trim_end_matches('?');
+    let numbers = wanted.starts_with("layer") && (bare == "int" || bare.starts_with("list"));
+    if numbers || matches!(bare, "text" | "dynamic" | "null" | "asset" | "") || bare == wanted {
+        return None;
+    }
+    let (what, long) = match wanted {
+        "choice" => ("one of the known names", None),
+        "tag" => ("a tag", Some(format!("tags.{name}"))),
+        "action" => ("an input action", Some(format!("actions.{name}"))),
+        _ => ("a layer", Some(format!("layers.{name}"))),
+    };
+    let message = match (&long, kind.takes(name)) {
+        (Some(long), _) => format!("'{name}' is a {ty} of this script and not {what}. The one of the project is `{long}`."),
+        (None, true) => format!("'{name}' is a {ty} of this script and not {what}. Give the variable another name."),
+        (None, false) => format!("'{name}' is a {ty} of this script and not {what}."),
+    };
+    Some(Finding { span, code: "T010", message, suggestion: long })
 }
 
 /// `name` as the value of a choice, a layer or a tag.

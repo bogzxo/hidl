@@ -1296,7 +1296,10 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         authored(db, file).behaviours.iter().filter_map(of).collect()
     };
     let types = queries::types(db, file);
-    let shadowed = |byte| types.starting_at(byte).is_some();
+    let shadowed = |byte| {
+        let own = types.starting_at(byte)?;
+        Some(gameplay::Own { function: own.kind == N::Function, ty: own.ty.clone() })
+    };
     let flat = worlds(false);
     let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
     if !in_3d {

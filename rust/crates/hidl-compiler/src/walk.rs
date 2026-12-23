@@ -455,7 +455,12 @@ impl Walk<'_, '_> {
         let mut found = inner.map(Found::One).or_else(|| self.top.find(name));
         // In `let jump = input.pressed(jump)` the second one is the action.
         let pending = matches!(found, Some(Found::One(slot)) if self.pending.contains(&slot) && slot.frame == self.current);
-        let word = (found.is_none() || pending) && self.words().contains_key(&node);
+        // A function is no name of anything. The `crouch` in `input.held(crouch)` is the action.
+        let function = matches!(found, Some(Found::One(slot)) if {
+            let binding = &self.frames[slot.frame].slots[slot.index];
+            binding.site.file == self.index && self.file.ast.nodes[binding.node].kind == N::Function
+        });
+        let word = (found.is_none() || pending || function) && self.words().contains_key(&node);
         if word {
             found = None;
         }

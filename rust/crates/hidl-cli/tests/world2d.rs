@@ -43,7 +43,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
 fn everything_else_in_2d_is_left_alone() {
     for line in [
         "me.look.sorting_layer = front; me.look.blend_mode = additive; me.at += (1, 0); let on = input.held(jump);",
-        "let sign = me; let seen = world.query(sign); let jump = input.pressed(jump); this.seen = jump;",
+        "let seen = world.query(sign); let jump = input.pressed(jump); this.seen = jump;",
         "scene.Player.pipeline.set_bloom(true, 0.5, 0.8); scene.Player.body.velocity.x = 2.0;",
         "me.look.asset = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = null;",
         "me.pose.at.x += 1.0; me.score = 2; for (one in world.query(sign)) { one.look.order = 3; }",
@@ -90,6 +90,33 @@ fn old_names_say_the_new_one() {
         let (code, text) = check_scene("old_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{field} {text}");
         assert!(text.contains(&format!("suggestion {new}")), "{field} {text}");
+    }
+}
+
+/// A name of the script's own wins where a known name can stand, but only if it can be one.
+#[test]
+fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
+    for line in [
+        "let jump = \"fire\"; this.seen = input.pressed(jump);",
+        "let sign: text = this.wanted; for one in world.query(sign) { one.enabled = false; }",
+        "let front = 2; me.layer = front;",
+        "let jump = true; this.seen = input.pressed(actions.jump);",
+    ] {
+        let (code, text) = check("own_fits", line);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+    for (line, says) in [
+        ("let jump = true; this.seen = input.pressed(jump);", "`actions.jump`"),
+        ("let sign = 3; for one in world.query(sign) { one.enabled = false; }", "`tags.sign`"),
+        ("let front = 2.5; me.layer = front;", "`layers.front`"),
+        ("let additive = true; me.look.blend_mode = additive;", "another name"),
+        ("this.seen = input.pressed(jmup);", "suggestion jump"),
+        ("me.look.blend_mode = aditive;", "suggestion additive"),
+        ("me.layer = frnt;", "suggestion front"),
+    ] {
+        let (code, text) = check("own_does_not_fit", line);
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(says), "{line} {text}");
     }
 }
 

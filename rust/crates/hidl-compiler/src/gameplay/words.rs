@@ -21,7 +21,7 @@ impl Kind {
         matches!(ty.trim_end_matches('?'), "choice" | "tag" | "layer" | "layers" | "action").then_some(Self { ty, values })
     }
 
-    fn takes(&self, name: &str) -> bool {
+    pub fn takes(&self, name: &str) -> bool {
         self.ty != "choice" || self.values.contains(&name)
     }
 }
