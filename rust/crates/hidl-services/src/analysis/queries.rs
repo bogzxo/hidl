@@ -301,6 +301,11 @@ pub(super) fn is_document(path: &str) -> bool {
     lower.ends_with(".scene.hor") || lower.ends_with(".prefab.hor")
 }
 
+/// Whether it is a layout, what a game shows over its scene.
+pub(super) fn is_layout(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".layout.hor")
+}
+
 /// The folder of the `project.hor` a file belongs to.
 pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str) -> &'a str {
     directory(workspace.roots(db), path).unwrap_or("")
@@ -383,10 +388,10 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
 pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
     db.record(file.path(db), |c| &mut c.resolve);
     if is_non_module_hor(file.path(db)) {
-        // Declarative UI layouts (`.layout.hor` using ambient `compositor`), scenes, prefabs,
+        // Declarative UI layouts (`.layout.hor`), scenes, prefabs,
         // and `.hex/settings.hor` are not compiled as standalone HIDL code modules. Keep
         // resolved symbols for semantic highlighting/hover, but report only syntax errors so
-        // editors never emit false `R001 Unknown name 'compositor'` squiggles.
+        // editors never emit false `R001 Unknown name 'top_left'` squiggles.
         let parsed = parse(db, file);
         let diags = parsed
             .errors

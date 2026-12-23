@@ -127,6 +127,15 @@ impl<'a> Parser<'a> {
         self.end(m, N::Body);
     }
 
+    /// What an `if` or a `for` in a body is about: one part, or entries in braces.
+    fn governed(&mut self) {
+        if self.at("{") {
+            self.body();
+        } else {
+            self.expr();
+        }
+    }
+
     fn entry(&mut self, world: bool) {
         let m = self.mark();
         self.annotations();
@@ -149,13 +158,20 @@ impl<'a> Parser<'a> {
                 self.in_function(|p| p.result());
                 self.named(m, N::Handler, name);
             }
-            "for" | "if" if self.look(1) == "(" => {
+            "for" | "if" if !matches!(self.look(1), ":" | "," | "}" | "=>" | "." | "<=>") => {
                 let iteration = self.at("for");
                 self.bump();
-                self.condition(iteration);
-                self.expr();
+                let brackets = self.condition(iteration);
+                if !brackets && !self.at("{") {
+                    self.error("P003", "Expected '{' after a condition without brackets");
+                }
+                self.governed();
                 if !iteration && self.eat("else") {
-                    self.expr();
+                    if self.at("if") {
+                        self.entry(world)
+                    } else {
+                        self.governed()
+                    }
                 }
                 self.end(m, if iteration { N::For } else { N::If });
             }

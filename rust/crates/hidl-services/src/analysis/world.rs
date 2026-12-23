@@ -1249,6 +1249,55 @@ impl Project {
     }
 }
 
+/// What a layout reads: the entities of the scenes that show it. If none does, such as for one that another layout
+/// includes, those of every scene, any of which may not be there.
+#[salsa::tracked(returns(ref))]
+fn layout_scope(db: &dyn Db, layout: Source) -> BindingScope {
+    let workspace = *layout.workspace(db);
+    let project = project_world(db, workspace);
+    let folder = queries::package_root(db, workspace, layout.path(db));
+    let name = layout.path(db)[folder.len()..].trim_start_matches('/');
+    let scenes: Vec<_> = (workspace.files(db).iter())
+        .filter(|(path, _)| project.documents.contains_key(*path))
+        .filter(|(_, file)| document_tree(db, **file).as_ref().is_some_and(|tree| tree.kind == DocumentKind::Scene))
+        .collect();
+    let shows = |file: Source| {
+        let ast = &queries::parse(db, file).ast;
+        ast.nodes.iter().any(|node| {
+            let value = node.children.last().filter(|_| node.kind == N::Property);
+            let text = value.and_then(|&value| ast.nodes[value].span.text(ast.source()));
+            text.and_then(hidl_syntax::unquote).is_some_and(|text| text == name)
+        })
+    };
+    let showing: Vec<_> = scenes.iter().filter(|(_, file)| shows(**file)).copied().collect();
+    let open = showing.is_empty();
+    let used = if open { scenes } else { showing };
+    let entities = |path: &String| -> Members {
+        project.documents[path].iter().map(|(name, root)| (name.clone(), root.as_member())).collect()
+    };
+    let is_3d = used.iter().any(|(_, file)| is_3d_document(db, **file));
+    let scene = intersect(&used.iter().map(|(path, _)| entities(path)).collect::<Vec<_>>());
+    BindingScope { scene, is_3d, open, ..BindingScope::default() }
+}
+
+/// What is wrong in a layout: what no game could show, and what the scenes that show it don't have.
+fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
+    let ast = &queries::parse(db, layout).ast;
+    let mistake = |mistake: hidl_syntax::layouts::Mistake| Finding {
+        span: mistake.span,
+        code: "T011",
+        message: mistake.message,
+        suggestion: None,
+    };
+    let mut findings: Vec<_> = hidl_syntax::layouts::check(ast).into_iter().map(mistake).collect();
+    let project = project_world(db, *layout.workspace(db));
+    let scope = layout_scope(db, layout);
+    let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();
+    let scene = Place { ty: "scene".into(), children, open: scope.open, writable: false };
+    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
+    findings
+}
+
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
 /// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
@@ -1285,6 +1334,10 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     }
     if queries::is_document(path) {
         return vec![];
+    }
+    if queries::is_layout(path) {
+        let written = queries::parse(db, file).errors.is_empty();
+        return if written { layout_findings(db, file) } else { vec![] };
     }
     let engine = gameplay::engine_world();
     let worlds = |wanted: bool| -> BTreeMap<_, _> {
@@ -1359,11 +1412,14 @@ fn lookup<'a>(
 }
 
 fn scope<'a>(
-    db: &dyn Db,
+    db: &'a dyn Db,
     file: Source,
     project: &'a Project,
     byte: usize,
 ) -> Option<&'a BindingScope> {
+    if queries::is_layout(file.path(db)) {
+        return Some(layout_scope(db, file));
+    }
     let b = authored(db, file)
         .behaviours
         .iter()
@@ -1657,7 +1713,7 @@ impl Analysis {
         let db = &self.db;
         let file = self.source(path)?;
         let mut result = vec![];
-        if queries::is_document(path) {
+        if queries::is_document(path) || queries::is_layout(path) {
             let finding = |e: &hidl_syntax::Diagnostic| Finding {
                 span: e.span,
                 code: e.code,

@@ -344,6 +344,48 @@ impl Finding {
     }
 }
 
+/// Follows every `scene.Hero.stats.coins` of a layout to its end. A layout reads and never calls or writes, so it is
+/// the names that can be wrong. `shadowed` says whether the name at a byte is one of the layout's own.
+pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usize) -> bool) -> Vec<Finding> {
+    let shape = |ty: &str| match ty.trim_end_matches('?') {
+        _ if is_3d => members_of(ty),
+        "Entity" => D2.root("me").map(|me| me.members),
+        ty => D2.shape(ty),
+    };
+    let mut findings = vec![];
+    'chains: for (id, node) in ast.nodes.iter().enumerate() {
+        if node.kind != N::Name || text(ast, Some(node.span)) != Some("scene") || shadowed(node.span.start) {
+            continue;
+        }
+        let (mut place, mut ty, mut below) = (Some(scene), None, id);
+        while let Some((above, member)) = ast.nodes.iter().enumerate().skip(below).find(|(_, node)| {
+            node.kind == N::Member && node.children.first() == Some(&below)
+        }) {
+            let (Some(span), Some(name)) = (member.name, text(ast, member.name)) else { continue 'chains };
+            let of: &str = place.map_or(ty.unwrap_or(""), |place| &place.ty);
+            let members = shape(of).unwrap_or(&[]);
+            let children = place.map(|place| &place.children);
+            if let Some(child) = children.and_then(|children| children.get(name)) {
+                place = Some(child);
+            } else if let Some(member) = members.iter().find(|m| m.name == name && m.kind != MemberKind::Method) {
+                (place, ty) = (None, Some(member.ty));
+            } else {
+                let nothing = members.is_empty() && children.is_none_or(BTreeMap::is_empty);
+                if !nothing && !place.is_some_and(|place| place.open) {
+                    let what = ast.nodes[below].span.text(ast.source()).unwrap_or("");
+                    let names = members.iter().filter(|m| m.kind != MemberKind::Method).map(|m| m.name);
+                    let names = names.chain(children.into_iter().flatten().map(|(name, _)| name.as_str()));
+                    let message = format!("'{what}' has no member '{name}'.");
+                    findings.push(Finding::unknown(span, "T019", message, name, names));
+                }
+                continue 'chains;
+            }
+            below = above;
+        }
+    }
+    findings
+}
+
 /// The members of a type of the engine, in a 3D project.
 pub(crate) fn members_of(ty: &str) -> Option<&'static [Member]> {
     D3.shape(ty).or_else(|| D2.shape(ty))

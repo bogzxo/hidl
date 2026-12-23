@@ -1,6 +1,6 @@
 //! Integration tests verifying zero false LSP diagnostics and cross-file symbol resolution
 //! across Hex's bundled HIDL v1 sample game projects (including root-level `project.hor`,
-//! `.layout.hor` ambient `compositor`, `.scene.hor`/`.prefab.hor`, and `.hex/settings.hor`).
+//! `.layout.hor` and the scene it is shown over, `.scene.hor`/`.prefab.hor`, and `.hex/settings.hor`).
 
 use hidl_services::{Analysis, analysis::Position, lsp::uri::WorkspacePaths};
 use std::{
@@ -150,16 +150,13 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
         "expected '1 reference' CodeLens on generate_highway_course, got: {lenses:#?}"
     );
 
-    // `compositor.` completion in `.layout.hor` returns Horizon.UI constructors.
-    let comp_pos = pos_of(&analysis, "layouts/hud.layout.hor", "compositor.", 11);
-    let items: Vec<String> = analysis
-        .completions("layouts/hud.layout.hor", comp_pos)
-        .expect("completions")
-        .into_iter()
-        .map(|c| c.candidate.label)
-        .collect();
-    assert!(items.iter().any(|l| l == "stack"), "items: {items:?}");
-    assert!(items.iter().any(|l| l == "label"), "items: {items:?}");
+    // The HUD goes on with what the scene that shows it has.
+    let position = pos_of(&analysis, "layouts/hud.layout.hor", "scene.PlayerCar.", 16);
+    let items = analysis
+        .completions("layouts/hud.layout.hor", position)
+        .expect("completions");
+    let items: Vec<String> = items.into_iter().map(|c| c.candidate.label).collect();
+    assert!(items.iter().any(|l| l == "telemetry"), "items: {items:?}");
 }
 
 #[test]

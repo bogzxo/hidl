@@ -64,7 +64,6 @@ a new file
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  a  [Variable]  let a = compositor.stack({});
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -128,7 +127,6 @@ between declarations
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
   Being  [Class]  class Being
-  a  [Variable]  let a = compositor.stack({});
   Walker  [Class]  behaviour Walker for prefabs.player
 
 @| before a function
@@ -199,7 +197,6 @@ between declarations
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  a  [Variable]  let a = compositor.stack({});
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
@@ -415,7 +412,6 @@ total(|)
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -478,7 +474,6 @@ total(items, |)
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -539,7 +534,6 @@ hero.hurt(|)
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -671,7 +665,6 @@ if (hero.health == 1 && |) { }
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -732,7 +725,6 @@ for (item in |) { }
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -819,7 +811,6 @@ if (count == 1) { } |
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  a  [Variable]  let a = compositor.stack({});
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
@@ -879,7 +870,6 @@ return |
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -948,7 +938,6 @@ await |
   false  [Keyword]
   null  [Keyword]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]

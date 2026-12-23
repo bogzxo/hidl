@@ -106,7 +106,9 @@ node = path [ name ] [ ':' path ] body ;
 body = '{' [ entry { ',' entry } [ ',' ] ] '}' ;
 entry = { annotation } ( property | '...' expression | 'on' name '=>' result | child | 'when' expression body | expression ) ;
 property = ( path | string | '[' expression ']' ) ( ':' expression | '=>' result | '<=>' expression ) ;
-child = 'for' iteration node | 'if' '(' expression ')' node [ 'else' node ] ;
+child = 'for' iteration governed | 'if' condition governed [ 'else' ( child | governed ) ] ;
+(* Only the body can follow without brackets. *)
+governed = node | body ;
 table = 'table' '{' header row { row } '}' ;
 header = '|' name { '|' name } '|' ;
 row = '|' expression { '|' expression } '|' ;

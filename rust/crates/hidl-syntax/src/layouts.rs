@@ -1,0 +1,543 @@
+//! The parts a layout can have, their properties and what those can be: one table for the engine that shows a layout,
+//! `hidl check` and the editor. A test of Hex makes it from the widgets themselves and notices when it falls behind.
+use crate::{Ast, NodeId, NodeKind as N, Span, TokenKind as K, spoken};
+use std::sync::OnceLock;
+
+/// The table as it is kept.
+pub const TABLE: &str = include_str!("layouts.txt");
+
+#[derive(Debug)]
+pub struct Property {
+    pub name: &'static str,
+    /// `text`, `number`, `bool`, `vec2`, `insets`, `color`, `list` or what else the table says.
+    pub ty: &'static str,
+    /// Of a `text` that is one of a few names, those names. They are written without quotes.
+    pub words: Vec<&'static str>,
+    pub doc: &'static str,
+}
+
+#[derive(Debug)]
+pub struct Part {
+    pub name: &'static str,
+    /// Whether others can be put into it.
+    pub holds: bool,
+    pub doc: &'static str,
+    pub properties: Vec<Property>,
+    /// What every other part has and this one doesn't.
+    pub without: Vec<&'static str>,
+}
+
+/// The whole table. The part `*` has what every part has, and `on` what they answer to.
+pub fn table() -> &'static [Part] {
+    static PARTS: OnceLock<Vec<Part>> = OnceLock::new();
+    PARTS.get_or_init(|| {
+        let mut parts: Vec<Part> = Vec::new();
+        for line in TABLE.lines().filter(|line| !line.starts_with('#')) {
+            if let Some(name) = line.strip_prefix("  -") {
+                if let Some(part) = parts.last_mut() {
+                    part.without.push(name);
+                }
+            } else if let Some(property) = line.strip_prefix("  ") {
+                let mut columns = property.splitn(4, '|');
+                let mut next = || columns.next().unwrap_or("");
+                let (name, ty, words, doc) = (next(), next(), next(), next());
+                let words = words.split(' ').filter(|word| !word.is_empty()).collect();
+                if let Some(part) = parts.last_mut() {
+                    part.properties.push(Property {
+                        name,
+                        ty,
+                        words,
+                        doc,
+                    });
+                }
+            } else {
+                let (name, doc) = line.split_once('|').unwrap_or((line, ""));
+                let holds = name.ends_with('+');
+                parts.push(Part {
+                    name: name.trim_end_matches('+'),
+                    holds,
+                    doc,
+                    properties: Vec::new(),
+                    without: Vec::new(),
+                });
+            }
+        }
+        parts
+    })
+}
+
+/// Every part that can be written.
+pub fn parts() -> impl Iterator<Item = &'static Part> {
+    table()
+        .iter()
+        .filter(|part| !matches!(part.name, "*" | "on"))
+}
+
+pub fn part(name: &str) -> Option<&'static Part> {
+    parts().find(|part| part.name == name)
+}
+
+impl Part {
+    /// Its own properties and then those every part has.
+    pub fn all(&'static self) -> impl Iterator<Item = &'static Property> {
+        let shared = table()
+            .iter()
+            .filter(|part| part.name == "*")
+            .flat_map(|part| &part.properties);
+        self.properties
+            .iter()
+            .chain(shared.filter(|property| !self.without.contains(&property.name)))
+    }
+
+    pub fn property(&'static self, name: &str) -> Option<&'static Property> {
+        self.all().find(|property| property.name == name)
+    }
+
+    /// The property a value without a name is for, as in `label { "Paused" }`.
+    pub fn primary(&'static self) -> Option<&'static Property> {
+        let name = match self.name {
+            "label" | "badge" => "text",
+            "button" | "toggle" => "label",
+            "progress_bar" => "progress",
+            "image" | "include" => "file",
+            _ => return None,
+        };
+        self.property(name)
+    }
+
+    /// Every property that can be written in it. What another layout is can be placed from where it is included.
+    pub fn writable(&'static self) -> impl Iterator<Item = &'static Property> + Clone {
+        let of = |name: &'static str| table().iter().filter(move |part| part.name == name);
+        let shared = of("*").flat_map(|part| &part.properties);
+        let shared = shared
+            .filter(|property| self.name == "include" || !self.without.contains(&property.name));
+        let all = self.properties.iter().chain(shared);
+        all.filter(|property| property.name != "parent" && property.ty != "func")
+    }
+
+    /// The property with this name, or what to say about a name that is none.
+    pub fn named(&'static self, name: &str) -> Result<&'static Property, String> {
+        if let Some(property) = self.writable().find(|property| property.name == name) {
+            return Ok(property);
+        }
+        let near = hint(name, self.writable().map(|property| property.name));
+        Err(format!("'{}' has no property '{name}'{near}", self.name))
+    }
+}
+
+impl Property {
+    /// Whether it can be this one of its names, or what to say if it can't.
+    pub fn takes(&self, word: &str) -> Result<(), String> {
+        if self.words.contains(&word) {
+            return Ok(());
+        }
+        let near = hint(word, self.words.iter().copied());
+        Err(format!(
+            "'{word}' is not one of {}{near}",
+            self.words.join(", ")
+        ))
+    }
+
+    /// What to say about a value that is no colour.
+    pub fn no_color(&self) -> String {
+        format!(
+            "'{}' is a colour, written 0xRRGGBB, or 0xRRGGBBAA to see through it",
+            self.name
+        )
+    }
+}
+
+/// The part with this name, or what to say about a name that is none.
+pub fn find(name: &str) -> Result<&'static Part, String> {
+    let near = || hint(name, parts().map(|part| part.name));
+    part(name).ok_or_else(|| format!("A layout has no part '{name}'{}", near()))
+}
+
+/// `. Did you mean 'top'?`, or nothing if none is near.
+pub fn hint<'n>(name: &str, known: impl Iterator<Item = &'n str>) -> String {
+    nearest(name, known).map_or(String::new(), |near| format!(". Did you mean '{near}'?"))
+}
+
+/// The one name of `known` that `name` was most likely meant to be.
+pub fn nearest<'n>(name: &str, known: impl Iterator<Item = &'n str>) -> Option<&'n str> {
+    let name: Vec<char> = name.chars().collect();
+    // How many letters have to be changed, added, left out or swapped with the next.
+    let distance = |other: &str| {
+        let other: Vec<char> = other.chars().collect();
+        let mut rows = vec![(0..=other.len()).collect::<Vec<usize>>()];
+        for i in 1..=name.len() {
+            let mut row = vec![i];
+            for j in 1..=other.len() {
+                let same = name[i - 1] == other[j - 1];
+                let mut best = (rows[i - 1][j - 1] + usize::from(!same))
+                    .min(rows[i - 1][j] + 1)
+                    .min(row[j - 1] + 1);
+                if i > 1 && j > 1 && name[i - 1] == other[j - 2] && name[i - 2] == other[j - 1] {
+                    best = best.min(rows[i - 2][j - 2] + 1);
+                }
+                row.push(best);
+            }
+            rows.push(row);
+        }
+        rows[name.len()][other.len()]
+    };
+    let near = known.map(|known| (distance(known), known)).min()?;
+    (near.0 <= 2 && near.0 < name.len()).then_some(near.1)
+}
+
+/// What an expression of a layout can call. It only reads, so nothing else is there.
+pub const FUNCTIONS: &[&str] = &[
+    "abs",
+    "ceil",
+    "clamp",
+    "floor",
+    "lerp",
+    "max",
+    "min",
+    "round",
+    "sign",
+    "sqrt",
+    "trunc",
+    "world.query",
+];
+
+/// What to say about a call of anything else.
+pub fn no_function(name: &str) -> String {
+    format!(
+        "A layout can't call '{name}'{}",
+        hint(name, FUNCTIONS.iter().copied())
+    )
+}
+
+pub const NO_HEADER: &str =
+    "A layout starts with 'layout', then its first part, as in 'stack page { }'";
+pub const NO_HANDLER: &str =
+    "A layout of a game shows and can't do anything yet, so 'on' belongs in a script";
+pub const NO_BINDING: &str = "A layout only reads, write ':' in place of '<=>'";
+
+/// Something wrong in a layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mistake {
+    pub span: Span,
+    pub message: String,
+}
+
+/// Everything about a layout that is wrong whatever the game does, in all of its branches: its parts, their properties
+/// and the values that are written out.
+pub fn check(ast: &Ast) -> Vec<Mistake> {
+    let mut check = Check {
+        ast,
+        names: vec![],
+        styles: vec![],
+        mistakes: vec![],
+    };
+    let top = &ast.nodes[ast.root].children;
+    let headed = |&id: &NodeId| {
+        ast.nodes[id].kind == N::Header && ast.nodes[id].span.text(ast.source()) == Some("layout")
+    };
+    if !top.iter().any(headed) {
+        let first = ast.tokens.iter().find(|token| !token.kind.is_trivia());
+        let span = first.map_or(Span::default(), |token| token.span);
+        return vec![Mistake {
+            span,
+            message: NO_HEADER.into(),
+        }];
+    }
+    for style in top
+        .iter()
+        .map(|&id| &ast.nodes[id])
+        .filter(|node| node.kind == N::Style)
+    {
+        check
+            .styles
+            .extend(style.name.and_then(|name| name.text(ast.source())));
+    }
+    for &id in top {
+        let node = &ast.nodes[id];
+        match node.kind {
+            N::Style => {
+                if let Some(&body) = node.children.last() {
+                    check.body(body, None);
+                }
+            }
+            N::Layout => {
+                for &child in node
+                    .children
+                    .iter()
+                    .filter(|&&child| ast.nodes[child].kind == N::Construction)
+                {
+                    check.part(child);
+                }
+            }
+            _ => {}
+        }
+    }
+    check.mistakes.sort_by_key(|mistake| mistake.span.start);
+    check.mistakes
+}
+
+struct Check<'a> {
+    ast: &'a Ast,
+    /// What the `for`s around it call their items.
+    names: Vec<&'a str>,
+    styles: Vec<&'a str>,
+    mistakes: Vec<Mistake>,
+}
+
+impl<'a> Check<'a> {
+    fn text(&self, id: NodeId) -> &'a str {
+        self.ast.nodes[id]
+            .span
+            .text(self.ast.source())
+            .unwrap_or_default()
+    }
+
+    fn wrong(&mut self, id: NodeId, message: impl Into<String>) {
+        self.mistakes.push(Mistake {
+            span: self.ast.nodes[id].span,
+            message: message.into(),
+        });
+    }
+
+    fn part(&mut self, id: NodeId) {
+        let children = &self.ast.nodes[id].children;
+        let (Some(&callee), Some(&body)) = (children.first(), children.last()) else {
+            return;
+        };
+        match find(self.text(callee)) {
+            Ok(part) => {
+                for &style in &children[1..children.len() - 1] {
+                    self.style(style);
+                }
+                self.body(body, Some(part));
+            }
+            Err(message) => self.wrong(callee, message),
+        }
+    }
+
+    fn style(&mut self, id: NodeId) {
+        let name = self.text(id);
+        if !self.styles.contains(&name) {
+            let near = hint(name, self.styles.iter().copied());
+            self.wrong(id, format!("There is no style '{name}'{near}"));
+        }
+    }
+
+    /// `kind` is `None` in a style, which can be for any part.
+    fn body(&mut self, body: NodeId, kind: Option<&'static Part>) {
+        for &id in &self.ast.nodes[body].children {
+            self.entry(id, kind);
+        }
+    }
+
+    fn property(
+        &mut self,
+        id: NodeId,
+        name: &str,
+        kind: Option<&'static Part>,
+    ) -> Option<&'static Property> {
+        let found = match kind {
+            Some(kind) => kind.named(name),
+            None => {
+                let mut all = parts().flat_map(Part::writable);
+                let names = || {
+                    parts()
+                        .flat_map(Part::writable)
+                        .map(|property| property.name)
+                };
+                let property = all.find(|property| property.name == name);
+                property.ok_or_else(|| {
+                    format!("No part has a property '{name}'{}", hint(name, names()))
+                })
+            }
+        };
+        found.map_err(|message| self.wrong(id, message)).ok()
+    }
+
+    fn entry(&mut self, id: NodeId, kind: Option<&'static Part>) {
+        let node = &self.ast.nodes[id];
+        let own = node
+            .name
+            .and_then(|name| name.text(self.ast.source()))
+            .unwrap_or_default();
+        match node.kind {
+            N::Annotation => {}
+            N::Property | N::Computed => {
+                let name = match node.children.first() {
+                    Some(&path) if self.ast.nodes[path].kind == N::Path => self.text(path).into(),
+                    _ => spoken(own),
+                };
+                if let (Some(property), Some(&value)) =
+                    (self.property(id, &name, kind), node.children.last())
+                {
+                    self.value(value, property);
+                }
+            }
+            N::Flag => {
+                if self
+                    .property(id, own, kind)
+                    .is_some_and(|property| property.ty != "bool")
+                {
+                    self.wrong(id, format!("'{own}' needs a value, as in '{own}: ...'"));
+                }
+            }
+            N::Construction => {
+                if let Some(kind) = kind.filter(|kind| !kind.holds && kind.name != "include") {
+                    self.wrong(
+                        id,
+                        format!(
+                            "Nothing can be put into '{}', a 'group' holds others",
+                            kind.name
+                        ),
+                    );
+                }
+                self.part(id);
+            }
+            N::Spread => node.children.iter().for_each(|&style| self.style(style)),
+            N::When => {
+                if let [condition, .., body] = node.children[..] {
+                    self.reads(condition);
+                    self.body(body, kind);
+                }
+            }
+            N::If => {
+                if let Some((&condition, branches)) = node.children.split_first() {
+                    self.reads(condition);
+                    branches.iter().for_each(|&branch| self.entry(branch, kind));
+                }
+            }
+            N::For => {
+                if let [pattern, .., over, what] = node.children[..] {
+                    self.reads(over);
+                    let held = self.names.len();
+                    let words = self.ast.tokens_in(self.ast.nodes[pattern].span).iter();
+                    let words = words.filter(|token| token.kind == K::Word);
+                    self.names
+                        .extend(words.filter_map(|token| token.span.text(self.ast.source())));
+                    self.entry(what, kind);
+                    self.names.truncate(held);
+                }
+            }
+            N::Body => self.body(id, kind),
+            N::Handler => self.wrong(id, NO_HANDLER),
+            N::Binding => self.wrong(id, NO_BINDING),
+            _ => match kind {
+                Some(kind) => match kind.primary() {
+                    Some(property) => self.value(id, property),
+                    None => self.wrong(
+                        id,
+                        format!("Write the name of the property of '{}' in front", kind.name),
+                    ),
+                },
+                None => self.wrong(id, "Write the name of the property in front"),
+            },
+        }
+    }
+
+    /// The value of a property. What only the game knows is looked at when the game runs.
+    fn value(&mut self, id: NodeId, property: &'static Property) {
+        let node = &self.ast.nodes[id];
+        let text = self.text(id);
+        match node.kind {
+            N::Construction => {
+                self.wrong(id, format!("'{}' takes a value and no part", property.name))
+            }
+            N::Group => node
+                .children
+                .iter()
+                .for_each(|&inner| self.value(inner, property)),
+            N::Conditional | N::If => {
+                if let Some((&condition, arms)) = node.children.split_first() {
+                    self.reads(condition);
+                    arms.iter().for_each(|&arm| self.value(arm, property));
+                }
+            }
+            N::Block | N::Tail | N::Statement if node.children.len() == 1 => {
+                self.value(node.children[0], property)
+            }
+            N::Name if !self.known(text) => {
+                let message = match property.ty {
+                    _ if !property.words.is_empty() => match property.takes(text) {
+                        Ok(()) => return,
+                        Err(message) => message,
+                    },
+                    "text" => format!("Write a text in quotes, \"{text}\""),
+                    "color" => property.no_color(),
+                    _ => format!("Nothing here is called '{text}'"),
+                };
+                self.wrong(id, message);
+            }
+            N::Literal | N::Tuple => self.written(id, property),
+            _ => self.reads(id),
+        }
+    }
+
+    /// A value that is written out.
+    fn written(&mut self, id: NodeId, property: &'static Property) {
+        let first = self
+            .ast
+            .tokens_in(self.ast.nodes[id].span)
+            .iter()
+            .find(|token| !token.kind.is_trivia());
+        let first = first.map(|token| token.kind);
+        let tuple = self.ast.nodes[id].kind == N::Tuple;
+        let text = self.text(id);
+        let is = |what: &str| Err(format!("'{}' is {what}", property.name));
+        let number = matches!(first, Some(K::Decimal | K::Real | K::Hex | K::Measure));
+        let said = match property.ty {
+            _ if text == "null" => Ok(()),
+            "color" if tuple || first != Some(K::Hex) => Err(property.no_color()),
+            "color" if !matches!(text.replace('_', "").len(), 8 | 10) => {
+                Err("A colour has six digits, or eight to see through it".to_owned())
+            }
+            _ if !property.words.is_empty() => match crate::unquote(text) {
+                Some(word) if property.words.contains(&word.as_str()) => {
+                    Err(format!("Write {word} without the quotes"))
+                }
+                _ => is(&format!("one of {}", property.words.join(", "))),
+            },
+            "number" if tuple || !number => is("a number"),
+            "bool" if tuple || !matches!(text, "true" | "false") && !number => is("true or false"),
+            "vec2"
+                if !(tuple && self.ast.nodes[id].children.len() == 2 || first == Some(K::Size)) =>
+            {
+                is("two numbers, as in (0, 0)")
+            }
+            "insets"
+                if !(number || tuple && matches!(self.ast.nodes[id].children.len(), 2 | 4)) =>
+            {
+                is("one number, or two or four in brackets")
+            }
+            "text" if tuple => is("a text"),
+            _ => Ok(()),
+        };
+        if let Err(message) = said {
+            self.wrong(id, message);
+        }
+    }
+
+    fn known(&self, name: &str) -> bool {
+        self.names.contains(&name) || matches!(name, "scene" | "world")
+    }
+
+    /// An expression that isn't written out as a value.
+    fn reads(&mut self, id: NodeId) {
+        let node = &self.ast.nodes[id];
+        match node.kind {
+            N::Call => {
+                let Some((&callee, arguments)) = node.children.split_first() else {
+                    return;
+                };
+                let name = self.text(callee).trim_start_matches("math.");
+                if !FUNCTIONS.contains(&name) {
+                    self.wrong(id, no_function(name));
+                } else if name != "world.query" {
+                    arguments.iter().for_each(|&argument| self.reads(argument));
+                }
+            }
+            // `state == attack` compares with the name of a case.
+            N::Name | N::Path => {}
+            _ => node.children.iter().for_each(|&child| self.reads(child)),
+        }
+    }
+}

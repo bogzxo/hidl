@@ -30,7 +30,7 @@ impl Input {
 struct SourceTree {
     manifest: Input,
     modules: Vec<Input>,
-    /// Its scenes and prefabs. They aren't compiled, but decide which names the modules have.
+    /// Its scenes, prefabs and layouts. They aren't compiled, but decide which names the modules have.
     documents: Vec<Document>,
 }
 struct Document {
@@ -118,7 +118,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
                 if is_non_module_hor(&path) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
-                    if relative.ends_with(".scene.hor") || relative.ends_with(".prefab.hor") {
+                    if [".scene.hor", ".prefab.hor", ".layout.hor"].iter().any(|end| relative.ends_with(end)) {
                         documents.push(document(&path, relative));
                     }
                     continue;

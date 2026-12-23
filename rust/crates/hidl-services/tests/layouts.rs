@@ -33,9 +33,14 @@ fn has(labels: &[String], wanted: &str) -> bool {
     labels.iter().any(|label| label == wanted)
 }
 
+/// The list where `|` stands in a stack.
+fn inside(line: &str) -> Vec<String> {
+    labels(&format!("layout\nstack hud {{\n    {line}\n}}"))
+}
+
 #[test]
 fn a_word_says_what_it_does() {
-    let words = at("compositor.stack({ fill: | });");
+    let words = at("layout\nstack hud { fill: | }");
     let said = |word: &str| {
         let item = words.iter().find(|item| item.candidate.label == word);
         item.and_then(|item| item.candidate.documentation.clone())
@@ -55,8 +60,8 @@ fn a_word_says_what_it_does() {
 }
 
 #[test]
-fn compositor_makes_every_part_there_is() {
-    let parts = labels("let hud = compositor.|");
+fn a_part_that_holds_others_offers_every_part_there_is() {
+    let parts = inside("|");
     for wanted in [
         "stack",
         "label",
@@ -65,19 +70,33 @@ fn compositor_makes_every_part_there_is() {
         "tree_view",
         "group",
         "form",
+        "for",
+        "when",
     ] {
         assert!(has(&parts, wanted), "{wanted} in {parts:?}");
     }
-    for unwanted in ["row", "column", "progress"] {
-        assert!(!has(&parts, unwanted), "{unwanted} can't be made");
+    for unwanted in [
+        "row",
+        "column",
+        "progress",
+        "compositor",
+        "on_click",
+        "parent",
+    ] {
+        assert!(!has(&parts, unwanted), "{unwanted} can't be written");
     }
-    let items = at("let hud = compositor.lab|");
+    let items = at("layout\nstack hud {\n    lab|\n}");
     assert_eq!(items[0].candidate.label, "label");
     assert_eq!(
         items[0].candidate.insert_text.as_deref(),
-        Some("label({\n    $0\n})")
+        Some("label ${1:name} { text: \"$0\" },")
     );
-    for item in at("let hud = compositor.|") {
+    let label = labels("layout\nstack hud { label { | } }");
+    assert!(
+        has(&label, "text") && has(&label, "when") && !has(&label, "stack"),
+        "{label:?}"
+    );
+    for item in at("layout\nstack hud { | }") {
         assert!(
             item.candidate.documentation.is_some(),
             "{} has no text",
@@ -88,57 +107,148 @@ fn compositor_makes_every_part_there_is() {
 
 #[test]
 fn a_part_offers_its_properties_and_those_of_every_part() {
-    let button = labels("let ok = compositor.button({\n    label: \"OK\",\n    |\n});");
-    for wanted in ["parent", "anchor", "size", "on_click", "tone", "icon"] {
+    let button = labels("layout\nstack hud { button ok {\n    label: \"OK\",\n    |\n} }");
+    for wanted in ["anchor", "size", "tone", "icon"] {
         assert!(has(&button, wanted), "{wanted} in {button:?}");
     }
-    for unwanted in ["label", "columns", "let", "if", "abs"] {
+    for unwanted in ["label", "columns", "let", "abs", "on_click"] {
         assert!(!has(&button, unwanted), "{unwanted} in {button:?}");
     }
-    assert!(has(&labels("let g = compositor.grid({ | });"), "columns"));
-    assert_eq!(
-        labels("let ok = compositor.button({\n    prim|\n});")[0],
-        "primary"
-    );
-    let label = at("let t = compositor.label({ te| });");
-    assert_eq!(
-        label[0].candidate.insert_text.as_deref(),
-        Some("text: \"$0\"")
-    );
+    assert!(has(&labels("layout\ngrid g { | }"), "columns"));
+    assert!(has(
+        &labels("layout\nstack a { for (x in [1]) label { | } }"),
+        "text"
+    ));
+    assert!(has(&labels("layout\nstyle quiet { | }"), "bold"));
+    let when = labels("layout\nlabel a { when scene.x { | } }");
+    assert!(has(&when, "color"), "{when:?}");
 }
 
 #[test]
 fn a_property_offers_what_it_can_be() {
-    let inside = |line: &str| labels(&format!("let a = compositor.stack({{\n    {line}\n}});"));
     assert_eq!(inside("direction: |"), ["vertical", "horizontal"]);
-    assert_eq!(inside("direction: \"|\""), ["vertical", "horizontal"]);
-    assert_eq!(inside("anchor: \"top|\"")[0], "top");
-    assert_eq!(inside("visible: |"), ["true", "false"]);
+    assert_eq!(inside("anchor: top|")[0], "top");
+    assert_eq!(inside("visible: |")[..2], ["true", "false"]);
     assert_eq!(inside("pos: |"), ["(0, 0)"]);
+    assert_eq!(inside("color: |"), ["0xffffff", "0xffffff80"]);
     assert!(inside("tooltip: \"|\"").is_empty());
-    let quoted = at("let a = compositor.stack({\n    direction: |\n});");
+    let plain = at("layout\nstack hud { direction: | }");
+    assert_eq!(plain[0].candidate.insert_text, None);
+}
+
+#[test]
+fn the_top_of_a_layout_and_its_styles() {
+    assert_eq!(labels("|"), ["layout"]);
+    let top = labels("layout\n|");
+    assert!(
+        has(&top, "stack") && has(&top, "style") && has(&top, "@preview"),
+        "{top:?}"
+    );
+    let styles = "layout\nstyle quiet { bold }\nstyle loud { bold }\n";
     assert_eq!(
-        quoted[0].candidate.insert_text.as_deref(),
-        Some("\"vertical\"")
+        labels(&format!("{styles}label a: | {{ }}")),
+        ["quiet", "loud"]
+    );
+    assert_eq!(
+        labels(&format!("{styles}label a {{ ...| }}")),
+        ["quiet", "loud"]
+    );
+}
+
+const PLAYER: &str = "component Stats { coins: int = 0, lives: int = 3 }";
+const LEVEL: &str = "scene 2d\nentity Hero { at: (0, 0), Stats stats { } }\n\
+                     entity Hud { CanvasLayer layer { layout: \"layouts/a.layout.hor\" } }";
+const OTHER: &str = "scene 2d\nentity Boss { at: (0, 0) }";
+
+fn game(layout: &str) -> Analysis {
+    let mut analysis = Analysis::new();
+    analysis
+        .set_file(
+            "project.hor",
+            "project { name: \"A\", namespace: A, version: 0.1.0, typing: checked }",
+        )
+        .unwrap();
+    analysis.set_file("src/player.hor", PLAYER).unwrap();
+    analysis.set_file("scenes/level.scene.hor", LEVEL).unwrap();
+    analysis.set_file("scenes/other.scene.hor", OTHER).unwrap();
+    analysis.set_file("layouts/a.layout.hor", layout).unwrap();
+    analysis.set_package_roots(&[""]).unwrap();
+    analysis
+}
+
+#[test]
+fn a_layout_goes_on_with_the_scene_that_shows_it() {
+    let offered = |line: &str| {
+        let text = format!("layout\nlabel a {{ text: {line} }}");
+        let caret = text.find('|').unwrap();
+        let column = caret - text[..caret].rfind('\n').unwrap() - 1;
+        let list = game(&text.replacen('|', "", 1))
+            .completions("layouts/a.layout.hor", Position::new(1, column))
+            .unwrap();
+        list.into_iter()
+            .map(|item| item.candidate.label)
+            .collect::<Vec<_>>()
+    };
+    assert!(has(&offered("|"), "scene"));
+    assert_eq!(offered("scene.|"), ["Hero", "Hud"]);
+    assert_eq!(offered("scene.Hero.stats.|"), ["coins", "lives"]);
+    assert!(has(&offered("$\"COINS {|}\""), "scene"));
+    assert_eq!(
+        offered("$\"COINS {scene.Hero.stats.|}\""),
+        ["coins", "lives"]
     );
 }
 
 #[test]
-fn a_parent_is_a_part_above_that_can_hold_others() {
-    let text = "let hud = compositor.stack({});\nlet title = compositor.label({});\nlet box = compositor.panel({});\n\
-                let coins = compositor.label({\n    parent: |\n});";
-    assert_eq!(labels(text), ["box", "hud"]);
-}
-
-#[test]
-fn code_in_a_layout_is_code() {
-    let body = labels(
-        "let gap = 4;\nlet a = compositor.button({\n    on_click: func() {\n        ga|\n    },\n});",
+fn what_a_layout_reads_has_to_be_there() {
+    let found = |part: &str| -> Vec<String> {
+        let layout = format!("layout\nlabel a {{ {part} }}");
+        let analysis = game(&layout);
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} {}{}",
+                    d.code,
+                    d.message,
+                    d.suggestion.as_deref().unwrap_or("")
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        found("text: $\"{scene.Hero.stats.coins} {scene.Hero.at.x}\", anchor: top"),
+        [""; 0]
     );
-    assert!(has(&body, "gap"), "{body:?}");
-    assert!(has(
-        &labels("let gap = 4;\nlet a = compositor.stack({ spacing: ga| });"),
-        "gap"
-    ));
-    assert!(has(&labels("let a = com|"), "compositor"));
+    let one = |part: &str| {
+        let found = found(part);
+        assert_eq!(found.len(), 1, "{part}: {found:?}");
+        found[0].clone()
+    };
+    assert_eq!(
+        one("text: scene.Hero.stats.coin"),
+        "T019 'scene.Hero.stats' has no member 'coin'.coins"
+    );
+    assert_eq!(
+        one("text: scene.Boss.name"),
+        "T019 'scene' has no member 'Boss'. It has Hero, Hud."
+    );
+    assert_eq!(
+        one("txt: \"a\""),
+        "T011 'label' has no property 'txt'. Did you mean 'text'?"
+    );
+    assert_eq!(
+        one("text: \"a\", anchor: \"top\""),
+        "T011 Write top without the quotes"
+    );
+    assert_eq!(
+        one("text: \"a\", color: (1, 1, 1)").split(',').next(),
+        Some("T011 'color' is a colour")
+    );
+    // In a branch that isn't taken, and in two places at once.
+    assert_eq!(
+        found("text: if (scene.Hero.stats.lives > 3) { \"a\" } else { b }, bolt").len(),
+        2
+    );
 }

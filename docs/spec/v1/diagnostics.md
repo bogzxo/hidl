@@ -37,7 +37,7 @@ provenance where applicable. Never emit an address as the identity of a value.
 | T008 | Invalid table header or row | Column or whole row. Report expected names and width. |
 | T009 | Numeric literal out of range or invalid conversion | Literal including unary sign when applicable. Show destination type. |
 | T010 | Type, call, override, generic, mutability or constraint failure | Mismatched operand. Relate signature and expected type or bounds. |
-| T011 | Invalid layout binding, preview or localization | Entry. Identify contract, locale, key or missing placeholder. |
+| T011 | A part, property or value a layout can't have, or an invalid preview or localization | Entry. Name the nearest part, property or value, or identify the locale, key or missing placeholder. |
 | T016 | Member of a value that may be null, in strict mode | Member. Name the value to check first. |
 | T019 | Unknown member of the engine's world, or an unknown layer, tag or file | Failing segment. Suggest the nearest name, or list them if they are few. |
 | C001 | Forbidden staged effect or input | Call or read. Show denied capability and staged caller. |

@@ -47,10 +47,10 @@ whole list, also an empty one, and nothing of the catalogue above is added.
 | --- | --- | --- | --- |
 | `*.scene.hor`, `*.prefab.hor` | entities, prefabs after `:`, components, their fields that aren't set yet, values, files between quotes, layers and tags | `analysis/world/documents.rs` | the engine tables `D2` and `D3`, the scripts of the workspace, the files of the project |
 | `project.hor` | keys and values | `analysis/world/documents.rs` | the keys the engine reads |
-| `*.layout.hor` | parts after `compositor.`, properties, values, parents | `analysis/world/layouts.rs` | `analysis/layouts.txt` |
+| `*.layout.hor` | parts, properties, values, styles, what the scenes that show it have, after `include` the other layouts | `analysis/world/layouts.rs` | `layouts.txt` of `hidl-syntax` |
 | `@if(`, `comptime if (` and what is behind `target.`, `config.`, `profile.` | names known while compiling | `analysis/world/staged.rs` | the compiler and the project |
 
-- `analysis/layouts.txt` is written by a test of Hex from the code that reads a layout. The test fails when they
+- `layouts.txt` of `hidl-syntax` is written by a test of Hex from the code that reads a layout. The test fails when they
   differ. `HEX_WRITE_TABLES=1 cargo test --lib layout_table` in Hex writes it again.
 - A test of the engine compares `D2` with what its components read, their types and their defaults.
 - The space is a trigger character for the value behind `layer: ` and the event behind `on `. After anything else

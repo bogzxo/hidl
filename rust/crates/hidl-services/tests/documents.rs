@@ -23,10 +23,7 @@ fn workspace() -> Analysis {
         ("prefabs/player.prefab.hor", PLAYER),
         ("prefabs/car.prefab.hor", CAR),
         ("scenes/first.scene.hor", "scene 2d\n"),
-        (
-            "layouts/hud.layout.hor",
-            "let hud = compositor.stack({});\n",
-        ),
+        ("layouts/hud.layout.hor", "layout\nstack hud { }\n"),
     ] {
         analysis.set_file(path, text.to_owned()).unwrap();
     }

@@ -645,6 +645,7 @@ pub(crate) fn build_tree(path: &str, ast: &Ast, text: &str, has_errors: bool) ->
     }
 }
 
+#[derive(Clone)]
 struct Ctx {
     entry: Span,
     annotations: Vec<NodeId>,
@@ -870,6 +871,19 @@ impl<'a> Builder<'a> {
                 end: child.span.end,
             };
             let annotations = std::mem::take(&mut pending);
+            // One part, or those in braces.
+            let governed = |id: NodeId| -> Vec<NodeId> {
+                let part = |id: &NodeId| ast.nodes[*id].kind == N::Construction;
+                match ast.nodes[id].kind {
+                    N::Body => ast.nodes[id]
+                        .children
+                        .iter()
+                        .copied()
+                        .filter(part)
+                        .collect(),
+                    _ => vec![id].into_iter().filter(part).collect(),
+                }
+            };
             match child.kind {
                 N::Construction => self.push_child(node, c, depth, Ctx::plain(entry, annotations)),
                 N::For => {
@@ -878,7 +892,7 @@ impl<'a> Builder<'a> {
                     else {
                         continue;
                     };
-                    if ast.nodes[inner].kind != N::Construction || child.children.len() < 3 {
+                    if child.children.len() < 3 {
                         continue;
                     }
                     let iterable = child.children[child.children.len() - 2];
@@ -902,7 +916,9 @@ impl<'a> Builder<'a> {
                         iterable: self.text(iterable).trim().to_owned(),
                         range: self.range(entry),
                     });
-                    self.push_child(node, inner, depth, ctx);
+                    for part in governed(inner) {
+                        self.push_child(node, part, depth, ctx.clone());
+                    }
                 }
                 N::If => {
                     let Some(&cond) = child.children.first() else {
@@ -910,9 +926,6 @@ impl<'a> Builder<'a> {
                     };
                     let source = self.text(cond).trim().to_owned();
                     for (i, &branch) in child.children.iter().enumerate().skip(1) {
-                        if ast.nodes[branch].kind != N::Construction {
-                            continue;
-                        }
                         let mut ctx =
                             Ctx::plain(entry, if i == 1 { annotations.clone() } else { vec![] });
                         ctx.condition = Some(Condition {
@@ -920,7 +933,9 @@ impl<'a> Builder<'a> {
                             negated: i > 1,
                             range: self.range(entry),
                         });
-                        self.push_child(node, branch, depth, ctx);
+                        for part in governed(branch) {
+                            self.push_child(node, part, depth, ctx.clone());
+                        }
                     }
                 }
                 N::Property | N::Computed | N::Binding => {

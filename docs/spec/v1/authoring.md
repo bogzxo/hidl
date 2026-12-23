@@ -78,6 +78,46 @@ provides typed sample data only during design-time evaluation (SD46). Validate
 it in tools and exclude its values from runtime output. See
 [layout](examples/layout.hor) and [partial panel](examples/panel.hor).
 
+### A layout shown over a game
+
+A file `*.layout.hor` is what a CanvasLayer shows over its scene, in 2D and in 3D. It
+starts with `layout`. Below that stand styles, `@preview` and one part, which
+holds the others.
+
+    layout
+    style warning { color: 0xff6b5e, bold }
+    @preview { scene.Hero.stats.coins: 7, scene.Hero.stats.lives: 3 }
+    stack hud {
+        anchor: top_left,
+        direction: horizontal,
+        padding: (10, 6),
+        label coins { text: $"COINS {scene.Hero.stats.coins}" },
+        label lives {
+            text: $"LIVES {scene.Hero.stats.lives}",
+            when scene.Hero.stats.lives <= 1 { ...warning },
+        },
+        for i in [1, 2, 3] { label { text: $"{i}" } },
+        if (world.query(enemy).length == 0) label { text: "Cleared" },
+    }
+
+- The parts and their properties are those of `layouts.txt` in hidl-syntax.
+  Choices stand plainly, `top_left`. A colour is `0xRRGGBB` or `0xRRGGBBAA`.
+- An expression reads. It has `scene.` with the names a script has there,
+  `world.query(tag)`, the operators of the language, `??`, and the functions
+  abs, ceil, clamp, floor, lerp, max, min, round, sign, sqrt and trunc. It
+  can't write, call a function of the project or answer to an event.
+- It is worked out again after every tick. A value that is gone, such as one of
+  a destroyed entity, stays as it was last shown, and is reported once.
+- `for` and `if` stand in front of a part, or of entries in braces. Without
+  brackets around the condition the braces are needed, as in a script.
+- `include name { file: "hp.layout.hor" }` puts another layout there. The path
+  is from the folder of the layout that includes it. What is written next to
+  `file` counts over what the other layout says.
+- Without a running game the values of `@preview` count, and a text shows the
+  names of the others.
+- A part, property or written value that can't be is T011, and a name the
+  scenes that show the layout don't have is T019.
+
 A dollar-prefixed path outside strings is a localization reference (SD4,
 SD35, F5). The dollar-dot prefix selects the file's localization namespace,
 proposed to default to the file stem. When the path after the dot is absent,

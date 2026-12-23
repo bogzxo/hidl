@@ -65,7 +65,6 @@
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   actions  [Module]
   pipeline  [Module]
-  a  [Variable]  let a = compositor.stack({});
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Stats ?  [Struct]  component Stats
@@ -252,7 +251,6 @@ spawn(|)
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -325,7 +323,6 @@ destroy(|)
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -398,7 +395,6 @@ await |
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]

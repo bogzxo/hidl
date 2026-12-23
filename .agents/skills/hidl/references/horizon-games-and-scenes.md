@@ -166,23 +166,18 @@ entity Hud {
 `layouts/hud.layout.hor`:
 
 ```hor
-let hud = compositor.stack({
-    anchor: "top_left",
-    pivot: "top_left",
-    fill: "horizontal",
-    direction: "horizontal",
+layout
+@preview { scene.Hero.wallet.coins: 3 }
+stack hud {
+    anchor: top_left,
+    fill: horizontal,
+    direction: horizontal,
     padding: 10,
     spacing: 22,
-    color: (0.06, 0.09, 0.16, 0.72),
-    radius: 0,
-});
-
-let hud_title = compositor.label({
-    parent: hud,
-    text: "DOT CHASE",
-    bold: true,
-    color: (1.0, 0.92, 0.62, 1.0),
-});
+    color: 0x0f1729b8,
+    label title { text: "DOT CHASE", bold, color: 0xffeb9e },
+    label coins { text: $"COINS {scene.Hero.wallet.coins}" },
+}
 ```
 
 Run it:
@@ -333,7 +328,15 @@ Other calls: `set_lighting_mode`, `set_pathtracing(on, rays, bounces)`, `set_sha
 
 ## HUD
 
-A `.layout.hor` file builds widgets with `compositor.*` and is shown by a `CanvasLayer`. The samples use `compositor.stack` and `compositor.label` with fixed text. They do not show script values, and this skill has not verified a binding from script state to a layout.
+A `.layout.hor` file is shown by a `CanvasLayer`, over a 2D and over a 3D scene. It starts with `layout`, then come styles, `@preview` and one part with the others in it: `stack`, `label`, `progress_bar`, `image`, `grid`, `group` and so on.
+
+- It reads the game and is worked out again after every tick: `scene.Hero.stats.coins`, `scene.Hero.controller.keys`, `world.query(enemy).length`. It can't write, call your functions or answer to a click.
+- Choices are plain names, colours are `0xRRGGBB` or `0xRRGGBBAA`, texts with values are `$"HP {scene.Hero.health.current}"`.
+- `when scene.Hero.health.current <= 2 { color: 0xff6b5e }` sets properties only then. `if condition { … } else { … }` and `for item in list { … }` make parts.
+- `style warning { … }` holds shared properties, used as `label a: warning { … }` or `...warning`.
+- `include hp { file: "hp.layout.hor" }` puts another layout there, by its path from this one.
+- `@preview { scene.Hero.stats.coins: 7 }` gives Hex values while no game runs.
+- `hidl check` finds parts, properties and names of the scene that aren't there.
 
 ## Speed in games
 

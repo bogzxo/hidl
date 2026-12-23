@@ -102,7 +102,7 @@ fn workspace() -> Analysis {
         ("prefabs/player.prefab.hor", PLAYER),
         ("prefabs/car.prefab.hor", CAR),
         ("scenes/first.scene.hor", "scene 2d\n"),
-        ("layouts/hud.layout.hor", "let a = compositor.stack({});\n"),
+        ("layouts/hud.layout.hor", "layout\nstack hud { }\n"),
     ] {
         analysis.set_file(path, text.to_owned()).unwrap();
     }
@@ -363,11 +363,14 @@ fn lists_in_a_project_file() {
 fn lists_in_a_layout() {
     let mut places = vec![
         ("|", "|".to_owned()),
-        ("compositor.|", "let a = compositor.|".to_owned()),
+        ("layout |", "layout\n|".to_owned()),
+        ("style |", "layout\nstyle quiet { | }".to_owned()),
     ];
     places.extend(
-        ["stack", "button", "label", "text_box", "grid", "image"]
-            .map(|part| (part, format!("let a = compositor.{part}({{ | }});"))),
+        [
+            "stack", "button", "label", "textbox", "grid", "image", "include",
+        ]
+        .map(|part| (part, format!("layout\n{part} a {{ | }}"))),
     );
     places.extend(
         [
@@ -375,16 +378,12 @@ fn lists_in_a_layout() {
             "direction: |",
             "align: |",
             "visible: |",
-            "parent: |",
+            "color: |",
+            "padding: |",
+            "tooltip: |",
+            "tooltip: scene.|",
         ]
-        .map(|line| {
-            (
-                line,
-                format!(
-                    "let top = compositor.stack({{}});\nlet a = compositor.stack({{ {line} }});"
-                ),
-            )
-        }),
+        .map(|line| (line, format!("layout\nstack a {{ {line} }}"))),
     );
     check("layout", &places, "layouts/a.layout.hor");
 }
