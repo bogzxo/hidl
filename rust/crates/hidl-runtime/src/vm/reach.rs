@@ -21,6 +21,7 @@ pub(super) fn initializers(mir: &Module, start: FnId) -> Vec<FnId> {
         if !seen.insert(id) {
             continue;
         }
+        open.extend(mir.shorter.get(&id).into_iter().flatten());
         let f = &mir.functions[id];
         for inst in f.insts.values() {
             match inst.op {

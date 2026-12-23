@@ -65,6 +65,7 @@ dear
 - Data in braces has colons and commas, code has semicolons. Nothing is inserted for you.
 - `let` stays, `var` changes, `const` is for fixed numbers. There is no `x++`.
 - A type stands behind the name, `func add(a: int, b: int): int`. Give each parameter one.
+  `by: int = 1` is a default value for calls that leave it out, and `hurt(armor: 2)` gives one by its name.
 - A condition is a `bool`. `if count` is an error, `if count > 0` isn't.
 - `7 / 2` is 3. `x as float` makes another number of it.
 - Members of a class are private above `public:`. The label stands in a line of its own.

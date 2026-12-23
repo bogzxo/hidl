@@ -113,6 +113,27 @@ behind the brackets. `=>` is for a function of one expression. The last
 expression of a function is its result if it has no semicolon, so `bigger`
 needs no `return`.
 
+A parameter can have a default value. A call can leave it out then, and a name
+in front of a value says which one it is for:
+
+```hor run
+func greet(name: text, word: text = "Hello", loud: bool = false): text {
+    let all = $"{word}, {name}";
+    loud ? $"{all}!" : all
+}
+
+func main() {
+    println(greet("Ada"));
+    println(greet("Ada", "Welcome"));
+    println(greet("Ada", loud: true));
+}
+```
+```text
+Hello, Ada
+Welcome, Ada
+Hello, Ada!
+```
+
 ## Deciding and repeating
 
 A condition needs no brackets, but its block needs braces.

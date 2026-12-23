@@ -5,7 +5,10 @@ use crate::{Diagnostic, File, Site};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span};
 use std::collections::BTreeSet;
 
-const DEFAULT: &str = "Default values for the parameters of a function aren't there yet. Give the value at each call.";
+const NO_DEFAULT: &str = "Only a function with a name has default values. Give the value at each call.";
+const INTERFACE_DEFAULT: &str = "An interface has no default values. Write them in the class.";
+const OVERRIDE_DEFAULT: &str = "A function that replaces another one has the default values of that one. Leave this one out.";
+const FUNCTION_DEFAULT: &str = "A default value can't have a function in it. Write the function by itself and give its name.";
 const STRUCT_METHOD: &str =
     "Methods on a struct aren't there yet. Write a function that takes the struct, or make it a class.";
 const STRUCT_BASE: &str = "A struct can't build on another type. Write the fields in it.";
@@ -30,17 +33,40 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
     }
     let site = |span| Site { file, span };
     let mut found = vec![];
+    let interfaces = ast.nodes.iter().filter(|node| node.kind == N::Interface);
+    let in_interface: BTreeSet<NodeId> = interfaces.flat_map(|node| &node.children).copied().collect();
     // Names that would be there, and where.
     let mut names: Vec<(Span, BTreeSet<&str>)> = vec![];
     for (id, node) in ast.nodes.iter().enumerate() {
         let children = || node.children.iter().map(|&c| (c, &ast.nodes[c]));
         match node.kind {
-            N::Function | N::Lambda | N::Event => {
+            N::Function | N::Lambda | N::Event | N::Handler => {
+                let mut last = None;
                 for (_, param) in children().filter(|(_, c)| c.kind == N::Parameter) {
-                    let mut parts = param.children.iter().map(|&c| &ast.nodes[c]);
-                    if let Some(value) = parts.find(|c| !matches!(c.kind, N::Type | N::Annotation)) {
-                        found.push(site(value.span).error("T020", DEFAULT));
-                    }
+                    let mut parts = param.children.iter().copied();
+                    let value = parts.find(|&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                    let Some(value) = value else {
+                        if let Some(last) = last {
+                            let name = text(ast, param.name);
+                            let message = format!("'{name}' has no default value, so it goes before '{last}'.");
+                            found.push(site(param.name.unwrap_or(param.span)).error("T010", message));
+                        }
+                        continue;
+                    };
+                    last = Some(text(ast, param.name));
+                    let message = if node.kind != N::Function {
+                        NO_DEFAULT
+                    } else if in_interface.contains(&id) {
+                        INTERFACE_DEFAULT
+                    } else if has_word(ast, node, "override") {
+                        OVERRIDE_DEFAULT
+                    } else if let Some(span) = function_in(ast, value) {
+                        found.push(site(span).error("T010", FUNCTION_DEFAULT));
+                        continue;
+                    } else {
+                        continue;
+                    };
+                    found.push(site(ast.nodes[value].span).error("T010", message));
                 }
             }
             N::Shape => {
@@ -105,6 +131,19 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
         }
     }
     errors.extend(found);
+}
+
+/// The first function that is written inside of a value.
+fn function_in(ast: &Ast, value: NodeId) -> Option<Span> {
+    let mut open = vec![value];
+    while let Some(id) = open.pop() {
+        let node = &ast.nodes[id];
+        if node.kind == N::Lambda {
+            return Some(node.span);
+        }
+        open.extend(node.children.iter().rev());
+    }
+    None
 }
 
 /// The name in `Fighter.Hero<int>`.

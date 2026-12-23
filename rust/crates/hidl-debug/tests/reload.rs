@@ -452,3 +452,22 @@ func tick(): dynamic {{ let it: dynamic = box; return it.own; }}"
     assert_eq!(save(&mut vm, &more), Vec::<String>::new());
     assert_eq!(tick(&mut vm), Value::Int(37));
 }
+
+#[test]
+fn default_values_can_come_and_change() {
+    const OLD: &str = "class Foe { var armor: int = 3; public: func hit(by: int, extra: int = 1): int => by * 10 + extra; }
+        let foe: Foe = Foe(); func far(n: int, by: int): int => n + by; func tick(): int => foe.hit(2) + far(1, 1);";
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(OLD, profile);
+        assert_eq!(tick(&mut vm), Value::Int(23));
+        // The object that is there has the methods of the new file.
+        let next = OLD
+            .replace("extra: int = 1", "extra: int = armor * 2")
+            .replace("by: int):", "by: int = 100):")
+            .replace("far(1, 1)", "far(1)");
+        save(&mut vm, &next);
+        assert_eq!(tick(&mut vm), Value::Int(127));
+        save(&mut vm, OLD);
+        assert_eq!(tick(&mut vm), Value::Int(23));
+    }
+}

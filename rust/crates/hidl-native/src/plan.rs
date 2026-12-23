@@ -863,6 +863,7 @@ impl ModulePlan {
             Op::Call | Op::CallDyn => match me.kinds[inst.args[0].0 as usize] {
                 Kind::Method { class, index, .. } => {
                     let (_, target) = mir.classes[class as usize].methods[index];
+                    let target = mir.called_with(target, inst.args.len() - 1);
                     self.bounds.get(&target).copied()
                 }
                 _ => self.bounded(me, inst),
@@ -928,6 +929,10 @@ fn suits(plan: &FnPlan, args: &[Value], params: &[Ty]) -> bool {
             _ => false,
         }
     })
+}
+
+fn kind_of(plan: &FnPlan, v: Value) -> &Kind {
+    &plan.kinds[v.0 as usize]
 }
 
 /// Whether the interpreter can be given a value of this kind.
@@ -1602,8 +1607,7 @@ impl Shared<'_> {
                     // The slow path looks the method up by name.
                     plan.enters_vm = true;
                     plan.foreign = true;
-                    let t = self.method(*class, *index);
-                    t
+                    self.mir.called_with(self.method(*class, *index), inst.args.len() - 1)
                 }
                 _ => return,
             },
@@ -1913,14 +1917,32 @@ impl Shared<'_> {
                 Captured(i) => of(plan.captured[*i]),
                 _ => Err("a variable shared with a closure".into()),
             },
-            Op::CallStatic { target } => self.call(plan, *target, &inst.args, results),
+            Op::CallStatic { target } => {
+                let g = &self.mir.functions[*target];
+                let (args, cells) = inst.args.split_at(g.params.len().min(inst.args.len()));
+                if !cells.is_empty() {
+                    let own = |(&v, cell): (&Value, &hidl_compiler::mir::Cell)| {
+                        matches!(kind_of(plan, v), Kind::Captured(i) if f.captures[*i] == *cell && plan.captured[*i] != Ty::Any)
+                    };
+                    // The interpreter has no way to call it from here.
+                    if self.program.symbols().is_some()
+                        || !results.contains_key(target)
+                        || !cells.iter().zip(&g.captures).all(own)
+                    {
+                        return Err("an instruction only the interpreter runs".into());
+                    }
+                }
+                self.call(plan, *target, args, results)
+            }
             Op::Call | Op::CallDyn => match kind(0) {
                 Func(t) => self.call(plan, *t, &inst.args[1..], results),
                 Method { class, index, .. } => {
-                    let t = self.method(*class, *index);
+                    let given = inst.args.len() - 1;
+                    let t = self.mir.called_with(self.method(*class, *index), given);
                     let kind = self.call(plan, t, &inst.args[1..], results)?;
                     // It may be the function of a class that builds on this one.
                     for t in self.mir.replacements(*class, *index) {
+                        let t = self.mir.called_with(t, given);
                         if self.call(plan, t, &inst.args[1..], results)? != kind {
                             return Err("a function that another class replaces with a different result".into());
                         }

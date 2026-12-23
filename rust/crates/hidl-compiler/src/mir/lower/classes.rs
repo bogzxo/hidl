@@ -35,6 +35,14 @@ pub(super) fn is_tick(file: &File<'_>, id: NodeId) -> bool {
         )
 }
 
+/// The method a call goes to, or one that replaces it.
+pub(super) struct Takes {
+    /// The class of the object, as far as it is known.
+    pub class: u32,
+    pub target: FnId,
+    pub parameters: Vec<Taken>,
+}
+
 /// A parameter of the function a call goes to.
 pub(super) struct Taken {
     pub name: String,
@@ -224,7 +232,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// The parameters of a method, and which of them are floats.
-    pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Vec<Taken>> {
+    pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Takes> {
         let (index, method) = self.cx.declared(class, name)?;
         let file = &self.cx.res.files[index];
         if file.ast.nodes[method].kind != N::Function {
@@ -235,11 +243,12 @@ impl Body<'_, '_, '_> {
             let float = ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64));
             Taken { name: parameter_name(file, parameter), float }
         });
-        Some(taken.collect())
+        let parameters = taken.collect();
+        Some(Takes { class, target: *self.cx.owners.get(&(index, method))?, parameters })
     }
 
     /// The same of a method of this class, if that is what `id` names.
-    pub(super) fn own_method(&mut self, id: NodeId) -> Option<Vec<Taken>> {
+    pub(super) fn own_method(&mut self, id: NodeId) -> Option<Takes> {
         let n = &self.file.ast.nodes[id];
         let this = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source) == Some("this");
         let name = match n.kind {
@@ -694,6 +703,24 @@ impl Body<'_, '_, '_> {
 
     fn extension_method(&mut self, target: FnId, name: &str, span: Span) -> Result<Value> {
         self.cx.compile(target)?;
+        let function = self.extension_call(target, name, span)?;
+        // With default values there is one more for each number of values.
+        let mut shorter = vec![];
+        for (at, short) in self.cx.module.shorter.get(&target).cloned().into_iter().flatten().enumerate() {
+            let name = format!("<given:{name}:{at}>");
+            let short = self.extension_call(short, &name, span)?;
+            self.cx.module.twins.insert(short, function);
+            shorter.push(short);
+        }
+        if !shorter.is_empty() {
+            self.cx.module.shorter.insert(function, shorter);
+        }
+        let receiver = self.receiver_cell.ok_or("missing extension receiver")?;
+        self.emit(Op::Closure(function), &[receiver], Type::Func(function), span)
+    }
+
+    /// The method of the class that calls `target` with the object.
+    fn extension_call(&mut self, target: FnId, name: &str, span: Span) -> Result<FnId> {
         let method = &self.cx.module.functions[target];
         let mut wrapper =
             Function::new(format!("extension {name}"), Source(self.index as u32), span);
@@ -733,14 +760,7 @@ impl Body<'_, '_, '_> {
         let value = dispatch.emit(Op::Call, &args, result, span)?;
         dispatch.ret((result != Type::Unit).then_some(value), span)?;
         let wrapper = dispatch.builder.finish()?;
-        self.cx.module.functions.push(wrapper);
-        let receiver = self.receiver_cell.ok_or("missing extension receiver")?;
-        self.emit(
-            Op::Closure(function),
-            &[receiver],
-            Type::Func(function),
-            span,
-        )
+        Ok(self.cx.module.functions.push(wrapper))
     }
 
     /// Takes the newest of the handlers in `list` away that is `value`, and goes on in `after` if none is.

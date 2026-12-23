@@ -205,6 +205,7 @@ impl JitModule {
     /// returns `Err(Trap::Fault)`, Dev and Release return `Ok(Value::Null)`.
     /// Either way [`Self::last_fault`] holds the reason and source site.
     pub fn call(&self, vm: &mut Vm, entry: FnId, args: &[Value]) -> Result<Value, Trap> {
+        let entry = self.program.called_with(entry, args.len());
         let functions = &self.program.mir().functions;
         let func = functions.get(entry).ok_or(Trap::FunctionRemoved)?;
         if !self.entries.contains_key(&entry) {

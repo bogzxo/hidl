@@ -717,6 +717,9 @@ impl Vm {
         closure: Option<Handle<Closure>>,
     ) -> Option<Entered> {
         let mut values = [const { Value::Null }; NATIVE_ARGS];
+        if args.len() > values.len() {
+            return None;
+        }
         for (value, &r) in values.iter_mut().zip(args) {
             *value = scalar_clone(&self.regs[base + r as usize]);
         }
@@ -994,6 +997,7 @@ impl Vm {
         let Some(values) = values.get_mut(..args.len() - 1) else {
             return Err(here(Reason::Invalid));
         };
+        let id = p.called_with(id, values.len());
         // Checked here, because the interpreter reports them at the call.
         let entry = p.entry(id).ok_or(here(Reason::Invalid))?;
         if entry.params.len() != values.len() || self.is_initializer(id) {

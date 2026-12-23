@@ -144,6 +144,9 @@ impl Awaits {
                     Op::Call | Op::CallDyn => out.call(program, f, inst),
                     _ => false,
                 });
+                // A call can leave values out, and working them out can await.
+                let shorter = mir.shorter.get(&id).into_iter().flatten();
+                let may = may || shorter.into_iter().any(|one| out.may[one.0 as usize]);
                 if may {
                     out.may[id.0 as usize] = true;
                     changed = true;

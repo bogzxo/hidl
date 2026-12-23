@@ -163,6 +163,31 @@ which type it has. If it has another one, that is V002.
 made. A struct can't be changed; `with` makes another one. `...` at its end lets
 a value have more fields than those that are written.
 
+**A function** says the type of each parameter and of its result. Behind the type
+a parameter can have a default value for calls that leave it out. No parameter
+without one stands behind it. Functions with a name, functions of a class or an
+`extend` and a `thread func` can have them. Lambdas, events, handlers and
+interfaces can't, and no function can be written inside of a default value. All
+of that is T010.
+
+```hor run
+func damage(by: int, armor: int = 2, least: int = by / 2): int {
+    let left = by - armor;
+    if left > least { left } else { least }
+}
+
+func main() {
+    println(damage(10));
+    println(damage(10, 9));
+    println(damage(10, least: 9));
+}
+```
+```text
+8
+5
+9
+```
+
 **A class** is a thing of its own that can change. Its parameters stand behind
 its name and are there in the whole class. Its members have semicolons.
 
@@ -249,7 +274,8 @@ wanted.
 - Only a class with `open` or `abstract` in front can be built on, and only a
   function with `open`, `abstract` or `override` in front can be replaced. The
   one that takes its place says `override` and has the same parameters and the
-  same result. Every other name that is there twice is T010.
+  same result. It has the default values of the function it replaces and writes
+  none of its own. Every other name that is there twice is T010.
 - `base.name()` calls what the function did before. Only functions stand behind
   `base.`.
 - `abstract class` can have functions without a body, `abstract func name():

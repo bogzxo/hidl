@@ -282,6 +282,13 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     for (id, of) in &m.twins {
         writeln!(s, "twin {id} {of}").unwrap();
     }
+    for (id, all) in &m.shorter {
+        write!(s, "shorter {id}").unwrap();
+        for one in all {
+            write!(s, " {one}").unwrap();
+        }
+        s.push('\n');
+    }
     for (id, f) in m.functions.iter() {
         write!(
             s,
@@ -747,6 +754,11 @@ fn line(
             "twin" => {
                 let id = FnId(number(words.next()?, 'f')?);
                 m.twins.insert(id, FnId(number(words.next()?, 'f')?));
+            }
+            "shorter" => {
+                let id = FnId(number(words.next()?, 'f')?);
+                let all: Option<Vec<_>> = words.by_ref().map(|word| Some(FnId(number(word, 'f')?))).collect();
+                m.shorter.insert(id, all?);
             }
             "init" => m.initializers.push(FnId(number(words.next()?, 'f')?)),
             "thread" => m

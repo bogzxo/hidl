@@ -223,6 +223,12 @@ pub struct EnumVariantLayout {
     pub payload_types: Vec<Type>,
 }
 
+/// The function whose default values the one with this name works out.
+pub fn filled(name: &str) -> Option<&str> {
+    let name = name.strip_prefix("<given:").or_else(|| name.strip_prefix("<ask:"))?;
+    name.split(':').next()
+}
+
 /// Integer-tagged `enum` / `union` layout metadata exposed on `Module` and `Program`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumLayout {
@@ -268,8 +274,18 @@ pub struct Module {
     pub thread_functions: Vec<FnId>,
     /// Functions that do a part of what another one does, and use its cells.
     pub twins: std::collections::BTreeMap<FnId, FnId>,
+    /// For a function with default values one that takes fewer, for each number of them. It works out the rest.
+    pub shorter: std::collections::BTreeMap<FnId, Vec<FnId>>,
 }
 impl Module {
+    /// What a call of `id` with so many values runs, which is `id` itself if none are missing.
+    pub fn called_with(&self, id: FnId, count: usize) -> FnId {
+        if self.functions.get(id).is_none_or(|f| f.params.len() == count) {
+            return id;
+        }
+        let takes = |&&one: &&FnId| self.functions[one].params.len() == count;
+        self.shorter.get(&id).and_then(|all| all.iter().find(takes)).copied().unwrap_or(id)
+    }
     /// A class and those below it, up to the one that builds on nothing.
     pub fn line(&self, class: u32) -> impl Iterator<Item = u32> + '_ {
         let below = |&id: &u32| self.classes.get(id as usize)?.base;

@@ -20,6 +20,8 @@ pub struct Builder {
     vars: PrimaryMap<Var, Type>,
     /// The variables that parameters were made for.
     own: BTreeMap<Value, Var>,
+    /// The place in the source that everything gets, where that isn't its own one.
+    pub only: Option<Span>,
 }
 
 impl Builder {
@@ -33,6 +35,7 @@ impl Builder {
             states: PrimaryMap::new(),
             vars: PrimaryMap::new(),
             own: BTreeMap::new(),
+            only: None,
         };
         let entry = this.block();
         for ty in this.function.params.clone() {
@@ -68,6 +71,13 @@ impl Builder {
     pub fn op(&self, value: Value) -> Option<&Op> {
         match self.function.values.get(value)?.def {
             Def::Inst(id) => Some(&self.function.insts[id].op),
+            Def::Param(..) => None,
+        }
+    }
+    /// The same with what it was made of.
+    pub fn made(&self, value: Value) -> Option<(&Op, &Args)> {
+        match self.function.values.get(value)?.def {
+            Def::Inst(id) => Some((&self.function.insts[id].op, &self.function.insts[id].args)),
             Def::Param(..) => None,
         }
     }
@@ -125,7 +135,7 @@ impl Builder {
             op,
             args: Args::from_slice(args),
             result,
-            span,
+            span: self.only.unwrap_or(span),
             effects,
         });
         self.function.blocks[block].insts.push(inst);
@@ -154,7 +164,7 @@ impl Builder {
         let effects = term.effects();
         self.function.blocks[block].end = Some(Terminator {
             term,
-            span,
+            span: self.only.unwrap_or(span),
             effects,
         });
         Ok(())

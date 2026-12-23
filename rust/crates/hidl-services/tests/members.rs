@@ -297,6 +297,32 @@ fn a_call_says_what_it_takes() {
 }
 
 #[test]
+fn a_call_shows_default_values() {
+    let text = "class Hero { public: var armor: int = 2; func hurt(by: int = 10, left: int = armor * 2): int => by - left; }
+        func heal(hero: Hero, by: int = 5): int => by; func main() { let hero = Hero(); hero.hurt(); heal(hero, ); }";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", text).unwrap();
+    let help = |at: &str| {
+        let caret = app
+            .position("m.hor", text.find(at).unwrap() + at.len())
+            .unwrap();
+        let help = app.signature_help("m.hor", caret).unwrap().unwrap();
+        (help.signatures[0].label.clone(), help.active_parameter)
+    };
+    assert_eq!(
+        help("hero.hurt("),
+        (
+            "hurt(by: int = 10, left: int = armor * 2): int".to_owned(),
+            0
+        )
+    );
+    assert_eq!(
+        help("heal(hero, "),
+        ("heal(hero: Hero, by: int = 5): int".to_owned(), 1)
+    );
+}
+
+#[test]
 fn hover_knows_what_the_language_has() {
     let text = HERO.replace(
         '§',

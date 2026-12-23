@@ -1,6 +1,7 @@
 mod classes;
 mod collections;
 mod expr;
+mod given;
 mod host;
 mod lists;
 mod locals;
@@ -97,6 +98,8 @@ struct Context<'r, 's> {
     active_defaults: BTreeSet<(usize, NodeId)>,
     expanded_fields: usize,
     conversions: BTreeMap<u32, FnId>,
+    /// The functions that take only some of the values of another one.
+    filled: Vec<given::Filled>,
     thread_functions: BTreeSet<FnId>,
     par_loop_id: u32,
     class_ids: BTreeMap<(usize, NodeId), u32>,
@@ -434,6 +437,7 @@ pub(crate) fn lower_symbols(
         active_defaults: BTreeSet::new(),
         expanded_fields: 0,
         conversions: BTreeMap::new(),
+        filled: vec![],
         thread_functions: BTreeSet::new(),
         par_loop_id: 0,
         class_ids: BTreeMap::new(),
@@ -775,13 +779,6 @@ impl Context<'_, '_> {
                         let child = &ast.nodes[c];
                         match child.kind {
                             N::Parameter => {
-                                if child
-                                    .children
-                                    .iter()
-                                    .any(|&p| !matches!(ast.nodes[p].kind, N::Type | N::Annotation))
-                                {
-                                    return Err("default parameters");
-                                }
                                 f.params.push(
                                     annotation(&mut self.module, self.shapes, &self.items, frame.file, file, c)?
                                         .unwrap_or(Type::Dynamic),
@@ -859,6 +856,7 @@ impl Context<'_, '_> {
         for id in self.functions.values().copied().collect::<Vec<_>>() {
             self.compile(id)?;
         }
+        self.fill()?;
         self.compile_conversions()?;
         // Ensure non-callable owner frames (handlers, panels, classes, etc.) have a valid entry block.
         for index in 0..self.module.functions.len() {
@@ -1028,6 +1026,7 @@ impl Context<'_, '_> {
         self.module.functions[id] = function;
         self.known.insert(id);
         self.inferring.remove(&id);
+        self.shorten(id);
         Ok(())
     }
 }

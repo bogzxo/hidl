@@ -928,8 +928,8 @@ impl<'a> Reader<'a> {
             .detail?;
         let (parameters, _) = completion::split_signature(&detail)?;
         let mut all = completion::parameters_of(parameters);
-        let (_, ty) = match name {
-            Some(name) => all.find(|(known, _)| *known == name),
+        let (_, ty, _) = match name {
+            Some(name) => all.find(|(known, ..)| *known == name),
             None => all.nth(place),
         }?;
         Some(ty.to_owned())

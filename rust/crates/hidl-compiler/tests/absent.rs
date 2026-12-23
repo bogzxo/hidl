@@ -19,11 +19,7 @@ fn says(source: &str, place: &str, says: &str) {
 }
 
 #[test]
-fn default_values_methods_of_structs_computed_members_and_in() {
-    let default = "Default values for the parameters of a function aren't there yet.";
-    says("func f(a: int, b: int = 2): int => a - b;", "2", default);
-    says("class A { public: func f(b: int = 2): int => b; }", "2", default);
-    says("let f = (b: int = 2) => b;", "2", default);
+fn methods_of_structs_computed_members_and_in() {
     says("struct A { x: int, func twice(): int => 1 }", "twice", "Methods on a struct aren't there yet.");
     says("struct A { x: int, twice => this.x * 2 }", "twice", "Write a function that takes the struct.");
     let class = "class A { var x: int = 1; public: twice => x * 2; func more(): int => twice + 1; }";

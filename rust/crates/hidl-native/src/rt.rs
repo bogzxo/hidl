@@ -1128,7 +1128,9 @@ impl NativeCode {
             None => std::ptr::null_mut(),
         };
         // Compiled code folds literal globals, so they must have been set.
-        if args.len() != entry.params.len()
+        // A function that works default values out hands its own cells on, behind the arguments.
+        let cells = if closure.is_none() { entry.captured.len() } else { 0 };
+        if args.len() != entry.params.len() + cells
             || !vm.is_initialized()
             || self.uses_core && !vm.has_core()
             || entry.math && !vm.has_math()
@@ -1177,15 +1179,13 @@ impl NativeCode {
             }
         }
         if !entry.captured.is_empty() {
-            let Some(h) = closure else {
-                return NativeOutcome::Declined;
-            };
             for (i, &ty) in entry.captured.iter().enumerate() {
-                let content = vm
-                    .heap()
-                    .closure(h)
-                    .ok()
-                    .and_then(|c| c.captures.get(i).copied())
+                let cell = match (closure, args.get(entry.params.len() + i)) {
+                    (Some(h), _) => vm.heap().closure(h).ok().and_then(|c| c.captures.get(i).copied()),
+                    (None, Some(&Value::Cell(cell))) => Some(cell),
+                    _ => None,
+                };
+                let content = cell
                     .and_then(|cell| vm.heap().cell(cell).ok())
                     .map(|v| match *v {
                         Value::Object(h) => Value::Object(h),
@@ -2375,6 +2375,10 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
         }
     };
+    let id = match bound {
+        Some(_) => id,
+        None => vm.program().called_with(id, args.len()),
+    };
     if bound.is_none() {
         let refused = args
             .iter()
@@ -3095,7 +3099,8 @@ unsafe fn enter(
     let &Value::Closure(h) = callee else {
         return None;
     };
-    let id = vm.target(h).filter(|&id| vm.runs_native(id))?;
+    let id = vm.program().called_with(vm.target(h)?, args.len());
+    let id = Some(id).filter(|&id| vm.runs_native(id))?;
     let (entry, signature) = code.entries.get(id.0 as usize)?.as_ref()?;
     vm.set_steps(cx.steps);
     if signature.params.len() != args.len() || code.out_of_steps(vm, id) {

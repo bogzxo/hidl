@@ -87,6 +87,20 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid thread function",
             )?;
         }
+        for (id, all) in &m.shorter {
+            let f = m.functions.get(*id).ok_or("invalid function with default values")?;
+            let mut counts = BTreeSet::new();
+            for one in all {
+                let short = m.functions.get(*one).ok_or("invalid function with default values")?;
+                check(
+                    short.params.len() < f.params.len()
+                        && counts.insert(short.params.len())
+                        && short.captures == f.captures
+                        && short.result == f.result,
+                    "invalid function with default values",
+                )?;
+            }
+        }
         let mut initialized = BTreeSet::new();
         for f in m.functions.values() {
             for inst in f.insts.values() {
@@ -413,7 +427,10 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::CallStatic { target } => m
             .functions
             .get(target)
-            .is_some_and(|f| f.result == out && f.params == args),
+            .is_some_and(|f| {
+                let cells = f.captures.iter().copied().map(T::Cell);
+                f.result == out && f.params.iter().copied().chain(cells).eq(args.iter().copied())
+            }),
         Op::CallDyn => {
             out == T::Dynamic && !args.is_empty() && args.iter().all(|t| *t == T::Dynamic)
         }

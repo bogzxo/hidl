@@ -340,6 +340,7 @@ impl Vm {
             }
             None => return Err(Reason::FunctionRemoved),
         };
+        let id = p.called_with(id, args.len() - 1);
         let f = p.entry(id).ok_or(Reason::Invalid)?;
         if args.len() != 1 + f.params.len()
             || f.inputs.len() != f.params.len() + closure.captures.len()

@@ -22,6 +22,8 @@ mod debug;
 mod exits;
 #[path = "tiers/games.rs"]
 mod games;
+#[path = "tiers/given.rs"]
+mod given;
 #[path = "tiers/guards.rs"]
 mod guards;
 #[path = "tiers/hooks.rs"]

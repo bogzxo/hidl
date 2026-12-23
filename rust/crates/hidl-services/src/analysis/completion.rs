@@ -174,8 +174,8 @@ pub(super) fn split_signature(detail: &str) -> Option<(&str, &str)> {
     Some((&inner[..end], result.split(" [").next().unwrap_or(result)))
 }
 
-/// Name and type of every parameter.
-pub(super) fn parameters_of(parameters: &str) -> impl Iterator<Item = (&str, &str)> {
+/// Name, type and default value of every parameter.
+pub(super) fn parameters_of(parameters: &str) -> impl Iterator<Item = (&str, &str, Option<&str>)> {
     let mut depth = 0;
     let parts = parameters.split(move |ch| {
         match ch {
@@ -190,8 +190,11 @@ pub(super) fn parameters_of(parameters: &str) -> impl Iterator<Item = (&str, &st
         .filter(|part| !part.is_empty())
         .map(|part| {
             let (name, ty) = part.split_once(':').unwrap_or((part, ""));
-            let ty = ty.split('=').next().unwrap_or(ty);
-            (name.trim().trim_end_matches('?'), ty.trim())
+            let (ty, default) = match ty.split_once('=') {
+                Some((ty, default)) => (ty, Some(default.trim())),
+                None => (ty, None),
+            };
+            (name.trim().trim_end_matches('?'), ty.trim(), default)
         })
 }
 
@@ -249,7 +252,7 @@ impl Completion {
         }
         match detail.and_then(split_signature) {
             Some((parameters, result)) => {
-                let names: Vec<_> = parameters_of(parameters).map(|(name, _)| name).collect();
+                let names: Vec<_> = parameters_of(parameters).map(|(name, ..)| name).collect();
                 let result = Some(result).filter(|result| !matches!(*result, "" | "void"));
                 (Some(format!("({})", names.join(", "))), result)
             }

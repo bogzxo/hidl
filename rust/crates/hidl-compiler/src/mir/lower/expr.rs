@@ -732,7 +732,7 @@ impl Body<'_, '_, '_> {
         }
     }
     /// `method` is what the function takes, if it is a method and known which one.
-    fn call(&mut self, callee: Value, c: &[NodeId], method: Option<&[classes::Taken]>, s: Span) -> Result<Value> {
+    fn call(&mut self, callee: Value, c: &[NodeId], method: Option<&classes::Takes>, s: Span) -> Result<Value> {
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
@@ -743,7 +743,7 @@ impl Body<'_, '_, '_> {
                     self.at(s);
                 }
                 let f = &self.cx.module.functions[target];
-                if c.len() != f.params.len() {
+                if c.len() > f.params.len() {
                     return Err("wrong argument count");
                 }
                 if self.cx.thread_functions.contains(&target) {
@@ -760,6 +760,7 @@ impl Body<'_, '_, '_> {
                         values[place] = Some(self.expr(a.children[0], Some(ty))?);
                     }
                     let args: Args = values.into_iter().flatten().collect();
+                    let target = self.with_defaults(target, places, s)?;
                     return self.emit(Op::SpawnThread(target), &args, Type::Dynamic, s);
                 }
                 (Op::Call, f.result, f.params.clone())
@@ -781,7 +782,7 @@ impl Body<'_, '_, '_> {
         let names = match (self.builder.ty(callee)?, method) {
             _ if !self.names_some(c) => None,
             (Type::Func(target), _) => Some(self.parameter_names(target)),
-            (_, Some(method)) => Some(method.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
+            (_, Some(method)) => Some(method.parameters.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
             // The functions of the engine that need nobody in front of them.
             _ => match self.builder.op(callee) {
                 Some(Op::Effect(name)) if name == "spawn" => Some(vec!["prefab".into(), "at".into()]),
@@ -789,19 +790,19 @@ impl Body<'_, '_, '_> {
                 _ => None,
             },
         };
-        if names.as_ref().is_some_and(|names| names.len() != c.len()) {
+        if method.is_some_and(|method| c.len() > method.parameters.len()) {
             return Err("wrong argument count");
         }
         let places = self.places(c, names.as_deref())?;
         // They are worked out in the order they are written, and handed on in that of the parameters.
-        let mut values = vec![None; c.len()];
-        for (&arg, i) in c.iter().zip(places) {
-            let ty = params[i];
+        let mut values = vec![None; places.iter().map(|at| at + 1).max().unwrap_or(0)];
+        for (&arg, &i) in c.iter().zip(&places) {
+            let ty = params.get(i).copied().unwrap_or(Type::Dynamic);
             let a = &self.file.ast.nodes[arg];
             if a.children.len() != 1 {
                 return Err("named or positioned argument");
             }
-            let float = method.and_then(|method| method.get(i)?.float);
+            let float = method.and_then(|method| method.parameters.get(i)?.float);
             let float = float.filter(|_| op == Op::CallDyn && self.number_literal(a.children[0]));
             values[i] = Some(match float {
                 // A number takes the type of the parameter, as in a call of a function.
@@ -816,11 +817,29 @@ impl Body<'_, '_, '_> {
                 },
             });
         }
+        let written = self.builder.ty(callee)?;
+        let (callee, op) = match (written, method) {
+            (Type::Func(target), _) => {
+                let short = self.with_defaults(target, places, s)?;
+                match short == target {
+                    true => (callee, op),
+                    false if self.cx.module.functions[short].captures.is_empty() => {
+                        (self.emit(Op::Function(short), &[], Type::Func(short), s)?, op)
+                    }
+                    false => return self.call_short(callee, short, values, s),
+                }
+            }
+            (_, Some(method)) => match self.asked(callee, method, places, &mut values, s)? {
+                Some(short) => (short, Op::Call),
+                None => (callee, op),
+            },
+            _ => (callee, op),
+        };
         let mut args = Args::new();
         args.push(callee);
         args.extend(values.into_iter().flatten());
         let given = self.emit(op, &args, result, s)?;
-        if let Type::Func(target) = self.builder.ty(callee)?
+        if let Type::Func(target) = written
             && result == Type::Dynamic
         {
             let frame = &self.cx.res.frames[target.0 as usize];
@@ -828,7 +847,7 @@ impl Body<'_, '_, '_> {
         }
         Ok(given)
     }
-    fn parameter_names(&self, target: FnId) -> Vec<String> {
+    pub(super) fn parameter_names(&self, target: FnId) -> Vec<String> {
         let frame = &self.cx.res.frames[target.0 as usize];
         let file = &self.cx.res.files[frame.file];
         let parameters = classes::parameters(file, frame.owner).into_iter();
@@ -1130,7 +1149,7 @@ impl Body<'_, '_, '_> {
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.host_arguments(n) {
-                    None => self.call(v, &n.children[1..], takes.as_deref(), n.span)?,
+                    None => self.call(v, &n.children[1..], takes.as_ref(), n.span)?,
                     Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
                 if join.is_none() {

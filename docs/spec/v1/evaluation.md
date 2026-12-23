@@ -24,6 +24,11 @@ same mistake at the same place.
   goes in. A name in front of a value says which parameter it is for. Those
   without a name come first. A name can stand there only if it is clear which
   function is called.
+- **A parameter with a default value**, `by: int = 10`, can be left out of the
+  call. The function works the value out each time it is missing, after the ones
+  that were given. It can use the parameters before it and what the function
+  itself can use. In a call that says which function it means, any of them can
+  be left out by naming the others. In any other call only the last ones can.
 - **A list, a map, an object of a class** is handed on as itself, so a function
   can change it. Everything else is handed on as a value.
 - **A function that uses a name from around it** keeps that very name, and sees

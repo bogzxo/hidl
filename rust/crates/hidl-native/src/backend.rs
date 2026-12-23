@@ -1592,7 +1592,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 self.store_global(g.0, arg(0), span);
                 Val::NONE
             }
-            Op::CallStatic { target } => self.call(id, inst, *target, &inst.args),
+            Op::CallStatic { target } => {
+                match inst.args.split_at(self.mir.functions[*target].params.len()) {
+                    (args, []) => self.call(id, inst, *target, args),
+                    (args, cells) => self.call_with(id, inst, *target, args, cells),
+                }
+            }
             Op::Call | Op::CallDyn => match self.kind(arg(0)).clone() {
                 Kind::Func(t) => self.call(id, inst, t, &inst.args[1..]),
                 Kind::Method { class, index, recv } => {
@@ -2765,6 +2770,24 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             low.joined(inst, join)
         })
     }
+    /// Call a function that has the same variables around it, which are in `cells`.
+    fn call_with(&mut self, id: Inst, inst: &InstData, target: FnId, args: &[Value], cells: &[Value]) -> Val {
+        let callee = &self.plan.functions[&target];
+        let enters = callee.enters_vm;
+        let typed: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
+        self.around(id, enters, |low| {
+            let mut extra = vec![];
+            for &cell in cells {
+                let Kind::Captured(i) = *low.kind(cell) else {
+                    unreachable!("planned as a captured cell")
+                };
+                let val = low.captured[i].clone();
+                low.flat(&val, &mut extra);
+            }
+            let val = low.direct(target, &typed, &extra, inst.span);
+            low.settle(val, inst)
+        })
+    }
     /// Whether a debugger looks at a function, which leaves it to the
     /// interpreter. `None` in a program without one.
     fn watched(&mut self, target: FnId) -> Option<V> {
@@ -2785,6 +2808,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     ) -> Val {
         let (name, target) = self.mir.classes[class as usize].methods[index].clone();
         let args = &inst.args[1..];
+        let target = self.mir.called_with(target, args.len());
         self.around(id, true, |low| {
             let (key, branch, ptr) = low.class_regs(recv);
             let slow = |low: &mut Self| {

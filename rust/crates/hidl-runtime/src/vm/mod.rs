@@ -696,6 +696,7 @@ impl Vm {
         self.enter(id, args, Some(h))
     }
     fn enter(&mut self, id: FnId, args: &[Value], closure: Option<Handle<Closure>>) -> Host<Value> {
+        let id = self.program.called_with(id, args.len());
         let done = match self.native_ready(id) {
             true => self.call_native(id, args, closure),
             false => None,
@@ -1394,6 +1395,7 @@ impl Vm {
                             && let Value::Closure(ch) = *reg(&args[0])
                             && let Ok(data) = self.heap.closure(ch)
                             && let Some(target) = p.dispatch(data.function)
+                            && let target = p.called_with(target, args.len() - 1)
                             && p.is_thread_function(target)
                         {
                             let mut call_args: Vec<Value> = args[1..]

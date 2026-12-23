@@ -18,8 +18,6 @@ exactly happens, you are right here.
 
 HIDL says so in one sentence (T010 or T020) if you write one of these.
 
-- Values for parameters of plain functions that are left out. Parameters of
-  classes can have them.
 - Functions in a struct.
 - Members that are worked out when they are read.
 - `x in list`. In `for x in list` it is there.
