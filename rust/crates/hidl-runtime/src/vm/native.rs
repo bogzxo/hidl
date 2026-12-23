@@ -393,11 +393,6 @@ impl Vm {
         #[cfg(not(feature = "debugger"))]
         false
     }
-    /// Whether compiled code leaves its frames to the interpreter instead of
-    /// reporting a fault. Release has no use for them.
-    pub(super) fn keeps_frames(&self) -> bool {
-        self.program.profile() != Profile::Release
-    }
 
     /// Hand a call over. `None` means the VM has to interpret it.
     pub(super) fn call_native(
@@ -577,7 +572,7 @@ impl Vm {
     /// frames below compiled code still may.
     #[cold]
     pub(super) fn raise(&mut self, reason: Reason) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             return self.leave_run(Next::Raise(reason));
         }
         self.fail(reason)
@@ -957,10 +952,14 @@ impl Vm {
     pub fn limits(&self) -> Limits {
         self.limits
     }
-    /// How many instructions may have run when compiled code hands over.
+    /// How many instructions may have run when compiled code hands over. Release
+    /// has no budget.
     #[doc(hidden)]
     #[inline]
     pub fn step_limit(&self) -> u64 {
+        if self.program.profile() == Profile::Release {
+            return u64::MAX;
+        }
         #[cfg(feature = "debugger")]
         return self.limits.steps.min(self.sight_end());
         #[cfg(not(feature = "debugger"))]

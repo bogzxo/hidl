@@ -373,7 +373,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let mut enter = self.b.ins().band(forward, fits);
         // Instructions of one round, which have to be left in the budget.
         let round = (head.insts.len() + inside.insts.len() + 2) as i64 * width;
-        let steps = self.steps_so_far();
+        let steps = self.steps_so_far().filter(|_| self.plan.steps);
         if let Some(steps) = steps {
             let over = self.exhausted(steps, round);
             enter = self.b.ins().band_not(enter, over);

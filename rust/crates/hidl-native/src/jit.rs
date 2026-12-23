@@ -50,11 +50,6 @@ impl NativeCompiler for Compiler {
         Some(Arc::new(Tier::new(program, made.code)))
     }
     fn compile_counting(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
-        // What happens in the middle of a block shows at an exit, of which
-        // Release has none.
-        if program.profile() == hidl_compiler::Profile::Release {
-            return None;
-        }
         let made = emit(&program, &RuntimeAbi::default(), true).ok()?;
         Some(Arc::new(Tier::new(program, made.code)))
     }
@@ -125,7 +120,7 @@ impl JitModule {
         Self::compile_as(program, false)
     }
     /// The same with code that counts what runs, for a machine with
-    /// [`Vm::enable_counters`]. Release has no such code.
+    /// [`Vm::enable_counters`].
     pub fn compile_counting(program: Rc<Program>) -> Result<Self, NativeError> {
         Self::compile_as(program, true)
     }

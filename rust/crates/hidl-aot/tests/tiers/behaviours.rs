@@ -230,23 +230,17 @@ fn tiers() -> Tiers {
 }
 
 #[test]
-fn every_function_of_a_behaviour_is_native_unless_it_waits() {
+fn every_function_of_a_behaviour_is_native() {
     let t = tiers();
     let mir = t.program.mir();
     let walker = &t.program.gameplay().behaviours[0];
-    let interpreted: Vec<_> = mir
+    let interpreted: Vec<String> = mir
         .functions
         .iter()
         .filter(|(_, f)| f.parent == Some(walker.constructor))
         .filter_map(|(id, f)| Some(format!("{}: {}", f.name, t.jit.unsupported(id)?)))
         .collect();
-    assert_eq!(
-        interpreted,
-        [
-            "slow: an instruction only the interpreter runs",
-            "hands_over: a call that may await"
-        ]
-    );
+    assert!(interpreted.is_empty(), "{interpreted:?}");
 }
 
 #[test]

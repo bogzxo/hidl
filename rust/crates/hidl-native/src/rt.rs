@@ -65,7 +65,7 @@ pub struct JitContext {
     known: *const Known,
     known_mask: u64,
     /// Instructions run so far, counted like the VM does, and how many may.
-    /// Compiled code only counts outside Release.
+    /// Release has no limit and counts little.
     steps: u64,
     step_limit: u64,
     /// Frames below the function an outgoing call leads to.
@@ -436,7 +436,7 @@ pub struct Tables {
     pub dynamics: Vec<Dynamic>,
     /// Indexed by the number passed to [`hidl_rt_route`].
     pub routes: Vec<Route>,
-    /// Indexed by the number passed to [`hidl_rt_exit`]. Release has none.
+    /// Indexed by the number passed to [`hidl_rt_exit`].
     pub exits: Vec<Exit>,
     pub exit_words: usize,
     pub uses_core: bool,
@@ -2897,7 +2897,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         return Ok(Some(v));
     };
     // The check is a step of its own, which there may be no budget for.
-    if acted && spent(layouts, cx) {
+    if acted && spent(cx) {
         cx.passed = Some(v);
         return Err(Stop::After);
     }
@@ -2931,10 +2931,10 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         }
     }
 }
-/// Whether the budget is used up. In Release nobody looks.
+/// Whether the budget is used up.
 #[inline]
-fn spent(layouts: &Layouts, cx: &JitContext) -> bool {
-    !layouts.exits.is_empty() && cx.steps >= cx.step_limit
+fn spent(cx: &JitContext) -> bool {
+    cx.steps >= cx.step_limit
 }
 fn reason_of(why: Broken) -> Reason {
     match why {
@@ -2972,7 +2972,7 @@ fn glance(
     // With what is checked behind it.
     let most = getter.steps[0].max(getter.steps[1]) + 1;
     if args.len() != usize::from(getter.map.is_some())
-        || !code.layouts.exits.is_empty() && cx.steps + most > cx.step_limit
+        || cx.steps.saturating_add(most) > cx.step_limit
     {
         return None;
     }
@@ -3119,7 +3119,7 @@ unsafe fn enter(
     }
     let words = &out[usize::from(nullable)..];
     // Most often it is just what the caller wants.
-    if takes(route, ty) && !(route.check.is_some() && spent(layouts, cx)) {
+    if takes(route, ty) && !(route.check.is_some() && spent(cx)) {
         let count = layouts.words(ty);
         cx.words[..count].copy_from_slice(&words[..count]);
         return Some(Ok(None));

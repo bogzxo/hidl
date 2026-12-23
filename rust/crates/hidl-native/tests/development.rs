@@ -143,13 +143,30 @@ fn replaced_code_is_unmapped() {
 /// until the code that does it is there.
 #[test]
 fn counts_are_those_of_the_interpreter() {
-    let mut plain = machine();
-    let mut vm = machine();
+    same_counts([machine(), machine()]);
+    let sources = [Module {
+        path: "a.hor",
+        source: SOURCE,
+    }];
+    let program = Arc::new(compile(&sources, Profile::Release));
+    same_counts([(); 2].map(|()| {
+        let mut vm = Vm::from_shared_arc(program.clone(), Default::default()).unwrap();
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        vm
+    }));
+}
+fn same_counts([mut plain, mut vm]: [Vm; 2]) {
     vm.compile_with(Arc::new(Compiler));
     assert!(vm.await_native(LONG));
     let same = |vm: &mut Vm, plain: &mut Vm| {
         for n in [3, 700] {
-            assert_eq!(call(vm, "main", n), call(plain, "main", n));
+            let (seen, expected) = (call(vm, "main", n), call(plain, "main", n));
+            assert_eq!(seen.0, expected.0);
+            // Compiled code of Release leaves them out.
+            if vm.program().profile() == Profile::Dev {
+                assert_eq!(seen.1, expected.1);
+            }
         }
         assert_eq!(vm.line_execution_counts(), plain.line_execution_counts());
     };
@@ -209,24 +226,4 @@ fn a_reload_goes_on_counting() {
     }
     assert!(machines[1].has_native());
     assert_eq!(seen[0], seen[1]);
-}
-
-/// Release has no code that counts, so the interpreter does it.
-#[test]
-fn release_counts_in_the_interpreter() {
-    let sources = [Module {
-        path: "a.hor",
-        source: SOURCE,
-    }];
-    let program = Arc::new(compile(&sources, Profile::Release));
-    let mut vm = Vm::from_shared_arc(program, Default::default()).unwrap();
-    vm.initialize().unwrap();
-    vm.compile_with(Arc::new(Compiler));
-    assert!(vm.await_native(LONG));
-    vm.enable_counters();
-    assert!(!vm.await_native(LONG));
-    call(&mut vm, "main", 100);
-    assert!(!vm.line_execution_counts().is_empty());
-    vm.disable_counters();
-    assert!(vm.has_native());
 }

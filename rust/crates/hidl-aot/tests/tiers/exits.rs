@@ -1,5 +1,5 @@
-//! Outside Release compiled code hands its frames to the interpreter instead of
-//! reporting a fault. Whatever makes it do so and wherever it is, everything
+//! Compiled code hands its frames to the interpreter instead of reporting a
+//! fault. Whatever makes it do so and wherever it is, everything
 //! that can be seen afterwards is what the interpreter alone leaves behind.
 use super::*;
 use hidl_compiler::mir::FnId;
@@ -104,7 +104,9 @@ impl Development {
         for (tier, other) in [("T1", jit), ("T2-S", image), ("T1 counting", counting)] {
             let what = format!("{:?} {tier} {how}", self.profile);
             assert_eq!(other.outcome, expected.outcome, "{what}");
-            assert_eq!(other.steps, expected.steps, "steps of {what}");
+            if self.profile != Profile::Release || tier == "T1 counting" {
+                assert_eq!(other.steps, expected.steps, "steps of {what}");
+            }
             assert_eq!(other.fault, expected.fault, "{what}");
             assert_eq!(other.frames.len(), expected.frames.len(), "{what}");
             for (a, b) in other.frames.iter().zip(&expected.frames) {
@@ -263,8 +265,10 @@ func emptied(n: int): int {
 }
 "#;
 
-fn leaves() -> [Development; 2] {
-    [Profile::Dev, Profile::Debug].map(|p| Development::new(lists::checked(LEAVES, p)))
+/// The profiles that have a budget come first.
+fn leaves() -> [Development; 3] {
+    let profiles = [Profile::Dev, Profile::Debug, Profile::Release];
+    profiles.map(|p| Development::new(lists::checked(LEAVES, p)))
 }
 fn many(a: i64) -> Vec<Arg> {
     let turn = Value::Quat([0.0, 0.6, 0.0, 0.8].into());
@@ -305,7 +309,7 @@ fn faults_leave_the_same_frames() {
 
 #[test]
 fn every_exit_goes_on_like_the_interpreter() {
-    for t in leaves() {
+    for t in &leaves()[..2] {
         for (name, args) in [
             // Bounded, so it leaves the budget to whoever calls it.
             ("divide", vec![int(7), int(2)]),

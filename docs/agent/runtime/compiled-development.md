@@ -39,8 +39,8 @@ A function that left continues in the VM until it returns, and its next call
 is compiled again. A routine that waits in a loop never returns, so such a
 function has ways back into its middle. See waiting.
 
-Release keeps its short fault paths. The backend is the same, and one flag
-decides about exits, so an image does not grow.
+Release was to keep its short fault paths, so that an image does not grow. It
+has the same exits today, see Release below.
 
 ## Safe points and the step count
 
@@ -138,7 +138,7 @@ the first two, because they decide how much of a real game is compiled.
 ## Done
 
 **Exits, step count and budget (1).** Every profile installs compiled code,
-from the JIT or from an image. Outside Release every fault, an exhausted
+from the JIT or from an image. Every fault, an exhausted
 budget and a cancelled script leave through an exit. All instructions between
 two effects share one, at the first of them, and the interpreter runs the
 pure ones again.
@@ -298,8 +298,6 @@ interpreter runs is counted there as before, and an answer puts both together.
 - Compiled code may not make an object the interpreter makes, or make it twice.
   So the instructions it does itself count as one allocation each time they
   run, and only what the interpreter does for compiled code is measured.
-- Release has no exits. While something counts there, the interpreter runs
-  everything.
 
 This takes 6 to 13 % longer than code that does not count in the five small
 games of `hidl-bench`, and up to 57 % in a loop that does little but branch
@@ -310,8 +308,8 @@ executions and allocations with those of the interpreter after each call.
 The heat of the debugger is another one. It counts how often a line was entered
 from another one, which only the machine that follows every instruction knows.
 
-**Waiting (5).** A function that may wait compiles outside Release, and so does
-everything that calls it.
+**Waiting (5).** A function that may wait compiles, and so does everything that
+calls it.
 
 - `await` of a time, `try`, starting a task and `par for` belong to the
   interpreter. The function compiles up to them and hands its frame over there
@@ -342,3 +340,15 @@ other types or change what the script holds, and `tiers/making.rs` compares
 the instances, with every budget and with heaps that are too full.
 `tiers/waits.rs` compares every wait of a call, the frames put aside and what
 runs after it, and checks that the ways back are taken. The other tests of the tiers run in Dev and Debug as well.
+
+**Release.** Without exits everything that waits stayed in the interpreter, and
+a routine of a game ran five times slower in Release than in development
+(`game_watch`). Code without exits was also no faster where the types are not
+known, because a run of member reads had to be split at every fault. So Release
+has the exits as well, and what it leaves out is the budget:
+
+- Its code neither counts instructions nor looks at a limit
+  (`ModulePlan::steps`). The number does not travel through the calls either.
+- A way back into a function counts for itself, with a guess for each call. The
+  VM asks how far it went before it takes that way again.
+- With counters it gets the code that counts, as in development.

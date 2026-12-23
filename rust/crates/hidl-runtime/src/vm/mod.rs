@@ -828,7 +828,7 @@ impl Vm {
         )
     }
     fn fail(&mut self, err: Reason) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             return self.leave_run(native::Next::Fail(err));
         }
         let native = self.native.site.take();
@@ -844,7 +844,7 @@ impl Vm {
         self.record(err, site)
     }
     fn record(&mut self, reason: Reason, site: Site) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             // Refused at the entry: the caller reports it, as for any call.
             self.frames.clear();
             self.regs.clear();
@@ -915,7 +915,7 @@ impl Vm {
         Some(self.suspended[self.suspension(h)?].frames.len())
     }
     fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             self.charged();
             return self.leave_run(native::Next::Suspend(waiting, task));
         }
@@ -1188,13 +1188,13 @@ impl Vm {
                             stop!(Reason::Cancelled)
                         }
                         attend!();
-                        if BOUNDED && self.native.joins && let Some(done) = self.join_native(pc) {
+                        if self.native.joins && let Some(done) = self.join_native(pc) {
                             joined!(done);
                         }
                     }
                 };
             }
-            if BOUNDED && std::mem::take(&mut self.native.resumed) && self.native.joins {
+            if std::mem::take(&mut self.native.resumed) && self.native.joins {
                 if let Some(done) = self.join_native(pc) {
                     joined!(done);
                 }

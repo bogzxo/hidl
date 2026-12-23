@@ -1,5 +1,5 @@
-//! Which calls may suspend. In Release compiled code cannot be put aside
-//! halfway, so a function that may reach an `await` stays with the interpreter.
+//! Which calls may suspend. Behind them a function needs a way in for when it
+//! goes on.
 //!
 //! A behaviour calls most things by name on objects the compiler knows nothing
 //! about: `me.body.on_floor()`, `enemy.ai.squash()`. This analysis follows the
@@ -221,11 +221,6 @@ impl Awaits {
                 None => self.unknown_name && anything(),
             },
         }
-    }
-
-    /// Whether running `id` may await.
-    pub fn function(&self, id: FnId) -> bool {
-        self.may[id.0 as usize]
     }
 }
 

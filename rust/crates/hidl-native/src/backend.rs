@@ -175,7 +175,7 @@ fn signature<M: CraneliftModule>(module: &M, f: &FnPlan, plan: &ModulePlan) -> i
     let mut params = vec![PTR, types::I64];
     // Steps so far, in and out.
     let mut results = vec![types::I64];
-    if plan.exits {
+    if plan.steps {
         params.push(types::I64);
         results.push(types::I64);
     }
@@ -253,7 +253,7 @@ pub fn compile<M: CraneliftModule>(
     compile_as(module, program, false)
 }
 /// [`compile`], or the same with code that counts how often it enters each
-/// block. The profile has to have exits for that.
+/// block.
 pub fn compile_as<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
@@ -263,7 +263,8 @@ pub fn compile_as<M: CraneliftModule>(
         NativeError::Emit(format!("{what} {name}: {e}"))
     };
     let mut plan = ModulePlan::new(program);
-    plan.blocks = (counting && plan.exits).then(|| hidl_runtime::vm::block_offsets(program));
+    plan.blocks = counting.then(|| hidl_runtime::vm::block_offsets(program));
+    plan.steps |= counting;
     let order = call_order(&plan);
     plan.find_bounds(program, &order);
     let mir = program.mir();
@@ -453,7 +454,7 @@ fn lower_entry<M: CraneliftModule>(
     // Words are aligned for a word, not for a vector.
     let flags = MemFlagsData::trusted().with_aligned(false);
     let mut args = vec![cx, depth];
-    if plan.exits {
+    if plan.steps {
         args.push(b.ins().load(types::I64, flags, cx, field::STEPS));
     }
     let mut at = 0;
@@ -468,11 +469,11 @@ fn lower_entry<M: CraneliftModule>(
     let callee = module.declare_func_in_func(body, b.func);
     let call = b.ins().call(callee, &args);
     let results = b.inst_results(call).to_vec();
-    if plan.exits {
+    if plan.steps {
         b.ins().store(flags, results[1], cx, field::STEPS);
     }
     if let Some((ty, nullable)) = f.result {
-        let mut regs = &results[1 + usize::from(plan.exits)..];
+        let mut regs = &results[1 + usize::from(plan.steps)..];
         let mut at = 0;
         if nullable {
             let wide = b.ins().uextend(types::I64, regs[0]);
@@ -685,10 +686,15 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             simd: false,
         };
         let mut rest = &params[2..];
-        if plan.exits {
-            low.open_exits(rest[0]);
+        let mut steps = None;
+        if plan.steps {
+            steps = Some(rest[0]);
             rest = &rest[1..];
+        } else if low.join.is_some() {
+            // Whoever comes this way wants to know whether it went far.
+            steps = Some(low.context(types::I64, field::STEPS));
         }
+        low.open_exits(steps);
         low.paths = routes::find(f, me, &order, &me.shown, |i| low.passes(i));
         low.paths.named.retain(|&i| match &f.insts[i].op {
             Op::Effect(name) => mir.host_functions.contains(name),
@@ -1334,7 +1340,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             Term::Return(v) => {
                 let mut out = vec![self.iconst(0)];
-                out.extend(self.steps_so_far());
+                if self.plan.steps {
+                    out.extend(self.steps_so_far());
+                }
                 if let Some((ty, nullable)) = self.me.result {
                     let val = match v {
                         Some(v) => self.coerce(*v, ty, nullable, end.span),
@@ -2464,7 +2472,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn direct(&mut self, target: FnId, args: &[(Value, Ty)], extra: &[V], span: Span) -> Val {
         let next = self.b.ins().iadd_imm_s(self.depth, 1);
         let mut regs = vec![self.cx, next];
-        regs.extend(self.steps(1));
+        if self.plan.steps {
+            regs.extend(self.steps(1));
+        }
         for (i, &(a, ty)) in args.iter().enumerate() {
             let val = self.coerce(a, ty, false, span);
             self.flat(&val, &mut regs);
@@ -2495,9 +2505,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let results = self.b.inst_results(call).to_vec();
         self.propagate(results[0]);
         let mut values = &results[1..];
-        if self.plan.exits {
+        if self.plan.steps {
             self.set_steps(values[0]);
             values = &values[1..];
+        } else {
+            self.guess_steps();
         }
         match self.plan.functions[&target].result {
             Some((ty, nullable)) => self.build(ty, nullable, values),

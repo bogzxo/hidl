@@ -292,8 +292,10 @@ fn to_the_end(
     unreachable!("it ends")
 }
 
-fn waiting() -> [Development; 2] {
-    [Profile::Dev, Profile::Debug].map(|p| Development::new(lists::checked(WAITS, p)))
+/// The profiles that have a budget come first.
+fn waiting() -> [Development; 3] {
+    let profiles = [Profile::Dev, Profile::Debug, Profile::Release];
+    profiles.map(|p| Development::new(lists::checked(WAITS, p)))
 }
 
 #[test]
@@ -336,7 +338,7 @@ fn what_waits_goes_on_like_the_interpreter() {
 
 #[test]
 fn a_budget_that_ends_around_a_wait_ends_at_the_same_step() {
-    for t in waiting() {
+    for t in &waiting()[..2] {
         for (name, args) in calls().into_iter().filter(|(name, _)| *name != "tasks") {
             for steps in 1.. {
                 let limits = Limits {
@@ -348,7 +350,7 @@ fn a_budget_that_ends_around_a_wait_ends_at_the_same_step() {
                     continue;
                 }
                 let how = format!("with {steps} steps");
-                if !to_the_end(&t, &mut vms, name, &args, &how).1 {
+                if !to_the_end(t, &mut vms, name, &args, &how).1 {
                     break;
                 }
             }
