@@ -462,6 +462,7 @@ impl Body<'_, '_, '_> {
             locals: BTreeMap::new(),
             loops: vec![],
             result: Some(result),
+            present: BTreeMap::new(),
         };
         let receiver = dispatch.this_value(span)?;
         let receiver = dispatch.coerce(receiver, receiver_ty, span)?;
@@ -513,6 +514,7 @@ impl Body<'_, '_, '_> {
             locals: BTreeMap::new(),
             loops: vec![],
             result: Some(Type::Unit),
+            present: BTreeMap::new(),
         };
         let params = dispatch.builder.function().blocks[Block(0)].params.clone();
         let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;
@@ -584,6 +586,10 @@ impl Body<'_, '_, '_> {
                 let ticks = if field_ty == Type::Int { self.host_ticks(rhs)? } else { None };
                 let mut value = if let Some(ticks) = ticks {
                     ticks
+                } else if op_str == "=" && field_ty == Type::Dynamic
+                    && let Some(node) = self.field_node(cid, name)
+                {
+                    self.lent(rhs, Some(field_ty), node)?
                 } else if op_str == "=" {
                     self.contextual(rhs, Some(field_ty))?
                 } else {
@@ -608,7 +614,10 @@ impl Body<'_, '_, '_> {
                 }
                 self.keep(value, field_ty, span)?
             } else if op_str == "=" {
-                self.expr(rhs, Some(field_ty))?
+                match self.field_node(cid, name) {
+                    Some(node) => self.lent(rhs, Some(field_ty), node)?,
+                    None => self.expr(rhs, Some(field_ty))?,
+                }
             } else {
                 let old = self.emit(
                     Op::LoadSlot {

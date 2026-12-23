@@ -93,6 +93,8 @@ struct Context<'r, 's> {
     class_ids: BTreeMap<(usize, NodeId), u32>,
     class_fn_to_id: BTreeMap<FnId, u32>,
     class_events: BTreeMap<u32, BTreeSet<String>>,
+    /// What a declaration with a `?` holds when it is not null.
+    present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -379,6 +381,7 @@ pub(crate) fn lower_symbols(
         class_ids: BTreeMap::new(),
         class_fn_to_id: BTreeMap::new(),
         class_events: BTreeMap::new(),
+        present: BTreeMap::new(),
         behaviours: BTreeSet::new(),
         enum_ids: BTreeMap::new(),
     };
@@ -434,9 +437,29 @@ pub(crate) fn lower_symbols(
 
 /// The only item. A name two modules declare stays dynamic here: the
 /// annotation text alone does not say which declaration it means.
-fn single(mut ids: impl Iterator<Item = u32>) -> Option<u32> {
+fn single<T>(mut ids: impl Iterator<Item = T>) -> Option<T> {
     let first = ids.next()?;
     ids.next().is_none().then_some(first)
+}
+
+/// The type a declaration like `x: f32?` has without its mark, for the types
+/// that do not have room for null themselves.
+fn present(file: &File<'_>, id: NodeId) -> Option<Type> {
+    let ast = &file.ast;
+    let mut children = ast.nodes[id].children.iter();
+    let &ty = children.find(|&&c| ast.nodes[c].kind == N::Type)?;
+    let [name, mark] = ast.tokens_in(ast.nodes[ty].span) else {
+        return None;
+    };
+    if mark.span.text(file.source) != Some("?") {
+        return None;
+    }
+    match name.span.text(file.source)? {
+        "vec2" => Some(Type::Vec2),
+        "vec3" => Some(Type::Vec3),
+        "vec4" => Some(Type::Vec4),
+        name => Element::parse(name).filter(|el| *el != Element::U8).map(Element::ty),
+    }
 }
 
 fn annotation(
@@ -534,6 +557,17 @@ fn annotation(
                     && let Some(kind) = token(4).and_then(Element::parse)
                 {
                     return Ok(Some(Type::Map(kind)));
+                }
+                // An instance or a case may be null anyway, so the type says
+                // as much with the mark as without.
+                let nullable = tokens.len() == 2 && token(1) == Some("?");
+                if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| {
+                    let classes = module.classes.iter().filter(|c| c.name == name);
+                    let enums = module.enums.iter().filter(|e| e.name == name);
+                    let class = classes.map(|c| Type::Class(c.id));
+                    single(class.chain(enums.map(|e| Type::Enum(e.id))))
+                }) {
+                    return Ok(Some(ty));
                 }
                 return Ok(Some(Type::Dynamic));
             }
@@ -837,6 +871,7 @@ impl Context<'_, '_> {
             locals: BTreeMap::new(),
             loops: vec![],
             result,
+            present: BTreeMap::new(),
         };
         let params = body.builder.function().blocks[Block(0)].params.clone();
         if node.kind != N::Class {
@@ -905,7 +940,7 @@ impl Context<'_, '_> {
             if file.ast.nodes[last].kind == N::Block {
                 body.statements(&file.ast.nodes[last].children, true)?
             } else {
-                let value = body.expr(last, body.result);
+                let value = body.given_back(last);
                 body.arrived(value)?
             }
         };
@@ -965,6 +1000,8 @@ struct Body<'a, 'r, 's> {
     locals: BTreeMap<Slot, Place>,
     loops: Vec<(Block, Block)>,
     result: Option<Type>,
+    /// The types of dynamic values that are null otherwise.
+    present: BTreeMap<Value, Type>,
 }
 impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
@@ -1155,6 +1192,15 @@ impl Body<'_, '_, '_> {
         Ok(())
     }
     fn read(&mut self, slot: Slot, s: Span) -> Result<Value> {
+        let value = self.read_slot(slot, s)?;
+        if self.builder.ty(value)? == Type::Dynamic {
+            let file = self.cx.res.frames[slot.frame].file;
+            let node = self.cx.res.binding(slot).node;
+            self.declared_present(value, file, node);
+        }
+        Ok(value)
+    }
+    fn read_slot(&mut self, slot: Slot, s: Span) -> Result<Value> {
         if let Some((name, _)) = self.cx.class_member(slot) {
             let receiver = self.this_value(s)?;
             if let Type::Class(cid) = self.builder.ty(receiver)?
@@ -1217,8 +1263,10 @@ impl Body<'_, '_, '_> {
             }
             let node = &self.file.ast.nodes[id];
             if node.kind == N::Tail {
-                let expected = if result_context { self.result } else { None };
-                let value = self.expr(node.children[0], expected);
+                let value = match result_context {
+                    true => self.given_back(node.children[0]),
+                    false => self.expr(node.children[0], None),
+                };
                 let value = self.arrived(value)?;
                 if result_context {
                     tail = value;
@@ -1331,7 +1379,7 @@ impl Body<'_, '_, '_> {
                 let v = if ty.is_none() && self.typed() && ast.nodes[init].kind == N::List {
                     self.inferred_list(init)?
                 } else {
-                    self.expr(init, ty)?
+                    self.lent(init, ty, (self.index, id))?
                 };
                 let slot = self.cx.slots[&(self.index, id)];
                 self.bind(slot, v, s)?;
@@ -1341,7 +1389,7 @@ impl Body<'_, '_, '_> {
                 self.expr(c[0], None)?;
             }
             N::Return => {
-                let result = c.first().map(|&e| self.expr(e, self.result)).transpose()?;
+                let result = c.first().map(|&e| self.given_back(e)).transpose()?;
                 self.ret(result, s)?;
             }
             N::If => {
@@ -1565,6 +1613,7 @@ impl Body<'_, '_, '_> {
             locals: BTreeMap::new(),
             loops: vec![],
             result: Some(Type::Dynamic),
+            present: BTreeMap::new(),
         };
         let var = child_body.builder.var(Type::Dynamic);
         child_body.builder.write(entry, var, param_v)?;
@@ -1673,7 +1722,8 @@ impl Body<'_, '_, '_> {
             let result = self.binary(&op[..1], old, rhs, n.span)?;
             self.coerce(result, ty, n.span)?
         } else {
-            self.expr(rhs, Some(ty))?
+            let file = self.cx.res.frames[slot.frame].file;
+            self.lent(rhs, Some(ty), (file, binding.node))?
         };
         if let Some(&g) = self.cx.globals.get(&slot) {
             self.emit(Op::Store(g), &[v], Type::Unit, n.span)?;

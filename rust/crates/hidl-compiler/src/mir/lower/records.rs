@@ -285,6 +285,7 @@ impl Body<'_, '_, '_> {
             locals: BTreeMap::new(),
             loops: vec![],
             result: Some(ty),
+            present: BTreeMap::new(),
             receivers: vec![receiver],
         };
         let value = helper.expr(expr, Some(ty))?;
@@ -479,6 +480,7 @@ impl Context<'_, '_> {
                 locals: BTreeMap::new(),
                 loops: vec![],
                 result: Some(Type::Record(record)),
+                present: BTreeMap::new(),
                 receivers: vec![BTreeMap::new()],
             };
             body.conversion(record)?;

@@ -315,35 +315,139 @@ impl Body<'_, '_, '_> {
         }
         self.emit(Op::CastNum, &[v], Type::F32, s)
     }
-    fn short(&mut self, op: &str, left: NodeId, right: NodeId, s: Span) -> Result<Value> {
-        let logical = op != "??";
-        let mut lhs = self.expr(left, logical.then_some(Type::Bool))?;
-        // An element of a typed list is null at most for classes and enums,
-        // but `xs[i] ?? fallback` means the same for every element type.
-        if !logical && (self.typed() || self.behaves()) && self.builder.ty(lhs)? != Type::Null {
-            lhs = self.coerce(lhs, Type::Dynamic, s)?;
+    /// Note what a value read from the declaration at `node` is unless null.
+    pub(super) fn declared_present(&mut self, value: Value, file: usize, node: NodeId) {
+        let files = &self.cx.res.files;
+        let noted = self.cx.present.entry((file, node));
+        if let Some(ty) = *noted.or_insert_with(|| present(&files[file], node)) {
+            self.present.insert(value, ty);
         }
-        let ty = self.builder.ty(lhs)?;
-        if !logical && !matches!(ty, Type::Dynamic | Type::Null) {
+    }
+    /// The value of `id` for the declaration at `node`, which has type `ty`. A
+    /// written number takes the type an `f32?` has when it is there.
+    pub(super) fn lent(
+        &mut self,
+        id: NodeId,
+        ty: Option<Type>,
+        (file, node): (usize, NodeId),
+    ) -> Result<Value> {
+        if ty == Some(Type::Dynamic)
+            && (self.typed() || self.behaves())
+            && self.number(id).is_some()
+            && let Some(float) = present(&self.cx.res.files[file], node)
+            && matches!(float, Type::F32 | Type::F64)
+        {
+            let value = self.expr(id, Some(float))?;
+            return self.coerce(value, Type::Dynamic, self.file.ast.nodes[id].span);
+        }
+        self.expr(id, ty)
+    }
+    /// The same for what the function gives back.
+    pub(super) fn given_back(&mut self, id: NodeId) -> Result<Value> {
+        let frame = &self.cx.res.frames[self.id.0 as usize];
+        self.lent(id, self.result, (frame.file, frame.owner))
+    }
+    /// Where a class declares a field.
+    pub(super) fn field_node(&self, class: u32, name: &str) -> Option<(usize, NodeId)> {
+        let mut ids = self.cx.class_ids.iter();
+        let (&(file, node), _) = ids.find(|(_, id)| **id == class)?;
+        let source = &self.cx.res.files[file];
+        let nodes = &source.ast.nodes;
+        let named = |&&c: &&NodeId| nodes[c].name.and_then(|s| s.text(source.source)) == Some(name);
+        nodes[node].children.iter().find(named).map(|&c| (file, c))
+    }
+    fn field_present(&mut self, value: Value, class: u32, name: &str) {
+        if self.builder.ty(value) == Ok(Type::Dynamic)
+            && let Some((file, node)) = self.field_node(class, name)
+        {
+            self.declared_present(value, file, node);
+        }
+    }
+    /// The type of a value that is not null, if it is known.
+    fn if_present(&self, value: Value) -> Result<Option<Type>> {
+        Ok(match self.builder.ty(value)? {
+            Type::Dynamic => self.present.get(&value).copied(),
+            Type::Null => None,
+            ty => Some(ty),
+        })
+    }
+    /// What stands in for a value of type `ty` that is null. A written number
+    /// takes that type, and everything else keeps its own.
+    fn stand_in(&mut self, id: NodeId, ty: Option<Type>) -> Result<Value> {
+        let n = &self.file.ast.nodes[id];
+        let number = self.number(id).is_some();
+        let expected = match n.kind {
+            N::Group if n.children.len() == 1 => return self.stand_in(n.children[0], ty),
+            _ if number && ty.is_some_and(Type::number) => ty,
+            N::Literal | N::Name | N::Member | N::Call | N::Index => None,
+            N::Binary if n.operator.and_then(|op| op.text(self.file.source)) == Some("??") => None,
+            _ => Some(Type::Dynamic),
+        };
+        self.expr(id, expected)
+    }
+    /// `left ?? right`. Where the type of what may be null is known and the
+    /// other side has it too, so has the result.
+    fn coalesce(&mut self, left: NodeId, right: NodeId, s: Span) -> Result<Value> {
+        let lhs = self.expr(left, None)?;
+        let known = self.typed() || self.behaves();
+        let own = self.builder.ty(lhs)?;
+        if !known && !matches!(own, Type::Dynamic | Type::Null) {
             return Err("coalescing needs dynamic or null");
         }
-        let test = if logical {
-            lhs
-        } else {
-            self.emit(Op::IsNull, &[lhs], Type::Bool, s)?
+        // Checking a list or a record would look at everything in it.
+        let checks = |ty: &Type| {
+            *ty == own
+                || Element::of(*ty).is_some_and(|el| !matches!(el, Element::Record(_) | Element::Motion))
         };
-        let result = if logical { Type::Bool } else { Type::Dynamic };
-        let skipped = self.coerce(lhs, result, s)?;
+        let ty = self.if_present(lhs)?.filter(|ty| known && checks(ty));
+        let value = self.coerce(lhs, Type::Dynamic, s)?;
+        let test = self.emit(Op::IsNull, &[value], Type::Bool, s)?;
+        let [absent, there, join] = [(); 3].map(|()| self.builder.block());
+        let result = self.builder.param(join, Type::Dynamic)?;
+        self.branch(test, absent, there, s)?;
+        self.enter(absent)?;
+        let other = self.stand_in(right, ty);
+        let other = self.arrived(other)?;
+        let mut same = ty;
+        if let Some(other) = other {
+            same = ty.filter(|&ty| self.builder.ty(other).is_ok_and(|other| other == ty));
+            if let Some(ty) = same {
+                self.builder.retype(result, ty)?;
+            } else if ty.is_some() && self.if_present(other)? == ty {
+                self.present.extend(ty.map(|ty| (result, ty)));
+            }
+            let other = self.coerce(other, same.unwrap_or(Type::Dynamic), s)?;
+            self.jump(join, &[other], s)?;
+        } else if let Some(ty) = ty {
+            self.builder.retype(result, ty)?;
+        }
+        self.enter(there)?;
+        let value = match same {
+            Some(ty) if ty == own => lhs,
+            // A number that got in without a check may have another size.
+            Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[value], ty, s)?,
+            Some(ty) => self.coerce(value, ty, s)?,
+            None => value,
+        };
+        self.jump(join, &[value], s)?;
+        self.enter(join)?;
+        Ok(result)
+    }
+    fn short(&mut self, op: &str, left: NodeId, right: NodeId, s: Span) -> Result<Value> {
+        if op == "??" {
+            return self.coalesce(left, right, s);
+        }
+        let test = self.expr(left, Some(Type::Bool))?;
         let rhs = self.builder.block();
         let join = self.builder.block();
-        let value = self.builder.param(join, result)?;
-        let mut edges = [Edge::new(rhs, &[]), Edge::new(join, &[skipped])];
+        let value = self.builder.param(join, Type::Bool)?;
+        let mut edges = [Edge::new(rhs, &[]), Edge::new(join, &[test])];
         if op == "||" {
             edges.swap(0, 1);
         }
         self.end(Term::Branch(test, edges), s)?;
         self.enter(rhs)?;
-        let v = self.expr(right, Some(result));
+        let v = self.expr(right, Some(Type::Bool));
         if let Some(v) = self.arrived(v)? {
             self.jump(join, &[v], s)?;
         }
@@ -579,6 +683,14 @@ impl Body<'_, '_, '_> {
         // A host function takes the numbers it can.
         let effect = matches!(self.builder.op(callee), Some(Op::Effect(_)));
         let late = op == Op::CallDyn && !effect;
+        let declared = match self.builder.ty(callee)? {
+            Type::Func(target) => {
+                let frame = &self.cx.res.frames[target.0 as usize];
+                let nodes = classes::parameters(&self.cx.res.files[frame.file], frame.owner);
+                nodes.into_iter().map(|node| (frame.file, node)).collect()
+            }
+            _ => vec![],
+        };
         let mut args = Args::new();
         args.push(callee);
         for (i, (&arg, ty)) in c.iter().zip(params).enumerate() {
@@ -595,10 +707,20 @@ impl Body<'_, '_, '_> {
                     self.coerce(value, ty, a.span)?
                 }
                 None if late => self.handed(a.children[0])?,
-                None => self.expr(a.children[0], Some(ty))?,
+                None => match declared.get(i) {
+                    Some(&node) => self.lent(a.children[0], Some(ty), node)?,
+                    None => self.expr(a.children[0], Some(ty))?,
+                },
             });
         }
-        self.emit(op, &args, result, s)
+        let given = self.emit(op, &args, result, s)?;
+        if let Type::Func(target) = self.builder.ty(callee)?
+            && result == Type::Dynamic
+        {
+            let frame = &self.cx.res.frames[target.0 as usize];
+            self.declared_present(given, frame.file, frame.owner);
+        }
+        Ok(given)
     }
     // A group is a hard boundary. All optional tests in a contiguous
     // chain jump to one join, skipping subsequent calls and index operands.
@@ -630,7 +752,7 @@ impl Body<'_, '_, '_> {
             chain.push(id);
             id = ast.nodes[id].children[0];
         }
-        let mut join = None;
+        let mut join: Option<(Block, Value)> = None;
         let mut method = self.own_method(id);
         let mut chain = chain.into_iter().rev().peekable();
         let mut v = if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
@@ -1003,10 +1125,14 @@ impl Body<'_, '_, '_> {
             }
             if let Type::Class(cid) = recv_ty
                 && n.kind == N::Member
-                && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
+                && let Some(dot @ ("." | "?.")) = n.operator.and_then(|s| s.text(self.file.source))
                 && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
                 && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, name)
             {
+                if dot == "?." {
+                    let given = self.coerce(v, Type::Dynamic, n.span)?;
+                    self.skip_null(given, &mut join, n.span)?;
+                }
                 v = self.emit(
                     Op::LoadSlot {
                         class_id: cid,
@@ -1016,6 +1142,7 @@ impl Body<'_, '_, '_> {
                     field_ty,
                     n.span,
                 )?;
+                self.field_present(v, cid, name);
                 continue;
             }
             if n.kind == N::Member {
@@ -1057,24 +1184,13 @@ impl Body<'_, '_, '_> {
                 }
                 let index = self.expr(n.children[1], Some(Type::Dynamic))?;
                 v = self.emit(Op::Index, &[v, index], Type::Dynamic, n.span)?;
+                if let Type::Map(el) | Type::List(el) = recv_ty {
+                    self.present.insert(v, el.ty());
+                }
                 continue;
             }
             if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
-                let (done, _) = if let Some(pair) = join {
-                    pair
-                } else {
-                    let b = self.builder.block();
-                    let pair = (b, self.builder.param(b, Type::Dynamic)?);
-                    join = Some(pair);
-                    pair
-                };
-                let next = self.builder.block();
-                let test = self.emit(Op::IsNull, &[v], Type::Bool, n.span)?;
-                self.end(
-                    Term::Branch(test, [Edge::new(done, &[v]), Edge::new(next, &[])]),
-                    n.span,
-                )?;
-                self.enter(next)?;
+                self.skip_null(v, &mut join, n.span)?;
             }
             let name = n
                 .name
@@ -1105,11 +1221,30 @@ impl Body<'_, '_, '_> {
             }
         }
         if let Some((done, param)) = join {
-            self.jump(done, &[v], span)?;
+            let ty = self.if_present(v)?;
+            self.present.extend(ty.map(|ty| (param, ty)));
+            let end = self.coerce(v, Type::Dynamic, span)?;
+            self.jump(done, &[end], span)?;
             self.enter(done)?;
             v = param;
         }
         Ok(v)
+    }
+    /// Go on with a chain only if what it has got to is there. All the tests
+    /// of a chain leave it for the same block.
+    fn skip_null(&mut self, v: Value, join: &mut Option<(Block, Value)>, span: Span) -> Result<()> {
+        let (done, _) = match *join {
+            Some(pair) => pair,
+            None => {
+                let block = self.builder.block();
+                *join.insert((block, self.builder.param(block, Type::Dynamic)?))
+            }
+        };
+        let next = self.builder.block();
+        let test = self.emit(Op::IsNull, &[v], Type::Bool, span)?;
+        let edges = [Edge::new(done, &[v]), Edge::new(next, &[])];
+        self.end(Term::Branch(test, edges), span)?;
+        self.enter(next)
     }
     pub(super) fn expr(&mut self, id: NodeId, expected: Option<Type>) -> Result<Value> {
         let value = self.contextual(id, expected)?;
@@ -1200,7 +1335,7 @@ impl Body<'_, '_, '_> {
                     if let Type::Class(cid) = self.builder.ty(receiver)?
                         && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, name)
                     {
-                        self.emit(
+                        let value = self.emit(
                             Op::LoadSlot {
                                 class_id: cid,
                                 slot: slot_idx,
@@ -1208,7 +1343,9 @@ impl Body<'_, '_, '_> {
                             &[receiver],
                             field_ty,
                             s,
-                        )?
+                        )?;
+                        self.field_present(value, cid, name);
+                        value
                     } else {
                         self.known_member(self.builder.ty(receiver)?, n)?;
                         let receiver = self.coerce(receiver, Type::Dynamic, s)?;

@@ -8,6 +8,8 @@ use hidl_runtime::{BufferData, Fault, Value, Vm, buffer::BufferElem};
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "tiers/absent.rs"]
+mod absent;
 #[path = "tiers/behaviours.rs"]
 mod behaviours;
 #[path = "tiers/cases.rs"]
