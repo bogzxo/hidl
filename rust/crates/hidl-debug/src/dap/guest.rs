@@ -69,6 +69,8 @@ pub struct Guest {
     began: Arc<AtomicU64>,
     /// The globals of the program it knows.
     names: BTreeMap<Global, (usize, String)>,
+    /// The scripts of the program, as the numbers of files mean them.
+    paths: Vec<String>,
     over: bool,
 }
 
@@ -109,6 +111,7 @@ impl Guest {
             parked: None,
             began,
             names: BTreeMap::new(),
+            paths: vec![],
             over: false,
         };
         guest.relink(vm, before);
@@ -271,7 +274,9 @@ impl Guest {
             self.look_away(vm);
             let asked = self.asked;
             let steps = vm.steps();
-            let faulted = matches!(result, Ok(_) | Err(Trap::Fault)) && vm.fault().is_some();
+            // With the client gone nobody could let a fault go on.
+            let faulted =
+                !self.over && matches!(result, Ok(_) | Err(Trap::Fault)) && vm.fault().is_some();
             self.adapter.step = self.adapter.stops.clock.step(steps);
             if !faulted && !matches!(result, Err(Trap::DebugStop)) {
                 if let (Err(Trap::Suspended(at)), Run::In | Run::Over(_) | Run::Out(_), None) =
@@ -347,6 +352,7 @@ impl Guest {
                 let stopped = self.is_stopped();
                 let a = &mut self.adapter;
                 a.stops.breaks.clear();
+                a.unmet.clear();
                 a.stops.watches.clear();
                 a.watched = None;
                 a.stops.running = stopped.then_some(Run::Continue);
@@ -426,7 +432,23 @@ impl Guest {
     pub fn relink(&mut self, vm: &mut Vm, before: Option<Arc<Program>>) {
         self.look_away(vm);
         let next = vm.program().global_names().clone();
-        let names = std::mem::replace(&mut self.names, next);
+        let mut names = std::mem::replace(&mut self.names, next);
+        let files = vm.program().mir().files.values();
+        let paths: Vec<String> = files.map(|file| file.path.clone()).collect();
+        let before_that = std::mem::replace(&mut self.paths, paths);
+        if before_that != self.paths {
+            // A new script moved the others.
+            let now = |file: &usize| {
+                let path = before_that.get(*file)?;
+                self.paths.iter().position(|p| p == path)
+            };
+            names.retain(|_, (file, _)| now(file).map(|now| *file = now).is_some());
+            let breaks = std::mem::take(&mut self.adapter.stops.breaks);
+            let moved = breaks
+                .into_iter()
+                .filter_map(|(file, list)| Some((now(&file)?, list)));
+            self.adapter.stops.breaks = moved.collect();
+        }
         self.with(vm, |a| a.relink(&names));
         self.adapter.before = before;
     }

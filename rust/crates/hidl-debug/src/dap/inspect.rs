@@ -95,6 +95,16 @@ pub(super) fn missing(vm: &Vm, index: usize, name: &str) -> String {
         false => format!("unknown variable {name}"),
     }
 }
+/// A variable of the frame itself, as [`variable`].
+pub(super) fn variable_of_frame(vm: &Vm, index: usize, name: &str) -> Result<Option<V>> {
+    if let Some(loc) = visible(vm, index).get(name) {
+        return Ok(fetch(vm, loc));
+    }
+    match unset(vm, index).contains(name) {
+        true => Err(UNSET.into()),
+        false => Ok(None),
+    }
+}
 pub(super) fn variable(vm: &Vm, index: usize, name: &str) -> Option<V> {
     let frame = vm.frames().get(index)?;
     let file = vm.program().mir().functions[frame.function].source.0 as usize;
@@ -108,13 +118,50 @@ pub(super) fn variable(vm: &Vm, index: usize, name: &str) -> Option<V> {
     globals(vm, file).get(name).and_then(|loc| fetch(vm, loc))
 }
 
+/// `value` as a variable can have it that has `before` now. Its type is not
+/// known here, so it stays what it is.
+fn fitting(vm: &Vm, before: Option<&V>, value: V) -> Result<V> {
+    use std::mem::discriminant;
+    let number = |v: &V| match *v {
+        V::Int(n) => Some(n as f64),
+        V::F64(n) => Some(n),
+        _ => None,
+    };
+    match (before, &value) {
+        (None | Some(V::Null), _) | (_, V::Null) => Ok(value),
+        (Some(before), _) if discriminant(before) == discriminant(&value) => Ok(value),
+        (Some(V::F64(_)), V::Int(_)) => Ok(V::F64(number(&value).unwrap_or_default())),
+        (Some(V::F32(_)), V::Int(_) | V::F64(_)) => Ok(V::F32(number(&value).unwrap_or_default() as f32)),
+        (Some(before), _) => {
+            let [before, now] = [before, &value].map(|v| eval::render(vm, v).1);
+            Err(format!("the variable has a value of type {before}, not {now}"))
+        }
+    }
+}
+
+/// The name of a function without what only tells it from others:
+/// `Walker.tick` for `Walker::tick@1168`.
+fn readable(name: &str) -> String {
+    let parts = name.split("::").map(|part| match part.split_once('@') {
+        Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => part,
+    });
+    parts.collect::<Vec<_>>().join(".")
+}
+
 fn without_value(name: &str) -> Json {
     json!({"name":name,"type":"","value":UNSET,"variablesReference":0})
 }
 
 impl Adapter {
+    /// The value of `expr` for the script to have.
     pub(super) fn evaluate(&self, expr: &str, frame: usize) -> Result<V> {
-        self.stops.evaluate(self.vm(), expr, frame)
+        self.stops.answer(self.vm(), expr, frame)?.known_to(self.vm())
+    }
+    /// What somebody typed as the new value of a variable.
+    fn given(&self, expr: &str, frame: usize) -> Result<V> {
+        let answer = self.stops.answer(self.vm(), expr, frame)?;
+        answer.as_vector(self.vm()).known_to(self.vm())
     }
     fn locals(&self, index: usize) -> BTreeMap<Slot, &Local> {
         locals(self.vm(), index)
@@ -136,9 +183,9 @@ impl Adapter {
         self.refs.insert(id, scope);
         Ok(id)
     }
-    fn describe(&mut self, name: &str, v: V) -> Result<Json> {
-        let (value, ty) = eval::render(self.vm(), &v);
-        let reference = if matches!(v, V::Object(_) | V::List(_) | V::Map(_) | V::Tuple(_)) {
+    fn describe(&mut self, name: &str, v: watch::Answer) -> Result<Json> {
+        let (value, ty) = eval::render(v.of.as_deref().unwrap_or(self.vm()), &v.value);
+        let reference = if matches!(v.value, V::Object(_) | V::List(_) | V::Map(_) | V::Tuple(_)) {
             self.reference(Scope::Children(v))?
         } else {
             0
@@ -165,7 +212,8 @@ impl Adapter {
         {
             Scope::Locals(i) => self.visible(*i).remove(name),
             Scope::Globals(file) => self.globals(*file).remove(name),
-            Scope::Children(v) => Some(Location::Field(v.clone(), name.to_string())),
+            Scope::Children(v) if v.of.is_some() => None,
+            Scope::Children(v) => Some(Location::Field(v.value.clone(), name.to_string())),
         };
         target
             .filter(|t| self.fetch(t).is_some())
@@ -177,13 +225,14 @@ impl Adapter {
         scope: Scope,
         start: usize,
         count: usize,
-    ) -> Result<Vec<(String, Option<V>)>> {
-        let heap = self.vm().heap();
+    ) -> Result<Vec<(String, Option<watch::Answer>)>> {
         let err = "stale reference";
-        let (values, unset) = match scope {
+        let (values, unset) = match scope.clone() {
             Scope::Locals(i) => (self.visible(i), unset(self.vm(), i)),
             Scope::Globals(file) => (self.globals(file), unset_globals(self.vm(), file)),
-            Scope::Children(v) => {
+            Scope::Children(watch::Answer { value: v, of }) => {
+                let heap = of.as_deref().unwrap_or(self.vm()).heap();
+                let part = |v: &V| Some(watch::Answer { value: v.clone(), of: of.clone() });
                 let fields = match v {
                     V::List(h) | V::Tuple(h) => {
                         return Ok(heap
@@ -193,7 +242,7 @@ impl Adapter {
                             .enumerate()
                             .skip(start)
                             .take(count)
-                            .map(|(i, v)| (i.to_string(), Some(v.clone())))
+                            .map(|(i, v)| (i.to_string(), part(v)))
                             .collect());
                     }
                     V::Map(h) => heap.map(h),
@@ -203,23 +252,25 @@ impl Adapter {
                 .map_err(|_| err)?;
                 return Ok(fields
                     .iter()
+                    .filter(|(name, value)| eval::shows(name.as_str(), value))
                     .skip(start)
                     .take(count)
-                    .map(|(k, v)| (k.to_string(), Some(v.clone())))
+                    .map(|(k, v)| (eval::placed(k.as_str()).unwrap_or(k.as_str()).to_owned(), part(v)))
                     .collect());
             }
         };
+        let me = match scope {
+            Scope::Locals(i) => watch::of_host(self.vm(), i, "me"),
+            _ => None,
+        };
         let set = values.into_iter().map(|(name, loc)| (name, Some(loc)));
         let all: BTreeMap<_, _> = set.chain(unset.into_iter().map(|name| (name, None))).collect();
-        Ok(all
-            .into_iter()
-            .skip(start)
-            .take(count)
-            .filter_map(|(name, loc)| match loc {
-                Some(loc) => self.fetch(&loc).map(|v| (name, Some(v))),
-                None => Some((name, None)),
-            })
-            .collect())
+        let own = all.into_iter().filter_map(|(name, loc)| match loc {
+            Some(loc) => self.fetch(&loc).map(|v| (name, Some(v.into()))),
+            None => Some((name, None)),
+        });
+        let me = me.map(|me| ("me".to_owned(), Some(me.into())));
+        Ok(own.chain(me).skip(start).take(count).collect())
     }
     /// `exceptionInfo` for the trapped fault: code, reason, the faulting
     /// source line and a rendered stack.
@@ -234,7 +285,7 @@ impl Adapter {
         let stack: Vec<String> = (0..vm.frames().len())
             .rev()
             .filter_map(|i| vm.paused_frame(i))
-            .map(|v| format!("  at {} ({}:{}:{})", v.function, v.path, v.line, v.column))
+            .map(|v| format!("  at {} ({}:{}:{})", readable(v.function), v.path, v.line, v.column))
             .collect();
         let path = self.display_path(f.site.file).unwrap_or(path);
         let (_, column) = self.line_column(f.site.file, f.site.span.start);
@@ -339,7 +390,7 @@ impl Adapter {
                         .to_owned();
                     let path = self.display_path(file.0 as usize).unwrap_or_else(|| f.path.to_string());
                     frames.push(
-                        json!({"id":i+1,"name":f.function,"line":f.line,"column":column,
+                        json!({"id":i+1,"name":readable(f.function),"line":f.line,"column":column,
                         "source":{"name":name,"path":path,"sourceReference":file.0+1}}),
                     );
                 }
@@ -396,7 +447,8 @@ impl Adapter {
             }
             "evaluate" => {
                 let expr = a["expression"].as_str().ok_or("expression")?;
-                let mut out = match self.evaluate(expr, self.frame_index(a)?) {
+                let frame = self.frame_index(a)?;
+                let mut out = match self.stops.answer(self.vm(), expr, frame) {
                     Ok(value) => self.describe(expr, value)?,
                     // Nothing is wrong with the script.
                     Err(why) if why == UNSET => without_value(expr),
@@ -419,7 +471,7 @@ impl Adapter {
                         Err("'this' stays the same object, change its fields".into())
                     }
                     Scope::Locals(frame_idx) => {
-                        let parsed = self.evaluate(raw_value, frame_idx)?;
+                        let parsed = self.given(raw_value, frame_idx)?;
                         // What ran up to here cannot run again once this changed.
                         self.follow();
                         let loc = self
@@ -441,6 +493,8 @@ impl Adapter {
                             .and_then(|r| r.get(reg_idx))
                             .cloned()
                             .ok_or("missing register")?;
+                        let before = self.fetch(&loc);
+                        let parsed = fitting(self.vm(), before.as_ref(), parsed)?;
                         if let V::Cell(handle) = reg_val {
                             self.target
                                 .vm
@@ -454,11 +508,11 @@ impl Adapter {
                                 .map_err(|e| format!("failed to update register: {e}"))?;
                         }
                         self.forked = true;
-                        self.describe(name, parsed)
+                        self.describe(name, parsed.into())
                     }
                     Scope::Globals(file) => {
                         let frame_idx = self.vm().frames().len().saturating_sub(1);
-                        let parsed = self.evaluate(raw_value, frame_idx)?;
+                        let parsed = self.given(raw_value, frame_idx)?;
                         // What ran up to here cannot run again once this changed.
                         self.follow();
                         let loc = self
@@ -469,17 +523,40 @@ impl Adapter {
                         let Location::Global(id) = loc else {
                             return Err("variable is not a global".into());
                         };
+                        let parsed = self
+                            .vm()
+                            .debug_fit(id, parsed)
+                            .map_err(|why| crate::describe_reason(&why))?;
                         self.target
                             .vm
                             .set_global(id, parsed.clone())
                             .map_err(|e| format!("failed to update global: {e}"))?;
                         self.forked = true;
-                        self.describe(name, parsed)
+                        self.describe(name, parsed.into())
                     }
-                    Scope::Children(_) => Err(
-                        "compound field mutation through setVariable is not supported; use hidl/fixAndResume"
-                            .into(),
-                    ),
+                    Scope::Children(watch::Answer { of: Some(_), .. }) => {
+                        Err("this value belongs to a watch, not to the script".into())
+                    }
+                    Scope::Children(watch::Answer { value: target, .. }) => {
+                        let parsed = self.given(raw_value, self.vm().frames().len().saturating_sub(1))?;
+                        self.follow();
+                        let sealed = matches!(target, V::Tuple(_))
+                            || matches!(target, V::Object(h) if self.vm().heap().object(h).is_ok_and(|f| f.shape().is_some()));
+                        if sealed {
+                            return Err("a value of this type does not change, set the variable that has it".into());
+                        }
+                        let place = Location::Field(target.clone(), name.to_owned());
+                        self.fetch(&place).ok_or_else(|| format!("unknown field '{name}'"))?;
+                        let key = match target {
+                            V::List(_) => V::Int(name.parse().map_err(|_| "not an index")?),
+                            _ => V::Text(name.into()),
+                        };
+                        let put = self.target.vm.debug_put(target, key, parsed);
+                        put.map_err(|why| crate::describe_reason(&why))?;
+                        self.forked = true;
+                        let now = self.fetch(&place).ok_or("stale reference")?;
+                        self.describe(name, now.into())
+                    }
                 }
             }
             "dataBreakpointInfo" => {

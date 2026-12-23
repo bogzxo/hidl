@@ -180,3 +180,30 @@ func main(): int {
     let result = vm.call(main, &[]);
     assert_eq!(drive(&mut vm, result), Ok(Value::Int(242)), "{:?}", vm.fault());
 }
+
+/// A worker gets a value of its own of whatever type its parameter declares. A
+/// struct that says what to make is how a first game asks for a piece of its
+/// world.
+#[test]
+fn a_worker_takes_values_of_every_declared_type() {
+    let source = r#"struct Spec { width: int = 16, seeds: list<int> = [] }
+struct Piece { heights: Buffer<int>, spec: Spec }
+thread func piece(spec: Spec): Piece {
+    var heights: Buffer<int> = Buffer<int>(spec.width);
+    par for x in 0..spec.width { heights[x] = x * spec.width + spec.seeds[0]; }
+    Piece { heights: heights, spec: spec }
+}
+thread func named(m: map<text, int>): int => m["a"];
+thread func pair(p: (int, text)): int => p[0];
+thread func open(spec: dynamic): int => spec.width;
+func main(): int {
+    let made = await piece(Spec { width: 8, seeds: [5] });
+    let m: map<text, int> = { "a": 100 };
+    let from_map = await named(m);
+    let from_pair = await pair((10000, "b"));
+    let from_open = await open(Spec { width: 2 });
+    made.heights[3] + made.spec.width + from_map + from_pair + from_open
+}
+"#;
+    assert_eq!(run(source), Ok(Value::Int(29 + 8 + 100 + 10000 + 2)));
+}

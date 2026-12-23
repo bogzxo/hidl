@@ -1,8 +1,10 @@
-//! What the engine gives a behaviour of a 3D project has the types its
+//! What the engine gives a behaviour has the types its
 //! [`schema`](crate::gameplay::schema) says. A value that is read from it is
-//! checked once, and what follows is arithmetic on numbers and vectors.
+//! checked once, and what follows is arithmetic on numbers and vectors. In 2D
+//! that goes for what the engine's functions give, `input.axis(..)`, because a
+//! script may write a pair of numbers where a field holds a vector.
 use super::*;
-use crate::gameplay::schema::{D3, Member, MemberKind, NAMES_3D};
+use crate::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind, NAMES_3D};
 
 /// Functions of the engine's prelude that give an `f32` for any numbers.
 const FLOATS: [&str; 3] = ["sqrt", "lerp", "move_toward"];
@@ -21,7 +23,7 @@ impl Body<'_, '_, '_> {
         match node.kind {
             N::Name if self.target(id).is_err() => {
                 let name = text(Some(node.span))?;
-                Some(D3.root(name)?.name)
+                Some(self.engine().root(name)?.name)
             }
             N::Name => self.host_type(self.constant(id)?),
             N::Member if text(node.operator) == Some(".") => {
@@ -34,10 +36,10 @@ impl Body<'_, '_, '_> {
                         if let Some(sibling) = self.sibling(name) {
                             return Some(sibling);
                         }
-                        named(D3.root(of)?.members, name)?
+                        named(self.engine().root(of)?.members, name)?
                     }
                     of => {
-                        let members = D3.shape(of).or_else(|| D3.root(of).map(|r| r.members));
+                        let members = self.engine().shape(of).or_else(|| self.engine().root(of).map(|r| r.members));
                         named(members?, name)?
                     }
                 };
@@ -54,7 +56,7 @@ impl Body<'_, '_, '_> {
                     return None;
                 }
                 let of = self.host_type(target.children[0])?;
-                let members = D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?;
+                let members = self.engine().shape(of).or_else(|| self.engine().root(of).map(|r| r.members))?;
                 let method = named(members, text(target.name)?)?;
                 (method.kind == MemberKind::Method).then_some(method.ty)
             }
@@ -76,7 +78,7 @@ impl Body<'_, '_, '_> {
             .filter(|&&c| ast.nodes[c].kind == N::Contract)
             .flat_map(|&c| &ast.nodes[c].children)
             .find(|&&f| ast.nodes[f].name.and_then(|s| s.text(self.file.source)) == Some(name))?;
-        Some(D3.component(crate::gameplay::type_of(ast, *field)?)?.name)
+        Some(self.engine().component(crate::gameplay::type_of(ast, *field)?)?.name)
     }
 
     /// What a `let` of one name was made from, as in `let hit = physics3d.raycast(..)`.
@@ -117,6 +119,10 @@ impl Body<'_, '_, '_> {
         methods.find(|m| m.name == name && m.kind == MemberKind::Method)
     }
 
+    fn engine(&self) -> &'static EngineSchema {
+        if self.in_3d() { &D3 } else { &D2 }
+    }
+
     /// Whether the engine's 3D names are there.
     fn in_3d(&self) -> bool {
         NAMES_3D.iter().all(|name| self.cx.res.effects.contains(name))
@@ -152,8 +158,8 @@ impl Body<'_, '_, '_> {
     /// `value`, which `id` read from the engine, with the type it has there.
     pub(super) fn host_value(&mut self, id: NodeId, value: Value) -> Result<Value> {
         if self.builder.ty(value)? != Type::Dynamic
-            || !self.in_3d()
             || !self.behaves()
+            || !self.in_3d() && self.file.ast.nodes[id].kind != N::Call
         {
             return Ok(value);
         }

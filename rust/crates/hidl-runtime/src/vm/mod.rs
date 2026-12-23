@@ -451,6 +451,10 @@ impl Vm {
         &mut self.heap
     }
     #[cfg(feature = "bindings")]
+    pub fn bindings(&self) -> &crate::bindings::Bindings {
+        &self.bindings
+    }
+    #[cfg(feature = "bindings")]
     pub fn bindings_mut(&mut self) -> &mut crate::bindings::Bindings {
         &mut self.bindings
     }
@@ -610,6 +614,11 @@ impl Vm {
         self.handlers.clear();
         self.regs.clear();
         self.status = Status::Ready;
+    }
+    /// Go on after a call that failed and does not matter.
+    pub fn forget_fault(&mut self) {
+        self.clear_entry();
+        self.fault = None;
     }
     fn ready(&mut self) -> Host<()> {
         if self.status != Status::Ready {

@@ -216,3 +216,37 @@ fn a_script_of_a_3d_project_reloads() {
     // Any other project still doesn't have them.
     assert!(prepare(&load(&[script(PLAIN)], false), "match.hor", USES).is_err());
 }
+
+/// Types have numbers, and those of all that follow change when one is added.
+#[test]
+fn a_new_type_leaves_methods_and_collections_what_they_are() {
+    const OLD: &str = "class Bag { var n: int = 1; } enum Mood { calm, angry } struct Point { x: int = 2 }
+        class Walker {
+            var bags: list<Bag> = [Bag()];
+            var points: list<Point> = [Point {}];
+            var moods: map<text, Mood> = {\"a\": Mood.angry};
+            func step(): int {
+                let more = () => this.bags.length;
+                this.bags.push(Bag());
+                this.points.push(Point { x: 3 });
+                this.moods[\"b\"] = Mood.calm;
+                return more() * 10 + this.points.length;
+            }
+        }
+        let walker = Walker();
+        func tick(): int { return walker.step(); }";
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(OLD, profile);
+        assert_eq!(tick(&mut vm), Value::Int(22));
+        for more in ["class Another { var y: text = \"\"; }", "enum Season { spring, fall }", "struct Size { w: f32 = 1.0 }"] {
+            let next = format!("{more} {OLD}");
+            let prepared = prepare(&vm, "match.hor", &next).unwrap();
+            vm.apply_reload(prepared).unwrap();
+            let before = tick(&mut vm);
+            let back = prepare(&vm, "match.hor", OLD).unwrap();
+            vm.apply_reload(back).unwrap();
+            let Value::Int(before) = before else { panic!("{before:?}") };
+            assert_eq!(tick(&mut vm), Value::Int(before + 11), "{more}");
+        }
+    }
+}

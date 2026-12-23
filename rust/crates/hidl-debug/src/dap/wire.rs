@@ -260,7 +260,7 @@ fn prelaunch(
             let key = a["source"]["path"]
                 .as_str()
                 .or_else(|| a["source"]["name"].as_str())
-                .map(normalize_dap_path)
+                .map(paths::plain)
                 .unwrap_or_default();
             let requested: Vec<Json> = a["breakpoints"]
                 .as_array()

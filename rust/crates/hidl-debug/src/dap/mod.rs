@@ -5,11 +5,13 @@ mod guest;
 mod history;
 mod inspect;
 mod launch;
+mod paths;
 mod pump;
 mod record;
 mod run;
 mod stops;
 mod tasks;
+mod watch;
 mod wire;
 use hidl_compiler::{
     Slot,
@@ -150,7 +152,8 @@ fn unpack(v: u32) -> Option<(usize, usize, bool)> {
 enum Scope {
     Locals(usize),
     Globals(usize),
-    Children(V),
+    /// Parts of a value, which may be in the machine of a watch.
+    Children(watch::Answer),
 }
 #[derive(Clone)]
 enum Location {
@@ -200,6 +203,9 @@ struct Adapter {
     before: Option<Arc<Program>>,
     /// Whether requests come in while others are answered (`wire.rs`).
     yields: bool,
+    /// The breakpoints of files the program does not have yet, as they were
+    /// asked for, and their numbers.
+    unmet: Vec<(Json, Vec<usize>)>,
     /// Which functions have breakpoints, until those change.
     watched: Option<Arc<[bool]>>,
     /// Pauses a run where it can, from any thread.
@@ -273,6 +279,7 @@ impl Adapter {
             guest: false,
             before: None,
             yields: false,
+            unmet: vec![],
             watched: None,
             timeline: None,
             travel: None,
@@ -443,11 +450,7 @@ impl Adapter {
             .or_else(|| a["source"]["name"].as_str())
             .ok_or("source path")?;
         let files = &self.vm().program().mir().files;
-        let mut found: Vec<usize> = files
-            .iter()
-            .filter(|(_, f)| paths_match(raw, &f.path))
-            .map(|(id, _)| id.0 as usize)
-            .collect();
+        let mut found = paths::find(raw, files.values().map(|f| f.path.as_str()));
         if found.is_empty()
             && let Some(r) = a["source"]["sourceReference"].as_u64()
             && r > 0
@@ -514,16 +517,22 @@ impl Adapter {
             let mut given = ids.unwrap_or(&[]).iter().copied();
             move |this: &mut Self| given.next().unwrap_or_else(|| this.id())
         };
+        let of = |unmet: &(Json, Vec<usize>)| unmet.0["source"] == a["source"];
+        self.unmet.retain(|unmet| !of(unmet));
         let [file] = files[..] else {
             let message = if files.is_empty() {
                 "This file is not part of the program being debugged"
             } else {
                 "Ambiguous source: more than one program file has this name"
             };
-            let reported: Vec<Json> = requested
+            let reported = requested
                 .iter()
                 .map(|req| json!({"id":take_id(self),"line":req["line"],"verified":false,"message":message}))
-                .collect();
+                .collect::<Vec<Json>>();
+            if files.is_empty() && !requested.is_empty() {
+                let ids = reported.iter().filter_map(|bp| number(bp, "id").ok()).collect();
+                self.unmet.push((a.clone(), ids));
+            }
             return Ok(json!({"breakpoints":reported}));
         };
         let (all, entries) = self.code_lines(file);
@@ -756,22 +765,6 @@ pub(super) fn capabilities() -> Json {
         "exceptionBreakpointFilters":[]
     })
 }
-fn normalize_dap_path(raw: &str) -> String {
-    let trimmed = launch::program_path(raw, None).replace('\\', "/");
-    let trimmed = trimmed.strip_prefix("./").unwrap_or(&trimmed).to_owned();
-    if cfg!(windows) {
-        trimmed.to_ascii_lowercase()
-    } else {
-        trimmed
-    }
-}
-
-pub(super) fn paths_match(query: &str, file_path: &str) -> bool {
-    let q = normalize_dap_path(query);
-    let f = normalize_dap_path(file_path);
-    q == f || q.ends_with(&format!("/{f}")) || f.ends_with(&format!("/{q}"))
-}
-
 fn number(a: &Json, key: &str) -> Result<usize> {
     a[key]
         .as_u64()

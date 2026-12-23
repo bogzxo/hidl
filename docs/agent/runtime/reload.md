@@ -47,6 +47,13 @@ Ambiguous lexical identities and incompatible capture layouts reject the
 edit. Keep closure handles rooted. Resolve raw MIR function numbers again
 after a swap, as they are local to the current compiled program.
 
+`Vm::prepare_changes` takes any number of changed files and new ones at once.
+A behaviour's methods and hooks may use other variables around them than
+before. The host then makes a new instance and calls `Vm::catch_up`, which
+gives the old one the new fields, methods and hooks. `Vm::outgrown` says
+whether that is needed. The initializers of all fields run for it. Fields
+that a plain class gained start as null, as nobody knows its arguments.
+
 Finish the current entry and call `finish_tick` before `Vm::apply_reload`
 or `dap::Pump::reload`. Busy rejects publication mid-entry. A competing
 save prepared against a superseded image gives Stale. A removed function

@@ -98,7 +98,7 @@ fn old_names_say_the_new_one() {
 fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     for line in [
         "let jump = \"fire\"; this.seen = input.pressed(jump);",
-        "let sign: text = this.wanted; for one in world.query(sign) { one.enabled = false; }",
+        "let sign: text = me.name; for one in world.query(sign) { one.enabled = false; }",
         "let front = 2; me.layer = front;",
         "let jump = true; this.seen = input.pressed(actions.jump);",
     ] {
@@ -131,6 +131,9 @@ fn a_2d_document_is_checked() {
         ("origin: middle", "no 'middle'"),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
+        ("sprite2d look {}", "'sprite2d' is called 'Sprite2D'"),
+        ("Sprite2D look { SortingLayer: back }", "'SortingLayer' is called 'sorting_layer'"),
+        ("At: (0, 0)", "'At' is called 'at'"),
     ] {
         let (code, text) = check_scene("bad_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{field} {text}");
@@ -153,4 +156,22 @@ fn a_scene_without_commas_is_refused() {
     let old = "scene 2d\nentity Sign {\n  at: (0, 0)\n  Sprite2D look { tint: 0xffffff }\n}";
     let (code, text) = check_scene("commas", "", old);
     assert_eq!((code, text.matches("error[P002]").count()), (1, 1), "{text}");
+}
+
+/// What the player presses and whether a body stands has a type, so a strict project may count with it.
+#[test]
+fn what_the_functions_of_the_engine_give_has_a_type() {
+    for (line, code) in [
+        ("let walk = input.axis(move_x) * dt; this.seen = walk;", 0),
+        ("let walk = me.score * dt; this.seen = walk;", 1),
+    ] {
+        let (found, text) = check("typed", line);
+        assert_eq!(found, 0, "{text}");
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_typed");
+        let project = fs::read_to_string(root.join("project.hor")).unwrap();
+        fs::write(root.join("project.hor"), project.replace("name:", "typing: strict, name:")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!((output.status.code(), text.contains("error[P001]")), (Some(code), code == 1), "{line} {text}");
+    }
 }

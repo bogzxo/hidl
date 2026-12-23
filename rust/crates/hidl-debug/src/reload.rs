@@ -7,7 +7,7 @@ pub use hidl_runtime::vm::reload::{Error, Prepared, Report};
 
 /// Whether the running program is that of a 3D project: it holds a 3D document, as a bundle does, or it uses
 /// a name only a 3D project has.
-fn is_3d(vm: &Vm) -> bool {
+pub(crate) fn is_3d(vm: &Vm) -> bool {
     let program = vm.program().mir();
     program.host_functions.iter().any(|name| schema::NAMES_3D.contains(&name.as_str()))
         || schema::is_3d(program.files.values().map(|file| file.text.as_ref()))

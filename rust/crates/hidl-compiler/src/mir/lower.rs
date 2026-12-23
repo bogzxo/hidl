@@ -329,7 +329,7 @@ pub(crate) fn lower_symbols(
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Resolution(e.site));
     }
-    if let Some(project) = &res.project
+    if let Some(project) = res.project.as_ref().or(res.scripts.as_ref())
         && let Some(parts) = project.parts.values().find(|parts| parts.len() > 1)
     {
         return Err(LowerError::Unsupported(
@@ -414,17 +414,18 @@ pub(crate) fn lower_symbols(
     for (&fn_id, &cell_id) in &cx.class_cells {
         cell_names
             .entry(cell_id)
-            .or_insert_with(|| format!("<this:{}>", fn_id.0));
+            .or_insert_with(|| format!("<this:{}>", cx.module.functions[fn_id].name));
     }
     for (&fn_id, &cell_id) in &cx.extension_receivers {
         cell_names
             .entry(cell_id)
-            .or_insert_with(|| format!("<ext_this:{}>", fn_id.0));
+            .or_insert_with(|| format!("<ext_this:{}>", cx.module.functions[fn_id].name));
     }
     for cell_id in cx.module.cells.keys() {
         cell_names
             .entry(cell_id)
-            .or_insert_with(|| format!("<synth_cell:{}>", cell_id.0));
+            // Its number is another one as soon as something is added before it.
+            .or_insert_with(|| "<synth_cell>".into());
     }
     let names = crate::bytecode::Names {
         starts: cx.starts.unwrap_or_default(),
@@ -1108,17 +1109,21 @@ impl Body<'_, '_, '_> {
         let scope = if slot.frame != self.id.0 as usize {
             f.span
         } else {
-            self.file
-                .ast
-                .nodes
-                .iter()
-                .filter(|n| {
-                    matches!(n.kind, N::Block | N::For | N::Arm)
-                        && n.span.start <= b.site.span.start
-                        && n.span.end >= b.site.span.end
-                })
-                .min_by_key(|n| n.span.end - n.span.start)
-                .map_or(f.span, |n| n.span)
+            // Down from the function to the innermost block around it.
+            let nodes = &self.file.ast.nodes;
+            let around = |id: &NodeId| {
+                let span = nodes[*id].span;
+                span.start <= b.site.span.start && span.end >= b.site.span.end
+            };
+            let mut at = self.cx.res.frames.get(slot.frame).map(|frame| frame.owner);
+            let mut scope = f.span;
+            while let Some(id) = at {
+                if matches!(nodes[id].kind, N::Block | N::For | N::Arm) {
+                    scope = nodes[id].span;
+                }
+                at = nodes[id].children.iter().copied().find(around);
+            }
+            scope
         };
         self.cx
             .symbols
@@ -1362,13 +1367,9 @@ impl Body<'_, '_, '_> {
                     self.bind(slot, v, s)?;
                 }
             }
-            N::Let | N::Var | N::Const
-                if node.kind != N::Const
-                    || c.last().is_some_and(|&x| {
-                        ast.nodes[x].kind == N::Literal
-                            && ast.tokens_in(ast.nodes[x].span)[0].kind == K::String
-                    }) =>
-            {
+            // What runs before compiling writes the value of a constant into the
+            // source. A game does without that, and gets the value as it starts.
+            N::Let | N::Var | N::Const => {
                 if node.name.is_none() {
                     return self.destructure(id);
                 }

@@ -61,6 +61,39 @@ pub enum CompileError {
     Verify(mir::VerifyError),
     TooLarge,
 }
+impl CompileError {
+    /// What is wrong, and where if that is known.
+    pub fn problems(&self) -> Vec<(Option<crate::Site>, String)> {
+        use mir::LowerError as L;
+        match self {
+            Self::Type(all) | Self::Shape(all) => {
+                let errors = all.iter().filter(|d| d.severity.is_error());
+                let said = |d: &crate::Diagnostic| (Some(d.site), format!("{} {}", d.code, d.message));
+                errors.map(said).collect()
+            }
+            Self::Lower(L::Resolution(site)) => vec![(Some(*site), "nothing has this name".into())],
+            Self::Lower(L::Unsupported(site, why)) => vec![(Some(*site), (*why).into())],
+            Self::Lower(L::Element(site, why, _)) => vec![(Some(*site), why.clone())],
+            Self::Lower(L::Invalid(e)) | Self::Verify(e) => {
+                vec![(None, format!("the compiler made wrong code, which is its fault: {e:?}"))]
+            }
+            Self::TooLarge => vec![(None, "the program is too large".into())],
+        }
+    }
+
+    /// [`Self::problems`] as `path:line: message`.
+    pub fn lines(&self, res: &crate::Resolution<'_>) -> Vec<String> {
+        let line = |(site, why): (Option<crate::Site>, String)| match site {
+            Some(site) => {
+                let file = &res.files[site.file];
+                let before = &file.source[..file.source.floor_char_boundary(site.span.start)];
+                format!("{}:{}: {why}", file.path, 1 + before.matches('\n').count())
+            }
+            None => why,
+        };
+        self.problems().into_iter().map(line).collect()
+    }
+}
 pub type Reg = u32;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edge {
@@ -415,6 +448,15 @@ pub fn compile_gameplay(
     schema: &crate::gameplay::WorldSchema,
 ) -> Result<Program, CompileError> {
     compile_inner(res, profile, false, false, Some(schema), None)
+}
+/// [`compile_gameplay`] with the typing mode of the project the scripts are from.
+pub fn compile_gameplay_with(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    schema: &crate::gameplay::WorldSchema,
+    mode: crate::types::TypingMode,
+) -> Result<Program, CompileError> {
+    compile_inner(res, profile, false, false, Some(schema), Some(mode))
 }
 /// Opt in to debugger-only live source bindings and stable registers.
 pub fn compile_debug(res: &crate::Resolution<'_>) -> Result<Program, CompileError> {

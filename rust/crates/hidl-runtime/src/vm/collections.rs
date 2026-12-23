@@ -262,6 +262,25 @@ impl Vm {
             done => done,
         }
     }
+    /// Writes an element or a field as a script does, checks included. A number
+    /// counts as one written out in the source.
+    #[cfg(feature = "debugger")]
+    pub fn debug_put(&mut self, target: Value, key: Value, value: Value) -> Result<()> {
+        let written = written(&value);
+        self.put_given(target, key, value, written)
+    }
+    /// `value` as a variable of the module can have it.
+    #[cfg(feature = "debugger")]
+    pub fn debug_fit(&self, global: hidl_compiler::mir::Global, value: Value) -> Result<Value> {
+        let ty = self.program.mir().globals.get(global).ok_or(Reason::Invalid)?.ty;
+        let Err(why) = self.guard(&value, ty) else {
+            return Ok(value);
+        };
+        match written(&value) {
+            Some(bits) => fitting(why, bits),
+            None => Err(why),
+        }
+    }
     /// Why a field of an instance can not have a value, if it is declared with
     /// a type that says so.
     fn check_field(&self, h: Handle<crate::Object>, name: &str, value: &Value) -> Result<()> {
@@ -446,9 +465,20 @@ impl Vm {
     }
 }
 
+/// The bits of a number as [`fitting`] wants them.
+#[cfg(feature = "debugger")]
+pub(super) fn written(value: &Value) -> Option<(u32, u64)> {
+    let long = match *value {
+        Value::Int(n) => n as f64,
+        Value::F64(n) => n,
+        _ => return None,
+    };
+    Some(((long as f32).to_bits(), long.to_bits()))
+}
+
 /// A number written out in the source as what could not take it wants it. Gives
 /// `why` back if that is no float.
-fn fitting(why: Reason, (short, long): (u32, u64)) -> Result<Value> {
+pub(super) fn fitting(why: Reason, (short, long): (u32, u64)) -> Result<Value> {
     let (Reason::Boundary { expected, .. } | Reason::Field { expected, .. }) = why else {
         return Err(why);
     };

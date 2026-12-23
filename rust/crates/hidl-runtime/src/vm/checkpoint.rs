@@ -8,6 +8,11 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+type HostSide = (
+    Vec<Export>,
+    Vec<(&'static str, Kind, Handle<Closure>)>,
+    Option<Handle<Object>>,
+);
 type Checked<T> = std::result::Result<T, Trap>;
 
 /// Owned, immutable in-memory snapshot of a quiescent [`Vm`] at a tick boundary.
@@ -74,28 +79,7 @@ impl Vm {
         if self.staged_bytes.is_some() {
             return Err(Trap::Busy);
         }
-        let exports = self
-            .bindings
-            .checkpoint_exports()
-            .ok_or(Trap::InvalidProgram)?;
-        if self.heap.root_count() != self.hosts.0.len() + usize::from(self.core.is_some()) {
-            return Err(Trap::InvalidProgram);
-        }
-        let mut hosts = Vec::with_capacity(self.hosts.0.len());
-        for &(name, kind, _export_id, ref root) in self.hosts.0.values() {
-            if !exports.iter().any(|e| e.name() == name && e.kind() == kind) {
-                return Err(Trap::InvalidProgram);
-            }
-            self.heap.closure(root.handle())?;
-            hosts.push((name, kind, root.handle()));
-        }
-        let core = match &self.core {
-            Some(root) => {
-                self.heap.object(root.handle())?;
-                Some(root.handle())
-            }
-            None => None,
-        };
+        let (exports, hosts, core) = self.host_side()?;
         Ok(Checkpoint {
             heap: self.heap.snapshot(),
             program: self.program.clone(),
@@ -125,6 +109,71 @@ impl Vm {
             #[cfg(feature = "vm-stats")]
             stats: self.stats,
         })
+    }
+
+    /// What the host gave this machine, as far as another one can have it too.
+    fn host_side(&self) -> Checked<HostSide> {
+        let exports = self
+            .bindings
+            .checkpoint_exports()
+            .ok_or(Trap::InvalidProgram)?;
+        if self.heap.root_count() != self.hosts.0.len() + usize::from(self.core.is_some()) {
+            return Err(Trap::InvalidProgram);
+        }
+        let mut hosts = Vec::with_capacity(self.hosts.0.len());
+        for &(name, kind, _export_id, ref root) in self.hosts.0.values() {
+            if !exports.iter().any(|e| e.name() == name && e.kind() == kind) {
+                return Err(Trap::InvalidProgram);
+            }
+            self.heap.closure(root.handle())?;
+            hosts.push((name, kind, root.handle()));
+        }
+        let core = match &self.core {
+            Some(root) => {
+                self.heap.object(root.handle())?;
+                Some(root.handle())
+            }
+            None => None,
+        };
+        Ok((exports, hosts, core))
+    }
+
+    /// A machine for a question about this one, which may be in the middle of a
+    /// call. It has the same values and functions, and whatever it does with
+    /// them stays with it. It has no frames, timers or tasks.
+    #[cfg(feature = "debugger")]
+    pub fn aside(&self, limits: Limits) -> Checked<Vm> {
+        let (exports, hosts, core) = self.host_side()?;
+        let mut vm = Vm::from_shared_arc(self.newest_program().clone(), limits)?;
+        self.heap.snapshot().install(&mut vm.heap);
+        vm.unit_context = self.unit_context;
+        vm.globals.clone_from(&self.globals);
+        vm.functions.clone_from(&self.functions);
+        vm.initialized = vm.program.mir().initializers.len();
+        vm.give_host_side(&exports, &hosts, core)?;
+        Ok(vm)
+    }
+
+    fn give_host_side(
+        &mut self,
+        exports: &[Export],
+        hosts: &[(&'static str, Kind, Handle<Closure>)],
+        core: Option<Handle<Object>>,
+    ) -> Checked<()> {
+        for &export in exports {
+            self.bindings
+                .install(export)
+                .map_err(|_| Trap::InvalidProgram)?;
+        }
+        for &(name, kind, h) in hosts {
+            let export_id = self.bindings.resolve_id(name).ok_or(Trap::InvalidProgram)?;
+            let root = self.heap.root(h)?;
+            self.hosts
+                .0
+                .insert(h.key.slot, (name, kind, export_id, root));
+        }
+        self.core = core.map(|h| self.heap.root(h)).transpose()?;
+        Ok(())
     }
 
     /// Whether `checkpoint` belongs to this VM's world identity.
@@ -197,18 +246,7 @@ impl Checkpoint {
         {
             vm.stats = self.stats;
         }
-        for &export in &self.exports {
-            vm.bindings
-                .install(export)
-                .map_err(|_| Trap::InvalidProgram)?;
-        }
-        for &(name, kind, h) in &self.hosts {
-            let export_id = vm.bindings.resolve_id(name).ok_or(Trap::InvalidProgram)?;
-            vm.hosts
-                .0
-                .insert(h.key.slot, (name, kind, export_id, vm.heap.root(h)?));
-        }
-        vm.core = self.core.map(|h| vm.heap.root(h)).transpose()?;
+        vm.give_host_side(&self.exports, &self.hosts, self.core)?;
         Ok(vm)
     }
 

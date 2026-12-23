@@ -585,7 +585,7 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
     if a.shapes.is_empty() {
         return (a, missing);
     }
-    if part.is_some() || res.project.is_some() {
+    if part.is_some() || res.project.is_some() || res.scripts.is_some() {
         for r in &res.references {
             if let crate::Access::Global(slot) = r.access
                 && let Some(&index) = names.get(&(slot.frame, res.binding(slot).name.clone()))

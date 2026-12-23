@@ -142,6 +142,17 @@ impl Recipe {
                     | "keep"
                     | "uses"
                     | "rust_plugins"
+                    // What an editor keeps with the project, for its own windows.
+                    | "authors"
+                    | "icon"
+                    | "profile"
+                    | "timeline_ticks"
+                    | "digest_every"
+                    | "theme"
+                    | "assets"
+                    | "locales"
+                    | "capabilities"
+                    | "window"
             ) {
                 return Err(invalid(
                     input.path,

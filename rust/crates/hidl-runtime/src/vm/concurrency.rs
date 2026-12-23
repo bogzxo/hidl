@@ -388,18 +388,16 @@ impl Vm {
         else {
             return Err(Trap::OutOfBounds);
         };
-        // A list crosses to a worker frozen. A parameter declared `list<T>` is
-        // an ordinary list, so the worker gets a copy of its own.
+        // What isn't a plain value crosses to a worker frozen. A parameter that
+        // declares its type holds an ordinary value, so the worker gets a copy
+        // of its own.
         let mut args = args.to_vec();
         for (arg, ty) in args.iter_mut().zip(&f.params) {
-            if let (&mut Value::Frozen(h), Type::List(_)) = (&mut *arg, ty) {
+            if let &mut Value::Frozen(h) = &mut *arg
+                && !matches!(ty, Type::Dynamic | Type::Frozen)
+            {
                 let frozen = self.heap.frozen(h)?.clone();
-                if matches!(
-                    frozen.segment.node(frozen.root),
-                    Some(FrozenNode::List { .. })
-                ) {
-                    *arg = frozen.thaw(&mut self.heap)?;
-                }
+                *arg = frozen.thaw(&mut self.heap)?;
             }
         }
         let result = self.enter(fn_id, &args, None)?;

@@ -145,13 +145,9 @@ const PROJECT: &[Key] = &[
     (
         "tick_rate",
         "60",
-        "How often the game is worked out in a second, whatever the screen does.",
+        "Nothing reads this one yet. The `tick_rate` in the settings of a scene says how often the game is worked out in a second.",
     ),
-    (
-        "workers",
-        "4",
-        "How many threads the game works on at once.",
-    ),
+    ("workers", "4", "Nothing reads it yet."),
     (
         "layers",
         "[]",
@@ -179,6 +175,57 @@ const PROJECT: &[Key] = &[
         "rust_plugins",
         "[]",
         "Parts of the project that are written in Rust.",
+    ),
+    // What Hex writes for its own window.
+    (
+        "authors",
+        "\"\"",
+        "Only the project window of Hex reads it. Who made it.",
+    ),
+    (
+        "icon",
+        "\"\"",
+        "Only the project window of Hex reads it. A picture for the project.",
+    ),
+    (
+        "theme",
+        "\"\"",
+        "Only the project window of Hex reads it. The colours for its windows.",
+    ),
+    (
+        "profile",
+        "debug_vm",
+        "Only the project window of Hex reads it. How it is run.",
+    ),
+    (
+        "timeline_ticks",
+        "1200",
+        "Only the project window of Hex reads it. How far back the timeline goes.",
+    ),
+    (
+        "digest_every",
+        "1",
+        "Only the project window of Hex reads it. How often a recording notes its state.",
+    ),
+    (
+        "assets",
+        "\"\"",
+        "Only the project window of Hex reads it. Where its files are. What a game ships with is found by itself, and `keep` adds to it.",
+    ),
+    (
+        "locales",
+        "\"\"",
+        "Only the project window of Hex reads it. Where its translations are.",
+    ),
+    (
+        "capabilities",
+        "{}",
+        "Only the project window of Hex reads it. What the program may do. What counts for a program is `uses`.",
+    ),
+    (
+        "window",
+        "{}",
+        "Only the project window of Hex reads it. The size and title of its first window. What counts is what the script opens.",
     ),
 ];
 const TYPING: &[Key] = &[

@@ -411,7 +411,7 @@ fn run(inputs: &Inputs) -> Report {
         if c.id == "macros" {
             assert_eq!(gap, Some("Syntax,Syntax,Syntax,Syntax,path,Syntax,ident"));
             // Prelude resolves the macro vocabulary; lowering is the next limit.
-            gap = Some("unsupported statement or declaration");
+            gap = Some("unsupported prefix operation");
         }
         if c.id == "references" {
             assert_eq!(
