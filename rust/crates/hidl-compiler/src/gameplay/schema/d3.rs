@@ -304,6 +304,8 @@ pub static D3: EngineSchema = EngineSchema {
                 field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings."),
                 field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to the renderer's settings."),
                 field("detail_distance", "float", "0", "Metres from which on meshes get coarser with the distance. 0 leaves it to the renderer's settings."),
+                field("wind_strength", "float", "0", "How strong the wind is that plants sway in, from 0 for none to 1 for a storm."),
+                field("wind_direction", "float", "0", "Where the wind blows to, in degrees around the y axis. 0 is along x, 90 along z."),
             ],
         },
         Component {
