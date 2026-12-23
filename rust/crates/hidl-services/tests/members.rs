@@ -290,10 +290,10 @@ fn a_call_says_what_it_takes() {
     assert_eq!((label.as_str(), active), ("hurt(by: int): bool", 0));
     assert!(documentation.contains("Takes some away."));
     assert_eq!(
-        help("math.clamp([1, 2].length, |);").0,
-        "core.math.clamp(x: float, lo: float, hi: float): float"
+        help("math.pow([1, 2].length, |);").0,
+        "core.math.pow(x: float, y: float): float"
     );
-    assert_eq!(help("math.clamp([1, 2].length, |);").2, 1);
+    assert_eq!(help("math.pow([1, 2].length, |);").2, 1);
 }
 
 #[test]

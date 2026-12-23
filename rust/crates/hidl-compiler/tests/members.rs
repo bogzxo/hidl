@@ -157,7 +157,6 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
     for body in [
         "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.anything; }",
         "func test(o: dynamic) { let xs = o.items; xs.remove_at(0); xs?.first(); }",
-        "func test() { print(core.json.anything); }",
     ] {
         let found = errors(body, TypingMode::Checked).1;
         assert!(found.is_empty(), "{body}\n{found:?}");

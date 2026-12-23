@@ -24,7 +24,7 @@ fn type_name(name: &str, effects: &[&'static str]) -> Option<&'static str> {
 }
 
 // Built-in prelude values, constructors, and standard library modules.
-const BUILTINS: &[&str] = &[
+pub(crate) const BUILTINS: &[&str] = &[
     "layer",
     "core",
     "math",
@@ -267,6 +267,8 @@ pub(crate) fn resolve_file(
     let top = std::mem::take(&mut walk.top);
     out.file_scopes[i] = top;
     crate::absent::check(&out.files, i, &mut out.errors);
+    let mistakes = crate::library::mistakes(&out.files[i].ast, i, &out.references);
+    out.errors.extend(mistakes);
 }
 
 enum Job {

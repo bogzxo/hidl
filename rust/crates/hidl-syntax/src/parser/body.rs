@@ -216,6 +216,10 @@ impl<'a> Parser<'a> {
                         && matches!(self.look(i), ":" | "=>" | "<=>"))
                 {
                     let name = if computed {
+                        self.error(
+                            "P007",
+                            "A name that is worked out can't stand in braces. Write `entries[name] = value;` behind it",
+                        );
                         let open = self.bump();
                         self.expr();
                         self.close("]", open);

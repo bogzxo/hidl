@@ -10,7 +10,7 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
         "func draw(value: int) { let frozen_value = value; return frozen_value; }\n",
         "let config = { missing_key: unknownCall(), world: world };\n",
         "let sprite = assets.hero; let bad = assets.unknown;\n",
-        "let output = sys.fs.read(\"asset\"); let duration = 12fr;",
+        "let output = fs.read_text(\"asset\"); let duration = 12fr;",
     );
     analysis.set_file(path, source).unwrap();
     analysis.knowledge_mut().assets.push(AssetEntry {
@@ -58,6 +58,6 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
         Some("worldScope"),
     );
     assert_kind("assets.hero", "assets.".len(), "asset", None);
-    assert_kind("sys.fs.read", "sys.fs.".len(), "function", Some("effect"));
+    assert_kind("fs.read_text", "fs.".len(), "function", None);
     assert_kind("12fr", 0, "unit", None);
 }

@@ -21,6 +21,8 @@ libm = { version = "=0.2.16", default-features = false, features = ["force-soft-
 [dev-dependencies]
 hidl-aot = { path = "../hidl-aot" }
 hidl-native = { path = "../hidl-native" }
+# Runs the waiting of the worker pool in every order.
+loom = "0.7"
 
 [lints]
 workspace = true

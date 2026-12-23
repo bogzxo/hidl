@@ -409,6 +409,40 @@ mod tests {
     }
 
     #[test]
+    fn a_host_is_told_which_watched_lists_changed() {
+        let mut heap = Heap::with_limit(1 << 16).unwrap();
+        let [a, b] = [(); 2].map(|()| heap.alloc_list().unwrap());
+        for list in [a, b, a] {
+            heap.push(list, Value::Int(1)).unwrap();
+        }
+        let told = |heap: &mut Heap| {
+            let mut slots = Vec::new();
+            heap.take_touched(|slot| slots.push(slot));
+            slots
+        };
+        heap.push(a, Value::Int(3)).unwrap();
+        assert!(!heap.is_list_watched(a) && told(&mut heap).is_empty());
+        heap.watch_list(b).unwrap();
+        for change in 0..5 {
+            heap.watch_list(a).unwrap();
+            assert!(heap.is_list_watched(a) && told(&mut heap).is_empty());
+            match change {
+                0 => heap.push(a, Value::Int(4)).unwrap(),
+                1 => drop(heap.pop(a).unwrap()),
+                2 => heap.list_set(a, 0, Value::Int(9)).unwrap(),
+                3 => drop(heap.remove_at(a, 0).unwrap()),
+                _ => heap.list_slice_mut(a).unwrap()[0] = Value::Int(7),
+            }
+            assert!(!heap.is_list_watched(a), "{change}");
+            assert_eq!(told(&mut heap), [a.to_bits().0 as u32], "{change}");
+        }
+        // Nobody can say what a restored heap has in common with the one before.
+        let before = heap.snapshot();
+        heap.restore(&before).unwrap();
+        assert!(!heap.is_list_watched(b));
+    }
+
+    #[test]
     fn a_host_is_told_which_watched_objects_changed() {
         let mut heap = Heap::with_limit(1 << 16).unwrap();
         let [a, b, c] = [(); 3].map(|()| heap.alloc_object().unwrap());

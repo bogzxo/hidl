@@ -192,6 +192,17 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let at=s.find(text(a,1)?).map(|at|s[..at].chars().count() as i64);
         Ok(V::Int(at.unwrap_or(-1)))
     },
+    "text.int"(value:"text")->"int"=>|_,a|{
+        let n=text(a,0)?.trim().parse().map_err(|_|Error::Data("no whole number in this text"))?;
+        Ok(V::Int(n))
+    },
+    "text.float"(value:"text")->"float"=>|_,a|{
+        // The parser of Rust knows `inf` and `nan` as well.
+        let value=text(a,0)?.trim();
+        let digits=value.trim_start_matches(['+','-']).starts_with(|c:char|c.is_ascii_digit()||c=='.');
+        let n:Option<f64>=value.parse().ok().filter(|_|digits);
+        Ok(V::F64(n.ok_or(Error::Data("no number in this text"))?))
+    },
     "text.split"(value:"text",separator:"text")->"list"=>split,
     "text.join"(items:"list",separator:"text")->"text"=>join,
     "list.slice"(value:"list",start:"int",end:"int")->"list"=>|h,a|{

@@ -484,11 +484,10 @@ impl Heap {
     /// Remove and return the element at `index`, `None` when out of bounds.
     pub fn remove_at(&mut self, handle: Handle<List>, index: usize) -> Result<Option<Value>, Trap> {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
-        let data = &mut self.state.slabs.lists[row].data;
-        if index >= data.len() {
+        if index >= self.state.slabs.lists[row].data.len() {
             return Ok(None);
         }
-        let value = data.remove(index);
+        let value = self.list_at(row, handle).remove(index);
         self.state.used = self.adjust(size_of::<Value>() + value.extra(), 0)?;
         Ok(Some(value))
     }
@@ -799,15 +798,48 @@ impl Heap {
         row.is_ok_and(|row| self.state.slabs.objects[row].data.4 & WATCHED != 0)
     }
 
-    /// The handle slots of the objects that changed since they were last watched,
+    /// The next change to the elements of `list` is told by
+    /// [`Self::take_touched`], as [`Self::watch`] does for the fields of an
+    /// object. It says nothing about what the elements refer to.
+    pub fn watch_list(&mut self, list: Handle<List>) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::List, list.key)?;
+        if self.state.slabs.lists[row].watched != self.branch {
+            self.state.slabs.lists[row].watched = self.branch;
+        }
+        Ok(())
+    }
+
+    /// Whether `list` is as it was when it was last watched. A restored heap
+    /// doesn't know.
+    pub fn is_list_watched(&self, list: Handle<List>) -> bool {
+        let row = self.state.table.lookup(Kind::List, list.key);
+        row.is_ok_and(|row| self.state.slabs.lists[row].watched == self.branch)
+    }
+
+    /// The elements of a list that is about to change.
+    #[inline]
+    fn list_at(&mut self, row: usize, list: Handle<List>) -> &mut Vec<Value> {
+        let row = &mut self.state.slabs.lists[row];
+        if row.watched != 0 {
+            row.watched = 0;
+            self.touched.push(list.key);
+        }
+        &mut row.data
+    }
+
+    /// The handle slots of the objects and lists that changed since they were last watched,
     /// some of them maybe more than once.
     pub fn take_touched(&mut self, mut tell: impl FnMut(u32)) {
         let mut touched = std::mem::take(&mut self.touched);
         for key in touched.drain(..) {
-            let row = self.state.table.lookup(Kind::Object, key);
-            let watched = |row: usize| self.state.slabs.objects[row].data.4 & WATCHED != 0;
+            let table = &self.state.table;
+            let slabs = &self.state.slabs;
+            let object = table.lookup(Kind::Object, key);
+            let list = table.lookup(Kind::List, key);
             // Whoever watches it again has seen the change.
-            if !row.is_ok_and(watched) {
+            if !object.is_ok_and(|row| slabs.objects[row].data.4 & WATCHED != 0)
+                && !list.is_ok_and(|row| slabs.lists[row].watched == self.branch)
+            {
                 tell(key.slot);
             }
         }
@@ -1225,7 +1257,7 @@ impl Heap {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
         self.validate(&value)?;
         let used = self.adjust(0, size_of::<Value>() + value.extra())?;
-        let list = &mut self.state.slabs.lists[row].data;
+        let list = self.list_at(row, handle);
         list.try_reserve(1)?;
         list.push(value.clone());
         self.state.used = used;
@@ -1236,7 +1268,7 @@ impl Heap {
     /// Remove and return the last element, `None` when there is none.
     pub fn pop(&mut self, handle: Handle<List>) -> Result<Option<Value>, Trap> {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
-        let Some(value) = self.state.slabs.lists[row].data.pop() else {
+        let Some(value) = self.list_at(row, handle).pop() else {
             return Ok(None);
         };
         self.state.used = self.adjust(size_of::<Value>() + value.extra(), 0)?;
@@ -1249,7 +1281,7 @@ impl Heap {
     #[inline]
     pub fn list_slice_mut(&mut self, handle: Handle<List>) -> Result<&mut [Value], Trap> {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
-        Ok(&mut self.state.slabs.lists[row].data)
+        Ok(self.list_at(row, handle))
     }
 
     pub fn list_set(
@@ -1265,7 +1297,7 @@ impl Heap {
             .get(index)
             .ok_or(Trap::OutOfBounds)?;
         self.state.used = self.adjust(old.extra(), value.extra())?;
-        self.state.slabs.lists[row].data[index] = value.clone();
+        self.list_at(row, handle)[index] = value.clone();
         self.write_barrier(handle.key.slot, &value);
         Ok(())
     }

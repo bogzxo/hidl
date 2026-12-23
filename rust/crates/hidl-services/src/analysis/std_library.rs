@@ -87,6 +87,14 @@ const TEXTS: &[(&str, &str)] = &[
         "format.render",
         "Puts the values into the `{}` of the template, in their order.",
     ),
+    (
+        "text.int",
+        "The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none.",
+    ),
+    (
+        "text.float",
+        "The number written in the text, with or without a point.",
+    ),
     ("text.length", "How many letters the text has."),
     (
         "text.trim",
