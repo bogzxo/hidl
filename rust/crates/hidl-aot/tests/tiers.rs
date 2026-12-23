@@ -34,6 +34,8 @@ mod routes;
 mod spatial;
 #[path = "tiers/waits.rs"]
 mod waits;
+#[path = "tiers/workers.rs"]
+mod workers;
 
 /// What a game's host gives its scripts.
 fn prepare(vm: &mut Vm, math: bool) {

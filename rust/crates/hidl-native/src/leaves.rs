@@ -117,9 +117,7 @@ pub(crate) fn leaves(f: &Function, block: Block, from: usize) -> Option<usize> {
         })
     };
     let at = insts[from..].iter().position(|&i| match f.insts[i].op {
-        Op::TryYield | Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn | Op::ParMap(_) => {
-            true
-        }
+        Op::TryYield | Op::TryEnter | Op::SpawnThread(_) | Op::SpawnThreadDyn => true,
         Op::Wait | Op::WaitWithin => awaited(i),
         _ => false,
     });

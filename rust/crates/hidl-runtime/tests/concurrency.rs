@@ -849,3 +849,78 @@ fn finished_tasks_are_forgotten() {
     assert!(vm.task_status(first.unwrap()).is_none());
     assert!(vm.task_replay_log().len() < 9000);
 }
+
+/// What a task does not manage is told to whoever waits for it.
+#[test]
+fn a_fault_on_another_thread_is_not_swallowed() {
+    let mut vm = build_vm(
+        r#"
+        thread func far(n: int): int { let xs: list<int> = [1, 2, 3]; xs[n] }
+        func safe(n: int): int { try await far(n) else -1 }
+        func each(xs: dynamic): dynamic { par map(xs, (x: int) => 12 / x) }
+        "#,
+    );
+    let safe = vm.program().lookup("main.hor", "safe").unwrap();
+    for (n, expected) in [(1, 2), (3, -1), (2, 3)] {
+        assert!(matches!(vm.call(safe, &[Value::Int(n)]), Err(Trap::Suspended(_))));
+        let mut given = None;
+        let start = Instant::now();
+        while given.is_none() && start.elapsed() < Duration::from_secs(10) {
+            vm.drain_completed_tasks_with(1, |_| None, |_, result| given = Some(result))
+                .unwrap();
+        }
+        assert_eq!(given, Some(Ok(Value::Int(expected))), "{n}");
+        assert!(vm.fault().is_none());
+    }
+    let each = vm.program().lookup("main.hor", "each").unwrap();
+    let list = |vm: &mut Vm, xs: &[i64]| {
+        let xs = xs.iter().map(|&x| Value::Int(x)).collect();
+        Value::List(vm.heap_mut().list_from(xs).unwrap())
+    };
+    let xs = list(&mut vm, &[3, 0, 4]);
+    let _ = vm.call(each, &[xs]);
+    let fault = vm.fault().expect("a division by zero");
+    assert_eq!(fault.reason, hidl_runtime::vm::Reason::Zero(12, 0));
+    vm.abandon();
+    let xs = list(&mut vm, &[3, 4]);
+    let given = vm.call(each, &[xs]);
+    assert!(matches!(given, Ok(Value::List(_))), "{given:?}");
+    assert!(vm.fault().is_none());
+}
+
+/// A thread that did a task before starts the next one like the first.
+#[test]
+fn every_task_finds_what_the_file_sets() {
+    let mut vm = build_vm(
+        r#"
+        let step: f32 = 0.25;
+        let sizes: list<int> = [4, 5, 6];
+        class Crate(n: int) { var own: int = n; func wide(): int { this.own + sizes[0] } }
+        func wide(n: int): int { let b = Crate(n); b.wide() }
+        thread func size(n: int): int { sizes[n] }
+        thread func scaled(n: int): f32 { step * n as f32 }
+        thread func made(n: int): int { wide(n) }
+        thread func twice(n: int): int { sizes.push(n); sizes.length }
+        "#,
+    );
+    vm.set_worker_threads(1);
+    for _ in 0..3 {
+        for (name, expected) in [
+            ("size", PortableValue::Int(5)),
+            ("scaled", PortableValue::F32(0.25)),
+            ("made", PortableValue::Int(5)),
+            ("twice", PortableValue::Int(4)),
+        ] {
+            let id = vm.program().lookup("main.hor", name).unwrap();
+            let Value::Task(h) = vm.spawn_task_fn(id, &[Value::Int(1)]).unwrap() else {
+                panic!("a task")
+            };
+            let task = vm.heap().task(h).unwrap().id;
+            vm.wait_and_drain_tasks(&[task], Duration::from_secs(10)).unwrap();
+            match vm.task_status(task) {
+                Some(TaskStatus::Completed(v)) => assert_eq!(*v, expected, "{name}"),
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+    }
+}

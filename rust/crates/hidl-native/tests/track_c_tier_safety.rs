@@ -63,8 +63,11 @@ fn track_c_ops_fallback_cleanly_under_jit_with_i1_equivalence() {
     let scalar_id = program.lookup("c7.hor", "scalar_add").unwrap();
     assert!(jit.unsupported(scalar_id).is_none());
 
-    // 3. Functions containing Track C ops are cleanly reported as unsupported (VM fallback).
-    for name in ["worker_buf", "make_tasks", "await_with_timeout", "run_par"] {
+    // 3. What a worker runs compiles as well. Functions that start tasks, wait
+    // in a `try` or have an untyped parameter are reported (VM fallback).
+    let worker = program.lookup("c7.hor", "worker_buf").unwrap();
+    assert_eq!(jit.unsupported(worker), None);
+    for name in ["make_tasks", "await_with_timeout", "run_par"] {
         let id = program.lookup("c7.hor", name).unwrap();
         assert!(
             jit.unsupported(id).is_some(),

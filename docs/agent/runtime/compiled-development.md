@@ -317,11 +317,17 @@ executions and allocations with those of the interpreter after each call.
 The heat of the debugger is another one. It counts how often a line was entered
 from another one, which only the machine that follows every instruction knows.
 
+**Other threads.** A `thread func` and the body of `par for` and `par map` run
+in the code of the machine that gives the work (`WorkerPool::set_native`). The
+tier is shared, everything it works on belongs to the worker's own machine. A
+machine starts each task with nothing, so it runs the initializers the function
+may read from, and no others (`vm/reach.rs`). A fault in a task fails the task,
+and one in `par map` is the fault of the caller at that place.
+
 **Waiting (5).** A function that may wait compiles, and so does everything that
 calls it.
 
-- `await` of a time, `try`, starting a task and `par for` belong to the
-  interpreter. The function compiles up to them and hands its frame over there
+- `await` of a time, `try` and starting a task belong to the interpreter. The function compiles up to them and hands its frame over there
   (`leaves.rs`). It has a body of its own for that, which ends at such an
   instruction and reads all the interpreter still needs. A function that gets
   there on every call has nothing to gain and stays in the interpreter.

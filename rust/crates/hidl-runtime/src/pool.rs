@@ -5,10 +5,11 @@ use crate::{
     Vm,
     portable::PortableValue,
     task::{PAR_CHUNK_SIZE, TaskId, par_random_u64},
-    vm::Limits,
+    vm::{Limits, Reason, native::NativeTier},
 };
 use hidl_compiler::{Program, mir::FnId};
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     sync::{
         Arc, Condvar, Mutex,
@@ -54,7 +55,7 @@ enum WorkItem {
         tick_seed: u64,
         loop_id: u64,
         limits: Limits,
-        out: Arc<Mutex<Vec<(usize, Result<Vec<PortableValue>, String>)>>>,
+        out: Arc<Mutex<Vec<(usize, Result<Vec<PortableValue>, Option<Reason>>)>>>,
         done: Arc<(Mutex<usize>, Condvar)>,
     },
 }
@@ -72,6 +73,8 @@ struct PoolShared {
     /// The host's stateless effects, installed in every isolate.
     #[cfg(feature = "bindings")]
     effects: Mutex<Vec<crate::bindings::Export>>,
+    /// The compiled code of the machine that gives the work.
+    native: Mutex<Vec<Arc<dyn NativeTier>>>,
 }
 
 /// Fixed-size pool of worker threads, each reusing its own private [`Vm`] isolate.
@@ -79,6 +82,8 @@ pub struct WorkerPool {
     threads: usize,
     shared: Arc<PoolShared>,
     handles: Vec<JoinHandle<()>>,
+    /// The machine of the thread that gives the work, for its part of it.
+    own: RefCell<Option<Box<Vm>>>,
 }
 
 impl WorkerPool {
@@ -94,6 +99,7 @@ impl WorkerPool {
             active: Mutex::new(Vec::new()),
             #[cfg(feature = "bindings")]
             effects: Mutex::new(Vec::new()),
+            native: Mutex::new(Vec::new()),
         });
         let mut handles = Vec::with_capacity(count);
         for worker_idx in 0..count {
@@ -108,6 +114,7 @@ impl WorkerPool {
             threads: count,
             shared,
             handles,
+            own: RefCell::default(),
         }
     }
 
@@ -135,6 +142,12 @@ impl WorkerPool {
             .effects
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = effects;
+    }
+
+    /// Run work submitted from now on in this code, as far as it is of the same
+    /// program.
+    pub(crate) fn set_native(&self, tiers: Vec<Arc<dyn NativeTier>>) {
+        *self.shared.native.lock().unwrap_or_else(|e| e.into_inner()) = tiers;
     }
 
     /// Snapshot currently executing worker tasks for DAP `threads`.
@@ -193,7 +206,7 @@ impl WorkerPool {
         tick_seed: u64,
         loop_id: u64,
         limits: Limits,
-    ) -> Result<Vec<PortableValue>, String> {
+    ) -> Result<Vec<PortableValue>, Option<Reason>> {
         let total = items.len();
         if total == 0 {
             return Ok(Vec::new());
@@ -203,7 +216,7 @@ impl WorkerPool {
 
         // Single-thread or single-chunk fast path runs inline with identical chunk math.
         if self.threads <= 1 || chunk_count == 1 {
-            let mut isolate: Option<Vm> = None;
+            let mut isolate = self.own.borrow_mut();
             let mut results = Vec::with_capacity(total);
             for chunk_idx in 0..chunk_count {
                 let start = chunk_idx * PAR_CHUNK_SIZE;
@@ -248,10 +261,9 @@ impl WorkerPool {
         self.shared.wake.notify_all();
 
         let last_start = (chunk_count - 1) * PAR_CHUNK_SIZE;
-        let mut local_isolate: Option<Vm> = None;
         let last_res = run_par_chunk_on_isolate(
             &self.shared,
-            &mut local_isolate,
+            &mut self.own.borrow_mut(),
             &program,
             fn_id,
             &shared_items,
@@ -309,7 +321,7 @@ impl Drop for WorkerPool {
 
 fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
     // Each worker OS thread lazily owns and reuses a private `Vm` isolate!
-    let mut isolate: Option<Vm> = None;
+    let mut isolate: Option<Box<Vm>> = None;
     loop {
         let item = {
             let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -422,7 +434,7 @@ fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
 
 fn ensure_isolate<'a>(
     shared: &PoolShared,
-    slot: &'a mut Option<Vm>,
+    slot: &'a mut Option<Box<Vm>>,
     program: &Arc<Program>,
     limits: Limits,
 ) -> Result<&'a mut Vm, String> {
@@ -432,7 +444,7 @@ fn ensure_isolate<'a>(
     if !matches {
         let mut vm = Vm::from_shared_arc(program.clone(), limits).map_err(|e| e.to_string())?;
         vm.mark_worker_isolate();
-        *slot = Some(vm);
+        *slot = Some(Box::new(vm));
     } else {
         slot.as_mut().unwrap().reset_isolate_for_task();
     }
@@ -447,15 +459,19 @@ fn ensure_isolate<'a>(
         // A reused isolate has them already.
         let _ = vm.bindings_mut().install(effect);
     }
-    #[cfg(not(feature = "bindings"))]
-    let _ = shared;
+    let tiers = shared
+        .native
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    vm.adopt_native(&tiers);
     Ok(vm)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn execute_task_on_isolate(
     shared: &PoolShared,
-    slot: &mut Option<Vm>,
+    slot: &mut Option<Box<Vm>>,
     program: &Arc<Program>,
     fn_id: FnId,
     args: Vec<PortableValue>,
@@ -509,7 +525,7 @@ fn execute_task_on_isolate(
 #[allow(clippy::too_many_arguments)]
 fn run_par_chunk_on_isolate(
     shared: &PoolShared,
-    slot: &mut Option<Vm>,
+    slot: &mut Option<Box<Vm>>,
     program: &Arc<Program>,
     fn_id: FnId,
     items: &[PortableValue],
@@ -517,8 +533,8 @@ fn run_par_chunk_on_isolate(
     tick_seed: u64,
     loop_id: u64,
     limits: Limits,
-) -> Result<Vec<PortableValue>, String> {
-    let vm = ensure_isolate(shared, slot, program, limits)?;
+) -> Result<Vec<PortableValue>, Option<Reason>> {
+    let vm = ensure_isolate(shared, slot, program, limits).map_err(|_| None)?;
     let mut results = Vec::with_capacity(range.len());
     for idx in range {
         // Counter-based deterministic per-element RNG seed (bit-identical across 1/4/16 threads!).
@@ -527,14 +543,11 @@ fn run_par_chunk_on_isolate(
         let arg = items[idx]
             .clone()
             .into_heap(vm.heap_mut())
-            .map_err(|e| e.to_string())?;
-        let val = vm.call_worker_fn(fn_id, &[arg]).map_err(|e| {
-            vm.fault()
-                .map(|f| format!("{:?}", f.reason))
-                .unwrap_or_else(|| e.to_string())
-        })?;
-        let out =
-            PortableValue::extract_from_worker(vm.heap_mut(), &val).map_err(|e| e.to_string())?;
+            .map_err(|_| None)?;
+        let val = vm
+            .call_worker_fn(fn_id, &[arg])
+            .map_err(|_| vm.fault().map(|f| f.reason.clone()))?;
+        let out = PortableValue::extract_from_worker(vm.heap_mut(), &val).map_err(|_| None)?;
         results.push(out);
     }
     vm.reset_isolate_for_task();

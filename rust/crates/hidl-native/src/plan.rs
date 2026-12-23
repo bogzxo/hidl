@@ -1045,9 +1045,6 @@ impl Shared<'_> {
         if self.mir.initializers.contains(&id) {
             return Err("module initialiser".into());
         }
-        if self.program.is_thread_function(id) {
-            return Err("thread function".into());
-        }
         let known = |ty: MirType, what: &str| match self.layouts.kind(ty) {
             Kind::Val(t, _) => Ok(t),
             _ if ty == MirType::Dynamic => Err(format!("{what} has no type")),
@@ -1517,7 +1514,6 @@ impl Shared<'_> {
             | Op::TryLeave
             | Op::SpawnThread(_)
             | Op::SpawnThreadDyn
-            | Op::ParMap(_)
             | Op::Init(_)
             | Op::CallStatic { .. } => {
                 return Err("an instruction only the interpreter runs".into());

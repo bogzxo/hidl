@@ -261,10 +261,12 @@ impl Vm {
             return false;
         }
         let mir = self.program.mir();
+        // Anywhere else a call of a thread function starts a task.
+        let worker = self.concurrency.is_worker_isolate;
         let runs = mir.functions.iter().map(|(id, f)| {
             f.params.len() <= NATIVE_ARGS
                 && !self.is_initializer(id)
-                && !self.program.is_thread_function(id)
+                && (worker || !self.program.is_thread_function(id))
                 && tier.runs(id)
         });
         let mut joins: BTreeMap<FnId, Vec<Way>> = BTreeMap::new();
@@ -286,6 +288,24 @@ impl Vm {
         self.choose_native();
         self.heap.forget_known();
         true
+    }
+    /// The code this machine has, that which counts and that which does not.
+    pub(crate) fn native_tiers(&self) -> Vec<Arc<dyn NativeTier>> {
+        let both = [&self.native.now, &self.native.other];
+        both.into_iter().filter_map(|c| c.tier.clone()).collect()
+    }
+    /// Run in the code another machine has, and in no other.
+    pub(crate) fn adopt_native(&mut self, tiers: &[Arc<dyn NativeTier>]) {
+        let own = self.native_tiers();
+        let same = |a: &Arc<dyn NativeTier>| tiers.iter().any(|b| Arc::ptr_eq(a, b));
+        if !own.iter().all(same) {
+            self.remove_native();
+        }
+        for tier in tiers {
+            if !self.native_tiers().iter().any(|own| Arc::ptr_eq(own, tier)) {
+                self.install_native(tier.clone());
+            }
+        }
     }
     /// Take the code that goes with whether something counts.
     pub(super) fn choose_native(&mut self) {
