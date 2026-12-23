@@ -7,8 +7,7 @@ pub use bytecode::{
     CompileOutput, Profile, Program, compile, compile_report, compile_report_resolved,
     compile_resolved, emit, try_compile,
 };
-pub mod comptime;
-pub use comptime::{ComptimeContext, ComptimeEvaluator, ComptimeValue, PureEvaluator};
+mod chosen;
 pub mod gameplay;
 mod graph;
 pub mod isolation;
@@ -22,10 +21,8 @@ pub mod packages;
 pub mod perf;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
-pub mod stage;
 pub mod types;
 pub use hidl_syntax::{Applicability, Severity};
-pub use stage::Evaluator;
 pub use types::{TypeReport, TypeSeverity, TypingMode};
 mod walk;
 pub mod world;
@@ -308,7 +305,7 @@ pub fn resolve_cached<'a, 'p>(
 }
 
 /// Host declarations visible to this runtime module graph only. Installation
-/// remains a separate VM capability check. Staging never inherits this list.
+/// remains a separate VM capability check.
 pub fn resolve_with_effects<'a>(
     modules: &[Module<'a>],
     effects: &[&'static str],

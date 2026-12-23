@@ -716,15 +716,6 @@ impl Context<'_, '_> {
                     } else {
                         f.parent = frame.parent.map(|n| FnId(n as u32));
                     }
-                    if node.kind == N::Function
-                        && ast
-                            .tokens_in(node.span)
-                            .iter()
-                            .take_while(|t| t.span.text(file.source) != Some("func"))
-                            .any(|t| t.span.text(file.source) == Some("comptime"))
-                    {
-                        return Err("staged function");
-                    }
                     if node.kind == N::Lambda && node.name.is_some() {
                         f.params.push(Type::Dynamic);
                     }
@@ -1280,8 +1271,9 @@ impl Body<'_, '_, '_> {
     fn statements(&mut self, list: &[NodeId], result_context: bool) -> Result<Option<Value>> {
         let mut tail = None;
         for (at, &id) in list.iter().enumerate() {
+            // Nobody gets here, as behind a `return` that somebody put in to try something.
             if self.current.is_none() {
-                return Err("unreachable statement");
+                break;
             }
             let node = &self.file.ast.nodes[id];
             if result_context && at + 1 == list.len() && self.gives(id) {
@@ -1317,7 +1309,8 @@ impl Body<'_, '_, '_> {
         let c = &node.children;
         match node.kind {
             N::Return | N::Break | N::Continue => true,
-            N::Block | N::Statement | N::Tail | N::Group => {
+            N::Block => c.iter().any(|&child| self.leaves(child)),
+            N::Statement | N::Tail | N::Group => {
                 c.last().is_some_and(|&last| self.leaves(last))
             }
             N::If => c.len() == 3 && self.leaves(c[1]) && self.leaves(c[2]),

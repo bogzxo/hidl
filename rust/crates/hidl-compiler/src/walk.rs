@@ -107,7 +107,6 @@ const BUILTINS: &[&str] = &[
     "move_toward",
     "atan2",
     "plural",
-    "compile_error",
 ];
 
 /// Rotations, matrices and the vector functions that go with them (see
@@ -360,6 +359,12 @@ impl Walk<'_, '_> {
             None => self.top.get(name),
         };
         if let Some(prev) = get(name).or_else(|| get(hook.as_ref()?)) {
+            // In an editor both sides of an `@if` are there.
+            let before = self.frames[prev.frame].slots[prev.index].node;
+            let guarded = |id| crate::chosen::is_guarded(&self.file.ast, id);
+            if guarded(node) || self.frames[prev.frame].file == self.site(span).file && guarded(before) {
+                return;
+            }
             self.errors.push(names::duplicate(
                 site,
                 &self.frames[prev.frame].slots[prev.index],
@@ -689,7 +694,6 @@ impl Walk<'_, '_> {
             N::Import | N::Header | N::HeaderRow | N::Error | N::Flag => {}
             N::Using
             | N::Namespace
-            | N::Stage
             | N::Project
             | N::Scene
             | N::Prefab

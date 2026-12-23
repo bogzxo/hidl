@@ -11,7 +11,3 @@ project {
         trace: false,
     },
 }
-func build(b: Build) {
-    if (target.os == ios) b.exclude(Arena.DebugTools);
-    if (config.trace) b.define(nameof(trace_level), 2);
-}

@@ -1,15 +1,15 @@
-//! The names there are while a project is built: in `@if(…)`, in `comptime if (…)` and after `target.` or `config.`
-//! in other compile time code.
+//! The names there are in `@if(…)`, and what `target.` and `config.` have there.
 use super::documents::{Offer, Offers, Spot, row};
 use super::*;
+use hidl_compiler::build::{OS, PROCESSORS};
 
 type Name = (&'static str, &'static str, &'static str);
 
 const ROOTS: &[Name] = &[
     (
         "target",
-        "the machine it is built for",
-        "What the program is built for: `os`, `arch` and `has_jit`.",
+        "the machine it is made for",
+        "What the program is made for: its `os` and its `arch`.",
     ),
     (
         "config",
@@ -17,37 +17,28 @@ const ROOTS: &[Name] = &[
         "The `options` of `project.hor`, or what `hidl build -D name=value` says.",
     ),
     (
-        "debug",
-        "bool",
-        "Whether it is built with the profile `debug`.",
-    ),
-    (
         "profile",
-        "how it is built",
-        "The profile it is built with, by its `name`.",
+        "how it is made",
+        "`profile.debug` is true while you work on it and false in what is given away.",
     ),
 ];
+const PROFILE: &[Name] = &[(
+    "debug",
+    "bool",
+    "Whether it is made to be worked on, and not to be given away.",
+)];
 const TARGET: &[Name] = &[
     (
         "os",
         "text",
-        "The system: `windows`, `macos`, `linux`, `android`, `ios`, `web` or `wasi`.",
+        "The system: `windows`, `macos`, `linux`, `web`, `android` or `ios`.",
     ),
     (
         "arch",
         "text",
-        "The processor: `x86_64`, `aarch64`, `wasm32`, `x86`, `arm` or `riscv64`.",
-    ),
-    (
-        "has_jit",
-        "bool",
-        "Whether scripts can be made into machine code while the program runs. Not on iOS or the web.",
+        "The processor: `x86_64`, `aarch64` or `wasm32`.",
     ),
 ];
-const SYSTEMS: &[&str] = &["windows", "macos", "linux", "android", "ios", "web", "wasi"];
-const PROCESSORS: &[&str] = &["x86_64", "aarch64", "wasm32", "x86", "arm", "riscv64"];
-const PROFILES: &[&str] = &["Debug", "Dev", "Release"];
-
 impl Analysis {
     pub(in crate::analysis) fn staged_offers(
         &self,
@@ -62,19 +53,10 @@ impl Analysis {
         let count = spot.tokens.len();
         let guard = |frame: &documents::Frame| {
             let words = spot.words(frame.header.clone());
-            frame.opener == b'('
-                && matches!(
-                    words.as_slice(),
-                    [.., "@", "if"] | [.., "comptime", "if"] | ["@if"]
-                )
+            frame.opener == b'(' && matches!(words.as_slice(), [.., "@", "if"] | ["@if"])
         };
         let inside = spot.frames.iter().any(guard);
-        let mut staged = inside || spot.entry().contains(&"comptime");
-        staged |= spot
-            .frames
-            .iter()
-            .any(|frame| spot.words(frame.header.clone()).contains(&"comptime"));
-        if !staged {
+        if !inside {
             return None;
         }
         let words = spot.words(count.saturating_sub(4)..count);
@@ -96,19 +78,12 @@ impl Analysis {
         let shadowed = |name: &str| model.visible(byte).contains_key(name);
         let offers = match words.as_slice() {
             [.., "target", "."] if !shadowed("target") => names(TARGET, CompletionKind::Field),
-            [.., "profile", "."] if !shadowed("profile") => names(
-                &[("name", "text", "`Debug`, `Dev` or `Release`.")],
-                CompletionKind::Field,
-            ),
+            [.., "profile", "."] if !shadowed("profile") => names(PROFILE, CompletionKind::Field),
             [.., "config", "."] if !shadowed("config") => self.options(path),
             [.., "."] => return None,
-            [.., "os", "==" | "!="] => texts(SYSTEMS),
+            [.., "os", "==" | "!="] => texts(OS),
             [.., "arch", "==" | "!="] => texts(PROCESSORS),
-            [.., "profile", ".", "name", "==" | "!="] | [.., ".", "name", "==" | "!="] => {
-                texts(PROFILES)
-            }
-            _ if inside => names(ROOTS, CompletionKind::Constant),
-            _ => return None,
+            _ => names(ROOTS, CompletionKind::Constant),
         };
         Some(Offers {
             start,

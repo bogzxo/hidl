@@ -77,6 +77,32 @@ func main() { println(hurt(3, 1)); }
 `typing: strict` in `project.hor` asks for a type everywhere and for a check
 before you use what may be `null`. That is worth it for a game that grows.
 
+## Only here, only there
+
+`@if` in front of a declaration, a field or a statement leaves it out of the
+program unless the condition holds.
+
+```hor run
+@if(target.os == "web") const PLAYERS = 1;
+@if(target.os != "web") const PLAYERS = 4;
+
+func main() {
+    println($"For up to {PLAYERS}.");
+    @if(profile.debug) println("Only we see this.");
+}
+```
+```text
+For up to 4.
+Only we see this.
+```
+
+| | |
+| --- | --- |
+| `target.os` | `"windows"`, `"macos"`, `"linux"`, `"web"`, `"android"` or `"ios"` |
+| `target.arch` | `"x86_64"`, `"aarch64"` or `"wasm32"` |
+| `profile.debug` | `true` while you work on it, `false` in what you give away |
+| `config.cheats` | What `options: { cheats: false }` in `project.hor` says |
+
 ## Give it away
 
 In Hex open the scene and press **Publish…**. You choose the systems and get a

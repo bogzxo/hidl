@@ -73,6 +73,13 @@ pub(crate) fn globals(
             let name = span.text(f.source).unwrap().to_owned();
             let site = Site { file: i, span };
             if let Some(prev) = scope.get(&name) {
+                // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
+                if [id, frame.slots[prev.index].node]
+                    .iter()
+                    .any(|&id| crate::chosen::is_guarded(&f.ast, id))
+                {
+                    continue;
+                }
                 errors.push(duplicate(site, &frame.slots[prev.index]));
                 continue;
             }

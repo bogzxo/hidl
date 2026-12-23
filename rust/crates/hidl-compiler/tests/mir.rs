@@ -252,7 +252,6 @@ fn rejected_sources_are_not_partially_lowered() {
         "let v: list<int> = [1, true];",
         "let a = await 1;",
         "func f(x: dynamic) { let a = try (1 + await x) else 2; }",
-        "public comptime func f() => 1;",
         "func f(x: int) { while (x) break; }",
     ] {
         match lower_one(src) {

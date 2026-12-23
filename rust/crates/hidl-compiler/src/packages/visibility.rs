@@ -74,6 +74,12 @@ pub(super) fn register(
             p.visibility.insert(slot, access(f, id));
             let owner = *ns.names.entry(key.clone()).or_insert(slot);
             if owner != slot {
+                let before = out.binding(owner);
+                let guarded =
+                    |b: &crate::Binding| chosen::is_guarded(&out.files[b.site.file].ast, b.node);
+                if guarded(b) || guarded(before) {
+                    continue;
+                }
                 if !compatible(out, owner, slot) {
                     out.errors.push(names::duplicate(site, out.binding(owner)));
                     continue;
@@ -116,6 +122,12 @@ pub(super) fn register(
                 let name = span.text(f.source).unwrap();
                 let site = Site { file, span };
                 if let Some(prev) = members.get(name) {
+                    if [c, prev.node]
+                        .iter()
+                        .any(|&id| chosen::is_guarded(&f.ast, id))
+                    {
+                        continue;
+                    }
                     let mut e = site.error("R003", format!("Duplicate member '{name}'"));
                     e.related.push(prev.site);
                     out.errors.push(e);

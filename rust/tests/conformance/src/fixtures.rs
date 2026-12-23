@@ -30,8 +30,11 @@ impl Case<'_> {
 
 /// The place of `token` in `src`, which has it once, or `token@byte` for one of several.
 pub(crate) fn anchor(src: &str, token: &str) -> Span {
-    let (text, start) = if let Some((text, offset)) = token.rsplit_once('@') {
-        (text, offset.parse().unwrap())
+    let placed = token
+        .rsplit_once('@')
+        .and_then(|(text, at)| Some((text, at.parse().ok()?)));
+    let (text, start) = if let Some(placed) = placed {
+        placed
     } else {
         let mut matches = src.match_indices(token);
         let start = matches
@@ -103,12 +106,14 @@ pub(crate) fn cases(files: &Inputs) -> Vec<Case<'_>> {
             "parse" => "P",
             "resolve" => "R",
             "check" | "warn" => "T",
-            "comptime" => "C",
             "trap" => "V",
             "pass" => "-",
             _ => panic!("unknown phase: {row}"),
         };
-        assert!(code.starts_with(letter), "{id}");
+        assert!(
+            code.starts_with(letter) || code == "C005" && phase == "check",
+            "{id}"
+        );
         assert_eq!(phase == "pass", location == "-", "{id}");
         let span = (location != "-").then(|| {
             let mut span = anchor(source, location);

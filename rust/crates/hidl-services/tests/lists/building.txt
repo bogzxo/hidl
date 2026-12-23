@@ -1,31 +1,23 @@
 @if(|) func f() { }
-  target  [Constant]  the machine it is built for
+  target  [Constant]  the machine it is made for
   config  [Constant]  options of project.hor
-  debug  [Constant]  bool
-  profile  [Constant]  how it is built
+  profile  [Constant]  how it is made
 
 @if(target.|) func f() { }
   os  [Field]  text
   arch  [Field]  text
-  has_jit  [Field]  bool
 
 @if(target.os == |) func f() { }
   windows ?  [Constant]
   macos ?  [Constant]
   linux ?  [Constant]
+  web ?  [Constant]
   android ?  [Constant]
   ios ?  [Constant]
-  web ?  [Constant]
-  wasi ?  [Constant]
 
 @if(config.|) func f() { }
   trace  [Constant]  bool
 
-comptime if (target.arch == |) { }
-  x86_64 ?  [Constant]
-  aarch64 ?  [Constant]
-  wasm32 ?  [Constant]
-  x86 ?  [Constant]
-  arm ?  [Constant]
-  riscv64 ?  [Constant]
+@if(profile.|) func f() { }
+  debug  [Field]  bool
 

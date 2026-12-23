@@ -142,10 +142,6 @@ impl Parser<'_> {
                     }
                     N::CompareChain
                 }
-                "matches" => {
-                    self.path();
-                    N::Binary
-                }
                 ".." => {
                     if range {
                         self.errors
@@ -187,7 +183,7 @@ impl Parser<'_> {
                 self.bump();
                 self.end(m, N::Literal);
             }
-            "-" | "+" | "!" | "await" | "comptime" => {
+            "-" | "+" | "!" | "await" => {
                 let op = self.bump();
                 let is_await = &self.src[op.start..op.end] == "await";
                 self.expression(10, ctx);
@@ -195,6 +191,10 @@ impl Parser<'_> {
                     self.expression(10, ctx);
                 }
                 self.finish(m, N::Unary, None, Some(op));
+            }
+            "comptime" => {
+                self.once();
+                self.primary(m, ctx);
             }
             "match" => {
                 self.bump();

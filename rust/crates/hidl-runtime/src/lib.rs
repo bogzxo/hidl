@@ -30,9 +30,6 @@ mod value;
 pub mod vm;
 #[cfg(feature = "vm")]
 pub use vm::{CLASS_TAG, Fault, Vm};
-#[cfg(feature = "staging")]
-#[doc = include_str!("../../../../docs/agent/language/comptime.md")]
-pub mod stage;
 
 pub use arena::Handle;
 pub use buffer::{BufferData, BufferSlot};

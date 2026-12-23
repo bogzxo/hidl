@@ -66,14 +66,15 @@ impl Parser<'_> {
     /// Declarations that the language once was to have. Each gets one message and is left out.
     pub(super) fn dropped(&mut self, m: Mark) -> bool {
         let why = match (self.word(), self.look(1), self.token(1).kind) {
-            ("macro" | "generator", _, K::Word) => {
-                "HIDL has no macros. Write a function, and `comptime` in front of what is worked out before the program runs"
-            }
+            ("macro" | "generator", _, K::Word) => "HIDL has no macros. Write a function",
             ("migrate", _, K::Decimal) => {
                 "HIDL has no 'migrate'. Give a new field a value, as in `price: int = 1`, and old data has it too"
             }
             ("partial", "panel", _) => {
                 "A layout has no script of its own. It shows what the fields of a behaviour hold"
+            }
+            ("comptime", "{" | "if", _) => {
+                "Write `@if(target.os == \"windows\")` in front of what is only there for one system"
             }
             ("version", _, K::Decimal) => {
                 "A file has no version. The one of the project stands in 'project.hor'"
@@ -99,6 +100,14 @@ impl Parser<'_> {
         self.eat(";");
         self.end(m, N::Error);
         true
+    }
+    /// `comptime`, which says nothing about what follows it.
+    pub(super) fn once(&mut self) {
+        self.old_word(
+            Some(""),
+            "HIDL has no 'comptime'. A `const` is worked out once, before the rest runs",
+        );
+        self.bump();
     }
     /// A text in backticks, as in JavaScript, up to the end of its line.
     pub(super) fn backticks(&mut self, m: Mark) {

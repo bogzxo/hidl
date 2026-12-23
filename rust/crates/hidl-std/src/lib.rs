@@ -240,7 +240,7 @@ fn groups() -> impl Iterator<Item = &'static support::Group> {
 }
 
 /// The pure library: the earlier `core.*` functions and every group that needs no
-/// capability. The staging (comptime) evaluator gets exactly these.
+/// capability.
 pub fn exports() -> impl Iterator<Item = Export> {
     CORE.iter()
         .copied()
@@ -343,11 +343,6 @@ pub fn handle_kinds() -> Vec<(&'static str, &'static [(&'static str, &'static st
         .copied()
         .collect()
 }
-/// Supply only the pure core descriptors to a fresh staged VM.
-pub fn evaluator() -> hidl_runtime::stage::VmEvaluator {
-    hidl_runtime::stage::VmEvaluator::with_library(exports())
-}
-
 fn text(a: &[V], i: usize) -> Result<&str> {
     match &a[i] {
         V::Text(s) if s.as_str().len() <= LIMIT => Ok(s.as_str()),

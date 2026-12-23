@@ -31,25 +31,19 @@ fn labels(text: &str) -> Vec<String> {
 fn a_guard_offers_what_is_known_while_building() {
     assert_eq!(
         labels("@if(|) func f() { }"),
-        ["target", "config", "debug", "profile"]
+        ["target", "config", "profile"]
     );
-    assert_eq!(labels("@if(de|) func f() { }")[0], "debug");
-    assert_eq!(
-        labels("@if(target.|) func f() { }"),
-        ["os", "arch", "has_jit"]
-    );
+    assert_eq!(labels("@if(pro|) func f() { }")[0], "profile");
+    assert_eq!(labels("@if(profile.|) func f() { }"), ["debug"]);
+    assert_eq!(labels("@if(target.|) func f() { }"), ["os", "arch"]);
     assert_eq!(
         labels("@if(target.os == |) func f() { }")[..2],
         ["windows", "macos"]
     );
+    assert_eq!(labels("@if(target.arch == |) func f() { }")[0], "x86_64");
     assert_eq!(
-        labels("@if(debug && config.|) func f() { }"),
+        labels("@if(profile.debug && config.|) func f() { }"),
         ["trace", "level"]
-    );
-    assert_eq!(labels("comptime if (target.arch == |) { }")[0], "x86_64");
-    assert_eq!(
-        labels("const os = comptime target.|;"),
-        ["os", "arch", "has_jit"]
     );
 }
 
@@ -57,5 +51,34 @@ fn a_guard_offers_what_is_known_while_building() {
 fn the_same_names_in_a_script_are_its_own() {
     // Here `target` is a variable like any other.
     let own = labels("func f(target: text) { let a = target.|; }");
-    assert!(!own.iter().any(|label| label == "has_jit"), "{own:?}");
+    assert!(!own.iter().any(|label| label == "arch"), "{own:?}");
+}
+
+/// The codes of what is reported, in a script alone and in one of a project.
+fn codes(source: &str) -> [Vec<&'static str>; 2] {
+    [false, true].map(|in_project| {
+        let mut analysis = Analysis::new();
+        if in_project {
+            analysis
+                .set_file("project.hor", PROJECT.to_owned())
+                .unwrap();
+        }
+        analysis.set_file("a.hor", source.to_owned()).unwrap();
+        let found = analysis.diagnostics("a.hor").unwrap();
+        found.iter().map(|found| found.code).collect()
+    })
+}
+
+#[test]
+fn both_sides_of_a_condition_are_there() {
+    let none: [Vec<&str>; 2] = Default::default();
+    let twice = "@if(target.os == \"web\") func a(): int => 1;\n@if(target.os != \"web\") func a(): int => 2;\n\
+                 func b(): int => a();";
+    assert_eq!(codes(twice), none);
+    let members = "class A { public: @if(profile.debug) func a(): int => 1; @if(!profile.debug) func a(): int => 2; }";
+    assert_eq!(codes(members), none);
+    let wrong = "@if(target.os == \"window\") func a(): int => 1;";
+    assert_eq!(codes(wrong), [["C005"], ["C005"]]);
+    let twice = "func a(): int => 1; func a(): int => 2;";
+    assert_eq!(codes(twice), [["R003"], ["R003"]]);
 }

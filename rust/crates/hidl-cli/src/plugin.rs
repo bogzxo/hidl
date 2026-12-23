@@ -57,7 +57,7 @@ hidl_plugin! {
 /// Names that cannot be used as they are in a generated module.
 const RESERVED: &[&str] = &[
     "abstract", "and", "annotation", "as", "at", "await", "base", "behaviour", "break", "class",
-    "component", "comptime", "const", "continue", "do", "else", "em", "entity", "enum", "event",
+    "component", "const", "continue", "do", "else", "em", "entity", "enum", "event",
     "expects", "extend", "false", "ffi", "fixed_tick", "for", "from", "frozen", "func", 
     "if", "import", "in", "interface", "internal", "it", "layout", "let",
     "loose", "match", "me", "mut", "namespace", "new", "not", "null", "on",

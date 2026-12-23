@@ -11,7 +11,6 @@ aot = []
 bindings = []
 vm-stats = ["vm"]
 debugger = ["vm"]
-staging = ["vm","bindings"]
 
 [dependencies]
 hidl-compiler = { path = "../hidl-compiler", optional = true }

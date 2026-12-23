@@ -1,13 +1,12 @@
-//! Static project metadata and deterministic VM-backed configuration.
+//! What `project.hor` says about how the project is made, and what it is made for.
+pub use crate::chosen::{Data, Wrong, choose};
 use crate::{
-    Evaluator, File, Module, Profile, graph,
+    File, Module,
     packages::{Manifest, manifest::fields, parse_manifest},
-    stage::{Budget, Cache, Context, Data, Error, Output},
 };
 use hidl_syntax::{NodeKind as N, ParseOptions, Span, parse};
 use std::collections::{BTreeMap, BTreeSet};
 
-mod hook;
 #[derive(Debug, Clone)]
 pub struct OptionSpec {
     pub default: Data,
@@ -19,56 +18,26 @@ pub struct Recipe {
     pub options: BTreeMap<String, OptionSpec>,
     pub typing: String,
     pub allow_loose: Vec<String>,
-    hook: Option<hook::Hook>,
 }
+/// What a program is made for. `@if(…)` asks about it.
 #[derive(Debug, Clone)]
 pub struct Target {
     pub os: String,
     pub arch: String,
-    pub has_jit: bool,
-    pub profile: Profile,
+    /// Made to be worked on, and not to be given away.
+    pub debug: bool,
+    pub options: BTreeMap<String, Data>,
 }
 impl Default for Target {
+    /// This computer, or the browser this runs in.
     fn default() -> Self {
-        let os = std::env::consts::OS;
+        let web = cfg!(target_family = "wasm");
         Self {
-            os: os.into(),
+            os: if web { "web" } else { std::env::consts::OS }.into(),
             arch: std::env::consts::ARCH.into(),
-            has_jit: !matches!(os, "ios" | "unknown" | "wasi"),
-            profile: Profile::Debug,
+            debug: true,
+            options: BTreeMap::new(),
         }
-    }
-}
-#[derive(Debug)]
-pub struct Settings {
-    pub context: Context,
-    pub excluded: BTreeSet<String>,
-    pub target: Target,
-}
-pub struct Request<'a> {
-    pub target: Target,
-    pub overrides: &'a [String],
-    pub namespaces: &'a BTreeSet<String>,
-    pub inputs: Context,
-    pub budget: Budget,
-}
-impl Settings {
-    pub fn excludes(&self, namespace: &str) -> bool {
-        self.excluded.iter().any(|ns| {
-            namespace == ns
-                || namespace
-                    .strip_prefix(ns)
-                    .is_some_and(|s| s.starts_with('.'))
-        })
-    }
-    pub fn expand(
-        &self,
-        cache: &mut Cache,
-        vm: &mut impl Evaluator,
-        input: Module<'_>,
-        budget: Budget,
-    ) -> Result<Output, Error> {
-        cache.expand(vm, input, &self.context, budget)
     }
 }
 fn docs(src: &str, at: usize) -> String {
@@ -81,26 +50,13 @@ fn docs(src: &str, at: usize) -> String {
     lines.reverse();
     lines.join(" ")
 }
-fn scalar(raw: &str) -> Option<Data> {
-    match raw {
-        "true" => Some(Data::Bool(true)),
-        "false" => Some(Data::Bool(false)),
-        _ if raw.starts_with('"') => graph::decode(raw).map(Data::Text),
-        _ if raw.contains(['.', 'e', 'E']) => raw
-            .parse::<f64>()
-            .ok()
-            .filter(|n| n.is_finite())
-            .map(|n| Data::F64(n.to_bits())),
-        _ => raw.parse().ok().map(Data::Int),
-    }
-}
 fn invalid(path: &str, s: Span, msg: impl std::fmt::Display) -> String {
     format!("{path}:{}..{} C005 {msg}", s.start, s.end)
 }
-const OS: &[&str] = &[
-    "windows", "linux", "macos", "android", "ios", "web", "wasi", "unknown",
-];
-const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "x86", "arm", "riscv64"];
+/// The names `target.os` has.
+pub const OS: &[&str] = &["windows", "macos", "linux", "web", "android", "ios"];
+/// The names `target.arch` has.
+pub const PROCESSORS: &[&str] = &["x86_64", "aarch64", "wasm32"];
 impl Recipe {
     /// Static metadata only. No evaluator is available during option discovery.
     pub fn read(input: Module<'_>) -> Result<Self, String> {
@@ -187,7 +143,6 @@ impl Recipe {
             typing: typing.into(),
             allow_loose: vec![],
             options: BTreeMap::new(),
-            hook: None,
         };
         if let Some(&i) = props.get("allow_loose") {
             if nodes[i].kind != N::List {
@@ -227,20 +182,19 @@ impl Recipe {
                 let id = options
                     .get(key)
                     .ok_or_else(|| invalid(input.path, s, "expected an option identifier"))?;
-                let default = scalar(text(nodes[*id].span)).ok_or_else(|| {
+                let default = Data::read(text(nodes[*id].span)).ok_or_else(|| {
                     invalid(input.path, nodes[*id].span, "expected a scalar default")
                 })?;
                 recipe.register(key, default, docs(f.source, s.start), s)?;
             }
         }
-        for &i in root {
-            let n = &nodes[i];
-            if n.kind == N::Function && n.name.map(text) == Some("build") {
-                if recipe.hook.is_some() {
-                    return Err(invalid(input.path, n.span, "duplicate build function"));
-                }
-                recipe.hook = Some(hook::read(&f, i, &mut recipe)?);
-            }
+        if let Some(hook) = root
+            .iter()
+            .map(|&i| &nodes[i])
+            .find(|n| n.kind == N::Function)
+        {
+            let why = "project.hor has no functions. What depends on an option or on the system stands behind `@if(…)` in a script";
+            return Err(invalid(input.path, hook.name.unwrap_or(hook.span), why));
         }
         Ok(recipe)
     }
@@ -251,8 +205,7 @@ impl Recipe {
         doc: String,
         span: Span,
     ) -> Result<(), String> {
-        if matches!(name, "platform" | "arch" | "has")
-            || self.options.contains_key(name)
+        if self.options.contains_key(name)
             || !name.starts_with(|c: char| c == '_' || c.is_alphabetic())
             || !name.chars().all(|c| c == '_' || c.is_alphanumeric())
         {
@@ -266,106 +219,45 @@ impl Recipe {
             .insert(name.into(), OptionSpec { default, doc });
         Ok(())
     }
-    pub fn configure(
-        &self,
-        cache: &mut Cache,
-        vm: &mut impl Evaluator,
-        request: Request<'_>,
-    ) -> Result<Settings, String> {
-        let Request {
-            mut target,
-            overrides,
-            namespaces,
-            mut inputs,
-            budget,
-        } = request;
-        for ns in &self.allow_loose {
-            if !namespaces.contains(ns) {
-                return Err(format!("C005 unknown loose namespace {ns}"));
-            }
-        }
-        let mut options: BTreeMap<_, _> = self
+    /// `target` with the options of the project, as `-D name=value` says or as the project does.
+    pub fn target(&self, overrides: &[String], mut target: Target) -> Result<Target, String> {
+        target.options = self
             .options
             .iter()
-            .map(|(k, s)| (k.clone(), s.default.clone()))
+            .map(|(name, option)| (name.clone(), option.default.clone()))
             .collect();
         let mut seen = BTreeSet::new();
-        for arg in overrides {
-            let (k, raw) = arg
+        for said in overrides {
+            let (name, raw) = said
                 .split_once('=')
-                .ok_or_else(|| format!("C005 expected -D name=value, got {arg}"))?;
-            if !seen.insert(k) {
-                return Err(format!("C005 repeated override {k}"));
+                .ok_or_else(|| format!("C005 expected -D name=value, got {said}"))?;
+            if !seen.insert(name) {
+                return Err(format!("C005 repeated override {name}"));
             }
-            match k {
-                "platform" if OS.contains(&raw) => {
-                    target.os = raw.into();
-                    target.has_jit = !matches!(raw, "ios" | "web" | "wasi" | "unknown");
-                }
-                "arch" if ARCH.contains(&raw) => target.arch = raw.into(),
-                "arch" | "platform" => return Err(format!("C005 unsupported {k} {raw}")),
-                _ => {
-                    let default = options.get_mut(k).ok_or_else(|| {
-                        format!(
-                            "C005 unknown option {k}, available {:?}",
-                            self.options.keys().collect::<Vec<_>>()
-                        )
-                    })?;
-                    let expected = default.spelling().unwrap();
-                    let value = match default {
-                        Data::Text(_) => Some(Data::Text(raw.into())),
-                        Data::F64(_) => raw
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|f| f.is_finite())
-                            .map(|v| Data::F64(v.to_bits())),
-                        _ => scalar(raw),
-                    };
-                    *default = value
-                        .filter(|v| v.spelling() == Some(expected))
-                        .ok_or_else(|| format!("C005 expected {expected} for {k}"))?;
-                }
-            }
+            let value = target.options.get_mut(name).ok_or_else(|| {
+                format!(
+                    "C005 unknown option {name}, available {:?}",
+                    self.options.keys().collect::<Vec<_>>()
+                )
+            })?;
+            let given = match value {
+                Data::Text(_) => Some(Data::Text(raw.into())),
+                Data::Float(_) => raw
+                    .parse()
+                    .ok()
+                    .filter(|n: &f64| n.is_finite())
+                    .map(Data::Float),
+                _ => Data::read(raw).filter(|given| given.ty() == value.ty()),
+            };
+            *value = given.ok_or_else(|| format!("C005 expected {} for {name}", value.ty()))?;
         }
-        if target.arch == "wasm32" {
-            target.has_jit = false;
+        Ok(target)
+    }
+    /// Refuses a name in `allow_loose` that no script of the project has.
+    pub fn check_namespaces(&self, known: &BTreeSet<String>) -> Result<(), String> {
+        match self.allow_loose.iter().find(|name| !known.contains(*name)) {
+            Some(name) => Err(format!("C005 unknown loose namespace {name}")),
+            None => Ok(()),
         }
-        for &name in OS.iter().chain(ARCH) {
-            inputs.values.insert(name.into(), Data::Text(name.into()));
-        }
-        inputs
-            .values
-            .insert("debug".into(), Data::Bool(target.profile == Profile::Debug));
-        inputs.values.insert(
-            "target".into(),
-            Data::Object(vec![
-                ("os".into(), Data::Text(target.os.clone())),
-                ("arch".into(), Data::Text(target.arch.clone())),
-                ("has_jit".into(), Data::Bool(target.has_jit)),
-            ]),
-        );
-        inputs.values.insert(
-            "profile".into(),
-            Data::Object(vec![(
-                "name".into(),
-                Data::Text(format!("{:?}", target.profile)),
-            )]),
-        );
-        inputs.values.insert(
-            "config".into(),
-            Data::Object(options.clone().into_iter().collect()),
-        );
-        let mut excluded = BTreeSet::new();
-        if let Some(hook) = &self.hook {
-            excluded = hook.run(cache, vm, &inputs, budget, namespaces, &mut options)?;
-            inputs
-                .values
-                .insert("config".into(), Data::Object(options.into_iter().collect()));
-        }
-        Ok(Settings {
-            target,
-            context: inputs,
-            excluded,
-        })
     }
 }

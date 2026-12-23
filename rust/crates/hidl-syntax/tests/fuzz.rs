@@ -30,7 +30,7 @@ impl Rng {
             "else ",
             "in ",
             "@preview ",
-            "comptime ",
+            "@if(a) ",
             "switch ",
             "when ",
             "=>",

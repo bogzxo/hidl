@@ -118,7 +118,7 @@ fn document(path: &Path, relative: String) -> Document {
     Document { path: relative, source }
 }
 const HELP: &str =
-    "hidl build [-D name=value] [--profile debug|dev|release] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--typing loose|checked|strict] [--strict] [--deny-warnings] [--message-format human|json] [--debug-comptime] [--bundle] [--release] [--aot] [--emit-hni FILE] [-o FILE] [ROOT [DEPENDENCY_ROOT ...]] [--help]
+    "hidl build [-D name=value] [--profile debug|dev|release] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--typing loose|checked|strict] [--strict] [--deny-warnings] [--message-format human|json] [--bundle] [--release] [--aot] [--emit-hni FILE] [-o FILE] [ROOT [DEPENDENCY_ROOT ...]] [--help]
 hidl run [-D name=value] [--jit | --aot | --vm] [--sandbox] [INPUT [DEPENDENCY_ROOT ...]] [-- ARG ...]
 hidl bench [--runs N] [--compare-aot] [INPUT [DEPENDENCY_ROOT ...]]
 hidl debug [--dap] [--sandbox] [INPUT [DEPENDENCY_ROOT ...]] [-- ARG ...]
@@ -751,10 +751,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             };
             continue;
         }
-        if arg == "--debug-comptime" {
-            flags.debug_comptime = true;
-            continue;
-        }
         if arg == "--typing" {
             flags.typing = Some(match args.next().as_deref().and_then(|s| s.to_str()) {
                 Some("loose") => hidl_compiler::TypingMode::Loose,
@@ -962,17 +958,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                             .into(),
                     );
                 }
-            }
-            if flags.debug_comptime {
-                let mut eval = execute::VmComptimeEvaluator::new(true);
-                let _ = eval.eval_stage(root, "");
-                eprintln!(
-                    "[comptime] profile={:?} typing={:?} strict={} trace={}",
-                    flags.profile,
-                    flags.typing,
-                    flags.strict,
-                    eval.trace.len()
-                );
             }
             if do_bundle || flags.release || flags.aot {
                 let build_started = std::time::Instant::now();
@@ -1233,25 +1218,6 @@ fn script(path: &Path, overrides: &[(String, String)]) -> Result<Vec<Input>, Str
     Ok(files)
 }
 
-fn expand(files: &mut [Input]) -> Result<(), String> {
-    use hidl_compiler::stage::{Budget, Cache, Context, required};
-    let mut evaluator = hidl_std::evaluator();
-    let mut cache = Cache::default();
-    for file in files {
-        if required(&file.source) {
-            file.source = cache
-                .expand(
-                    &mut evaluator,
-                    file.view(),
-                    &Context::default(),
-                    Budget::default(),
-                )
-                .map_err(|e| e.to_string())?
-                .source;
-        }
-    }
-    Ok(())
-}
 fn with_sources<T>(
     paths: &[PathBuf],
     only_resolve: bool,
@@ -1271,7 +1237,8 @@ fn with_sources<T>(
         }
         let mut files = script(&paths[0], &flags.overrides)?;
         if !only_resolve {
-            expand(&mut files)?;
+            let target = project::target(flags);
+            files.iter_mut().try_for_each(|file| project::choose_in(file, &target))?;
         }
         let res = resolve(&files.iter().map(Input::view).collect::<Vec<_>>());
         execute::set_grant(execute::Grant {

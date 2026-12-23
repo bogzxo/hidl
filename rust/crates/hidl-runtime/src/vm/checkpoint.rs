@@ -75,10 +75,6 @@ impl Vm {
         {
             return Err(Trap::Busy);
         }
-        #[cfg(feature = "staging")]
-        if self.staged_bytes.is_some() {
-            return Err(Trap::Busy);
-        }
         let (exports, hosts, core) = self.host_side()?;
         Ok(Checkpoint {
             heap: self.heap.snapshot(),
