@@ -1,0 +1,519 @@
+//! What the list has after a dot.
+use hidl_services::{
+    Analysis,
+    analysis::{Completion, CompletionKind},
+};
+use std::{fs, path::Path};
+
+/// A class with everything `this` can reach, and what a base and an `extend` add.
+const HERO: &str = "shape Named { title: text }
+class Being {
+public:
+    var age: int = 1;
+}
+class Hero : Being {
+public:
+    /// How much is left.
+    var health: int = 3;
+    var name = \"x\";
+    var place: vec3 = vec3(1.0, 2.0, 3.0);
+    var friends: list<Hero> = [];
+    /// Takes some away.
+    func hurt(by: int): bool { § }
+private:
+    var secret = 1;
+}
+extend Hero { func cheer(): text { \"\" } }
+";
+const WALKER: &str = "component Stats { coins: int = 0 }
+behaviour Walker(speed: f32 = 290) for prefabs.player {
+    expects { body: CharacterBody2D, stats: Stats }
+    /// Which way.
+    var facing: f32 = 1.0;
+    func turn(by: float): bool { false }
+    on fixed_tick(dt) { if (true) { while (true) { § } } }
+}
+";
+const HAS: [&str; 8] = [
+    "age", "cheer", "friends", "health", "hurt", "name", "place", "secret",
+];
+const LANES: [&str; 3] = ["x", "y", "z"];
+const LIST: [&str; 7] = ["filter", "len", "length", "map", "pop", "push", "remove"];
+
+/// The list at `|` in `typed`, which stands at the mark of the file.
+fn list(source: &str, typed: &str) -> (Analysis, Vec<Completion>) {
+    let text = source.replace('§', typed);
+    let caret = text.find('|').expect("a caret");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text.replacen('|', "", 1)).unwrap();
+    let items = app
+        .completions("m.hor", app.position("m.hor", caret).unwrap())
+        .unwrap();
+    (app, items)
+}
+
+fn labels(source: &str, typed: &str) -> Vec<String> {
+    let mut labels: Vec<_> = list(source, typed)
+        .1
+        .into_iter()
+        .map(|item| item.candidate.label)
+        .collect();
+    labels.sort();
+    labels
+}
+
+#[test]
+fn this_has_the_members_of_the_class_wherever_it_is_typed() {
+    for typed in [
+        "this.|",
+        "this.|\n        let after = 1;",
+        "this.|\n        this.health = 2;",
+        "let a = this.|",
+        "let a = this.|;",
+        "if (this.|) { }",
+        "if (true) { for (i in 0..3) { this.| } }",
+        "print(this.|)",
+        "this.hurt(this.|)",
+        "let of = this.friends.filter(it.health > this.|);",
+        "let me_too = [1, this.|];",
+        "this?.|",
+    ] {
+        assert_eq!(labels(HERO, typed), HAS, "{typed}");
+    }
+    assert_eq!(labels(HERO, "this.hea|")[0], "health");
+}
+
+#[test]
+fn this_has_the_members_of_a_behaviour() {
+    for typed in [
+        "this.|",
+        "this.|\n    let after = 1;",
+        "me.body.velocity.x = this.|;",
+    ] {
+        assert_eq!(
+            labels(WALKER, typed),
+            ["facing", "speed", "turn"],
+            "{typed}"
+        );
+    }
+}
+
+#[test]
+fn this_has_the_fields_before_it_in_a_default() {
+    let shape = "shape Phase { start: int, end: int = this.| }§";
+    assert!(labels(shape, "").contains(&"start".to_owned()));
+    let object = "let style = { accent: 1, wide: this.| };§";
+    assert_eq!(labels(object, ""), ["accent"]);
+    let extend =
+        "class A {\npublic:\n    var x: int = 1;\n}\nextend A { func twice(): int { this.| } }§";
+    assert_eq!(labels(extend, ""), ["twice", "x"]);
+}
+
+#[test]
+fn values_have_the_members_of_their_type() {
+    let hero = ["age", "cheer", "friends", "health", "hurt", "name", "place"];
+    for (typed, expected) in [
+        ("this.place.|", &LANES[..]),
+        ("this.friends.|", &LIST),
+        ("this.friends[0].|", &hero),
+        ("this.friends.pop().|", &hero),
+        ("for (friend in this.friends) { friend.| }", &hero),
+        ("this.friends.filter(it.|);", &hero),
+        ("let other = Hero(); other.|", &hero),
+        ("let v = vec(1, 2); v.|", &LANES[..2]),
+        ("(this.place * 2.0).|", &LANES),
+        ("this.name.|", &["len", "length"]),
+        ("\"abc\".|", &["len", "length"]),
+        ("[1, 2].|", &LIST),
+        ("let n: Named = { title: \"\" }; n.|", &["title"]),
+        (
+            "quat.|",
+            &[
+                "axis_angle",
+                "from_euler",
+                "identity",
+                "look_at",
+                "rotate_toward",
+            ],
+        ),
+    ] {
+        assert_eq!(labels(HERO, typed), expected, "{typed}");
+    }
+    let parameter = "class Hero { var health: int = 1; }\nfunc heal(who: Hero) { who.| }§";
+    assert_eq!(
+        labels(parameter, ""),
+        ["health"],
+        "a class that hides nothing shows all of it"
+    );
+}
+
+#[test]
+fn engine_names_have_the_members_of_the_engine() {
+    for (typed, expected) in [
+        ("me.|", "body"),
+        ("me.|", "stats"),
+        ("me.stats.|", "coins"),
+        ("me.body.|", "velocity"),
+        ("me.body.velocity.|", "x"),
+        ("input.|", "axis"),
+        ("world.|", "query"),
+        ("let found = world.query(\"x\"); found.|", "filter"),
+        ("for (one in world.query(\"x\")) { one.| }", "enabled"),
+    ] {
+        let labels = labels(WALKER, typed);
+        assert!(
+            labels.iter().any(|label| label == expected),
+            "{typed} {labels:?}"
+        );
+    }
+}
+
+#[test]
+fn rows_say_what_the_member_is() {
+    let (app, items) = list(HERO, "this.|");
+    let row = |name: &str| {
+        items
+            .iter()
+            .find(|item| item.candidate.label == name)
+            .unwrap()
+    };
+    assert_eq!(row("health").candidate.detail.as_deref(), Some("int"));
+    assert_eq!(
+        row("hurt").candidate.detail.as_deref(),
+        Some("(by: int) -> bool")
+    );
+    assert_eq!(row("hurt").candidate.kind, CompletionKind::Function);
+    let text = |name| {
+        app.resolve_completion(row(name))
+            .unwrap()
+            .documentation
+            .unwrap_or_default()
+    };
+    assert!(
+        text("health").contains("How much is left."),
+        "{}",
+        text("health")
+    );
+    assert!(
+        text("hurt").contains("Takes some away."),
+        "{}",
+        text("hurt")
+    );
+}
+
+#[test]
+fn what_fits_comes_first() {
+    let first = |typed: &str, count: usize| {
+        let mut first: Vec<_> = list(HERO, typed)
+            .1
+            .into_iter()
+            .take(count)
+            .map(|item| item.candidate.label)
+            .collect();
+        first.sort();
+        first
+    };
+    for typed in [
+        "let a: int = this.|;",
+        "this.hurt(this.|);",
+        "if (this.health > this.|) {}",
+        "this.health = this.|;",
+    ] {
+        assert_eq!(first(typed, 2), ["age", "health"], "{typed}");
+    }
+    assert_eq!(first("if (this.|) {}", 1), ["hurt"]);
+}
+
+#[test]
+fn a_card_has_the_whole_declaration() {
+    let declared = |typed: &str, label: &str| {
+        let (app, items) = list(HERO, typed);
+        let item = items
+            .iter()
+            .find(|item| item.candidate.label == label)
+            .unwrap();
+        (
+            item.row().0,
+            app.resolve_completion(item).unwrap().declaration,
+        )
+    };
+    let (row, card) = declared("this.|", "hurt");
+    assert_eq!(row.as_deref(), Some("(by)"));
+    assert!(card.starts_with("func hurt(by: int)"), "{card}");
+    let (row, card) = declared("[1, 2].|", "push");
+    assert_eq!(
+        (row.as_deref(), card.as_str()),
+        (Some("(item)"), "func push(item: int)")
+    );
+    assert_eq!(declared("[1, 2].|", "length").1, "length: int");
+}
+
+#[test]
+fn an_argument_can_be_anything_that_is_there() {
+    let (_, items) = list(
+        HERO,
+        "let strength: int = 2; let title = \"\"; this.hurt(|);",
+    );
+    let at = |label: &str| {
+        items
+            .iter()
+            .position(|item| item.candidate.label == label)
+            .unwrap()
+    };
+    assert!(at("strength") < at("title") && at("title") < at("while"));
+    // What the language has, unless something here has its name.
+    assert!(at("clamp") < at("title"), "it gives a number");
+    assert!(list(HERO, "this.hurt(\"a|\");").1.is_empty());
+}
+
+#[test]
+fn a_call_says_what_it_takes() {
+    let help = |typed: &str| {
+        let text = HERO.replace('§', typed);
+        let caret = text.find('|').unwrap();
+        let mut app = Analysis::new();
+        app.set_file("m.hor", &text.replacen('|', "", 1)).unwrap();
+        let help = app
+            .signature_help("m.hor", app.position("m.hor", caret).unwrap())
+            .unwrap()
+            .unwrap();
+        let signature = &help.signatures[0];
+        (
+            signature.label.clone(),
+            signature.documentation.clone().unwrap_or_default(),
+            help.active_parameter,
+        )
+    };
+    let (label, documentation, active) = help("this.hurt(|);");
+    assert_eq!((label.as_str(), active), ("hurt(by: int): bool", 0));
+    assert!(documentation.contains("Takes some away."));
+    assert_eq!(
+        help("math.clamp([1, 2].length, |);").0,
+        "core.math.clamp(x: float, lo: float, hi: float): float"
+    );
+    assert_eq!(help("math.clamp([1, 2].length, |);").2, 1);
+}
+
+#[test]
+fn hover_knows_what_the_language_has() {
+    let text = HERO.replace(
+        '§',
+        "let a = clamp(1, 2, 3); this.friends.push(this); return true;",
+    );
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    let hover = |name: &str| {
+        let at = app.position("m.hor", text.find(name).unwrap() + 1).unwrap();
+        app.hover("m.hor", at).unwrap().unwrap()
+    };
+    assert_eq!(
+        hover("clamp(").declaration,
+        "func clamp(x: number, lo: number, hi: number): number"
+    );
+    assert_eq!(hover("push(").declaration, "func push(item: Hero)");
+    assert!(hover("push(").documentation.unwrap().contains("at the end"));
+}
+
+/// Asks at every dot of real programs whether the member written there is offered.
+#[test]
+fn every_member_in_the_projects_is_offered() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hidl-cli/tests/fixtures");
+    let mut asked = 0;
+    for project in ["world3d", "typed_lists"] {
+        let root = fixtures.join(project);
+        let (mut app, mut files, mut folders) = (Analysis::new(), Vec::new(), vec![root.clone()]);
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|end| end == "hor") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let name = path
+                        .strip_prefix(&root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    app.set_file(&name, &text).unwrap();
+                    files.push((name, text));
+                }
+            }
+        }
+        for (name, text) in files {
+            let mut begin = 0;
+            for line in text.split_inclusive('\n') {
+                let start = begin;
+                begin += line.len();
+                if ["namespace", "using", "import", "//"]
+                    .iter()
+                    .any(|word| line.trim_start().starts_with(word))
+                {
+                    continue;
+                }
+                for (dot, _) in line.match_indices('.') {
+                    let (before, after) = (&line[..dot], &line[dot + 1..]);
+                    let receiver =
+                        before.ends_with(|c: char| c.is_alphanumeric() || "_)]".contains(c));
+                    let quoted = before.matches('"').count() % 2 == 1 || before.contains("//");
+                    if !receiver || quoted || !after.starts_with(|c: char| c.is_alphabetic()) {
+                        continue;
+                    }
+                    let member = after
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .next()
+                        .unwrap();
+                    let at = app.position(&name, start + dot + 1).unwrap();
+                    let items = app.completions(&name, at).unwrap();
+                    let labels: Vec<_> = items
+                        .iter()
+                        .map(|item| item.candidate.label.as_str())
+                        .collect();
+                    // The entry a project file names is a path of namespaces.
+                    if name != "project.hor" {
+                        assert!(
+                            labels.contains(&member),
+                            "{project} {name} {line} {member} {labels:?}"
+                        );
+                        assert!(items.iter().all(|item| !item.candidate.snippet), "{line}");
+                        asked += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(asked > 100, "{asked}");
+}
+
+/// The places of a name in a file, as line and column from one.
+fn places(source: &str, name: &str) -> Vec<(usize, usize)> {
+    let lines = source.lines().enumerate();
+    lines
+        .flat_map(|(line, text)| {
+            let found = text.match_indices(name);
+            found.map(move |(column, _)| (line, column))
+        })
+        .collect()
+}
+
+#[test]
+fn a_member_is_found_and_renamed_from_everywhere_it_is_written() {
+    let source = "class Hero {
+public:
+    /// How much is left.
+    var health: int = 3;
+    func hurt(by: int) { this.health -= by; }
+}
+class Rock {
+public:
+    var health: int = 9;
+    func crack() { this.health = 0; }
+}
+func fight(who: Hero, rock: Rock) {
+    who.health = 1;
+    rock.health = who.health;
+    let other = Hero();
+    other.hurt(other.health);
+}
+";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", source).unwrap();
+    let places = places(source, "health");
+    let (hero, rock) = ([0, 1, 4, 6, 7], [2, 3, 5]);
+    for group in [&hero[..], &rock] {
+        let of_group: Vec<_> = group.iter().map(|&at| places[at]).collect();
+        for &(line, column) in &of_group {
+            let at = hidl_services::analysis::Position::new(line, column + 2);
+            let goto = app.goto("m.hor", at).unwrap().expect("a declaration");
+            assert_eq!(goto.range.start.line, of_group[0].0, "{line}:{column}");
+            let found: Vec<_> = app
+                .references("m.hor", at)
+                .unwrap()
+                .iter()
+                .map(|place| (place.range.start.line, place.range.start.character))
+                .collect();
+            assert_eq!(found, of_group, "{line}:{column}");
+            assert!(app.prepare_rename("m.hor", at).unwrap().is_some());
+            let edit = app.rename("m.hor", at, "left").unwrap().expect("an edit");
+            assert_eq!(edit.changes["m.hor"].len(), of_group.len());
+        }
+    }
+    let at = hidl_services::analysis::Position::new(places[1].0, places[1].1);
+    let hover = app.hover("m.hor", at).unwrap().expect("a text");
+    assert!(hover.documentation.unwrap_or_default().contains("How much"));
+}
+
+#[test]
+fn what_a_behaviour_keeps_is_found_through_this() {
+    let source = WALKER.replace('§', "this.facing = this.speed; this.turn(this.facing);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    for (name, count) in [("facing", 3), ("turn", 2), ("speed", 2)] {
+        for (line, column) in places(&source, name) {
+            let at = hidl_services::analysis::Position::new(line, column);
+            assert_eq!(app.references("m.hor", at).unwrap().len(), count, "{name}");
+        }
+    }
+}
+
+#[test]
+fn what_a_prefab_sets_goes_with_the_name() {
+    let script = "component Stats { coins: int = 0 }
+behaviour Walker(speed: f32 = 290) for prefabs.player {
+    expects { stats: Stats }
+    on fixed_tick(dt) { me.stats.coins += 1; let far = this.speed; }
+}
+";
+    let prefab = "prefab
+entity Player {
+  Stats stats {
+    coins: 2
+  }
+  Walker walker {
+    speed: 100
+  }
+}
+";
+    let mut app = Analysis::new();
+    app.set_file("project.hor", "project Game {\n    dimension: d2,\n}\n")
+        .unwrap();
+    app.set_file("scripts/walker.hor", script).unwrap();
+    app.set_file("prefabs/player.prefab.hor", prefab).unwrap();
+    for name in ["coins", "speed"] {
+        for (path, text) in [
+            ("scripts/walker.hor", script),
+            ("prefabs/player.prefab.hor", prefab),
+        ] {
+            for (line, column) in places(text, name) {
+                let at = hidl_services::analysis::Position::new(line, column + 1);
+                let found = app.references(path, at).unwrap();
+                assert_eq!(found.len(), 3, "{name} {path}:{line} {found:?}");
+                assert_eq!(
+                    app.goto(path, at).unwrap().unwrap().path,
+                    "scripts/walker.hor"
+                );
+                assert!(app.prepare_rename(path, at).unwrap().is_some());
+                assert_eq!(
+                    app.rename(path, at, "other")
+                        .unwrap()
+                        .unwrap()
+                        .changes
+                        .len(),
+                    2
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_name_that_is_there_already_is_refused() {
+    let source = "class A {\npublic:\n    var x: int = 1;\n    var y: int = 2;\n}\n";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", source).unwrap();
+    let at = hidl_services::analysis::Position::new(2, 8);
+    assert_eq!(
+        app.rename("m.hor", at, "y"),
+        Err(hidl_services::analysis::Error::NameTaken)
+    );
+    assert!(app.rename("m.hor", at, "z").unwrap().is_some());
+}

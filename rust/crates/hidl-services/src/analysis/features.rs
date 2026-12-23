@@ -259,6 +259,42 @@ impl Analysis {
         };
 
         let mut signatures = Vec::new();
+        let known = self.called_at(self.source(path)?, byte);
+        if let Some((label, detail, documentation)) = known
+            && let Some((parameters, result)) = super::completion::split_signature(&detail)
+        {
+            let result = if matches!(result, "" | "void") {
+                String::new()
+            } else {
+                format!(": {result}")
+            };
+            let parameters =
+                super::completion::parameters_of(parameters).map(|(name, ty)| ParameterInfo {
+                    label: if ty.is_empty() {
+                        name.to_owned()
+                    } else {
+                        format!("{name}: {ty}")
+                    },
+                    ty: Some(ty.to_owned()).filter(|ty| !ty.is_empty()),
+                    default: None,
+                });
+            let parameters: Vec<_> = parameters.collect();
+            let labels: Vec<_> = parameters
+                .iter()
+                .map(|parameter| parameter.label.as_str())
+                .collect();
+            signatures.push(SignatureInfo {
+                label: format!("{label}({}){result}", labels.join(", ")),
+                documentation,
+                parameters,
+                kind_tag: None,
+            });
+            return Ok(Some(SignatureHelp {
+                signatures,
+                active_signature: 0,
+                active_parameter,
+            }));
+        }
         let ws = self.workspace_index(path);
         if let Some(params) = ws.functions.get(&callee) {
             let param_infos: Vec<ParameterInfo> = params
@@ -312,7 +348,7 @@ impl Analysis {
                     })
                     .collect();
                 let sig_label = format!(
-                    "{}({}): {} [{}]",
+                    "{}({}): {}",
                     b.name,
                     param_infos
                         .iter()
@@ -320,7 +356,6 @@ impl Analysis {
                         .collect::<Vec<_>>()
                         .join(", "),
                     b.result,
-                    b.kind.as_str()
                 );
                 signatures.push(SignatureInfo {
                     label: sig_label,
@@ -834,15 +869,15 @@ impl Analysis {
         position: Position,
     ) -> Result<Option<(Range, String)>> {
         let byte = self.offset(path, position)?;
-        let file = self.source(path)?;
         if let Some(world) = self.world_rename(path, byte) {
             return Ok(Some(world));
         }
-        if self.world_reference_locations(path, byte).is_some() {
-            return Ok(None);
-        }
-        let index = queries::types(&self.db, file);
-        let Some(sym) = index.at(byte) else {
+        let sym = match self.world_field(path, byte) {
+            Some((file, at)) => self.symbol_in(file, at),
+            None if self.world_reference_locations(path, byte).is_some() => None,
+            None => self.symbol(path, position)?,
+        };
+        let Some(sym) = sym else {
             return Ok(None);
         };
         let refs = self.references(path, position)?;
@@ -852,6 +887,20 @@ impl Analysis {
         Ok(here.map(|loc| (loc.range, sym.name.clone())))
     }
 
+    /// Whether something else that is declared beside `symbol` has the name already.
+    fn name_taken(&self, symbol: &super::semantic::Symbol, name: &str) -> bool {
+        let ast = &queries::parse(&self.db, symbol.file).ast;
+        let beside = ast
+            .nodes
+            .iter()
+            .find(|node| node.children.contains(&symbol.node))
+            .map_or(&[][..], |node| &node.children);
+        beside.iter().any(|&id| {
+            let other = ast.nodes[id].name;
+            id != symbol.node && other.and_then(|span| span.text(ast.source())) == Some(name)
+        })
+    }
+
     /// Workspace-wide rename across every resolved reference and declaration.
     pub fn rename(
         &self,
@@ -859,25 +908,41 @@ impl Analysis {
         position: Position,
         new_name: &str,
     ) -> Result<Option<WorkspaceEdit>> {
-        if !is_valid_ident(new_name) {
+        let byte = self.offset(path, position)?;
+        // What only documents name can be called anything, in quotes. Horizon takes a dot for a path.
+        let bare = is_valid_ident(new_name);
+        let written = match bare {
+            true => new_name.to_owned(),
+            false => super::world::quoted(new_name),
+        };
+        let odd = new_name.trim().is_empty() || new_name.contains(|c: char| c == '.' || c.is_control());
+        if !bare && (odd || self.world_rename(path, byte).is_none()) {
             return Ok(None);
         }
-        let byte = self.offset(path, position)?;
-        if self.world_reference_locations(path, byte).is_some()
+        let field = self.world_field(path, byte);
+        if field.is_none()
+            && self.world_reference_locations(path, byte).is_some()
             && (self.world_rename(path, byte).is_none()
                 || self.world_rename_conflict(path, byte, new_name))
         {
             return Ok(None);
         }
+        let symbol = match field {
+            Some((file, at)) => self.symbol_in(file, at),
+            None => self.symbol(path, position)?,
+        };
+        if symbol.is_some_and(|symbol| self.name_taken(&symbol, new_name)) {
+            return Err(super::Error::NameTaken);
+        }
         let refs = self.references(path, position)?;
-        if refs.is_empty() {
+        if refs.is_empty() || !bare && refs.iter().any(|loc| !queries::is_document(&loc.path)) {
             return Ok(None);
         }
         let mut changes: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
         for loc in refs {
             changes.entry(loc.path).or_default().push(TextEdit {
                 range: loc.range,
-                new_text: new_name.to_owned(),
+                new_text: written.clone(),
             });
         }
         Ok(Some(WorkspaceEdit { changes }))
@@ -1554,7 +1619,10 @@ fn active_call(prefix: &str) -> Option<(String, usize)> {
     let mut open = None;
     for i in (0..bytes.len()).rev() {
         match bytes[i] {
-            b')' => depth += 1,
+            b')' | b']' => depth += 1,
+            // In a list, whose commas don't lead to another parameter.
+            b'[' if depth == 0 => commas = 0,
+            b'[' => depth -= 1,
             b'(' => {
                 if depth == 0 {
                     open = Some(i);
@@ -1587,7 +1655,7 @@ fn ranges_overlap(a: Range, b: Range) -> bool {
     a.start <= b.end && b.start <= a.end
 }
 
-fn is_safe_token_suggestion(s: &str) -> bool {
+pub(crate) fn is_safe_token_suggestion(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(char::is_whitespace) && s.split('.').all(is_valid_ident)
 }
 

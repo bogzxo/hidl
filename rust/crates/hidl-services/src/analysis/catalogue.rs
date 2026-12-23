@@ -783,7 +783,7 @@ impl Analysis {
                             c.ty = Some(pty.clone());
                             c.insert_text = Some(format!("{pname}: ${{1:}}"));
                             c.snippet = true;
-                            c.detail = Some(format!("{} [{}]", pty, b.kind.as_str()));
+                            c.detail = Some(pty.clone());
                             c.catalogue_id = Some("IS13");
                             out.push(c);
                         }
@@ -907,7 +907,7 @@ impl Analysis {
             }
         }
 
-        // Member completions: IS11 (host API), IS14 (implicit `it`), IS16 (postfix templates), IS5 (`assets.`).
+        // Member completions: IS11 (host API), IS14 (implicit `it`), IS5 (`assets.`).
         if context == Context::Member {
             if let Some(recv) = receiver {
                 // IS5: `assets.` generated namespace members.
@@ -1001,39 +1001,6 @@ impl Analysis {
                     }
                 }
             }
-
-            // IS16: Postfix templates (`.if`, `.for`, `.await`, `.try`, `.switch`).
-            for &(label, detail, snippet) in &[
-                (
-                    "if",
-                    "postfix if statement",
-                    "if (${1:cond}) {\n    ${2:}\n}",
-                ),
-                (
-                    "for",
-                    "postfix for-in loop",
-                    "for (item in ${1:expr}) {\n    ${2:}\n}",
-                ),
-                ("await", "postfix await suspension", "await ${1:expr}"),
-                (
-                    "try",
-                    "postfix try-else fallback",
-                    "try ${1:expr} else ${2:fallback}",
-                ),
-                (
-                    "switch",
-                    "postfix switch expression",
-                    "${1:expr} switch {\n    _ => ${2:},\n}",
-                ),
-            ] {
-                let mut c = Candidate::new(label);
-                c.kind = CompletionKind::Snippet;
-                c.insert_text = Some(snippet.to_owned());
-                c.snippet = true;
-                c.detail = Some(detail.to_owned());
-                c.catalogue_id = Some("IS16");
-                out.push(c);
-            }
         }
 
         // IS12: Auto-import symbols from other workspace modules in Expression / Type context.
@@ -1059,7 +1026,8 @@ impl Analysis {
                 };
                 let mut c = Candidate::new(name.clone());
                 c.kind = node_to_completion_kind(*kind);
-                c.detail = Some(format!("auto-import from {target_path}"));
+                c.detail = Some(target_path.clone());
+                c.documentation = Some(format!("Comes with `{}`.", import_stmt.trim()));
                 c.additional_edits.push((insert_pos, import_stmt));
                 c.catalogue_id = Some("IS12");
                 out.push(c);

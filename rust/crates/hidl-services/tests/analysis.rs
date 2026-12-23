@@ -143,7 +143,8 @@ fn symbols_recover_while_typing() {
     )
     .unwrap();
     let x = labels(&a, "m", "= ou");
-    assert_eq!(x, ["outer"]);
+    // The other one is a function of the language.
+    assert_eq!(x, ["outer", "round"]);
     assert_eq!(
         a.goto("m", pos(&a, "m", "return arg"))
             .unwrap()
@@ -214,17 +215,9 @@ fn shapes_defaults_fields_docs_and_navigation() {
         "import {Point} from \"../lib.hor\"; let p: Point = { x: 2 }; let result = p.",
     )
     .unwrap();
-    // The three fields, then IS16 postfix templates.
-    let members = labels(&a, "src/m", "p.");
-    let mut fields = members[..3].to_vec();
-    fields.sort();
-    assert_eq!(fields, ["tag", "x", "y"], "{members:?}");
-    assert!(
-        members[3..]
-            .iter()
-            .all(|m| ["await", "for", "if", "switch", "try"].contains(&m.as_str())),
-        "{members:?}"
-    );
+    let mut members = labels(&a, "src/m", "p.");
+    members.sort();
+    assert_eq!(members, ["tag", "x", "y"], "only members stand after a dot");
     a.set_file(
         "src/m",
         "import {Point} from \"../lib.hor\"; let p = Point { ",

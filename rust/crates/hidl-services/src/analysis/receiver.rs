@@ -1,0 +1,1405 @@
+//! What stands before a dot, and the members it has. It reads syntax trees alone, so that the list is there
+//! before anything of the file is resolved, and in the middle of an expression that isn't finished.
+use super::*;
+use hidl_compiler::gameplay::schema::{
+    self, D2, D3, EngineSchema, Member as EngineMember, MemberKind,
+};
+use hidl_syntax::{Ast, NodeId, TokenKind as K};
+use semantic::Symbol;
+use std::rc::Rc;
+use world::WorldKind;
+
+/// How many steps from one declaration to the next a type is followed. They can go in a circle.
+const MOST_STEPS: u8 = 24;
+
+#[derive(Clone)]
+enum Ty {
+    /// A value of the type spelled like this.
+    Value(String),
+    /// Something to call, and what that returns.
+    Function(Option<String>),
+    /// A type itself, by its name.
+    Name(String),
+    /// `this`, in the declaration at a node of the file.
+    This(NodeId),
+    /// An object without a type, by the node of its body.
+    Object(NodeId),
+    World(world::Member),
+}
+
+/// A member of a type of the language.
+struct Builtin {
+    name: &'static str,
+    /// `T` is the type of the items.
+    ty: &'static str,
+    /// With the brackets, for what can be called.
+    params: Option<&'static str>,
+    doc: &'static str,
+}
+
+const fn field(name: &'static str, ty: &'static str, doc: &'static str) -> Builtin {
+    Builtin {
+        name,
+        ty,
+        params: None,
+        doc,
+    }
+}
+
+const fn method(
+    name: &'static str,
+    params: &'static str,
+    ty: &'static str,
+    doc: &'static str,
+) -> Builtin {
+    Builtin {
+        name,
+        ty,
+        params: Some(params),
+        doc,
+    }
+}
+
+const LIST: &[Builtin] = &[
+    field("length", "int", "How many items the list has."),
+    field(
+        "len",
+        "int",
+        "How many items the list has. The same as `length`.",
+    ),
+    method(
+        "push",
+        "(item: T)",
+        "void",
+        "Adds an item at the end.\n\n```hidl\nscores.push(3);\n```",
+    ),
+    method(
+        "pop",
+        "()",
+        "T",
+        "Takes the last item out of the list and returns it. It is an error if the list is empty.",
+    ),
+    method(
+        "remove",
+        "(index: int)",
+        "T",
+        "Takes the item at an index out of the list and returns it. Those after it move up. It is an error if \
+         there is no item at the index.",
+    ),
+    method(
+        "map",
+        "(value)",
+        "list",
+        "A new list with a value for every item. `it` is the item.\n\n```hidl\nlet doubled = scores.map(it * 2);\n```",
+    ),
+    method(
+        "filter",
+        "(test)",
+        "list<T>",
+        "A new list with the items the test is true for. `it` is the item.\n\n```hidl\nlet high = \
+         scores.filter(it > 10);\n```",
+    ),
+];
+const TEXT: &[Builtin] = &[
+    field("length", "int", "How many characters the text has."),
+    field(
+        "len",
+        "int",
+        "How many characters the text has. The same as `length`.",
+    ),
+];
+const BUFFER: &[Builtin] = &[
+    field("length", "int", "How many numbers the buffer holds."),
+    field(
+        "len",
+        "int",
+        "How many numbers the buffer holds. The same as `length`.",
+    ),
+];
+const LANES: &[Builtin] = &[
+    field("x", "float", "The first number."),
+    field("y", "float", "The second number."),
+    field("z", "float", "The third number."),
+    field("w", "float", "The fourth number."),
+];
+const CELLS: &[Builtin] = &[
+    field("x", "int", "The first number."),
+    field("y", "int", "The second number."),
+];
+const QUAT: &[Builtin] = &[
+    field("identity", "quat", "The rotation that turns nothing."),
+    method(
+        "from_euler",
+        "(degrees: vec3)",
+        "quat",
+        "The rotation with these angles in degrees, given as pitch, yaw and roll. `euler` gives them back.\n\n```hidl\n\
+         let half_turn = quat.from_euler(vec3(0.0, 180.0, 0.0));\n```",
+    ),
+    method(
+        "axis_angle",
+        "(axis: vec3, degrees: float)",
+        "quat",
+        "A turn about an axis by an angle in degrees. The axis can have any length. If it is zero nothing is turned.",
+    ),
+    method(
+        "look_at",
+        "(from: vec3, to: vec3, up: vec3)",
+        "quat",
+        "The rotation that looks from one point to another, with `up` as near to the top as that allows. Forward \
+         is -Z. If both points are the same nothing is turned.",
+    ),
+    method(
+        "rotate_toward",
+        "(from: quat, to: quat, max_degrees: float)",
+        "quat",
+        "Turns the first rotation towards the second by at most this many degrees, and stops exactly there.",
+    ),
+];
+const MAT4: &[Builtin] = &[
+    method(
+        "trs",
+        "(at: vec3, orientation: quat, scale: vec3)",
+        "mat4",
+        "The matrix that scales first, then rotates, then moves.",
+    ),
+    method(
+        "perspective",
+        "(fov: float, aspect: float, near: float)",
+        "mat4",
+        "The projection of a camera that looks along -Z. `fov` is the whole vertical angle in degrees and `aspect` \
+         the width over the height. The depth is one at `near` and falls to zero far away.",
+    ),
+];
+const EULER: Builtin = field("euler", "vec3", "The same rotation as pitch, yaw and roll.");
+
+/// What can be called without anything before it.
+const GLOBALS: &[Builtin] = &[
+    method(
+        "abs",
+        "(x: number)",
+        "number",
+        "The number without its sign. An `int` stays an `int`.",
+    ),
+    method(
+        "min",
+        "(a: number, b: number)",
+        "number",
+        "The smaller of two numbers. Two `int` give an `int`.",
+    ),
+    method(
+        "max",
+        "(a: number, b: number)",
+        "number",
+        "The larger of two numbers. Two `int` give an `int`.",
+    ),
+    method(
+        "clamp",
+        "(x: number, lo: number, hi: number)",
+        "number",
+        "The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped.\n\n```hidl\nhealth = clamp(health - damage, 0, 100);\n```",
+    ),
+    method(
+        "lerp",
+        "(a: number, b: number, t: number)",
+        "float",
+        "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
+    ),
+    method(
+        "move_toward",
+        "(current: number, target: number, delta: number)",
+        "float",
+        "A step from `current` to `target` by at most `delta`, which stops exactly there.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
+    ),
+    method(
+        "floor",
+        "(x: number)",
+        "float",
+        "The next whole number down.",
+    ),
+    method("ceil", "(x: number)", "float", "The next whole number up."),
+    method(
+        "round",
+        "(x: number)",
+        "float",
+        "The nearest whole number. A half goes away from zero.",
+    ),
+    method("sqrt", "(x: number)", "float", "The square root."),
+    method(
+        "sin",
+        "(x: number)",
+        "float",
+        "The sine of an angle in radians.",
+    ),
+    method(
+        "cos",
+        "(x: number)",
+        "float",
+        "The cosine of an angle in radians.",
+    ),
+    method(
+        "tan",
+        "(x: number)",
+        "float",
+        "The tangent of an angle in radians.",
+    ),
+    method(
+        "atan2",
+        "(y: number, x: number)",
+        "float",
+        "The angle in radians of the direction `(x, y)`. `y` comes first.",
+    ),
+    method(
+        "vec",
+        "(x: float, y: float, z: float, w: float)",
+        "vec4",
+        "A vector of two, three or four numbers, by how many are given.",
+    ),
+    method(
+        "vec2",
+        "(x: float, y: float)",
+        "vec2",
+        "A vector of two numbers.",
+    ),
+    method(
+        "vec3",
+        "(x: float, y: float, z: float)",
+        "vec3",
+        "A vector of three numbers.",
+    ),
+    method(
+        "vec4",
+        "(x: float, y: float, z: float, w: float)",
+        "vec4",
+        "A vector of four numbers.",
+    ),
+    method(
+        "ivec2",
+        "(x: int, y: int)",
+        "ivec2",
+        "A vector of two whole numbers.",
+    ),
+    method(
+        "len",
+        "(value)",
+        "int",
+        "How many items a list has, or characters a text.",
+    ),
+    method(
+        "slerp",
+        "(from: quat, to: quat, t: float)",
+        "quat",
+        "The rotation between two at `t`, which turns at an even speed.",
+    ),
+    method(
+        "nlerp",
+        "(from: quat, to: quat, t: float)",
+        "quat",
+        "The rotation between two at `t`. It costs less than `slerp`, and its speed isn't quite even.",
+    ),
+    method(
+        "rotate_vec3",
+        "(rotation: quat, v: vec3)",
+        "vec3",
+        "The vector turned by a rotation. The same as `rotation * v`.",
+    ),
+    method(
+        "transform_point",
+        "(m: mat4, point: vec3)",
+        "vec3",
+        "The point moved, turned and scaled by a matrix.",
+    ),
+    method(
+        "transform_vector",
+        "(m: mat4, v: vec3)",
+        "vec3",
+        "The vector turned and scaled by a matrix, but not moved.",
+    ),
+    method(
+        "transpose",
+        "(m: mat4)",
+        "mat4",
+        "The matrix with its rows as columns.",
+    ),
+    method(
+        "inverse",
+        "(of)",
+        "dynamic",
+        "What undoes a `quat` or a `mat4`.",
+    ),
+    method(
+        "normalize",
+        "(v)",
+        "dynamic",
+        "The same direction with a length of one, of a vector or a `quat`.",
+    ),
+    method(
+        "dot",
+        "(a, b)",
+        "float",
+        "The dot product of two vectors of one size, or of two `quat`.",
+    ),
+    method(
+        "cross",
+        "(a: vec3, b: vec3)",
+        "vec3",
+        "The cross product of two `vec3`. For two `vec2` it is one number, the Z of that.",
+    ),
+    method("length", "(v)", "float", "How long a vector is."),
+    method(
+        "distance",
+        "(a, b)",
+        "float",
+        "How far two points are from each other.",
+    ),
+];
+
+/// One row of the list.
+struct Entry {
+    label: String,
+    kind: CompletionKind,
+    ty: Option<String>,
+    detail: Option<String>,
+    documentation: Option<String>,
+    symbol: Option<Symbol>,
+    definition: Option<Location>,
+    value: Option<Ty>,
+}
+
+struct Reader<'a> {
+    app: &'a Analysis,
+    file: Source,
+    ast: &'a Ast,
+    /// The node each node is in.
+    parents: Rc<[NodeId]>,
+    steps: u8,
+}
+
+fn plain(ty: &str) -> &str {
+    let ty = ty.trim();
+    ty.strip_prefix("frozen ")
+        .unwrap_or(ty)
+        .trim_end_matches('?')
+        .trim()
+}
+
+/// `T` of `list<T>`, and the last one of `map<K, V>`.
+fn item(ty: &str) -> Option<&str> {
+    let ty = plain(ty);
+    let inner = ty.strip_suffix('>')?;
+    let (head, inner) = inner.split_once('<')?;
+    match head.trim() {
+        "list" | "Task" => Some(inner.trim()),
+        "map" => Some(inner.split_once(',')?.1.trim()),
+        _ => None,
+    }
+}
+
+fn is_type(kind: N) -> bool {
+    matches!(
+        kind,
+        N::Class | N::Shape | N::Interface | N::Enum | N::Union
+    )
+}
+
+impl<'a> Reader<'a> {
+    fn new(app: &'a Analysis, file: Source, steps: u8) -> Self {
+        let ast = &queries::parse(&app.db, file).ast;
+        let mut parents = vec![ast.root; ast.nodes.len()];
+        for (id, node) in ast.nodes.iter().enumerate() {
+            for &child in &node.children {
+                parents[child] = id;
+            }
+        }
+        Self {
+            app,
+            file,
+            ast,
+            parents: parents.into(),
+            steps,
+        }
+    }
+
+    fn text(&self, span: Option<Span>) -> Option<&'a str> {
+        span?.text(self.ast.source())
+    }
+
+    fn name(&self, id: NodeId) -> Option<&'a str> {
+        self.text(self.ast.nodes[id].name)
+    }
+
+    fn spelled(&self, id: NodeId) -> &'a str {
+        self.text(Some(self.ast.nodes[id].span))
+            .unwrap_or("")
+            .trim()
+    }
+
+    fn operator(&self, id: NodeId) -> &'a str {
+        self.text(self.ast.nodes[id].operator).unwrap_or("")
+    }
+
+    fn children(&self, id: NodeId) -> impl DoubleEndedIterator<Item = (NodeId, N)> + '_ {
+        self.ast.nodes[id]
+            .children
+            .iter()
+            .map(|&child| (child, self.ast.nodes[child].kind))
+    }
+
+    fn outside(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let up = |&id: &NodeId| (id != self.ast.root).then(|| self.parents[id]);
+        std::iter::successors(Some(id), up).skip(1)
+    }
+
+    fn written_type(&self, id: NodeId) -> Option<&'a str> {
+        self.children(id)
+            .find(|&(_, kind)| kind == N::Type)
+            .map(|(ty, _)| self.spelled(ty))
+    }
+
+    /// The declaration a name means at a byte: the one in the innermost scope around it, and there the last
+    /// one before it.
+    fn declaration(&self, name: &str, byte: usize) -> Option<NodeId> {
+        let nodes = &self.ast.nodes;
+        let mut best: Option<(usize, usize, NodeId)> = None;
+        for (id, node) in nodes.iter().enumerate() {
+            let matches = match node.kind {
+                N::Let | N::Var | N::Const | N::Parameter | N::Function => {
+                    self.text(node.name) == Some(name)
+                }
+                N::Pattern => {
+                    let tokens = self.ast.tokens_in(node.span);
+                    tokens
+                        .iter()
+                        .any(|t| t.kind == K::Word && self.text(Some(t.span)) == Some(name))
+                }
+                kind => is_type(kind) && self.text(node.name) == Some(name),
+            };
+            if !matches {
+                continue;
+            }
+            let scope = self.outside(id).find(|&at| {
+                matches!(
+                    nodes[at].kind,
+                    N::File
+                        | N::Function
+                        | N::Lambda
+                        | N::Block
+                        | N::For
+                        | N::Arm
+                        | N::Handler
+                        | N::Event
+                ) || is_type(nodes[at].kind)
+            })?;
+            let around = nodes[scope].span;
+            let top = scope == self.ast.root;
+            // The fields of a class are only there under `this`, its own names inside of it are not lost.
+            let local = matches!(
+                nodes[scope].kind,
+                N::Block | N::For | N::Lambda | N::Arm | N::Function | N::Handler
+            );
+            let ends = if self.ast.source()[around.end..].trim().is_empty() {
+                usize::MAX
+            } else {
+                around.end
+            };
+            if !(top || around.start <= byte && byte <= ends) || (local && node.span.start > byte) {
+                continue;
+            }
+            let size = if top {
+                usize::MAX
+            } else {
+                around.end - around.start
+            };
+            if best.is_none_or(|(least, start, _)| {
+                size < least || (size == least && node.span.start > start)
+            }) {
+                best = Some((size, node.span.start, id));
+            }
+        }
+        best.map(|(_, _, id)| id)
+    }
+
+    /// Where a type is declared: in this file, or else anywhere in the workspace.
+    fn type_declaration(&self, name: &str) -> Option<(Source, NodeId)> {
+        let name = plain(name).split('<').next()?.rsplit('.').next()?.trim();
+        let find = |file: Source| {
+            let ast = &queries::parse(&self.app.db, file).ast;
+            let named = |&&id: &&NodeId| {
+                let node = &ast.nodes[id];
+                is_type(node.kind) && node.name.and_then(|s| s.text(ast.source())) == Some(name)
+            };
+            ast.nodes[ast.root]
+                .children
+                .iter()
+                .find(named)
+                .map(|&id| (file, id))
+        };
+        let files = self.app.workspace.files(&self.app.db);
+        find(self.file).or_else(|| {
+            files
+                .values()
+                .copied()
+                .filter(|&file| file != self.file)
+                .find_map(find)
+        })
+    }
+
+    fn declared(&mut self, id: NodeId, name: &str) -> Option<Ty> {
+        self.steps = self.steps.checked_sub(1)?;
+        let node = &self.ast.nodes[id];
+        match node.kind {
+            kind if is_type(kind) => return Some(Ty::Name(self.name(id)?.to_owned())),
+            N::Function => {
+                let written = self.written_type(id).map(str::to_owned);
+                let result = written.or_else(|| {
+                    let (body, kind) = self.children(id).next_back()?;
+                    if matches!(kind, N::Parameter | N::Block | N::Annotation) {
+                        return None;
+                    }
+                    self.spell(self.clone_expr(body)?)
+                });
+                return Some(Ty::Function(result));
+            }
+            N::Pattern => {
+                let around = self.parents[id];
+                if self.ast.nodes[around].kind != N::For {
+                    return None;
+                }
+                let (list, _) = self.children(around).nth(1)?;
+                let Some(Ty::Value(ty)) = self.expr(list) else {
+                    return None;
+                };
+                let tokens = self.ast.tokens_in(node.span).iter();
+                let words: Vec<_> = tokens
+                    .filter(|t| t.kind == K::Word)
+                    .map(|t| self.text(Some(t.span)))
+                    .collect();
+                let first = words.len() == 2 && words[0] == Some(name);
+                return Some(Ty::Value(match plain(&ty) {
+                    _ if first && !ty.starts_with("map") => "int".into(),
+                    _ if first => "text".into(),
+                    "range" => "int".into(),
+                    "text" => "text".into(),
+                    ty => item(ty)?.to_owned(),
+                }));
+            }
+            _ => {}
+        }
+        if let Some(ty) = self.written_type(id) {
+            return Some(Ty::Value(ty.to_owned()));
+        }
+        let value = self
+            .children(id)
+            .rfind(|&(_, kind)| !matches!(kind, N::Type | N::Annotation | N::Path));
+        if let Some((value, _)) = value {
+            return self.expr(value);
+        }
+        if node.kind == N::Parameter {
+            let around = self.parents[id];
+            if self.ast.nodes[around].kind == N::Lambda {
+                return self.implicit(around);
+            }
+            if matches!(self.name(around), Some("tick" | "fixed_tick"))
+                && self.operator(around) == "on"
+            {
+                return Some(Ty::Value("float".into()));
+            }
+        }
+        None
+    }
+
+    fn clone_expr(&self, id: NodeId) -> Option<Ty> {
+        Reader {
+            parents: self.parents.clone(),
+            ..*self
+        }
+        .expr(id)
+    }
+
+    /// How a type is written, for what has a spelling.
+    fn spell(&self, ty: Ty) -> Option<String> {
+        match ty {
+            Ty::Value(ty) => Some(ty),
+            Ty::World(member) => Some(member.ty),
+            _ => None,
+        }
+    }
+
+    /// The item of the list whose `filter` or `map` the node is an argument of.
+    fn implicit(&mut self, id: NodeId) -> Option<Ty> {
+        let mut inside = id;
+        let around: Vec<_> = self.outside(id).collect();
+        for at in around {
+            let children = &self.ast.nodes[at].children;
+            if self.ast.nodes[at].kind == N::Call
+                && let Some(&callee) = children.first()
+                && callee != inside
+                && self.ast.nodes[callee].kind == N::Member
+                && matches!(self.name(callee), Some("map" | "filter"))
+            {
+                let list = *self.ast.nodes[callee].children.first()?;
+                let ty = self.expr(list).and_then(|ty| self.spell(ty))?;
+                return Some(Ty::Value(item(&ty)?.to_owned()));
+            }
+            inside = at;
+        }
+        None
+    }
+
+    /// What `this` means at a node: the innermost thing around it with fields of its own.
+    fn this(&self, id: NodeId) -> Option<Ty> {
+        self.outside(id)
+            .find_map(|at| match self.ast.nodes[at].kind {
+                N::Class | N::Shape | N::Interface | N::Extend => Some(Ty::This(at)),
+                N::Body if self.ast.nodes[self.parents[at]].kind != N::Project => {
+                    Some(Ty::Object(at))
+                }
+                _ => None,
+            })
+    }
+
+    fn named(&mut self, name: &str, id: NodeId) -> Option<Ty> {
+        let byte = self.ast.nodes[id].span.start;
+        match name {
+            "this" => return self.this(id),
+            "it" => return self.implicit(id),
+            _ => {}
+        }
+        if let Some(declaration) = self.declaration(name, byte) {
+            return self.declared(declaration, name);
+        }
+        if let Some(member) = self
+            .app
+            .world_root(self.file.path(&self.app.db), byte, name)
+        {
+            return Some(Ty::World(member));
+        }
+        let known = matches!(name, "quat" | "mat4") || self.type_declaration(name).is_some();
+        known.then(|| Ty::Name(name.to_owned()))
+    }
+
+    /// The type of an expression, as far as it can be told without running or checking anything.
+    fn expr(&mut self, id: NodeId) -> Option<Ty> {
+        self.steps = self.steps.checked_sub(1)?;
+        let ast = self.ast;
+        let node = &ast.nodes[id];
+        let value = |ty: &str| Some(Ty::Value(ty.to_owned()));
+        let first = node.children.first().copied();
+        match node.kind {
+            N::Name => self.named(self.name(id)?, id),
+            N::Literal => match ast.tokens_in(node.span).first()?.kind {
+                K::String => value("text"),
+                K::Real => value("float"),
+                K::Decimal | K::Hex => value("int"),
+                _ if matches!(self.spelled(id), "true" | "false") => value("bool"),
+                _ => None,
+            },
+            N::Interpolation => value("text"),
+            N::Range => value("range"),
+            N::Group | N::With | N::Try | N::Tail => self.expr(first?),
+            N::Block => self.expr(*node.children.last()?),
+            N::Construction => value(self.spelled(first?)),
+            N::Object => Some(Ty::Object(*node.children.last()?)),
+            N::Cast => value(self.written_type(id)?),
+            N::Conditional | N::If => {
+                let [_, yes, rest @ ..] = &node.children[..] else {
+                    return None;
+                };
+                self.expr(*yes).or_else(|| self.expr(*rest.first()?))
+            }
+            N::List => {
+                let ty = first
+                    .and_then(|first| self.expr(first))
+                    .and_then(|ty| self.spell(ty));
+                Some(Ty::Value(
+                    ty.map_or_else(|| "list".into(), |ty| format!("list<{ty}>")),
+                ))
+            }
+            N::CompareChain => value("bool"),
+            N::Unary if self.operator(id) == "!" => value("bool"),
+            N::Unary => self.expr(first?),
+            N::Binary => match self.operator(id) {
+                "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" => value("bool"),
+                _ => {
+                    let left = self.expr(first?);
+                    // A vector stays one next to a number, whichever comes first.
+                    match &left {
+                        Some(Ty::Value(ty)) if matches!(plain(ty), "int" | "float" | "f32") => {
+                            self.expr(node.children[1]).or(left)
+                        }
+                        _ => left,
+                    }
+                }
+            },
+            N::Index => {
+                let ty = self.expr(first?).and_then(|ty| self.spell(ty))?;
+                match plain(&ty) {
+                    "text" => value("text"),
+                    ty => value(item(ty)?),
+                }
+            }
+            N::Slice => self.expr(first?),
+            N::Call => {
+                let callee = first?;
+                match self.expr(callee) {
+                    Some(Ty::Function(result)) => return Some(Ty::Value(result?)),
+                    Some(Ty::Name(name)) => return Some(Ty::Value(name)),
+                    Some(_) => return None,
+                    None => {}
+                }
+                let name = self.spelled(callee);
+                match name {
+                    "vec" => {
+                        value(["vec2", "vec3", "vec4"].get(node.children.len().checked_sub(3)?)?)
+                    }
+                    "vec2" | "vec3" | "vec4" | "ivec2" | "quat" | "mat4" | "text" | "int"
+                    | "f32" | "Buffer" => value(name),
+                    _ if let Some(global) = global(name) => value(&global.ty?),
+                    _ => {
+                        let name = std_library::canonical(name)?;
+                        let function = std_library::bindings().iter().find(|b| b.name == name)?;
+                        value(&function.result)
+                    }
+                }
+            }
+            N::Member => {
+                let name = self.name(id)?;
+                let of = self.expr(first?)?;
+                if let Ty::Value(ty) = &of
+                    && let "vec2" | "vec3" | "vec4" | "quat" = plain(ty)
+                    && (2..=4).contains(&name.len())
+                    && name.bytes().all(|c| b"xyzw".contains(&c))
+                {
+                    return value(["vec2", "vec3", "vec4"][name.len() - 2]);
+                }
+                self.members(&of, usize::MAX)?
+                    .into_iter()
+                    .find(|entry| entry.label == name)?
+                    .value
+            }
+            _ => None,
+        }
+    }
+
+    /// The type a value at this node has to have, when what stands around it says so.
+    fn wanted(&mut self, id: NodeId) -> Option<String> {
+        self.steps = self.steps.checked_sub(1)?;
+        let ast = self.ast;
+        let parent = (id != ast.root).then(|| self.parents[id])?;
+        let node = &ast.nodes[parent];
+        let at = node.children.iter().position(|&child| child == id)?;
+        match node.kind {
+            N::Group => self.wanted(parent),
+            N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
+            N::Unary if self.operator(parent) == "!" => Some("bool".into()),
+            N::Binary if matches!(self.operator(parent), "&&" | "||") => Some("bool".into()),
+            N::Binary | N::Assignment if at > 0 => {
+                self.expr(node.children[0]).and_then(|ty| self.spell(ty))
+            }
+            N::Let | N::Var | N::Const | N::Field => self.written_type(parent).map(str::to_owned),
+            N::Return => {
+                let inside = |&id: &NodeId| {
+                    matches!(ast.nodes[id].kind, N::Function | N::Lambda | N::Computed)
+                };
+                let function = self.outside(parent).find(inside)?;
+                self.written_type(function).map(str::to_owned)
+            }
+            N::Argument => {
+                let call = self.parents[parent];
+                let place = ast.nodes[call]
+                    .children
+                    .iter()
+                    .position(|&child| child == parent)?;
+                self.parameter(call, place.checked_sub(1)?, self.name(parent))
+            }
+            N::Call if at > 0 => self.parameter(parent, at - 1, None),
+            _ => None,
+        }
+    }
+
+    /// What the name at `byte` is, for the names that aren't declared in the project.
+    fn at(&mut self, byte: usize) -> Option<(Entry, bool)> {
+        let ast = self.ast;
+        let here = |span: Span| span.start <= byte && byte < span.end;
+        let mut nodes = ast.nodes.iter();
+        let id = nodes.position(|n| match n.kind {
+            N::Name => here(n.span),
+            N::Member => n.name.is_some_and(here),
+            _ => false,
+        })?;
+        Some((self.callee(id)?, ast.nodes[id].kind == N::Member))
+    }
+
+    /// The declaration of the user that the name of a node means, or is.
+    fn meant(&mut self, id: NodeId) -> Option<Symbol> {
+        self.steps = MOST_STEPS;
+        let node = &self.ast.nodes[id];
+        match node.kind {
+            N::Name | N::Member => self.callee(id)?.symbol,
+            N::Field
+            | N::Let
+            | N::Var
+            | N::Const
+            | N::Computed
+            | N::Function
+            | N::Event
+            | N::Parameter
+            | N::Variant => Some(Symbol::new(self.file, self.ast, id, node.name?)),
+            _ => None,
+        }
+    }
+
+    /// The innermost call with `byte` between its brackets.
+    fn call_around(&self, byte: usize) -> Option<NodeId> {
+        let nodes = &self.ast.nodes;
+        let around = nodes.iter().enumerate().filter(|(_, node)| {
+            let callee = node.children.first().map(|&callee| nodes[callee].span.end);
+            node.kind == N::Call && callee.is_some_and(|end| end < byte) && byte <= node.span.end
+        });
+        Some(
+            around
+                .min_by_key(|(_, node)| node.span.end - node.span.start)?
+                .0,
+        )
+    }
+
+    /// What is known about the function at a node that is called.
+    fn callee(&mut self, id: NodeId) -> Option<Entry> {
+        let label = self.name(id)?;
+        if self.ast.nodes[id].kind == N::Member {
+            let of = self.expr(*self.ast.nodes[id].children.first()?)?;
+            let entries = self.members(&of, usize::MAX)?;
+            entries.into_iter().find(|entry| entry.label == label)
+        } else {
+            match self.declaration(label, self.ast.nodes[id].span.start) {
+                Some(id) => self.entry(id),
+                None => global(label),
+            }
+        }
+    }
+
+    /// The type of a parameter of what is called there.
+    fn parameter(&mut self, call: NodeId, place: usize, name: Option<&str>) -> Option<String> {
+        let detail = self
+            .callee(*self.ast.nodes[call].children.first()?)?
+            .detail?;
+        let (parameters, _) = completion::split_signature(&detail)?;
+        let mut all = completion::parameters_of(parameters);
+        let (_, ty) = match name {
+            Some(name) => all.find(|(known, _)| *known == name),
+            None => all.nth(place),
+        }?;
+        Some(ty.to_owned())
+    }
+
+    /// Everything that can stand after the dot. `None` when nobody knows what stands before it.
+    fn members(&mut self, of: &Ty, byte: usize) -> Option<Vec<Entry>> {
+        self.steps = self.steps.checked_sub(1)?;
+        let mut out = Vec::new();
+        match of {
+            Ty::Function(_) => {}
+            Ty::World(member) => {
+                out.extend(
+                    member
+                        .children()
+                        .iter()
+                        // A document can call an entity `My Thing`, but no script can say that.
+                        .filter(|(label, _)| world::identifier(label))
+                        .map(|(label, member)| self.world_entry(label, member)),
+                );
+                if out.is_empty() && member.kind != WorldKind::Namespace {
+                    return self.members(&Ty::Value(member.ty.clone()), byte);
+                }
+            }
+            &Ty::Object(body) => {
+                let fields: Vec<_> = self.children(body).collect();
+                for (id, kind) in fields {
+                    // Values are read in order, a later one isn't there yet.
+                    if matches!(kind, N::Property | N::Computed)
+                        && self.ast.nodes[id].span.end < byte
+                    {
+                        out.extend(self.entry(id));
+                    }
+                }
+            }
+            &Ty::This(id) => {
+                if self.ast.nodes[id].kind == N::Extend
+                    && let Some(ty) = self.written_type(id)
+                {
+                    out = self.members(&Ty::Value(ty.to_owned()), byte)?;
+                } else {
+                    self.fields(id, true, &mut out);
+                }
+            }
+            Ty::Name(name) if matches!(name.as_str(), "quat" | "mat4") => {
+                let table = if name == "quat" { QUAT } else { MAT4 };
+                out.extend(table.iter().map(|member| builtin_entry(member, "")));
+            }
+            Ty::Name(name) => {
+                let (file, id) = self.type_declaration(name)?;
+                let mut there = Reader::new(self.app, file, self.steps);
+                let parts: Vec<_> = there.children(id).collect();
+                for (id, kind) in parts {
+                    let words = there.ast.tokens_in(there.ast.nodes[id].span).iter().take(2);
+                    let is_static = words
+                        .into_iter()
+                        .any(|t| there.text(Some(t.span)) == Some("static"));
+                    if kind == N::Variant || is_static {
+                        out.extend(there.entry(id));
+                    }
+                }
+            }
+            Ty::Value(ty) => return self.of_type(ty),
+        }
+        Some(out)
+    }
+
+    fn of_type(&mut self, ty: &str) -> Option<Vec<Entry>> {
+        let name = plain(ty);
+        let builtin = |table: &[Builtin]| {
+            let element = item(name).unwrap_or("dynamic");
+            Some(
+                table
+                    .iter()
+                    .map(|member| builtin_entry(member, element))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        match name {
+            "int" | "float" | "f32" | "f64" | "bool" | "void" | "range" | "number" => {
+                return Some(vec![]);
+            }
+            "text" => return builtin(TEXT),
+            "vec2" => return builtin(&LANES[..2]),
+            "vec3" => return builtin(&LANES[..3]),
+            "vec4" => return builtin(LANES),
+            "ivec2" => return builtin(CELLS),
+            "quat" => {
+                let mut out = builtin(LANES)?;
+                out.push(builtin_entry(&EULER, ""));
+                return Some(out);
+            }
+            _ if name == "list" || name.starts_with("list<") => return builtin(LIST),
+            _ if name == "Buffer" || name.starts_with("Buffer<") => return builtin(BUFFER),
+            _ => {}
+        }
+        if let Some((file, id)) = self.type_declaration(name) {
+            if queries::parse(&self.app.db, file).ast.nodes[id].kind == N::Enum {
+                return Some(vec![]);
+            }
+            let mut out = Vec::new();
+            Reader::new(self.app, file, self.steps).fields(id, false, &mut out);
+            return Some(out);
+        }
+        let is_3d = self.app.is_3d();
+        let engine: &EngineSchema = if is_3d { &D3 } else { &D2 };
+        let members = engine.shape(name).or_else(|| {
+            (name == "Entity")
+                .then(|| engine.root("me"))?
+                .map(|me| me.members)
+        });
+        let mut out: Vec<_> = members?.iter().map(engine_entry).collect();
+        if name == "Entity" {
+            // Which one it is shows only when the game runs, so it can have what any of them has.
+            let parts = self.app.world_parts();
+            out.extend(
+                parts
+                    .iter()
+                    .map(|(label, part)| self.world_entry(label, part)),
+            );
+        }
+        Some(out)
+    }
+
+    /// The members a declaration has, its bases and what `extend` adds to it. The nearest one of a name counts.
+    fn fields(&mut self, id: NodeId, inside: bool, out: &mut Vec<Entry>) {
+        let Some(left) = self.steps.checked_sub(1) else {
+            return;
+        };
+        self.steps = left;
+        let parts: Vec<_> = self.children(id).collect();
+        // The compiler lets everything of a class be reached that says nothing about it.
+        let mut public = self.ast.nodes[id].kind != N::Class
+            || matches!(self.operator(id), "behaviour" | "component")
+            || parts.iter().all(|&(_, kind)| kind != N::Access);
+        let mut bases = Vec::new();
+        for (part, kind) in parts {
+            match kind {
+                N::Access => public = self.spelled(part).starts_with("public"),
+                N::Type => bases.push(self.spelled(part)),
+                N::Function if self.operator(part) == "on" => {}
+                N::Field
+                | N::Let
+                | N::Var
+                | N::Const
+                | N::Computed
+                | N::Function
+                | N::Event
+                | N::Parameter
+                    if public || inside =>
+                {
+                    let known = self.name(part);
+                    if out.iter().all(|entry| Some(entry.label.as_str()) != known) {
+                        out.extend(self.entry(part));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let name = self.name(id).unwrap_or("");
+        for &file in self.app.workspace.files(&self.app.db).values() {
+            let ast = &queries::parse(&self.app.db, file).ast;
+            let extends = |&&id: &&NodeId| ast.nodes[id].kind == N::Extend;
+            for &extend in ast.nodes[ast.root].children.iter().filter(extends) {
+                let mut there = Reader::new(self.app, file, self.steps);
+                if there.written_type(extend).map(plain) != Some(name) {
+                    continue;
+                }
+                let added: Vec<_> = there
+                    .children(extend)
+                    .filter(|&(_, kind)| kind == N::Function)
+                    .collect();
+                for (function, _) in added {
+                    if out
+                        .iter()
+                        .all(|entry| Some(entry.label.as_str()) != there.name(function))
+                    {
+                        out.extend(there.entry(function));
+                    }
+                }
+            }
+        }
+        for base in bases {
+            let Some((file, id)) = self.type_declaration(base) else {
+                continue;
+            };
+            Reader::new(self.app, file, self.steps).fields(id, false, out);
+        }
+    }
+
+    /// The row for a declaration of the user.
+    fn entry(&mut self, id: NodeId) -> Option<Entry> {
+        let node = &self.ast.nodes[id];
+        let span = node.name?;
+        let label = self.text(Some(span))?.to_owned();
+        let symbol = Symbol::new(self.file, self.ast, id, span);
+        let value = Reader {
+            parents: self.parents.clone(),
+            ..*self
+        }
+        .declared(id, &label);
+        let ty = match &value {
+            Some(Ty::Function(result)) => result.clone(),
+            Some(value) => self.spell(value.clone()),
+            None => None,
+        };
+        let kind = match node.kind {
+            N::Function => CompletionKind::Function,
+            N::Event => CompletionKind::Event,
+            N::Const => CompletionKind::Constant,
+            N::Variant => CompletionKind::EnumMember,
+            _ => CompletionKind::Field,
+        };
+        let parameters = || {
+            let parameters = self.children(id).filter(|&(_, kind)| kind == N::Parameter);
+            parameters
+                .map(|(id, _)| self.spelled(id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let detail = match node.kind {
+            N::Function => Some(match &ty {
+                Some(ty) => format!("({}) -> {ty}", parameters()),
+                None => format!("({})", parameters()),
+            }),
+            N::Event => Some(format!("event({})", parameters())),
+            N::Variant => self
+                .children(id)
+                .next()
+                .map(|_| format!("({})", parameters())),
+            _ => ty.clone(),
+        };
+        Some(Entry {
+            label,
+            kind,
+            ty,
+            detail,
+            documentation: None,
+            symbol: Some(symbol),
+            definition: None,
+            value,
+        })
+    }
+
+    fn world_entry(&self, label: &str, member: &world::Member) -> Entry {
+        let value = match member.kind {
+            WorldKind::Method => {
+                Ty::Function(Some(member.ty.trim_start_matches("func → ").to_owned()))
+            }
+            _ => Ty::World(member.clone()),
+        };
+        Entry {
+            label: label.to_owned(),
+            kind: world_kind(member.kind),
+            ty: Some(member.ty.clone()),
+            detail: Some(if member.partial {
+                format!(
+                    "{} · some attachment sites; declare expects to require it",
+                    member.ty
+                )
+            } else {
+                member.signature()
+            }),
+            documentation: member.documentation(),
+            symbol: None,
+            definition: member.location(&self.app.db, self.app.workspace),
+            value: Some(value),
+        }
+    }
+}
+
+pub(super) fn world_kind(kind: WorldKind) -> CompletionKind {
+    match kind {
+        WorldKind::Entity => CompletionKind::Reference,
+        WorldKind::Component => CompletionKind::Struct,
+        WorldKind::Prefab | WorldKind::Asset => CompletionKind::File,
+        WorldKind::Event => CompletionKind::Event,
+        WorldKind::Method => CompletionKind::Function,
+        WorldKind::Field => CompletionKind::Field,
+        WorldKind::Namespace => CompletionKind::Module,
+    }
+}
+
+fn builtin_entry(member: &Builtin, element: &str) -> Entry {
+    let with = |text: &str| match text {
+        "T" => element.to_owned(),
+        text => text
+            .replace("<T>", &format!("<{element}>"))
+            .replace(": T)", &format!(": {element})")),
+    };
+    let ty = with(member.ty);
+    Entry {
+        label: member.name.to_owned(),
+        kind: if member.params.is_some() {
+            CompletionKind::Function
+        } else {
+            CompletionKind::Field
+        },
+        detail: Some(
+            member
+                .params
+                .map_or_else(|| ty.clone(), |params| format!("{} -> {ty}", with(params))),
+        ),
+        documentation: Some(member.doc.to_owned()),
+        symbol: None,
+        definition: None,
+        value: Some(match member.params {
+            Some(_) => Ty::Function(Some(ty.clone())),
+            None => Ty::Value(ty.clone()),
+        }),
+        ty: Some(ty),
+    }
+}
+
+fn candidate(entry: Entry) -> (Candidate, Option<Symbol>, Option<Location>) {
+    let mut candidate = Candidate::new(entry.label);
+    candidate.kind = entry.kind;
+    candidate.ty = entry.ty;
+    candidate.detail = entry.detail;
+    candidate.documentation = entry.documentation;
+    (candidate, entry.symbol, entry.definition)
+}
+
+fn global(name: &str) -> Option<Entry> {
+    let found = GLOBALS.iter().find(|global| global.name == name)?;
+    Some(builtin_entry(found, ""))
+}
+
+fn engine_entry(member: &'static EngineMember) -> Entry {
+    let ty = member.ty.to_owned();
+    Entry {
+        label: member.name.to_owned(),
+        kind: match member.kind {
+            MemberKind::Field => CompletionKind::Field,
+            MemberKind::Method => CompletionKind::Function,
+            MemberKind::Event => CompletionKind::Event,
+        },
+        detail: Some(member.signature()),
+        documentation: world::engine_documentation(member),
+        symbol: None,
+        definition: None,
+        value: Some(match member.kind {
+            MemberKind::Method => Ty::Function(Some(ty.clone())),
+            _ => Ty::Value(ty.clone()),
+        }),
+        ty: Some(ty),
+    }
+}
+
+impl Analysis {
+    /// Name, signature and documentation of what is called around `byte`, when the project or the engine's world has it.
+    pub(super) fn called_at(
+        &self,
+        file: Source,
+        byte: usize,
+    ) -> Option<(String, String, Option<String>)> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let call = reader.call_around(byte)?;
+        let entry = reader.callee(reader.ast.nodes[call].children[0])?;
+        let documentation = match &entry.symbol {
+            Some(symbol) => symbol.hover(&self.db).documentation,
+            None => entry.documentation,
+        };
+        Some((entry.label, entry.detail?, documentation))
+    }
+
+    /// What the language and its types have at `byte`, as the card of the list says it.
+    pub(super) fn builtin_hover(&self, file: Source, byte: usize) -> Option<Hover> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let (entry, member) = reader.at(byte)?;
+        if entry.symbol.is_some() {
+            return None;
+        }
+        let definition = entry.definition.unwrap_or_else(|| {
+            queries::location(
+                &self.db,
+                file,
+                Span {
+                    start: byte,
+                    end: byte,
+                },
+            )
+        });
+        Some(Hover {
+            declaration: completion::declaration_of(
+                &entry.label,
+                entry.detail.as_deref(),
+                entry.kind,
+                member,
+            ),
+            name: entry.label,
+            documentation: entry.documentation,
+            definition,
+        })
+    }
+
+    /// The declaration a name at `byte` means, for the ones the resolver leaves open because they
+    /// depend on the type before the dot.
+    pub(super) fn member_symbol(&self, file: Source, byte: usize) -> Option<Symbol> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let here = |span: Span| span.start <= byte && byte <= span.end;
+        let nodes = &reader.ast.nodes;
+        let named: Vec<_> = (0..nodes.len())
+            .filter(|&id| nodes[id].name.is_some_and(here))
+            .collect();
+        named.into_iter().find_map(|id| reader.meant(id))
+    }
+
+    /// Where a file writes the name of `symbol` and means it, apart from the places in `known`.
+    pub(super) fn member_references(
+        &self,
+        file: Source,
+        symbol: &Symbol,
+        known: &semantic::Index,
+        out: &mut Vec<Location>,
+    ) {
+        if !file.text(&self.db).contains(&symbol.name) {
+            return;
+        }
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        for id in 0..reader.ast.nodes.len() {
+            if reader.name(id) != Some(&symbol.name) {
+                continue;
+            }
+            let Some(span) = reader.ast.nodes[id].name else {
+                continue;
+            };
+            if known.starting_at(span.start).is_none()
+                && reader
+                    .meant(id)
+                    .is_some_and(|found| found.file == symbol.file && found.span == symbol.span)
+            {
+                out.push(queries::location(&self.db, file, span));
+            }
+        }
+    }
+
+    /// The functions of the language that need no module.
+    pub(super) fn globals() -> impl Iterator<Item = Candidate> {
+        GLOBALS
+            .iter()
+            .map(|global| candidate(builtin_entry(global, "")).0)
+    }
+
+    /// The type of the value that has to stand where the word at `start` is, when anything says so.
+    pub(super) fn wanted_at(&self, file: Source, start: usize) -> Option<String> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let ast = reader.ast;
+        let word = ast
+            .nodes
+            .iter()
+            .position(|n| n.kind == N::Name && n.span.start == start);
+        if let Some(id) = word {
+            return reader.wanted(id);
+        }
+        // Nothing is written yet between the brackets of a call or behind one of its commas.
+        let call = reader.call_around(start)?;
+        let before = ast.nodes[call].children[1..]
+            .iter()
+            .filter(|&&child| ast.nodes[child].span.end <= start);
+        reader.parameter(call, before.count(), None)
+    }
+
+    /// The members of what stands before the dot at `dot`, and the type that is wanted of them.
+    /// `None` when nobody knows what stands there.
+    pub(super) fn member_completions(
+        &self,
+        file: Source,
+        dot: usize,
+        byte: usize,
+    ) -> Option<(
+        Vec<(Candidate, Option<Symbol>, Option<Location>)>,
+        Option<String>,
+    )> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let nodes = &reader.ast.nodes;
+        let id = nodes
+            .iter()
+            .position(|n| n.kind == N::Member && n.operator.is_some_and(|s| s.start == dot))?;
+        let member = &nodes[id];
+        let of = reader.expr(*member.children.first()?)?;
+        reader.steps = MOST_STEPS;
+        let entries = reader.members(&of, byte)?;
+        reader.steps = MOST_STEPS;
+        let wanted = reader.wanted(id);
+        Some((entries.into_iter().map(candidate).collect(), wanted))
+    }
+
+    /// A name the engine puts into a script, with everything below it.
+    fn world_root(&self, path: &str, byte: usize, name: &str) -> Option<world::Member> {
+        let found = (name != "world" || self.is_3d())
+            .then(|| self.world_namespace(path, byte, name))
+            .flatten();
+        found
+            .filter(|member| !member.children().is_empty())
+            .or_else(|| {
+                // The host of a 2D project has fewer of them, and the table leaves out what they can do.
+                if self.is_3d() || schema::NAMES_3D.contains(&name) {
+                    return None;
+                }
+                let (table, only): (_, &[&str]) = match name {
+                    "input" => (
+                        D3.root("input")?.members,
+                        &["axis", "down", "held", "pressed"],
+                    ),
+                    "world" => (D3.root("world")?.members, &["query"]),
+                    "pipeline" => (D2.component("RenderPipeline2D")?.members, &[]),
+                    _ => return None,
+                };
+                Some(world::Member::of_engine(
+                    table
+                        .iter()
+                        .filter(|m| only.is_empty() || only.contains(&m.name)),
+                ))
+            })
+    }
+}

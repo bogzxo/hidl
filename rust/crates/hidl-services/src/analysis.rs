@@ -13,6 +13,7 @@ pub mod features;
 pub mod knowledge;
 pub mod preview;
 mod queries;
+mod receiver;
 mod std_library;
 mod semantic;
 pub mod world;
@@ -23,6 +24,7 @@ pub use design::{
 pub use designer::{
     DesignerError, DesignerErrorKind, DesignerOp, DesignerResult, apply_designer_ops,
 };
+pub(crate) use features::is_safe_token_suggestion;
 pub use features::{
     CallHierarchyCall, CallHierarchyItem, CodeAction, CodeLens, ColorInfo, DocumentLink,
     DocumentSymbol, FoldingKind, FoldingRange, HeatmapEntry, InlayHint, InlayHintKind, InlineValue,
@@ -96,6 +98,8 @@ pub enum Error {
     InvalidRange,
     Stale,
     VersionOverflow,
+    /// Another thing at the same place already has the new name.
+    NameTaken,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 pub struct Edit<'a> {
@@ -283,11 +287,14 @@ impl Analysis {
             &queries::parse(&self.db, self.source(path)?).ast,
         ))
     }
-    fn symbol(&self, path: &str, position: Position) -> Result<Option<&semantic::Symbol>> {
+    fn symbol(&self, path: &str, position: Position) -> Result<Option<semantic::Symbol>> {
         let byte = self.offset(path, position)?;
-        let file = self.source(path)?;
+        Ok(self.symbol_in(self.source(path)?, byte))
+    }
+    fn symbol_in(&self, file: Source, byte: usize) -> Option<semantic::Symbol> {
         let index = queries::types(&self.db, file);
-        Ok(index.at(byte))
+        let known = index.at(byte).cloned();
+        known.or_else(|| self.member_symbol(file, byte))
     }
     pub fn goto(&self, path: &str, position: Position) -> Result<Option<Location>> {
         if let Some(definition) = self.world_definition(path, self.offset(path, position)?) {
@@ -337,17 +344,25 @@ impl Analysis {
     }
     /// Exact C2 binding identity, including its declaration. Input paths and offsets are sorted.
     pub fn references(&self, path: &str, position: Position) -> Result<Vec<Location>> {
-        if let Some(references) = self.world_reference_locations(path, self.offset(path, position)?)
-        {
-            return Ok(references);
-        }
-        let Some(symbol) = self.symbol(path, position)? else {
-            return Ok(vec![]);
+        let byte = self.offset(path, position)?;
+        let world = self.world_reference_locations(path, byte);
+        let symbol = match (self.world_field(path, byte), &world) {
+            (Some((file, at)), _) => self.symbol_in(file, at),
+            (None, Some(_)) => None,
+            (None, None) => self.symbol(path, position)?,
         };
-        let mut result = vec![];
+        let mut result = world.unwrap_or_default();
+        let Some(symbol) = symbol else {
+            return Ok(result);
+        };
+        result.extend(self.world_references_of(symbol.file.path(&self.db), symbol.span));
         for &source in self.workspace.files(&self.db).values() {
-            result.extend(queries::types(&self.db, source).references(&self.db, source, symbol));
+            let index = queries::types(&self.db, source);
+            result.extend(index.references(&self.db, source, &symbol));
+            self.member_references(source, &symbol, index, &mut result);
         }
+        result.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
+        result.dedup();
         Ok(result)
     }
     /// Hover for a standard-library function or module that no declaration shadows.
@@ -392,7 +407,7 @@ impl Analysis {
             return Ok(Some(hover));
         }
         let Some(sym) = self.symbol(path, position)? else {
-            return Ok(None);
+            return Ok(self.builtin_hover(self.source(path)?, self.offset(path, position)?));
         };
         let mut hover = sym.hover(&self.db);
         // WP-5.6: append live runtime value from attached debug session when available.

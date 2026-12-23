@@ -1,7 +1,7 @@
 # Completion catalogue and static editor features (WP-3.8)
 
 WP-3.8 extends `hidl_services::Analysis` with the static IntelliSense catalogue
-(IS1–IS24 & IS26) and static editor features driven by Salsa queries, C2 resolution,
+(IS1–IS15, IS17–IS24 & IS26) and static editor features driven by Salsa queries, C2 resolution,
 and host-supplied `Knowledge` metadata.
 
 ## Completion catalogue coverage
@@ -23,7 +23,6 @@ and host-supplied `Knowledge` metadata.
 | IS13 | Named call arguments with types and defaults | Workspace functions + host bindings |
 | IS14 | Implicit `it.` members inside `.filter`/`.map` | Inferred collection element type |
 | IS15 | Missing enum `switch` arms as one snippet or individual arms | Workspace enums |
-| IS16 | Postfix templates (`.if`, `.for`, `.await`, `.try`, `.switch`) | Member context |
 | IS17 | Annotations after `@` with parameter snippets | `BUILTIN_ANNOTATIONS` |
 | IS18 | Component event handlers after `on ` | Component metadata |
 | IS19 | State fields after `<=>` two-way binding | Visible variables & fields |
@@ -33,6 +32,10 @@ and host-supplied `Knowledge` metadata.
 | IS23 | Binding contracts inside `expects { \| }` | `Knowledge.contracts` |
 | IS24 | Move timing frame values (`startup + active - 1` `fr`) | Workspace `Move` nodes |
 | IS26 | Repeated property bundles & style suggestions | Workspace body frequency index |
+
+After a dot the list has the members of what stands before it and nothing else. `analysis/receiver.rs` tells that
+from the syntax trees alone, so the list doesn't wait until the file is resolved and works in the middle of an
+unfinished expression. There are no postfix templates.
 
 (IS25 runtime-observed member ranking uses `Analysis::set_runtime_evidence` and completes in WP-5.6.)
 

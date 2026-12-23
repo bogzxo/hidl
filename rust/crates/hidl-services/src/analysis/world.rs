@@ -93,6 +93,26 @@ impl Member {
         Self::new("namespace", WorldKind::Namespace, None)
     }
 
+    /// A name of the engine with these members below it.
+    pub(super) fn of_engine(members: impl Iterator<Item = &'static EngineMember>) -> Self {
+        let mut namespace = Self::namespace();
+        namespace.children.extend(members.map(|engine| {
+            let kind = match engine.kind {
+                MemberKind::Field => WorldKind::Field,
+                MemberKind::Method => WorldKind::Method,
+                MemberKind::Event => WorldKind::Event,
+            };
+            let mut member = Self::new(engine.ty, kind, None);
+            member.engine = Some(engine);
+            (engine.name.to_owned(), member)
+        }));
+        namespace
+    }
+
+    pub(super) fn children(&self) -> &BTreeMap<String, Member> {
+        &self.children
+    }
+
     /// Its type, and the parameters of a function.
     pub fn signature(&self) -> String {
         self.engine.map_or_else(|| self.ty.clone(), EngineMember::signature)
@@ -100,25 +120,10 @@ impl Member {
 
     /// What the engine says about it.
     pub fn documentation(&self) -> Option<String> {
-        let mut text = self.engine.map_or(self.doc, |engine| engine.doc).to_owned();
-        if let Some(engine) = self.engine {
-            let mut add = |line: String| {
-                if !text.is_empty() {
-                    text.push_str("\n\n");
-                }
-                text.push_str(&line);
-            };
-            if !engine.values.is_empty() {
-                add(format!("One of {}.", engine.values.join(", ")));
-            }
-            if !engine.default.is_empty() {
-                add(format!("Default: `{}`", engine.default));
-            }
-            if engine.kind == MemberKind::Field && !engine.writable {
-                add("Can only be read.".into());
-            }
+        match self.engine {
+            Some(engine) => engine_documentation(engine),
+            None => (!self.doc.is_empty()).then(|| self.doc.to_owned()),
         }
-        (!text.is_empty()).then_some(text)
     }
 
     pub(super) fn location(&self, db: &dyn Db, workspace: Workspace) -> Option<Location> {
@@ -126,6 +131,24 @@ impl Member {
             .as_ref()
             .map(|origin| origin.location(db, workspace))
     }
+}
+
+/// What the engine's table says about a member, with what it can be set to.
+pub(super) fn engine_documentation(engine: &EngineMember) -> Option<String> {
+    let mut parts = Vec::new();
+    if !engine.doc.is_empty() {
+        parts.push(engine.doc.to_owned());
+    }
+    if !engine.values.is_empty() {
+        parts.push(format!("One of {}.", engine.values.join(", ")));
+    }
+    if !engine.default.is_empty() {
+        parts.push(format!("Default: `{}`", engine.default));
+    }
+    if engine.kind == MemberKind::Field && !engine.writable {
+        parts.push("Can only be read.".into());
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -421,6 +444,8 @@ struct Project {
     namespaces: Members,
     documents: BTreeMap<String, BTreeMap<String, ResolvedEntity>>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
+    /// The prefab of an entity that names its file, by where it does.
+    files: BTreeMap<Anchor, String>,
     scopes: BTreeMap<(String, usize), BindingScope>,
     sites: BTreeMap<(String, usize), Vec<Anchor>>,
     issues: Vec<Issue>,
@@ -445,12 +470,17 @@ fn doc_key(path: &str, tree: &DocumentTree) -> Option<(&'static str, String)> {
     ))
 }
 
-fn identifier(s: &str) -> bool {
+pub(super) fn identifier(s: &str) -> bool {
     let mut bytes = s.bytes();
     bytes
         .next()
         .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// A name as a document writes it that is no identifier.
+pub(super) fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn dotted(segments: &[Segment]) -> String {
@@ -462,6 +492,8 @@ fn dotted(segments: &[Segment]) -> String {
 }
 
 struct Resolver<'a> {
+    db: &'a dyn Db,
+    workspace: Workspace,
     sources: &'a BTreeMap<String, &'a Authored>,
     documents: BTreeMap<String, String>,
     busy: BTreeSet<String>,
@@ -471,6 +503,30 @@ struct Resolver<'a> {
 impl Resolver<'_> {
     fn is_3d(&self, path: &str) -> bool {
         self.sources.get(path).and_then(|raw| raw.tree.as_ref()).is_some_and(|tree| tree.is_3d)
+    }
+
+    /// The file a document means, looked up as Horizon does: beside the document, then in the project.
+    fn file(&self, document: &str, file: &str) -> Option<String> {
+        let file = match file.ends_with(".hor") {
+            true => file.replace('\\', "/"),
+            false => format!("{}.prefab.hor", file.replace(['.', '\\'], "/")),
+        };
+        let beside = document.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let folders = [beside, queries::package_root(self.db, self.workspace, document)];
+        folders.into_iter().find_map(|folder| {
+            let mut parts: Vec<_> = folder.split('/').filter(|part| !part.is_empty()).collect();
+            for part in file.split('/') {
+                match part {
+                    "" | "." => {}
+                    ".." => {
+                        parts.pop()?;
+                    }
+                    _ => parts.push(part),
+                }
+            }
+            let path = parts.join("/");
+            self.sources.contains_key(&path).then_some(path)
+        })
     }
 
     fn document(&mut self, path: &str) {
@@ -496,9 +552,26 @@ impl Resolver<'_> {
         let origin = Anchor::new(path, raw.name.span);
         let mut base = inherited;
         let mut unknown_base = false;
-        if !raw.base.is_empty() {
-            let key = dotted(&raw.base[..raw.base.len().min(2)]);
-            let prefab = self.documents.get(&key).cloned();
+        if !raw.base.is_empty() || raw.base_file.is_some() {
+            let (key, prefab) = match &raw.base_file {
+                Some(file) => {
+                    let found = self.file(path, &file.name);
+                    if let Some(found) = &found {
+                        self.project.files.insert(Anchor::new(path, file.span), found.clone());
+                    }
+                    let name = key(&file.name, ".prefab.hor").unwrap_or_default();
+                    (format!("prefabs.{name}"), found)
+                }
+                None => {
+                    let key = dotted(&raw.base[..raw.base.len().min(2)]);
+                    let prefab = self.documents.get(&key).cloned();
+                    (key, prefab)
+                }
+            };
+            let tree = |prefab: &String| self.sources.get(prefab)?.tree.as_ref();
+            let old = raw.base_file.is_some() && prefab.as_ref().is_some_and(|prefab| tree(prefab).is_none());
+            let prefab = prefab
+                .filter(|prefab| raw.base_file.is_none() || tree(prefab).is_some_and(|t| t.kind == DocumentKind::Prefab));
             if let Some(prefab) = prefab.filter(|prefab| !self.busy.contains(prefab)) {
                 self.document(&prefab);
                 let roots = &self.project.documents[&prefab];
@@ -516,15 +589,15 @@ impl Resolver<'_> {
                     unknown_base = true;
                     self.base_issue(path, raw, "Prefab base needs an unambiguous root entity");
                 }
-            } else if key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
-                // It comes with the engine, so what it has can't be told from here.
+            } else if old || key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
+                // It comes with the engine or is written in the old way, so what it has can't be told from here.
                 let mut entity = Member::new("Entity", WorldKind::Entity, None);
                 entity.partial = true;
                 base = Some(ResolvedEntity {
                     entity,
                     components: Members::new(),
                     children: BTreeMap::new(),
-                    is_3d: true,
+                    is_3d: self.is_3d(path),
                 });
             } else {
                 unknown_base = true;
@@ -611,16 +684,16 @@ impl Resolver<'_> {
     }
 
     fn base_issue(&mut self, path: &str, raw: &Entity, message: &str) {
+        let base = raw.base_file.as_slice().iter().chain(&raw.base);
+        let span = Span {
+            start: base.clone().next().unwrap().span.start,
+            end: base.clone().last().unwrap().span.end,
+        };
+        let names: Vec<_> = base.map(|s| s.name.as_str()).collect();
         self.project.issues.push(Issue {
-            at: Anchor::new(
-                path,
-                Span {
-                    start: raw.base[0].span.start,
-                    end: raw.base.last().unwrap().span.end,
-                },
-            ),
+            at: Anchor::new(path, span),
             code: "W003",
-            message: format!("{message} `{}`", dotted(&raw.base)),
+            message: format!("{message} `{}`", names.join(".")),
             related: vec![],
             fix: None,
             is_3d: self.is_3d(path),
@@ -956,6 +1029,8 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         .map(|(path, &file)| (path.clone(), authored(db, file)))
         .collect();
     let mut resolver = Resolver {
+        db,
+        workspace,
         sources: &sources,
         documents: BTreeMap::new(),
         busy: BTreeSet::new(),
@@ -1033,13 +1108,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
             } else {
                 (WorldKind::Entity, "Scene")
             };
-            // The whole declaration, which keeps this identity apart from the root entity's.
-            let span = sources[path].tree.as_ref().map_or_else(Span::default, |tree| {
-                tree.name.as_ref().map_or_else(
-                    || tree.entities.first().map_or_else(Span::default, |e| e.span),
-                    |name| name.span,
-                )
-            });
+            let span = sources[path].tree.as_ref().map_or_else(Span::default, declaration);
             let mut entry = Member::new(ty, kind, Some(Anchor::new(path, span)));
             entry.children.extend(
                 entities
@@ -1065,6 +1134,12 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     resolver.scopes();
     resolver.project
+}
+
+/// The whole declaration of a document, which keeps its identity apart from the root entity's.
+fn declaration(tree: &DocumentTree) -> Span {
+    let first = || tree.entities.first().map_or_else(Span::default, |e| e.span);
+    tree.name.as_ref().map_or_else(first, |name| name.span)
 }
 
 /// Collects what the texts, calls and values of a 3D project can name.
@@ -1117,7 +1192,7 @@ impl Project {
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
                     place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
                 } else {
-                    place.open = D3.component(ty).is_none();
+                    place.open = D3.component(ty).or_else(|| D2.component(ty)).is_none();
                 }
             }
             _ => {}
@@ -1163,13 +1238,12 @@ impl Project {
     }
 }
 
-/// What is wrong about the 3D world in one file, apart from the [`Issue`]s. Nothing in a project without it.
+/// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
+/// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
 pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
     let workspace = *file.workspace(db);
-    if !is_3d(db, workspace) {
-        return vec![];
-    }
+    let in_3d = is_3d(db, workspace);
     let project = project_world(db, workspace);
     let ast = &queries::parse(db, file).ast;
     let path = file.path(db);
@@ -1202,23 +1276,24 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return vec![];
     }
     let engine = gameplay::engine_world();
-    let worlds: BTreeMap<_, _> = authored(db, file)
-        .behaviours
-        .iter()
-        .filter_map(|behaviour| {
+    let worlds = |wanted: bool| -> BTreeMap<_, _> {
+        let of = |behaviour: &Behaviour| {
             let start = behaviour.span.start;
-            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d)?;
+            let scope = project.scopes.get(&(path.into(), start)).filter(|scope| scope.is_3d == wanted)?;
             Some((start, project.world(scope)))
-        })
-        .collect();
+        };
+        authored(db, file).behaviours.iter().filter_map(of).collect()
+    };
     let types = queries::types(db, file);
-    let mut findings = gameplay::check_script(
-        ast,
-        &|start| worlds.get(&start).unwrap_or(&engine),
-        &|byte| types.starting_at(byte).is_some(),
-        &project.declared,
-        strict,
-    );
+    let shadowed = |byte| types.starting_at(byte).is_some();
+    let flat = worlds(false);
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed);
+    if !in_3d {
+        return findings;
+    }
+    let worlds = worlds(true);
+    let world = |start| worlds.get(&start).unwrap_or(&engine);
+    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
     let folder = queries::package_root(db, workspace, path);
     findings.extend(world::check_annotations(ast, &|asset| {
         let asset = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
@@ -1357,7 +1432,13 @@ fn path_hits(out: &mut Vec<Occurrence>, mut members: &Members, path: &[Segment])
     }
 }
 
-fn world_hits(project: &Project, path: &str, tree: &DocumentTree, result: &mut Vec<Occurrence>) {
+fn world_hits(
+    project: &Project,
+    path: &str,
+    tree: &DocumentTree,
+    declared: impl Fn(&str) -> Span,
+    result: &mut Vec<Occurrence>,
+) {
     let mut entities = vec![];
     collect_authored_entities(&tree.entities, &mut entities);
     for entity in entities {
@@ -1366,6 +1447,12 @@ fn world_hits(project: &Project, path: &str, tree: &DocumentTree, result: &mut V
         };
         push(result, &entity.name, &resolved.entity, true);
         path_hits(result, &project.namespaces, &entity.base);
+        let file = entity.base_file.as_ref();
+        let prefab = file.and_then(|file| project.files.get(&Anchor::new(path, file.span)));
+        if let (Some(file), Some(prefab)) = (file, prefab) {
+            let origin = Anchor::new(prefab, declared(prefab));
+            push(result, file, &Member::new("Prefab", WorldKind::Prefab, Some(origin)), false);
+        }
         for member in &entity.components {
             if let Some(ty) = project.types.get(&member.ty.name) {
                 push(result, &member.ty, ty, false);
@@ -1387,6 +1474,7 @@ fn world_hits(project: &Project, path: &str, tree: &DocumentTree, result: &mut V
                 .last()
                 .and_then(|hit| hit.member.origin.as_ref())
                 .map(|anchor| &anchor.path)
+                .or(prefab)
             else {
                 continue;
             };
@@ -1423,7 +1511,11 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
     let local = authored(db, file);
     let mut result = vec![];
     if let Some(tree) = &local.tree {
-        world_hits(project, file.path(db), tree, &mut result);
+        let declared = |path: &str| {
+            let tree = workspace.files(db).get(path).and_then(|&file| document_tree(db, file).as_ref());
+            tree.map_or_else(Span::default, declaration)
+        };
+        world_hits(project, file.path(db), tree, declared, &mut result);
     }
     for ty in local.types.values() {
         if let Some(origin) = &ty.origin
@@ -1524,13 +1616,13 @@ impl Analysis {
         is_3d(&self.db, self.workspace)
     }
 
-    /// Everything wrong about the 3D world in one file: what the editor shows, apart from what every project
-    /// is checked for. Nothing in a project without a 3D document.
+    /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
+    /// is checked for. Of a project without a 3D document it is what scripts do with the engine's components.
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
         if !self.is_3d() {
-            return Ok(vec![]);
+            return Ok(findings(db, file, strict).clone());
         }
         let mut result = vec![];
         if queries::is_document(path) {
@@ -1625,6 +1717,41 @@ impl Analysis {
             .filter(|hit| byte <= hit.span.end)
     }
 
+    /// What a name of the world, such as `me` or `assets`, has below it at `byte`.
+    pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
+        let project = project_world(&self.db, self.workspace);
+        let mut namespace = Member::namespace();
+        namespace.children = if name == "assets" && !self.knowledge.assets.is_empty() {
+            self.project_namespaces().remove(name)?.children
+        } else {
+            roots(
+                project,
+                scope(&self.db, self.source(path).ok()?, project, byte),
+                name,
+            )?
+            .clone()
+        };
+        Some(namespace)
+    }
+
+    /// The components of all entities of the project's documents, for an entity that can be any of them.
+    pub(super) fn world_parts(&self) -> Members {
+        let project = project_world(&self.db, self.workspace);
+        let mut parts = Members::new();
+        for (name, part) in project
+            .effective
+            .values()
+            .flat_map(|entity| &entity.components)
+        {
+            let known = parts.entry(name.clone()).or_insert_with(|| part.clone());
+            known.partial = true;
+            if known.origin != part.origin {
+                known.origin = None;
+            }
+        }
+        parts
+    }
+
     /// The world member named at `byte`, whether or not it has an authored definition.
     fn world_member(&self, path: &str, byte: usize) -> Option<(Span, String, Member)> {
         if let Some(hit) = self.world_occurrence(path, byte) {
@@ -1680,6 +1807,20 @@ impl Analysis {
         byte: usize,
         start: usize,
     ) -> Option<Options> {
+        let mut options = self.world_options(path, byte, start)?;
+        // Such as `My Thing`, which a document writes in quotes and a script can't.
+        let document = queries::is_document(path);
+        let members = std::mem::take(&mut options.members).into_iter();
+        options.members = members
+            .filter_map(|(name, member)| match identifier(&name) {
+                true => Some((name, member)),
+                false => document.then(|| (quoted(&name), member)),
+            })
+            .collect();
+        Some(options)
+    }
+
+    fn world_options(&self, path: &str, byte: usize, start: usize) -> Option<Options> {
         let db = &self.db;
         let file = self.source(path).ok()?;
         let project = project_world(db, self.workspace);
@@ -1823,6 +1964,34 @@ impl Analysis {
         result.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
         result.dedup();
         Some(result)
+    }
+
+    /// The declaration in a script of the field, function or event a document or a chain such as
+    /// `me.stats.coins` names at `byte`.
+    pub(super) fn world_field(&self, path: &str, byte: usize) -> Option<(Source, usize)> {
+        let hit = self.world_occurrence(path, byte)?;
+        let origin = hit.member.origin.as_ref()?;
+        let named = matches!(
+            hit.member.kind,
+            WorldKind::Field | WorldKind::Method | WorldKind::Event
+        );
+        let written = origin.span.start < origin.span.end && !queries::is_document(&origin.path);
+        (named && written).then_some(())?;
+        Some((self.source(&origin.path).ok()?, origin.span.start))
+    }
+
+    /// Where documents and chains of the engine's names mean the declaration at a place of a script.
+    pub(super) fn world_references_of(&self, path: &str, span: Span) -> Vec<Location> {
+        let declared = Anchor::new(path, span);
+        let files = self.workspace.files(&self.db).values();
+        files
+            .flat_map(|&file| {
+                occurrences(&self.db, file)
+                    .iter()
+                    .filter(|hit| hit.member.origin.as_ref() == Some(&declared))
+                    .map(move |hit| queries::location(&self.db, file, hit.span))
+            })
+            .collect()
     }
 
     pub(super) fn world_rename(&self, path: &str, byte: usize) -> Option<(Range, String)> {

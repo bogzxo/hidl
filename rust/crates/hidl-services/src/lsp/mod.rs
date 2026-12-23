@@ -16,10 +16,10 @@ use crate::{
     Analysis,
     analysis::{
         AssetEntry, CallHierarchyItem, CodeAction, Completion, CompletionKind, ComponentKindMeta,
-        DocumentSymbol, Edit, HostBindingKind, HostBindingMeta, HostContractMeta, InlayHintKind,
-        Knowledge, LocaleEntry, Location, Position, Range, RgbaColor, SEMANTIC_TOKEN_MODIFIERS,
-        SEMANTIC_TOKEN_TYPES, SelectionRange, SymbolKind, ThemeColor, WorkspaceEdit,
-        color_presentations,
+        Context, DocumentSymbol, Edit, HostBindingKind, HostBindingMeta, HostContractMeta,
+        InlayHintKind, Knowledge, LocaleEntry, Location, Position, Range, RgbaColor,
+        SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES, SelectionRange, SymbolKind, ThemeColor,
+        WorkspaceEdit, color_presentations,
     },
 };
 use json::Json;
@@ -43,6 +43,8 @@ pub struct LspServer {
     paths: WorkspacePaths,
     open_docs: BTreeSet<String>,
     last_completions: Vec<Completion>,
+    /// The editor can put the caret somewhere into what it inserts.
+    snippets: bool,
     initialized: bool,
     shutting_down: bool,
     /// Client document versions from didOpen/didChange, for versioned `hidl/*` requests.
@@ -51,6 +53,10 @@ pub struct LspServer {
     asset_roots: Vec<PathBuf>,
     /// Typed `error.data` of the request being answered.
     error_data: Option<Json>,
+    /// Whether whoever drives the server calls `check_changed` for the files a change leaves unchecked.
+    checks_later: bool,
+    /// Files changed since they were last checked.
+    unchecked: BTreeSet<String>,
 }
 
 impl Default for LspServer {
@@ -66,11 +72,14 @@ impl LspServer {
             paths: WorkspacePaths::default(),
             open_docs: BTreeSet::new(),
             last_completions: Vec::new(),
+            snippets: false,
             initialized: false,
             shutting_down: false,
             client_versions: BTreeMap::new(),
             asset_roots: Vec::new(),
             error_data: None,
+            checks_later: false,
+            unchecked: BTreeSet::new(),
         }
     }
 
@@ -214,7 +223,7 @@ impl LspServer {
                             self.client_versions.insert(vpath.clone(), v);
                         }
                         self.open_docs.insert(vpath.clone());
-                        self.publish_diagnostics(&vpath, output)?;
+                        self.changed(vpath, output)?;
                     }
                 }
             }
@@ -252,7 +261,7 @@ impl LspServer {
                         self.client_versions.insert(vpath.clone(), v);
                     }
                     self.open_docs.insert(vpath.clone());
-                    self.publish_diagnostics(&vpath, output)?;
+                    self.changed(vpath, output)?;
                 }
             }
             "textDocument/didSave" => {
@@ -276,6 +285,7 @@ impl LspServer {
                 {
                     let vpath = self.paths.uri_to_virtual(uri);
                     self.open_docs.remove(&vpath);
+                    self.unchecked.remove(&vpath);
                     self.client_versions.remove(&vpath);
                     // Reload from disk if file still exists; otherwise clear diagnostics.
                     if let Some(fs_path) = uri::file_uri_to_path(uri)
@@ -340,6 +350,16 @@ impl LspServer {
         } else if let Some(root_path) = params.get("rootPath").and_then(Json::as_str) {
             self.paths.add_root_path(root_path.into());
         }
+
+        let can = [
+            "capabilities",
+            "textDocument",
+            "completion",
+            "completionItem",
+            "snippetSupport",
+        ];
+        let said = can.iter().try_fold(params, |at, key| at.get(key));
+        self.snippets = said.and_then(Json::as_bool) == Some(true);
 
         self.paths.index_workspace(&mut self.analysis);
         if let Some(opts) = params.get("initializationOptions") {
@@ -658,6 +678,22 @@ impl LspServer {
         Ok((path, pos))
     }
 
+    fn changed(&mut self, vpath: String, output: &mut impl Write) -> io::Result<()> {
+        if self.checks_later {
+            self.unchecked.insert(vpath);
+            return Ok(());
+        }
+        self.publish_diagnostics(&vpath, output)
+    }
+
+    /// Checks the files changed since they were last checked, and says what was found.
+    fn check_changed(&mut self, output: &mut impl Write) -> io::Result<()> {
+        for path in std::mem::take(&mut self.unchecked) {
+            self.publish_diagnostics(&path, output)?;
+        }
+        Ok(())
+    }
+
     fn publish_diagnostics(&self, vpath: &str, output: &mut impl Write) -> io::Result<()> {
         let diags = self
             .analysis
@@ -693,6 +729,7 @@ impl LspServer {
 
     fn req_completion(&mut self, params: &Json) -> Result<Json, (i64, String)> {
         let (path, pos) = self.doc_and_pos(params)?;
+        let brackets = self.snippets && self.brackets_wanted(&path, pos);
         let items = self
             .analysis
             .completions(&path, pos)
@@ -714,6 +751,15 @@ impl LspServer {
                 {
                     o.insert("detail", Json::from(detail));
                 }
+                let (parameters, description) = item.row();
+                let mut label = Json::object();
+                if let Some(parameters) = parameters {
+                    label.insert("detail", Json::from(parameters));
+                }
+                if let Some(description) = description {
+                    label.insert("description", Json::from(description));
+                }
+                o.insert("labelDetails", label);
                 if let Some(doc) = &item.candidate.documentation {
                     o.insert("documentation", markdown_markup(doc));
                 }
@@ -722,11 +768,31 @@ impl LspServer {
                     .insert_text
                     .as_deref()
                     .unwrap_or(item.candidate.label.as_str());
+                let called = item.takes_arguments().filter(|_| brackets);
+                let text = match called {
+                    Some(true) => format!("{text}($0)"),
+                    Some(false) => format!("{text}()"),
+                    None => text.to_owned(),
+                };
                 let mut edit = Json::object();
                 edit.insert("range", range_to_json(item.replacement));
                 edit.insert("newText", Json::from(text));
                 o.insert("textEdit", edit);
-                if item.candidate.snippet {
+                let commit: &[&str] = match item.candidate.kind {
+                    CompletionKind::Function => &["("],
+                    CompletionKind::Field if item.context == Context::Member => {
+                        &[".", ",", ";", ")"]
+                    }
+                    CompletionKind::Reference | CompletionKind::Struct | CompletionKind::Module => {
+                        &["."]
+                    }
+                    _ => &[],
+                };
+                if !commit.is_empty() {
+                    let commit = commit.iter().map(|letter| Json::from(*letter)).collect();
+                    o.insert("commitCharacters", Json::array(commit));
+                }
+                if item.candidate.snippet || called.is_some() {
                     o.insert("insertTextFormat", Json::Int(2));
                 }
                 if !item.candidate.additional_edits.is_empty() {
@@ -757,6 +823,14 @@ impl LspServer {
         list.insert("isIncomplete", Json::Bool(false));
         list.insert("items", Json::array(json_items));
         Ok(list)
+    }
+
+    /// Whether what is called gets its brackets: they aren't there already.
+    fn brackets_wanted(&self, path: &str, pos: Position) -> bool {
+        let text = self.analysis.text(path).unwrap_or("");
+        let at = self.analysis.offset(path, pos).unwrap_or(text.len());
+        let rest = text[at..].trim_start_matches(|ch: char| ch.is_alphanumeric() || ch == '_');
+        !rest.starts_with('(')
     }
 
     fn req_completion_resolve(&mut self, params: &Json) -> Result<Json, (i64, String)> {
@@ -1292,6 +1366,13 @@ impl LspServer {
         }
         o.insert("source", Json::from("hidl"));
         let mut message = d.message.clone();
+        // A suggestion is either the name that was probably meant or a sentence of its own.
+        match &d.suggestion {
+            Some(name) if crate::analysis::is_safe_token_suggestion(name) && !message.contains("Did you mean") => {
+                message.push_str(&format!(" Did you mean '{name}'?"));
+            }
+            _ => {}
+        }
         if let Some(cost) = &d.cost {
             message.push_str(&format!(" [cost: {cost}]"));
         }
@@ -1411,6 +1492,12 @@ fn send_error_data(
 }
 
 fn analysis_err(err: crate::analysis::Error) -> (i64, String) {
+    if err == crate::analysis::Error::NameTaken {
+        return (
+            ERR_INVALID_PARAMS,
+            "something here already has that name".into(),
+        );
+    }
     (ERR_INTERNAL, format!("analysis error: {err:?}"))
 }
 
