@@ -369,7 +369,7 @@ GrassField3D
   reach  [Field]  float
   root  [Field]  color
   tip  [Field]  color
-  painted  [Field]  string
+  painted  [Field]  text
   enabled  [Field]  bool
 
 Camera3D
