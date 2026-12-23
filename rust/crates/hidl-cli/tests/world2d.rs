@@ -175,3 +175,20 @@ fn what_the_functions_of_the_engine_give_has_a_type() {
         assert_eq!((output.status.code(), text.contains("error[P001]")), (Some(code), code == 1), "{line} {text}");
     }
 }
+
+/// A setting that nothing reads would only look as if it did something.
+#[test]
+fn a_field_of_the_project_that_nothing_reads_is_refused() {
+    for field in ["tick_rate: 60", "workers: 4"] {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_field");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("scripts")).unwrap();
+        fs::write(root.join("project.hor"), format!("project {{ name: \"Flat\", namespace: Flat, version: 1.0.0, {field} }}")).unwrap();
+        fs::write(root.join("scripts/Sign.hor"), "behaviour Sign { }").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        let name = field.split(':').next().unwrap();
+        assert!(!output.status.success() && said.contains(&format!("unknown project field {name}")), "{said}");
+        assert!(said.contains("project.hor:1"), "{said}");
+    }
+}

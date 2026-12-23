@@ -1,6 +1,6 @@
 //! Regression tests for C7:
 //! - Horizon 2D game manifests (`project.hor` with spaces in display name,
-//!   `entry_scene`, `tick_rate`, `workers`, `layers`, `tags`, `actions`) parse cleanly.
+//!   `entry_scene`, `layers`, `tags`, `actions`) parse cleanly.
 //! - Live hot-reload (`Program::replacement` / `Vm::prepare_reload`) on a `behaviour` /
 //!   class with methods and synthesized receiver capture cells never panics.
 
@@ -19,8 +19,6 @@ project {
     entry: SolsticeDungeon.Game.main,
     typing: checked,
     entry_scene: "scenes/Dungeon1.scene.hor",
-    tick_rate: 60,
-    workers: 4,
     layers: [floor, walls, actors, projectiles, triggers],
     tags: [player, enemy, pickup, door, chest, torch],
     actions: [move_x, move_y, attack, dash, interact],
