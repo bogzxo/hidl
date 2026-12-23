@@ -757,8 +757,11 @@ impl LspServer {
         let typed = params
             .get("context")
             .and_then(|context| context.get("triggerCharacter"));
-        if typed.and_then(Json::as_str) == Some(" ") && !self.waits_for_one(&path, pos) {
-            // A space asks for the value behind `layer: ` and the event behind `on `. Anywhere else nobody waits for a list.
+        if matches!(typed.and_then(Json::as_str), Some(" " | "("))
+            && !self.waits_for_one(&path, pos)
+        {
+            // A space asks for the value behind `layer: ` and the event behind `on `. Anywhere else nobody waits for a
+            // list, and behind the bracket of a call Enter would take what nobody asked for.
             self.last_completions.clear();
             let mut list = Json::object();
             list.insert("isIncomplete", Json::Bool(false));

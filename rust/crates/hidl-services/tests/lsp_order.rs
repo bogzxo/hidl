@@ -103,35 +103,36 @@ fn a_missing_comma_is_no_hint_on_the_line_that_is_written() {
 }
 
 #[test]
-fn a_space_asks_for_a_value_or_an_event_and_nothing_else() {
+fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
     let mut editor = server();
     let mut answers = BufReader::new(editor.try_clone().unwrap());
-    let ask = |id: usize, file: &str, line: usize, character: usize| {
+    let ask = |id: usize, file: &str, line: usize, character: usize, typed: &str| {
         format!(
-            r#"{{"jsonrpc":"2.0","id":{id},"method":"textDocument/completion","params":{{"textDocument":{{"uri":"file:///a/{file}"}},"position":{{"line":{line},"character":{character}}},"context":{{"triggerKind":2,"triggerCharacter":" "}}}}}}"#
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"textDocument/completion","params":{{"textDocument":{{"uri":"file:///a/{file}"}},"position":{{"line":{line},"character":{character}}},"context":{{"triggerKind":2,"triggerCharacter":"{typed}"}}}}}}"#
         )
     };
     let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.scene.hor","languageId":"hidl","version":1,"text":"scene 2d\nentity A {\n  enabled: \n  \n}\n"}}}"#;
-    let script = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.hor","languageId":"hidl","version":1,"text":"behaviour A {\n    on \n}\n"}}}"#;
+    let script = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.hor","languageId":"hidl","version":1,"text":"behaviour A {\n    on \n    func f(): float { clamp( }\n}\n"}}}"#;
     let mut together = Vec::new();
     for text in [
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#.to_owned(),
         r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_owned(),
         open.to_owned(),
         script.to_owned(),
-        ask(2, "m.scene.hor", 2, 11),
-        ask(3, "m.scene.hor", 3, 2),
-        ask(4, "m.hor", 1, 7),
+        ask(2, "m.scene.hor", 2, 11, " "),
+        ask(3, "m.scene.hor", 3, 2, " "),
+        ask(4, "m.hor", 1, 7, " "),
+        ask(5, "m.hor", 2, 28, "("),
     ] {
         write_message(&mut together, &message(&text)).unwrap();
     }
     editor.write_all(&together).unwrap();
     let mut found = Vec::new();
-    while found.len() < 3 {
+    while found.len() < 4 {
         let answer = read_message(&mut answers)
             .unwrap()
             .expect("the server stays");
-        if matches!(answer.get("id").and_then(Json::as_i64), Some(2..=4)) {
+        if matches!(answer.get("id").and_then(Json::as_i64), Some(2..=5)) {
             let items = answer.get("result").and_then(|result| result.get("items"));
             found.push(
                 items
@@ -140,5 +141,5 @@ fn a_space_asks_for_a_value_or_an_event_and_nothing_else() {
             );
         }
     }
-    assert_eq!(found, [2, 0, 7]);
+    assert_eq!(found, [2, 0, 7, 0]);
 }
