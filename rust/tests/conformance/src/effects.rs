@@ -1,14 +1,7 @@
 use super::*;
-use hidl_compiler::{
-    Profile, compile_resolved, resolve_with_effects,
-    stage::{Budget, Cache, Context},
-};
+use hidl_compiler::{Profile, compile_resolved, resolve_with_effects};
 use hidl_runtime::{CoroutineData, Trap, Value, Vm, bindings, vm::TimerDelay};
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 pub fn check(c: &Case<'_>) {
     let path = format!("{}.hor", c.id);
@@ -16,41 +9,6 @@ pub fn check(c: &Case<'_>) {
         path: &path,
         source: c.source,
     };
-    if c.id == "denied" {
-        // Prove the effect is really installed in a runtime and unavailable
-        // at compile time even when the embedding tool grants it there.
-        let runtime = resolve_with_effects(
-            &[Module {
-                path: "runtime.hor",
-                source: "func read()=>clock();",
-            }],
-            &["clock"],
-        );
-        let p = compile_resolved(&runtime, Profile::Debug).unwrap();
-        let read = p.lookup("runtime.hor", "read").unwrap();
-        let mut vm = Vm::load(p).unwrap();
-        let calls = Rc::new(Cell::new(0));
-        let count = calls.clone();
-        vm.bindings
-            .install_effect("clock", &[], "int", move |_, _| {
-                count.set(count.get() + 1);
-                Ok(Value::Int(10))
-            })
-            .unwrap();
-        let error = Cache::default()
-            .expand(
-                &mut hidl_std::evaluator(),
-                input,
-                &Context::default(),
-                Budget::default(),
-            )
-            .unwrap_err();
-        assert_eq!((error.code, Some(error.span)), (c.code, c.span));
-        assert_eq!(calls.get().to_string(), c.fact("effects").unwrap());
-        assert_eq!(vm.call(read, &[]), Ok(Value::Int(10)));
-        assert_eq!(calls.get(), 1);
-        return;
-    }
     let res = resolve_with_effects(&[input], &["fetch_text"]);
     assert!(res.errors.is_empty(), "{:?}", res.errors);
     let p = compile_resolved(&res, Profile::Debug).unwrap();

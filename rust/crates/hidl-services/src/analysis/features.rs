@@ -1876,7 +1876,6 @@ fn is_keyword(s: &str) -> bool {
             | "true"
             | "false"
             | "null"
-            | "comptime"
             | "table"
             | "layout"
             | "expects"

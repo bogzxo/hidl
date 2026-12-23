@@ -101,7 +101,7 @@ const WORDS: &[Word] = &[
     (
         "for",
         CODE,
-        "Does something with each item, as in `for (item in items) { }`.",
+        "Does something with each item, as in `for item in items { }`.",
     ),
     ("while", CODE, "Goes on as long as the condition is true."),
     ("return", CODE, "Leaves the function, with its result."),
@@ -117,12 +117,12 @@ const WORDS: &[Word] = &[
     (
         "await",
         VALUE,
-        "Waits for a task or for a time, as in `await wait(10fr)`, without holding up the game.",
+        "Waits for a task or for a time, as in `await 10fr`, without holding up the game.",
     ),
     (
         "match",
         VALUE,
-        "Picks by what a value is, as in `match mood { Calm => 0, _ => 1 }`.",
+        "Picks by what a value is, as in `match mood { calm => 0, _ => 1 }`.",
     ),
     (
         "try",
@@ -139,7 +139,6 @@ const WORDS: &[Word] = &[
         VALUE,
         "`par for` and `par map` spread the work over the cores of the processor.",
     ),
-    ("comptime", VALUE, "Worked out while the project is built."),
     (
         "as",
         &[Place::After],
@@ -167,7 +166,7 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
     (
         "wait",
         "(time) -> Task",
-        "Waits for frames or for a time when it is awaited, as in `await wait(10fr)`.",
+        "Waits for frames or for a time when it is awaited, as in `await 10fr`.",
     ),
     (
         "all",
@@ -261,7 +260,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
-    "return", "in", "await", "else", "match", "try", "comptime", "within", "when", "if", "while",
+    "return", "in", "await", "else", "match", "try", "within", "when", "if", "while",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[

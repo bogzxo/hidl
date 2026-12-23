@@ -87,6 +87,7 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             }
         }
     }
+    found.extend(crate::chosen::mistakes(ast).map(|wrong| site(wrong.span).error("C005", wrong.message)));
     errors.retain(|error| {
         let at = error.site.span;
         let named = |(span, names): &(Span, BTreeSet<&str>)| {
@@ -94,6 +95,13 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
         };
         !(error.site.file == file && error.code == "R001" && names.iter().any(named))
     });
+    for error in errors.iter_mut().filter(|error| error.site.file == file && error.code == "R001") {
+        let name = text(ast, Some(error.site.span));
+        if matches!(name, "target" | "profile" | "config") {
+            error.message.push_str(&format!(". `{name}` is only known in `@if(…)`"));
+            error.suggestion = None;
+        }
+    }
     errors.extend(found);
 }
 

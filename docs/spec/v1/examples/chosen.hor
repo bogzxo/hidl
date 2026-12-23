@@ -1,0 +1,9 @@
+namespace Arena;
+@if(target.os == "web") const PLAYERS: int = 2;
+@if(target.os != "web") const PLAYERS: int = 1;
+@if(config.trace) func trace(x: int) { println(x); }
+func main(args: list<text>): int {
+    var sum = PLAYERS * 10;
+    @if(!config.trace) sum += 1;
+    sum
+}

@@ -131,36 +131,13 @@ fn check(c: &Case<'_>, inputs: &Inputs, plans: &mut Vec<vm::Plan>) {
             });
         }
     }
-    use hidl_compiler::stage::{Budget, Cache, Context, required};
-    let mut cache = Cache::default();
-    let mut evaluator = hidl_std::evaluator();
-    let context = Context::default();
-    if c.phase == "comptime" {
-        let steps = c.fact("steps").unwrap().parse().unwrap();
-        let budget = Budget {
-            steps,
-            ..Budget::default()
-        };
-        let e = cache
-            .expand(&mut evaluator, files[0], &context, budget)
-            .unwrap_err();
-        assert_eq!((e.code, Some(e.span), e.steps), (c.code, c.span, steps));
-        assert!(e.trace.iter().any(|f| Some(f.as_str()) == c.fact("trace")));
-        return;
-    }
-    let mut expand = |file: &Module<'_>| {
-        let budget = Budget::default();
-        required(file.source).then(|| {
-            cache
-                .expand(&mut evaluator, *file, &context, budget)
-                .unwrap()
-        })
-    };
-    let staged: Vec<_> = files.iter().map(&mut expand).collect();
-    for (file, expanded) in files.iter_mut().zip(&staged) {
-        if let Some(out) = expanded {
-            file.source = &out.source;
-        }
+    let target = hidl_compiler::build::Target::default();
+    // A condition that is wrong is reported below, with the rest of the file.
+    let choose =
+        |file: &Module<'_>| hidl_compiler::build::choose(file.source, &target).unwrap_or(None);
+    let chosen: Vec<_> = files.iter().map(choose).collect();
+    for (file, chosen) in files.iter_mut().zip(&chosen) {
+        file.source = chosen.as_deref().unwrap_or(file.source);
     }
     let res = resolve(&files);
     let file = res.files.iter().position(|f| f.path == path).unwrap();
@@ -172,7 +149,7 @@ fn check(c: &Case<'_>, inputs: &Inputs, plans: &mut Vec<vm::Plan>) {
     let output = compile_report_resolved(&res, Profile::Debug, mode);
     // Hints about speed are not what a case is about.
     let is_said = |d: &Diagnostic| {
-        d.code.starts_with(['L', 'P', 'R', 'T']) && d.severity.is_error() || d.code == "T014"
+        d.code.starts_with(['C', 'L', 'P', 'R', 'T']) && d.severity.is_error() || d.code == "T014"
     };
     let found: Vec<_> = output.diagnostics.into_iter().filter(is_said).collect();
     if matches!(c.phase, "resolve" | "check" | "warn") {

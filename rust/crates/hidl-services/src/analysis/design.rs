@@ -407,7 +407,6 @@ fn is_reserved(s: &str) -> bool {
             | "break"
             | "continue"
             | "await"
-            | "comptime"
             | "on"
     )
 }

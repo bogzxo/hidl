@@ -229,7 +229,6 @@ pub enum NodeKind {
     Style,
     Project,
     Contract,
-    Stage,
     Block,
     Return,
     Break,

@@ -124,7 +124,7 @@
         },
         {
           "name": "keyword.declaration.hidl",
-          "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|comptime|func|let|var|const|table|loose|project|behaviour|component|scene|prefab|entity|remove|settings)\\b"
+          "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|func|let|var|const|table|loose|project|behaviour|component|scene|prefab|entity|remove|settings)\\b"
         },
         {
           "name": "storage.modifier.hidl",

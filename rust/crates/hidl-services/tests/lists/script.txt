@@ -163,7 +163,6 @@ between declarations
   match  [Keyword]
   try  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -260,7 +259,6 @@ let a = |;
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a: |
@@ -340,7 +338,6 @@ let a: Mood = |;
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 le|
@@ -416,7 +413,6 @@ total(|)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 total(items, |)
@@ -478,7 +474,6 @@ total(items, |)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 hero.hurt(|)
@@ -538,7 +533,6 @@ hero.hurt(|)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a = Item { | };
@@ -605,7 +599,6 @@ let a = Item { mood: | };
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a = Mood.|;
@@ -669,7 +662,6 @@ if (hero.health == 1 && |) { }
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 for (item in |) { }
@@ -729,7 +721,6 @@ for (item in |) { }
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 match items[0].mood { | }
@@ -777,7 +768,6 @@ if (count == 1) { } |
   match  [Keyword]
   try  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -874,7 +864,6 @@ return |
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 match items[0].mood { Calm => 1, | }
@@ -942,7 +931,6 @@ await |
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 math.|

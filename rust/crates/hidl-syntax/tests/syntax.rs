@@ -580,10 +580,6 @@ fn a_condition_can_have_no_brackets() {
             "let x = if (a) { 1 } else { 2 };",
             "let x = if a { 1 } else { 2 };",
         ),
-        (
-            "comptime if (a) { func b() { } }",
-            "comptime if a { func b() { } }",
-        ),
     ] {
         assert_eq!(kinds(with), kinds(without), "{without}");
     }
@@ -608,4 +604,21 @@ fn a_condition_can_have_no_brackets() {
     assert_eq!(ifs("if a == (B { c: 1 }) { }"), "a == (B { c: 1 })");
     let errors = parse("func f() { if a return; }", FULL).errors;
     assert!(errors[0].message.contains("Expected '{'"), "{errors:?}");
+}
+
+#[test]
+fn an_annotation_in_a_scene_is_said_once() {
+    for source in [
+        "scene 2d\n@if(target.os == \"web\") entity B { at: (0, 0) }\nentity A { }",
+        "scene 2d\nentity A { at: (0, 0), @if(target.os == \"web\") Cam cam {}, }",
+        "prefab 3d\nentity A { @range(0, 1) at: (0, 0, 0) }",
+    ] {
+        let parsed = parse(source, ParseOptions::default());
+        let codes: Vec<_> = parsed
+            .errors
+            .iter()
+            .map(|e| (e.code, e.span.text(source).unwrap()))
+            .collect();
+        assert_eq!(codes, [("P004", "@")], "{source}");
+    }
 }

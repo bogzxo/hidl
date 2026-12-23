@@ -46,7 +46,6 @@
   "style"
   "expects"
   "layout"
-  "comptime"
   "func"
   "let"
   "var"

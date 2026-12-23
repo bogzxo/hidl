@@ -1,4 +1,5 @@
 //! What isn't in the language yet says so, once, where it stands, in every typing mode.
+use hidl_compiler::build::{Data, Target, choose};
 use hidl_compiler::{Module, Profile, TypingMode, compile_report};
 
 fn errors(source: &str, mode: TypingMode) -> Vec<(&'static str, String, String)> {
@@ -133,4 +134,23 @@ fn what_people_try_first_gets_a_sentence() {
     let map = "func f() { let m: map<text, int> = { \"b\": 1 }; let n = m.length; }";
     let found = errors(map, TypingMode::Checked);
     assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has no members.")), "{found:?}");
+}
+
+#[test]
+fn a_condition_that_no_project_could_answer_is_said() {
+    says("@if(target.os == \"window\") let a = 1;", "\"window\"", "There is \"windows\", \"macos\"");
+    says("@if(target.name == \"web\") let a = 1;", "target.name", "`@if` knows `target.os`");
+    says("@if(debug) let a = 1;", "debug", "`profile.debug`");
+    says("func f() { @if(profile.debug == 1) f(); }", "profile.debug == 1", "One side is bool and the other is int.");
+    says("func f() { let web = target.os == \"web\"; }", "target", "`target` is only known in `@if(…)`");
+    for source in [
+        "@if(target.os == \"web\") func a(): int => 1; @if(target.os != \"web\") func a(): int => 2;",
+        "class A { public: @if(profile.debug) func a(): int => 1; @if(!profile.debug) func a(): int => 2; }",
+        "@if(config.anything && target.arch != \"wasm32\") let a = 1;",
+        "struct S { at: int } func f(target: S): int => target.at;",
+    ] {
+        let target = Target { options: [("anything".to_owned(), Data::Bool(true))].into(), ..Target::default() };
+        let chosen = choose(source, &target).unwrap();
+        assert_eq!(errors(chosen.as_deref().unwrap_or(source), TypingMode::Checked), [], "{source}");
+    }
 }

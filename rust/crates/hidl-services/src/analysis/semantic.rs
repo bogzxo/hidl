@@ -305,12 +305,19 @@ pub(super) fn extract(
     }
     // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
     if res.errors.is_empty() && checked.errors.is_empty() && res.project.is_none() {
+        // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves.
+        let target = hidl_compiler::build::Target::default();
+        let files = res.files.iter();
+        let chosen: Vec<_> = files
+            .map(|f| hidl_compiler::build::choose(f.source, &target).unwrap_or(None))
+            .collect();
         let views: Vec<hidl_compiler::Module<'_>> = res
             .files
             .iter()
-            .map(|f| hidl_compiler::Module {
+            .zip(&chosen)
+            .map(|(f, chosen)| hidl_compiler::Module {
                 path: &f.path,
-                source: f.source,
+                source: chosen.as_deref().unwrap_or(f.source),
             })
             .collect();
         let report =

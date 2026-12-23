@@ -34,7 +34,6 @@ module.exports = grammar({
         $.using_decl,
         $.import_decl,
         $.expects_block,
-        $.comptime_block,
         $.annotated_item,
         $.struct_decl,
         $.class_decl,
@@ -79,15 +78,6 @@ module.exports = grammar({
 
     expects_block: ($) => seq("expects", $.object_body),
     project_block: ($) => seq("project", $.object_body),
-
-    comptime_block: ($) =>
-      seq(
-        "comptime",
-        choice(
-          $.block,
-          seq("if", "(", $.expression, ")", $.block, optional(seq("else", $.block)))
-        )
-      ),
 
     visibility: ($) => choice("public", "internal", "private"),
     class_modifier: ($) => choice("open", "abstract", "override"),
@@ -172,7 +162,6 @@ module.exports = grammar({
       seq(
         optional($.visibility),
         repeat($.class_modifier),
-        optional("comptime"),
         "func",
         field("name", $.identifier),
         optional($.type_params),

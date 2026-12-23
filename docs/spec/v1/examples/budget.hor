@@ -1,2 +1,0 @@
-comptime func spin(): int { while (true) { } 0 }
-const bad = comptime spin();

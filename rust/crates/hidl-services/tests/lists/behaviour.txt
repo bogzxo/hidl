@@ -29,7 +29,6 @@
   try  [Keyword]
   par  [Keyword]
   assets  [Module]
-  comptime  [Keyword]
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
@@ -255,7 +254,6 @@ spawn(|)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -327,7 +325,6 @@ destroy(|)
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -399,7 +396,6 @@ await |
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
-  comptime  [Keyword]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood

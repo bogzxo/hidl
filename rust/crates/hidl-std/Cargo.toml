@@ -31,7 +31,7 @@ system = [
 ]
 
 [dependencies]
-hidl-runtime = { path = "../hidl-runtime", features = ["bindings","staging"] }
+hidl-runtime = { path = "../hidl-runtime", features = ["bindings"] }
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 winit = { version = "0.30", optional = true }

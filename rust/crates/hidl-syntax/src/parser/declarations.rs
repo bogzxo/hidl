@@ -192,7 +192,7 @@ impl Parser<'_> {
             return true;
         }
         if self.at("comptime") && self.look(1) == "func" {
-            self.bump();
+            self.once();
         }
         let thread_op = if self.at("thread") && self.look(1) == "func" {
             Some(self.bump())
@@ -201,19 +201,6 @@ impl Parser<'_> {
         };
         if self.eat("func") {
             self.function(m, false, N::Function, thread_op);
-            return true;
-        }
-        if self.at("comptime") && matches!(self.look(1), "{" | "if") {
-            self.bump();
-            let conditional = self.eat("if");
-            if conditional {
-                self.condition(false);
-            }
-            self.block(items, !items);
-            if conditional && self.eat("else") {
-                self.block(items, !items);
-            }
-            self.end(m, N::Stage);
             return true;
         }
         if !items {
