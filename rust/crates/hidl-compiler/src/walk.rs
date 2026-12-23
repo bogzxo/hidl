@@ -782,7 +782,7 @@ impl Walk<'_, '_> {
                 self.children(children);
             }
             N::Quote => {
-                let mut todo = children.clone();
+                let mut todo = children.to_vec();
                 while let Some(c) = todo.pop() {
                     match ast.nodes[c].kind {
                         N::Splice => self.jobs.push(Job::Visit(c)),

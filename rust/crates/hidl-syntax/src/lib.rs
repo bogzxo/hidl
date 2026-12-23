@@ -4,7 +4,9 @@ pub mod formatter;
 mod lexer;
 pub use formatter::format;
 mod parser;
+mod tree;
 pub use lexer::{Document, EditError, RelexStats, lex};
+pub use tree::{Tree, parse_document};
 
 /// Half-open byte offsets in the original source, including any BOM.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -50,6 +52,11 @@ pub fn unquote(raw: &str) -> Option<String> {
 
 /// A name as it is meant. Scenes and prefabs can write theirs in quotes.
 pub fn spoken(name: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(inside) = name.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        && !inside.contains('\\')
+    {
+        return inside.into();
+    }
     unquote(name).map_or(name.into(), Into::into)
 }
 
@@ -278,8 +285,11 @@ pub struct Node {
     pub span: Span,
     pub name: Option<Span>,
     pub operator: Option<Span>,
-    pub children: Vec<NodeId>,
+    pub children: Children,
 }
+
+/// Most nodes have two children at most, and those need no list of their own.
+pub type Children = smallvec::SmallVec<[NodeId; 2]>;
 
 /// Post-order arena. Even very long operator chains drop without recursion.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -373,7 +383,11 @@ pub struct ParseResult {
 }
 
 pub fn parse(src: &str, opts: ParseOptions) -> ParseResult {
-    parser::parse(src, lex(src, opts), opts.retain_trivia)
+    parser::parse(
+        src,
+        lexer::scan(src, opts.retain_trivia),
+        opts.retain_trivia,
+    )
 }
 
 /// Reject ill-formed bytes at the boundary without changing the source coordinates.

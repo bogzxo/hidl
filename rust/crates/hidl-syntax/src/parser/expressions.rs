@@ -391,8 +391,8 @@ impl Parser<'_> {
     }
     fn is_lambda_at(&self, offset: usize) -> bool {
         let pos = self.pos + offset;
-        pos < self.matching.len()
-            && self.matching[pos].is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
+        self.closing(pos)
+            .is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
     }
     fn is_generic_call(&self) -> bool {
         if self.look(1) != "<" {
@@ -529,7 +529,7 @@ impl Parser<'_> {
                 if self.kind() == K::HoleEnd {
                     self.bump();
                 } else if !self.eof() {
-                    self.missing("}", Some(token.span));
+                    self.missing("}", Some(token.span()));
                 }
                 self.end(h, N::Hole);
             }

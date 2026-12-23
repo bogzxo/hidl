@@ -41,8 +41,25 @@ float for 1.0 and explicit f32. Numeric conversion belongs to later work.
 Retaining trivia preserves whitespace, the optional BOM and comments (SD28,
 SD37). A multiline block comment has a token per physical line. Doc lookup
 requires retained trivia and skips a single line break between doc lines.
+A game that reads a scene or a prefab once uses `parse_document`. It has the
+same grammar and the same messages, keeps no tokens, and borrows the text, so
+what it returns can be kept after the tree is gone. All nodes are in two lists.
+
+```rust
+use hidl_syntax::{NodeKind, parse_document, spoken};
+
+let source = "scene 3d\nentity \"Big door\" { at: (0, 1, 0) }";
+let tree = parse_document(source).expect("no mistakes");
+let scene = tree.children(tree.root()).next().unwrap();
+let entity = tree.children(scene).next().unwrap();
+assert_eq!(tree.kind(entity), NodeKind::Entity);
+// `name` is as written, `spoken` takes the quotes away.
+assert_eq!(spoken(tree.name(entity).unwrap()), "Big door");
+```
+
 Use `parse_bytes` to diagnose ill-formed UTF-8 at ingress. An L001 encoding
 error yields an empty tree covering the original byte extent and an EOF token.
+A text of more than 1 GB is refused with an L001 as well.
 
 ## Repair an edit and reuse unchanged lines
 

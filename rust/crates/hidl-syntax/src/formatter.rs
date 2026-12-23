@@ -200,7 +200,7 @@ impl Layout {
     /// would keep them apart.
     fn entries(&mut self, ast: &Ast) {
         let header = |id: usize| matches!(ast.nodes[id].kind, N::Scene | N::Prefab);
-        let mut todo = ast.nodes[ast.root].children.clone();
+        let mut todo = ast.nodes[ast.root].children.to_vec();
         todo.retain(|&id| header(id));
         while let Some(id) = todo.pop() {
             let node = &ast.nodes[id];

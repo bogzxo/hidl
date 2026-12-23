@@ -43,13 +43,12 @@ impl<'a> Parser<'a> {
             self.body_entries(true);
         } else {
             self.eat(";");
-            let mut names = std::collections::BTreeSet::new();
             while !self.eof() {
                 let pos = self.pos;
                 if self.at("entity") {
                     let entity = self.mark();
                     self.entity(entity);
-                    self.unique_world_child(&mut names);
+                    self.unique_world_child(m.start);
                     self.eat(",");
                 } else if self.at("settings") && self.look(1) == "{" {
                     self.entry(true);
@@ -86,13 +85,12 @@ impl<'a> Parser<'a> {
         self.named(mark, N::Entity, name);
     }
 
-    fn unique_world_child(&mut self, names: &mut std::collections::BTreeSet<std::borrow::Cow<'a, str>>) {
-        if let Some(&id) = self.pending.last() {
-            let node = &self.nodes[id];
+    fn unique_world_child(&mut self, body: usize) {
+        if let Some(node) = self.latest() {
             if matches!(node.kind, N::Entity | N::Construction)
-                && let Some(span) = node.name
+                && let Some(span) = node.name.span()
                 && let Some(name) = span.text(self.src)
-                && !names.insert(crate::spoken(name))
+                && !self.siblings.insert((body, crate::spoken(name)))
             {
                 self.errors.push(Diagnostic::new(
                     "P004",
@@ -111,17 +109,15 @@ impl<'a> Parser<'a> {
         let m = self.mark();
         let open = self.bump();
         self.nested(|p| {
-            let mut names = std::collections::BTreeSet::new();
             while !p.eof() && !p.at("}") {
                 let pos = p.pos;
                 p.entry(world);
                 if world {
-                    p.unique_world_child(&mut names);
+                    p.unique_world_child(open.start);
                 }
-                let last_is_block = p.pending.last().is_some_and(|&id| {
-                    let k = p.nodes[id].kind;
+                let last_is_block = p.latest().is_some_and(|node| {
                     matches!(
-                        k,
+                        node.kind,
                         N::Construction | N::For | N::If | N::When | N::Entity | N::Remove
                     )
                 });
@@ -233,7 +229,7 @@ impl<'a> Parser<'a> {
     }
 
     fn is_key(&self) -> bool {
-        self.matching[self.pos]
+        self.closing(self.pos)
             .is_some_and(|i| matches!(self.look(i + 1 - self.pos), ":" | "=>" | "<=>"))
     }
 
