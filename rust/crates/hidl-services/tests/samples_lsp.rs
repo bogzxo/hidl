@@ -70,6 +70,13 @@ fn pos_of(analysis: &Analysis, path: &str, needle: &str, offset: usize) -> Posit
     analysis.position(path, byte).expect("position")
 }
 
+/// What is said about a file, but for the hint that a scene has no commas yet. The games are read without them too.
+fn said(analysis: &Analysis, path: &str) -> Vec<hidl_services::analysis::Diagnostic> {
+    let mut said = analysis.diagnostics(path).expect("diagnostics").to_vec();
+    said.retain(|d| (d.code, d.severity) != ("P002", hidl_services::analysis::Severity::Hint));
+    said
+}
+
 #[test]
 fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
     let sample = Path::new(concat!(
@@ -101,7 +108,7 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
     );
 
     for path in &files {
-        let diags = analysis.diagnostics(path).expect("diagnostics");
+        let diags = said(&analysis, path);
         assert!(
             diags.is_empty(),
             "expected 0 diagnostics in {path}, got: {diags:#?}"
@@ -169,7 +176,7 @@ fn all_bundled_samples_have_zero_lsp_diagnostics() {
         let temp = TempCopy::from_sample(&sample, slug);
         let analysis = index_sample(&temp.0);
         for path in analysis.file_paths() {
-            let diags = analysis.diagnostics(&path).expect("diagnostics");
+            let diags = said(&analysis, &path);
             assert!(
                 diags.is_empty(),
                 "sample {slug}: expected 0 diagnostics in {path}, got: {diags:#?}"

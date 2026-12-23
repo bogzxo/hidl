@@ -9,8 +9,13 @@ module.exports = grammar({
   word: ($) => $.identifier,
 
   conflicts: ($) => [
-    [$.object_body, $.block],
-    [$.primary_expression, $.type_ref],
+    [$.if_statement],
+    [$.primary_expression, $.qualified_name],
+    [$.property_entry, $.primary_expression],
+    [$.qualified_name],
+    [$.annotation],
+    [$._item, $.statement],
+    [$.component_decl, $.primary_expression],
   ],
 
   rules: {
@@ -23,6 +28,7 @@ module.exports = grammar({
     _item: ($) =>
       choice(
         $.version_header,
+        $.document_header,
         $.layout_header,
         $.loose_header,
         $.namespace_decl,
@@ -58,6 +64,9 @@ module.exports = grammar({
       ),
 
     version_header: ($) => seq("version", $.number),
+    // A scene or a prefab. Its entities follow as components.
+    document_header: ($) =>
+      choice(seq("scene", choice("2d", "3d")), seq("prefab", optional(choice("2d", "3d")))),
     layout_header: ($) => "layout",
     loose_header: ($) => seq("loose", ";"),
 
@@ -217,8 +226,8 @@ module.exports = grammar({
     component_decl: ($) =>
       seq(
         field("kind", $.identifier),
-        optional(field("name", $.identifier)),
-        optional(seq(":", $.identifier)),
+        optional(field("name", choice($.identifier, $.string))),
+        optional(seq(":", field("base", choice($.qualified_name, $.string)))),
         $.object_body
       ),
 
@@ -231,7 +240,9 @@ module.exports = grammar({
             $.computed_member,
             $.event_handler,
             $.two_way_binding,
-            $.component_decl,
+            // A comma follows a child like any other entry (SD16).
+            seq($.component_decl, optional(",")),
+            seq("remove", field("name", choice($.identifier, $.string)), optional(",")),
             $.for_statement,
             $.if_statement,
             $.annotation
@@ -243,7 +254,7 @@ module.exports = grammar({
     property_entry: ($) =>
       seq(
         choice(
-          seq(field("key", $.identifier), ":", $.expression),
+          seq(field("key", sep1(choice($.identifier, $.string), ".")), ":", $.expression),
           $.expression
         ),
         optional(",")
@@ -408,7 +419,7 @@ module.exports = grammar({
         repeat(
           choice(
             token.immediate(/[^"\\{]+/),
-            token.immediate(/\\.|{{|}}/),
+            token.immediate(/\\.|\{\{|\}\}/),
             seq("{", $.expression, "}")
           )
         ),

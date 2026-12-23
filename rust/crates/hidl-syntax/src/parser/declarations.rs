@@ -407,7 +407,7 @@ impl Parser<'_> {
                 }
                 let actual = self.pending[m.children..]
                     .iter()
-                    .filter(|&&id| self.nodes[id].kind == N::Parameter)
+                    .filter(|&&id| self.nodes.list[id as usize].kind == N::Parameter)
                     .count();
                 let expected = usize::from(matches!(
                     name.and_then(|span| span.text(self.src)),

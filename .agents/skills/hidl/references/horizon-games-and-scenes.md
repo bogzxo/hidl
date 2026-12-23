@@ -111,16 +111,16 @@ behaviour PlayerControl(
 ```hor
 prefab
 entity Player {
-  at: (0, 0)
-  size: (16, 16)
-  tag: player
-  layer: actors
+  at: (0, 0),
+  size: (16, 16),
+  tag: player,
+  layer: actors,
   Wallet wallet {
-    coins: 0
-  }
+    coins: 0,
+  },
   PlayerControl control {
-    speed: 140
-  }
+    speed: 140,
+  },
 }
 ```
 
@@ -129,37 +129,37 @@ entity Player {
 ```hor
 scene 2d
 settings {
-  gravity: (0, 0)
-  clear: 0x101018
-  tick_rate: 60
+  gravity: (0, 0),
+  clear: 0x101018,
+  tick_rate: 60,
 }
 
 entity Camera {
-  at: (0, 0)
+  at: (0, 0),
   Camera2D view {
-    viewport: (320, 180)
-    zoom: 1
-    active: true
-  }
+    viewport: (320, 180),
+    zoom: 1,
+    active: true,
+  },
 }
 
 entity Hero : prefabs.player {
-  at: (0, 0)
-  control.speed: 160
+  at: (0, 0),
+  control.speed: 160,
 }
 
 entity CoinA {
-  at: (0, 0)
-  size: (8, 8)
-  tag: coin
+  at: (0, 0),
+  size: (8, 8),
+  tag: coin,
 }
 
 entity Hud {
-  at: (0, 0)
+  at: (0, 0),
   CanvasLayer layer {
-    layout_path: "layouts/hud.layout.hor"
-    order: 10
-  }
+    layout_path: "layouts/hud.layout.hor",
+    order: 10,
+  },
 }
 ```
 
@@ -255,15 +255,17 @@ The engine binds keys by **action name**. A name it does not know is never press
 
 ## Prefabs and scenes
 
+Every entry in the brackets of an entity or a component has a comma after it, the `}` of a child included. Entities beside each other have none. `hidl fmt` puts in what is missing.
+
 A prefab file is `prefab` followed by one `entity`. A scene instance inherits it and overrides properties with `instance.property`:
 
 ```hor
 scene 2d
 entity EliteStalker : prefabs.stalker {
-  at: (0, 64)
-  sprite.tint: 0xff6b8b
-  health.max: 6
-  ai.speed: 108
+  at: (0, 64),
+  sprite.tint: 0xff6b8b,
+  health.max: 6,
+  ai.speed: 108,
 }
 ```
 
@@ -276,16 +278,16 @@ Name the material maps explicitly. They are not found by file name when a scene 
 ```hor
 scene 2d
 entity QuestionBlock {
-  at: (64, -20)
-  size: (16, 16)
+  at: (64, -20),
+  size: (16, 16),
   Sprite2D sprite {
-    asset_path: "assets/sprites/question_block.png"
-    normal_path: "assets/sprites/question_block_n.png"
-    orm_path: "assets/sprites/question_block_orm.png"
-    emissive_path: "assets/sprites/question_block_e.png"
-    casts_shadows: true
-    shadow_footprint: 0.25
-  }
+    asset_path: "assets/sprites/question_block.png",
+    normal_path: "assets/sprites/question_block_n.png",
+    orm_path: "assets/sprites/question_block_orm.png",
+    emissive_path: "assets/sprites/question_block_e.png",
+    casts_shadows: true,
+    shadow_footprint: 0.25,
+  },
 }
 ```
 
@@ -297,13 +299,13 @@ Choose the technique with one `RenderPipeline2D` entity. Presets: `unlit`, `dire
 scene 2d
 entity RenderPipeline {
   RenderPipeline2D pipeline {
-    preset: "pathtraced"
-    ambient: 0xbfd4ff
-    ambient_intensity: 0.75
-    bloom: true
-    bloom_intensity: 0.3
-    bloom_threshold: 0.9
-  }
+    preset: "pathtraced",
+    ambient: 0xbfd4ff,
+    ambient_intensity: 0.75,
+    bloom: true,
+    bloom_intensity: 0.3,
+    bloom_threshold: 0.9,
+  },
 }
 ```
 

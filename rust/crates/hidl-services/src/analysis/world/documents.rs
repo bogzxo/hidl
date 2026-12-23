@@ -255,12 +255,12 @@ pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
     rows
 }
 
-const SCENE_2D: &str = "scene 2d\nsettings {\n  gravity: (0, -980)\n  clear: 0x5c94fc\n}\n\nentity Camera {\n  \
-                        Camera2D view {\n    viewport: (480, 270)\n  }\n}\n\n$0";
-const SCENE_3D: &str = "scene 3d\nsettings {\n  gravity: (0, -9.81, 0)\n}\n\nentity Camera {\n  at: (0, 2, 6)\n  \
-                        Camera3D view {\n  }\n}\n\nentity Sun {\n  rotation: (-50, 30, 0)\n  DirectionalLight3D light \
-                        {\n  }\n}\n\n$0";
-const PREFAB_2D: &str = "prefab\nentity ${1:Name} {\n  size: (${2:16}, ${3:16})\n  $0\n}";
+const SCENE_2D: &str = "scene 2d\nsettings {\n  gravity: (0, -980),\n  clear: 0x5c94fc,\n}\n\nentity Camera {\n  \
+                        Camera2D view {\n    viewport: (480, 270),\n  },\n}\n\n$0";
+const SCENE_3D: &str = "scene 3d\nsettings {\n  gravity: (0, -9.81, 0),\n}\n\nentity Camera {\n  at: (0, 2, 6),\n  \
+                        Camera3D view {\n  },\n}\n\nentity Sun {\n  rotation: (-50, 30, 0),\n  DirectionalLight3D light \
+                        {\n  },\n}\n\n$0";
+const PREFAB_2D: &str = "prefab\nentity ${1:Name} {\n  size: (${2:16}, ${3:16}),\n  $0\n}";
 const PREFAB_3D: &str = "prefab 3d\nentity ${1:Name} {\n  $0\n}";
 
 pub(super) fn row(
@@ -1078,9 +1078,9 @@ impl<'a> Desk<'a> {
             }
             [] => {
                 let entity = if self.is_3d {
-                    "entity ${1:Name} {\n  at: (${2:0}, ${3:0}, ${4:0})\n  $0\n}"
+                    "entity ${1:Name} {\n  at: (${2:0}, ${3:0}, ${4:0}),\n  $0\n}"
                 } else {
-                    "entity ${1:Name} {\n  at: (${2:0}, ${3:0})\n  $0\n}"
+                    "entity ${1:Name} {\n  at: (${2:0}, ${3:0}),\n  $0\n}"
                 };
                 let mut rows = vec![
                     snippet(
@@ -1384,6 +1384,21 @@ impl Analysis {
             offers.clear();
         }
         offers.retain(|offer| !taken.contains(offer.candidate.label.as_str()));
+        // What closes itself has the comma after it that every entry in brackets has.
+        if document
+            && entry.is_empty()
+            && place.frame().opener != 0
+            && !text[end..].trim_start().starts_with(',')
+        {
+            for candidate in offers.iter_mut().map(|offer| &mut offer.candidate) {
+                if candidate.snippet
+                    && let Some(text) = &mut candidate.insert_text
+                    && text.ends_with(['}', ']', '"'])
+                {
+                    text.push(',');
+                }
+            }
+        }
         Some(Offers { start, end, offers })
     }
 }

@@ -1167,6 +1167,10 @@ dependencies = [
 [[package]]
 name = "hidl-syntax"
 version = "0.1.0"
+dependencies = [
+ "memchr",
+ "smallvec",
+]
 
 [[package]]
 name = "hmac"

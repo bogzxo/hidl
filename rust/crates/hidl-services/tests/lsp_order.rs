@@ -51,6 +51,57 @@ fn a_question_after_a_key_is_answered_before_the_file_is_checked() {
     assert_eq!(order, ["answer 1", "answer 2", "checked"]);
 }
 
+/// A comma that is still to come isn't missing yet, and a hint about it would come and go.
+#[test]
+fn a_missing_comma_is_no_hint_on_the_line_that_is_written() {
+    let mut editor = server();
+    let mut answers = BufReader::new(editor.try_clone().unwrap());
+    let change = |line: usize, character: usize, text: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///a/m.scene.hor","version":2}},"contentChanges":[{{"range":{{"start":{{"line":{line},"character":{character}}},"end":{{"line":{line},"character":{character}}}}},"text":"{text}"}}]}}}}"#
+        )
+    };
+    let mut hint = |text: &str, checked: bool| {
+        write_message(&mut editor, &message(text)).unwrap();
+        if !checked {
+            return None;
+        }
+        loop {
+            let answer = read_message(&mut answers)
+                .unwrap()
+                .expect("the server stays");
+            let Some(all) = answer.get("params").and_then(|p| p.get("diagnostics")) else {
+                continue;
+            };
+            let all = all.as_array().unwrap();
+            let hint = all
+                .iter()
+                .find(|d| d.get("code").and_then(Json::as_str) == Some("P002"))?;
+            let start = hint.get("range").unwrap().get("start").unwrap();
+            return start.get("line").and_then(Json::as_i64);
+        }
+    };
+    hint(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        false,
+    );
+    hint(
+        r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+        false,
+    );
+    let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.scene.hor","languageId":"hidl","version":1,"text":"scene 2d\nentity A {\n  \n  tag: a,\n  layer: b,\n}\n"}}}"#;
+    assert_eq!(hint(open, true), None);
+    assert_eq!(hint(&change(2, 2, "size: (1, 2)"), true), None);
+    // It is missing when the next line begins without it.
+    assert_eq!(hint(&change(2, 14, "\\n  "), true), Some(2));
+    assert_eq!(hint(&change(2, 14, ","), true), None);
+    // In a file with others the hint stays, at one that isn't being written.
+    assert_eq!(
+        hint(&change(4, 9, "\\n  Body c { d: 1\\n e: 2\\n f: 3 }"), true),
+        Some(5)
+    );
+}
+
 #[test]
 fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
     let mut editor = server();

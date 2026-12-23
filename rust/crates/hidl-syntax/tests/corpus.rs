@@ -3,6 +3,7 @@ mod recovery;
 
 use hidl_syntax::{
     Ast, NodeKind as N, ParseOptions, ParseResult, Span, TokenKind as K, parse_bytes,
+    parse_document,
 };
 use std::{collections::BTreeSet, fs, path::Path};
 
@@ -44,7 +45,8 @@ fn both(bytes: &[u8], id: &str) -> ParseResult {
             }
         );
     }
-    if std::str::from_utf8(bytes).is_ok() {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        same_document(text, &compact, id);
         let mut cursor = 0;
         for token in &full.ast.tokens {
             assert_eq!(token.span.start, cursor, "{id}");
@@ -52,6 +54,30 @@ fn both(bytes: &[u8], id: &str) -> ParseResult {
         }
     }
     compact
+}
+
+/// The small tree says what the large one says.
+fn same_document(text: &str, large: &ParseResult, id: &str) {
+    let small = match parse_document(text) {
+        Ok(small) => small,
+        Err(errors) => return assert_eq!(errors, large.errors, "{id}"),
+    };
+    assert!(large.errors.is_empty(), "{id}");
+    assert_eq!(small.root(), large.ast.root, "{id}");
+    for (i, node) in large.ast.nodes.iter().enumerate() {
+        assert_eq!(
+            (small.kind(i), small.span(i)),
+            (node.kind, node.span),
+            "{id}"
+        );
+        assert_eq!(
+            small.name(i),
+            node.name.and_then(|name| name.text(text)),
+            "{id}"
+        );
+        assert_eq!(small.text(i), node.span.text(text).unwrap(), "{id}");
+        assert!(small.children(i).eq(node.children.iter().copied()), "{id}");
+    }
 }
 
 fn declarations(ast: &Ast, src: &str) -> Vec<(String, usize)> {

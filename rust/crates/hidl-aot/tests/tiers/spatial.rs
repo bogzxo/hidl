@@ -625,7 +625,7 @@ func back(q: quat, v: vec3): vec3 { let r: quat = one(any(q)); r * v }
 
 /// The system allocator, counting for each thread by itself.
 struct Counting;
-thread_local!(static ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+thread_local!(pub(crate) static ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
 fn count() {
     let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
 }

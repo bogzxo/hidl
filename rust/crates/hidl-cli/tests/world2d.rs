@@ -7,12 +7,16 @@ entity Player { CharacterBody2D body {} RenderPipeline2D pipeline {} }";
 
 /// The exit code and the output of `hidl check` for this line in a behaviour on `Sign`.
 fn check(name: &str, line: &str) -> (i32, String) {
+    check_scene(name, line, SCENE)
+}
+
+fn check_scene(name: &str, line: &str, scene: &str) -> (i32, String) {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("world2d_{name}"));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("scenes")).unwrap();
     fs::create_dir_all(root.join("scripts")).unwrap();
     fs::write(root.join("project.hor"), "project { name: \"Flat\", namespace: Flat, version: 1.0.0 }").unwrap();
-    fs::write(root.join("scenes/Main.scene.hor"), SCENE).unwrap();
+    fs::write(root.join("scenes/Main.scene.hor"), scene).unwrap();
     let script = format!("behaviour Sign {{ var seen: dynamic = null; on fixed_tick(dt: f32) {{ {line} }} }}");
     fs::write(root.join("scripts/Sign.hor"), script).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
@@ -47,4 +51,15 @@ fn everything_else_in_2d_is_left_alone() {
         let (code, text) = check("accepted", line);
         assert_eq!(code, 0, "{line} {text}");
     }
+}
+
+#[test]
+fn a_scene_without_commas_is_read_with_one_hint_about_all_of_it() {
+    let old = "scene 2d\nsettings {\n  gravity: (0, -980)\n  clear: 0x101018\n}\nentity Sign {\n  at: (0, 0)\n  Sprite2D look { tint: 0xffffff order_in_layer: 2 }\n  Sign sign {}\n  entity Lamp { Light2D glow {} }\n}";
+    let (code, text) = check_scene("commas_old", "", old);
+    assert_eq!((code, text.matches("hint[P002]").count()), (0, 1), "{text}");
+    assert!(text.contains("hidl fmt"), "{text}");
+    let scene = hidl_syntax::format(&hidl_syntax::parse(old, Default::default()).ast);
+    let (code, text) = check_scene("commas_new", "", &scene);
+    assert_eq!((code, text.contains("P002")), (0, false), "{text}");
 }

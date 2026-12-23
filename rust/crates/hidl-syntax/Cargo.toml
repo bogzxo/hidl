@@ -4,6 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+memchr = "2.8"
+smallvec = { version = "1.16.7", default-features = false, features = ["union"] }
+
 [lints]
 workspace = true
 

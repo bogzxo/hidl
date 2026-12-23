@@ -55,3 +55,33 @@ fn only_a_file_of_the_old_language_is_offered_the_migration() {
     ));
     assert!(is_offered("shape Item { value: number }"));
 }
+
+#[test]
+fn all_commas_of_a_scene_are_put_in_at_once() {
+    let source = "scene 2d\nentity A {\n  at: (0, 1) // here\n  Body body { a: 1 }\n}\nentity B { tag: b }\n";
+    let expected = "scene 2d\nentity A {\n  at: (0, 1), // here\n  Body body { a: 1, },\n}\nentity B { tag: b, }\n";
+    let mut app = Analysis::default();
+    app.set_file("a.scene.hor", source).unwrap();
+    let range = |app: &Analysis| {
+        let all = app.diagnostics("a.scene.hor").unwrap();
+        let mut hints = all.iter().filter(|d| d.code == "P002");
+        let hint = hints.next()?;
+        assert_eq!(hint.severity, hidl_services::analysis::Severity::Hint);
+        assert!(hints.next().is_none(), "one for the whole file");
+        Some(hint.location.range)
+    };
+    let actions = app
+        .code_actions("a.scene.hor", range(&app).unwrap())
+        .unwrap();
+    let action = actions.iter().find(|a| a.title.contains("comma")).unwrap();
+    let mut lines: Vec<_> = source.lines().map(str::to_owned).collect();
+    for edit in action.edit.changes["a.scene.hor"].iter().rev() {
+        assert_eq!(edit.range.start, edit.range.end);
+        let at = edit.range.start;
+        lines[at.line].insert_str(at.character, &edit.new_text);
+    }
+    let text = lines.join("\n") + "\n";
+    assert_eq!(text, expected);
+    app.set_file("a.scene.hor", text).unwrap();
+    assert_eq!(range(&app), None);
+}

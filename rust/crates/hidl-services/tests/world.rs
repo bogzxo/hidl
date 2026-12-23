@@ -361,7 +361,7 @@ fn a_prefab_named_by_its_file_is_the_same_prefab() {
 fn a_quoted_name_is_renamed_with_its_quotes() {
     let mut app = project();
     app.set_file(PREFAB, PLAYER.replace("entity HealthBar", "entity \"Health Bar\"")).unwrap();
-    app.set_file(SCENE, ARENA.replace("Muzzle.pose", "\"Health Bar\".art.at: (1, 1)\n Muzzle.pose")).unwrap();
+    app.set_file(SCENE, ARENA.replace("Muzzle.pose", "\"Health Bar\".art.at: (1, 1),\n Muzzle.pose")).unwrap();
     app.set_file(SCRIPT, CONTROLLER.replace("HealthBar.art.texture", "Muzzle.pose.at")).unwrap();
     assert_eq!(app.diagnostics(SCENE).unwrap(), []);
     let at = pos(&app, SCENE, "\"Health Bar\"", 4);

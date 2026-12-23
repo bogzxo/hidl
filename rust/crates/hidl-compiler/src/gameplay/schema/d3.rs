@@ -304,6 +304,15 @@ pub static D3: EngineSchema = EngineSchema {
                 field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings."),
                 field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to the renderer's settings."),
                 field("detail_distance", "float", "0", "Metres from which on meshes get coarser with the distance. 0 leaves it to the renderer's settings."),
+                choice(
+                    "quality",
+                    &["auto", "performance", "balanced", "quality", "cinematic"],
+                    "auto",
+                    "How much of the graphics card the scene may use. `pipeline3d.set_preset` goes before it, and `auto` leaves it to the engine.",
+                ),
+                field("ambient_occlusion", "bool", "true", "Whether corners and gaps are darker."),
+                field("antialiasing", "bool", "true", "Whether edges are smoothed."),
+                field("reflections", "bool", "true", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky."),
             ],
         },
         Component {

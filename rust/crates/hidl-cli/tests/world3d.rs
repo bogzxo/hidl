@@ -164,7 +164,7 @@ fn documents_are_checked() {
     check("controller.sprint_speed: 8", "remove hul", &["T019", "'hul'"]);
     check("refresh: once", "refresh: onse", &["T010", "suggestion once"]);
     check("prefabs.character_controller_3d", "prefabs.charactr", &["W003"]);
-    project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8\n  remove Mannequin");
+    project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8,\n  remove Mannequin");
     project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "hull: Collider3D"]);
     for layers in ["all", "[3]", "camera_blockers", "[world, \"actors\", 3]", "5"] {
         project.accepts(PREFAB, blockers, &format!("layer: {layers}"));
@@ -176,7 +176,7 @@ fn documents_are_checked() {
 fn unreadable_documents_are_reported() {
     let project = Project::new("unreadable");
     let (code, text) = project.with(PREFAB, "tag: player", "tag: ");
-    assert!(code == 1 && text.contains(&format!("{PREFAB}:5:8: error[P003]")), "{text}");
+    assert!(code == 1 && text.contains(&format!("{PREFAB}:4:10: error[P003]")), "{text}");
     assert!(!text.contains("error[T"), "{text}");
     fs::write(project.0.join("prefabs/broken.prefab.hor"), b"prefab 3d\nentity A { tag: \"\xff\" }").unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
@@ -383,7 +383,10 @@ fn every_2d_sample_checks_as_before() {
             let known = |line: &&str| name == "rad_horizon_racer" && line.contains("has no member 'order'");
             let errors: Vec<_> = text.lines().filter(|l| l.contains("error[")).filter(|l| !known(l)).collect();
             assert_eq!(errors, [""; 0], "{name} {how}");
-            assert!(code == 1 && text.contains("'order'") || text == format!("Checked {modules} modules\n"), "{text}");
+            // Without commas in the scenes, or with them: what is said about that isn't about the scripts.
+            let said = text.lines().filter(|l| l.contains("]: ") && !l.contains("hint[P002]"));
+            let clean = text.starts_with(&format!("Checked {modules} modules\n")) && said.count() == 0;
+            assert!(code == 1 && text.contains("'order'") || clean, "{text}");
         };
         expected(hidl(&root, &["check", "."]), "as it is");
         expected(hidl(&root, &["check", "--typing", "strict", "."]), "strict");

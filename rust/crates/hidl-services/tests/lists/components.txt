@@ -343,6 +343,10 @@ WorldEnvironment3D
   detail_error  [Field]  float
   triangle_budget  [Field]  int
   detail_distance  [Field]  float
+  quality  [Field]  choice
+  ambient_occlusion  [Field]  bool
+  antialiasing  [Field]  bool
+  reflections  [Field]  bool
   enabled  [Field]  bool
 
 ReflectionProbe3D

@@ -321,6 +321,14 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
     findings
 }
 
+/// A place where a scene or prefab has no comma between two entries, and what to say about it. It is a hint, as the
+/// document is read all the same. Nothing in `but` counts, for the line that is being written.
+pub fn missing_comma(ast: &Ast, but: std::ops::RangeInclusive<usize>) -> Option<(Span, &'static str)> {
+    let (at, _) = hidl_syntax::missing_commas(ast).find(|(at, last)| !last && !but.contains(at))?;
+    let message = "Entries have a comma after them. `hidl fmt` puts in every one that is missing in this file.";
+    Some((Span { start: at, end: at }, message))
+}
+
 struct Checker<'a> {
     ast: &'a Ast,
     around: &'a Surroundings<'a>,

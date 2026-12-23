@@ -2,3 +2,4 @@ syntax.md	Scenes and prefabs
 id	phase	code	anchor	floor	needs	observations	source
 same_name	parse	P004	"Hero"	parse	-	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { at: (0, 1) } entity "Hero" { }
 empty_name	parse	P003	""	parse	-	-	prefab 3d entity "My Thing" { "Left Arm".at: (1, 0, 0), entity "" { } }
+one_line	parse	P002	Body	parse	-	insert=,	scene 2d entity Hero : prefabs.hero { at: (0, 1) Body body { size: (1, 2), }, remove shadow, }
