@@ -1,5 +1,0 @@
-let english = new {
-    agents.found: plural(n, one: "found {n} model", other: "found {n} models"),
-};
-let result = $agents.found(n: 3);
-let message = $"{{{result}}}";

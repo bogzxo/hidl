@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-pub fn check(c: &Case<'_>) -> (&'static str, Option<String>) {
+pub fn check(c: &Case<'_>) {
     let path = format!("{}.hor", c.id);
     let input = Module {
         path: &path,
@@ -49,7 +49,7 @@ pub fn check(c: &Case<'_>) -> (&'static str, Option<String>) {
         assert_eq!(calls.get().to_string(), c.fact("effects").unwrap());
         assert_eq!(vm.call(read, &[]), Ok(Value::Int(10)));
         assert_eq!(calls.get(), 1);
-        return ("comptime", None);
+        return;
     }
     let res = resolve_with_effects(&[input], &["fetch_text"]);
     assert!(res.errors.is_empty(), "{:?}", res.errors);
@@ -112,5 +112,4 @@ pub fn check(c: &Case<'_>) -> (&'static str, Option<String>) {
     );
     assert_eq!(c.fact("effects"), Some("sequence:wait,fetch_text"));
     assert_eq!(vm.resume_failed(second), Err(Trap::StaleHandle));
-    ("suspend",Some("host effects and awaited failure verified, durable replay and general handlers outstanding".into()))
 }

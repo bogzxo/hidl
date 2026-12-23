@@ -172,6 +172,14 @@ const MAT4: &[Builtin] = &[
 ];
 const EULER: Builtin = field("euler", "vec3", "The same rotation as pitch, yaw and roll.");
 
+/// The functions that are there without a module, as `(name, parameters, result, help)`.
+#[cfg(test)]
+pub(super) fn globals() -> impl Iterator<Item = [&'static str; 4]> {
+    GLOBALS
+        .iter()
+        .map(|g| [g.name, g.params.unwrap_or_default(), g.ty, g.doc])
+}
+
 /// What can be called without anything before it.
 const GLOBALS: &[Builtin] = &[
     method(

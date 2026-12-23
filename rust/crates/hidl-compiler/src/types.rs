@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../docs/agent/language/types.md")]
 use crate::{
     Diagnostic, Resolution,
+    gameplay::schema,
     mir::{self, Binary as B, Type as T},
 };
 use hidl_syntax::NodeKind as N;
@@ -85,7 +86,21 @@ pub fn check_with_mode(
             continue;
         }
         let nodes = &f.ast.nodes;
-        let mut nullable_bindings = std::collections::BTreeSet::<String>::new();
+        if mode == TypingMode::Strict {
+            for (id, name) in crate::nulls::unchecked(&f.ast) {
+                let span = nodes[id].span;
+                let message =
+                    format!("Nullable value '{name}' must be null-checked before member access");
+                reports.push(TypeReport {
+                    severity: TypeSeverity::Error,
+                    diagnostic: crate::Site {
+                        file: file_idx,
+                        span,
+                    }
+                    .error("T016", message),
+                });
+            }
+        }
         for (id, n) in nodes.iter().enumerate() {
             let site = crate::Site {
                 file: file_idx,
@@ -101,27 +116,25 @@ pub fn check_with_mode(
                         .map(|&c| &nodes[c])
                         && let Some(text) = ty_node.span.text(f.source)
                     {
-                        if text.trim_end().ends_with('?')
-                            && let Some(name) = n.name.and_then(|s| s.text(f.source))
-                        {
-                            nullable_bindings.insert(name.to_owned());
-                        }
                         if text.trim() == "dynamic" {
                             // Explicit `dynamic` escape hatch is always allowed.
                             continue;
                         }
                     }
                     if !has_ty && matches!(n.kind, N::Parameter) {
-                        let is_lifecycle_tick_param = nodes.iter().any(|owner| {
+                        // The engine calls these, and says itself what it hands them.
+                        let is_called_by_the_engine = nodes.iter().any(|owner| {
                             owner.kind == N::Function
                                 && owner.children.contains(&id)
-                                && owner.operator.and_then(|s| s.text(f.source)) == Some("on")
-                                && matches!(
-                                    owner.name.and_then(|s| s.text(f.source)),
-                                    Some("fixed_tick" | "frame_tick")
-                                )
+                                && (owner.operator.and_then(|s| s.text(f.source)) == Some("on")
+                                    || owner.name.and_then(|s| s.text(f.source)).is_some_and(
+                                        |name| {
+                                            let calls = schema::D2.calls.iter();
+                                            calls.chain(schema::D3.calls).any(|c| c.name == name)
+                                        },
+                                    ))
                         });
-                        if is_lifecycle_tick_param {
+                        if is_called_by_the_engine {
                             continue;
                         }
                         let name = n.name.and_then(|s| s.text(f.source)).unwrap_or("_");
@@ -155,48 +168,11 @@ pub fn check_with_mode(
                         });
                     }
                 }
-                N::Member if mode == TypingMode::Strict => {
-                    if let Some(&recv) = n.children.first()
-                        && nodes[recv].kind == N::Name
-                        && let Some(name) = nodes[recv].span.text(f.source)
-                        && nullable_bindings.contains(name)
-                        && !is_null_checked_ancestor(nodes, id, name, f.source)
-                    {
-                        reports.push(TypeReport {
-                            severity: TypeSeverity::Error,
-                            diagnostic: site.error(
-                                "T016",
-                                format!("Nullable value '{name}' must be null-checked before member access"),
-                            ),
-                        });
-                    }
-                }
                 _ => {}
             }
         }
     }
     reports
-}
-
-fn is_null_checked_ancestor(
-    nodes: &[hidl_syntax::Node],
-    target: hidl_syntax::NodeId,
-    name: &str,
-    source: &str,
-) -> bool {
-    nodes.iter().any(|n| {
-        n.kind == N::If
-            && n.children.first().is_some_and(|&cond| {
-                nodes[cond]
-                    .span
-                    .text(source)
-                    .is_some_and(|t| t.contains(name) && t.contains("null") && t.contains("!="))
-            })
-            && n.children[1..].iter().any(|&branch| {
-                nodes[branch].span.start <= nodes[target].span.start
-                    && nodes[target].span.end <= nodes[branch].span.end
-            })
-    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,7 +315,21 @@ pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&s
     let mir::LowerError::Unsupported(site, reason) = err else {
         return CheckError::Lower(err);
     };
+    CheckError::Diagnostics(vec![explained(res, site, reason, buttons)])
+}
+/// What a `reason` of the compiler means for the one who wrote the script.
+pub fn explained(
+    res: &Resolution<'_>,
+    site: crate::Site,
+    reason: &str,
+    buttons: &[&str],
+) -> Diagnostic {
     let text = site.span.text(res.files[site.file].source).unwrap_or("");
+    let first = text.lines().next().unwrap_or("").trim_end();
+    let line = match first.char_indices().nth(60) {
+        Some((at, _)) => format!("{}…", &first[..at]),
+        None => first.to_owned(),
+    };
     let code = match reason {
         "integer out of range"
         | "float out of range"
@@ -348,16 +338,7 @@ pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&s
         | "frames require integer" => "T009",
         "incompatible units" | "invalid unit product" => "T004",
         "invalid motion" | "motion requires constant text" => "T005",
-        "incompatible types"
-        | "unsupported arithmetic types"
-        | "incompatible comparison"
-        | "unsupported prefix operation"
-        | "wrong argument count"
-        | "wrong tuple length"
-        | "immutable target"
-        | "missing result"
-        | "non-callable value" => "T010",
-        _ => return CheckError::Lower(err),
+        _ => "T010",
     };
     let message = match code {
         "T004" => format!(
@@ -379,7 +360,111 @@ pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&s
                 buttons.join(", ")
             )
         }
-        _ => format!("{reason}: {text}"),
+        _ => match said(reason, text) {
+            Some((what, true)) => format!("{what}: {line}"),
+            Some((what, false)) => format!("{what}."),
+            None => format!("This can't be done here, {reason}: {line}"),
+        },
     };
-    CheckError::Diagnostics(vec![site.error(code, message)])
+    site.error(code, message)
+}
+/// A sentence for a reason, and whether the code it is about follows it.
+fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
+    Some(match reason {
+        "integer out of range" | "float out of range" | "f32 out of range" => {
+            ("The number is too large for its type", true)
+        }
+        "fraction cannot initialize int" => ("An int has no fraction", true),
+        "unsupported arithmetic types" if text.contains('"') => (
+            "A text is only added to a text. $\"{value}\" makes one of any value",
+            true,
+        ),
+        "unsupported arithmetic types" => ("These two types don't go together", true),
+        "incompatible types" => ("This has another type than the one that belongs here", true),
+        "incompatible comparison" => ("These two can't be compared", true),
+        "unsupported prefix operation" => ("This sign can't stand in front of this value", true),
+        "wrong argument count" => ("The function takes another number of values", true),
+        "wrong tuple length" | "tuple arity" => {
+            ("The two sides have a different number of values", true)
+        }
+        "immutable target" => ("Only a `var` can be changed", true),
+        "missing result" => ("Not every way through this gives a result", true),
+        "non-callable value" => ("This is no function", true),
+        "nested pattern" => (
+            "One pattern in another isn't there yet. Take the outer value apart first, then the inner one",
+            false,
+        ),
+        "capture before binding" | "capture before binding or recursive closure" => (
+            "A function inside of another one can't call itself or use what is declared behind it. Write it outside",
+            false,
+        ),
+        "conditional requires compatible branch types" => {
+            ("Both sides of a choice need the same type", true)
+        }
+        "conditional requires values" => ("Both sides of a choice need a value", true),
+        "only dynamic guard casts supported" => (
+            "`as` converts between numbers, and gives a value of unknown type the one it has. \
+             $\"{value}\" makes a text, and core.format.int reads a number from one",
+            false,
+        ),
+        "call needs a result annotation before inference" => (
+            "What this function gives isn't known yet. Write the type behind its brackets",
+            true,
+        ),
+        "with requires a record" => ("`with` copies a struct, and this is none", true),
+        "wait requires one frame count or duration"
+        | "wait requires one positional argument"
+        | "wait requires a frame count or duration" => (
+            "`wait` takes one time, such as `wait(10fr)` or `wait(200ms)`",
+            true,
+        ),
+        "await inside a try operand" | "control flow leaving a try operand" => (
+            "`try` stands before one `await`, as in `try await load() else null`. Do the rest before it",
+            false,
+        ),
+        "suspending initializer" => (
+            "A variable outside of a function can't wait for its value. Wait in a function",
+            false,
+        ),
+        "only single-binding integer range iteration is supported" => (
+            "A `for` over a range has one name, as in `for i in 0..10`",
+            false,
+        ),
+        "iteration arity" => ("A `for` has one name or two, as in `for i, x in xs`", false),
+        "coalescing needs dynamic or null" => (
+            "`??` is for a value that can be `null`, and this one can't",
+            true,
+        ),
+        "member and index access require dynamic receiver" => {
+            ("There is nothing inside of this value", true)
+        }
+        "unsupported expression" if text.contains("..") => (
+            "A range stands behind `in` of a `for`, or in brackets behind a list or a text",
+            false,
+        ),
+        "unsupported expression" => ("This can't stand here", true),
+        "unknown overlay key" => ("The struct has no such field", true),
+        "duplicate overlay key" => ("A field stands here twice", true),
+        "layer requires compatible records" | "layer requires at least two records" => (
+            "`layer` puts two or more structs of one type over each other",
+            true,
+        ),
+        "wrong constructor argument count" | "missing required constructor argument" => {
+            ("The class is made with another number of values", true)
+        }
+        "wrong variant payload arity" | "wrong variant pattern arity" => {
+            ("This case has another number of values", true)
+        }
+        "missing variant payload" => ("This case needs its values in brackets", true),
+        "unknown variant in pattern" => ("There is no such case", true),
+        "variant payload arguments must be positional" => (
+            "The values of a case stand in their order, without names",
+            true,
+        ),
+        "list callback expects one parameter" => {
+            ("`map` and `filter` take a function of one value", true)
+        }
+        "freeze requires one argument" => ("`freeze` takes one value", true),
+        _ => return None,
+    })
 }

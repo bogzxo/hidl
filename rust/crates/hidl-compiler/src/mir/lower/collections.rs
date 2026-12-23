@@ -27,13 +27,25 @@ impl Body<'_, '_, '_> {
             return Err("nested pattern");
         }
         let mut values = vec![];
-        if target.span.text(self.file.source).unwrap().starts_with('(') {
-            let tuple = &ast.nodes[rhs];
-            if tuple.kind != N::Tuple || tuple.children.len() != slots.len() {
-                return Err("tuple arity");
-            }
-            for &item in &tuple.children {
-                values.push(self.expr(item, None)?);
+        let tuple = &ast.nodes[rhs];
+        if !target.span.text(self.file.source).unwrap().starts_with('{') {
+            if tuple.kind == N::Tuple {
+                if tuple.children.len() != slots.len() {
+                    return Err("tuple arity");
+                }
+                for &item in &tuple.children {
+                    values.push(self.expr(item, None)?);
+                }
+            } else {
+                // What a function gives or a list holds, by its place there.
+                let value = self.expr(rhs, None)?;
+                let value = self.coerce(value, Type::Dynamic, tuple.span)?;
+                for (place, &slot) in slots.iter().enumerate() {
+                    let at = self.cx.res.binding(slot).site.span;
+                    let place = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
+                    let place = self.coerce(place, Type::Dynamic, at)?;
+                    values.push(self.emit(Op::Index, &[value, place], Type::Dynamic, at)?);
+                }
             }
         } else {
             let value = self.expr(rhs, Some(Type::Dynamic))?;
@@ -87,10 +99,6 @@ impl Body<'_, '_, '_> {
                     let value = self.coerce(v, Type::Dynamic, n.span)?;
                     self.emit(Op::Put, &[obj, key, value], Type::Unit, n.span)?;
                 }
-                N::Spread => {
-                    let value = self.expr(n.children[0], Some(Type::Dynamic))?;
-                    self.emit(Op::Spread, &[obj, value], Type::Unit, n.span)?;
-                }
                 _ => return Err("object property required"),
             }
         }
@@ -140,16 +148,60 @@ impl Body<'_, '_, '_> {
         )
     }
 
+    /// Whether the test or the change that `filter` or `map` got is written with
+    /// `it`, the item. Otherwise it is a function.
+    pub(super) fn names_item(&self, expr: NodeId) -> bool {
+        let span = self.file.ast.nodes[expr].span;
+        let mut tokens = self.file.ast.tokens_in(span).iter();
+        tokens.any(|token| token.span.text(self.file.source) == Some("it"))
+    }
+    /// What `filter` or `map` was given, for one item.
+    pub(super) fn applied(
+        &mut self,
+        expr: NodeId,
+        callee: Option<Value>,
+        item: Value,
+        s: Span,
+    ) -> Result<Value> {
+        let span = self.file.ast.nodes[expr].span;
+        let Some(callee) = callee else {
+            let previous = self.implicit.replace(item);
+            let result = self.expr(expr, None)?;
+            self.implicit = previous;
+            return Ok(result);
+        };
+        if let Type::Func(id) = self.builder.ty(callee)?
+            && !self.cx.class_cells.contains_key(&id)
+            && !self.cx.thread_functions.contains(&id)
+        {
+            if !self.cx.known.contains(&id) {
+                self.cx.compile(id)?;
+                self.at(s);
+            }
+            let f = &self.cx.module.functions[id];
+            let &[param] = f.params.as_slice() else {
+                return Err("list callback expects one parameter");
+            };
+            let result = f.result;
+            let value = self.coerce(item, param, s)?;
+            return self.emit(Op::Call, &[callee, value], result, span);
+        }
+        let callee = self.coerce(callee, Type::Dynamic, span)?;
+        let value = self.coerce(item, Type::Dynamic, s)?;
+        self.emit(Op::CallDyn, &[callee, value], Type::Dynamic, span)
+    }
+
     // Lower list callbacks into ordinary budgeted control flow. Snapshot
     // once so a callback can safely append to an alias of its input.
     pub(super) fn transform(
         &mut self,
         source: Value,
-        el: Element,
+        el: Option<Element>,
         expr: NodeId,
         filter: bool,
         s: Span,
     ) -> Result<Value> {
+        let el_ty = el.map_or(Type::Dynamic, Element::ty);
         let node = &self.file.ast.nodes[expr];
         let callback = if node.kind == N::Lambda {
             let id = self.cx.owners[&(self.index, expr)];
@@ -158,13 +210,19 @@ impl Body<'_, '_, '_> {
                 return Err("list callback expects one parameter");
             }
             if node.name.is_some() {
-                f.params[0] = el.ty()
+                f.params[0] = el_ty
             }
-            Some((self.closure(expr, node.span)?, id))
-        } else {
+            Some(self.closure(expr, node.span)?)
+        } else if self.names_item(expr) {
             None
+        } else {
+            // The name of a function, or whatever else gives one.
+            Some(self.expr(expr, None)?)
         };
-        if filter && self.typed() {
+        if let Some(el) = el
+            && filter
+            && self.typed()
+        {
             return self.typed_filter(source, el, expr, callback, s);
         }
         let input = self.coerce(source, Type::Dynamic, s)?;
@@ -198,19 +256,12 @@ impl Body<'_, '_, '_> {
         self.builder.write(body, cursor, next)?;
         let index = self.coerce(i, Type::Dynamic, s)?;
         let item = self.emit(Op::Index, &[items, index], Type::Dynamic, s)?;
-        let transformed = if let Some((callee, id)) = callback {
-            let f = &self.cx.module.functions[id];
-            let (arg, ty) = (f.params[0], f.result);
-            let value = self.coerce(item, arg, s)?;
-            self.emit(Op::Call, &[callee, value], ty, node.span)?
-        } else {
-            let value = self.coerce(item, el.ty(), s)?;
-            let prev = self.implicit.replace(value);
-            let result = self.expr(expr, None)?;
-            self.implicit = prev;
-            result
+        let given = match callback {
+            Some(_) => item,
+            None => self.coerce(item, el_ty, s)?,
         };
-        let mut result_type = Type::List(el);
+        let transformed = self.applied(expr, callback, given, s)?;
+        let mut result_type = el.map_or(Type::Dynamic, Type::List);
         let value = if filter {
             let keep = self.coerce(transformed, Type::Bool, node.span)?;
             let push = self.builder.block();

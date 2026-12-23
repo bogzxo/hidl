@@ -141,7 +141,7 @@ fn fitting(vm: &Vm, before: Option<&V>, value: V) -> Result<V> {
 
 /// The name of a function without what only tells it from others:
 /// `Walker.tick` for `Walker::tick@1168`.
-fn readable(name: &str) -> String {
+pub(super) fn readable(name: &str) -> String {
     let parts = name.split("::").map(|part| match part.split_once('@') {
         Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => part,

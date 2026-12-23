@@ -1,0 +1,219 @@
+# 2. Your own types
+
+## Structs hold data
+
+```hor run
+struct Item {
+    name: text,
+    price: int = 1,
+}
+
+func main() {
+    let rope = Item { name: "rope" };
+    let lamp = Item { name: "lamp", price: 9 };
+    println(rope);
+    println(lamp.price);
+
+    let dear = lamp with { price: 12 };
+    println($"{lamp.price} and {dear.price}");
+}
+```
+```text
+Item { name: "rope", price: 1 }
+9
+9 and 12
+```
+
+The members of a struct have commas behind them, because they are data and not
+code. A member with a value after `=` can be left out. A struct doesn't change:
+`with` makes a new one that differs in what you name.
+
+You see a pattern here that goes through the whole language: data has colons and
+commas in braces, code has semicolons.
+
+## Enums and `match`
+
+An enum is one of a few names.
+
+```hor run
+enum Mood { calm, wary, angry }
+
+func says(mood: Mood): text => match mood {
+    calm => "Hello.",
+    wary => "Who is there?",
+    angry => "Out!",
+};
+
+func main() {
+    println(says(Mood.wary));
+    let mood: Mood = angry;
+    println(says(mood));
+    println(mood == Mood.angry);
+}
+```
+```text
+Who is there?
+Out!
+true
+```
+
+Where the type is known, the name alone is enough. `match` must name every case
+or have `_` for the rest. If you add a case to `Mood` later, HIDL shows you each
+`match` that doesn't know it yet.
+
+A union is an enum whose cases carry something:
+
+```hor run
+union Shape {
+    dot,
+    circle(radius: float),
+    box(width: float, height: float),
+}
+
+func area(shape: Shape): float => match shape {
+    dot => 0.0,
+    circle(r) => 3.0 * r * r,
+    box(w, h) => w * h,
+};
+
+func main() {
+    let shapes: list<Shape> = [Shape.dot, Shape.circle(2.0), Shape.box(3.0, 1.5)];
+    for shape in shapes { println($"{shape} has {area(shape)}"); }
+}
+```
+```text
+Shape.dot has 0
+Shape.circle(2) has 12
+Shape.box(3, 1.5) has 4.5
+```
+
+`match` works with numbers and texts too, and takes a condition with `when`:
+
+```hor run
+func grade(points: int): text => match points {
+    100 => "perfect",
+    _ when points >= 50 => "passed",
+    _ => "failed",
+};
+
+func main() {
+    println($"{grade(100)}, {grade(60)}, {grade(10)}");
+}
+```
+```text
+perfect, passed, failed
+```
+
+## Classes hold what changes
+
+```hor run
+class Purse(owner: text) {
+    var coins: int = 0;
+public:
+    func put(count: int) { coins += count; }
+    func take(count: int): bool {
+        if count > coins { return false; }
+        coins -= count;
+        true
+    }
+    func text(): text => $"{owner} has {coins} coins";
+}
+
+func main() {
+    let purse = Purse("Ann");
+    purse.put(5);
+    println(purse.take(3));
+    println(purse.take(3));
+    println(purse.text());
+}
+```
+```text
+true
+false
+Ann has 2 coins
+```
+
+- What stands in brackets behind the name is what a new one is made with. There
+  is no `new` and no constructor to write.
+- Members are private until `public:`.
+- Two names can mean the same instance. If one changes it, the other sees it. A
+  struct behaves like a number instead: another name is another value.
+
+An interface says what several classes can do:
+
+```hor run
+interface Greets { func greet(): text; }
+
+class Dog(name: text): Greets {
+public:
+    func greet(): text => $"Woof, I am {name}.";
+}
+
+class Robot: Greets {
+public:
+    func greet(): text => "Beep.";
+}
+
+func main() {
+    let friends: list<Greets> = [Dog("Rex"), Robot()];
+    for friend in friends { println(friend.greet()); }
+}
+```
+```text
+Woof, I am Rex.
+Beep.
+```
+
+In games you need this seldom. There you put several behaviours on one entity
+instead, which [chapter 4](4-game-2d.md) shows.
+
+## Nothing is only where you allow it
+
+A value can be `null` only if its type has a `?`.
+
+```hor run
+struct Player { name: text, title: text? }
+
+func shown(player: Player?): text {
+    if player == null { return "nobody"; }
+    player.name + ", " + (player.title ?? "without a title")
+}
+
+func main() {
+    println(shown(Player { name: "Ann", title: "Queen" }));
+    println(shown(Player { name: "Bob" }));
+    println(shown(null));
+    let nobody: Player? = null;
+    println(nobody?.name ?? "?");
+}
+```
+```text
+Ann, Queen
+Bob, without a title
+nobody
+?
+```
+
+After the check for `null` the value is safe to use. `?.` gives `null` instead
+of a mistake if there is nothing in front of it, and `??` says what to take then.
+
+## Vectors
+
+Games are full of places and directions, so vectors are part of the language.
+
+```hor run
+func main() {
+    let place = vec2(3.0, 4.0);
+    let step = vec2(1.0, 0.0);
+    println(place + step * 2.0);
+    println(place.x);
+    println(vec3(1.0, 2.0, 3.0).zy);
+}
+```
+```text
+vec2(5, 4)
+3
+vec2(3, 2)
+```
+
+Next: [time, tasks and many files](3-time-and-files.md).

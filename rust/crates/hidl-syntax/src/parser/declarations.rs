@@ -18,7 +18,7 @@ impl Parser<'_> {
     pub(super) fn ty(&mut self) {
         self.nested(|p| {
             let m = p.mark();
-            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func" | "ref" | "%" | "`")
+            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func" | "ref" | "%")
                 || (p.at("frozen") && p.token(1).kind == K::Word)
             {
                 Some(p.bump())
@@ -44,7 +44,7 @@ impl Parser<'_> {
                 }
             } else if function {
                 p.error("P003", "Expected parameter types after func");
-            } else if p.kind() == K::Word || p.at("`") {
+            } else if p.kind() == K::Word {
                 p.path();
                 if p.at("<") {
                     p.type_args(false);
@@ -88,6 +88,7 @@ impl Parser<'_> {
         self.sequence(")", |p| {
             let m = p.mark();
             p.annotations();
+            p.parameter_from_habit();
             let name = p.declaration_name();
             if p.eat(":") {
                 p.ty();
@@ -98,22 +99,19 @@ impl Parser<'_> {
             p.named(m, N::Parameter, name);
         });
     }
-    fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
+    pub(super) fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
         let of_struct = std::mem::take(&mut self.in_struct);
         let name = self.declaration_name();
-        let staged = matches!(kind, N::Macro | N::Generator);
-        if !staged && self.at("<") {
+        if self.at("<") {
             self.type_args(true);
         }
         self.params();
-        if self.eat(":") {
+        if self.arrow_from_habit() || self.eat(":") {
             self.ty();
-        } else if staged {
-            self.error("P003", "Expected a syntax result type");
         }
         if !method || !self.eat(";") {
             self.in_function(|p| {
-                if !staged && p.eat("=>") {
+                if p.eat("=>") {
                     p.result();
                     if !p.eof() && !p.at("}") && !(of_struct && p.at(",")) {
                         p.semi();
@@ -164,11 +162,11 @@ impl Parser<'_> {
             }
         });
     }
-    fn binding(&mut self, m: Mark) {
+    pub(super) fn binding(&mut self, m: Mark) {
         let kind = match self.word() {
             "let" => N::Let,
-            "var" => N::Var,
-            _ => N::Const,
+            "const" => N::Const,
+            _ => N::Var,
         };
         self.bump();
         let name = if matches!(self.word(), "(" | "[" | "{") {
@@ -188,6 +186,9 @@ impl Parser<'_> {
     pub(super) fn declaration(&mut self, m: Mark, items: bool) -> bool {
         if matches!(self.word(), "let" | "var" | "const") {
             self.binding(m);
+            return true;
+        }
+        if self.from_habit(m, false) {
             return true;
         }
         if self.at("comptime") && self.look(1) == "func" {
@@ -218,10 +219,13 @@ impl Parser<'_> {
         if !items {
             return false;
         }
+        if self.dropped(m) {
+            return true;
+        }
         let partial = self.at("partial")
             && matches!(
                 self.look(1),
-                "class" | "struct" | "shape" | "panel" | "open" | "abstract"
+                "class" | "struct" | "shape" | "open" | "abstract"
             );
         if partial {
             self.bump();
@@ -233,7 +237,6 @@ impl Parser<'_> {
         let kind = match declaration_word {
             "project" if self.look(1) == "{" => N::Project,
             "expects" if self.look(1) == "{" => N::Contract,
-            "migrate" if self.token(1).kind == K::Decimal => N::Migration,
             "struct" | "component" => N::Shape,
             "shape" if partial || self.token(1).kind == K::Word => {
                 self.old_word(Some("struct"), "'shape' is called 'struct'");
@@ -242,12 +245,9 @@ impl Parser<'_> {
             "class" | "behaviour" => N::Class,
             "interface" => N::Interface,
             "extend" => N::Extend,
-            "panel" if partial => N::Panel,
             "union" => N::Union,
             "enum" => N::Enum,
             "style" => N::Style,
-            "macro" => N::Macro,
-            "generator" => N::Generator,
             _ => return false,
         };
         let declaration = self.bump();
@@ -270,27 +270,10 @@ impl Parser<'_> {
                     p.named(field, N::Field, name);
                 });
             }
-            N::Migration => {
-                for n in 0..2 {
-                    if n == 1 {
-                        self.require("->");
-                    }
-                    if self.kind() == K::Decimal {
-                        self.bump();
-                    } else {
-                        self.error("P004", "Expected migration version");
-                    }
-                }
-                self.block(false, true);
-            }
-            N::Macro | N::Generator => {
-                if kind == N::Macro && !self.eat("annotation") {
-                    self.require("func");
-                }
-                self.function(m, false, kind, None);
-                return true;
-            }
             N::Style => {
+                if !self.layout {
+                    self.error("P004", "A style stands in a file that starts with `layout`");
+                }
                 name = self.declaration_name();
                 self.body();
             }
@@ -299,14 +282,7 @@ impl Parser<'_> {
                 if kind == N::Union && self.at("<") {
                     self.type_args(true);
                 }
-                if kind == N::Enum && self.eat("=") {
-                    let g = self.mark();
-                    self.require("generate");
-                    self.path();
-                    self.arguments();
-                    self.semi();
-                    self.end(g, N::Generate);
-                } else if self.at("{") {
+                if self.at("{") {
                     if self.look(1) == "}" {
                         self.error("P003", "Expected at least one case");
                     }
@@ -443,7 +419,8 @@ impl Parser<'_> {
                 self.params();
                 self.semi();
                 self.named(m, N::Event, name);
-            } else if self.kind() == K::Word || self.at("`") {
+            } else if !shape && self.from_habit(m, true) {
+            } else if self.kind() == K::Word {
                 let name = self.ident();
                 let mut computed = self.eat("=>");
                 if computed {

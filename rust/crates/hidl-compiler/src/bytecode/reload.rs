@@ -6,12 +6,14 @@ use crate::{
     mir::{Cell, Global},
 };
 use hidl_syntax::NodeKind as N;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
     pub starts: Vec<InitRange>,
     pub globals: BTreeMap<Global, (usize, String)>,
     pub cells: BTreeMap<Cell, String>,
+    pub constructors: Vec<mir::Constructor>,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct InitRange {
@@ -28,6 +30,75 @@ pub(super) struct Links {
     dispatch: Vec<Option<FnId>>,
     globals: Vec<usize>,
     global_count: usize,
+    renewals: Vec<mir::Renewal>,
+}
+
+/// Fields that objects lack although their class had them before, by the name
+/// of the class and theirs. What they start with could not be calculated.
+pub type Forgotten = BTreeSet<(String, String)>;
+
+/// The functions that give the objects of the classes in the changed files
+/// what these have gained.
+pub(super) fn renewals(
+    before: &Program,
+    forgotten: &Forgotten,
+    module: &mut mir::Module,
+    names: &Names,
+) -> Vec<mir::Renewal> {
+    let only = |classes: &[mir::ClassLayout], name: &str| {
+        let mut same = classes.iter().filter(|c| c.name == name).map(|c| c.id);
+        same.next().filter(|_| same.next().is_none())
+    };
+    let old = &before.links.names.constructors;
+    let mut out = vec![];
+    for new in &names.constructors {
+        let layout = &module.classes[new.class as usize];
+        let Some(was) = only(&before.mir.classes, &layout.name)
+            .filter(|_| only(&module.classes, &layout.name).is_some())
+        else {
+            continue;
+        };
+        let Some(old) = old.iter().find(|old| old.class == was) else {
+            continue;
+        };
+        let file = |module: &mir::Module, make: FnId| {
+            let file = &module.files[module.functions[make].source];
+            (file.path.clone(), file.text.clone())
+        };
+        let lost = |name: &str| forgotten.contains(&(layout.name.clone(), name.to_owned()));
+        let same_file = file(&before.mir, old.make) == file(module, new.make);
+        if same_file && !new.parts.iter().any(|part| lost(&part.name)) {
+            continue;
+        }
+        let was = &before.mir.classes[was as usize];
+        let has = |part: &mir::Part| {
+            // A behaviour keeps its parameters like fields.
+            let kind = |part: &mir::Part| match part.kind {
+                mir::PartKind::Parameter(..) if !new.behaviour => 0,
+                mir::PartKind::Parameter(..) | mir::PartKind::Field => 1,
+                mir::PartKind::Event => 2,
+                mir::PartKind::Method => 3,
+            };
+            let alike = |old: &mir::Part| old.name == part.name && kind(old) == kind(part);
+            if lost(&part.name) || !old.parts.iter().any(alike) {
+                return mir::Had::No;
+            }
+            let ty = |class: &mir::ClassLayout| {
+                class.fields.iter().find(|(name, _)| *name == part.name).map(|(_, ty)| *ty)
+            };
+            let same = match (ty(was), ty(layout)) {
+                (Some(a), Some(b)) => before.mir.spelled(a) == module.spelled(b),
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            if same { mir::Had::Same } else { mir::Had::Other }
+        };
+        if let Some((renewal, function)) = new.renewal(module, has) {
+            module.twins.insert(renewal.renew, renewal.make);
+            module.functions.push(function);
+            out.push(renewal);
+        }
+    }
+    out
 }
 
 #[derive(Debug)]
@@ -74,7 +145,7 @@ fn same_type(before: &mir::Module, a: mir::Type, after: &mir::Module, b: mir::Ty
 }
 
 impl Links {
-    pub(super) fn new(p: &Program, res: &Resolution<'_>, names: Names) -> Self {
+    pub(super) fn new(p: &Program, res: &Resolution<'_>, names: Names, renewals: Vec<mir::Renewal>) -> Self {
         let mut parents = vec![];
         for file in &res.files {
             let mut links = vec![None; file.ast.nodes.len()];
@@ -121,10 +192,15 @@ impl Links {
             dispatch: (0..n).map(|n| Some(FnId(n))).collect(),
             globals: (0..p.mir.globals.len()).collect(),
             global_count: p.mir.globals.len(),
+            renewals,
         }
     }
 }
 impl Program {
+    /// What gives the objects of the program before this one what is new.
+    pub fn renewals(&self) -> &[mir::Renewal] {
+        &self.links.renewals
+    }
     pub fn global_names(&self) -> &BTreeMap<Global, (usize, String)> {
         &self.links.names.globals
     }
@@ -171,14 +247,16 @@ impl Program {
     }
     /// Compile against the previous image, leaving it executable on any failure.
     pub fn replacement(&self, res: &Resolution<'_>) -> Result<Self, RelinkError> {
-        self.replacement_with(res, self.symbols.is_some())
+        self.replacement_with(res, self.symbols.is_some(), &Forgotten::new())
     }
     /// The same with or without what a debugger needs. A program that never had
-    /// it gets it this way while it runs.
+    /// it gets it this way while it runs. The fields that are `forgotten` count
+    /// as new ones.
     pub fn replacement_with(
         &self,
         res: &Resolution<'_>,
         symbols: bool,
+        forgotten: &Forgotten,
     ) -> Result<Self, RelinkError> {
         if self.profile == Profile::Release || self.links.qualified.is_empty() {
             return Err(RelinkError::Unsupported);
@@ -188,7 +266,7 @@ impl Program {
             (false, true) => Profile::Dev,
             _ => self.profile,
         };
-        let mut next = compile_inner(res, profile, symbols, true, None, Some(self.typing))
+        let mut next = compile_inner(res, profile, symbols, Some((self, forgotten)), None, Some(self.typing))
             .map_err(RelinkError::Compile)?;
         let old = self.identities()?;
         next.identities()?;

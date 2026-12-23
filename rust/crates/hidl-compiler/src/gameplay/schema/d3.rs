@@ -170,6 +170,51 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Animator3D",
+            doc: "Plays the animations of the model in the mesh beside it.",
+            members: &[
+                ENABLED,
+                field(
+                    "clip",
+                    "text",
+                    "\"\"",
+                    "The animation, by its name in the file of the model. One that isn't there leaves the model at \
+                     rest. Setting it changes the animation at once.",
+                ),
+                field("speed", "float", "1", "1 is as it was made, 2 is twice as fast, below 0 goes backwards."),
+                field(
+                    "loop",
+                    "bool",
+                    "true",
+                    "Begins again at its end. Off, it keeps the last pose and `on_finished` is called.",
+                ),
+                field("playing", "bool", "true", "Off, it holds the pose it has."),
+                value("time", "float", "Seconds since the animation began. Setting it jumps there."),
+                method(
+                    "play",
+                    &[param("clip", "text"), optional("fade", "float")],
+                    "void",
+                    "Starts an animation from its beginning. It takes over from the one before within `fade` seconds, \
+                     or at once without it.",
+                ),
+                method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),
+            ],
+        },
+        Component {
+            name: "BoneAttachment3D",
+            doc: "Lets its entity follow a bone of the model on an entity above it, as a hat follows the head.",
+            members: &[
+                ENABLED,
+                field(
+                    "bone",
+                    "text",
+                    "\"\"",
+                    "The bone, by its name in the file of the model. Without one of that name the entity stays where it \
+                     is.",
+                ),
+            ],
+        },
+        Component {
             name: "PrototypeBlock3D",
             doc: "A block of the prototype kit. A shape ignores the fields it has no use for.",
             members: &[
@@ -195,7 +240,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "",
                 ),
                 field("size", "vec3", "(1, 1, 1)", "Metres along X, Y and Z."),
-                field("material", "text", "\"putty\"", "Name of a prototype material."),
+                field("material", "text", "\"putty\"", "`slate`, `putty`, `orange`, `red`, `blue` or `glass`."),
                 field("collide", "bool", "true", "Whether it gets a static collider."),
                 field("steps", "int", "8", "Of stairs."),
                 field("sides", "int", "32", "Of everything round."),

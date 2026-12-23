@@ -66,6 +66,15 @@ impl Context<'_, '_> {
         .then(|| (binding.name.clone(), kind))
     }
 
+    /// Whether a function reads this without capturing it. Members come from the instance, and there are no type
+    /// parameters once the program runs.
+    pub(super) fn needs_no_cell(&self, slot: Slot) -> bool {
+        let frame = &self.res.frames[slot.frame];
+        let node = frame.slots[slot.index].node;
+        self.class_member(slot).is_some()
+            || self.res.files[frame.file].ast.nodes[node].kind == N::TypeParameter
+    }
+
     pub(super) fn link_class_extensions(&mut self) {
         for (file, source) in self.res.files.iter().enumerate() {
             let nodes = &source.ast.nodes;
@@ -333,8 +342,11 @@ impl Body<'_, '_, '_> {
         let mut hooks = [None; Lifecycle::COUNT];
         let params = parameters(self.file, id);
         let mut flags = args[params.len()..].iter().copied();
-        for (&parameter, &raw) in params.iter().zip(args) {
+        let mut parts = vec![];
+        let mut defaults = params.len()..;
+        for (input, (&parameter, &raw)) in params.iter().zip(args).enumerate() {
             let arg = &ast.nodes[parameter];
+            let start = self.position()?;
             let ty = annotation(
                 &mut self.cx.module,
                 self.cx.shapes,
@@ -375,6 +387,8 @@ impl Body<'_, '_, '_> {
                     .ok_or("missing parameter name")?;
                 self.put_case_field(object, key.into(), value, arg.span)?;
             }
+            let flag = default_value(self.file, parameter).and_then(|_| defaults.next());
+            parts.push(self.part(parameter, PartKind::Parameter(input, flag), start)?);
         }
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
@@ -385,6 +399,7 @@ impl Body<'_, '_, '_> {
                 .name
                 .and_then(|s| s.text(self.file.source))
                 .ok_or("missing field name")?;
+            let start = self.position()?;
             let ty = annotation(
                 &mut self.cx.module,
                 self.cx.shapes,
@@ -399,12 +414,14 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Null, &[], Type::Null, member.span)?
             };
             self.put_case_field(object, name.into(), value, member.span)?;
+            parts.push(self.part(id, PartKind::Field, start)?);
         }
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
             let Some(name) = member.name.and_then(|s| s.text(self.file.source)) else {
                 continue;
             };
+            let start = self.position()?;
             match member.kind {
                 N::Function
                     if member.children.last().is_some_and(|&last| {
@@ -430,8 +447,12 @@ impl Body<'_, '_, '_> {
                         hooks[hook as usize] =
                             Some(self.coerce(method, Type::Dynamic, member.span)?);
                     }
+                    parts.push(self.part(id, PartKind::Method, start)?);
                 }
-                N::Event => self.install_event(object, name, id, member.span)?,
+                N::Event => {
+                    self.install_event(object, name, id, member.span)?;
+                    parts.push(self.part(id, PartKind::Event, start)?);
+                }
                 _ => {}
             }
         }
@@ -447,8 +468,11 @@ impl Body<'_, '_, '_> {
                 ast.nodes[child].name.and_then(|s| s.text(self.file.source)) == Some(&name)
             });
             if !present {
+                let start = self.position()?;
                 let closure = self.extension_method(method, &name, span)?;
-                self.put_case_field(object, name, closure, span)?;
+                self.put_case_field(object, name.clone(), closure, span)?;
+                let (kind, end) = (PartKind::Method, self.position()?);
+                parts.push(Part { name, kind, span, start, end });
             }
         }
         if behaviour {
@@ -458,7 +482,19 @@ impl Body<'_, '_, '_> {
             let table = self.emit(Op::List, &hooks, Type::Dynamic, span)?;
             self.put_case_field(object, "$hidl.lifecycle".into(), table, span)?;
         }
+        if let Some(&class) = self.cx.class_fn_to_id.get(&self.id) {
+            let make = self.id;
+            self.cx.constructors.push(Constructor { make, class, behaviour, parts });
+        }
         Ok(typed_this)
+    }
+
+    /// What was written since `start` for a member of the class.
+    fn part(&self, member: NodeId, kind: PartKind, start: (Block, usize)) -> Result<Part> {
+        let node = &self.file.ast.nodes[member];
+        let name = node.name.and_then(|name| name.text(self.file.source));
+        let name = name.ok_or("missing member name")?.to_owned();
+        Ok(Part { name, kind, span: node.span, start, end: self.position()? })
     }
 
     fn extension_method(&mut self, target: FnId, name: &str, span: Span) -> Result<Value> {
@@ -512,6 +548,34 @@ impl Body<'_, '_, '_> {
         )
     }
 
+    /// Takes the newest of the handlers in `list` away that is `value`, and goes on in `after` if none is.
+    fn unsubscribe(&mut self, list: Value, value: Value, after: Block, span: Span) -> Result<()> {
+        let length = self.emit(Op::Member("len".into()), &[list], Type::Dynamic, span)?;
+        let length = self.coerce(length, Type::Int, span)?;
+        let [header, body, found, again] = std::array::from_fn(|_| self.builder.block());
+        let left = self.builder.param(header, Type::Int)?;
+        self.jump(header, &[length], span)?;
+        // The way back is not known yet, and nothing in the loop reads a variable.
+        self.current = Some(header);
+        let zero = self.emit(Op::Int(0), &[], Type::Int, span)?;
+        let more = self.binary(">", left, zero, span)?;
+        self.branch(more, body, after, span)?;
+        self.enter(body)?;
+        let one = self.emit(Op::Int(1), &[], Type::Int, span)?;
+        let index = self.binary("-", left, one, span)?;
+        let place = self.coerce(index, Type::Dynamic, span)?;
+        let handler = self.emit(Op::Index, &[list, place], Type::Dynamic, span)?;
+        let same = self.binary("==", handler, value, span)?;
+        self.branch(same, found, again, span)?;
+        self.enter(again)?;
+        self.jump(header, &[index], span)?;
+        self.builder.seal(header)?;
+        self.enter(found)?;
+        let remove = self.emit(Op::Member("remove".into()), &[list], Type::Dynamic, span)?;
+        self.emit(Op::CallDyn, &[remove, place], Type::Dynamic, span)?;
+        Ok(())
+    }
+
     fn install_event(&mut self, object: Value, name: &str, id: NodeId, span: Span) -> Result<()> {
         let mut function = Function::new(format!("event {name}"), Source(self.index as u32), span);
         function.parent = Some(self.id);
@@ -547,6 +611,10 @@ impl Body<'_, '_, '_> {
         };
         let params = dispatch.builder.function().blocks[Block(0)].params.clone();
         let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;
+        // A handler can add or take away others, which counts from the next time on.
+        let whole = Op::Slice { lower_end: false, upper_end: false };
+        let open = dispatch.emit(Op::Null, &[], Type::Null, span)?;
+        let handlers = dispatch.emit(whole, &[handlers, open, open], Type::Dynamic, span)?;
         let length = dispatch.emit(Op::Member("len".into()), &[handlers], Type::Dynamic, span)?;
         let length = dispatch.coerce(length, Type::Int, span)?;
         let start = dispatch.emit(Op::Int(0), &[], Type::Int, span)?;
@@ -608,6 +676,20 @@ impl Body<'_, '_, '_> {
             let message = format!(
                 "The fields of a struct can't be changed. Make a new one with `{new}`."
             );
+            self.cx.suggestion = Some(new);
+            return self.refuse(span, message);
+        }
+        if let Some(lanes) = ty.vec_lanes() {
+            let text = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source).unwrap_or("");
+            let (of, value) = (text(member.children[0]), text(rhs));
+            let sign = op.text(self.file.source).unwrap_or("=").trim_end_matches('=');
+            let each = ["x", "y", "z", "w"][..usize::from(lanes)].iter().map(|&lane| match sign {
+                _ if lane != name => format!("{of}.{lane}"),
+                "" => value.to_owned(),
+                _ => format!("{of}.{lane} {sign} {value}"),
+            });
+            let new = format!("{of} = vec{lanes}({})", each.collect::<Vec<_>>().join(", "));
+            let message = format!("A vector is changed as a whole, with `{new}`.");
             self.cx.suggestion = Some(new);
             return self.refuse(span, message);
         }
@@ -699,7 +781,7 @@ impl Body<'_, '_, '_> {
             return self.put_case_field(receiver, name.into(), value, span);
         }
         let value = self.expr(rhs, Some(Type::Dynamic))?;
-        let after = if op_str == "+=" {
+        let after = if matches!(op_str, "+=" | "-=") {
             let key = format!("$hidl.event.{name}");
             let is_event = self.emit(Op::Has(key.clone()), &[receiver], Type::Bool, span)?;
             let subscribe = self.builder.block();
@@ -708,7 +790,11 @@ impl Body<'_, '_, '_> {
             self.branch(is_event, subscribe, update, span)?;
             self.enter(subscribe)?;
             let list = self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)?;
-            self.emit(Op::Push, &[list, value], Type::Unit, span)?;
+            if op_str == "+=" {
+                self.emit(Op::Push, &[list, value], Type::Unit, span)?;
+            } else {
+                self.unsubscribe(list, value, after, span)?;
+            }
             self.jump(after, &[], span)?;
             self.enter(update)?;
             Some(after)

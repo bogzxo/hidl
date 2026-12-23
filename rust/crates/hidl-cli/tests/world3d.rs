@@ -266,6 +266,7 @@ entity Guard {
     entity Model {
         NaniteMesh3D mesh { asset: "models/guard.glb" },
         Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true },
+        entity Hat { BoneAttachment3D grip { bone: "Head" } },
     },
 }
 "#;
@@ -284,6 +285,7 @@ behaviour Guard for prefabs.guard {
         animator.playing = true;
         animator.clip = "Run";
         animator.time = animator.time + 0.5;
+        nodes.Model.Hat.grip.bone = "Hand";
     }
 
     func on_finished(clip: text) {

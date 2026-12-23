@@ -1,0 +1,280 @@
+//! Every example of `docs/guide` that is no part of a game is run here, and has to print what stands below it.
+//! The chapters with the games are played by the tests of Horizon.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct Fence {
+    /// What stands behind the three quotes.
+    kind: String,
+    line: usize,
+    text: String,
+}
+
+fn fences(chapter: &str) -> Vec<Fence> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/guide")
+        .join(chapter);
+    let text = fs::read_to_string(path).unwrap();
+    let mut fences = Vec::new();
+    let mut open: Option<Fence> = None;
+    for (index, line) in text.lines().enumerate() {
+        match (line.strip_prefix("```"), &mut open) {
+            (Some(kind), None) => {
+                let (kind, text) = (kind.trim().to_owned(), String::new());
+                let line = index + 1;
+                open = Some(Fence { kind, line, text });
+            }
+            (Some(_), Some(_)) => fences.extend(open.take()),
+            (None, Some(fence)) => {
+                fence.text.push_str(line);
+                fence.text.push('\n');
+            }
+            (None, None) => {}
+        }
+    }
+    assert!(open.is_none(), "{chapter} has a fence without an end");
+    fences
+}
+
+struct Folder(PathBuf);
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("hidl-guide-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+    fn put(&self, name: &str, text: &str) {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    /// Whether `hidl` went well there, and what it said.
+    fn hidl(&self, args: &[&str]) -> (bool, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let output = command.args(args).current_dir(&self.0).output().unwrap();
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8(said).unwrap().replace("\r\n", "\n");
+        (output.status.success(), said)
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn read(chapter: &str, name: &str) {
+    let folder = Folder::new(name);
+    let fences = fences(chapter);
+    let mut examples = 0;
+    for (index, fence) in fences.iter().enumerate() {
+        let at = format!("{chapter}:{}", fence.line);
+        let below = || {
+            let below = fences.get(index + 1).filter(|f| f.kind == "text");
+            &below.unwrap_or_else(|| panic!("{at} has no output")).text
+        };
+        let check = |file: &str| {
+            // No warning either, in the mode every new project has.
+            let (well, said) = folder.hidl(&["check", "--typing", "checked", file]);
+            assert!(well && !said.contains("warning"), "{at}\n{said}");
+            let (well, said) = folder.hidl(&["check", "--typing", "strict", file]);
+            assert!(well, "{at}, strict\n{said}");
+        };
+        match fence.kind.as_str() {
+            "hor run" => {
+                folder.put("hello.hor", &fence.text);
+                check("hello.hor");
+                let (well, said) = folder.hidl(&["run", "hello.hor"]);
+                assert!(well, "{at}\n{said}");
+                assert_eq!(&said, below(), "{at}");
+            }
+            "hor wrong" => {
+                folder.put("hello.hor", &fence.text);
+                let (well, said) = folder.hidl(&["check", "hello.hor"]);
+                assert!(!well && said.contains(below().trim()), "{at}\n{said}");
+            }
+            "hor fails" => {
+                folder.put("hello.hor", &fence.text);
+                check("hello.hor");
+                let (well, said) = folder.hidl(&["run", "hello.hor"]);
+                assert!(!well && said.contains(below().trim()), "{at}\n{said}");
+            }
+            "sh" => {
+                check(".");
+                let args: Vec<_> = fence.text.trim().split(' ').collect();
+                assert_eq!(args[0], "hidl", "{at}");
+                let (well, said) = folder.hidl(&args[1..]);
+                assert!(well, "{at}\n{said}");
+                assert!(said.contains(below().trim()), "{at}\n{said}");
+            }
+            "text" | "" => continue,
+            kind => match kind.strip_prefix("hor file=") {
+                Some(file) => folder.put(file, &fence.text),
+                None => panic!("{at} is of no known kind, {kind:?}"),
+            },
+        }
+        examples += 1;
+    }
+    assert!(examples > 1, "{chapter} has {examples} examples");
+}
+
+#[test]
+fn the_first_script() {
+    read("1-first-script.md", "first");
+}
+
+#[test]
+fn own_types() {
+    read("2-types.md", "types");
+}
+
+#[test]
+fn time_and_files() {
+    read("3-time-and-files.md", "time");
+}
+
+#[test]
+fn mistakes() {
+    read("6-debug-and-publish.md", "mistakes");
+}
+
+/// The tables of components, places and functions, as `reference.md` has them behind its first part.
+fn reference() -> String {
+    use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};
+    fn members(out: &mut String, members: &[Member]) {
+        let what = |m: &Member| match m.kind {
+            MemberKind::Method => {
+                let sign = m.signature();
+                let (params, gives) = sign.rsplit_once(" -> ").unwrap();
+                let gives = if gives == "void" {
+                    String::new()
+                } else {
+                    format!(": {gives}")
+                };
+                (format!("`{}{params}{gives}`", m.name), String::new())
+            }
+            _ => {
+                let ty = match m.values {
+                    [] => m.ty.to_owned(),
+                    values => values.join(", "),
+                };
+                (format!("`{}`", m.name), ty)
+            }
+        };
+        let documents = members.iter().any(|m| !m.default.is_empty());
+        out.push_str(if documents {
+            "| | Type | Without it | |\n| --- | --- | --- | --- |\n"
+        } else {
+            "| | Type | |\n| --- | --- | --- |\n"
+        });
+        for member in members {
+            let (name, ty) = what(member);
+            let only = if member.kind == MemberKind::Field
+                && !member.writable
+                && member.default.is_empty()
+            {
+                "Only to read. "
+            } else {
+                ""
+            };
+            let default = match (documents, member.default) {
+                (false, _) => String::new(),
+                (true, "") => " |".to_owned(),
+                (true, default) => format!(" `{default}` |"),
+            };
+            out.push_str(&format!(
+                "| {name} | {ty} |{default} {only}{} |\n",
+                member.doc
+            ));
+        }
+    }
+    fn world(out: &mut String, title: &str, schema: &EngineSchema) {
+        out.push_str(&format!("\n## {title}: names in a script\n"));
+        for root in schema.roots {
+            out.push_str(&format!("\n### `{}`\n\n{}\n", root.name, root.doc));
+            if !root.members.is_empty() {
+                out.push('\n');
+                members(out, root.members);
+            }
+        }
+        for shape in schema.shapes.iter().filter(|s| s.name != "Entity") {
+            let doc = if shape.doc.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}\n", shape.doc)
+            };
+            out.push_str(&format!("\n### `{}`\n{doc}\n", shape.name));
+            members(out, shape.members);
+        }
+        out.push_str("\n### Functions of a behaviour that the engine calls\n\n");
+        members(out, schema.calls);
+        out.push_str(&format!("\n## {title}: components\n"));
+        for component in schema.components {
+            out.push_str(&format!(
+                "\n### `{}`\n\n{}\n\n",
+                component.name, component.doc
+            ));
+            members(out, component.members);
+        }
+    }
+    let mut out = String::new();
+    world(&mut out, "2D", &D2);
+    world(&mut out, "3D", &D3);
+    out
+}
+
+/// `HIDL_WRITE_LISTS=1` writes the file anew.
+#[test]
+fn the_reference_is_the_table_of_the_engine() {
+    const MARK: &str = "editor use. -->\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/reference.md");
+    let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    let (head, tables) = text.split_once(MARK).unwrap();
+    let wanted = reference();
+    if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
+        fs::write(&path, format!("{head}{MARK}{wanted}")).unwrap();
+        return;
+    }
+    assert!(tables == wanted, "run this test with HIDL_WRITE_LISTS=1");
+}
+
+/// The games as they are at the end of their chapters. Horizon's tests play them.
+#[test]
+fn the_games_are_checked() {
+    for (name, chapter) in [("2d", "4-game-2d.md"), ("3d", "5-game-3d.md")] {
+        let folder = Folder::new(name);
+        for fence in fences(chapter) {
+            let kind = &fence.kind;
+            // A part is one the played game does not have.
+            let file = kind
+                .strip_prefix("hor file=")
+                .or(kind.strip_prefix("hor part="));
+            if let Some(file) = file {
+                folder.put(file, &fence.text);
+            }
+        }
+        for typing in ["checked", "strict"] {
+            let (well, said) = folder.hidl(&["check", "--typing", typing, "."]);
+            assert!(well && !said.contains("warning"), "{chapter}\n{said}");
+        }
+    }
+}
+
+#[test]
+fn a_script_takes_the_time_it_waits() {
+    let folder = Folder::new("waits");
+    folder.put(
+        "hello.hor",
+        "func main() { await 150ms; await 6fr; println(\"done\"); }",
+    );
+    let started = std::time::Instant::now();
+    assert_eq!(
+        folder.hidl(&["run", "hello.hor"]),
+        (true, "done\n".to_owned())
+    );
+    assert!(started.elapsed().as_millis() >= 250);
+}

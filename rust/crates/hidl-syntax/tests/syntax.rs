@@ -180,10 +180,6 @@ fn layout_staging_and_syntactic_faults() {
     assert_eq!(root.kind, N::Layout);
     assert_eq!(ast.nodes[root.children[0]].kind, N::Annotation);
     assert_eq!(ast.nodes[root.children[1]].kind, N::Construction);
-    let staged = clean(include_str!("../../../../docs/spec/v1/examples/macros.hor"));
-    for kind in [N::Quote, N::Splice, N::MacroCall, N::Generator, N::Generate] {
-        assert!(staged.nodes.iter().any(|n| n.kind == kind), "{kind:?}");
-    }
     for (src, code) in [
         ("let if = 1;", "P003"),
         ("layout\npanel a {} panel b {}", "P004"),
@@ -211,12 +207,8 @@ fn required_elements_and_relation_boundaries() {
         "let x: func int = 1;",
         "let (a) = pair;",
         "let [] = items;",
-        "let x = curve();",
         "let x = match value {};",
         "let x = a in b in c;",
-        "let x = a < b matches C;",
-        "macro func emit() {}",
-        "generator items() {}",
     ] {
         assert!(
             parse(src, FULL).errors.iter().any(|e| e.code == "P003"),
@@ -524,6 +516,48 @@ fn old_forms_name_the_new_ones() {
     // The words are free for names.
     clean("let shape = 1; let switch = shape; struct A { shape: int, switch: int }");
     clean("scene 2d\nentity A { shape: box, Door switch {}, Door shape { switch: true } }");
+}
+
+/// People come with habits of C, C#, Java and JavaScript. Each form gets one
+/// message that shows the right one, and nothing else is said about it.
+#[test]
+fn habits_of_other_languages_get_one_clear_message() {
+    for (old, new) in [
+        ("func f() { int x = 1; g(x); }", "let x = …"),
+        ("float speed = 4.5;", "var speed = …"),
+        ("void main() { g(); }", "func main(…)'"),
+        (
+            "double add(double a, double b) { return a + b; }",
+            "func add(…): float'",
+        ),
+        ("func f(int a, string b) { }", "'a: int'"),
+        ("class A { int x = 1; void go(int by) { } }", "let x = …"),
+        ("func f() { var x = 1; x++; }", "+= 1"),
+        ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),
+        (
+            "func f() { for (int i = 0; i < 3; i++) { g(i); } }",
+            "for i in 0..10",
+        ),
+        (
+            "func f() { for (let i = 0; i < 3; i += 1) { g(i); } }",
+            "for i in 0..10",
+        ),
+        ("let a = 'one';", "double quotes"),
+    ] {
+        let errors = parse(old, FULL).errors;
+        let first = errors.first().map_or("", |e| e.message.as_str());
+        assert!(first.contains(new), "{old}: {errors:?}");
+        let most = if old.starts_with("class") { 2 } else { 1 };
+        assert!(errors.len() <= most, "{old}: {errors:?}");
+    }
+    assert_eq!(fixed("fn f() { }"), ("func f() { }".into(), vec!["P007"]));
+    assert_eq!(
+        fixed("func f() -> int { 1 }"),
+        ("func f() : int { 1 }".into(), vec!["P007"])
+    );
+    // What only looks like it.
+    clean("func f(a: int): int { let b = a - -a; let c = a + (+b); c }");
+    clean("let text = 1; let int = text; func fn(def: int): int => def;");
 }
 
 #[test]

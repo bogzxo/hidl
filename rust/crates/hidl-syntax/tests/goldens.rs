@@ -31,7 +31,6 @@ fn shapes_spans_and_operator_order() {
         "let z = a.b?.c(2)[i] + x * y < q /*a*/ <= r > s ?? t;",
         "/// Title\r\nlayout\npanel root { bold, (x), a: b, label h: red { $. }, on tap => go() }",
         "let x = $\"雪 {f($\"{a + 2}\")}\";",
-        "let q = quote { let \x60id = \x60(f(x)); \x60id };",
     ] {
         let full = dump(src, true);
         assert_eq!(full, dump(src, false));

@@ -66,6 +66,7 @@ struct Context<'r, 's> {
     /// What to write instead of the source `mismatch` is about.
     suggestion: Option<String>,
     starts: Option<Vec<crate::bytecode::InitRange>>,
+    constructors: Vec<Constructor>,
     symbols: Option<crate::bytecode::Symbols>,
     shapes: &'r crate::shapes::Analysis,
     res: &'r Resolution<'s>,
@@ -119,6 +120,19 @@ impl Context<'_, '_> {
             .and_then(|(idx, (_, ty))| Some((u16::try_from(idx).ok()?, *ty)))
     }
 
+    /// Whether a class of the program has a function of this name.
+    pub(super) fn named_function(&self, name: &str) -> bool {
+        self.res.files.iter().any(|file| {
+            let nodes = &file.ast.nodes;
+            let classes = nodes.iter().filter(|node| node.kind == N::Class);
+            let mut functions = classes.flat_map(|class| &class.children);
+            functions.any(|&id| {
+                nodes[id].kind == N::Function
+                    && nodes[id].name.and_then(|s| s.text(file.source)) == Some(name)
+            })
+        })
+    }
+
     pub(super) fn class_has_event(&self, class_id: u32, name: &str) -> bool {
         self.class_events
             .get(&class_id)
@@ -126,8 +140,6 @@ impl Context<'_, '_> {
     }
 
     fn register_classes_and_enums(&mut self) -> Result<()> {
-        let oop_meta = crate::oop::analyze(self.res);
-
         // Pass 1: register class and enum shells so cross-references resolve in `annotation`.
         for (file_idx, file) in self.res.files.iter().enumerate() {
             let nodes = &file.ast.nodes;
@@ -139,10 +151,8 @@ impl Context<'_, '_> {
                 match n.kind {
                     N::Class => {
                         let cid = self.module.classes.len() as u32;
-                        let sealed = oop_meta
-                            .classes
-                            .get(name)
-                            .is_none_or(|c| c.modifier == crate::oop::ClassModifier::Sealed);
+                        let can_be_built_on = ["open", "abstract"];
+                        let sealed = !can_be_built_on.iter().any(|w| crate::absent::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
@@ -353,6 +363,7 @@ pub(crate) fn lower_symbols(
         mismatch: None,
         suggestion: None,
         starts: reload.then(Vec::new),
+        constructors: vec![],
         symbols: debug.then(Default::default),
         shapes,
         res,
@@ -435,6 +446,7 @@ pub(crate) fn lower_symbols(
             .map(|(slot, id)| (id, (slot.frame, res.binding(slot).name.clone())))
             .collect(),
         cells: cell_names,
+        constructors: cx.constructors,
     };
     Ok((cx.module, cx.symbols, names, cx.warnings))
 }
@@ -782,17 +794,14 @@ impl Context<'_, '_> {
                     });
                     self.class_cells.insert(id, cell);
                 }
-                N::Panel
-                | N::Extend
+                N::Extend
                 | N::Shape
                 | N::Interface
                 | N::Handler
                 | N::Event
                 | N::Construction
                 | N::Property
-                | N::Macro
-                | N::Generator
-                | N::Quote => {}
+                => {}
                 _ => return Err("unsupported function owner"),
             }
             self.module.functions.push(f);
@@ -849,7 +858,7 @@ impl Context<'_, '_> {
         let captures: Vec<_> = frame
             .captures
             .iter()
-            .filter(|c| self.class_member(c.origin).is_none())
+            .filter(|c| !self.needs_no_cell(c.origin))
             .collect();
         for capture in &captures {
             let cell = *self
@@ -1254,7 +1263,7 @@ impl Body<'_, '_, '_> {
         let target = self.cx.owners[&(self.index, id)];
         let mut args = Args::new();
         for c in &self.cx.res.frames[target.0 as usize].captures {
-            if self.cx.class_member(c.origin).is_some() {
+            if self.cx.needs_no_cell(c.origin) {
                 continue;
             }
             let Some(Place::Cell(v)) = self.locals.get(&c.origin) else {
@@ -1270,12 +1279,15 @@ impl Body<'_, '_, '_> {
     }
     fn statements(&mut self, list: &[NodeId], result_context: bool) -> Result<Option<Value>> {
         let mut tail = None;
-        for &id in list {
+        for (at, &id) in list.iter().enumerate() {
             if self.current.is_none() {
                 return Err("unreachable statement");
             }
             let node = &self.file.ast.nodes[id];
-            if node.kind == N::Tail {
+            if result_context && at + 1 == list.len() && self.gives(id) {
+                let value = self.given_back(id);
+                tail = self.arrived(value)?;
+            } else if node.kind == N::Tail {
                 let value = match result_context {
                     true => self.given_back(node.children[0]),
                     false => self.expr(node.children[0], None),
@@ -1317,6 +1329,25 @@ impl Body<'_, '_, '_> {
             _ => false,
         }
     }
+    /// Whether this is an `if … else …` whose blocks end with a value. At the end
+    /// of a function it is what the function gives back.
+    fn gives(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        let &[_, yes, no] = node.children.as_slice() else {
+            return false;
+        };
+        let value = |id: NodeId| {
+            let node = &self.file.ast.nodes[id];
+            let last = node.children.last().filter(|_| node.kind == N::Block);
+            last.is_some_and(|&last| self.file.ast.nodes[last].kind == N::Tail || self.gives(last))
+        };
+        let way = |id| self.gives(id) || value(id) || self.leaves(id);
+        node.kind == N::If
+            && self.result != Some(Type::Unit)
+            && way(yes)
+            && way(no)
+            && !self.leaves(id)
+    }
     /// Whether this is an arm `_ => …` without a condition.
     fn takes_all(&self, arm: Option<NodeId>) -> bool {
         let nodes = &self.file.ast.nodes;
@@ -1346,16 +1377,12 @@ impl Body<'_, '_, '_> {
             | N::Prefab
             | N::Style
             | N::Contract
-            | N::Panel
             | N::Enum
             | N::Union
             | N::Interface
             | N::Class
             | N::Extend
-            | N::Macro
-            | N::Generator
             | N::Project
-            | N::Migration
             | N::Shape => {}
             N::Block => {
                 self.statements(c, false)?;
@@ -1658,8 +1685,10 @@ impl Body<'_, '_, '_> {
         let n = &ast.nodes[id];
         let lhs = n.children[0];
         let rhs = n.children[1];
-        let plain = n.operator.unwrap().text(self.file.source) == Some("=");
-        if ast.nodes[lhs].kind == N::Index && (plain || self.typed()) {
+        let sign = n.operator.unwrap().text(self.file.source).unwrap_or("=");
+        // `xs[i] += 1` reads the item first.
+        let step = Some(&sign[..1]).filter(|sign| *sign != "=");
+        if ast.nodes[lhs].kind == N::Index {
             let receiver = &ast.nodes[lhs];
             let target = self.expr(receiver.children[0], None)?;
             if self.typed()
@@ -1667,14 +1696,19 @@ impl Body<'_, '_, '_> {
             {
                 return self.set_element(target, el, receiver.children[1], id);
             }
-            if !plain {
-                return Err("nonlocal assignment target");
-            }
             if let Type::Buffer(el) = self.builder.ty(target)?
                 && let Some(elem) = el.to_buffer_elem()
             {
                 let index = self.expr(receiver.children[1], Some(Type::Int))?;
-                let value = self.expr(rhs, Some(elem.value_ty()))?;
+                let value = if let Some(step) = step {
+                    let load = Op::BufLoad { elem, unchecked: false };
+                    let old = self.emit(load, &[target, index], elem.value_ty(), n.span)?;
+                    let by = self.operand(rhs, elem.value_ty())?;
+                    let value = self.binary(step, old, by, n.span)?;
+                    self.coerce(value, elem.value_ty(), n.span)?
+                } else {
+                    self.expr(rhs, Some(elem.value_ty()))?
+                };
                 self.emit(
                     Op::BufStore {
                         elem,
@@ -1694,7 +1728,16 @@ impl Body<'_, '_, '_> {
             let target =
                 self.coerce(target, Type::Dynamic, ast.nodes[receiver.children[0]].span)?;
             let index = self.expr(receiver.children[1], Some(Type::Dynamic))?;
-            let value = self.collection_item(rhs, expected)?;
+            let value = if let Some(step) = step {
+                let old = self.emit(Op::Index, &[target, index], Type::Dynamic, n.span)?;
+                let old = self.coerce(old, expected, n.span)?;
+                let by = self.operand(rhs, expected)?;
+                let value = self.binary(step, old, by, n.span)?;
+                let value = self.coerce(value, expected, n.span)?;
+                self.coerce(value, Type::Dynamic, n.span)?
+            } else {
+                self.collection_item(rhs, expected)?
+            };
             self.emit(Op::Put, &[target, index, value], Type::Unit, n.span)?;
             return Ok(());
         }

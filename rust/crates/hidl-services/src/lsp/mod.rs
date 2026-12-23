@@ -600,13 +600,6 @@ impl LspServer {
                 }
             }
         }
-        if let Some(goldens) = obj.get("goldenTests").and_then(Json::as_array) {
-            knowledge.golden_tests = goldens
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_owned)
-                .collect();
-        }
         if let Some(kinds) = obj.get("componentKinds").and_then(Json::as_array) {
             let strings = |v: Option<&Json>| -> Vec<String> {
                 v.and_then(Json::as_array)
@@ -646,13 +639,6 @@ impl LspServer {
                         }
                     }
                 })
-                .collect();
-        }
-        if let Some(refs) = obj.get("gitRefs").and_then(Json::as_array) {
-            knowledge.git_refs = refs
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_owned)
                 .collect();
         }
         self.analysis.set_knowledge(knowledge);

@@ -8,7 +8,7 @@ use super::*;
 
 /// Use a value by its own name where a parameter can only be that value, and
 /// drop parameters nothing reads.
-pub(super) fn simplify_joins(f: &mut Function) -> bool {
+pub(in crate::mir) fn simplify_joins(f: &mut Function) -> bool {
     let reached = reached(f, None);
     // What a parameter stands for, by value.
     let mut stands: Vec<Value> = f.values.keys().collect();

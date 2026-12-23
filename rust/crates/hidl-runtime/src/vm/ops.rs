@@ -447,6 +447,9 @@ impl Vm {
                 F32(v) => F32(-v),
                 F64(v) => F64(-v),
                 Frames(v) => Frames(v.wrapping_neg()),
+                Vec2([x, y]) => Vec2([-x, -y]),
+                Vec3([x, y, z]) => Vec3([-x, -y, -z]),
+                Vec4(v) => Vec4(v.map(|lane| -lane).into()),
                 v if v.unit().is_some() => measures::neg(v)?,
                 _ => return Err(Reason::Invalid),
             },
@@ -631,7 +634,7 @@ impl Vm {
             }
             #[cfg(not(feature = "bindings"))]
             Op::CallHost(_) => return Err(Reason::Invalid),
-            Op::Format => math::format(get(0))?,
+            Op::Format => math::format(&self.heap, get(0))?,
             Op::Init(g) | Op::Store(g) => {
                 let slot = &mut self.globals[self.program.global_slot(*g)];
                 if self.migrating && matches!(op, Op::Init(_)) && slot.is_some() {

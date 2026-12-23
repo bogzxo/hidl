@@ -20,6 +20,7 @@ pub mod pool;
 pub mod portable;
 #[cfg(all(feature = "vm", feature = "bindings"))]
 pub mod prelude;
+pub mod show;
 mod snapshot;
 pub mod task;
 mod text;

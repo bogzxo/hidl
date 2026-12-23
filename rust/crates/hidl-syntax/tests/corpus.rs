@@ -97,8 +97,6 @@ fn declarations(ast: &Ast, src: &str) -> Vec<(String, usize)> {
                 | N::Enum
                 | N::Interface
                 | N::Union
-                | N::Macro
-                | N::Generator
         ) && let Some(name) = n.name
         {
             scope.push_str(name.text(src).unwrap());
@@ -120,8 +118,11 @@ fn original_files() {
         .skip(1)
     {
         let fields: Vec<_> = row.split('\t').collect();
-        let (id, phase, code, anchor) = (fields[0], fields[2], fields[3], fields[4]);
-        assert!(seen.insert(id));
+        let (id, phase, code, anchor) = (fields[2], fields[4], fields[5], fields[6]);
+        if fields[8] != "@" {
+            continue;
+        }
+        assert!(seen.insert(format!("{id}.hor")));
         let src = fs::read_to_string(dir.join(format!("examples/{id}.hor"))).unwrap();
         let result = both(src.as_bytes(), id);
         if matches!(phase, "lex" | "parse") {
@@ -153,7 +154,11 @@ fn original_files() {
             failures.push(format!("{id}: {:?}", result.errors));
         }
     }
-    assert!(seen.len() >= 52);
+    let files = fs::read_dir(dir.join("examples")).unwrap();
+    let files: BTreeSet<_> = files
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(files, seen, "every example is a case");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

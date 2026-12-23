@@ -58,12 +58,12 @@ hidl_plugin! {
 const RESERVED: &[&str] = &[
     "abstract", "and", "annotation", "as", "at", "await", "base", "behaviour", "break", "class",
     "component", "comptime", "const", "continue", "do", "else", "em", "entity", "enum", "event",
-    "expects", "extend", "false", "ffi", "fixed_tick", "for", "from", "frozen", "func", "generate",
-    "generator", "ident", "if", "import", "in", "interface", "internal", "it", "layout", "let",
-    "loose", "macro", "match", "matches", "me", "mut", "namespace", "new", "not", "null", "on",
+    "expects", "extend", "false", "ffi", "fixed_tick", "for", "from", "frozen", "func", 
+    "if", "import", "in", "interface", "internal", "it", "layout", "let",
+    "loose", "match", "me", "mut", "namespace", "new", "not", "null", "on",
     "open", "or", "out", "override", "panel", "par", "partial", "prefab", "preview", "print",
-    "private", "public", "pure", "quote", "record", "ref", "reload", "return", "scene", "sealed",
-    "self", "signal", "state", "static", "struct", "style", "super", "task", "this",
+    "private", "public", "pure", "record", "ref", "reload", "return", "scene", "sealed",
+    "static", "struct", "style", "this",
     "thread", "tick", "true", "try", "type", "union", "using", "var", "version", "when", "while",
     "with", "within", "yield",
 ];

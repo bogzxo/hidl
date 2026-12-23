@@ -65,9 +65,9 @@ impl Parser<'_> {
                     continue;
                 }
                 "!" if self.look(1) == "(" => {
-                    self.bump();
-                    self.arguments();
-                    N::MacroCall
+                    let sign = self.bump();
+                    self.old(sign, Some(""), "A function is called without '!'");
+                    continue;
                 }
                 "as" => {
                     self.bump();
@@ -92,13 +92,16 @@ impl Parser<'_> {
         let mut range = false;
         let mut relation = false;
         loop {
+            if self.step_from_habit() {
+                break;
+            }
             let power = match self.word() {
                 "?" => 1,
                 "??" => 2,
                 "||" if !ctx.stop_bar => 3,
                 "&&" => 4,
                 "==" | "!=" => 5,
-                "<" | "<=" | ">" | ">=" | "in" | "matches" => 6,
+                "<" | "<=" | ">" | ">=" | "in" => 6,
                 ".." if !ctx.stop_range => 7,
                 "+" | "-" => 8,
                 "*" | "/" | "%" => 9,
@@ -200,7 +203,7 @@ impl Parser<'_> {
                 self.end(m, N::Switch);
             }
             "switch"
-                if self.token(1).kind == K::Word && self.look(1) != "with"
+                if matches!(self.token(1).kind, K::Word | K::Decimal) && self.look(1) != "with"
                     || self.look(1) == "("
                         && self
                             .closing(self.pos + 1)
@@ -276,13 +279,11 @@ impl Parser<'_> {
             }
             "[" => {
                 self.sequence("]", |p| {
-                    let e = p.mark();
-                    if p.eat("...") {
-                        p.expr();
-                        p.end(e, N::Spread);
-                    } else {
-                        p.expr();
+                    if p.at("...") {
+                        p.error("P004", "A list has its elements one by one. Add those of another one in a `for`");
+                        p.bump();
                     }
+                    p.expr();
                 });
                 self.end(m, N::List);
             }
@@ -296,26 +297,6 @@ impl Parser<'_> {
                 self.end(m, N::Object);
             }
             "table" if self.look(1) == "{" => self.table(),
-            "curve" if self.look(1) == "(" => {
-                self.bump();
-                if self.look(1) == ")" {
-                    self.error("P003", "Expected at least one curve point");
-                }
-                self.sequence(")", |p| {
-                    let point = p.mark();
-                    p.expression(
-                        0,
-                        Context {
-                            stop_colon: true,
-                            ..Context::default()
-                        },
-                    );
-                    p.require(":");
-                    p.expr();
-                    p.end(point, N::Point);
-                });
-                self.end(m, N::Curve);
-            }
             "$" => {
                 self.bump();
                 let relative = self.eat(".");
@@ -328,18 +309,15 @@ impl Parser<'_> {
                 self.end(m, N::Location);
             }
             "ref" => {
+                self.error(
+                    "P007",
+                    "`ref` is not needed. A name stands for what it names",
+                );
                 self.bump();
                 self.path();
                 self.end(m, N::Reference);
             }
-            "quote" => {
-                self.bump();
-                self.quotes += 1;
-                self.block(true, true);
-                self.quotes -= 1;
-                self.end(m, N::Quote);
-            }
-            "`" => self.splice(),
+            "`" => self.backticks(m),
             "this" => {
                 let n = self.bump();
                 self.named(m, N::Name, Some(n));
@@ -367,20 +345,17 @@ impl Parser<'_> {
                         && (component_name
                             || !matches!(
                                 self.word(),
-                                "switch"
-                                    | "with"
-                                    | "when"
-                                    | "else"
-                                    | "as"
-                                    | "in"
-                                    | "at"
-                                    | "matches"
+                                "switch" | "with" | "when" | "else" | "as" | "in" | "at"
                             ))
                         && (self.look(1) == "{" || (self.look(1) == ":" && self.style_ahead(2)));
                     let styled = !ctx.stop_colon && self.at(":") && self.style_ahead(1);
                     if self.at("{") || named || styled {
                         let name = named.then(|| self.bump());
-                        if self.eat(":") {
+                        if self.at(":") {
+                            if !self.layout {
+                                self.error("P004", "Only a part of a layout has a style");
+                            }
+                            self.bump();
                             self.path();
                         }
                         self.body();
@@ -462,9 +437,6 @@ impl Parser<'_> {
                 None
             };
             p.expr();
-            if p.eat("at") {
-                p.expr();
-            }
             p.named(m, N::Argument, name);
         });
     }
@@ -559,27 +531,5 @@ impl Parser<'_> {
             self.bump();
         }
         self.end(m, N::Interpolation);
-    }
-    pub(super) fn splice(&mut self) {
-        let m = self.mark();
-        if self.quotes == 0 {
-            self.error("P006", "A splice requires an enclosing quote");
-        }
-        self.bump();
-        let mut name = None;
-        if self.at("(") {
-            let open = self.bump();
-            self.expr();
-            self.close(")", open);
-        } else if self.kind() == K::Word {
-            let word = self.bump();
-            name = Some(word);
-            if word.text(self.src) == Some("ident") && self.at("(") {
-                self.arguments();
-            }
-        } else {
-            self.error("P003", "Expected splice name or expression");
-        }
-        self.named(m, N::Splice, name);
     }
 }

@@ -70,7 +70,7 @@ const WORDS: &[Word] = &[
     (
         "extend",
         FILE,
-        "Adds functions to a type that is there already.",
+        "Adds functions to a class, from another file as well.",
     ),
     (
         "import",
@@ -262,7 +262,6 @@ const EVENTS: &[(&str, &str, &str)] = &[
 /// Words behind which a value starts, and not a word that goes on with one.
 const OPENS_VALUE: &[&str] = &[
     "return", "in", "await", "else", "match", "try", "comptime", "within", "when", "if", "while",
-    "matches",
 ];
 /// Words with a new name behind them.
 const NAMES: &[&str] = &[
@@ -279,7 +278,6 @@ const NAMES: &[&str] = &[
     "union",
     "event",
     "style",
-    "macro",
 ];
 
 fn starts_block(words: &[&str], opener: u8) -> Place {

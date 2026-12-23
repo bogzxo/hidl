@@ -274,7 +274,7 @@ fn extract_declarations(source: &str) -> (ValueMap, CodeMap) {
     (values, code)
 }
 
-/// Visit functions, lifecycle hooks, handlers, events, macros and computed members. A function
+/// Visit functions, lifecycle hooks, handlers, events and computed members. A function
 /// is one entry: what is declared inside its body belongs to it.
 fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) {
     let src = ast.source();
@@ -286,8 +286,6 @@ fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) 
         N::Function => "func ",
         N::Handler => "on ",
         N::Event => "event ",
-        N::Macro => "macro ",
-        N::Generator => "generator ",
         N::Computed => "",
         N::Property
         | N::Field
@@ -298,7 +296,6 @@ fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) 
         | N::Shape
         | N::Interface
         | N::Extend
-        | N::Panel
         | N::Style
         | N::Scene
         | N::Prefab

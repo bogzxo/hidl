@@ -392,6 +392,9 @@ impl Adapter {
         };
         self.data.retain(|_, loc| update(loc));
         self.stops.watches.retain_mut(|w| update(&mut w.target));
+        for bp in self.find_functions() {
+            self.event("breakpoint", json!({"reason":"changed","breakpoint":bp}));
+        }
         // A new script may be the one that breakpoints waited for.
         for (asked, ids) in std::mem::take(&mut self.unmet) {
             let body = self.set_breakpoints_with(&asked, Some(&ids)).unwrap_or_default();

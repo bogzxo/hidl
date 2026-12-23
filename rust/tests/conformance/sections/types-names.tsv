@@ -1,9 +1,0 @@
-types.md	Packages and names
-id	phase	code	anchor	floor	needs	observations	source
-imports	pass	-	-	parse	1.8,1.5,F10	next=ref:moves.jab_2|using=sequence:Move,Loop,Fighter.Support	@
-legacy_path	pass	-	-	resolve	2.5,2.8	maximum=int:9223372036854775807	@
-visibility	resolve	R002	secret	resolve	1.8	related=secret	@
-duplicate	resolve	R003	name@18	resolve	-	related=name@4	let name = 1; let name = 2;
-uninitialized	resolve	R004	later@13	resolve	-	related=later@24	let result = later; let later = 3;
-private_import	resolve	R002	secret	resolve	-	related=secret@12	import { secret } from "library.hor";
-file_call	pass	-	-	mir	2.5	answer=int:42	import { offset } from "library.hor"; let answer = offset(40);

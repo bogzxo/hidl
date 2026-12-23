@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../../docs/agent/language/mir.md")]
 mod builder;
 mod lower;
+mod renew;
 pub mod opt;
 mod text;
 mod verify;
@@ -11,6 +12,8 @@ pub use builder::Builder;
 pub(crate) use lower::lower_symbols;
 pub(crate) use lower::lower_with_buttons;
 pub use lower::{LowerError, lower};
+pub use renew::Renewal;
+pub(crate) use renew::{Constructor, Had, Part, PartKind};
 pub use opt::{Pass, PassReport, optimize};
 pub use text::{ParseError, parse, print};
 pub use verify::{VerifyError, verify};
@@ -257,6 +260,8 @@ pub struct Module {
     pub initializers: Vec<FnId>,
     /// Functions and lambdas declared with the `thread` modifier (dispatch to worker pool).
     pub thread_functions: Vec<FnId>,
+    /// Functions that do a part of what another one does, and use its cells.
+    pub twins: std::collections::BTreeMap<FnId, FnId>,
 }
 impl Module {
     /// How a script writes a type, for messages.

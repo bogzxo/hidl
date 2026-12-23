@@ -74,7 +74,7 @@ fn mutated_programs_stop_within_vm_limits() {
         "let x=4; while(true){let y=x*3;}",
         "func run(n:int):int=>run(n+1);let y=run(0);",
         "let xs:list<int>=[1,2,3];for(k,v in xs){xs.push(v);}",
-        "let a=new {foo:5};let {foo}=a; let b=new {...a,bar:foo};",
+        "let a=new {foo:5};let {foo}=a; let b=new {bar:foo+a.foo};",
         "let m:map<text,int>={a:3};m[\"a\"]=1;for(k,v in m){let x=m[k];}",
         "let a:dynamic=null;let b:int=a?.field(7)[2]??3;",
         "let (a,b)=(1,2);let c=a<b<4?1:2;",

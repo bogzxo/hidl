@@ -252,7 +252,7 @@ fn print_and_log_reach_the_host_sink_not_stdout() {
         assert!(v.fault().is_none(), "{:?}", v.fault());
         assert_eq!(
             v.take_output(),
-            "a7\n[1,2.5,\"x\"]\n[info] ready\n[warn] true\n[error] null\n"
+            "a7\n[1, 2.5, \"x\"]\n[info] ready\n[warn] true\n[error] null\n"
         );
         assert_eq!(v.take_output(), "");
     }

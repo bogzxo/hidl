@@ -147,6 +147,12 @@ impl<'a> Parser<'a> {
                 self.named(m, N::Remove, name);
             }
             "..." => {
+                if !self.layout {
+                    self.error(
+                        "P004",
+                        "`...` puts a style into a part of a layout. A struct is copied with `value with { … }`",
+                    );
+                }
                 self.bump();
                 self.expr();
                 self.end(m, N::Spread);

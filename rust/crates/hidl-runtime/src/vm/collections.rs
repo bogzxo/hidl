@@ -282,13 +282,15 @@ impl Vm {
         }
     }
     /// Why a field of an instance can not have a value, if it is declared with
-    /// a type that says so.
-    fn check_field(&self, h: Handle<crate::Object>, name: &str, value: &Value) -> Result<()> {
+    /// a type that says so. A routine from before a reload is held to the types
+    /// of today, as the objects are.
+    pub(super) fn check_field(&self, h: Handle<crate::Object>, name: &str, value: &Value) -> Result<()> {
         let Some(tag) = self.heap.object(h)?.variant_tag() else {
             return Ok(());
         };
         let id = (tag & !super::CLASS_TAG) as usize;
-        let class = self.program.classes().get(id).filter(|_| tag & super::CLASS_TAG != 0);
+        let program = self.current.as_ref().unwrap_or(&self.program);
+        let class = program.classes().get(id).filter(|_| tag & super::CLASS_TAG != 0);
         let field = class.and_then(|class| Some((class, class.fields.iter().find(|f| f.0 == name)?)));
         let Some((class, (_, ty))) = field else {
             return Ok(());
@@ -300,10 +302,10 @@ impl Vm {
             Reason::Boundary { expected, actual } => Reason::Field {
                 class: class.name.clone(),
                 field: name.into(),
-                declared: self.program.mir().spelled(*ty),
+                declared: program.mir().spelled(*ty),
                 given: match expected == *ty {
                     true => self.spelled(value),
-                    false => format!("one with {}", self.program.mir().spelled(actual)),
+                    false => format!("one with {}", program.mir().spelled(actual)),
                 },
                 expected,
                 actual,
@@ -318,7 +320,8 @@ impl Vm {
             _ => None,
         };
         let id = tag.filter(|tag| tag & super::CLASS_TAG != 0);
-        let class = id.and_then(|id| self.program.classes().get((id & !super::CLASS_TAG) as usize));
+        let program = self.current.as_ref().unwrap_or(&self.program);
+        let class = id.and_then(|id| program.classes().get((id & !super::CLASS_TAG) as usize));
         match (class, self.guard(value, Type::Unit)) {
             (Some(class), _) => class.name.clone(),
             (None, Err(Reason::Boundary { actual, .. })) if actual != Type::Dynamic => {
@@ -385,6 +388,10 @@ impl Vm {
                 .enumerate()
                 .flat_map(|(i, v)| [Value::Int(i as i64), v.clone()])
                 .collect()
+        } else if let Value::Text(text) = &source {
+            let letters = text.as_str().chars().enumerate();
+            let entry = |(i, c): (usize, char)| [Value::Int(i as i64), Value::Text(c.to_string().into())];
+            letters.flat_map(entry).collect()
         } else {
             self.fields(&source)?
                 .iter()

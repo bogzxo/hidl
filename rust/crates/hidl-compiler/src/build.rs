@@ -104,6 +104,19 @@ const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "x86", "arm", "riscv64"];
 impl Recipe {
     /// Static metadata only. No evaluator is available during option discovery.
     pub fn read(input: Module<'_>) -> Result<Self, String> {
+        Self::fields(input).map_err(|said| {
+            // Somebody who reads it counts lines and not bytes.
+            let place = said.strip_prefix(&format!("{}:", input.path));
+            let line = place.and_then(|place| {
+                let (span, why) = place.split_once(' ')?;
+                let start = span.split_once("..")?.0.parse::<usize>().ok()?;
+                let line = 1 + input.source.get(..start)?.matches('\n').count();
+                Some(format!("{}:{line}: {why}", input.path))
+            });
+            line.unwrap_or(said)
+        })
+    }
+    fn fields(input: Module<'_>) -> Result<Self, String> {
         let diagnostic = |e: crate::packages::ManifestError| {
             format!("{}:{}..{} {} {}", e.path, e.start, e.end, e.code, e.message)
         };
@@ -134,8 +147,6 @@ impl Recipe {
                     | "dependencies"
                     | "options"
                     | "entry_scene"
-                    | "tick_rate"
-                    | "workers"
                     | "layers"
                     | "tags"
                     | "actions"

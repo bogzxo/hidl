@@ -66,34 +66,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("hidl.expandMacro", async () => {
-      const editor = vscode.window.activeTextEditor;
-      if (!editor || !client) {
-        return;
-      }
-      const params = {
-        textDocument: { uri: editor.document.uri.toString() },
-        position: {
-          line: editor.selection.active.line,
-          character: editor.selection.active.character,
-        },
-      };
-      const result = (await client.sendRequest("hidl/expandMacro", params)) as {
-        expansion: { name: string; expandedSource: string } | null;
-      };
-      if (!result?.expansion) {
-        vscode.window.showInformationMessage("No macro expansion at cursor.");
-        return;
-      }
-      const doc = await vscode.workspace.openTextDocument({
-        language: "hidl",
-        content: `// Expansion of ${result.expansion.name}\n${result.expansion.expandedSource}\n`,
-      });
-      await vscode.window.showTextDocument(doc, vscode.ViewColumn.Beside);
-    })
-  );
-
-  context.subscriptions.push(
     vscode.commands.registerCommand("hidl.format", async () => {
       await vscode.commands.executeCommand("editor.action.formatDocument");
     })

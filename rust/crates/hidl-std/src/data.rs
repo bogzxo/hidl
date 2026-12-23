@@ -227,9 +227,7 @@ impl Writer {
         Ok(())
     }
 }
-/// The third argument is unused: the writer only writes the HIDL form. It stays
-/// so that `core.print` keeps its call.
-pub(super) fn encode(h: &Heap, v: &V, _hidl: bool) -> Result<V> {
+fn encode(h: &Heap, v: &V) -> Result<V> {
     let mut writer = Writer {
         out: String::new(),
         path: vec![],
@@ -240,5 +238,5 @@ pub(super) fn encode(h: &Heap, v: &V, _hidl: bool) -> Result<V> {
 }
 pub(super) const FUNCTIONS: &[Export] = exports! {
     "hidl.parse"(source:"text")->"dynamic"=>|h,a|parse(h,a),
-    "hidl.stringify"(value:"dynamic")->"text"=>|h,a|encode(h,&a[0],true),
+    "hidl.stringify"(value:"dynamic")->"text"=>|h,a|encode(h,&a[0]),
 };

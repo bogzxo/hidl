@@ -101,6 +101,7 @@ an entity in 3d
   Animator3D  [Struct]  component
   AudioListener3D  [Struct]  component
   AudioSource3D  [Struct]  component
+  BoneAttachment3D  [Struct]  component
   Camera3D  [Struct]  component
   CanvasLayer  [Struct]  component
   CharacterBody3D  [Struct]  component

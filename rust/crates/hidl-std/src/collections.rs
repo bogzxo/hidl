@@ -1,4 +1,5 @@
 use super::*;
+use std::cmp::Ordering;
 
 fn list<'a>(h: &'a Heap, a: &[V], i: usize) -> Result<&'a [V]> {
     let V::List(k) = a[i] else {
@@ -45,6 +46,47 @@ fn join(h: &mut Heap, a: &[V]) -> Result<V> {
         append(&mut out, s.as_str())?;
     }
     string(out)
+}
+/// Where an item is in a list, compared as `==` does.
+fn place(h: &Heap, a: &[V]) -> Result<Option<usize>> {
+    Ok(list(h, a, 0)?.iter().position(|item| same(item, &a[1])))
+}
+/// Numbers count by their value whatever their type, everything else as it is.
+fn same(a: &V, b: &V) -> bool {
+    match (number(a), number(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => a == b,
+    }
+}
+fn number(v: &V) -> Option<f64> {
+    match v {
+        V::Int(n) => Some(*n as f64),
+        V::F32(n) => Some(f64::from(*n)),
+        V::F64(n) => Some(*n),
+        _ => None,
+    }
+}
+/// A new list, smallest first. It holds numbers alone or texts alone. What is
+/// the same stays in the order it had.
+fn sort(h: &mut Heap, a: &[V]) -> Result<V> {
+    let mut items = list(h, a, 0)?.to_vec();
+    let numbers = items.iter().all(|v| number(v).is_some_and(|n| !n.is_nan()));
+    if numbers {
+        items.sort_by(|a, b| match (a, b) {
+            (V::Int(a), V::Int(b)) => a.cmp(b),
+            _ => number(a).partial_cmp(&number(b)).unwrap_or(Ordering::Equal),
+        });
+    } else if items.iter().all(|v| matches!(v, V::Text(_))) {
+        items.sort_by(|a, b| match (a, b) {
+            (V::Text(a), V::Text(b)) => a.as_str().cmp(b.as_str()),
+            _ => Ordering::Equal,
+        });
+    } else {
+        return Err(Error::Data(
+            "only numbers alone or texts alone can be sorted",
+        ));
+    }
+    Ok(V::List(h.list_from(items)?))
 }
 fn keys_or_values(heap: &mut Heap, a: &[V], keys: bool) -> Result<V> {
     let fields = fields(heap, &a[0])?;
@@ -139,6 +181,17 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let r=range(a,s.chars().count())?;
         string(s.chars().skip(r.start).take(r.len()).collect())
     },
+    "text.starts_with"(value:"text",start:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.starts_with(text(a,1)?))),
+    "text.ends_with"(value:"text",end:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.ends_with(text(a,1)?))),
+    "text.replace"(value:"text",old:"text",new:"text")->"text"=>|_,a|{
+        if text(a,1)?.is_empty(){return Err(Error::Data("empty text to replace"))}
+        string(text(a,0)?.replace(text(a,1)?,text(a,2)?))
+    },
+    "text.index_of"(value:"text",needle:"text")->"int"=>|_,a|{
+        let s=text(a,0)?;
+        let at=s.find(text(a,1)?).map(|at|s[..at].chars().count() as i64);
+        Ok(V::Int(at.unwrap_or(-1)))
+    },
     "text.split"(value:"text",separator:"text")->"list"=>split,
     "text.join"(items:"list",separator:"text")->"text"=>join,
     "list.slice"(value:"list",start:"int",end:"int")->"list"=>|h,a|{
@@ -152,6 +205,9 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         Ok(V::List(h.list_from([x,y].concat())?))
     },
     "list.reverse"(value:"list")->"list"=>|h,a|Ok(V::List(h.list_from(list(h,a,0)?.iter().rev().cloned().collect())?)),
+    "list.contains"(value:"list",item:"dynamic")->"bool"=>|h,a|Ok(V::Bool(place(h,a)?.is_some())),
+    "list.index_of"(value:"list",item:"dynamic")->"int"=>|h,a|Ok(V::Int(place(h,a)?.map_or(-1,|at|at as i64))),
+    "list.sort"(value:"list")->"list"=>sort,
     "map.keys"(value:"map")->"list"=>|h,a|keys_or_values(h,a,true),
     "map.values"(value:"map")->"list"=>|h,a|keys_or_values(h,a,false),
     "map.contains"(value:"map",key:"text")->"bool"=>|h,a|Ok(V::Bool(fields(h,&a[0])?.get(text(a,1)?).is_some())),
