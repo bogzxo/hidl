@@ -1,6 +1,6 @@
 use crate::{
     Buffer, Cell, Closure, Coroutine, Frozen, Handle, List, Map, Object, Task, Text, Trap, Value,
-    arena::{Row, Slab, Slot, Table, fresh_branch},
+    arena::{Key, Row, Slab, Slot, Table, fresh_branch},
     buffer::{BufferData, BufferSlot},
     frozen::FrozenRef,
     known::{Known, KnownSlots},
@@ -16,9 +16,30 @@ pub struct Fields(
     pub(crate) Option<Text>,
     pub(crate) Option<u32>,
     pub(crate) Option<u32>,
-    /// See [`Heap::written`]. Zero says nothing. Not part of a snapshot's bytes.
+    /// See [`Heap::written`]. Zero says nothing. With [`WATCHED`] the next write
+    /// is noted. Not part of a snapshot's bytes.
     pub(crate) u64,
 );
+
+/// See [`Heap::watch`].
+const WATCHED: u64 = 1 << 63;
+
+/// Whether writing the one over the other changes nothing, not even the bits of
+/// a number. Says no where that is not quickly known.
+#[inline]
+fn same_bits(old: &Value, new: &Value) -> bool {
+    match (old, new) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Int(a), Value::Int(b)) => a == b,
+        (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+        (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
+        (Value::Vec2(a), Value::Vec2(b)) => a.map(f32::to_bits) == b.map(f32::to_bits),
+        (Value::Vec3(a), Value::Vec3(b)) => a.map(f32::to_bits) == b.map(f32::to_bits),
+        (Value::Text(a), Value::Text(b)) => a.shares_storage(b),
+        _ => false,
+    }
+}
 
 impl Fields {
     pub fn supplied(&self) -> usize {
@@ -136,6 +157,7 @@ pub struct Heap {
     /// The number of the last write to a field. It never goes back, not even
     /// when the state does.
     writes: u64,
+    touched: Vec<Key>,
     pub(crate) roots: crate::gc::Roots,
     pub(crate) managed: bool,
     pub(crate) world: u32,
@@ -199,6 +221,9 @@ macro_rules! fields_api {
                 return Err(Trap::ReadOnlyRecord);
             }
             if let Some(index) = fields.index(name) {
+                if same_bits(&fields.0[index].1, &value) {
+                    return Ok(());
+                }
                 let used = self.adjust(fields.0[index].1.extra(), value.extra())?;
                 // A replaced method: calls through the class tag assume the
                 // declared ones, so this instance is looked up by name now.
@@ -223,7 +248,9 @@ macro_rules! fields_api {
                 self.state.used = used;
             }
             self.write_barrier(handle.key.slot, &value);
-            self.state.slabs.$slab[row].data.4 = self.next_write();
+            let write = self.next_write();
+            let before = std::mem::replace(&mut self.state.slabs.$slab[row].data.4, write);
+            self.touch(before, handle.key);
             Ok(())
         }
 
@@ -243,7 +270,8 @@ macro_rules! fields_api {
             let (_, value) = fields.0.remove(index);
             // The slots moved.
             fields.3 = None;
-            fields.4 = 0;
+            let before = std::mem::take(&mut fields.4);
+            self.touch(before, handle.key);
             self.known.forget(handle.key.slot);
             self.state.used -= size_of::<(Text, Value)>() + value.extra();
             Ok(Some(value))
@@ -316,7 +344,8 @@ impl Heap {
             literals: vec![],
             era: world,
             // Room for a day of writes before the numbers of the next heap.
-            writes: u64::from(world) << 36,
+            writes: (u64::from(world) << 36) & !WATCHED,
+            touched: vec![],
             roots: Default::default(),
             managed: false,
             #[cfg(feature = "vm")]
@@ -528,6 +557,9 @@ impl Heap {
         if matches!(old, Value::Closure(_)) {
             return Err(value);
         }
+        if same_bits(old, &value) {
+            return Ok(());
+        }
         let Ok(used) = self.adjust(old.extra(), value.extra()) else {
             return Err(value);
         };
@@ -535,7 +567,8 @@ impl Heap {
         let write = self.next_write();
         let fields = &mut self.state.slabs.objects[row].data;
         fields.0[slot].1 = value;
-        fields.4 = write;
+        let before = std::mem::replace(&mut fields.4, write);
+        self.touch(before, h.key);
         self.state.used = used;
         Ok(())
     }
@@ -675,9 +708,17 @@ impl Heap {
         self.writes
     }
 
+    /// Note a write to an object whose number was `before`.
+    #[inline]
+    fn touch(&mut self, before: u64, key: Key) {
+        if before & WATCHED != 0 {
+            self.touched.push(key);
+        }
+    }
+
     /// A number that is another one after every change to a field of `obj`, so a
-    /// host that remembers it knows whether a script wrote there. It says
-    /// nothing about objects the fields refer to. `None` for instances of
+    /// host that remembers it knows whether a script wrote there. A write of the
+    /// value a field has may leave it. It says nothing about objects the fields refer to. `None` for instances of
     /// classes and for records, which compiled code writes without a trace.
     pub fn written(&mut self, obj: Handle<Object>) -> Option<u64> {
         let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
@@ -690,7 +731,47 @@ impl Heap {
             self.state.slabs.objects[row].data.4 = write;
             return Some(write);
         }
-        Some(fields.4)
+        Some(fields.4 & !WATCHED)
+    }
+
+    /// [`Self::written`], and the next change to a field of `obj` is told by
+    /// [`Self::take_touched`], so a host with many objects needs to look only at
+    /// those. `None` for what has no number, which nothing is told about. A
+    /// restored heap tells nothing about what it was before.
+    pub fn watch(&mut self, obj: Handle<Object>) -> Option<u64> {
+        let write = self.written(obj)?;
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        // Without copying a page that a snapshot shares.
+        if self.state.slabs.objects[row].data.4 & WATCHED == 0 {
+            self.state.slabs.objects[row].data.4 |= WATCHED;
+        }
+        Some(write)
+    }
+
+    /// Whether the next change to a field of `obj` will be told.
+    pub fn is_watched(&self, obj: Handle<Object>) -> bool {
+        let row = self.state.table.lookup(Kind::Object, obj.key);
+        row.is_ok_and(|row| self.state.slabs.objects[row].data.4 & WATCHED != 0)
+    }
+
+    /// The handle slots of the objects that changed since they were last watched,
+    /// some of them maybe more than once.
+    pub fn take_touched(&mut self, mut tell: impl FnMut(u32)) {
+        let mut touched = std::mem::take(&mut self.touched);
+        for key in touched.drain(..) {
+            let row = self.state.table.lookup(Kind::Object, key);
+            let watched = |row: usize| self.state.slabs.objects[row].data.4 & WATCHED != 0;
+            // Whoever watches it again has seen the change.
+            if !row.is_ok_and(watched) {
+                tell(key.slot);
+            }
+        }
+        self.touched = touched;
+    }
+
+    /// Which timeline this is. Another one after every [`Self::restore`].
+    pub fn timeline(&self) -> u32 {
+        self.branch
     }
 
     /// Resolve a field's positional slot index on an object so subsequent
@@ -724,17 +805,43 @@ impl Heap {
             return Err(Trap::ReadOnlyRecord);
         }
         let old = fields.0.get(slot).ok_or(Trap::OutOfBounds)?;
+        if same_bits(&old.1, &value) {
+            return Ok(());
+        }
         let used = self.adjust(old.1.extra(), value.extra())?;
         let is_ref = value.is_reference();
         let write = self.next_write();
         let fields = &mut self.state.slabs.objects[row].data;
         fields.0[slot].1 = value.clone();
-        fields.4 = write;
+        let before = std::mem::replace(&mut fields.4, write);
+        self.touch(before, obj.key);
         self.state.used = used;
         if is_ref {
             self.write_barrier(obj.key.slot, &value);
         }
         Ok(())
+    }
+
+    /// [`Self::set_slot`] if the field there has this name, or else the value
+    /// back.
+    #[inline]
+    pub fn set_slot_named(
+        &mut self,
+        obj: Handle<Object>,
+        slot: usize,
+        name: &str,
+        value: Value,
+    ) -> Result<Option<Value>, Trap> {
+        let row = self.state.table.lookup(Kind::Object, obj.key)?;
+        match self.state.slabs.objects[row].data.0.get(slot) {
+            Some((key, old)) if key.as_str() == name => {
+                if same_bits(old, &value) {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(Some(value)),
+        }
+        self.set_slot(obj, slot, value).map(|()| None)
     }
 
     /// Pre-allocate an object with `count` positional slots initialized to `Value::Null`.
@@ -881,7 +988,10 @@ impl Heap {
     #[inline]
     pub fn set_variant_tag(&mut self, obj: Handle<Object>, tag: u32) -> Result<(), Trap> {
         let row = self.state.table.lookup(Kind::Object, obj.key)?;
-        self.state.slabs.objects[row].data.3 = Some(tag);
+        let fields = &mut self.state.slabs.objects[row].data;
+        fields.3 = Some(tag);
+        let before = std::mem::take(&mut fields.4);
+        self.touch(before, obj.key);
         self.known.forget(obj.key.slot);
         Ok(())
     }
@@ -1060,10 +1170,6 @@ impl Heap {
     #[cfg(feature = "vm")]
     pub(crate) fn cells_set(&self) -> u64 {
         self.cells_set
-    }
-    #[cfg(feature = "vm")]
-    pub(crate) fn branch(&self) -> u32 {
-        self.branch
     }
 
     pub(crate) fn write_cell(&mut self, handle: Handle<Cell>, value: Value) -> Result<(), Trap> {

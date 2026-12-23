@@ -387,8 +387,9 @@ mod tests {
         heap.set_field(object, "x", Value::Int(1)).unwrap();
         assert!(changed(&mut heap));
         assert!(heap.object(object).unwrap().get("x").is_some() && !changed(&mut heap));
+        // The value it has.
         heap.set_field(object, "x", Value::Int(1)).unwrap();
-        assert!(changed(&mut heap));
+        assert!(!changed(&mut heap));
         heap.set_slot(object, 0, Value::Int(2)).unwrap();
         assert!(changed(&mut heap));
         let before = heap.snapshot();
@@ -405,6 +406,63 @@ mod tests {
         // Compiled code writes to instances without a trace.
         heap.set_variant_tag(object, 1).unwrap();
         assert_eq!(heap.written(object), None);
+    }
+
+    #[test]
+    fn a_host_is_told_which_watched_objects_changed() {
+        let mut heap = Heap::with_limit(1 << 16).unwrap();
+        let [a, b, c] = [(); 3].map(|()| heap.alloc_object().unwrap());
+        let slot = |h: crate::Handle<crate::Object>| h.to_bits().0 as u32;
+        for object in [a, b, c] {
+            heap.set_field(object, "x", Value::F32(0.0)).unwrap();
+        }
+        let told = |heap: &mut Heap| {
+            let mut slots = Vec::new();
+            heap.take_touched(|slot| slots.push(slot));
+            slots
+        };
+        assert_eq!(told(&mut heap), []);
+        for object in [a, b] {
+            assert_eq!(heap.watch(object), heap.written(object));
+        }
+        // The same bits, and then others.
+        heap.set_field(a, "x", Value::F32(0.0)).unwrap();
+        heap.hinted_set(c, "x", &Hint::default(), Value::F32(1.0))
+            .unwrap();
+        assert_eq!(told(&mut heap), []);
+        heap.hinted_set(a, "x", &Hint::default(), Value::F32(-0.0))
+            .unwrap();
+        heap.set_slot(a, 0, Value::F32(2.0)).unwrap();
+        assert_eq!(told(&mut heap), [slot(a)]);
+        assert_eq!(told(&mut heap), []);
+        // Seen by the host before it asked.
+        heap.set_field(b, "x", Value::Int(1)).unwrap();
+        heap.watch(b).unwrap();
+        assert_eq!(told(&mut heap), []);
+        let before = heap.snapshot();
+        for (change, object) in [(0, a), (1, b), (2, b), (3, a)] {
+            heap.watch(object).unwrap();
+            match change {
+                0 => drop(heap.remove_field(object, "x").unwrap()),
+                1 => heap.set_field(object, "new", Value::Null).unwrap(),
+                2 => assert_eq!(
+                    heap.set_slot_named(object, 0, "x", Value::Int(7)),
+                    Ok(None)
+                ),
+                _ => heap.set_variant_tag(object, 1).unwrap(),
+            }
+            assert_eq!(told(&mut heap), [slot(object)], "{change}");
+        }
+        assert_eq!(
+            heap.set_slot_named(b, 0, "y", Value::Int(8)),
+            Ok(Some(Value::Int(8)))
+        );
+        // What was watched when the snapshot was made is watched again.
+        let timeline = heap.timeline();
+        heap.restore(&before).unwrap();
+        assert_ne!(heap.timeline(), timeline);
+        heap.set_field(b, "x", Value::Int(2)).unwrap();
+        assert_eq!(told(&mut heap), [slot(b)]);
     }
 
     #[test]
