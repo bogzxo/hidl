@@ -376,6 +376,30 @@ fn run_count(vm: &mut Vm, entry: FnId, n: i64) -> u64 {
     d.finish()
 }
 
+thread_local! {
+    /// What [`timed`] measured, for the sample that is being taken.
+    static WORK: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// The part of a sample that counts. Without it all of the sample does. For
+/// benchmarks that have to set up their world and check it each time.
+fn timed<T>(work: impl FnOnce() -> T) -> T {
+    let began = Instant::now();
+    let out = black_box(work());
+    WORK.set(Some(began.elapsed()));
+    out
+}
+
+/// Take one sample and give the digest of what it computed.
+fn sample(run: &mut impl FnMut() -> u64, ns: &mut Vec<f64>) -> u64 {
+    WORK.set(None);
+    let began = Instant::now();
+    let digest = black_box(run());
+    let all = began.elapsed();
+    ns.push(WORK.take().unwrap_or(all).as_nanos() as f64);
+    digest
+}
+
 fn measure_paired<F0, F1, FR1, FR2>(
     suite: &'static str,
     name: &'static str,
@@ -450,14 +474,10 @@ where
     }
 
     for _ in 0..n {
-        let s0 = Instant::now();
-        let d0 = black_box(run_t0());
-        t0_ns.push(s0.elapsed().as_nanos() as f64);
+        let d0 = sample(&mut run_t0, &mut t0_ns);
 
         if let (Some(f1), Some(v1)) = (&mut run_t1, &mut t1_ns) {
-            let s1 = Instant::now();
-            let d1 = black_box(f1());
-            v1.push(s1.elapsed().as_nanos() as f64);
+            let d1 = sample(f1, v1);
             assert_eq!(
                 d1, d0,
                 "{name}: T1 JIT digest ({d1:#x}) != T0 digest ({d0:#x})"
@@ -465,22 +485,15 @@ where
         }
 
         if let (Some(f2), Some(v2)) = (&mut run_t2s, &mut t2s_ns) {
-            let s2 = Instant::now();
-            let d2 = black_box(f2());
-            v2.push(s2.elapsed().as_nanos() as f64);
+            let d2 = sample(f2, v2);
             assert_eq!(
                 d2, d0,
                 "{name}: T2-S AOT digest ({d2:#x}) != T0 digest ({d0:#x})"
             );
         }
 
-        let sr1 = Instant::now();
-        let dr1 = black_box(run_r1());
-        r1_ns.push(sr1.elapsed().as_nanos() as f64);
-
-        let sr2 = Instant::now();
-        let dr2 = black_box(run_r2());
-        r2_ns.push(sr2.elapsed().as_nanos() as f64);
+        let dr1 = sample(&mut run_r1, &mut r1_ns);
+        let dr2 = sample(&mut run_r2, &mut r2_ns);
 
         assert_eq!(d0, dr2, "{name}: T0 digest ({d0:#x}) != R2 ({dr2:#x})");
         assert_eq!(dr1, dr2, "{name}: R1 digest ({dr1:#x}) != R2 ({dr2:#x})");
@@ -1065,15 +1078,17 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
                     vm.heap_mut().set_slot(inst, slot, Value::F32(v)).unwrap();
                 }
             }
-            for _ in 0..ticks {
-                let args = [Value::F32(dt)];
-                let hook = Lifecycle::FixedTick;
-                let (count, last) =
-                    vm.call_lifecycle_each(&instances, hook, &args, &mut |_| None);
-                last.expect("fixed_tick");
-                assert_eq!(count, instances.len());
-                vm.finish_tick().expect("tick");
-            }
+            timed(|| {
+                for _ in 0..ticks {
+                    let args = [Value::F32(dt)];
+                    let hook = Lifecycle::FixedTick;
+                    let (count, last) =
+                        vm.call_lifecycle_each(&instances, hook, &args, &mut |_| None);
+                    last.expect("fixed_tick");
+                    assert_eq!(count, instances.len());
+                    vm.finish_tick().expect("tick");
+                }
+            });
             let mut d = Digest::default();
             for &inst in &instances {
                 let f = vm.heap().object(inst).unwrap();
@@ -1105,16 +1120,18 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
             let mut py = vec![0.0f32; count];
             let mut hx = vec![1.0f32; count];
             let hy = vec![0.5f32; count];
-            for _ in 0..ticks {
-                for i in 0..count {
-                    let s = init_speeds[i];
-                    px[i] += hx[i] * s * dt;
-                    py[i] += hy[i] * s * dt;
-                    if px[i] > 800.0 {
-                        hx[i] = -1.0;
+            timed(|| {
+                for _ in 0..ticks {
+                    for i in 0..count {
+                        let s = init_speeds[i];
+                        px[i] += hx[i] * s * dt;
+                        py[i] += hy[i] * s * dt;
+                        if px[i] > 800.0 {
+                            hx[i] = -1.0;
+                        }
                     }
                 }
-            }
+            });
             let mut d = Digest::default();
             for i in 0..count {
                 d.write_f32(px[i]);
@@ -1128,18 +1145,20 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
             let mut py = vec![0.0f32; count];
             let mut hx = vec![1.0f32; count];
             let hy = vec![0.5f32; count];
-            for _ in 0..ticks {
-                for i in 0..count {
-                    let s = init_speeds[i];
-                    let dx = canonical_f32(canonical_f32(hx[i] * s) * dt);
-                    let dy = canonical_f32(canonical_f32(hy[i] * s) * dt);
-                    px[i] = canonical_f32(px[i] + dx);
-                    py[i] = canonical_f32(py[i] + dy);
-                    if px[i] > 800.0 {
-                        hx[i] = -1.0;
+            timed(|| {
+                for _ in 0..ticks {
+                    for i in 0..count {
+                        let s = init_speeds[i];
+                        let dx = canonical_f32(canonical_f32(hx[i] * s) * dt);
+                        let dy = canonical_f32(canonical_f32(hy[i] * s) * dt);
+                        px[i] = canonical_f32(px[i] + dx);
+                        py[i] = canonical_f32(py[i] + dy);
+                        if px[i] > 800.0 {
+                            hx[i] = -1.0;
+                        }
                     }
                 }
-            }
+            });
             let mut d = Digest::default();
             for i in 0..count {
                 d.write_f32(px[i]);
