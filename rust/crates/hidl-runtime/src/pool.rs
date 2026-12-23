@@ -10,7 +10,7 @@ use crate::{
 use hidl_compiler::{Program, mir::FnId};
 use std::{
     cell::RefCell,
-    collections::VecDeque,
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -18,6 +18,9 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+
+mod queue;
+use queue::{Parts, Queue};
 
 /// Default worker thread count: `(available_parallelism - 3).max(2)`.
 pub fn default_worker_threads() -> usize {
@@ -56,15 +59,13 @@ enum WorkItem {
         loop_id: u64,
         limits: Limits,
         out: Arc<Mutex<Vec<(usize, Result<Vec<PortableValue>, Option<Reason>>)>>>,
-        done: Arc<(Mutex<usize>, Condvar)>,
+        parts: Arc<Parts>,
     },
 }
 
 struct PoolShared {
-    queue: Mutex<VecDeque<WorkItem>>,
-    wake: Condvar,
+    queue: Queue<WorkItem>,
     completions: Mutex<Vec<WorkerCompletion>>,
-    shutdown: AtomicBool,
     /// Optional host/test artificial delay per task (nanoseconds) for verifying
     /// deterministic tick-boundary replay under 10× slower workers.
     artificial_delay_ns: AtomicU64,
@@ -91,31 +92,30 @@ impl WorkerPool {
     pub fn new(threads: usize) -> Self {
         let count = threads.max(1);
         let shared = Arc::new(PoolShared {
-            queue: Mutex::new(VecDeque::new()),
-            wake: Condvar::new(),
+            queue: Queue::new(),
             completions: Mutex::new(Vec::new()),
-            shutdown: AtomicBool::new(false),
             artificial_delay_ns: AtomicU64::new(0),
             active: Mutex::new(Vec::new()),
             #[cfg(feature = "bindings")]
             effects: Mutex::new(Vec::new()),
             native: Mutex::new(Vec::new()),
         });
-        let mut handles = Vec::with_capacity(count);
+        // The pool is there before its threads, so that those it has are ended if one can't be made.
+        let mut pool = Self {
+            threads: count,
+            shared,
+            handles: Vec::with_capacity(count),
+            own: RefCell::default(),
+        };
         for worker_idx in 0..count {
-            let shared = shared.clone();
+            let shared = pool.shared.clone();
             let handle = thread::Builder::new()
                 .name(format!("hidl-worker-{worker_idx}"))
                 .spawn(move || worker_loop(worker_idx, shared))
                 .expect("spawn hidl worker thread");
-            handles.push(handle);
+            pool.handles.push(handle);
         }
-        Self {
-            threads: count,
-            shared,
-            handles,
-            own: RefCell::default(),
-        }
+        pool
     }
 
     pub fn with_default_threads() -> Self {
@@ -171,8 +171,7 @@ impl WorkerPool {
         limits: Limits,
         count_hits: bool,
     ) {
-        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-        q.push_back(WorkItem::Task {
+        self.shared.queue.give([WorkItem::Task {
             task_id,
             program,
             fn_id,
@@ -180,9 +179,7 @@ impl WorkerPool {
             cancel,
             limits,
             count_hits,
-        });
-        drop(q);
-        self.shared.wake.notify_one();
+        }]);
     }
 
     /// Drain all completions finished since the last call (non-blocking).
@@ -238,27 +235,26 @@ impl WorkerPool {
         }
 
         let results_acc = Arc::new(Mutex::new(Vec::with_capacity(chunk_count)));
-        let done = Arc::new((Mutex::new(0usize), Condvar::new()));
+        let parts = Arc::new(Parts::new(chunk_count - 1));
 
         // Dispatch all chunks except the last to the pool; run the last on the caller thread.
-        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-        for chunk_idx in 0..chunk_count - 1 {
-            let start = chunk_idx * PAR_CHUNK_SIZE;
-            let end = (start + PAR_CHUNK_SIZE).min(total);
-            q.push_back(WorkItem::ParChunk {
-                program: program.clone(),
-                fn_id,
-                items: shared_items.clone(),
-                range: start..end,
-                tick_seed,
-                loop_id,
-                limits,
-                out: results_acc.clone(),
-                done: done.clone(),
-            });
-        }
-        drop(q);
-        self.shared.wake.notify_all();
+        self.shared
+            .queue
+            .give((0..chunk_count - 1).map(|chunk_idx| {
+                let start = chunk_idx * PAR_CHUNK_SIZE;
+                let end = (start + PAR_CHUNK_SIZE).min(total);
+                WorkItem::ParChunk {
+                    program: program.clone(),
+                    fn_id,
+                    items: shared_items.clone(),
+                    range: start..end,
+                    tick_seed,
+                    loop_id,
+                    limits,
+                    out: results_acc.clone(),
+                    parts: parts.clone(),
+                }
+            }));
 
         let last_start = (chunk_count - 1) * PAR_CHUNK_SIZE;
         let last_res = run_par_chunk_on_isolate(
@@ -272,29 +268,14 @@ impl WorkerPool {
             loop_id,
             limits,
         );
-        {
-            let mut acc = results_acc.lock().unwrap_or_else(|e| e.into_inner());
-            acc.push((last_start, last_res));
-            let (count_lock, cv) = &*done;
-            let mut c = count_lock.lock().unwrap_or_else(|e| e.into_inner());
-            *c += 1;
-            cv.notify_all();
-        }
-
-        // Wait for all chunks to finish.
-        {
-            let (count_lock, cv) = &*done;
-            let mut c = count_lock.lock().unwrap_or_else(|e| e.into_inner());
-            while *c < chunk_count {
-                c = cv.wait(c).unwrap_or_else(|e| e.into_inner());
-            }
-        }
+        parts.wait();
 
         // Reassemble strictly in ascending element index order (bit-identical across core counts!).
         let mut chunks = {
             let mut acc = results_acc.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *acc)
         };
+        chunks.push((last_start, last_res));
         chunks.sort_by_key(|(start, _)| *start);
         let mut output = Vec::with_capacity(total);
         for (_, res) in chunks {
@@ -306,13 +287,7 @@ impl WorkerPool {
 
 impl Drop for WorkerPool {
     fn drop(&mut self) {
-        {
-            // A worker that just looked at the flag still holds the queue. Without
-            // this lock it would go to sleep after the call that wakes it.
-            let _queue = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-            self.shared.shutdown.store(true, Ordering::Release);
-        }
-        self.shared.wake.notify_all();
+        self.shared.queue.end();
         for handle in self.handles.drain(..) {
             let _ = handle.join();
         }
@@ -322,22 +297,7 @@ impl Drop for WorkerPool {
 fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
     // Each worker OS thread lazily owns and reuses a private `Vm` isolate!
     let mut isolate: Option<Box<Vm>> = None;
-    loop {
-        let item = {
-            let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-            loop {
-                if let Some(work) = q.pop_front() {
-                    break Some(work);
-                }
-                if shared.shutdown.load(Ordering::Acquire) {
-                    break None;
-                }
-                q = shared.wake.wait(q).unwrap_or_else(|e| e.into_inner());
-            }
-        };
-        let Some(work) = item else {
-            break;
-        };
+    while let Some(work) = shared.queue.take() {
         match work {
             WorkItem::Task {
                 task_id,
@@ -372,16 +332,27 @@ fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
                 let (outcome, cancelled, pc_hits) = if cancel.load(Ordering::Relaxed) {
                     (Err("cancelled".into()), true, None)
                 } else {
-                    execute_task_on_isolate(
-                        &shared,
-                        &mut isolate,
-                        &program,
-                        fn_id,
-                        args,
-                        cancel,
-                        limits,
-                        count_hits,
-                    )
+                    // Whoever waits for the task has to hear of it, whatever happens in here.
+                    let run = AssertUnwindSafe(|| {
+                        execute_task_on_isolate(
+                            &shared,
+                            &mut isolate,
+                            &program,
+                            fn_id,
+                            args,
+                            cancel,
+                            limits,
+                            count_hits,
+                        )
+                    });
+                    catch_unwind(run).unwrap_or_else(|_| {
+                        isolate = None;
+                        (
+                            Err("failed: HIDL itself broke down in it".into()),
+                            false,
+                            None,
+                        )
+                    })
                 };
 
                 {
@@ -405,28 +376,32 @@ fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
                 loop_id,
                 limits,
                 out,
-                done,
+                parts,
             } => {
                 let start = range.start;
-                let res = run_par_chunk_on_isolate(
-                    &shared,
-                    &mut isolate,
-                    &program,
-                    fn_id,
-                    &items,
-                    range,
-                    tick_seed,
-                    loop_id,
-                    limits,
-                );
+                let run = AssertUnwindSafe(|| {
+                    run_par_chunk_on_isolate(
+                        &shared,
+                        &mut isolate,
+                        &program,
+                        fn_id,
+                        &items,
+                        range,
+                        tick_seed,
+                        loop_id,
+                        limits,
+                    )
+                });
+                // A part that is never counted would keep the loop waiting for ever.
+                let res = catch_unwind(run).unwrap_or_else(|_| {
+                    isolate = None;
+                    Err(None)
+                });
                 {
                     let mut acc = out.lock().unwrap_or_else(|e| e.into_inner());
                     acc.push((start, res));
                 }
-                let (count_lock, cv) = &*done;
-                let mut c = count_lock.lock().unwrap_or_else(|e| e.into_inner());
-                *c += 1;
-                cv.notify_all();
+                parts.done();
             }
         }
     }
@@ -567,8 +542,49 @@ mod tests {
 
     #[test]
     fn a_pool_that_ends_at_once_wakes_its_workers() {
-        for _ in 0..2000 {
+        // The orders they can meet in are all in `tests/waiting.rs`. Here they are real threads.
+        for _ in 0..50 {
             drop(WorkerPool::new(2));
+        }
+    }
+
+    #[test]
+    fn a_task_that_breaks_its_worker_is_reported() {
+        let source = "func main() { }";
+        let module = hidl_compiler::Module {
+            path: "a.hor",
+            source,
+        };
+        let program = hidl_compiler::try_compile(&[module], hidl_compiler::Profile::Dev).unwrap();
+        let (program, pool) = (Arc::new(program), WorkerPool::new(1));
+        // There is no such function, and the machine relies on its caller for that.
+        for spawn_seq in 0..2 {
+            let id = TaskId {
+                spawn_tick: 1,
+                spawn_seq,
+            };
+            pool.submit(
+                id,
+                program.clone(),
+                FnId(u32::MAX),
+                vec![],
+                Arc::default(),
+                Limits::default(),
+                false,
+            );
+        }
+        let mut heard = 0;
+        let started = std::time::Instant::now();
+        while heard < 2 {
+            for completion in pool.drain_completions() {
+                assert_eq!(
+                    completion.outcome.unwrap_err(),
+                    "failed: HIDL itself broke down in it"
+                );
+                heard += 1;
+            }
+            assert!(started.elapsed().as_secs() < 30, "nobody heard of it");
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
