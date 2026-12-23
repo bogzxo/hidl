@@ -243,3 +243,62 @@ func computed(n: int): text {
 }
 func too_large(n: int): text { let gauge: dynamic = Gauge(); gauge.take(1e300, 1.0, n) }
 func fraction(n: int): text { let gauge: dynamic = Gauge(); gauge.take(1.0, 1.0, 2.0) }
+
+class Tank {
+  var fuel: f32 = 1.0;
+  var range: f64 = 2.0;
+  var shots: int = 3;
+  var name: text = "tank";
+  var target: Tank = null;
+  var loads: list<f32> = [1.0, 2.0];
+  var note: dynamic = null;
+  func drive(): f32 { fuel = fuel * 2.0; fuel + range as f32 }
+}
+func fresh(): Tank => Tank();
+func write(n: int): list<text> {
+  let out: list<text> = [];
+  let tank = fresh();
+  let any: dynamic = tank;
+  let loads: dynamic = tank.loads;
+  let costs: map<text, f32> = {};
+  let named: dynamic = costs;
+  for (i in 0..n) {
+    any.fuel = 0.7;
+    any.range = 0.7;
+    any.fuel += 1.5;
+    any.range = 3;
+    any.shots += 1;
+    any.name = "other";
+    any.target = fresh();
+    any.target = null;
+    any.note = 1.5;
+    any.note = "text";
+    loads[1] = 0.1;
+    loads.push(-2);
+    named["a"] = 0.1;
+    named.b = 16777217;
+    out.push($"{any.fuel} {any.range} {any.shots} {tank.drive()} {tank.loads[1] + tank.loads[2]} {costs["a"]} {costs["b"]}");
+  }
+  out
+}
+func misfit(which: int): f32 {
+  let tank = fresh();
+  let any: dynamic = tank;
+  let loads: dynamic = tank.loads;
+  let costs: map<text, f32> = {};
+  let named: dynamic = costs;
+  let long = which * 0.5;
+  match which {
+    0 => { any.fuel = long; },
+    1 => { any.shots = 1.0; },
+    2 => { any.target = 3; },
+    3 => { any.name = null; },
+    4 => { any.loads = [1.0]; },
+    5 => { loads[0] = long; },
+    6 => { loads.push(long); },
+    7 => { named["a"] = long; },
+    8 => { any.fuel = "full"; },
+    _ => { any.target = loads; }
+  };
+  tank.drive()
+}

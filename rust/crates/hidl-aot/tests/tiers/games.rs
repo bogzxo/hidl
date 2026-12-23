@@ -163,6 +163,31 @@ fn written_numbers_fit_a_call_of_anything() {
     }
 }
 
+/// A field, an entry and an element take what they are declared to hold, also if
+/// only the running program knows what is written to.
+#[test]
+fn a_write_to_anything_checks_the_type() {
+    let mut calls = vec![("write", vec![int(3)])];
+    calls.extend((0..10).map(|which| ("misfit", vec![int(which)])));
+    let seen = tiers().check(&calls);
+    let texts = seen[0].0.clone().unwrap();
+    assert!(texts.contains("2.2 3 4 7.4 -1.9 0.1 16777216"), "{texts}");
+    for (which, (result, _)) in seen[1..].iter().enumerate() {
+        let (why, line, ..) = result.clone().unwrap_err();
+        let kind = if (5..8).contains(&which) {
+            "Boundary"
+        } else {
+            "Field"
+        };
+        assert!(why.starts_with(kind), "{which} {why}");
+        let written = SOURCE.lines().nth(line - 1).unwrap();
+        assert!(
+            written.contains(&format!("{} => {{", which)) || which == 9,
+            "{which} {written}"
+        );
+    }
+}
+
 #[test]
 fn games_stop_where_the_interpreter_does() {
     let mut t = Development::new(checked(SOURCE, Profile::Dev));
@@ -178,6 +203,7 @@ fn games_stop_where_the_interpreter_does() {
         ("literals", 2, 1),
         ("arms", 4, 1),
         ("unknown", 2, 1),
+        ("write", 2, 1),
     ] {
         t.sweep(name, &[int(n)], 1, by);
     }

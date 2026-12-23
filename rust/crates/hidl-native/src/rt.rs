@@ -2592,7 +2592,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         (Some((inst, Act::Put { name, value, hint })), &Value::Object(h)) => {
             let from = at;
             match operand(vm, layouts, value, &cx.words, &mut at) {
-                Ok(value) => match vm.heap_mut().hinted_set(h, name, hint, value) {
+                Ok(value) => match vm.hinted_set(h, name, hint, value) {
                     Ok(()) => return Ok(None),
                     Err(_) => at = from,
                 },
@@ -2691,7 +2691,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                     cx.epoch = vm.next_epoch();
                 }
                 let left = match v {
-                    Value::Object(h) => vm.heap_mut().hinted_set(h, name, hint, value).err(),
+                    Value::Object(h) => vm.hinted_set(h, name, hint, value).err(),
                     _ => Some(value),
                 };
                 if let Some(value) = left {

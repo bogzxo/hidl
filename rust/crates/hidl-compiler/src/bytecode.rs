@@ -187,15 +187,15 @@ pub struct Entry {
     pub code: Vec<Code>,
     /// Parallel to code, indexed by the frame's instruction pointer.
     pub debug_info: Vec<Site>,
-    /// The numbers written out as arguments of calls that find out only when
-    /// they run what they call, in the order of their instructions.
+    /// The numbers written out for calls and writes that find out only when they
+    /// run what they reach, in the order of their instructions.
     pub literals: Box<[Literal]>,
 }
-/// A number that takes the type of the parameter it is given to.
+/// A number that takes the type of what it is given to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Literal {
     pub pc: u32,
-    /// Its place behind the callee.
+    /// Its place behind the callee, or behind the object written to.
     pub argument: u32,
     pub f32: u32,
     pub f64: u64,
@@ -659,7 +659,7 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
     for data in f.blocks.values() {
         for &id in &data.insts {
             let i = &f.insts[id];
-            if i.op == Op::CallDyn {
+            if matches!(i.op, Op::CallDyn | Op::Put) {
                 for (argument, &v) in (0..).zip(&i.args[1..]) {
                     if let mir::Def::Inst(def) = f.values[v].def
                         && let Op::Literal(f32, f64) = f.insts[def].op

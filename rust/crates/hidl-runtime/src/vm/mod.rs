@@ -97,6 +97,16 @@ pub enum Reason {
         expected: Type,
         actual: Type,
     },
+    /// A value a field of an instance can not have.
+    Field {
+        class: String,
+        field: String,
+        /// The types as a script writes them.
+        declared: String,
+        given: String,
+        expected: Type,
+        actual: Type,
+    },
     Invalid,
     Bounds {
         index: i64,
@@ -124,7 +134,10 @@ impl Reason {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Zero(..) | Self::Explicit(TrapKind::ZeroDivisor) => "V001",
-            Self::Invalid | Self::Boundary { .. } | Self::Explicit(TrapKind::TypeCheck) => "V002",
+            Self::Invalid
+            | Self::Boundary { .. }
+            | Self::Field { .. }
+            | Self::Explicit(TrapKind::TypeCheck) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",
             Self::Member(_) | Self::Explicit(TrapKind::Member) => "V004",
             Self::Stale => "V005",
@@ -1754,6 +1767,21 @@ impl Vm {
                             self.stats.list_capacity += self.heap.list_capacity(list) as u64;
                         }
                         self.regs[base + *dst as usize] = Value::List(list);
+                        pc += 1;
+                        continue;
+                    }
+                    Code::Eval {
+                        op: Op::Put,
+                        dst,
+                        args,
+                        ..
+                    } => {
+                        let [target, key, value] = [0, 1, 2].map(|i| reg(&args[i]).clone());
+                        self.frames.last_mut().unwrap().pc = pc;
+                        let written = self.numbers_at(p).first();
+                        let written = written.map(|l| (l.f32, l.f64));
+                        checked!(self.put_given(target, key, value, written));
+                        self.regs[base + *dst as usize] = Value::Null;
                         pc += 1;
                         continue;
                     }

@@ -323,7 +323,9 @@ impl Vm {
                     .iter()
                     .map(|&r| self.regs[base + r as usize].clone())
                     .collect();
-                return Ok(match self.call_bound_list(h, &call_args) {
+                let written = self.numbers_at(p).first();
+                let written = written.map(|l| (l.f32, l.f64));
+                return Ok(match self.call_bound_list(h, &call_args, written) {
                     Ok(value) => native::Entered::Value(value),
                     Err(reason) => native::Entered::Fault(reason),
                 });
@@ -811,10 +813,6 @@ impl Vm {
                 Object(handle)
             }
             Op::Map => Map(self.heap.alloc_map()?),
-            Op::Put => {
-                self.put(get(0).clone(), get(1).clone(), get(2).clone())?;
-                Null
-            }
             Op::Spread => {
                 self.spread(get(0).clone(), get(1).clone())?;
                 Null
@@ -894,6 +892,7 @@ impl Vm {
             | Op::Member(_)
             | Op::Function(_)
             | Op::Binary(_)
+            | Op::Put
             | Op::Call
             | Op::CallDyn => unreachable!(),
         })

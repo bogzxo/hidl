@@ -147,6 +147,46 @@ impl Heap {
 }
 
 impl Vm {
+    /// [`Heap::hinted_set`] for a value the field is declared to have. Gives the
+    /// value back where that takes a closer look.
+    #[doc(hidden)]
+    #[inline]
+    pub fn hinted_set(
+        &mut self,
+        h: Handle<Object>,
+        name: &str,
+        hint: &Hint,
+        value: Value,
+    ) -> std::result::Result<(), Value> {
+        if !self.declared(h, name, hint, &value) {
+            return Err(value);
+        }
+        self.heap.hinted_set(h, name, hint, value)
+    }
+    /// Whether a field is surely declared to have such a value.
+    fn declared(&self, h: Handle<Object>, name: &str, hint: &Hint, value: &Value) -> bool {
+        let Ok(fields) = self.heap.object(h) else {
+            return false;
+        };
+        let Some(tag) = fields.variant_tag().filter(|tag| tag & super::CLASS_TAG != 0) else {
+            return true;
+        };
+        let Some(class) = self.program.classes().get((tag & !super::CLASS_TAG) as usize) else {
+            return false;
+        };
+        let near = class.fields.get(hint.slot()).filter(|(of, _)| of == name);
+        let Some((_, ty)) = near.or_else(|| class.fields.iter().find(|(of, _)| of == name)) else {
+            return true;
+        };
+        match (ty, value) {
+            (Type::Class(_), Value::Null) => true,
+            (Type::Class(id), &Value::Object(of)) => {
+                let of = self.heap.object(of).ok().and_then(|of| of.variant_tag());
+                of == Some(super::CLASS_TAG | id)
+            }
+            (&ty, value) => super::typed::plainly(value, ty),
+        }
+    }
     /// Whether `id` runs as compiled code when compiled code calls it.
     #[doc(hidden)]
     pub fn runs_native(&self, id: FnId) -> bool {

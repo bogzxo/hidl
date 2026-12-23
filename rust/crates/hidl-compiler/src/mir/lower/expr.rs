@@ -507,6 +507,17 @@ impl Body<'_, '_, '_> {
         }
         Ok(out)
     }
+    /// A value for something only the running program knows: a parameter, a
+    /// field or an entry. A written number takes the type that has.
+    pub(super) fn handed(&mut self, id: NodeId) -> Result<Value> {
+        let Some((short, long)) = self.number(id) else {
+            return self.expr(id, Some(Type::Dynamic));
+        };
+        let value = self.expr(id, None)?;
+        let op = Op::Literal(short.to_bits(), long.to_bits());
+        let span = self.file.ast.nodes[id].span;
+        self.emit(op, &[value], Type::Dynamic, span)
+    }
     /// The number an argument is written out as, in both sizes. Nothing if it is
     /// no number, or too large for an `f32`.
     fn number(&self, id: NodeId) -> Option<(f32, f64)> {
@@ -583,14 +594,8 @@ impl Body<'_, '_, '_> {
                     let value = self.expr(a.children[0], Some(float))?;
                     self.coerce(value, ty, a.span)?
                 }
-                None => match self.number(a.children[0]).filter(|_| late) {
-                    Some((short, long)) => {
-                        let value = self.expr(a.children[0], None)?;
-                        let op = Op::Literal(short.to_bits(), long.to_bits());
-                        self.emit(op, &[value], Type::Dynamic, a.span)?
-                    }
-                    None => self.expr(a.children[0], Some(ty))?,
-                },
+                None if late => self.handed(a.children[0])?,
+                None => self.expr(a.children[0], Some(ty))?,
             });
         }
         self.emit(op, &args, result, s)
@@ -1144,6 +1149,9 @@ impl Body<'_, '_, '_> {
     // A shape boundary must still construct the record before the write.
     pub(super) fn collection_item(&mut self, id: NodeId, expected: Type) -> Result<Value> {
         let s = self.file.ast.nodes[id].span;
+        if expected == Type::Dynamic && self.number(id).is_some() {
+            return self.handed(id);
+        }
         let value = self.contextual(id, Some(expected))?;
         if self.builder.ty(value)? == Type::Dynamic && !matches!(expected, Type::Record(_)) {
             return Ok(value);
@@ -1375,6 +1383,7 @@ impl Body<'_, '_, '_> {
                     !matches!(
                         ast.nodes[last].kind,
                         N::Assignment
+                            | N::Statement
                             | N::While
                             | N::For
                             | N::Let

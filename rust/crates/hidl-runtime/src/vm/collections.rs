@@ -189,6 +189,7 @@ impl Vm {
         &mut self,
         h: Handle<Closure>,
         args: &[Value],
+        written: Option<(u32, u64)>,
     ) -> Result<Value> {
         let [list, name] = self.heap.closure(h)?.captures[..] else {
             return Err(Reason::Invalid);
@@ -202,8 +203,11 @@ impl Vm {
         };
         match (name.as_str(), args) {
             ("push", [value]) => {
-                self.check_write(&list, value)?;
-                self.heap.push(items, value.clone())?;
+                let value = match (self.check_write(&list, value), written) {
+                    (Err(why), Some(written)) => fitting(why, written)?,
+                    (checked, _) => checked.map(|()| value.clone())?,
+                };
+                self.heap.push(items, value)?;
                 Ok(Value::Null)
             }
             // `None` and a bad index fault like reading past the end.
@@ -243,6 +247,68 @@ impl Vm {
         }
         Ok(())
     }
+    /// [`Self::put`], with the bits of a number written out in the source.
+    pub(super) fn put_given(
+        &mut self,
+        target: Value,
+        key: Value,
+        value: Value,
+        written: Option<(u32, u64)>,
+    ) -> Result<()> {
+        let Some(written) = written else {
+            return self.put(target, key, value);
+        };
+        match self.put(target.clone(), key.clone(), value) {
+            Err(why) => self.put(target, key, fitting(why, written)?),
+            done => done,
+        }
+    }
+    /// Why a field of an instance can not have a value, if it is declared with
+    /// a type that says so.
+    fn check_field(&self, h: Handle<crate::Object>, name: &str, value: &Value) -> Result<()> {
+        let Some(tag) = self.heap.object(h)?.variant_tag() else {
+            return Ok(());
+        };
+        let id = (tag & !super::CLASS_TAG) as usize;
+        let class = self.program.classes().get(id).filter(|_| tag & super::CLASS_TAG != 0);
+        let field = class.and_then(|class| Some((class, class.fields.iter().find(|f| f.0 == name)?)));
+        let Some((class, (_, ty))) = field else {
+            return Ok(());
+        };
+        if super::typed::plainly(value, *ty) {
+            return Ok(());
+        }
+        self.guard(value, *ty).map_err(|why| match why {
+            Reason::Boundary { expected, actual } => Reason::Field {
+                class: class.name.clone(),
+                field: name.into(),
+                declared: self.program.mir().spelled(*ty),
+                given: match expected == *ty {
+                    true => self.spelled(value),
+                    false => format!("one with {}", self.program.mir().spelled(actual)),
+                },
+                expected,
+                actual,
+            },
+            why => why,
+        })
+    }
+    /// What a value is, for messages.
+    fn spelled(&self, value: &Value) -> String {
+        let tag = match value {
+            Value::Object(h) => self.heap.object(*h).ok().and_then(|of| of.variant_tag()),
+            _ => None,
+        };
+        let id = tag.filter(|tag| tag & super::CLASS_TAG != 0);
+        let class = id.and_then(|id| self.program.classes().get((id & !super::CLASS_TAG) as usize));
+        match (class, self.guard(value, Type::Unit)) {
+            (Some(class), _) => class.name.clone(),
+            (None, Err(Reason::Boundary { actual, .. })) if actual != Type::Dynamic => {
+                self.program.mir().spelled(actual)
+            }
+            _ => "a value of another type".into(),
+        }
+    }
     pub(super) fn put(&mut self, target: Value, key: Value, value: Value) -> Result<()> {
         self.check_write(&target, &value)?;
         match (target, key) {
@@ -258,6 +324,7 @@ impl Vm {
                 self.heap.buffer_mut(h)?.set(idx, &value)?;
             }
             (Value::Object(h), Value::Text(k)) => {
+                self.check_field(h, k.as_str(), &value)?;
                 self.heap.set_field(h, k.as_str(), value)?;
             }
             (Value::Map(h), Value::Text(k)) => {
@@ -378,4 +445,13 @@ impl Vm {
             _ => Err(Reason::Invalid),
         }
     }
+}
+
+/// A number written out in the source as what could not take it wants it. Gives
+/// `why` back if that is no float.
+fn fitting(why: Reason, (short, long): (u32, u64)) -> Result<Value> {
+    let (Reason::Boundary { expected, .. } | Reason::Field { expected, .. }) = why else {
+        return Err(why);
+    };
+    super::ops::float(expected, short, long).ok_or(why)
 }

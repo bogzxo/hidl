@@ -585,6 +585,13 @@ impl Vm {
         }
         let value = match &inst.op {
             Op::Call | Op::CallDyn => self.call_dynamic(&program, f, inst, args, below)?,
+            Op::Put => {
+                let [target, key, value] = [0, 1, 2].map(|i| self.regs[args[i] as usize].clone());
+                let written = written(f, inst.args[2]);
+                let put = self.put_given(target, key, value, written);
+                put.map_err(Broken::Refused)?;
+                Value::Null
+            }
             op => {
                 let ty = f.values[inst.result].ty;
                 self.eval_dynamic(&program, op, ty, args).map_err(Broken::Refused)?
@@ -674,6 +681,12 @@ impl Vm {
         let Some(id) = p.dispatch(function) else {
             // A host method or a list method bound to its receiver, which
             // pushes no frame.
+            if function == crate::ClosureData::BOUND_LIST {
+                let values = args[1..].iter().map(|&r| self.regs[r as usize].clone());
+                let values: Vec<Value> = values.collect();
+                let written = inst.args.get(1).and_then(|&v| written(f, v));
+                return self.call_bound_list(callee, &values, written).map_err(Broken::Failed);
+            }
             return match self.invoke(p, 0, args) {
                 Ok(Entered::Value(value)) => Ok(value),
                 Ok(Entered::Fault(reason)) => Err(Broken::Failed(reason)),
@@ -693,8 +706,7 @@ impl Vm {
         let given = args[1..].iter().zip(&inst.args[1..]);
         for ((value, (&r, &v)), &ty) in values.iter_mut().zip(given).zip(&entry.params) {
             *value = scalar_clone(&self.regs[r as usize]);
-            if let hidl_compiler::mir::Def::Inst(def) = f.values[v].def
-                && let Op::Literal(short, long) = f.insts[def].op
+            if let Some((short, long)) = written(f, v)
                 && let Some(float) = super::ops::float(ty, short, long)
             {
                 *value = float;
@@ -843,5 +855,16 @@ impl Vm {
     ) -> std::result::Result<Handle<Object>, Reason> {
         let program = self.program.clone();
         self.alloc_variant(&program, enum_id, tag, payload)
+    }
+}
+
+/// The bits of a value that is a number written out in the source.
+fn written(f: &hidl_compiler::mir::Function, v: hidl_compiler::mir::Value) -> Option<(u32, u64)> {
+    let hidl_compiler::mir::Def::Inst(def) = f.values[v].def else {
+        return None;
+    };
+    match f.insts[def].op {
+        Op::Literal(short, long) => Some((short, long)),
+        _ => None,
     }
 }

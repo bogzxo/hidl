@@ -637,10 +637,11 @@ impl Body<'_, '_, '_> {
             return Ok(());
         }
         let receiver = self.coerce(receiver, Type::Dynamic, span)?;
-        let value = self.expr(rhs, Some(Type::Dynamic))?;
         if op_str == "=" {
+            let value = self.handed(rhs)?;
             return self.put_case_field(receiver, name.into(), value, span);
         }
+        let value = self.expr(rhs, Some(Type::Dynamic))?;
         let after = if op_str == "+=" {
             let key = format!("$hidl.event.{name}");
             let is_event = self.emit(Op::Has(key.clone()), &[receiver], Type::Bool, span)?;

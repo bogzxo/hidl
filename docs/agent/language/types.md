@@ -95,7 +95,9 @@ assignment, a declaration or a loop, it is worth null, as in the arm
   by name. A direct f32 literal rounds once. A typed f32 peer can supply
   context for a real literal. A number written as an argument takes the float
   type of the parameter, also if only the running call finds out what it calls.
-  A calculated `float` never does. The call fails with V002, and `as f32` behind
+  A write to a field of a value of unknown class, or to a typed list or map
+  behind such a value, follows the same rule. A calculated `float` never changes
+  by itself. The call or the write fails with V002, and `as f32` behind
   the value converts it. Assignment does not retype division. I8
   requires zero integer divisors to trap and no implicit float fusion.
 - F8, SD2 and SD33 give a bare literal the unit of its target field.
