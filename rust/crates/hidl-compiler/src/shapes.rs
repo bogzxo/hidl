@@ -2,7 +2,7 @@
 //! the ordinary SSA builder. This pass never evaluates source code.
 use crate::{Diagnostic, File, Resolution, Site, names};
 use hidl_syntax::{NodeId, NodeKind as N, Span, TokenKind as K};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 pub struct Field {
@@ -523,13 +523,21 @@ impl Analysis {
 
 /// Check resolved declarations and all identifiable concrete construction sites.
 pub fn analyze(res: &Resolution<'_>) -> Analysis {
+    examine(res).0
+}
+
+/// The analysis, and for a resolution of one file the others that have to be read before it is certain.
+pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
     let mut a = Analysis::default();
+    let mut missing = BTreeSet::new();
     if !res.errors.is_empty() {
         a.errors.clone_from(&res.errors);
-        return a;
+        return (a, missing);
     }
     let mut names = BTreeMap::new();
-    for (file, f) in res.files.iter().enumerate() {
+    let part = res.part.as_ref();
+    let seen = |file: &usize| part.is_none_or(|part| part.seen.contains(file));
+    for (file, f) in res.files.iter().enumerate().filter(|(file, _)| seen(file)) {
         let ast = &f.ast;
         for &id in &ast.nodes[ast.root].children {
             if ast.nodes[id].kind != N::Shape || ast.nodes[id].name.is_none() {
@@ -546,9 +554,9 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
         }
     }
     if a.shapes.is_empty() {
-        return a;
+        return (a, missing);
     }
-    if res.project.is_some() {
+    if part.is_some() || res.project.is_some() {
         for r in &res.references {
             if let crate::Access::Global(slot) = r.access
                 && let Some(&index) = names.get(&(slot.frame, res.binding(slot).name.clone()))
@@ -576,7 +584,8 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
     }
     a.names = names;
     use crate::mir::{Element, Type};
-    for (file, f) in res.files.iter().enumerate() {
+    let asked = |file: &usize| part.is_none_or(|part| part.file == *file);
+    for (file, f) in res.files.iter().enumerate().filter(|(file, _)| asked(file)) {
         let ast = &f.ast;
         let mut targets = BTreeMap::new();
         // Parser arena IDs are postorder. Visit parents first to propagate
@@ -655,9 +664,13 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
                 for item in &plan.fields {
                     if let Source::Explicit(value) = item.source
                         && let Some(field) = shape.field(&item.name)
-                        && let Some(ty) = a.nominal(field.site.file, field.ty.trim_end_matches('?'))
                     {
-                        targets.insert(value, ty);
+                        let home = field.site.file;
+                        if let Some(ty) = a.nominal(home, field.ty.trim_end_matches('?')) {
+                            targets.insert(value, ty);
+                        } else if part.is_some_and(|part| !part.read.contains(&home)) {
+                            missing.insert(home);
+                        }
                     }
                 }
             }
@@ -665,5 +678,5 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
     }
     a.errors
         .sort_by_key(|d| (d.site.file, d.site.span.start, d.code));
-    a
+    (a, missing)
 }

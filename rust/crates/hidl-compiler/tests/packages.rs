@@ -328,35 +328,148 @@ fn what_a_letter_costs() {
             )
         })
         .collect();
-    let mut times = [const { Vec::new() }; 4];
+    let package = [Package {
+        manifest,
+        modules: &modules,
+    }];
+    let lookup = |path: &str| parsed.get(path);
+    let mut times = [const { Vec::new() }; 7];
     for _ in 0..std::env::var("TIMES").map_or(7, |n| n.parse().unwrap()) {
+        let mut time = |i: usize, start: Instant| times[i].push(start.elapsed());
         let start = Instant::now();
-        let res = resolve_packages_cached(
-            &[Package {
-                manifest,
-                modules: &modules,
-            }],
-            |p| parsed.get(p),
-        )
-        .unwrap();
-        times[0].push(start.elapsed());
+        let res = resolve_packages_cached(&package, lookup).unwrap();
+        time(0, start);
         assert!(res.errors.is_empty(), "{:?}", res.errors[0]);
         let start = Instant::now();
         let checked = hidl_compiler::shapes::analyze(&res);
-        times[1].push(start.elapsed());
+        time(1, start);
         assert!(checked.errors.is_empty());
         let start = Instant::now();
         assert!(hidl_compiler::isolation::check(&res).is_empty());
-        times[2].push(start.elapsed());
+        time(2, start);
         let start = Instant::now();
         drop((checked, res));
-        times[3].push(start.elapsed());
+        time(3, start);
+        let start = Instant::now();
+        let mut linked = Linked::for_editor(&package, lookup, &[]).unwrap();
+        time(4, start);
+        let start = Instant::now();
+        let one = linked.file(modules.len() / 2);
+        assert!(hidl_compiler::shapes::analyze(one).errors.is_empty());
+        time(5, start);
+        let start = Instant::now();
+        let references: usize = (0..modules.len())
+            .map(|i| linked.file(i).references.len())
+            .sum();
+        time(6, start);
+        assert!(references > modules.len());
     }
-    for (name, times) in ["resolve", "shapes", "isolation", "drop"]
-        .into_iter()
-        .zip(&mut times)
-    {
+    let names = [
+        "resolve",
+        "shapes",
+        "isolation",
+        "drop",
+        "link",
+        "one file",
+        "each file",
+    ];
+    for (name, times) in names.into_iter().zip(&mut times) {
         times.sort();
         println!("{name:10} {:?}", times[times.len() / 2]);
     }
+}
+
+/// What is known about one file, without the places of the bindings in the resolution.
+fn known(res: &Resolution<'_>, file: usize) -> (Vec<String>, Vec<hidl_compiler::Diagnostic>) {
+    let place = |slot| {
+        let binding = res.binding(slot);
+        format!("{} {:?}", binding.name, binding.site)
+    };
+    let mut names: Vec<_> = res.file_scopes[file]
+        .iter()
+        .map(|(name, slot)| format!("{name} is {}", place(slot)))
+        .collect();
+    for r in res.references.iter().filter(|r| r.site.file == file) {
+        names.push(format!("{:?} is {:?}", r.site, res.target(r).map(place)));
+    }
+    let shapes = hidl_compiler::shapes::analyze(res).errors;
+    let workers = hidl_compiler::isolation::check(res);
+    let all = res.errors.iter().chain(&shapes).chain(&workers);
+    let mut errors: Vec<_> = all.filter(|e| e.site.file == file).cloned().collect();
+    errors.sort_by_key(|e| (e.site.span.start, e.code));
+    errors.dedup();
+    (names, errors)
+}
+
+fn alone_as_together(files: &[Module<'_>]) -> Vec<&'static str> {
+    let package = [package("fighter", FIGHTER, files)];
+    let all = resolve_packages_cached(&package, |_| None).unwrap();
+    let syntax = all.errors.iter().find(|e| e.code.starts_with('P'));
+    assert_eq!(syntax, None);
+    let mut linked = Linked::for_editor(&package, |_| None, &[]).unwrap();
+    // Twice, so that nothing of one file is left over for the next.
+    for i in (0..files.len()).chain(0..files.len()) {
+        assert_eq!(
+            known(&all, i),
+            known(linked.file(i), i),
+            "{}",
+            files[i].path
+        );
+    }
+    let found = (0..files.len()).flat_map(|i| known(&all, i).1);
+    found.map(|e| e.code).collect()
+}
+
+#[test]
+fn a_file_alone_is_what_the_project_says_about_it() {
+    // A chain of members and of bindings through files that `a` does not name.
+    let chain = [
+        file(
+            "a.hor",
+            "func look(x: Hero): int { return x.bag.first.secret; }\nlet same = second;\nfunc also(): int { return same.bag.first.secret; }",
+        ),
+        file("b.hor", "let second = third;"),
+        file("c.hor", "class Hero { public: var bag: Bag = null; }"),
+        file("d.hor", "let third: Hero = null;"),
+        file("e.hor", "class Bag { public: var first: Coin = null; }"),
+        file("f.hor", "class Coin { private: var secret: int = 1; }"),
+    ];
+    let found = alone_as_together(&chain);
+    assert_eq!(found, ["R002", "R002"]);
+
+    // A shape in a shape in a shape, where only the innermost is wrong.
+    let shapes = [
+        file(
+            "a.hor",
+            "func make() { let x: Outer = { mid: { inner: { count: \"no\" } } }; }",
+        ),
+        file("b.hor", "shape Outer { mid: Mid }"),
+        file("c.hor", "shape Mid { inner: Inner }"),
+        file("d.hor", "shape Inner { count: int }"),
+    ];
+    assert_eq!(alone_as_together(&shapes), ["T010"]);
+
+    // A type in two files, and a circle of values at the top.
+    let parts = [
+        file(
+            "a.hor",
+            "partial class Hero { public: var life: int = 3; }\nlet one = two;",
+        ),
+        file(
+            "b.hor",
+            "partial class Hero { public: func hit(): int { return life; } }\nlet two = three;",
+        ),
+        file(
+            "c.hor",
+            "let three = one;\nfunc strike(h: Hero): int { return h.hit() + h.life; }",
+        ),
+    ];
+    assert!(alone_as_together(&parts).contains(&"R004"));
+
+    // Whoever calls a worker counts for the file of the worker.
+    let workers = [
+        file("a.hor", "var hits: int = 0;\nfunc count() { hits += 1; }"),
+        file("b.hor", "thread func work() { count(); }"),
+    ];
+    assert!(!alone_as_together(&workers).is_empty());
 }

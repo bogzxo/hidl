@@ -173,102 +173,114 @@ pub(crate) fn resolve_files(
             }
         }
     }
-    for &i in out.groups.iter().flatten() {
-        let file = &out.files[i];
-        let mut implicit = BTreeSet::new();
-        for n in &file.ast.nodes {
-            match n.kind {
-                // Bare enum variants in scope when a field/binding targets the enum (SD22).
-                N::Variant => {
-                    if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+    for i in out.groups.iter().flatten().copied().collect::<Vec<_>>() {
+        resolve_file(out, i, std::mem::take(&mut scopes[i]), &globals, &mut pending, effects);
+    }
+}
+
+/// `globals` says how many slots of each file belong to its top, `pending` has the variables without a value yet.
+pub(crate) fn resolve_file(
+    out: &mut Resolution<'_>,
+    i: usize,
+    scope: graph::LinkedScope,
+    globals: &[usize],
+    pending: &mut BTreeSet<Slot>,
+    effects: &[&'static str],
+) {
+    let file = &out.files[i];
+    let mut implicit = BTreeSet::new();
+    for n in &file.ast.nodes {
+        match n.kind {
+            // Bare enum variants in scope when a field/binding targets the enum (SD22).
+            N::Variant => {
+                if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+                    implicit.insert(s.to_owned());
+                }
+            }
+            // `expects { ... }` contract fields, `@preview { ... }` keys, and `event` names.
+            N::Contract => {
+                for &c in &n.children {
+                    if let Some(s) = file.ast.nodes[c].name.and_then(|sp| sp.text(file.source))
+                    {
                         implicit.insert(s.to_owned());
                     }
                 }
-                // `expects { ... }` contract fields, `@preview { ... }` keys, and `event` names.
-                N::Contract => {
-                    for &c in &n.children {
-                        if let Some(s) = file.ast.nodes[c].name.and_then(|sp| sp.text(file.source))
-                        {
-                            implicit.insert(s.to_owned());
-                        }
-                    }
-                }
-                N::Annotation if n.name.and_then(|sp| sp.text(file.source)) == Some("preview") => {
-                    for &body in &n.children {
-                        if file.ast.nodes[body].kind == N::Body {
-                            for &prop in &file.ast.nodes[body].children {
-                                if let Some(s) = file.ast.nodes[prop]
-                                    .name
-                                    .and_then(|sp| sp.text(file.source))
-                                {
-                                    implicit.insert(s.to_owned());
-                                }
+            }
+            N::Annotation if n.name.and_then(|sp| sp.text(file.source)) == Some("preview") => {
+                for &body in &n.children {
+                    if file.ast.nodes[body].kind == N::Body {
+                        for &prop in &file.ast.nodes[body].children {
+                            if let Some(s) = file.ast.nodes[prop]
+                                .name
+                                .and_then(|sp| sp.text(file.source))
+                            {
+                                implicit.insert(s.to_owned());
                             }
                         }
                     }
                 }
-                N::Panel => {
-                    for &c in &n.children {
-                        let m = &file.ast.nodes[c];
-                        if m.kind == N::Function
-                            && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
-                        {
-                            implicit.insert(s.to_owned());
-                        }
-                    }
-                }
-                N::Event => {
-                    if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+            }
+            N::Panel => {
+                for &c in &n.children {
+                    let m = &file.ast.nodes[c];
+                    if m.kind == N::Function
+                        && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
+                    {
                         implicit.insert(s.to_owned());
                     }
                 }
-                // `plural(n, ...)` placeholder parameter.
-                N::Call => {
-                    if let Some(&callee) = n.children.first()
-                        && file.ast.nodes[callee].span.text(file.source) == Some("plural")
-                        && let Some(&first_arg) = n.children.get(1)
-                        && let Some(s) = file.ast.nodes[first_arg].span.text(file.source)
-                    {
-                        implicit.insert(s.trim().to_owned());
-                    }
-                }
-                // Standalone single-file `using Namespace.{A, B};` names.
-                N::Using if scopes[i].package.is_none() => {
-                    for &c in n.children.iter().skip(1) {
-                        if let Some(s) = file.ast.nodes[c].span.text(file.source) {
-                            implicit.insert(s.to_owned());
-                        }
-                    }
-                }
-                _ => {}
             }
+            N::Event => {
+                if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+                    implicit.insert(s.to_owned());
+                }
+            }
+            // `plural(n, ...)` placeholder parameter.
+            N::Call => {
+                if let Some(&callee) = n.children.first()
+                    && file.ast.nodes[callee].span.text(file.source) == Some("plural")
+                    && let Some(&first_arg) = n.children.get(1)
+                    && let Some(s) = file.ast.nodes[first_arg].span.text(file.source)
+                {
+                    implicit.insert(s.trim().to_owned());
+                }
+            }
+            // Standalone single-file `using Namespace.{A, B};` names.
+            N::Using if scope.package.is_none() => {
+                for &c in n.children.iter().skip(1) {
+                    if let Some(s) = file.ast.nodes[c].span.text(file.source) {
+                        implicit.insert(s.to_owned());
+                    }
+                }
+            }
+            _ => {}
         }
-        let mut walk = Walk {
-            effects,
-            file,
-            index: i,
-            current: i,
-            globals: &globals,
-            pending: &mut pending,
-            frames: &mut out.frames,
-            references: &mut out.references,
-            errors: &mut out.errors,
-            deferred: &mut out.deferred,
-            imports: &out.imports,
-            top: std::mem::take(&mut scopes[i].names),
-            scopes: vec![],
-            invalid: &scopes[i].invalid,
-            package: scopes[i].package.as_ref(),
-            implicit,
-            loops: 0,
-            arguments: 0,
-            receivers: 0,
-            captures: BTreeMap::new(),
-            jobs: vec![Job::Visit(file.ast.root)],
-        };
-        walk.run();
-        out.file_scopes[i] = std::mem::take(&mut walk.top);
     }
+    let mut walk = Walk {
+        effects,
+        file,
+        index: i,
+        current: i,
+        globals,
+        pending,
+        frames: &mut out.frames,
+        references: &mut out.references,
+        errors: &mut out.errors,
+        deferred: &mut out.deferred,
+        imports: &out.imports,
+        top: scope.names,
+        scopes: vec![],
+        invalid: &scope.invalid,
+        package: scope.package.as_ref(),
+        implicit,
+        loops: 0,
+        arguments: 0,
+        receivers: 0,
+        captures: BTreeMap::new(),
+        jobs: vec![Job::Visit(file.ast.root)],
+    };
+    walk.run();
+    out.file_scopes[i] = std::mem::take(&mut walk.top);
 }
 
 enum Job {

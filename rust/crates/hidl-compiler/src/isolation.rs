@@ -200,10 +200,18 @@ pub fn implicit_freeze_hints(res: &Resolution<'_>) -> Vec<FreezeHint> {
     analyze(res, &[]).1
 }
 
+/// Whether something in this file runs on a worker.
+pub(crate) fn works(file: &File<'_>) -> bool {
+    (0..file.ast.nodes.len()).any(|id| is_thread_node(file, id) || is_par_node(file, id))
+}
+
 /// The files that can have a part in what is wrong with a worker: those with workers, those that call them,
 /// and all that they refer to. `None` without any worker.
 fn concerned(res: &Resolution<'_>) -> Option<Vec<bool>> {
-    let works = |file: &File<'_>| (0..file.ast.nodes.len()).any(|id| is_thread_node(file, id) || is_par_node(file, id));
+    // Whoever resolves one file alone has made sure that the project has no worker.
+    if res.part.is_some() {
+        return None;
+    }
     let mut concerned: Vec<_> = res.files.iter().map(works).collect();
     if !concerned.contains(&true) {
         return None;

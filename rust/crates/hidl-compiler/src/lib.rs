@@ -30,7 +30,7 @@ mod walk;
 pub mod world;
 
 use hidl_syntax::{Ast, NodeId, ParseOptions, Span, parse};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Copy, Clone)]
 pub struct Module<'a> {
@@ -180,6 +180,18 @@ pub struct Resolution<'a> {
     /// Host effect names given to [`resolve_with_effects`]. A host declaration
     /// wins over a standard-library alias of the same name.
     pub(crate) effects: Vec<&'static str>,
+    /// Set when this is about one file of a project.
+    pub(crate) part: Option<Part>,
+}
+
+/// One file of a project, with the others that had to be read to understand it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Part {
+    pub file: usize,
+    /// Resolved as well, from their beginning to their end.
+    pub read: BTreeSet<usize>,
+    /// Those, and the files with the declarations they refer to.
+    pub seen: BTreeSet<usize>,
 }
 
 /// Names that reach a `core.<name>` standard-library module when no declaration
@@ -378,15 +390,20 @@ fn prepare<'a, 'p>(
         references: vec![],
         deferred: vec![],
         effects: vec![],
+        part: None,
     };
     (out, globals, ids)
 }
 
 fn finish(mut out: Resolution<'_>) -> Resolution<'_> {
+    sort(&mut out);
+    out
+}
+
+fn sort(out: &mut Resolution<'_>) {
     out.references
         .sort_by_key(|r| (r.site.file, r.site.span.start));
     out.errors
         .sort_by_key(|e| (e.site.file, e.site.span.start, e.code));
     out.deferred.sort_by_key(|s| (s.file, s.span.start));
-    out
 }

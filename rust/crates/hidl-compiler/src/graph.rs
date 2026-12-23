@@ -27,6 +27,7 @@ pub(crate) fn canonical(base: &str, path: &str) -> Option<String> {
 
 pub(crate) use hidl_syntax::unquote as decode;
 
+#[derive(Default)]
 pub(crate) struct LinkedScope {
     pub names: FileScope,
     pub invalid: BTreeSet<String>,
