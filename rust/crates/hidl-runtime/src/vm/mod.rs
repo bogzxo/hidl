@@ -104,6 +104,11 @@ pub enum Reason {
         expected: Type,
         actual: Type,
     },
+    /// An object of one class where one of another is wanted.
+    Object {
+        wanted: String,
+        given: String,
+    },
     /// A value a field of an instance can not have.
     Field {
         class: String,
@@ -144,6 +149,7 @@ impl Reason {
             Self::Zero(..) | Self::Explicit(TrapKind::ZeroDivisor) => "V001",
             Self::Invalid
             | Self::Boundary { .. }
+            | Self::Object { .. }
             | Self::Field { .. }
             | Self::Explicit(TrapKind::TypeCheck) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",

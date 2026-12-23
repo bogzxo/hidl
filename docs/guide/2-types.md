@@ -164,6 +164,36 @@ Woof, I am Rex.
 Beep.
 ```
 
+When classes have more in common than that, one can build on another:
+
+```hor run
+open class Animal(name: text) {
+public:
+    open func sound(): text => "...";
+    func greet(): text => $"{name} says {sound()}";
+}
+
+class Dog(name: text): Animal(name) {
+public:
+    override func sound(): text => "woof";
+}
+
+func main() {
+    let all: list<Animal> = [Animal("Somebody"), Dog("Rex")];
+    for one in all { println(one.greet()); }
+}
+```
+```text
+Somebody says ...
+Rex says woof
+```
+
+- `open` in front of a class lets others build on it. In front of a function it
+  lets them replace it, and theirs says `override`.
+- `base.sound()` in a function of `Dog` is what `Animal` said.
+- `abstract` is `open` without a body. Every class that builds on it writes its
+  own.
+
 In games you need this seldom. There you put several behaviours on one entity
 instead, which [chapter 4](4-game-2d.md) shows.
 

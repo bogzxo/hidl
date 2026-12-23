@@ -68,6 +68,8 @@ dear
 - A condition is a `bool`. `if count` is an error, `if count > 0` isn't.
 - `7 / 2` is 3. `x as float` makes another number of it.
 - Members of a class are private above `public:`. The label stands in a line of its own.
+- A class builds on an `open class` with `class Dog(name: text): Animal(name)`. An `open func` is replaced
+  with `override func`, which calls the one before with `base.name()`.
 - A struct doesn't change. `with` makes another one. What changes is a class.
 - `text?` may be null, `text` never. `?.` and `??` deal with it.
 - In a game names that are known have no quotes: tags, layers, actions, the values of a field.

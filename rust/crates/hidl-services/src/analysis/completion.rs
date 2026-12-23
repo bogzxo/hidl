@@ -616,7 +616,12 @@ impl Analysis {
                         .and_then(|key| fields.get(key))
                         .and_then(|s| s.ty.as_deref());
                 }
-            } else if word == Some(":") && !world::documents::is_value_of_object(ast, start) {
+            } else if word == Some(":")
+                && !world::documents::is_value_of_object(ast, start)
+                && !before(ast, prev.unwrap().start)
+                    .and_then(|s| s.text(text))
+                    .is_some_and(world::documents::is_label)
+            {
                 context = Context::Type;
                 symbols.retain(|_, s| {
                     matches!(

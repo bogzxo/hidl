@@ -173,6 +173,10 @@ impl Vm {
                 if self.is_instance(*h, id)? {
                     return Ok(());
                 }
+                if let Some(own) = self.class_of(*h) {
+                    let name = |id: u32| self.program.mir().spelled(Type::Class(id));
+                    return Err(Reason::Object { wanted: name(id), given: name(own) });
+                }
                 Type::Dynamic
             }
             Value::Object(h) if matches!(expected, Type::Enum(_)) => {

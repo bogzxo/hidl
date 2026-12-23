@@ -437,6 +437,7 @@ impl<'a> Spot<'a> {
         };
         for at in 0..count {
             let word = place.word(at);
+            let labelled = word == ":" && at > 0 && is_label(place.word(at - 1));
             let frame = place.frames.last_mut().expect("the file itself");
             let open = at > 0 && matches!(ast.tokens[at - 1].span.text(text), Some(":"));
             let line = at > 0
@@ -471,6 +472,7 @@ impl<'a> Spot<'a> {
                     }
                 }
                 "," | ";" => frame.entry = at + 1,
+                ":" if labelled => frame.entry = at + 1,
                 // `shape: box size: (1, 1)` is two entries on one line.
                 ":" if at > frame.entry + 1 && has_colon(&ast.tokens[frame.entry..at], text) => {
                     frame.entry = at - 1;
@@ -537,10 +539,23 @@ impl<'a> Spot<'a> {
     }
 }
 
+/// Whether a `:` behind this word ends a line of a class, as in `public:`.
+pub(in crate::analysis) fn is_label(word: &str) -> bool {
+    matches!(word, "public" | "internal" | "private")
+}
+
+/// Whether an entry has a `:` of its own. Those of parameters stand in brackets.
 fn has_colon(tokens: &[hidl_syntax::Token], text: &str) -> bool {
-    tokens
-        .iter()
-        .any(|token| token.span.text(text) == Some(":"))
+    let mut depth = 0;
+    tokens.iter().any(|token| {
+        match token.span.text(text) {
+            Some("(" | "[" | "{") => depth += 1,
+            Some(")" | "]" | "}") => depth -= 1,
+            Some(":") => return depth == 0,
+            _ => {}
+        }
+        false
+    })
 }
 
 /// The name a component gets in a snippet, `body` for a `CharacterBody2D`.

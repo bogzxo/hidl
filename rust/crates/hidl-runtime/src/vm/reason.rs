@@ -52,6 +52,9 @@ impl std::fmt::Display for Reason {
                 let text = format!("Type check failed: expected {}, got {given}", spelled(*expected));
                 text + &conversion(*expected, *actual)
             }
+            Reason::Object { wanted, given } => {
+                format!("Type check failed: expected an object of {wanted}, got one of {given}")
+            }
             Reason::Field {
                 class,
                 field,

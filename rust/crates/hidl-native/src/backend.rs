@@ -2251,11 +2251,17 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn slot_type(&self, class: u32, slot: u16) -> Ty {
         self.plan.layouts.classes[class as usize].fields[usize::from(slot)].expect("planned field")
     }
+    /// Classes that build on another one share its slots.
+    fn slot_region(&self, class: u32, slot: u16) -> Region {
+        let has = |&class: &u32| usize::from(slot) < self.mir.classes[class as usize].fields.len();
+        let first = self.mir.line(class).take_while(has).last();
+        Region::Slot(first.unwrap_or(class), slot)
+    }
     fn load_slot(&mut self, obj: Value, class: u32, slot: u16, span: Span) -> Val {
         let ty = self.slot_type(class, slot);
         let (key, branch, ptr) = self.class_regs(obj);
         let offset = (usize::from(slot) * SLOT + SLOT_VALUE) as i32;
-        let regions = [Region::SlotTag, Region::Slot(class, slot)];
+        let regions = [Region::SlotTag, self.slot_region(class, slot)];
         self.load_value(ty, regions, ptr, offset, |low| {
             low.slot_helper("hidl_rt_load_slot", key, branch, class, slot, span)
         })
@@ -2265,7 +2271,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let (key, branch, ptr) = self.class_regs(obj);
         let val = self.coerce(v, ty, false, span);
         let offset = (usize::from(slot) * SLOT + SLOT_VALUE) as i32;
-        let regions = [Region::SlotTag, Region::Slot(class, slot)];
+        let regions = [Region::SlotTag, self.slot_region(class, slot)];
         self.store_value(ty, &val, regions, ptr, offset, |low| {
             low.set_words(&val, ty, &mut 0);
             low.slot_helper("hidl_rt_store_slot", key, branch, class, slot, span)
@@ -2789,6 +2795,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             };
             let own = low.plan.receivers.contains(&target);
             if !own && !kept_in_words(callee) {
+                return slow(low);
+            }
+            // Which function it is depends on the instance, or where it keeps it.
+            if low.mir.replacements(class, index).next().is_some() || !own && low.mir.is_base(class) {
                 return slow(low);
             }
             // The slots are only addressable on an instance that still has

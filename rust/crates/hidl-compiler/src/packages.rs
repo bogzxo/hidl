@@ -8,6 +8,7 @@ pub use hidl_syntax::files;
 pub(crate) mod manifest;
 mod visibility;
 pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
+pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};
 
 /// Source file view accepted by `compile_report` (alias of [`crate::Module`]).
@@ -501,6 +502,7 @@ impl<'a> Linked<'a> {
                     captured: false,
                     per_iteration: false,
                     is_type: false,
+                    inherited: false,
                 });
             }
             for &slot in parts {

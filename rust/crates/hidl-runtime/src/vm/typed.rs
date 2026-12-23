@@ -74,12 +74,82 @@ impl Vm {
         Ok(())
     }
 
-    /// An instance of the class, or any object that has all of its fields (a
+    /// Give an object something under a name.
+    pub(super) fn set_member(&mut self, h: Handle<Object>, name: &str, value: Value) -> Result<()> {
+        match value {
+            Value::Closure(_) => self.replace_method(h, name, value)?,
+            value => self.heap.set_field(h, name, value)?,
+        }
+        Ok(())
+    }
+
+    /// An object with another function than its class has is no longer one of that class for compiled code. With the
+    /// one it has, as when a class replaces what it has from the one below it, it still is.
+    pub(super) fn replace_method(
+        &mut self,
+        h: Handle<Object>,
+        name: &str,
+        value: Value,
+    ) -> std::result::Result<(), Trap> {
+        let class = self.class_of(h);
+        let function = match value {
+            Value::Closure(closure) => {
+                let closure = self.heap.closure(closure)?;
+                let of_this =
+                    |&cell: &Handle<crate::Cell>| self.heap.cell(cell) == Ok(&Value::Object(h));
+                closure
+                    .captures
+                    .iter()
+                    .any(of_this)
+                    .then_some(closure.function)
+            }
+            _ => None,
+        };
+        self.heap.set_field(h, name, value)?;
+        let Some(class) = class.filter(|_| self.heap.variant_tag(h).is_none()) else {
+            return Ok(());
+        };
+        // While an object is made it gets the functions of the classes below its own first.
+        let line = self
+            .program
+            .mir()
+            .line(class)
+            .flat_map(|id| &self.program.classes()[id as usize].methods);
+        let mut own = line
+            .filter(|(own, _)| own == name)
+            .map(|&(_, id)| self.program.function_slot(id));
+        if own.any(|own| Some(own) == function) {
+            self.heap.set_variant_tag(h, CLASS_TAG | class)?;
+        }
+        Ok(())
+    }
+
+    /// The class of an object, if it has one.
+    pub(super) fn class_of(&self, h: Handle<Object>) -> Option<u32> {
+        let tag = self
+            .heap
+            .object(h)
+            .ok()?
+            .variant_tag()
+            .filter(|tag| tag & CLASS_TAG != 0)?;
+        Some(tag & !CLASS_TAG).filter(|&id| (id as usize) < self.program.classes().len())
+    }
+
+    /// An instance of the class or of one that builds on it, or any object that has all of its fields (a
     /// copy that crossed a thread boundary, or a row from before a reload).
     pub(super) fn is_instance(&self, h: Handle<Object>, class: u32) -> Result<bool> {
         let fields = self.heap.object(h)?;
-        if fields.variant_tag() == Some(CLASS_TAG | class) {
+        let tag = fields.variant_tag();
+        if tag == Some(CLASS_TAG | class) {
             return Ok(true);
+        }
+        let mir = self.program.mir();
+        let own = self.class_of(h);
+        // Between classes that build on the same one, only that says what an object is.
+        if let Some(own) =
+            own.filter(|&own| own != class && mir.line(own).last() == mir.line(class).last())
+        {
+            return Ok(mir.is_a(own, class));
         }
         let layout = self
             .program

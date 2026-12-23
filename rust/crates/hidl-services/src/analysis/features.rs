@@ -586,6 +586,7 @@ impl Analysis {
                                 | "actions"
                                 | "input"
                                 | "this"
+                                | "base"
                         )
                     ) {
                         known.insert(span.start, ("variable", WORLD_SCOPE | READONLY));
@@ -971,7 +972,12 @@ impl Analysis {
             Some((file, at)) => self.symbol_in(file, at),
             None => self.symbol(path, position)?,
         };
-        if symbol.is_some_and(|symbol| self.name_taken(&symbol, new_name)) {
+        let family = symbol.map(|symbol| self.family(symbol));
+        if family
+            .into_iter()
+            .flatten()
+            .any(|symbol| self.name_taken(&symbol, new_name))
+        {
             return Err(super::Error::NameTaken);
         }
         let refs = self.references(path, position)?;
@@ -1876,6 +1882,7 @@ fn is_keyword(s: &str) -> bool {
             | "await"
             | "new"
             | "this"
+            | "base"
             | "with"
             | "as"
             | "true"

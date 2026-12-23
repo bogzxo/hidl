@@ -3,6 +3,9 @@ a class
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
+  override  [Keyword]
+  open  [Keyword]
+  abstract  [Keyword]
 
 a struct
   nothing
@@ -33,6 +36,8 @@ a new file
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
+  open  [Keyword]
+  abstract  [Keyword]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): float
   ceil  [Function]  func ceil(x: number): float
@@ -90,6 +95,8 @@ between declarations
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
+  open  [Keyword]
+  abstract  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int

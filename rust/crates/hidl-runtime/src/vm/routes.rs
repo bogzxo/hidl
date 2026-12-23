@@ -183,6 +183,9 @@ impl Vm {
             (Type::Class(id), &Value::Object(of)) => {
                 let of = self.heap.object(of).ok().and_then(|of| of.variant_tag());
                 of == Some(super::CLASS_TAG | id)
+                    || of.is_some_and(|of| {
+                        of & super::CLASS_TAG != 0 && self.program.mir().is_a(of & !super::CLASS_TAG, *id)
+                    })
             }
             (&ty, value) => super::typed::plainly(value, ty),
         }

@@ -240,8 +240,11 @@ pub(crate) fn resolve_file(
     }
     let mut walk = Walk {
         effects,
+        files: &out.files,
         file,
         index: i,
+        private: BTreeMap::new(),
+        builds_on: false,
         current: i,
         globals,
         pending,
@@ -286,8 +289,13 @@ enum Job {
 
 struct Walk<'a, 's> {
     effects: &'a [&'static str],
+    files: &'a [File<'s>],
     file: &'a File<'s>,
     index: usize,
+    /// What the classes below the one around have for themselves, with their names.
+    private: BTreeMap<String, (Site, String)>,
+    /// Whether the class around has a class that it builds on.
+    builds_on: bool,
     current: usize,
     globals: &'a [usize],
     frames: &'a mut Vec<Frame>,
@@ -364,14 +372,16 @@ impl Walk<'_, '_> {
             // In an editor both sides of an `@if` are there.
             let before = self.frames[prev.frame].slots[prev.index].node;
             let guarded = |id| crate::chosen::is_guarded(&self.file.ast, id);
-            if guarded(node) || self.frames[prev.frame].file == self.site(span).file && guarded(before) {
+            // A parameter of the class hides what the class has from another one.
+            let hidden = self.frames[prev.frame].slots[prev.index].inherited;
+            if !hidden && (guarded(node) || self.frames[prev.frame].file == self.site(span).file && guarded(before))
+            {
                 return;
             }
-            self.errors.push(names::duplicate(
-                site,
-                &self.frames[prev.frame].slots[prev.index],
-            ));
-            return;
+            if !hidden {
+                self.errors.push(names::duplicate(site, &self.frames[prev.frame].slots[prev.index]));
+                return;
+            }
         }
         let frame = &mut self.frames[self.current];
         let slot = Slot {
@@ -388,6 +398,7 @@ impl Walk<'_, '_> {
             captured: false,
             per_iteration: self.loops > 0,
             is_type: names::is_type(self.file.ast.nodes[node].kind),
+            inherited: false,
         });
         if pending {
             self.pending.insert(slot);
@@ -526,7 +537,10 @@ impl Walk<'_, '_> {
         {
             self.deferred.push(site);
             return;
-        } else if (name == "this" && self.receivers > 0) || (name == "it" && self.arguments > 0) {
+        } else if (name == "this" && self.receivers > 0)
+            || (name == "it" && self.arguments > 0)
+            || (name == "base" && self.builds_on)
+        {
             // Contextual receivers and target-typed lambdas need typed context.
             self.deferred.push(site);
             return;
@@ -537,6 +551,12 @@ impl Walk<'_, '_> {
             && let Some(t) = SPATIAL.iter().find(|&&t| t == name)
         {
             Access::Builtin(t)
+        } else if let Some((declared, class)) = self.private.get(name) {
+            let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
+            let mut error = site.error("R002", message);
+            error.related.push(*declared);
+            self.errors.push(error);
+            return;
         } else if name == "vec" && self.file.source[site.span.end..].starts_with('(') {
             // The parser has said how that is written.
             return;
@@ -589,6 +609,7 @@ impl Walk<'_, '_> {
                     self.declare(child);
                 }
             }
+            self.inherit(id);
         }
         if node.kind == N::Lambda
             && let Some(span) = node.name
@@ -596,6 +617,41 @@ impl Walk<'_, '_> {
             self.bind(id, span, false);
         }
         self.children(&node.children);
+    }
+    /// The names that a class has from the ones it builds on.
+    fn inherit(&mut self, class: NodeId) {
+        let files = self.files;
+        let place = (self.index, class);
+        self.private.clear();
+        self.builds_on = bases::base(files, place).is_some();
+        if !self.builds_on {
+            return;
+        }
+        for (name, member) in bases::inherited(files, place) {
+            let node = &files[member.of.0].ast.nodes[member.node];
+            let site = Site { file: member.of.0, span: node.name.unwrap_or(node.span) };
+            let scope = self.scopes.last_mut().unwrap();
+            if scope.contains_key(name) {
+                continue;
+            }
+            if self.package.is_some() && member.visibility == packages::Visibility::Private {
+                let class = bases::name(files, member.of).to_owned();
+                self.private.insert(name.to_owned(), (site, class));
+                continue;
+            }
+            let slots = &mut self.frames[self.current].slots;
+            scope.insert(name.to_owned(), Slot { frame: self.current, index: slots.len() });
+            slots.push(Binding {
+                name: name.to_owned(),
+                site,
+                node: member.node,
+                exported: false,
+                captured: false,
+                per_iteration: false,
+                is_type: false,
+                inherited: true,
+            });
+        }
     }
     fn run(&mut self) {
         while let Some(job) = self.jobs.pop() {
@@ -643,6 +699,11 @@ impl Walk<'_, '_> {
                     self.scopes.pop();
                 }
                 Job::EndFunction(loops, arguments) => {
+                    let owner = self.frames[self.current].owner;
+                    if self.file.ast.nodes[owner].kind == N::Class {
+                        self.private.clear();
+                        self.builds_on = false;
+                    }
                     self.current = self.frames[self.current].parent.unwrap();
                     self.loops = loops;
                     self.arguments = arguments;

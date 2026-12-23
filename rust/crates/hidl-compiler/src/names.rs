@@ -105,6 +105,7 @@ pub(crate) fn globals(
                 captured: false,
                 per_iteration: false,
                 is_type: is_type(node.kind),
+                inherited: false,
             });
         }
     }

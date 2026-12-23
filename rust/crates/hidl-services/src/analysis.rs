@@ -9,6 +9,7 @@ mod catalogue;
 mod completion;
 pub mod design;
 pub mod designer;
+mod family;
 pub mod features;
 pub mod knowledge;
 pub mod preview;
@@ -340,14 +341,17 @@ impl Analysis {
             return Ok(result);
         };
         result.extend(self.world_references_of(symbol.file.path(&self.db), symbol.span));
+        let family = self.family(symbol);
         for &source in self.workspace.files(&self.db).values() {
             // Whoever uses it names it somewhere.
-            if !source.text(&self.db).contains(&symbol.name) {
+            if !source.text(&self.db).contains(&family[0].name) {
                 continue;
             }
             let links = queries::links(&self.db, source);
-            result.extend(links.references(&self.db, source, &symbol));
-            self.member_references(source, &symbol, links, &mut result);
+            for symbol in &family {
+                result.extend(links.references(&self.db, source, symbol));
+            }
+            self.member_references(source, &family, links, &mut result);
         }
         result.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
         result.dedup();

@@ -314,6 +314,14 @@ impl Vm {
                 expected,
                 actual,
             },
+            Reason::Object { given, .. } => Reason::Field {
+                class: class.name.clone(),
+                field: name.into(),
+                declared: program.mir().spelled(*ty),
+                given,
+                expected: *ty,
+                actual: Type::Dynamic,
+            },
             why => why,
         })
     }
@@ -350,7 +358,7 @@ impl Vm {
             }
             (Value::Object(h), Value::Text(k)) => {
                 self.check_field(h, k.as_str(), &value)?;
-                self.heap.set_field(h, k.as_str(), value)?;
+                self.set_member(h, k.as_str(), value)?;
             }
             (Value::Map(h), Value::Text(k)) => {
                 self.heap.map_insert(h, k.as_str(), value)?;

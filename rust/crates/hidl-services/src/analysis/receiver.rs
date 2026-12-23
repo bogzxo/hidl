@@ -22,9 +22,20 @@ enum Ty {
     Name(String),
     /// `this`, in the declaration at a node of the file.
     This(NodeId),
+    /// `base`, in the class at a node of the file.
+    Base(NodeId),
     /// An object without a type, by the node of its body.
     Object(NodeId),
     World(world::Member),
+}
+
+/// Where the members of a declaration are asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum From {
+    Inside,
+    Outside,
+    /// In a class that builds on it.
+    Above,
 }
 
 /// A member of a type of the language.
@@ -658,10 +669,26 @@ impl<'a> Reader<'a> {
             })
     }
 
+    /// The class that the one at a node builds on.
+    fn base(&self, class: NodeId) -> Option<(Source, NodeId)> {
+        let written = self.children(class).filter(|&(_, kind)| kind == N::Type);
+        written
+            .filter_map(|(ty, _)| self.type_declaration(self.spelled(ty)))
+            .find(|&(file, id)| queries::parse(&self.app.db, file).ast.nodes[id].kind == N::Class)
+    }
+
     fn named(&mut self, name: &str, id: NodeId) -> Option<Ty> {
         let byte = self.ast.nodes[id].span.start;
         match name {
             "this" => return self.this(id),
+            "base" => {
+                let class = self.this(id);
+                if let Some(Ty::This(class)) = class
+                    && self.base(class).is_some()
+                {
+                    return Some(Ty::Base(class));
+                }
+            }
             "it" => return self.implicit(id),
             _ => {}
         }
@@ -925,8 +952,13 @@ impl<'a> Reader<'a> {
                 {
                     out = self.members(&Ty::Value(ty.to_owned()), byte)?;
                 } else {
-                    self.fields(id, true, &mut out);
+                    self.fields(id, From::Inside, &mut out);
                 }
+            }
+            &Ty::Base(class) => {
+                let (file, id) = self.base(class)?;
+                Reader::new(self.app, file, self.steps).fields(id, From::Above, &mut out);
+                out.retain(|entry| entry.kind == CompletionKind::Function);
             }
             Ty::Name(name) if matches!(name.as_str(), "quat" | "mat4") => {
                 let table = if name == "quat" { QUAT } else { MAT4 };
@@ -985,7 +1017,7 @@ impl<'a> Reader<'a> {
                 return Some(vec![]);
             }
             let mut out = Vec::new();
-            Reader::new(self.app, file, self.steps).fields(id, false, &mut out);
+            Reader::new(self.app, file, self.steps).fields(id, From::Outside, &mut out);
             return Some(out);
         }
         let is_3d = self.app.is_3d();
@@ -1009,7 +1041,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The members a declaration has, its bases and what `extend` adds to it. The nearest one of a name counts.
-    fn fields(&mut self, id: NodeId, inside: bool, out: &mut Vec<Entry>) {
+    fn fields(&mut self, id: NodeId, from: From, out: &mut Vec<Entry>) {
         let Some(left) = self.steps.checked_sub(1) else {
             return;
         };
@@ -1022,7 +1054,12 @@ impl<'a> Reader<'a> {
         let mut bases = Vec::new();
         for (part, kind) in parts {
             match kind {
-                N::Access => public = self.spelled(part).starts_with("public"),
+                N::Access => {
+                    let word = self.spelled(part);
+                    public = word.starts_with("public")
+                        || from == From::Above && word.starts_with("internal");
+                }
+                N::Parameter if from == From::Above => {}
                 N::Type => bases.push(self.spelled(part)),
                 N::Function if self.operator(part) == "on" => {}
                 N::Field
@@ -1033,7 +1070,7 @@ impl<'a> Reader<'a> {
                 | N::Function
                 | N::Event
                 | N::Parameter
-                    if public || inside =>
+                    if public || from == From::Inside =>
                 {
                     let known = self.name(part);
                     if out.iter().all(|entry| Some(entry.label.as_str()) != known) {
@@ -1070,7 +1107,7 @@ impl<'a> Reader<'a> {
             let Some((file, id)) = self.type_declaration(base) else {
                 continue;
             };
-            Reader::new(self.app, file, self.steps).fields(id, false, out);
+            Reader::new(self.app, file, self.steps).fields(id, From::Above, out);
         }
     }
 
@@ -1292,29 +1329,27 @@ impl Analysis {
         named.into_iter().find_map(|id| reader.meant(id))
     }
 
-    /// Where a file writes the name of `symbol` and means it, apart from the places in `known`.
+    /// Where a file writes the name of `symbols` and means one of them, apart from the places in `known`.
     pub(super) fn member_references(
         &self,
         file: Source,
-        symbol: &Symbol,
+        symbols: &[Symbol],
         known: &semantic::Links,
         out: &mut Vec<Location>,
     ) {
-        if !file.text(&self.db).contains(&symbol.name) {
-            return;
-        }
         let mut reader = Reader::new(self, file, MOST_STEPS);
         for id in 0..reader.ast.nodes.len() {
-            if reader.name(id) != Some(&symbol.name) {
+            if reader.name(id) != Some(&symbols[0].name) {
                 continue;
             }
             let Some(span) = reader.ast.nodes[id].name else {
                 continue;
             };
             if !known.starts_at(span.start)
-                && reader
-                    .meant(id)
-                    .is_some_and(|found| found.file == symbol.file && found.span == symbol.span)
+                && reader.meant(id).is_some_and(|found| {
+                    let same = |one: &Symbol| found.file == one.file && found.span == one.span;
+                    symbols.iter().any(same)
+                })
             {
                 out.push(queries::location(&self.db, file, span));
             }

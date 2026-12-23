@@ -33,6 +33,13 @@ types.md	Declarations	match	strict	pass	-	-	landed=int:100|light=int:5|blocked=i
 types.md	Declarations	behavior	strict	pass	-	-	seen=int:7|left=int:93	@
 types.md	Declarations	types	strict	pass	-	-	pair.first=int:2|pair.second=int:4	@
 types.md	Declarations	missing_case	strict	check	T006	match	says=held	@
+types.md	Declarations	base_values	script	pass	-	-	order=int:123|name=text:rope|legs=int:3	var log = 0; func mark(n: int): int { log = log * 10 + n; n } open class A(name: text, legs: int = 4) { public: var first = mark(1); var second = mark(2); func called(): text => name; func count(): int => legs; } class B(name: text): A(name, legs: 3) { public: var third = mark(3); } let one = B("rope"); let order = log; let name = one.called(); let legs = one.count();
+types.md	Declarations	base_replaced	script	pass	-	-	above=text:bab|there=text:b|listed=text:b	open class A { public: open func own(): text => "a"; func text(): text => own(); } class B: A { public: override func own(): text => "b"; func all(): text => $"{own()}{base.own()}{text()}"; } let above = B().all(); let any: A = B(); let there = any.own(); let list: list<A> = [B()]; let listed = list[0].text();
+types.md	Declarations	base_closed	script	check	T010	A@21	says=open	class A { } class B: A { }
+types.md	Declarations	base_by_accident	script	check	T010	own@78	says=override	open class A { public: open func own(): int => 1; } class B: A { public: func own(): int => 2; }
+types.md	Declarations	base_list	checked	check	T010	dogs@88	-	open class A { } class B: A { } func all(them: list<A>) { } func f(dogs: list<B>) { all(dogs); }
+types.md	Declarations	base_in_the_making	script	pass	-	-	seen=int:1|later=int:2	open class A { public: let seen = count(); open func count(): int => 1; } class B: A { public: var legs = 2; override func count(): int => legs; } let one = B(); let seen = one.seen; let later = one.count();
+types.md	Declarations	field_too_early	script	trap	V002	legs@65	entry=init|expected=int|actual=null	class A { let seen = count(); var legs = 2; func count(): int => legs; } let one = A();
 evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
 evaluation.md	Names, control and calls	shared_capture	script	pass	-	-	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
 evaluation.md	Names, control and calls	nested_capture	script	pass	-	-	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);

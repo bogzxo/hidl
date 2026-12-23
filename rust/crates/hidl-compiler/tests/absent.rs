@@ -19,38 +19,6 @@ fn says(source: &str, place: &str, says: &str) {
 }
 
 #[test]
-fn what_a_base_class_has_is_missed_where_the_class_begins() {
-    let base = "open class Enemy { public: var health: int = 3; func hurt(): int => 1; event died(); } class Bat: Enemy { public: ";
-    // Called, read without `this`, read by nobody, and through a value of unknown type.
-    for rest in [
-        "} func main() { println(Bat().hurt()); }",
-        "func left(): int => health; } func main() { println(Bat().left()); }",
-        "}",
-        "} func strike(it_is) { it_is.hurt(); }",
-    ] {
-        says(&format!("{base}{rest}"), "Enemy", "Bat doesn't get 'died', 'health' and 'hurt' from Enemy.");
-    }
-    let through = "open class A { func a(): int => 1; } abstract class B: A { func a(): int => 2; abstract func b(); } class C: B { func b() { } }";
-    says(through, "B", "C doesn't get 'a' from B");
-    let with_body = "interface Named { func name(): text => \"?\"; } class Bat: Named { }";
-    says(with_body, "Named", "Bat doesn't get 'name' from Named");
-}
-
-#[test]
-fn a_class_has_what_its_interface_asks_for() {
-    let source = "interface Named { func name(): text; } class Bat: Named { }";
-    says(source, "Named", "Named asks for 'name', which Bat doesn't have.");
-    let source = "interface Named { func name(): text; } abstract class Beast: Named { } class Bat: Beast { func name(): text => \"bat\"; }";
-    assert_eq!(errors(source, TypingMode::Strict), []);
-}
-
-#[test]
-fn a_class_in_the_place_of_the_one_it_builds_on() {
-    let source = "abstract class Shape { abstract func area(): float; } class Square: Shape { override func area(): float => 4.0; } func f(s: Shape): float => s.area(); func main() { f(Square()); }";
-    says(source, "Square()", "Expected Shape, found Square. One class in the place of another isn't there yet.");
-}
-
-#[test]
 fn default_values_methods_of_structs_computed_members_and_in() {
     let default = "Default values for the parameters of a function aren't there yet.";
     says("func f(a: int, b: int = 2): int => a - b;", "2", default);

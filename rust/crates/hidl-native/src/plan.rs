@@ -126,6 +126,8 @@ pub struct ClassPlan {
     pub fields: Vec<Option<Ty>>,
     /// Slots of a finished instance: its fields, then its methods.
     pub slots: usize,
+    /// The class and those it builds on, the nearest first.
+    pub line: Vec<u32>,
 }
 /// A shape: the names of its fields in declared order, and their types where
 /// compiled code can hold them.
@@ -315,6 +317,7 @@ impl Layouts {
             out.classes.push(ClassPlan {
                 fields: fields.collect(),
                 slots: c.fields.len() + c.methods.len(),
+                line: mir.line(c.id).collect(),
             });
         }
         out.globals = mir.globals.values().map(|g| out.ty(g.ty)).collect();
@@ -1912,7 +1915,14 @@ impl Shared<'_> {
                 Func(t) => self.call(plan, *t, &inst.args[1..], results),
                 Method { class, index, .. } => {
                     let t = self.method(*class, *index);
-                    self.call(plan, t, &inst.args[1..], results)
+                    let kind = self.call(plan, t, &inst.args[1..], results)?;
+                    // It may be the function of a class that builds on this one.
+                    for t in self.mir.replacements(*class, *index) {
+                        if self.call(plan, t, &inst.args[1..], results)? != kind {
+                            return Err("a function that another class replaces with a different result".into());
+                        }
+                    }
+                    Ok(kind)
                 }
                 Core(path) => self.core(path, &inst.args[1..], plan),
                 k => Err(format!("call of {}", describe(k))),

@@ -283,10 +283,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                 frame: frame_idx,
                 index,
             };
+            let file = if b.inherited { &res.files[b.site.file] } else { file };
             let n = &file.ast.nodes[b.node];
             match n.kind {
                 N::Function => {
-                    if let Some(&target_frame) = node_to_frame.get(&(frame.file, b.node)) {
+                    if let Some(&target_frame) = node_to_frame.get(&(b.site.file, b.node)) {
                         slot_to_fn_frame.insert(slot, target_frame);
                     }
                     if is_thread_node(file, b.node) {

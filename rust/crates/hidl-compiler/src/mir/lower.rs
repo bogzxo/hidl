@@ -31,8 +31,8 @@ struct Items {
     /// Files checked under `typing: checked` or `strict`. The others keep the
     /// dynamic behaviour of every list `Element::parse` has no name for.
     typed: Vec<bool>,
-    /// Classes whose instances are fully described by their layout: no
-    /// subclass can stand in, and the host adds no members of its own.
+    /// Classes whose instances are described by their layout. The host adds
+    /// members of its own to the others.
     classes: BTreeSet<u32>,
 }
 impl Items {
@@ -85,6 +85,10 @@ struct Context<'r, 's> {
     known: BTreeSet<FnId>,
     inferring: BTreeSet<FnId>,
     class_cells: BTreeMap<FnId, Cell>,
+    /// What gives an object of a class that builds on this one what it has from there.
+    begins: BTreeMap<FnId, FnId>,
+    /// The functions that a class calls with `base.`, and the class that has them.
+    called: BTreeSet<(u32, String)>,
     extensions: BTreeMap<FnId, Vec<FnId>>,
     extension_receivers: BTreeMap<FnId, Cell>,
     active_defaults: BTreeSet<(usize, NodeId)>,
@@ -107,6 +111,22 @@ impl Context<'_, '_> {
         if !name.is_empty() && !self.module.host_functions.iter().any(|n| n == name) {
             self.module.host_functions.push(name.to_owned());
         }
+    }
+
+    /// Where a class is declared.
+    pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
+        self.class_ids.iter().find(|(_, id)| **id == class).map(|(&place, _)| place)
+    }
+
+    /// The member of this name that a class declares, or the nearest one below it.
+    pub(super) fn declared(&self, class: u32, name: &str) -> Option<(usize, NodeId)> {
+        self.module.line(class).find_map(|class| {
+            let (file, node) = self.class_place(class)?;
+            let source = &self.res.files[file];
+            let nodes = &source.ast.nodes;
+            let named = |&&c: &&NodeId| nodes[c].name.and_then(|s| s.text(source.source)) == Some(name);
+            nodes[node].children.iter().find(named).map(|&c| (file, c))
+        })
     }
 
     pub(super) fn class_field_slot(&self, class_id: u32, name: &str) -> Option<(u16, Type)> {
@@ -151,11 +171,11 @@ impl Context<'_, '_> {
                     N::Class => {
                         let cid = self.module.classes.len() as u32;
                         let can_be_built_on = ["open", "abstract"];
-                        let sealed = !can_be_built_on.iter().any(|w| crate::absent::has_word(&file.ast, n, w));
+                        let sealed = !can_be_built_on.iter().any(|w| crate::bases::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
-                        } else if sealed {
+                        } else {
                             self.items.classes.insert(cid);
                         }
                         self.module.classes.push(ClassLayout {
@@ -164,6 +184,7 @@ impl Context<'_, '_> {
                             fields: Vec::new(),
                             methods: Vec::new(),
                             sealed,
+                            base: None,
                         });
                     }
                     N::Enum | N::Union => {
@@ -178,6 +199,11 @@ impl Context<'_, '_> {
                     _ => {}
                 }
             }
+        }
+
+        for (&place, &id) in &self.class_ids {
+            let base = crate::bases::chain(&self.res.files, place).first().copied();
+            self.module.classes[id as usize].base = base.and_then(|base| self.class_ids.get(&base)).copied();
         }
 
         // Pass 2: populate field layouts, event sets, and enum variant tags/payload types.
@@ -296,6 +322,19 @@ impl Context<'_, '_> {
                 }
             }
         }
+        // The slots of a class begin with those of the one it builds on, so code for that one fits both.
+        let own: Vec<_> = self.module.classes.iter().map(|class| class.fields.clone()).collect();
+        let events = self.class_events.clone();
+        for id in 0..own.len() as u32 {
+            let below: Vec<u32> = self.module.line(id).skip(1).collect();
+            for &base in &below {
+                let fields = own[base as usize].iter().cloned();
+                self.module.classes[id as usize].fields.splice(0..0, fields);
+                if let Some(events) = events.get(&base) {
+                    self.class_events.entry(id).or_default().extend(events.iter().cloned());
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -382,6 +421,8 @@ pub(crate) fn lower_symbols(
         known: BTreeSet::new(),
         inferring: BTreeSet::new(),
         class_cells: BTreeMap::new(),
+        begins: BTreeMap::new(),
+        called: BTreeSet::new(),
         extensions: BTreeMap::new(),
         extension_receivers: BTreeMap::new(),
         active_defaults: BTreeSet::new(),
@@ -685,7 +726,7 @@ impl Context<'_, '_> {
                 span: node.span,
             };
             self.owners.insert((frame.file, frame.owner), id);
-            for (index, b) in frame.slots.iter().enumerate() {
+            for (index, b) in frame.slots.iter().enumerate().filter(|(_, b)| !b.inherited) {
                 self.slots
                     .insert((frame.file, b.node), Slot { frame: i, index });
             }
@@ -802,6 +843,7 @@ impl Context<'_, '_> {
             self.module.functions.push(f);
         }
         self.link_class_extensions();
+        self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
             self.module.initializers.push(id);
@@ -952,7 +994,10 @@ impl Context<'_, '_> {
                 && let Some(&last) = node.children.last()
             {
                 let end = &file.ast.nodes[last];
-                exit = if end.kind == N::Block {
+                exit = if node.kind == N::Class {
+                    // The bracket behind its members.
+                    Span { start: node.span.end.saturating_sub(1), end: node.span.end }
+                } else if end.kind == N::Block {
                     end.children
                         .last()
                         .map(|&id| &file.ast.nodes[id])
@@ -1201,9 +1246,8 @@ impl Body<'_, '_, '_> {
     fn read(&mut self, slot: Slot, s: Span) -> Result<Value> {
         let value = self.read_slot(slot, s)?;
         if self.builder.ty(value)? == Type::Dynamic {
-            let file = self.cx.res.frames[slot.frame].file;
-            let node = self.cx.res.binding(slot).node;
-            self.declared_present(value, file, node);
+            let binding = self.cx.res.binding(slot);
+            self.declared_present(value, binding.site.file, binding.node);
         }
         Ok(value)
     }

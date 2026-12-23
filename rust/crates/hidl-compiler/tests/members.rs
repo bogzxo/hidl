@@ -11,7 +11,8 @@ class Door(width: f32) {
 extend Door { func close(): f32 => 0.0; }
 abstract class Machine { }
 class Lift : Machine { var floor: int = 0; }
-open class Vehicle { var speed: f32 = 0.0; }
+open class Vehicle { var speed: f32 = 0.0; func stop() { } }
+class Van : Vehicle { var load: f32 = 0.0; }
 behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
 struct Hit { at: vec3, force: f32 = 1.0 }
@@ -41,7 +42,7 @@ fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
     // The same text is a dynamic member access anywhere else, but a class or a
     // behaviour has what it declares.
     let loose = errors(&body, TypingMode::Loose).1;
-    let declared = matches!(ty, "Door" | "Walker");
+    let declared = matches!(ty, "Door" | "Walker" | "Van" | "Vehicle");
     assert_eq!(loose.len(), usize::from(declared), "{body} {loose:?}");
     let dynamic = body.replace(&format!("it_is: {ty}"), "it_is: dynamic");
     let dynamic = errors(&dynamic, TypingMode::Checked).1;
@@ -96,6 +97,8 @@ fn the_message_says_what_there_is_instead() {
         ("list<int>", "contains", "It has length, len, push, pop, remove, map and filter."),
         ("vec2", "z", "It has x and y."),
         ("Door", "zz", "It has angle, opened, open and close."),
+        ("Van", "zz", "It has speed, stop and load."),
+        ("Vehicle", "load", "It has speed and stop."),
         ("Walker", "zz", "It has speed, steps, stepped and walk."),
         ("Gear", "speed", "'match' reads what a case holds."),
     ] {
@@ -142,9 +145,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         ("Door", "it_is.open() + it_is.angle + it_is.close(); it_is.opened += (n: int) => {}"),
         ("Door", "it_is.angle = 1.0; it_is.angle += 2.0"),
         ("Walker", "it_is.steps += 1; it_is.walk(); it_is.speed; it_is.stepped += (n: int) => {}"),
-        // The base, a subclass or the host may add members
-        ("Lift", "it_is.anything"),
-        ("Vehicle", "it_is.anything()"),
+        ("Van", "it_is.load + it_is.speed; it_is.stop()"),
         // Any key may be in an object
         ("dynamic", "it_is.anything.remove_at(1)"),
         ("list", "it_is.remove_at(1)"),

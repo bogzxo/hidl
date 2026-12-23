@@ -210,6 +210,8 @@ pub struct ClassLayout {
     pub fields: Vec<(String, Type)>,
     pub methods: Vec<(String, FnId)>,
     pub sealed: bool,
+    /// The class it builds on. Its own fields and methods stand behind those of that one.
+    pub base: Option<u32>,
 }
 
 /// Variant metadata for an integer-tagged `enum` or `union`.
@@ -268,6 +270,31 @@ pub struct Module {
     pub twins: std::collections::BTreeMap<FnId, FnId>,
 }
 impl Module {
+    /// A class and those below it, up to the one that builds on nothing.
+    pub fn line(&self, class: u32) -> impl Iterator<Item = u32> + '_ {
+        let below = |&id: &u32| self.classes.get(id as usize)?.base;
+        // The compiler refuses circles, and a file with one doesn't hang.
+        std::iter::successors(Some(class), below).take(self.classes.len().max(1))
+    }
+    /// The class that this one builds on.
+    pub fn base_of(&self, class: u32) -> Option<u32> {
+        self.line(class).nth(1)
+    }
+    /// Whether an object of one class is one of the other too.
+    pub fn is_a(&self, class: u32, base: u32) -> bool {
+        class == base || self.line(class).any(|id| id == base)
+    }
+    /// Whether other classes build on this one.
+    pub fn is_base(&self, class: u32) -> bool {
+        self.classes.iter().any(|other| other.base == Some(class))
+    }
+    /// What the classes that build on this one have in the place of one of its methods.
+    pub fn replacements(&self, class: u32, method: usize) -> impl Iterator<Item = FnId> + '_ {
+        let own = self.classes.get(class as usize).and_then(|class| class.methods.get(method));
+        let above = self.classes.iter().filter(move |other| other.id != class && self.is_a(other.id, class));
+        let methods = above.flat_map(|other| &other.methods);
+        methods.filter(move |(name, id)| own.is_some_and(|(own, was)| name == own && id != was)).map(|&(_, id)| id)
+    }
     /// How a script writes a type, for messages.
     pub fn spelled(&self, ty: Type) -> String {
         match ty {

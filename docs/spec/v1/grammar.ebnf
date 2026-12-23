@@ -37,7 +37,7 @@ case = name [ parameters ] ;
 class = [ 'open' | 'abstract' ] 'class' name [ generics ] [ parameters ] [ bases ] members ;
 interface = 'interface' name [ generics ] [ bases ] members ;
 extension = 'extend' type members ;
-bases = ':' type { ',' type } ;
+bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
 member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | 'event' name parameters ';' ) ;
 
