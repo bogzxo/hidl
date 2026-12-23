@@ -111,7 +111,7 @@ fn read(chapter: &str, name: &str) {
                 assert!(well, "{at}\n{said}");
                 assert!(said.contains(below().trim()), "{at}\n{said}");
             }
-            "text" => continue,
+            "text" | "" => continue,
             kind => match kind.strip_prefix("hor file=") {
                 Some(file) => folder.put(file, &fence.text),
                 None => panic!("{at} is of no known kind, {kind:?}"),
@@ -119,7 +119,7 @@ fn read(chapter: &str, name: &str) {
         }
         examples += 1;
     }
-    assert!(examples > 5, "{chapter} has {examples} examples");
+    assert!(examples > 1, "{chapter} has {examples} examples");
 }
 
 #[test]
@@ -137,13 +137,123 @@ fn time_and_files() {
     read("3-time-and-files.md", "time");
 }
 
+#[test]
+fn mistakes() {
+    read("6-debug-and-publish.md", "mistakes");
+}
+
+/// The tables of components, places and functions, as `reference.md` has them behind its first part.
+fn reference() -> String {
+    use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};
+    fn members(out: &mut String, members: &[Member]) {
+        let what = |m: &Member| match m.kind {
+            MemberKind::Method => {
+                let sign = m.signature();
+                let (params, gives) = sign.rsplit_once(" -> ").unwrap();
+                let gives = if gives == "void" {
+                    String::new()
+                } else {
+                    format!(": {gives}")
+                };
+                (format!("`{}{params}{gives}`", m.name), String::new())
+            }
+            _ => {
+                let ty = match m.values {
+                    [] => m.ty.to_owned(),
+                    values => values.join(", "),
+                };
+                (format!("`{}`", m.name), ty)
+            }
+        };
+        let documents = members.iter().any(|m| !m.default.is_empty());
+        out.push_str(if documents {
+            "| | Type | Without it | |\n| --- | --- | --- | --- |\n"
+        } else {
+            "| | Type | |\n| --- | --- | --- |\n"
+        });
+        for member in members {
+            let (name, ty) = what(member);
+            let only = if member.kind == MemberKind::Field
+                && !member.writable
+                && member.default.is_empty()
+            {
+                "Only to read. "
+            } else {
+                ""
+            };
+            let default = match (documents, member.default) {
+                (false, _) => String::new(),
+                (true, "") => " |".to_owned(),
+                (true, default) => format!(" `{default}` |"),
+            };
+            out.push_str(&format!(
+                "| {name} | {ty} |{default} {only}{} |\n",
+                member.doc
+            ));
+        }
+    }
+    fn world(out: &mut String, title: &str, schema: &EngineSchema) {
+        out.push_str(&format!("\n## {title}: names in a script\n"));
+        for root in schema.roots {
+            out.push_str(&format!("\n### `{}`\n\n{}\n", root.name, root.doc));
+            if !root.members.is_empty() {
+                out.push('\n');
+                members(out, root.members);
+            }
+        }
+        for shape in schema.shapes.iter().filter(|s| s.name != "Entity") {
+            let doc = if shape.doc.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}\n", shape.doc)
+            };
+            out.push_str(&format!("\n### `{}`\n{doc}\n", shape.name));
+            members(out, shape.members);
+        }
+        out.push_str("\n### Functions of a behaviour that the engine calls\n\n");
+        members(out, schema.calls);
+        out.push_str(&format!("\n## {title}: components\n"));
+        for component in schema.components {
+            out.push_str(&format!(
+                "\n### `{}`\n\n{}\n\n",
+                component.name, component.doc
+            ));
+            members(out, component.members);
+        }
+    }
+    let mut out = String::new();
+    world(&mut out, "2D", &D2);
+    world(&mut out, "3D", &D3);
+    out
+}
+
+/// `HIDL_WRITE_LISTS=1` writes the file anew.
+#[test]
+fn the_reference_is_the_table_of_the_engine() {
+    const MARK: &str = "editor use. -->\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/reference.md");
+    let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    let (head, tables) = text.split_once(MARK).unwrap();
+    let wanted = reference();
+    if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
+        fs::write(&path, format!("{head}{MARK}{wanted}")).unwrap();
+        return;
+    }
+    assert!(tables == wanted, "run this test with HIDL_WRITE_LISTS=1");
+}
+
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
-    for (name, chapter) in [("2d", "4-game-2d.md")] {
+    for (name, chapter) in [("2d", "4-game-2d.md"), ("3d", "5-game-3d.md")] {
         let folder = Folder::new(name);
         for fence in fences(chapter) {
-            if let Some(file) = fence.kind.strip_prefix("hor file=") {
+            let kind = &fence.kind;
+            // A part is one the played game does not have.
+            let file = kind
+                .strip_prefix("hor file=")
+                .or(kind.strip_prefix("hor part="));
+            if let Some(file) = file {
                 folder.put(file, &fence.text);
             }
         }

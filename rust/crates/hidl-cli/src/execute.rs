@@ -297,6 +297,9 @@ fn install(
 ) -> Result<Vm, String> {
     let mut vm = Vm::from_shared_arc(program.clone(), limits).map_err(|e| e.to_string())?;
     hidl_std::install(&mut vm, capabilities).map_err(|e| format!("install core+ui: {e:?}"))?;
+    // `max(a, b)`, `clamp(..)` and the like, as in a game.
+    let math = vm.bindings_mut().install_math();
+    math.map_err(|e| format!("install math: {e:?}"))?;
     Ok(vm)
 }
 

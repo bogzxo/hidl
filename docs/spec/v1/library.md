@@ -423,3 +423,41 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `ffi.library_functions(library: Library)` | list | The functions of a plugin, as `{ name, doc, params, result }`. Needs ffi. |
 | `ffi.library_has(library: Library, function: text)` | bool | Whether a plugin has a function. Needs ffi. |
 | `ffi.library_close(library: Library)` | unit | Close a plugin handle. Needs ffi. |
+
+## Numbers, vectors and rotations
+
+These need no module either.
+
+| Call | Gives | What it does |
+| --- | --- | --- |
+| `abs(x: number)` | number | The number without its sign. An `int` stays an `int`. |
+| `min(a: number, b: number)` | number | The smaller of two numbers. Two `int` give an `int`. |
+| `max(a: number, b: number)` | number | The larger of two numbers. Two `int` give an `int`. |
+| `clamp(x: number, lo: number, hi: number)` | number | The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped. |
+| `lerp(a: number, b: number, t: number)` | float | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
+| `move_toward(current: number, target: number, delta: number)` | float | A step from `current` to `target` by at most `delta`, which stops exactly there. |
+| `floor(x: number)` | float | The next whole number down. |
+| `ceil(x: number)` | float | The next whole number up. |
+| `round(x: number)` | float | The nearest whole number. A half goes away from zero. |
+| `sqrt(x: number)` | float | The square root. |
+| `sin(x: number)` | float | The sine of an angle in radians. |
+| `cos(x: number)` | float | The cosine of an angle in radians. |
+| `tan(x: number)` | float | The tangent of an angle in radians. |
+| `atan2(y: number, x: number)` | float | The angle in radians of the direction `(x, y)`. `y` comes first. |
+| `vec2(x: float, y: float)` | vec2 | A vector of two numbers. |
+| `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |
+| `vec4(x: float, y: float, z: float, w: float)` | vec4 | A vector of four numbers. |
+| `ivec2(x: int, y: int)` | ivec2 | A vector of two whole numbers. |
+| `len(value)` | int | How many items a list has, or characters a text. |
+| `slerp(from: quat, to: quat, t: float)` | quat | The rotation between two at `t`, which turns at an even speed. |
+| `nlerp(from: quat, to: quat, t: float)` | quat | The rotation between two at `t`. It costs less than `slerp`, and its speed isn't quite even. |
+| `rotate_vec3(rotation: quat, v: vec3)` | vec3 | The vector turned by a rotation. The same as `rotation * v`. |
+| `transform_point(m: mat4, point: vec3)` | vec3 | The point moved, turned and scaled by a matrix. |
+| `transform_vector(m: mat4, v: vec3)` | vec3 | The vector turned and scaled by a matrix, but not moved. |
+| `transpose(m: mat4)` | mat4 | The matrix with its rows as columns. |
+| `inverse(of)` | dynamic | What undoes a `quat` or a `mat4`. |
+| `normalize(v)` | dynamic | The same direction with a length of one, of a vector or a `quat`. |
+| `dot(a, b)` | float | The dot product of two vectors of one size, or of two `quat`. |
+| `cross(a: vec3, b: vec3)` | vec3 | The cross product of two `vec3`. For two `vec2` it is one number, the Z of that. |
+| `length(v)` | float | How long a vector is. |
+| `distance(a, b)` | float | How far two points are from each other. |

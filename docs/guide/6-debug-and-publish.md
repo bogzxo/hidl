@@ -1,0 +1,97 @@
+# 6. Finding mistakes, and giving the game away
+
+## Look at a value
+
+`println` works in a game as it does anywhere. Hex shows it below the game, and
+it can print anything: a struct, a list, an entity.
+
+```hor run
+struct Item { name: text, price: int }
+
+func main() {
+    let bag = [Item { name: "rope", price: 4 }];
+    println($"the bag is {bag}");
+}
+```
+```text
+the bag is [Item { name: "rope", price: 4 }]
+```
+
+## Stop and look around
+
+Click to the left of a line in Hex, or press F9, and the game stops when it
+gets there. You see every variable, you can open what is inside of it, and
+change it. The picture stays where it is, and the game goes on when you say so.
+
+| Key | What it does |
+| --- | --- |
+| F5 | Starts the game, or goes on |
+| Shift+F5 | Ends it |
+| F9 | A breakpoint at this line, or none |
+| F10 | The next line |
+| F11 | Into the function that is called here |
+| Shift+F11 | Out of this function |
+| Alt+F10 | One line **back** |
+
+With a right click a breakpoint gets a condition such as `this.lives == 1`, or a
+text to print without stopping.
+
+The last key is worth a try. Hex remembers what the game did. If something is
+wrong you don't have to start again and hope that it happens once more: go back
+to the moment before, look, and go forwards again.
+
+## When a script fails
+
+If a function fails, the console names the file, the line and the reason, and
+the game goes on without that call. Put the mistake right, save, and the running
+game has the new script.
+
+What happens to the values when you save:
+
+- Fields keep their values. A new one gets the value that stands in the script.
+- A function that waits in an `await` finishes the way it began, and the next
+  call is the new one.
+- If the new text has a mistake, the game keeps the old script and Hex shows
+  the mistake.
+
+`on reload(old) { ... }` runs after such a change, if you need to work something out
+again.
+
+## Let the machine check
+
+Rules that must hold can stand in tests, as in
+[chapter 3](3-time-and-files.md#tests). Keep what a rule needs in functions that
+only take values, then a test doesn't need a game:
+
+```hor run
+func hurt(lives: int, damage: int): int => max(lives - damage, 0);
+
+func test_nobody_has_less_than_no_lives(): bool => hurt(1, 5) == 0;
+
+func main() { println(hurt(3, 1)); }
+```
+```text
+2
+```
+
+`typing: strict` in `project.hor` asks for a type everywhere and for a check
+before you use what may be `null`. That is worth it for a game that grows.
+
+## Give it away
+
+In Hex open the scene and press **Publish…**. You choose the systems and get a
+folder for each, with the game, its files and nothing of Hex. Scripts are turned
+into machine code on the way.
+
+A program without a scene becomes one file:
+
+```
+hidl build . --release -o shop
+```
+
+## Where to go from here
+
+- The [reference](reference.md) lists the components and what each field does.
+  Hex shows the same help while you write.
+- The samples in Hex, under **New Project**, are whole games to take apart.
+- The [specification](../spec/v1/README.md) has the exact rules.

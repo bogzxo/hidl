@@ -64,7 +64,8 @@ func main() {
     println(7 / 2.0);
     println(7 as float / 2.0);
     println(3.9 as int);
-    println(math.sqrt(2.0));
+    println(max(4, 9));
+    println(math.pow(2.0, 10.0));
 }
 ```
 ```text
@@ -73,12 +74,14 @@ func main() {
 3.5
 3.5
 3
-1.4142135623730951
+9
+1024
 ```
 
 Two whole numbers divide to a whole number, as in C. Between number types you
-convert with `as`. `math` holds the usual functions, and the
-[library](../spec/v1/library.md) lists them all.
+convert with `as`. `min`, `max`, `clamp`, `abs`, `sqrt`, `sin` and their
+relatives are always there. The [library](../spec/v1/library.md) lists them and
+many more.
 
 ## Functions
 

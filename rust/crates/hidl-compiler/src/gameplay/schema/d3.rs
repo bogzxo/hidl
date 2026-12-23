@@ -188,7 +188,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "",
                 ),
                 field("size", "vec3", "(1, 1, 1)", "Metres along X, Y and Z."),
-                field("material", "text", "\"putty\"", "Name of a prototype material."),
+                field("material", "text", "\"putty\"", "`slate`, `putty`, `orange`, `red`, `blue` or `glass`."),
                 field("collide", "bool", "true", "Whether it gets a static collider."),
                 field("steps", "int", "8", "Of stairs."),
                 field("sides", "int", "32", "Of everything round."),

@@ -260,7 +260,7 @@ fn a_recording_leaves_math_out() {
         }
     }
     let program = Rc::new(in_profile(
-        "func go(x: f32): f32 { sign(x); sqrt(x) }",
+        "func go(x: f32): f32 { destroy(x); sqrt(x) }",
         Profile::Dev,
     ));
     let jit = JitModule::compile(program.clone()).unwrap();
@@ -268,12 +268,12 @@ fn a_recording_leaves_math_out() {
         let mut vm = Vm::from_shared(program.clone(), Limits::default()).unwrap();
         prepare(&mut vm, true);
         vm.bindings_mut()
-            .install_stateless_effect("sign", &[("x", "f64")], "f64", |_, _, _| Ok(Value::Null))
+            .install_stateless_effect("destroy", &[("x", "f64")], "f64", |_, _, _| Ok(Value::Null))
             .unwrap();
         let seen = Shared::new(RefCell::new(Vec::new()));
         vm.bindings_mut().set_effect_interceptor(Seen(seen.clone()));
         assert!(!native || jit.install(&mut vm));
         assert_eq!(call(&mut vm, "go", &[f32(4.0)]).0.unwrap(), "f32 40000000");
-        assert_eq!(*seen.borrow(), ["sign"], "{native}");
+        assert_eq!(*seen.borrow(), ["destroy"], "{native}");
     }
 }

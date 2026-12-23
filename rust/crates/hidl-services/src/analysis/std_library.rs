@@ -452,6 +452,13 @@ mod tests {
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
         }
+        page += "\n## Numbers, vectors and rotations\n\nThese need no module either.\n\n\
+                 | Call | Gives | What it does |\n| --- | --- | --- |\n";
+        for [name, params, gives, doc] in crate::analysis::receiver::globals() {
+            // An example has no room in a cell.
+            let doc = doc.split("\n\n").next().unwrap_or_default();
+            page += &format!("| `{name}{params}` | {gives} | {doc} |\n");
+        }
         if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
             std::fs::write(place, &page).expect("the list");
         }
