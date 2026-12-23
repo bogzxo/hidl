@@ -2,13 +2,15 @@
 //! reporting a fault. Whatever makes it do so and wherever it is, everything
 //! that can be seen afterwards is what the interpreter alone leaves behind.
 use super::*;
+use hidl_compiler::mir::FnId;
 use hidl_runtime::vm::{Limits, Reason};
 
 pub(super) struct Development {
     pub(super) profile: Profile,
     pub(super) program: Rc<Program>,
     jit: JitModule,
-    image: LoadedAotImage,
+    /// None of a program for a debugger.
+    image: Option<LoadedAotImage>,
     /// Whether the host has the math functions of the prelude.
     pub(super) math: bool,
 }
@@ -16,25 +18,31 @@ pub(super) struct Development {
 impl Development {
     pub(super) fn new(program: Program) -> Self {
         let program = Rc::new(program);
-        let image = compile_aot_image(&program).unwrap().image_bytes;
+        let image = compile_aot_image(&program);
+        assert_eq!(image.is_err(), program.symbols().is_some());
         Self {
             profile: program.profile(),
             jit: JitModule::compile(program.clone()).unwrap(),
-            image: LoadedAotImage::from_bytes(&image).unwrap(),
+            image: image.ok().map(|i| LoadedAotImage::from_bytes(&i.image_bytes).unwrap()),
             math: false,
             program,
         }
     }
-    /// The interpreter, and machines running compiled code and an image.
+    /// The interpreter, and machines running compiled code and an image, or
+    /// compiled code again where there is none.
     pub(super) fn vms(&self, limits: Limits) -> [Vm; 3] {
         let make = || Vm::from_shared(self.program.clone(), limits).unwrap();
-        let shared = self.image.program().clone();
-        let mut vms = [make(), make(), Vm::from_shared_arc(shared, limits).unwrap()];
+        let shared = self.image.as_ref().map(|image| image.program().clone());
+        let third = shared.map_or_else(make, |p| Vm::from_shared_arc(p, limits).unwrap());
+        let mut vms = [make(), make(), third];
         for vm in &mut vms {
             prepare(vm, self.math);
         }
         assert!(self.jit.install(&mut vms[1]));
-        assert!(self.image.install(&mut vms[2]));
+        assert!(match &self.image {
+            Some(image) => image.install(&mut vms[2]),
+            None => self.jit.install(&mut vms[2]),
+        });
         vms
     }
 
@@ -74,6 +82,13 @@ impl Development {
             assert_eq!(other.frames.len(), expected.frames.len(), "{what}");
             for (a, b) in other.frames.iter().zip(&expected.frames) {
                 assert_eq!((a.0, a.1.len()), (b.0, b.1.len()), "{what}");
+                let symbols = self.program.symbols();
+                let locals = symbols.map(|s| s.locals(a.0.0, a.0.1));
+                for local in locals.iter().flat_map(|locals| locals.values()) {
+                    let register = local.reg as usize;
+                    let (a, b) = (&a.1[register], &b.1[register]);
+                    assert_eq!(a, b, "{what} {}", local.name);
+                }
                 for (register, (a, b)) in a.1.iter().zip(&b.1).enumerate() {
                     // Nothing reads the register any more.
                     let unused = a == "Null";
@@ -92,7 +107,7 @@ struct Seen {
     /// With the frames of every caller.
     fault: Option<Fault>,
     /// The paused frames and what is in their registers.
-    frames: Vec<(u32, Vec<String>)>,
+    frames: Vec<((FnId, u32), Vec<String>)>,
 }
 impl Seen {
     fn of(vm: &mut Vm, name: &str, args: &[Arg]) -> Self {
@@ -100,7 +115,7 @@ impl Seen {
         let frames = (0..vm.frames().len()).map(|i| {
             let registers = vm.registers(i).unwrap().iter();
             (
-                vm.frames()[i].pc,
+                (vm.frames()[i].function, vm.frames()[i].pc),
                 registers.map(|v| deep(vm, v, 3)).collect(),
             )
         });

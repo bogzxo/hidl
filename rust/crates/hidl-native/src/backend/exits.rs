@@ -407,7 +407,17 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let room = self.context(PTR, field::EXIT);
             let mut words = 0;
             let mut values = Vec::new();
-            for v in live.iter() {
+            let pc = offsets[exit.block.0 as usize] + exit.at as u32;
+            let mut kept = live.clone();
+            if let Some(symbols) = self.program.symbols() {
+                let locals = symbols.locals(self.id, pc);
+                let read: BTreeSet<u32> = locals.values().map(|local| local.reg).collect();
+                let shown = self.me.shown.iter();
+                shown
+                    .filter(|v| read.contains(&entry.homes[v.0 as usize]))
+                    .for_each(|&v| kept.insert(v));
+            }
+            for v in kept.iter() {
                 if let Some(kept) = self.keep(v, room, &mut words) {
                     values.push((entry.homes[v.0 as usize], kept, self.loose[v.0 as usize]));
                 }
@@ -415,7 +425,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             self.exit_table.words = self.exit_table.words.max(words);
             self.exit_table.exits.push(Exit {
                 function: self.id,
-                pc: offsets[exit.block.0 as usize] + exit.at as u32,
+                pc,
                 values,
             });
             let index = self.exit_table.exits.len() - 1;

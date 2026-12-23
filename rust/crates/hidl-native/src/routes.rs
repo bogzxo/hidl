@@ -123,8 +123,15 @@ impl Finder<'_> {
 }
 
 /// Find the routes of a function whose plan is complete otherwise. `passes`
-/// says of an instruction whether a route may go past it.
-pub fn find(f: &Function, plan: &FnPlan, order: &[Block], passes: impl Fn(Inst) -> bool) -> Paths {
+/// says of an instruction whether a route may go past it. A debugger reads the
+/// values `shown`.
+pub fn find(
+    f: &Function,
+    plan: &FnPlan,
+    order: &[Block],
+    shown: &BTreeSet<Value>,
+    passes: impl Fn(Inst) -> bool,
+) -> Paths {
     let mut out = Paths::default();
     if plan.dynamic.is_empty() {
         return out;
@@ -155,6 +162,7 @@ pub fn find(f: &Function, plan: &FnPlan, order: &[Block], passes: impl Fn(Inst) 
             .flat_map(|e| &e.args)
             .for_each(|&v| used(v));
     }
+    shown.iter().for_each(|v| finder.uses[v.0 as usize] += 1);
     for &b in order {
         let insts = &f.blocks[b].insts;
         let barrier: Vec<bool> = insts.iter().map(|&i| !passes(i)).collect();

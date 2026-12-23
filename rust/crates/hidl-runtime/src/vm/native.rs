@@ -130,13 +130,13 @@ pub(super) enum Entered {
 
 impl Vm {
     /// Run compiled functions natively from now on. Returns whether the tier
-    /// was accepted; code of another program is not. Neither is code for a
-    /// program with debug symbols, whose registers keep every local readable.
+    /// was accepted; code of another program is not.
     pub fn install_native(&mut self, tier: Arc<dyn NativeTier>) -> bool {
-        if self.program.symbols().is_some()
-            || self.current.is_some()
+        if self.current.is_some()
             || !(std::ptr::eq(tier.program(), &*self.program)
-                || tier.program().mir() == self.program.mir())
+                // Debug symbols come with registers of their own.
+                || tier.program().symbols().is_some() == self.program.symbols().is_some()
+                    && tier.program().mir() == self.program.mir())
         {
             return false;
         }
@@ -162,10 +162,7 @@ impl Vm {
     /// step counts or faults.
     pub fn compile_with(&mut self, compiler: Arc<dyn NativeCompiler>) {
         self.remove_native();
-        // Such a program is never handed over, see `install_native`.
-        if self.program.symbols().is_none() {
-            self.native.pending = Some(Pending::Wanted);
-        }
+        self.native.pending = Some(Pending::Wanted);
         self.native.compiler = Some(compiler);
     }
     /// Wait for the compiler, but not longer than `at_most`. Returns whether

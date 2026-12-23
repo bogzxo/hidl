@@ -1,4 +1,5 @@
 //! A program for a debugger, which keeps every variable readable.
+use super::exits::Development;
 use super::*;
 use hidl_compiler::{
     Slot,
@@ -144,5 +145,57 @@ fn a_place_tells_where_the_variables_are() {
         for (name, args) in calls {
             follow(&mut vm, name, &args);
         }
+    }
+}
+
+#[test]
+fn compiled_code_leaves_every_variable() {
+    let steps = "
+        class Box(of: int) { var size: int = of; func grow(): int { this.size += 1; this.size } }
+        func loops(n: int): int {
+            var a: int = 1;
+            var half: f32 = 0.5;
+            let box = Box(n);
+            let grow = box.grow;
+            for (i in 0..n) {
+                let twice = i * 2;
+                let old = a;
+                if (i % 2 == 0) { a = twice; } else { half = half * 0.5; let gone = old + 1; a = gone; }
+                let fun = (x: int) => x + 1;
+                a = a + box.grow() + 60 / (n - i);
+            }
+            let end = a / (n - 4);
+            end + 1
+        }";
+    let t = Development::new(debugged(steps));
+    t.sweep("loops", &[int(5)], 1, 1);
+    t.sweep("loops", &[int(4)], 1, 1);
+    let t = Development::new(debugged(exits::LEAVES));
+    for (name, args) in [
+        ("divide", vec![int(7), int(0)]),
+        ("caught", vec![int(4)]),
+        ("walk", vec![int(3), int(2)]),
+        ("follow", vec![int(3)]),
+        ("down", vec![int(5), int(0)]),
+        ("nested", vec![int(6)]),
+        ("lanes", vec![int(21), f32(0.25)]),
+        ("emptied", vec![int(5)]),
+    ] {
+        t.sweep(name, &args, 1, 1);
+    }
+    let mut t = Development::new(debugged(include_str!("../fixtures/games.hor")));
+    t.math = true;
+    for (name, args) in [
+        ("levels", vec![int(3)]),
+        ("out_of", vec![int(2)]),
+        ("units", vec![int(3)]),
+        ("loot", vec![int(4)]),
+        ("missing", vec![int(2)]),
+        ("literals", vec![int(2)]),
+        ("arms", vec![int(5)]),
+        ("unknown", vec![int(2)]),
+        ("write", vec![int(2)]),
+    ] {
+        t.sweep(name, &args, 1, 11);
     }
 }

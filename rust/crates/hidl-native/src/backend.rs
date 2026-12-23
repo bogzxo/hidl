@@ -624,7 +624,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             low.open_exits(rest[0]);
             rest = &rest[1..];
         }
-        low.paths = routes::find(f, me, &order, |i| low.passes(i));
+        low.paths = routes::find(f, me, &order, &me.shown, |i| low.passes(i));
         low.paths.named.retain(|&i| match &f.insts[i].op {
             Op::Effect(name) => mir.host_functions.contains(name),
             _ => false,

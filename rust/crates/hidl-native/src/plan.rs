@@ -413,6 +413,8 @@ pub struct FnPlan {
     pub dynamic: BTreeSet<Inst>,
     /// Of a constructor, how it makes the instance.
     pub making: Option<Making>,
+    /// The values a debugger reads as variables.
+    pub shown: BTreeSet<Value>,
 }
 /// Words of a value in a signature.
 fn words(ty: Ty) -> usize {
@@ -1091,6 +1093,7 @@ impl Shared<'_> {
         let mut plan = FnPlan {
             wild,
             making: self.makings.get(&id).cloned(),
+            shown: shown(self.program, id),
             ..FnPlan::default()
         };
         let known = |ty: MirType, what: &str| match known(ty, what) {
@@ -1277,6 +1280,11 @@ impl Shared<'_> {
                     }
                 }
                 _ => {}
+            }
+        }
+        for v in &plan.shown {
+            if let Kind::Unknown(why) = &plan.kinds[v.0 as usize] {
+                return Err(why.clone());
             }
         }
         Ok(result)
@@ -1834,7 +1842,7 @@ impl Shared<'_> {
                 k => Err(format!("call of {}", describe(k))),
             },
             // The call has the name as well.
-            Op::Effect(name) if Math::of(name).is_some() && !read(f, inst.result) => Ok(Null),
+            Op::Effect(name) if Math::of(name).is_some() && !read(f, inst.result) && !plan.shown.contains(&inst.result) => Ok(Null),
             Op::CallHost(host) => {
                 let width = |i: usize| match kind(i) {
                     Val(ty, false) => width(*ty),
@@ -2012,6 +2020,16 @@ pub fn kept_in_words(f: &FnPlan) -> bool {
 /// The function of the prelude a host call reaches.
 pub fn math(mir: &Module, host: u32) -> Option<Math> {
     Math::of(mir.host_functions.get(host as usize)?)
+}
+/// The values a debugger reads as variables, by their registers.
+fn shown(program: &Program, id: FnId) -> BTreeSet<Value> {
+    let (Some(symbols), Some(entry)) = (program.symbols(), program.entry(id)) else {
+        return BTreeSet::new();
+    };
+    let named: BTreeSet<u32> = symbols.of(id).map(|local| local.reg).collect();
+    let homes = entry.homes.iter().zip(0..);
+    let homes = homes.filter(|(reg, _)| named.contains(reg));
+    homes.map(|(_, v)| Value(v)).collect()
 }
 /// Whether anything reads a value.
 fn read(f: &Function, v: Value) -> bool {

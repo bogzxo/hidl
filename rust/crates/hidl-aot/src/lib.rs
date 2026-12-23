@@ -294,6 +294,11 @@ pub fn compile_aot_image(program: &Program) -> Result<AotBuildReport, String> {
     if let Some(err) = program.error() {
         return Err(format!("cannot AOT-compile invalid program: {err:?}"));
     }
+    // An image does not carry the symbols, and without them the program that
+    // is made from it has other registers than this one.
+    if program.symbols().is_some() {
+        return Err("a program for a debugger has no image".into());
+    }
 
     let mir = program.mir();
     let (mir_text, program_digest) = digest(program)?;

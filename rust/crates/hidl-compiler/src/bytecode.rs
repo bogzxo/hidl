@@ -29,6 +29,12 @@ pub struct Symbols {
     pub(crate) begins: BTreeMap<(FnId, Block), Vec<Local>>,
 }
 impl Symbols {
+    /// Every variable of a function, once for each value it gets.
+    pub fn of(&self, function: FnId) -> impl Iterator<Item = &Local> {
+        let all = (function, 0)..=(function, u32::MAX);
+        let starts = self.starts.range(all.clone());
+        starts.chain(self.changes.range(all)).flat_map(|(_, locals)| locals)
+    }
     /// The variables that exist where `pc` is about to run, in every scope.
     pub fn locals(&self, function: FnId, pc: u32) -> BTreeMap<crate::Slot, &Local> {
         let to = (function, pc);
