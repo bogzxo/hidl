@@ -24,6 +24,22 @@ fn with_docs(db: &dyn Db, file: Source) -> Ast {
     .ast
 }
 
+/// The comment in front of the declaration whose name is at `name`, and what it is set to there.
+pub(super) fn declared(db: &dyn Db, file: Source, name: Span) -> (Option<String>, Option<String>) {
+    let ast = with_docs(db, file);
+    // The name on its own is a node as well, in front of what it names.
+    let Some(id) = ast.nodes.iter().rposition(|node| node.name == Some(name)) else {
+        return (None, None);
+    };
+    let node = &ast.nodes[id];
+    let value = node.children.last().map(|&value| &ast.nodes[value]);
+    let value = value.filter(|value| value.kind != N::Type && value.span.start > name.end);
+    let value = value
+        .and_then(|value| value.span.text(ast.source()))
+        .map(str::to_owned);
+    (ast.documentation(id, ast.source()), value)
+}
+
 impl Symbol {
     pub fn new(file: Source, ast: &Ast, id: NodeId, span: Span) -> Self {
         let node = &ast.nodes[id];
