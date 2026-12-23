@@ -103,6 +103,12 @@ impl<T> Slab<T> {
             );
         }
     }
+    pub fn live(&self) -> impl Iterator<Item = &T> {
+        (0..self.len).filter_map(|i| match self.entry(i) {
+            Entry::Live(row) => Some(&row.data),
+            Entry::Free(_) => None,
+        })
+    }
     #[cfg(test)]
     fn is_empty(&self) -> bool {
         (0..self.len).all(|i| matches!(self.entry(i), Entry::Free(_)))

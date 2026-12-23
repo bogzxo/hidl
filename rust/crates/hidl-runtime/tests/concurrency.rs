@@ -721,3 +721,131 @@ fn a_fault_leaves_the_later_waits_to_the_next_drain() {
         }
     }
 }
+
+#[cfg(feature = "bindings")]
+const ROUTINES: &str = r#"
+    thread func half(n: int): int => n / 2;
+    thread func forever(n: int): int { var i = 0; while (i >= 0) { i = (i + 1) % 7; } n }
+    var log: int = 0;
+    func note(n: int) { log = (log * 31 + n) % 1000003; }
+    func work(id: int): int {
+        var round = 0;
+        while (round < 100) {
+            let task = half(round * 10 + id);
+            await wait(1fr);
+            note(await task);
+            let both = await all(half(round), half(id * 100));
+            note(both[0] + both[1]);
+            note(await race(half(id * 6), half(id * 8)));
+            round += 1;
+        }
+        round
+    }
+    func hopeless(id: int): int {
+        while (true) {
+            let task = forever(id);
+            let gave_up = try await task within 4fr else 5;
+            note(gave_up);
+        }
+        0
+    }
+"#;
+/// One tick of a host: what is due goes on. Workers may come early or late.
+#[cfg(feature = "bindings")]
+fn host_tick(vm: &mut Vm, tick: u64) {
+    vm.set_current_tick(tick);
+    vm.advance_timers(1, Duration::from_millis(16)).unwrap();
+    let resumed = |result| match result {
+        Err(Trap::Suspended(_)) | Ok(_) => {}
+        other => panic!("tick {tick}: {other:?}"),
+    };
+    let ready: Vec<_> = vm.ready_timers().collect();
+    for waiter in ready {
+        resumed(vm.resume(waiter, Value::Null));
+    }
+    vm.deliver_completed_tasks(tick);
+    while let Some(waiter) = vm.due_task() {
+        resumed(vm.resume_task(waiter));
+    }
+    vm.finish_tick().unwrap();
+}
+#[cfg(feature = "bindings")]
+#[test]
+fn going_back_repeats_when_tasks_ended() {
+    const TICKS: usize = 80;
+    let mut vm = build_vm(ROUTINES);
+    vm.initialize().unwrap();
+    let log = |vm: &Vm| vm.checkpoint().unwrap().to_state_bytes();
+    for (name, id) in [("work", 1), ("work", 2), ("hopeless", 3)] {
+        let function = vm.program().lookup("main.hor", name).unwrap();
+        let waits = vm.call(function, &[Value::Int(id)]);
+        assert!(matches!(waits, Err(Trap::Suspended(_))), "{waits:?}");
+    }
+    vm.finish_tick().unwrap();
+    let mut seed = 7u64;
+    let mut random = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    let mut ticks = vec![(vm.checkpoint().unwrap(), log(&vm))];
+    for tick in 1..=TICKS {
+        // Sometimes the workers are done in time and sometimes not.
+        if random(2) == 0 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        host_tick(&mut vm, tick as u64);
+        ticks.push((vm.checkpoint().unwrap(), log(&vm)));
+    }
+    for _ in 0..60 {
+        let from = random(TICKS);
+        vm.restore(&ticks[from].0).unwrap();
+        for tick in from + 1..=(from + 1 + random(20)).min(TICKS) {
+            if random(4) == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            host_tick(&mut vm, tick as u64);
+            assert!(log(&vm) == ticks[tick].1, "tick {tick} after going back to {from}");
+        }
+    }
+}
+
+/// What a task was asked the first time does not answer another question.
+#[cfg(feature = "bindings")]
+#[test]
+fn a_task_started_otherwise_after_going_back_is_done_anew() {
+    let mut vm = build_vm(ROUTINES);
+    let half = vm.program().lookup("main.hor", "half").unwrap();
+    let start = vm.checkpoint().unwrap();
+    for (n, result) in [(10, 5), (10, 5), (20, 10)] {
+        vm.restore(&start).unwrap();
+        vm.set_current_tick(1);
+        let Value::Task(task) = vm.spawn_task_fn(half, &[Value::Int(n)]).unwrap() else {
+            panic!("a task")
+        };
+        let id = vm.heap().task(task).unwrap().id;
+        assert_eq!(vm.wait_and_drain_tasks(&[id], Duration::from_secs(20)).unwrap(), [id]);
+        assert_eq!(vm.task_status(id).and_then(StatusExt::clone_int), Some(result));
+    }
+}
+
+/// A game that runs for hours does not keep every task it ever started.
+#[cfg(feature = "bindings")]
+#[test]
+fn finished_tasks_are_forgotten() {
+    let mut vm = build_vm(ROUTINES);
+    let half = vm.program().lookup("main.hor", "half").unwrap();
+    vm.heap_mut().set_gc_interval(100.try_into().unwrap());
+    let mut first = None;
+    for tick in 1..3000 {
+        vm.set_current_tick(tick);
+        let Value::Task(task) = vm.spawn_task_fn(half, &[Value::Int(8)]).unwrap() else {
+            panic!("a task")
+        };
+        let id = vm.heap().task(task).unwrap().id;
+        first.get_or_insert(id);
+        vm.wait_and_drain_tasks(&[id], Duration::from_secs(20)).unwrap();
+        vm.finish_tick().unwrap();
+    }
+    assert!(vm.task_status(first.unwrap()).is_none());
+    assert!(vm.task_replay_log().len() < 9000);
+}

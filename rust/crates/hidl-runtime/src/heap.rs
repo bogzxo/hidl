@@ -1171,6 +1171,11 @@ impl Heap {
         Ok(&self.state.slabs.tasks[row].data)
     }
 
+    /// Every task a script may still hold.
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = &TaskHandleData> {
+        self.state.slabs.tasks.live()
+    }
+
     /// Reset this worker isolate's local heap cleanly for the next task (C2).
     #[cfg(feature = "vm")]
     pub(crate) fn reset_for_task(&mut self) {

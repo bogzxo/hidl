@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../../docs/agent/runtime/vm.md")]
 mod collections;
 mod concurrency;
+mod known_tasks;
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
