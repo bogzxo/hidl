@@ -111,6 +111,7 @@ impl KnownTasks {
             let programs = record.program.as_deref().zip(then.program.as_deref());
             a.fn_id == b.fn_id
                 && a.args == b.args
+                && a.random == b.random
                 && programs.is_some_and(|(a, b)| same_program(a, b))
         });
         if !same {

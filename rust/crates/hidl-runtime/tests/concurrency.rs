@@ -454,6 +454,7 @@ fn par_map_10000_boids_bit_identical_across_1_4_16_threads() {
                 12345,
                 0,
                 Default::default(),
+                &mut String::new(),
             )
             .expect("par map");
         let dt = t0.elapsed();

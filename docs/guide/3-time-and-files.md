@@ -48,7 +48,26 @@ func main() {
 
 It gets copies of what you pass and can't see the variables of the game, so two
 of them can never write to the same thing. HIDL reports it if you try. Use it
-for what takes long: a new piece of a world, a path through a maze.
+for what takes long: a new piece of a world, a path through a maze. It has the
+library as everywhere, `math` and `random` too:
+
+```hor run
+thread func hills(width: int): list<float> {
+    var heights: list<float> = [];
+    for x in 0..width {
+        let height: float = math.sin(x as float);
+        heights.push(math.round(height * 10));
+    }
+    heights
+}
+
+func main() {
+    println(await hills(5));
+}
+```
+```text
+[0, 8, 9, 1, -8]
+```
 
 `par map` does the same for each item of a list:
 

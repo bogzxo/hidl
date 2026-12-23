@@ -35,6 +35,7 @@ pub use hidl_compiler::mir::Type as PatchType;
 pub use recovery::{ActionError, FrameView};
 #[cfg(feature = "bindings")]
 mod host;
+use crate::pool::WorkerSetup;
 use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, Text, Trap, Value};
 use hidl_compiler::{
     Profile, Program, Site,
@@ -298,6 +299,11 @@ pub struct Vm {
     #[cfg(feature = "bindings")]
     hosts: host::Functions,
     core: Option<crate::Root<crate::Object>>,
+    /// The library, in a worker.
+    #[cfg(feature = "bindings")]
+    library: Arc<[crate::bindings::Export]>,
+    /// What a worker does before it runs anything of this machine.
+    worker_setup: Option<WorkerSetup>,
     logs: Vec<String>,
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
@@ -374,6 +380,9 @@ impl Vm {
             #[cfg(feature = "bindings")]
             hosts: Default::default(),
             core: None,
+            #[cfg(feature = "bindings")]
+            library: Arc::new([]),
+            worker_setup: None,
             logs: vec![],
             counters: None,
             handlers: vec![],

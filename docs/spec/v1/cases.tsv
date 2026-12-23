@@ -89,6 +89,7 @@ evaluation.md	Waiting and faults	await	effects	pass	-	-	later()=sequence:1,offli
 evaluation.md	Waiting and faults	div_zero	script	trap	V001	a / b	entry=init|operands=8,0	@
 evaluation.md	Waiting and faults	remainder_zero	script	trap	V001	x % y	entry=init|operands=4,0	@
 evaluation.md	Waiting and faults	depth	script	trap	V006	dive(n + 1)	entry=init|depth=8	func dive(n: int): int => dive(n + 1); let result = dive(0);
+evaluation.md	Waiting and faults	own_thread	script	check	C003	net.tcp_listen("a:1")	says=belongs to the thread	thread func open() { net.tcp_listen("a:1"); }
 build.md	The project file	project	project	pass	-	-	options.trace=bool:false	@
 build.md	Leaving parts out	chosen	project	pass	-	-	windows.main([])=int:11|web.main([])=int:21	@
 build.md	Leaving parts out	no_system	script	check	C005	"window"	says=There is no "window"	@if(target.os == "window") let keys = 1;

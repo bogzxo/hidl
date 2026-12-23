@@ -3,6 +3,7 @@
 
 use crate::support::*;
 use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
 
 pub(crate) const GROUPS: &[Group] = &[(&[Capability::Env], ENVIRONMENT)];
 
@@ -26,13 +27,23 @@ pub(crate) const DOCS: &[Doc] = &[
     ("env.arch", "The processor architecture, such as `x86_64`."),
 ];
 
+type Args = Arc<Mutex<Vec<String>>>;
+
 thread_local! {
-    static SCRIPT_ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static SCRIPT_ARGS: RefCell<Args> = RefCell::default();
+}
+
+/// The arguments as this thread has them, to be shared with the workers of its machine.
+pub(crate) fn script_args() -> Args {
+    SCRIPT_ARGS.with(|current| current.borrow().clone())
+}
+pub(crate) fn share_script_args(args: Args) {
+    SCRIPT_ARGS.with(|current| *current.borrow_mut() = args);
 }
 
 /// Set what `env.args()` returns on this thread. Hosts call this before running a script.
 pub fn set_script_args(args: Vec<String>) {
-    SCRIPT_ARGS.with(|current| *current.borrow_mut() = args);
+    *script_args().lock().unwrap_or_else(|e| e.into_inner()) = args;
 }
 
 fn get(_: &mut Heap, a: &[V]) -> Result<V> {
@@ -60,7 +71,7 @@ fn vars(h: &mut Heap, _: &[V]) -> Result<V> {
 }
 
 fn args(h: &mut Heap, _: &[V]) -> Result<V> {
-    let args = SCRIPT_ARGS.with(|current| current.borrow().clone());
+    let args = script_args().lock().unwrap_or_else(|e| e.into_inner()).clone();
     text_list_of(h, args)
 }
 

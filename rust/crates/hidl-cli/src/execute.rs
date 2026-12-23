@@ -393,6 +393,8 @@ fn call(
     }
 }
 fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
+    // What a finished task printed comes with it.
+    vm.deliver_completed_tasks(vm.current_tick());
     let dropped = vm.heap().output_dropped();
     out.write_all(vm.take_output().as_bytes())
         .and_then(|()| out.flush())
@@ -400,7 +402,6 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
     if dropped > 0 {
         eprintln!("{dropped} script output writes were dropped, too much at once");
     }
-    vm.deliver_completed_tasks(vm.current_tick());
     for failure in vm.unheard_failures(true) {
         eprintln!("{failure}");
     }

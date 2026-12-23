@@ -38,6 +38,8 @@ pub(super) struct ConcurrencyState {
     pub(super) replay_mode: Option<Vec<TaskReplayEntry>>,
     /// Per-task pending deadline attached by `await task within deadline`.
     pub(super) is_worker_isolate: bool,
+    /// Whether the pool has the library, which doesn't change.
+    library_given: bool,
     /// Worker execution counts merged back from completed worker isolates (C2, C4).
     pub(super) worker_hits: Vec<Vec<u32>>,
     /// Cached `Task` values per waiter coroutine handle when awaiting a task.
@@ -79,6 +81,7 @@ impl Default for ConcurrencyState {
             replay_log: Vec::new(),
             replay_mode: None,
             is_worker_isolate: false,
+            library_given: false,
             worker_hits: Vec::new(),
             task_waiters: Vec::new(),
             pending: Vec::new(),
@@ -112,6 +115,12 @@ impl Vm {
         self.concurrency.is_worker_isolate = true;
     }
 
+    /// Have this done on each thread of the workers before anything of this machine runs there, for what a host keeps
+    /// by the thread.
+    pub fn set_worker_setup(&mut self, setup: impl Fn() + Send + Sync + 'static) {
+        self.worker_setup = Some(Arc::new(setup));
+    }
+
     /// Replace this VM's cooperative cancellation token (used by worker isolates).
     pub(crate) fn set_cancel_token(&mut self, cancel: Arc<AtomicBool>) {
         self.cancel = cancel;
@@ -122,6 +131,7 @@ impl Vm {
     pub fn set_worker_threads(&mut self, threads: usize) {
         if std::mem::replace(&mut self.concurrency.worker_threads, threads) != threads {
             self.concurrency.pool = None;
+            self.concurrency.library_given = false;
             self.concurrency.in_flight = 0;
         }
     }
@@ -355,6 +365,8 @@ impl Vm {
         self.functions.fill(None);
         self.contracts.get_mut().clear();
         self.signed = Default::default();
+        self.core = None;
+        self.hosts.0.clear();
         self.heap.reset_for_task();
         self.cancel = Arc::new(AtomicBool::new(false));
     }
@@ -432,6 +444,7 @@ impl Vm {
             id: task_id,
             fn_id: fn_id.0,
             args: portable_args.clone(),
+            random: self.random_for_work(),
             owner: self.concurrency.current_owner,
             deliver_after_tick: self.concurrency.current_tick,
             deadline_tick: None,
@@ -450,6 +463,7 @@ impl Vm {
             combinator: None,
             status: TaskStatus::Running,
             delivered: false,
+            output: String::new(),
         };
         // If we are in replay mode with a recorded entry for this task, skip spawning a real
         // worker if the entry already contains the inline result (still safe under 10× delay!).
@@ -477,13 +491,7 @@ impl Vm {
         let limits = self.limits;
         let count_hits = self.counters_enabled() || self.concurrency.count_worker_hits;
         self.concurrency.in_flight += 1;
-        #[cfg(feature = "bindings")]
-        let effects = self.bindings.stateless_effects();
-        let tiers = self.native_tiers();
-        let pool = self.concurrency.ensure_pool();
-        #[cfg(feature = "bindings")]
-        pool.set_effects(effects);
-        pool.set_native(tiers);
+        let pool = self.furnish_pool();
         pool.submit(
             task.id,
             program.clone(),
@@ -492,7 +500,39 @@ impl Vm {
             task.cancel.clone(),
             limits,
             count_hits,
+            work.random,
         );
+    }
+
+    /// The pool, with all that a worker has of this machine.
+    fn furnish_pool(&mut self) -> &WorkerPool {
+        #[cfg(feature = "bindings")]
+        let effects = self.bindings.stateless_effects();
+        #[cfg(feature = "bindings")]
+        let library = match self.concurrency.library_given {
+            true => None,
+            false => Some(self.bindings.library()),
+        };
+        self.concurrency.library_given = true;
+        let tiers = self.native_tiers();
+        let setup = self.worker_setup.clone();
+        let pool = self.concurrency.ensure_pool();
+        #[cfg(feature = "bindings")]
+        pool.set_effects(effects);
+        #[cfg(feature = "bindings")]
+        if let Some(library) = library {
+            pool.set_library(library.into());
+        }
+        pool.set_native(tiers);
+        pool.set_setup(setup);
+        pool
+    }
+
+    /// Where chance starts in work that this machine gives away. It takes one of the machine's own numbers, so the
+    /// same seed gives the same ones again, whenever that is and whichever worker has the work.
+    fn random_for_work(&mut self) -> i64 {
+        let (seed, at) = self.heap.next_random_position();
+        crate::task::par_random_u64(seed as u64, at as u64, 0) as i64
     }
 
     /// Build a synthetic `all(t1, t2, ...)` task handle resolving once all children complete.
@@ -518,6 +558,7 @@ impl Vm {
             combinator: Some(TaskCombinator::All(children.clone())),
             status: TaskStatus::Running,
             delivered: false,
+            output: String::new(),
         };
         self.concurrency.tasks.insert(id, Arc::new(record));
         let handle = self.heap.alloc_task(TaskHandleData {
@@ -551,6 +592,7 @@ impl Vm {
             combinator: Some(TaskCombinator::Race(children.clone())),
             status: TaskStatus::Running,
             delivered: false,
+            output: String::new(),
         };
         self.concurrency.tasks.insert(id, Arc::new(record));
         let handle = self.heap.alloc_task(TaskHandleData {
@@ -917,6 +959,7 @@ impl Vm {
                         combinator: None,
                         status: TaskStatus::Running,
                         delivered: false,
+                        output: String::new(),
                         })
                     });
                 let rec = Arc::make_mut(rec);
@@ -949,6 +992,7 @@ impl Vm {
                 }
                 if let Some(rec) = self.concurrency.task_mut(&c.task_id) {
                     if matches!(rec.status, TaskStatus::Running) {
+                        rec.output = c.output;
                         rec.status = if c.cancelled {
                             TaskStatus::Cancelled
                         } else {
@@ -995,6 +1039,7 @@ impl Vm {
                 if let Some(record) = state.tasks.get_mut(&id) {
                     let rec = Arc::make_mut(record);
                     rec.delivered = true;
+                    self.heap.write_output(&rec.output);
                     state.known.remember(current_tick, record);
                     let rec = &*record;
                     if state.recording {
@@ -1187,19 +1232,15 @@ impl Vm {
             }
             _ => return Err(Reason::Invalid),
         };
-        let tick_seed = self.concurrency.current_tick;
+        let tick_seed = self.random_for_work() as u64;
         let program = self.program.clone();
         let limits = self.limits;
-        #[cfg(feature = "bindings")]
-        let effects = self.bindings.stateless_effects();
-        let tiers = self.native_tiers();
-        let pool = self.concurrency.ensure_pool();
-        #[cfg(feature = "bindings")]
-        pool.set_effects(effects);
-        pool.set_native(tiers);
-        let mapped = pool
-            .run_par_map(program, fn_id, items, tick_seed, u64::from(loop_id), limits)
-            .map_err(|e| e.unwrap_or(Reason::Invalid))?;
+        let mut output = String::new();
+        let mapped = self
+            .furnish_pool()
+            .run_par_map(program, fn_id, items, tick_seed, u64::from(loop_id), limits, &mut output);
+        self.heap.write_output(&output);
+        let mapped = mapped.map_err(|e| e.unwrap_or(Reason::Invalid))?;
         let mut heap_out = Vec::with_capacity(mapped.len());
         for pv in mapped {
             heap_out.push(pv.into_heap(&mut self.heap)?);

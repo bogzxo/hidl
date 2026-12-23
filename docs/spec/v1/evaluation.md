@@ -191,6 +191,11 @@ nothing waits.
 - It gets copies of its values. It has no `me`, no `scene` and no `var` of the
   file (C001 to C005), and a `let` of the file it works out for itself. A
   `Buffer` isn't copied but moved, and whoever gave it away can't use it any more.
+- It has the whole library, but not what belongs to the thread of the program:
+  open connections (`net`, `ws` and the server of `http`), plugins (`ffi`) and
+  windows (`ui`), which are C003. What it prints comes with its result.
+  `random` goes on from where the program is, so the same seed gives the same
+  numbers here as well.
 - `await task` gives its result, as often as you ask. `await all(a, b)` gives all
   results as a tuple, and `await race(a, b)` the first one.
 - `await task within 2s` fails if it takes longer.

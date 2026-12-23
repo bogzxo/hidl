@@ -838,6 +838,10 @@ impl Vm {
                 Object(object)
             }
             Op::Core => {
+                #[cfg(feature = "bindings")]
+                if self.core.is_none() {
+                    self.worker_core().map_err(|_| Reason::Invalid)?;
+                }
                 let handle = self.core.as_ref().ok_or(Reason::Invalid)?.handle();
                 self.heap.object(handle)?;
                 Object(handle)

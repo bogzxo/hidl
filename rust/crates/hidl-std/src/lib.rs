@@ -279,7 +279,15 @@ pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
     }
     vm.install_core(&funcs)?;
     // Set on every installation, so one host's limits do not stay for the next VM.
-    support::set_limits(capabilities.limits.unwrap_or(Limits::SANDBOX));
+    let limits = capabilities.limits.unwrap_or(Limits::SANDBOX);
+    support::set_limits(limits);
+    #[cfg(feature = "system")]
+    let args = env::script_args();
+    vm.set_worker_setup(move || {
+        support::set_limits(limits);
+        #[cfg(feature = "system")]
+        env::share_script_args(args.clone());
+    });
     if let Some(sys) = capabilities.sys {
         sys.install(vm)?;
     }
