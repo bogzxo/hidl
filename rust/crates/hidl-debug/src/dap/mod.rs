@@ -127,6 +127,8 @@ struct Breakpoint {
     /// Stops where this function starts, and nowhere else on the line.
     function: Option<FnId>,
     hits: u64,
+    /// Whether it was said that its condition can not be answered.
+    wrong: bool,
     rule: Rule,
 }
 /// When a breakpoint stops, and what it prints instead.
@@ -606,6 +608,7 @@ impl Adapter {
                         line: at,
                         function: None,
                         hits: 0,
+                        wrong: false,
                         rule,
                     })
                 }
@@ -672,6 +675,7 @@ impl Adapter {
                             line,
                             function: Some(function),
                             hits: hits.get(&id).copied().unwrap_or(0),
+                            wrong: false,
                             rule: rule.clone(),
                         });
                     }

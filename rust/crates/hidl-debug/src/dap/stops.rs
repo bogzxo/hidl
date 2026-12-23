@@ -274,7 +274,11 @@ impl Stops {
                                 Err(why) => format!("Invalid breakpoint condition: {cond}\n{why}\n"),
                                 Ok(_) => format!("Invalid breakpoint condition: {cond}\nIt is not true or false\n"),
                             };
-                            self.event("output", json!({"category":"stderr","output":why}));
+                            // A line in a loop would say it every time.
+                            if !bp.wrong {
+                                self.event("output", json!({"category":"stderr","output":why}));
+                            }
+                            bp.wrong = !self.quiet || bp.wrong;
                             hits.push(bp.id);
                             continue;
                         }

@@ -1,5 +1,6 @@
 //! Faults as sentences for people.
 use super::{Reason, TrapKind, Type};
+use hidl_compiler::mir::{Element, Module};
 
 /// What to write where a number does not fit. Only one written out in the source
 /// changes its type by itself.
@@ -19,13 +20,36 @@ fn number(ty: Type) -> Option<&'static str> {
     }
 }
 
+/// How a script writes a type, as far as that can be said without its program.
+fn spelled(ty: Type) -> String {
+    let of = |el: Element| match el {
+        Element::U8 => "u8".into(),
+        el => spelled(el.ty()),
+    };
+    match ty {
+        Type::Class(_) => "an object of a class".into(),
+        Type::Record(_) => "a shape".into(),
+        Type::Enum(_) => "a value of an enum".into(),
+        Type::Product(_) => "tuple".into(),
+        Type::List(el) => format!("list<{}>", of(el)),
+        Type::Map(el) => format!("map<text, {}>", of(el)),
+        Type::Buffer(el) => format!("Buffer<{}>", of(el)),
+        ty => Module::default().spelled(ty),
+    }
+}
+
 /// Instead of the `Debug` form: `Zero(100, 0)` is `Division by zero: 100 / 0`.
 impl std::fmt::Display for Reason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&match self {
             Reason::Zero(a, b) => format!("Division by zero: {a} / {b}"),
             Reason::Boundary { expected, actual } => {
-                let text = format!("Type check failed: expected {expected:?}, got {actual:?}");
+                let given = match actual {
+                    // The machine only knows that it is something else.
+                    Type::Dynamic => "another value".into(),
+                    &ty => spelled(ty),
+                };
+                let text = format!("Type check failed: expected {}, got {given}", spelled(*expected));
                 text + &conversion(*expected, *actual)
             }
             Reason::Field {
@@ -69,5 +93,27 @@ impl std::fmt::Display for Reason {
             Reason::Explicit(TrapKind::Index) => "Index out of bounds".into(),
             Reason::Explicit(TrapKind::Member) => "No such member".into(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn types_have_the_names_a_script_gives_them() {
+        let says = |expected, actual| Reason::Boundary { expected, actual }.to_string();
+        assert_eq!(
+            says(Type::List(Element::Int), Type::Null),
+            "Type check failed: expected list<int>, got null"
+        );
+        assert_eq!(
+            says(Type::Class(3), Type::Dynamic),
+            "Type check failed: expected an object of a class, got another value"
+        );
+        assert_eq!(
+            says(Type::Int, Type::F64),
+            "Type check failed: expected int, got float. Write `as int` behind the value to convert it"
+        );
     }
 }
