@@ -187,9 +187,9 @@ pub fn document_tree(ast: &Ast) -> Option<DocumentTree> {
     };
     let children = doc
         .children
-        .first()
+        .iter()
         .map(|&id| &ast.nodes[id])
-        .filter(|n| n.kind == N::Body)
+        .find(|n| n.kind == N::Body)
         .map_or(doc.children.as_slice(), |n| &n.children);
     Some(DocumentTree {
         kind,
@@ -621,5 +621,23 @@ fn kind(ast: &Ast, id: NodeId) -> &'static str {
                 _ => "a value",
             },
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_namespace_hides_no_entity() {
+        for text in [
+            "prefab\nnamespace player;\nentity Player { entity Muzzle {} }",
+            "prefab;\nnamespace player;\n{ entity Player { entity Muzzle {} } }",
+        ] {
+            let parsed = hidl_syntax::parse(text, Default::default());
+            assert!(parsed.errors.is_empty(), "{text} {:?}", parsed.errors);
+            let tree = document_tree(&parsed.ast).unwrap();
+            assert_eq!(tree.entities.len(), 1, "{text}");
+        }
     }
 }

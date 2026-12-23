@@ -172,6 +172,10 @@ fn world_documents_without_commas_stay_formatted() {
     let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" {\n    at: (0, 1, 0)\n}\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0)\n    remove \"Old Hat\"\n}\n";
     assert_eq!(check("quoted names", source), expected);
 
+    let source = "prefab\nnamespace  game.player ;\nentity Hero{at:(0,1)}";
+    let expected = "prefab\nnamespace game.player;\nentity Hero {\n    at: (0, 1)\n}\n";
+    assert_eq!(check("namespace", source), expected);
+
     let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0) tag: x\n  B b { shape: box size: (1, 2, 1) }\n  b.mass: 2 }";
     let once = check("world", source);
     assert_eq!(once, check("world twice", &once));

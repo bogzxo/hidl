@@ -21,6 +21,14 @@ impl<'a> Parser<'a> {
         };
         // As Horizon reads it, whether entities or a `{` follow.
         self.eat(";");
+        // Horizon writes the namespace here when it converts an old document.
+        if self.at("namespace") && self.look(1) != "{" {
+            let header = self.mark();
+            self.bump();
+            self.path();
+            self.semi();
+            self.end(header, N::Namespace);
+        }
         // `scene 2d settings { ... }` is an unnamed scene that starts with its settings block.
         let name = if self.kind() == K::Word
             && self.look(1) == "{"

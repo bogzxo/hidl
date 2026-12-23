@@ -330,6 +330,32 @@ entity Parent: prefabs.player {
 }
 
 #[test]
+fn a_world_document_may_name_its_namespace() {
+    for header in ["prefab", "prefab;", "prefab 2d", "scene 3d", "scene 2d;"] {
+        for rest in [
+            "entity Root { at: (0, 1) }",
+            "settings { gravity: 9.8 }\nentity Root {}",
+        ] {
+            let source = format!("{header}\nnamespace game.player;\n{rest}");
+            let ast = clean(&source);
+            let root = &ast.nodes[ast.nodes[ast.root].children[0]];
+            let kinds: Vec<_> = root.children.iter().map(|&n| ast.nodes[n].kind).collect();
+            assert_eq!(kinds[0], N::Namespace, "{source}");
+            assert_eq!(kinds.last(), Some(&N::Entity), "{source}");
+            let path = ast.nodes[root.children[0]].children[0];
+            assert_eq!(ast.nodes[path].span.text(&source), Some("game.player"));
+        }
+    }
+    // The name of a prefab, as before.
+    let named = "prefab namespace { entity Root {} }";
+    let ast = clean(named);
+    let root = &ast.nodes[ast.nodes[ast.root].children[0]];
+    assert_eq!(root.name.unwrap().text(named), Some("namespace"));
+    let twice = "prefab\nnamespace a;\nnamespace b;\nentity Root {}";
+    assert!(!parse(twice, FULL).errors.is_empty());
+}
+
+#[test]
 fn names_of_a_world_document_can_be_in_quotes() {
     let source = r#"scene 3d
 entity Hero : "prefabs/player.prefab.hor" { at: (0, 1, 0) }

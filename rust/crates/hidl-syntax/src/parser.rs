@@ -436,7 +436,7 @@ impl<'a> Parser<'a> {
             self.end(m, if using { N::Using } else { N::Import });
         }
         let world = (self.at("scene") || self.at("prefab")) && matches!(self.look(1), "2d" | "3d")
-            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | ";" | "")
+            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | "namespace" | ";" | "")
             || self.at("prefab") && self.look(2) == "{";
         if world {
             self.world_document();
