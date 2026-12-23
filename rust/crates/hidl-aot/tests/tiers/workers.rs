@@ -108,7 +108,7 @@ fn a_task_gives_what_it_gives_in_the_interpreter() {
     ];
     for profile in [Profile::Dev, Profile::Debug, Profile::Release] {
         let tiers = Development::new(in_profile(WORK, profile));
-        for threads in [1, 4] {
+        for threads in [0, 1, 4] {
             let mut vms = tiers.vms(Limits::default());
             vms.iter_mut().for_each(|vm| vm.set_worker_threads(threads));
             for (name, args) in &calls {
@@ -131,7 +131,7 @@ fn a_list_worked_on_by_many_threads_is_the_same() {
         ("twice", vec![int(700)]),
     ]);
     let mut seen = Vec::new();
-    for threads in [1, 4, 16] {
+    for threads in [0, 1, 4, 16] {
         for compiled in [false, true] {
             let mut vm = tiers.vm();
             vm.set_worker_threads(threads);

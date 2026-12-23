@@ -22,7 +22,7 @@ use std::{
 mod queue;
 use queue::{Parts, Queue};
 
-/// Default worker thread count: `(available_parallelism - 3).max(2)`.
+/// Default worker thread count: `(available_parallelism - 3).max(2)`. A browser has none, whatever this says.
 pub fn default_worker_threads() -> usize {
     let cpus = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -79,6 +79,8 @@ struct PoolShared {
 }
 
 /// Fixed-size pool of worker threads, each reusing its own private [`Vm`] isolate.
+///
+/// Where there are no threads it has none. Then whoever collects the results does the work first, and gets the same.
 pub struct WorkerPool {
     threads: usize,
     shared: Arc<PoolShared>,
@@ -88,9 +90,8 @@ pub struct WorkerPool {
 }
 
 impl WorkerPool {
-    /// Create a worker pool with `threads.max(1)` worker OS threads.
+    /// Create a worker pool with this many worker OS threads, or as many as the system gives.
     pub fn new(threads: usize) -> Self {
-        let count = threads.max(1);
         let shared = Arc::new(PoolShared {
             queue: Queue::new(),
             completions: Mutex::new(Vec::new()),
@@ -100,21 +101,21 @@ impl WorkerPool {
             effects: Mutex::new(Vec::new()),
             native: Mutex::new(Vec::new()),
         });
-        // The pool is there before its threads, so that those it has are ended if one can't be made.
         let mut pool = Self {
-            threads: count,
+            threads: 0,
             shared,
-            handles: Vec::with_capacity(count),
+            handles: Vec::with_capacity(threads),
             own: RefCell::default(),
         };
-        for worker_idx in 0..count {
+        for worker_idx in 0..threads {
             let shared = pool.shared.clone();
             let handle = thread::Builder::new()
                 .name(format!("hidl-worker-{worker_idx}"))
-                .spawn(move || worker_loop(worker_idx, shared))
-                .expect("spawn hidl worker thread");
+                .spawn(move || worker_loop(worker_idx, shared));
+            let Ok(handle) = handle else { break };
             pool.handles.push(handle);
         }
+        pool.threads = pool.handles.len();
         pool
     }
 
@@ -122,6 +123,7 @@ impl WorkerPool {
         Self::new(default_worker_threads())
     }
 
+    /// How many threads there are, 0 in a browser.
     pub fn thread_count(&self) -> usize {
         self.threads
     }
@@ -182,8 +184,15 @@ impl WorkerPool {
         }]);
     }
 
-    /// Drain all completions finished since the last call (non-blocking).
+    /// Drain all completions finished since the last call (non-blocking). Without threads the tasks run now, in the
+    /// order they were given.
     pub fn drain_completions(&self) -> Vec<WorkerCompletion> {
+        if self.threads == 0 {
+            let mut isolate = self.own.borrow_mut();
+            while let Some(work) = self.shared.queue.next() {
+                do_work(work, &self.shared, &mut isolate, 0);
+            }
+        }
         let mut c = self
             .shared
             .completions
@@ -298,111 +307,101 @@ fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
     // Each worker OS thread lazily owns and reuses a private `Vm` isolate!
     let mut isolate: Option<Box<Vm>> = None;
     while let Some(work) = shared.queue.take() {
-        match work {
-            WorkItem::Task {
-                task_id,
-                program,
-                fn_id,
-                args,
-                cancel,
-                limits,
-                count_hits,
-            } => {
-                let key = (task_id.spawn_tick << 16) ^ u64::from(task_id.spawn_seq);
-                let label = format!(
-                    "worker-{worker_idx} (task {}:{})",
-                    task_id.spawn_tick, task_id.spawn_seq
-                );
-                {
-                    let mut active = shared.active.lock().unwrap_or_else(|e| e.into_inner());
-                    active.push((key, label));
-                }
+        do_work(work, &shared, &mut isolate, worker_idx);
+    }
+}
 
-                let delay_ns = shared.artificial_delay_ns.load(Ordering::Relaxed);
-                if delay_ns > 0 {
-                    // Sleep in tiny slices so cancellation remains `< 1 ms` responsive!
-                    let mut remaining = delay_ns;
-                    while remaining > 0 && !cancel.load(Ordering::Relaxed) {
-                        let step = remaining.min(500_000);
-                        thread::sleep(Duration::from_nanos(step));
-                        remaining = remaining.saturating_sub(step);
-                    }
-                }
-
-                let (outcome, cancelled, pc_hits) = if cancel.load(Ordering::Relaxed) {
-                    (Err("cancelled".into()), true, None)
-                } else {
-                    // Whoever waits for the task has to hear of it, whatever happens in here.
-                    let run = AssertUnwindSafe(|| {
-                        execute_task_on_isolate(
-                            &shared,
-                            &mut isolate,
-                            &program,
-                            fn_id,
-                            args,
-                            cancel,
-                            limits,
-                            count_hits,
-                        )
-                    });
-                    catch_unwind(run).unwrap_or_else(|_| {
-                        isolate = None;
-                        (
-                            Err("failed: HIDL itself broke down in it".into()),
-                            false,
-                            None,
-                        )
-                    })
-                };
-
-                {
-                    let mut active = shared.active.lock().unwrap_or_else(|e| e.into_inner());
-                    active.retain(|(k, _)| *k != key);
-                }
-                let mut completions = shared.completions.lock().unwrap_or_else(|e| e.into_inner());
-                completions.push(WorkerCompletion {
-                    task_id,
-                    outcome,
-                    cancelled,
-                    pc_hits,
-                });
+/// Runs a task or a part of a loop on the machine of whoever took it.
+fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, worker_idx: usize) {
+    match work {
+        WorkItem::Task {
+            task_id,
+            program,
+            fn_id,
+            args,
+            cancel,
+            limits,
+            count_hits,
+        } => {
+            let key = (task_id.spawn_tick << 16) ^ u64::from(task_id.spawn_seq);
+            let label = format!(
+                "worker-{worker_idx} (task {}:{})",
+                task_id.spawn_tick, task_id.spawn_seq
+            );
+            {
+                let mut active = shared.active.lock().unwrap_or_else(|e| e.into_inner());
+                active.push((key, label));
             }
-            WorkItem::ParChunk {
-                program,
-                fn_id,
-                items,
-                range,
-                tick_seed,
-                loop_id,
-                limits,
-                out,
-                parts,
-            } => {
-                let start = range.start;
+
+            let delay_ns = shared.artificial_delay_ns.load(Ordering::Relaxed);
+            if delay_ns > 0 {
+                // Sleep in tiny slices so cancellation remains `< 1 ms` responsive!
+                let mut remaining = delay_ns;
+                while remaining > 0 && !cancel.load(Ordering::Relaxed) {
+                    let step = remaining.min(500_000);
+                    thread::sleep(Duration::from_nanos(step));
+                    remaining = remaining.saturating_sub(step);
+                }
+            }
+
+            let (outcome, cancelled, pc_hits) = if cancel.load(Ordering::Relaxed) {
+                (Err("cancelled".into()), true, None)
+            } else {
+                // Whoever waits for the task has to hear of it, whatever happens in here.
                 let run = AssertUnwindSafe(|| {
-                    run_par_chunk_on_isolate(
-                        &shared,
-                        &mut isolate,
-                        &program,
-                        fn_id,
-                        &items,
-                        range,
-                        tick_seed,
-                        loop_id,
-                        limits,
+                    execute_task_on_isolate(
+                        shared, isolate, &program, fn_id, args, cancel, limits, count_hits,
                     )
                 });
-                // A part that is never counted would keep the loop waiting for ever.
-                let res = catch_unwind(run).unwrap_or_else(|_| {
-                    isolate = None;
-                    Err(None)
-                });
-                {
-                    let mut acc = out.lock().unwrap_or_else(|e| e.into_inner());
-                    acc.push((start, res));
-                }
-                parts.done();
+                catch_unwind(run).unwrap_or_else(|_| {
+                    *isolate = None;
+                    (
+                        Err("failed: HIDL itself broke down in it".into()),
+                        false,
+                        None,
+                    )
+                })
+            };
+
+            {
+                let mut active = shared.active.lock().unwrap_or_else(|e| e.into_inner());
+                active.retain(|(k, _)| *k != key);
             }
+            let mut completions = shared.completions.lock().unwrap_or_else(|e| e.into_inner());
+            completions.push(WorkerCompletion {
+                task_id,
+                outcome,
+                cancelled,
+                pc_hits,
+            });
+        }
+        WorkItem::ParChunk {
+            program,
+            fn_id,
+            items,
+            range,
+            tick_seed,
+            loop_id,
+            limits,
+            out,
+            parts,
+        } => {
+            let start = range.start;
+            let run = AssertUnwindSafe(|| {
+                run_par_chunk_on_isolate(
+                    shared, isolate, &program, fn_id, &items, range, tick_seed, loop_id, limits,
+                )
+            });
+            // A part that is never counted would keep the loop waiting for ever.
+            let res = catch_unwind(run).unwrap_or_else(|_| {
+                *isolate = None;
+                Err(None)
+            });
+            {
+                let mut acc = out.lock().unwrap_or_else(|e| e.into_inner());
+                acc.push((start, res));
+            }
+            parts.done();
         }
     }
 }

@@ -1520,46 +1520,6 @@ impl Vm {
                                 let h = *h;
                                 checked!(self.frozen_member(h, name))
                             }
-                            Value::Task(th)
-                                if matches!(
-                                    name.as_str(),
-                                    "cancel" | "detach" | "deliver_after"
-                                ) =>
-                            {
-                                let tid = checked!(self.heap.task(*th)).id;
-                                if let Some(Code::Eval {
-                                    op: Op::CallDyn,
-                                    dst: call_dst,
-                                    args: call_args,
-                                    ..
-                                }) = code.get(pc as usize + 1)
-                                    && call_args.first() == Some(d)
-                                {
-                                    let out = match name.as_str() {
-                                        "cancel" => Value::Bool(self.cancel_task(tid)),
-                                        "detach" => Value::Bool(self.detach_task(tid)),
-                                        "deliver_after" => {
-                                            let frames = match call_args
-                                                .get(1)
-                                                .map(|r| &self.regs[base + *r as usize])
-                                            {
-                                                Some(Value::Frames(n)) | Some(Value::Int(n))
-                                                    if *n >= 0 =>
-                                                {
-                                                    *n as u64
-                                                }
-                                                _ => stop!(Reason::Invalid),
-                                            };
-                                            Value::Bool(self.set_task_deliver_after(tid, frames))
-                                        }
-                                        _ => unreachable!(),
-                                    };
-                                    self.regs[base + *call_dst as usize] = out;
-                                    pc += 2;
-                                    continue;
-                                }
-                                stop!(Reason::Member(name.clone()))
-                            }
                             other => {
                                 let other = other.clone();
                                 match self.list_method(&other, name) {

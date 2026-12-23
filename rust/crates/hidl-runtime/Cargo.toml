@@ -13,6 +13,8 @@ vm-stats = ["vm"]
 debugger = ["vm"]
 
 [dependencies]
+# The clock of the system, and in a browser that of the page.
+web-time = "1"
 hidl-compiler = { path = "../hidl-compiler", optional = true }
 # The trigonometry of `quat` and `mat4`: the same pinned version as `core.math`.
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"], optional = true }

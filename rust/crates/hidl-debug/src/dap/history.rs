@@ -12,7 +12,7 @@ use crate::{
     ring::{Retention, SnapshotRing},
 };
 use hidl_runtime::{Closure, Handle, vm::Checkpoint};
-use std::time::Instant;
+use web_time::Instant;
 
 #[derive(Clone)]
 pub(super) enum Call {

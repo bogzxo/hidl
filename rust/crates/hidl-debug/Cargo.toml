@@ -9,6 +9,7 @@ hidl-runtime = { path = "../hidl-runtime", features = ["vm", "bindings", "debugg
 hidl-compiler = { path = "../hidl-compiler" }
 serde_json = "1"
 hidl-syntax = { path = "../hidl-syntax" }
+web-time = "1"
 
 [dev-dependencies]
 hidl-bind = { path = "../hidl-bind" }

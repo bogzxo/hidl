@@ -19,12 +19,8 @@ use crate::{
 };
 use hidl_compiler::mir::{FnId, Source, Type};
 use hidl_runtime::{Trap, Value, Vm, vm::Checkpoint};
-use std::{
-    fmt,
-    ops::Range,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{fmt, ops::Range, rc::Rc, time::Duration};
+use web_time::Instant;
 
 pub use crate::recorder::STATE_EFFECT;
 

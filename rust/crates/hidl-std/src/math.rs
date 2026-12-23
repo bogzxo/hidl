@@ -55,7 +55,9 @@ pub fn sample(seed: i64, index: i64) -> i64 {
 /// follows from it can be repeated: the stream of a program is in its snapshots.
 pub fn any_seed() -> i64 {
     use std::hash::BuildHasher;
-    std::hash::RandomState::new().hash_one(0) as i64
+    // In a browser the state is always the same, and only the time isn't.
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
+    std::hash::RandomState::new().hash_one(now.map_or(0, |now| now.as_nanos())) as i64
 }
 /// The same from zero up to one, without one.
 fn unit(seed: i64, index: i64) -> f64 {

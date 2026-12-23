@@ -2,7 +2,8 @@
 //! tasks executed on worker threads.
 use super::*;
 use hidl_runtime::{Coroutine, Handle, vm::TimerDelay};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// How long a silent re-execution waits for one task before giving up.
 const REPLAY_WAIT_LIMIT: Duration = Duration::from_secs(30);

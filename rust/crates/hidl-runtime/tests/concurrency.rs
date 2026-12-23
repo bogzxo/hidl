@@ -443,7 +443,7 @@ fn par_map_10000_boids_bit_identical_across_1_4_16_threads() {
     let inputs: Vec<PortableValue> = (0..10_000i64).map(|i| PortableValue::F64(i as f64)).collect();
 
     let mut run_bits = Vec::new();
-    for threads in [1usize, 4, 16] {
+    for threads in [0usize, 1, 4, 16] {
         let pool = WorkerPool::new(threads);
         let t0 = Instant::now();
         let out = pool
@@ -992,5 +992,58 @@ func later(): bool {
         }
         let failed = "Task 'share' failed at main.hor:3: Division by zero: 10 / 0";
         assert_eq!(told, vec![failed; count], "{name}");
+    }
+}
+
+/// A browser has no threads. The tasks run when their tick collects them, and everything comes out the same.
+#[test]
+fn without_threads_a_game_goes_on_the_same() {
+    let source = r#"
+        var seen: list<text> = [];
+        thread func add(a: int, b: int): int { var s: int = a; for (i in 0..b) { s += 1; } s }
+        thread func bad(a: int): int => 10 / a;
+        func square(n: int): int => n * n;
+        func later(task: Task<int>, ticks: int): Task<int> { task.deliver_after(ticks); task }
+        func go(n: int) {
+            seen.push($"start {n}");
+            let one = later(add(n, 1), 3);
+            let two = later(add(n, 2), 5);
+            seen.push($"one {await one}");
+            let both = await all(two, later(add(n, 3), 4));
+            seen.push($"both {both}");
+            let got = try await later(bad(0), 2) else -1;
+            seen.push($"bad {got}");
+            seen.push($"race {await race(later(add(n, 4), 2), later(add(n, 5), 9))}");
+            let squares = par map([1, 2, 3], square);
+            seen.push($"{squares}");
+        }
+        func look(): text => $"{seen}";
+    "#;
+    let run = |threads: usize| {
+        let mut vm = build_vm(source);
+        vm.set_worker_threads(threads);
+        let main = |vm: &Vm, name| vm.program().lookup("main.hor", name).unwrap();
+        let (go, look) = (main(&vm, "go"), main(&vm, "look"));
+        for n in [1, 20] {
+            let waits = vm.call(go, &[Value::Int(n)]);
+            assert!(matches!(waits, Err(Trap::Suspended(_))), "{waits:?} {:?}", vm.fault());
+        }
+        let mut ticks = Vec::new();
+        for tick in 1..30 {
+            if threads > 0 {
+                // Long enough for each to be done before its tick.
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            vm.drain_completed_tasks(tick).unwrap();
+            let Value::Text(text) = vm.call(look, &[]).unwrap() else { panic!("a text") };
+            ticks.push(text.as_str().to_owned());
+        }
+        ticks
+    };
+    let ticks = run(0);
+    assert_eq!(ticks, run(4));
+    let last = ticks.last().unwrap();
+    for part in ["one 2", "one 21", "both (3, 4)", "bad -1", "race 5", "[1, 4, 9]"] {
+        assert!(last.contains(part), "{part} {last}");
     }
 }

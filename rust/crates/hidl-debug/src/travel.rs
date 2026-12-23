@@ -30,7 +30,8 @@ use crate::{
     ring::{Marker, MarkerKind, Pages, Retention, RingError, SnapshotRing},
 };
 use serde_json::json;
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Instant};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use web_time::Instant;
 
 /// A host that drives one DAP [`Pump`] entry per tick.
 pub trait PumpHost {
