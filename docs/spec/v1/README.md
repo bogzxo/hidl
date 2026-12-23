@@ -18,6 +18,8 @@ of this specification's approval.
    modes, nominal typing, inference, struct validation and ordered construction.
 4. [Authoring](authoring.md) covers checked literals, layouts, localization,
    schema migration and their validation rules.
+   The [library](library.md) lists every function a script finds without
+   declaring it.
 5. [Build and metaprogramming](build.md) covers D13, D15 and D16.
 6. [Diagnostics](diagnostics.md) and [open decisions](review.md) identify
    failure points and proposals requiring review. See also the

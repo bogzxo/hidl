@@ -375,6 +375,7 @@ pub(crate) fn invoke_loaded_aot(
         eprintln!("Running interpreted: {why}");
     }
     let mut vm = machine(loaded.program())?;
+    vm.heap_mut().seed_random(hidl_std::math::any_seed());
     loaded.install(&mut vm);
     invoke_on(vm, entry, args, out)
 }
@@ -421,6 +422,7 @@ fn invoke_on(
     args: &[String],
     out: &mut dyn Write,
 ) -> Result<Value, String> {
+    vm.heap_mut().seed_random(hidl_std::math::any_seed());
     let value = call(&mut vm, id, args, out)?;
     serve(&mut vm, out)?;
     Ok(value)
@@ -458,6 +460,10 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
         .map_err(|e| format!("script output: {e}"))?;
     if dropped > 0 {
         eprintln!("{dropped} script output writes were dropped, too much at once");
+    }
+    vm.deliver_completed_tasks(vm.current_tick());
+    for failure in vm.unheard_failures(true) {
+        eprintln!("{failure}");
     }
     Ok(())
 }

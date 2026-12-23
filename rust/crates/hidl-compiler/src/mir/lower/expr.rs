@@ -381,6 +381,14 @@ impl Body<'_, '_, '_> {
         }
         self.expr(id, ty)
     }
+    /// What one of several ways gives: null after a call that gives nothing,
+    /// where the others may give anything.
+    fn or_null(&mut self, value: Value, ty: Type, s: Span) -> Result<Value> {
+        match (self.builder.ty(value)?, ty) {
+            (Type::Unit, Type::Dynamic) => self.emit(Op::Null, &[], Type::Null, s),
+            _ => Ok(value),
+        }
+    }
     /// The same for what the function gives back.
     pub(super) fn given_back(&mut self, id: NodeId) -> Result<Value> {
         let frame = &self.cx.res.frames[self.id.0 as usize];
@@ -625,9 +633,6 @@ impl Body<'_, '_, '_> {
                     let h = &self.file.ast.nodes[*holes.next().ok_or("missing hole")?];
                     skip = h.span.end;
                     let mut value = self.expr(h.children[0], None)?;
-                    if self.typed() && matches!(Element::of(self.builder.ty(value)?), Some(Element::Vec2 | Element::Vec3 | Element::Vec4 | Element::Class(_) | Element::Enum(_) | Element::Record(_))) {
-                        value = self.coerce(value, Type::Dynamic, h.span)?;
-                    }
                     if !matches!(
                         self.builder.ty(value)?,
                         Type::Bool
@@ -640,7 +645,7 @@ impl Body<'_, '_, '_> {
                             | Type::Motion
                             | Type::Dynamic
                     ) {
-                        return Err("unsupported formatter");
+                        value = self.coerce(value, Type::Dynamic, h.span)?;
                     }
                     (self.emit(Op::Format, &[value], Type::Str, h.span)?, h.span)
                 }
@@ -1096,13 +1101,32 @@ impl Body<'_, '_, '_> {
                     return Err("expected list");
                 };
                 if method != "push" {
-                    v = self.transform(v, el, arg.children[0], method == "filter", call.span)?;
+                    v = self.transform(v, Some(el), arg.children[0], method == "filter", call.span)?;
                     chain.next();
                     continue;
                 }
                 let target = self.coerce(v, Type::Dynamic, n.span)?;
                 let item = self.collection_item(arg.children[0], el.ty())?;
                 v = self.emit(Op::Push, &[target, item], Type::Unit, call.span)?;
+                chain.next();
+                continue;
+            }
+            // A list whose type is not written down. An object of a class of
+            // this program may have a function of that name.
+            if self.builder.ty(v)? == Type::Dynamic
+                && n.kind == N::Member
+                && let Some(method @ ("map" | "filter")) =
+                    n.name.and_then(|s| s.text(self.file.source))
+                && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
+                && let Some(&next) = chain.peek()
+                && let &[_, argument] = ast.nodes[next].children.as_slice()
+                && ast.nodes[next].kind == N::Call
+                && ast.nodes[argument].name.is_none()
+                && let &[given] = ast.nodes[argument].children.as_slice()
+                && (ast.nodes[given].kind == N::Lambda || self.names_item(given))
+                && !self.cx.named_function(method)
+            {
+                v = self.transform(v, None, given, method == "filter", ast.nodes[next].span)?;
                 chain.next();
                 continue;
             }
@@ -1583,7 +1607,11 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Effect(name.into()), &[], Type::Dynamic, s)?
             }
             N::Reference if c.len() == 1 => self.expr(c[0], expected)?,
-            N::Tail if c.len() == 1 => self.expr(c[0], expected)?,
+            // What a block gives at its end may be nothing.
+            N::Tail if c.len() == 1 => {
+                let value = self.contextual(c[0], expected)?;
+                self.or_null(value, expected.unwrap_or(Type::Unit), s)?
+            }
             N::Block => {
                 let value = |&last: &NodeId| {
                     !matches!(
@@ -1616,6 +1644,7 @@ impl Body<'_, '_, '_> {
                     }
                     let v = self.expr(last, expected)?;
                     if let Some(exp) = expected {
+                        let v = self.or_null(v, exp, s)?;
                         self.coerce(v, exp, s)?
                     } else {
                         v
@@ -1679,6 +1708,7 @@ impl Body<'_, '_, '_> {
                 self.enter(then_b)?;
                 let tv = self.expr(c[1], Some(merge_ty));
                 if let Some(tv) = self.arrived(tv)? {
+                    let tv = self.or_null(tv, merge_ty, s)?;
                     let tv = self.coerce(tv, merge_ty, s)?;
                     self.jump(done, &[tv], s)?;
                 }
@@ -1690,6 +1720,7 @@ impl Body<'_, '_, '_> {
                     Some(self.emit(Op::Null, &[], Type::Null, s)?)
                 };
                 if let Some(ev) = ev {
+                    let ev = self.or_null(ev, merge_ty, s)?;
                     let ev = self.coerce(ev, merge_ty, s)?;
                     self.jump(done, &[ev], s)?;
                 }

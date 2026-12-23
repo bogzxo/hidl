@@ -265,6 +265,21 @@ impl Table {
         })
     }
 
+    /// The handle of what is in this slot.
+    pub fn handle<T>(&self, slot: u32) -> Handle<T> {
+        let Slot {
+            generation, branch, ..
+        } = self.slots[slot as usize];
+        Handle {
+            key: Key {
+                slot,
+                generation,
+                branch,
+            },
+            marker: PhantomData,
+        }
+    }
+
     // The caller has resolved the handle before choosing the slab and row.
     pub fn remove<D: Clone>(&mut self, slab: &mut Slab<D>, row: usize) {
         let removed = slab.remove(row);

@@ -24,8 +24,10 @@ pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
 mod timers;
+mod unheard;
 pub use timers::TimerDelay;
 mod recovery;
+mod reason;
 #[cfg(feature = "debugger")]
 pub mod reload;
 pub use hidl_compiler::mir::Type as PatchType;
@@ -126,7 +128,8 @@ pub enum Reason {
     Cancelled,
     Uninitialized,
     FunctionRemoved,
-    FailedAwait,
+    /// What the task did, if that is known.
+    FailedAwait(String),
     #[cfg(feature = "bindings")]
     Host {
         name: &'static str,
@@ -149,7 +152,7 @@ impl Reason {
             Self::Steps(_) | Self::Depth(_) | Self::Registers | Self::Heap | Self::Cancelled => {
                 "V006"
             }
-            Self::FailedAwait => "V007",
+            Self::FailedAwait(_) => "V007",
             #[cfg(feature = "bindings")]
             Self::Host { .. } => "V007",
             Self::Uninitialized => "V008",
@@ -276,6 +279,8 @@ pub struct Vm {
     steps: u64,
     cancel: Arc<AtomicBool>,
     fault: Option<Fault>,
+    /// Fields that couldn't be given to the objects that were there.
+    forgotten: hidl_compiler::bytecode::Forgotten,
     patch: Option<(Reg, Type)>,
     deferred_entry: Option<(FnId, Vec<Value>)>,
     #[cfg(feature = "bindings")]
@@ -364,6 +369,7 @@ impl Vm {
             steps: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             fault: None,
+            forgotten: Default::default(),
             patch: None,
             deferred_entry: None,
             #[cfg(feature = "bindings")]
@@ -915,6 +921,11 @@ impl Vm {
         let guess = guess.map(|&n| n as usize).filter(is);
         guess.or_else(|| self.suspended.iter().position(|s| s.handle == h))
     }
+    /// Whether a routine that waits comes from before a reload.
+    pub fn is_outdated(&self, h: Handle<Coroutine>) -> bool {
+        let suspension = self.suspension(h).map(|n| &self.suspended[n]);
+        suspension.is_some_and(|s| !Arc::ptr_eq(&s.program, &self.program))
+    }
     fn suspension_moved(&mut self, to: usize) {
         let Some(moved) = self.suspended.get(to) else {
             return;
@@ -967,18 +978,24 @@ impl Vm {
         }
     }
     pub fn resume(&mut self, h: Handle<Coroutine>, value: Value) -> Host<Value> {
-        self.complete(h, Some(value))
+        self.complete(h, Ok(value))
     }
     pub fn resume_failed(&mut self, h: Handle<Coroutine>) -> Host<Value> {
-        self.complete(h, None)
+        self.complete(h, Err(String::new()))
     }
-    fn complete(&mut self, h: Handle<Coroutine>, value: Option<Value>) -> Host<Value> {
+    /// Goes on with the value of what the script waited for, or says why there
+    /// is none.
+    fn complete(
+        &mut self,
+        h: Handle<Coroutine>,
+        value: std::result::Result<Value, String>,
+    ) -> Host<Value> {
         self.ready()?;
         let n = self.suspension(h).ok_or(Trap::StaleHandle)?;
         let data = self.heap.coroutine(h)?;
         let waiting = self.suspended[n].waiting;
         self.heap.coroutine(waiting)?;
-        if value.is_some()
+        if value.is_ok()
             && self
                 .remaining_timer(waiting)?
                 .is_some_and(|delay| !delay.elapsed())
@@ -1013,14 +1030,14 @@ impl Vm {
         }
         let value = match (op, value) {
             (Op::TryYield, result) => {
-                let items = vec![Value::Bool(result.is_some()), result.unwrap_or(Value::Null)];
+                let items = vec![Value::Bool(result.is_ok()), result.unwrap_or(Value::Null)];
                 match self.heap.list_from(items) {
                     Ok(h) => Value::Tuple(h),
                     Err(e) => return self.fail(e.into()),
                 }
             }
-            (_, Some(value)) => value,
-            (_, None) => return self.fail(Reason::FailedAwait),
+            (_, Ok(value)) => value,
+            (_, Err(why)) => return self.fail(Reason::FailedAwait(why)),
         };
         if self.heap.validate(&value).is_err() {
             return self.fail(Reason::Stale);
@@ -1917,6 +1934,7 @@ impl Vm {
                                     | crate::task::TaskStatus::Cancelled
                                     | crate::task::TaskStatus::TimedOut,
                                 ) => {
+                                    self.heard(tid);
                                     if matches!(op, Op::TryYield) {
                                         let pair = checked!(
                                             self.heap
@@ -1924,7 +1942,7 @@ impl Vm {
                                         );
                                         (*dst, Value::Tuple(pair))
                                     } else {
-                                        stop!(Reason::FailedAwait)
+                                        stop!(Reason::FailedAwait(self.why_failed(tid)))
                                     }
                                 }
                                 Some(crate::task::TaskStatus::Running) | None => {

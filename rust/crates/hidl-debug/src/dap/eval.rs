@@ -1,7 +1,7 @@
 //! Read-only expression trees. No calls, assignment, await or new script heap data.
 use super::*;
 use hidl_compiler::mir::Binary;
-use hidl_runtime::{Handle, Object, task::TaskStatus, vm::CLASS_TAG};
+use hidl_runtime::{Handle, Object, task::TaskStatus};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, ParseOptions};
 
 pub(super) fn field(vm: &Vm, object: &V, key: &str) -> Option<V> {
@@ -164,209 +164,70 @@ impl Stops {
 /// How many characters a value may have on one line, about.
 const WIDTH: usize = 120;
 
-/// Whether people want to see this part of an object. What the compiler and the
-/// host put there, and methods, are left out.
-pub(super) fn shows(name: &str, value: &V) -> bool {
-    (!name.starts_with("$hidl.") || placed(name).is_some()) && !matches!(value, V::Closure(_))
-}
-/// The place of what an enum case holds, which has no name.
-pub(super) fn placed(name: &str) -> Option<&str> {
-    let place = name.strip_prefix("$hidl.")?;
-    place.bytes().all(|b| b.is_ascii_digit()).then_some(place)
-}
+pub(super) use hidl_runtime::show::{placed, shows};
 
 /// A value on one line, and its type.
-pub(super) fn render(vm: &Vm, v: &V) -> (String, String) {
-    let mut room = WIDTH;
-    line(vm, v, 0, &mut room)
-}
-
-/// `parts` between brackets, as many as there is room for.
-fn within<'a>(
-    vm: &Vm,
-    [open, close]: [&str; 2],
-    parts: impl ExactSizeIterator<Item = (Option<&'a str>, &'a V)>,
-    depth: usize,
-    room: &mut usize,
-) -> String {
-    let count = parts.len();
-    if count == 0 {
-        return format!("{}{}", open.trim_end(), close.trim_start());
+pub(super) fn render(vm: &Vm, value: &V) -> (String, String) {
+    let heap = vm.heap();
+    let mut value = value;
+    while let V::Cell(cell) = value
+        && let Ok(inner) = heap.cell(*cell)
+    {
+        value = inner;
     }
-    if depth > 2 || *room == 0 {
-        return format!("{}…{}", open.trim_end(), close.trim_start());
-    }
-    let mut out = open.to_owned();
-    for (at, (name, value)) in parts.enumerate() {
-        if at > 0 {
-            out.push_str(", ");
-        }
-        if *room == 0 {
-            out.push_str(&format!("… {} more", count - at));
-            break;
-        }
-        if let Some(name) = name {
-            out.push_str(name);
-            out.push_str(": ");
-            *room = room.saturating_sub(name.len() + 2);
-        }
-        out.push_str(&line(vm, value, depth + 1, room).0);
-        *room = room.saturating_sub(2);
-    }
-    out.push_str(close);
-    out
-}
-
-fn line(vm: &Vm, v: &V, depth: usize, room: &mut usize) -> (String, String) {
-    match v {
-        V::List(l) | V::Tuple(l) => {
-            let items = vm.heap().list(*l).unwrap_or_default();
-            let items = items.iter().map(|v| (None, v));
-            match v {
-                V::List(_) => (within(vm, ["[", "]"], items, depth, room), "list".to_owned()),
-                _ => (within(vm, ["(", ")"], items, depth, room), "tuple".to_owned()),
-            }
-        }
-        V::Map(h) => {
-            let entries: Vec<_> = vm.heap().map(*h).into_iter().flat_map(|m| m.iter()).collect();
-            let entries = entries.into_iter().map(|(k, v)| (Some(k.as_str()), v));
-            (within(vm, ["{", "}"], entries, depth, room), "map".to_owned())
-        }
-        V::Object(h) => object(vm, *h, depth, room),
-        V::Cell(h) => match vm.heap().cell(*h) {
-            Ok(inner) if !matches!(inner, V::Cell(_)) => return line(vm, inner, depth, room),
-            _ => ("<cell>".into(), "cell".into()),
-        },
-        _ => {
-            let (text, ty) = simple(vm, v);
-            *room = room.saturating_sub(text.chars().count());
-            (text, ty.to_owned())
-        }
-    }
-}
-
-fn object(vm: &Vm, h: Handle<Object>, depth: usize, room: &mut usize) -> (String, String) {
-    let Ok(fields) = vm.heap().object(h) else {
-        return ("<stale>".into(), "object".into());
-    };
-    let program = vm.newest_program();
-    let shape = fields.shape();
-    // A host handle is a sealed `#std.{kind}` object with an `id`.
-    if let Some(kind) = shape.and_then(|shape| shape.strip_prefix("#std.")) {
-        let text = match fields.get("id") {
-            Some(V::Int(id)) => format!("<{kind} #{id}>"),
-            _ => format!("<{kind}>"),
+    if let V::Task(task) = value
+        && let Ok(task) = heap.task(*task)
+    {
+        let state = match vm.task_status(task.id) {
+            Some(TaskStatus::Running) => "running",
+            Some(TaskStatus::Completed(_)) => "completed",
+            Some(TaskStatus::Failed(_)) => "failed",
+            Some(TaskStatus::Cancelled) => "cancelled",
+            Some(TaskStatus::TimedOut) => "timed out",
+            None => "unknown",
         };
-        return (text, "handle".into());
+        let text = format!("<Task {}:{} {state}>", task.id.spawn_tick, task.id.spawn_seq);
+        return (text, "task".to_owned());
     }
-    let entity = shape.is_none()
-        && fields.variant_tag().is_none()
-        && matches!((fields.get("id"), fields.get("name")), (Some(_), Some(V::Text(_))));
-    let parts: Vec<_> = fields
-        .iter()
-        .filter(|(name, value)| shows(name.as_str(), value))
-        .filter(|(name, _)| !(entity && matches!(name.as_str(), "id" | "name")))
-        .map(|(name, value)| (Some(name.as_str()).filter(|n| placed(n).is_none()), value))
-        .collect();
-    let cases = program.enums().iter();
-    let mut cases = cases.flat_map(|e| e.variants.iter().map(move |v| (e, v)));
-    if let Some((of, case)) = shape.and_then(|shape| cases.find(|(_, v)| v.identity == shape)) {
-        let name = format!("{}.{}", of.name, case.name);
-        *room = room.saturating_sub(name.len());
-        let text = match parts.is_empty() {
-            true => name,
-            false => within(vm, [&format!("{name}("), ")"], parts.into_iter(), depth, room),
-        };
-        return (text, of.name.clone());
-    }
-    let class = fields.variant_tag().filter(|tag| tag & CLASS_TAG != 0);
-    let class = class.and_then(|tag| program.classes().get((tag & !CLASS_TAG) as usize));
-    let name = match (class, shape) {
-        (Some(class), _) => class.name.clone(),
-        (None, Some(shape)) => shape.rsplit([':', '#', '.', '/']).next().unwrap_or(shape).to_owned(),
-        // An entity goes by its name.
-        (None, None) => match fields.get("name") {
-            Some(V::Text(name)) if entity => format!("\"{}\"", name.as_str()),
-            _ => String::new(),
+    let ty = match value {
+        V::Null => "null",
+        V::Bool(_) => "bool",
+        V::Int(_) => "int",
+        V::F32(_) => "f32",
+        V::F64(_) => "float",
+        V::Text(_) => "text",
+        V::List(_) => "list",
+        V::Tuple(_) => "tuple",
+        V::Map(_) => "map",
+        V::Object(object) => match (heap.type_shown(*object), heap.entity_shown(*object)) {
+            (Some(_), _) if is_handle(vm, *object) => "handle",
+            (Some(name), _) => name,
+            (None, Some(_)) => "Entity",
+            (None, None) => "object",
         },
+        V::Cell(_) => "cell",
+        V::Closure(_) => "func",
+        V::Coroutine(_) => "coroutine",
+        V::Task(_) => "task",
+        V::Buffer(_) => "buffer",
+        V::Frozen(_) => "frozen",
+        V::Motion(_) => "motion",
+        V::Frames(_) => "frames",
+        V::Px(_) => "px",
+        V::Pt(_) => "pt",
+        V::Em(_) => "em",
+        V::Percent(_) => "percent",
+        V::Degrees(_) => "degrees",
+        V::Milliseconds(_) | V::Seconds(_) => "duration",
+        V::Version(_) => "version",
+        V::Vec2(_) | V::Vec3(_) | V::Vec4(_) => "vector",
+        V::Quat(_) => "quat",
+        V::Mat4(_) => "mat4",
     };
-    *room = room.saturating_sub(name.len());
-    let open = if name.is_empty() { "{ ".to_owned() } else { format!("{name} {{ ") };
-    let text = within(vm, [&open, " }"], parts.into_iter(), depth, room);
-    let ty = match (class, shape) {
-        (None, None) if name.is_empty() => "object".to_owned(),
-        (None, None) => "Entity".to_owned(),
-        _ => name,
-    };
-    (text, ty)
+    (heap.show_line(value, WIDTH), ty.to_owned())
 }
-
-/// A value without parts.
-fn simple(vm: &Vm, v: &V) -> (String, &'static str) {
-    match v {
-        V::Null => ("null".into(), "null"),
-        V::Bool(b) => (b.to_string(), "bool"),
-        V::Int(i) => (i.to_string(), "int"),
-        V::F32(n) => (n.to_string(), "f32"),
-        V::F64(n) => (n.to_string(), "float"),
-        V::Text(t) => (
-            format!("{:?}", t.as_str().chars().take(512).collect::<String>()),
-            "text",
-        ),
-        V::List(_) | V::Tuple(_) | V::Map(_) | V::Object(_) | V::Cell(_) => ("…".into(), "object"),
-        V::Closure(_) => ("<function>".into(), "func"),
-        V::Coroutine(_) => ("<coroutine>".into(), "coroutine"),
-        V::Task(h) => {
-            let Ok(task) = vm.heap().task(*h) else {
-                return ("<stale>".into(), "task");
-            };
-            let state = match vm.task_status(task.id) {
-                Some(TaskStatus::Running) => "running",
-                Some(TaskStatus::Completed(_)) => "completed",
-                Some(TaskStatus::Failed(_)) => "failed",
-                Some(TaskStatus::Cancelled) => "cancelled",
-                Some(TaskStatus::TimedOut) => "timed out",
-                None => "unknown",
-            };
-            (
-                format!("<Task {}:{} {state}>", task.id.spawn_tick, task.id.spawn_seq),
-                "task",
-            )
-        }
-        V::Buffer(h) => (
-            vm.heap().buffer(*h).map_or_else(
-                |_| "<buffer>".into(),
-                |b| format!("<buffer {} bytes>", b.bytes.len()),
-            ),
-            "buffer",
-        ),
-        V::Frozen(_) => ("<frozen>".into(), "frozen"),
-        V::Motion(t) => (t.as_str().to_owned(), "motion"),
-        V::Frames(n) => (format!("{n}fr"), "frames"),
-        V::Px(n) => (format!("{n}px"), "px"),
-        V::Pt(n) => (format!("{n}pt"), "pt"),
-        V::Em(n) => (format!("{n}em"), "em"),
-        V::Percent(n) => (format!("{n}%"), "percent"),
-        V::Degrees(n) => (format!("{n}deg"), "degrees"),
-        V::Milliseconds(n) => (format!("{n}ms"), "duration"),
-        V::Seconds(n) => (format!("{n}s"), "duration"),
-        V::Version([a, b, c]) => (format!("{a}.{b}.{c}"), "version"),
-        V::Vec2(_) | V::Vec3(_) | V::Vec4(_) => {
-            let lanes = v.lanes().unwrap_or_default();
-            (format!("vec{}({})", lanes.len(), numbers(lanes)), "vector")
-        }
-        V::Quat(q) => (format!("quat({})", numbers(q.as_slice())), "quat"),
-        V::Mat4(m) => {
-            let columns: Vec<String> = m
-                .chunks(4)
-                .map(|column| format!("vec4({})", numbers(column)))
-                .collect();
-            (format!("mat4({})", columns.join(", ")), "mat4")
-        }
-    }
-}
-/// Lanes as they are written in source.
-fn numbers(lanes: &[f32]) -> String {
-    let parts: Vec<String> = lanes.iter().map(f32::to_string).collect();
-    parts.join(", ")
+/// Whether this stands for something of the host, such as an open file.
+fn is_handle(vm: &Vm, object: Handle<Object>) -> bool {
+    let fields = vm.heap().object(object);
+    fields.is_ok_and(|fields| fields.shape().is_some_and(|shape| shape.starts_with("#std.")))
 }

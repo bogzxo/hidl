@@ -47,11 +47,24 @@ impl Prepared {
         &self.next
     }
 }
+/// What the objects of a class didn't get from a reload.
+#[derive(Debug)]
+pub struct Missed {
+    pub class: String,
+    /// The new member that needs a parameter of the class, and where it is.
+    pub field: Option<(String, Site)>,
+    /// Why the new fields have no value.
+    pub fault: Option<Fault>,
+    /// What `field` has now in those objects, if there is such a value.
+    pub instead: Option<&'static str>,
+}
 #[derive(Debug, Default)]
 pub struct Report {
     pub migrated: usize,
     pub retained: usize,
     pub hook: bool,
+    /// For what [`Vm::catch_up_all`] says.
+    pub missed: Vec<Missed>,
 }
 /// The type of a collection with the numbers of the next program. `None` if that
 /// has no such type.
@@ -117,7 +130,11 @@ impl Vm {
         }) {
             return Err(Error::Module);
         }
-        let next = base.replacement(res).map_err(Error::Compile)?;
+        let next = {
+            let symbols = base.symbols().is_some();
+            base.replacement_with(res, symbols, &self.forgotten)
+        }
+        .map_err(Error::Compile)?;
         Ok(Prepared {
             base: base.clone(),
             next: Arc::new(next),
@@ -138,7 +155,9 @@ impl Vm {
         if files.len() != res.files.len() || !files.values().zip(&res.files).all(same) {
             return Err(Error::Module);
         }
-        let next = base.replacement_with(res, symbols).map_err(Error::Compile)?;
+        let next = base
+            .replacement_with(res, symbols, &Default::default())
+            .map_err(Error::Compile)?;
         Ok(Prepared {
             base: base.clone(),
             next: Arc::new(next),
@@ -273,6 +292,9 @@ impl Vm {
             report.hook = true;
         }
         self.program = vm.program;
+        if !change.files.is_empty() {
+            self.forgotten.clear();
+        }
         #[cfg(feature = "bindings")]
         self.hosts.renumber();
         // Compiled code belongs to the replaced program.
@@ -378,9 +400,179 @@ impl Vm {
         };
         let slots = before.function_count() as u32;
         let mut functions = self.program.mir().functions.iter();
-        !new.fields.iter().all(known)
+        let renewal = self.program.renewals().iter().find(|r| r.make == make);
+        renewal.is_some_and(|renewal| !renewal.gained.is_empty())
+            || !new.fields.iter().all(known)
             || functions
                 .any(|(id, f)| f.parent == Some(make) && self.program.function_slot(id) >= slots)
+    }
+
+    /// The call that gives `object`, made by the program `before`, what its
+    /// class has gained, instead of a call of the constructor `make` with
+    /// `args`. It returns a copy for [`Self::catch_up`], and calculates nothing
+    /// that the object has already. `None` if only the constructor can help.
+    pub fn renewal(
+        &mut self,
+        before: &Program,
+        object: Handle<Object>,
+        make: FnId,
+        args: &[Value],
+    ) -> std::result::Result<Option<(FnId, Vec<Value>)>, Trap> {
+        let program = self.program.clone();
+        let Some(renewal) = program.renewals().iter().find(|r| r.make == make) else {
+            return Ok(None);
+        };
+        let tag = CLASS_TAG | renewal.class;
+        if self.heap.object(object)?.variant_tag() != Some(tag) || args.len() != renewal.arguments {
+            return Ok(None);
+        }
+        let layout = |program: &Program, name: &str| {
+            let mut classes = program.classes().iter();
+            classes.find(|class| class.name == name).cloned()
+        };
+        let new = &program.classes()[renewal.class as usize];
+        let old = layout(before, &new.name);
+        let ty = |program: &Program, class: &hidl_compiler::mir::ClassLayout, name: &str| {
+            let field = class.fields.iter().find(|(field, _)| field == name);
+            field.map(|(_, ty)| program.mir().spelled(*ty))
+        };
+        let mut args = args.to_vec();
+        for (at, (name, given)) in renewal.parameters.iter().enumerate() {
+            let was = old.as_ref().and_then(|old| ty(before, old, name));
+            if was.is_none() || was != ty(&program, new, name) || renewal.gained.contains(name) {
+                continue;
+            }
+            if let Some(held) = self.heap.object(object)?.get(name) {
+                args[at] = held.clone();
+                if let Some(given) = *given {
+                    args[given] = Value::Bool(true);
+                }
+            }
+        }
+        args.push(Value::Object(self.heap.copy_object(object, new.fields.len())?));
+        Ok(Some((renewal.renew, args)))
+    }
+
+    /// Give the objects of plain classes what a reload added to these. Returns
+    /// what went wrong, by the class: a fault, or what an object can't know.
+    /// Behaviours are up to the host, which made them.
+    pub fn catch_up_all(&mut self, before: &Program) -> std::result::Result<Vec<Missed>, Trap> {
+        let program = self.program.clone();
+        let renewals: Vec<_> = program.renewals().iter().filter(|r| !r.behaviour).collect();
+        let mut missed = vec![];
+        if renewals.is_empty() {
+            return Ok(missed);
+        }
+        let roots = self.globals.iter().flatten().cloned().chain(
+            (self.suspended.iter())
+                .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
+        );
+        let live = self.heap.reload_marks(roots)?;
+        let mut objects = vec![];
+        let slab = &self.heap.state.slabs.objects;
+        for index in 0..slab.len {
+            let Row::Live(row) = slab.entry(index) else {
+                continue;
+            };
+            let class = |r: &&&hidl_compiler::mir::Renewal| row.data.3 == Some(CLASS_TAG | r.class);
+            if live[row.slot as usize]
+                && let Some(renewal) = renewals.iter().find(class)
+            {
+                objects.push((self.heap.state.table.handle::<Object>(row.slot), *renewal));
+            }
+        }
+        // It is no part of a tick.
+        let steps = self.steps;
+        for (object, renewal) in objects {
+            let class = &program.classes()[renewal.class as usize].name;
+            let mut miss = |field: Option<&(String, Site)>, fault, instead| {
+                let same = |miss: &Missed| miss.class == *class && miss.field.as_ref() == field;
+                if !missed.iter().any(same) {
+                    missed.push(Missed { class: class.clone(), field: field.cloned(), fault, instead });
+                }
+            };
+            if !renewal.lacking.is_empty() {
+                let given = self.fill_in(object)?;
+                for field in &renewal.lacking {
+                    let instead = given.iter().find(|(name, _)| *name == field.0);
+                    miss(Some(field), None, instead.map(|&(_, text)| text));
+                }
+            }
+            let mut args = vec![Value::Null; renewal.arguments];
+            for given in renewal.parameters.iter().filter_map(|(_, given)| *given) {
+                args[given] = Value::Bool(false);
+            }
+            let Some((renew, args)) = self.renewal(before, object, renewal.make, &args)? else {
+                continue;
+            };
+            match self.call(renew, &args) {
+                Ok(Value::Object(fresh)) if self.fault.is_none() => {
+                    self.catch_up(before, object, fresh)?;
+                }
+                _ => {
+                    miss(None, self.fault.take(), None);
+                    self.forget_fault();
+                    self.forget_fields(renewal.make);
+                    self.fill_in(object)?;
+                }
+            }
+            self.steps = steps;
+        }
+        Ok(missed)
+    }
+
+    /// Give the fields of `object` that have no value of their type yet an empty
+    /// one, so that the script can go on with it. Returns their names with what
+    /// they have now. There is none for an object of a class.
+    pub fn fill_in(&mut self, object: Handle<Object>) -> std::result::Result<Vec<(String, &'static str)>, Trap> {
+        use hidl_compiler::mir::Unit as U;
+        let tag = self.heap.object(object)?.variant_tag();
+        let class = tag.filter(|tag| tag & CLASS_TAG != 0).map(|tag| (tag & !CLASS_TAG) as usize);
+        let Some(class) = class.and_then(|class| self.program.classes().get(class)) else {
+            return Ok(vec![]);
+        };
+        let mut filled = vec![];
+        for (name, ty) in class.fields.clone() {
+            let held = self.heap.object(object)?.get(&name).cloned().unwrap_or(Value::Null);
+            if held != Value::Null || self.guard(&held, ty).is_ok() {
+                continue;
+            }
+            let (value, text) = match ty {
+                Type::Int => (Value::Int(0), "0"),
+                Type::F32 => (Value::F32(0.0), "0"),
+                Type::F64 => (Value::F64(0.0), "0"),
+                Type::Bool => (Value::Bool(false), "false"),
+                Type::Str => (Value::Text("".into()), "an empty text"),
+                Type::Vec2 => (Value::Vec2([0.0; 2]), "zeros"),
+                Type::Vec3 => (Value::Vec3([0.0; 3]), "zeros"),
+                Type::Vec4 => (Value::Vec4([0.0; 4].into()), "zeros"),
+                Type::Quat => (Value::Quat([0.0, 0.0, 0.0, 1.0].into()), "no rotation"),
+                Type::Measure(U::Frames) => (Value::Frames(0), "0"),
+                Type::Measure(U::Length | U::Px) => (Value::Px(0.0), "0"),
+                Type::Measure(U::Deg) => (Value::Degrees(0.0), "0"),
+                Type::Measure(U::Seconds) => (Value::Seconds(0.0), "0"),
+                Type::Measure(U::Ms) => (Value::Milliseconds(0.0), "0"),
+                Type::List(_) => (Value::List(self.heap.alloc_list()?), "an empty list"),
+                Type::Map(_) => (Value::Map(self.heap.alloc_map()?), "an empty map"),
+                _ => continue,
+            };
+            if self.guard(&value, ty).is_ok() {
+                self.heap.set_field(object, &name, value)?;
+                filled.push((name, text));
+            }
+        }
+        Ok(filled)
+    }
+
+    /// The new fields of a class could not be given to an object, so the next
+    /// reload tries it again.
+    pub fn forget_fields(&mut self, make: FnId) {
+        let program = self.program.clone();
+        if let Some(renewal) = program.renewals().iter().find(|r| r.make == make) {
+            let class = &program.classes()[renewal.class as usize].name;
+            let fields = renewal.gained.iter().map(|field| (class.clone(), field.clone()));
+            self.forgotten.extend(fields);
+        }
     }
 
     /// Take from `object`, made by the program `before`, the fields its class has
@@ -397,10 +589,15 @@ impl Vm {
             class.map_or(vec![], |c| c.fields.clone())
         };
         let now = fields(&self.program);
+        let tag = self.heap.object(object)?.variant_tag();
         for (name, _) in fields(before) {
             if !now.iter().any(|(kept, _)| *kept == name) {
                 self.heap.remove_field(object, &name)?;
             }
+        }
+        // They came after all that the class has now, whose places are the same.
+        if let Some(tag) = tag {
+            self.heap.set_variant_tag(object, tag)?;
         }
         Ok(())
     }
@@ -424,7 +621,12 @@ impl Vm {
         let fields = class(&self.program, fresh).map_or(vec![], |class| {
             let had = before.classes().iter().find(|c| c.name == class.name);
             let had = had.map_or(vec![], |c| c.fields.clone());
-            let new = |name: &str| !had.iter().any(|(old, _)| old == name);
+            let renewals = self.program.renewals().iter();
+            let gained: Vec<&String> =
+                renewals.filter(|r| r.class == class.id).flat_map(|r| &r.gained).collect();
+            let new = |name: &str| {
+                !had.iter().any(|(old, _)| old == name) || gained.iter().any(|new| *new == name)
+            };
             class.fields.iter().map(|(name, ty)| (name.clone(), *ty, new(name))).collect()
         });
         let given: Vec<(Text, Value)> = self.heap.object(fresh)?.iter().map(|(k, v)| (k.clone(), v.clone())).collect();

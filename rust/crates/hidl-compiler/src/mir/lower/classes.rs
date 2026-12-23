@@ -333,8 +333,11 @@ impl Body<'_, '_, '_> {
         let mut hooks = [None; Lifecycle::COUNT];
         let params = parameters(self.file, id);
         let mut flags = args[params.len()..].iter().copied();
-        for (&parameter, &raw) in params.iter().zip(args) {
+        let mut parts = vec![];
+        let mut defaults = params.len()..;
+        for (input, (&parameter, &raw)) in params.iter().zip(args).enumerate() {
             let arg = &ast.nodes[parameter];
+            let start = self.position()?;
             let ty = annotation(
                 &mut self.cx.module,
                 self.cx.shapes,
@@ -375,6 +378,8 @@ impl Body<'_, '_, '_> {
                     .ok_or("missing parameter name")?;
                 self.put_case_field(object, key.into(), value, arg.span)?;
             }
+            let flag = default_value(self.file, parameter).and_then(|_| defaults.next());
+            parts.push(self.part(parameter, PartKind::Parameter(input, flag), start)?);
         }
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
@@ -385,6 +390,7 @@ impl Body<'_, '_, '_> {
                 .name
                 .and_then(|s| s.text(self.file.source))
                 .ok_or("missing field name")?;
+            let start = self.position()?;
             let ty = annotation(
                 &mut self.cx.module,
                 self.cx.shapes,
@@ -399,12 +405,14 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Null, &[], Type::Null, member.span)?
             };
             self.put_case_field(object, name.into(), value, member.span)?;
+            parts.push(self.part(id, PartKind::Field, start)?);
         }
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
             let Some(name) = member.name.and_then(|s| s.text(self.file.source)) else {
                 continue;
             };
+            let start = self.position()?;
             match member.kind {
                 N::Function
                     if member.children.last().is_some_and(|&last| {
@@ -430,8 +438,12 @@ impl Body<'_, '_, '_> {
                         hooks[hook as usize] =
                             Some(self.coerce(method, Type::Dynamic, member.span)?);
                     }
+                    parts.push(self.part(id, PartKind::Method, start)?);
                 }
-                N::Event => self.install_event(object, name, id, member.span)?,
+                N::Event => {
+                    self.install_event(object, name, id, member.span)?;
+                    parts.push(self.part(id, PartKind::Event, start)?);
+                }
                 _ => {}
             }
         }
@@ -447,8 +459,11 @@ impl Body<'_, '_, '_> {
                 ast.nodes[child].name.and_then(|s| s.text(self.file.source)) == Some(&name)
             });
             if !present {
+                let start = self.position()?;
                 let closure = self.extension_method(method, &name, span)?;
-                self.put_case_field(object, name, closure, span)?;
+                self.put_case_field(object, name.clone(), closure, span)?;
+                let (kind, end) = (PartKind::Method, self.position()?);
+                parts.push(Part { name, kind, span, start, end });
             }
         }
         if behaviour {
@@ -458,7 +473,19 @@ impl Body<'_, '_, '_> {
             let table = self.emit(Op::List, &hooks, Type::Dynamic, span)?;
             self.put_case_field(object, "$hidl.lifecycle".into(), table, span)?;
         }
+        if let Some(&class) = self.cx.class_fn_to_id.get(&self.id) {
+            let make = self.id;
+            self.cx.constructors.push(Constructor { make, class, behaviour, parts });
+        }
         Ok(typed_this)
+    }
+
+    /// What was written since `start` for a member of the class.
+    fn part(&self, member: NodeId, kind: PartKind, start: (Block, usize)) -> Result<Part> {
+        let node = &self.file.ast.nodes[member];
+        let name = node.name.and_then(|name| name.text(self.file.source));
+        let name = name.ok_or("missing member name")?.to_owned();
+        Ok(Part { name, kind, span: node.span, start, end: self.position()? })
     }
 
     fn extension_method(&mut self, target: FnId, name: &str, span: Span) -> Result<Value> {

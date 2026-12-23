@@ -88,6 +88,7 @@ impl Parser<'_> {
         self.sequence(")", |p| {
             let m = p.mark();
             p.annotations();
+            p.parameter_from_habit();
             let name = p.declaration_name();
             if p.eat(":") {
                 p.ty();
@@ -98,7 +99,7 @@ impl Parser<'_> {
             p.named(m, N::Parameter, name);
         });
     }
-    fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
+    pub(super) fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
         let of_struct = std::mem::take(&mut self.in_struct);
         let name = self.declaration_name();
         let staged = matches!(kind, N::Macro | N::Generator);
@@ -106,7 +107,7 @@ impl Parser<'_> {
             self.type_args(true);
         }
         self.params();
-        if self.eat(":") {
+        if self.arrow_from_habit() || self.eat(":") {
             self.ty();
         } else if staged {
             self.error("P003", "Expected a syntax result type");
@@ -164,11 +165,11 @@ impl Parser<'_> {
             }
         });
     }
-    fn binding(&mut self, m: Mark) {
+    pub(super) fn binding(&mut self, m: Mark) {
         let kind = match self.word() {
             "let" => N::Let,
-            "var" => N::Var,
-            _ => N::Const,
+            "const" => N::Const,
+            _ => N::Var,
         };
         self.bump();
         let name = if matches!(self.word(), "(" | "[" | "{") {
@@ -188,6 +189,9 @@ impl Parser<'_> {
     pub(super) fn declaration(&mut self, m: Mark, items: bool) -> bool {
         if matches!(self.word(), "let" | "var" | "const") {
             self.binding(m);
+            return true;
+        }
+        if self.from_habit(m, false) {
             return true;
         }
         if self.at("comptime") && self.look(1) == "func" {
@@ -443,6 +447,7 @@ impl Parser<'_> {
                 self.params();
                 self.semi();
                 self.named(m, N::Event, name);
+            } else if !shape && self.from_habit(m, true) {
             } else if self.kind() == K::Word || self.at("`") {
                 let name = self.ident();
                 let mut computed = self.eat("=>");

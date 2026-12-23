@@ -120,6 +120,11 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
     result.map_err(|message| VerifyError { message, ..loc })
 }
 
+/// Whether `owner` is this function, or the one it does a part of.
+fn is(m: &Module, id: FnId, owner: FnId) -> bool {
+    owner == id || m.twins.get(&id) == Some(&owner)
+}
+
 fn verify_function(m: &Module, id: FnId, f: &Function, loc: &mut VerifyError) -> Result<()> {
     let text = &m.files.get(f.source).ok_or("unknown source")?.text;
     let span_ok = |s: Span| {
@@ -178,7 +183,7 @@ fn verify_function(m: &Module, id: FnId, f: &Function, loc: &mut VerifyError) ->
         check(valid(d.ty, m), "invalid value type")?;
         if let Type::Cell(c) = d.ty {
             check(
-                m.cells[c].owner == id || f.captures.contains(&c),
+                is(m, id, m.cells[c].owner) || f.captures.contains(&c),
                 "cell outside lexical scope",
             )?;
         }
@@ -391,7 +396,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::Closure(target) => {
             out == T::Func(target)
                 && m.functions.get(target).is_some_and(|f| {
-                    f.parent == Some(id)
+                    f.parent.is_some_and(|parent| is(m, id, parent))
                         && args
                             .iter()
                             .copied()
@@ -555,7 +560,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
             out == T::Cell(c)
                 && m.cells
                     .get(c)
-                    .is_some_and(|s| s.owner == id && args == [s.ty])
+                    .is_some_and(|s| is(m, id, s.owner) && args == [s.ty])
         }
         Op::ReadCell => matches!(args,[T::Cell(c)] if m.cells[*c].ty==out),
         Op::WriteCell => {

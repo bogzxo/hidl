@@ -931,6 +931,24 @@ impl Heap {
         )
     }
 
+    /// Another object of the same class with the same fields, of which the class
+    /// declares so many, but without its methods.
+    pub(crate) fn copy_object(
+        &mut self,
+        object: Handle<Object>,
+        declared: usize,
+    ) -> Result<Handle<Object>, Trap> {
+        let mut fields = self.object(object)?.clone();
+        fields.4 = 0;
+        let mut place = 0..;
+        let mut field = |value: &Value| {
+            place.next().is_some_and(|n| n < declared) || !matches!(value, Value::Closure(_))
+        };
+        fields.0.retain(|(_, value)| field(value));
+        let extra = fields.bytes();
+        self.allocate(Kind::Object, |s| &mut s.objects, fields, extra)
+    }
+
     /// Every slot of an instance whose tag is exactly `tag`, declared fields
     /// first, or `None` for anything else. At least `count` slots exist.
     #[doc(hidden)]

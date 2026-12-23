@@ -53,6 +53,7 @@ pub(super) struct ConcurrencyState {
     pub(super) count_worker_hits: bool,
     /// The initializers a task's function needs, by function, in an isolate.
     needs: BTreeMap<FnId, Arc<[FnId]>>,
+    pub(super) unheard: unheard::Unheard,
 }
 
 /// Cancel running tasks before the pool joins its threads, so that dropping a
@@ -86,6 +87,7 @@ impl Default for ConcurrencyState {
             in_flight: 0,
             count_worker_hits: false,
             needs: BTreeMap::new(),
+            unheard: Default::default(),
         }
     }
 }
@@ -722,7 +724,7 @@ impl Vm {
             self.concurrency.current_owner = owner_of(waiter);
             let result = match self.task_result(task_id) {
                 Ok(Some(value)) => self.resume(waiter, value),
-                Ok(None) => self.resume_failed(waiter),
+                Ok(None) => self.complete(waiter, Err(self.why_failed(task_id))),
                 Err(trap) => {
                     // The heap has no room for the result. The script cannot go
                     // on without it, but the other waits still have to be served.
@@ -770,7 +772,7 @@ impl Vm {
         let (_, task) = waiters.swap_remove(at.ok_or(Trap::StaleHandle)?);
         match self.task_result(task) {
             Ok(Some(value)) => self.resume(waiter, value),
-            Ok(None) => self.resume_failed(waiter),
+            Ok(None) => self.complete(waiter, Err(self.why_failed(task))),
             // The heap has no room for the result, and the script cannot go on
             // without it.
             Err(trap) => self.cancel_suspension(waiter).and(Err(trap)),
@@ -830,7 +832,7 @@ impl Vm {
         for (coro, task_id) in due {
             let result = match self.task_result(task_id)? {
                 Some(value) => self.resume(coro, value),
-                None => self.resume_failed(coro),
+                None => self.complete(coro, Err(self.why_failed(task_id))),
             };
             if watched == Some(coro) {
                 outcome = Some(result);
@@ -850,6 +852,9 @@ impl Vm {
                 .partition(|(_, id)| tasks.get(id).is_some_and(|rec| rec.delivered));
         self.concurrency.task_waiters = waiting;
         due.sort_by_key(|&(_, id)| id);
+        for &(_, id) in &due {
+            self.heard(id);
+        }
         due
     }
 
@@ -860,6 +865,18 @@ impl Vm {
                 Ok(Some(value.clone().into_heap(&mut self.heap)?))
             }
             _ => Ok(None),
+        }
+    }
+
+    /// Why a task has no value, as a sentence for people.
+    pub(super) fn why_failed(&self, id: TaskId) -> String {
+        let Some(task) = self.concurrency.tasks.get(&id) else {
+            return String::new();
+        };
+        match &task.status {
+            TaskStatus::Failed(why) => why.clone(),
+            TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name),
+            _ => format!("Task '{}' was cancelled", task.name),
         }
     }
 
@@ -938,7 +955,7 @@ impl Vm {
                         } else {
                             match c.outcome {
                                 Ok(v) => TaskStatus::Completed(v),
-                                Err(e) => TaskStatus::Failed(e),
+                                Err(e) => TaskStatus::Failed(format!("Task '{}' {e}", rec.name)),
                             }
                         };
                     }
@@ -1016,6 +1033,12 @@ impl Vm {
             }
         }
 
+        for &id in &delivered {
+            let state = &mut self.concurrency;
+            if let Some(TaskStatus::Failed(why)) = state.tasks.get(&id).map(|task| &task.status) {
+                state.unheard.add(id, current_tick, why);
+            }
+        }
         self.forget_tasks();
         delivered
     }

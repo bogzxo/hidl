@@ -130,7 +130,7 @@ pub(super) fn binary(op: Binary, l: &Value, r: &Value, max_text: usize) -> Resul
         _ => return Err(Reason::Invalid),
     })
 }
-pub(super) fn format(v: &Value) -> Result<Value> {
+pub(super) fn format(heap: &crate::Heap, v: &Value) -> Result<Value> {
     use Value::*;
     Ok(Text(
         match v {
@@ -153,7 +153,7 @@ pub(super) fn format(v: &Value) -> Result<Value> {
             F64(x) => x.to_string(),
             Text(x) | Motion(x) => return Ok(Text(x.clone())),
             value if value.unit().is_some() => value.measure_text().ok_or(Reason::Invalid)?,
-            _ => return Err(Reason::Invalid),
+            value => heap.show(value),
         }
         .into(),
     ))

@@ -77,73 +77,37 @@ impl<'a> Session<'a> {
     }
 }
 
-/// What to write where a number does not fit. Only one written out in the source
-/// changes its type by itself.
-fn conversion(expected: hidl_compiler::mir::Type, actual: hidl_compiler::mir::Type) -> String {
-    match (number(expected), number(actual)) {
-        (Some(name), Some(_)) => format!(". Write `as {name}` behind the value to convert it"),
-        _ => String::new(),
-    }
-}
-/// How a script writes a type of numbers.
-fn number(ty: hidl_compiler::mir::Type) -> Option<&'static str> {
-    use hidl_compiler::mir::Type;
-    match ty {
-        Type::Int => Some("int"),
-        Type::F32 => Some("f32"),
-        Type::F64 => Some("f64"),
-        _ => None,
-    }
-}
-
 /// A runtime fault as a sentence for people, instead of the `Debug` form
 /// (`Zero(100, 0)` becomes `Division by zero: 100 / 0`).
 pub fn describe_reason(reason: &Reason) -> String {
-    use hidl_compiler::mir::TrapKind;
-    match reason {
-        Reason::Zero(a, b) => format!("Division by zero: {a} / {b}"),
-        Reason::Boundary { expected, actual } => {
-            let text = format!("Type check failed: expected {expected:?}, got {actual:?}");
-            text + &conversion(*expected, *actual)
+    reason.to_string()
+}
+
+/// What the objects of a class didn't get from a reload, as a sentence with its
+/// place.
+pub fn describe_missed(program: &hidl_compiler::bytecode::Program, missed: &reload::Missed) -> String {
+    let class = &missed.class;
+    let mut said = match &missed.field {
+        Some((name, _)) => {
+            let there = match missed.instead {
+                Some(value) => format!("have {value} there"),
+                None => "go on without it".into(),
+            };
+            format!("'{name}' of {class} needs a parameter, and a {class} doesn't keep those. The ones that exist {there}")
         }
-        Reason::Field {
-            class,
-            field,
-            declared,
-            given,
-            expected,
-            actual,
-        } => {
-            let text = format!("Field '{field}' of {class} is {declared}, not {given}");
-            text + &conversion(*expected, *actual)
-        }
-        Reason::Invalid => "Invalid operation for these values".into(),
-        Reason::Bounds { index, length } => {
-            format!("Index {index} is out of bounds for length {length}")
-        }
-        Reason::Member(name) => format!("No member '{name}' on this value"),
-        Reason::Stale => "Use of a stale handle (the value was released)".into(),
-        Reason::Steps(n) => format!(
-            "Step budget of {n} instructions exceeded: is there an infinite loop?"
-        ),
-        Reason::Depth(n) => format!("Call depth {n} exceeded: is there infinite recursion?"),
-        Reason::Registers => "Register limit exceeded".into(),
-        Reason::Heap => "Heap limit exceeded".into(),
-        Reason::Cancelled => "Execution was cancelled".into(),
-        Reason::Uninitialized => "Read of a value before it was initialized".into(),
-        Reason::FunctionRemoved => "Call to a function removed by a reload".into(),
-        Reason::FailedAwait => "Awaited task failed".into(),
-        // The message already names the operation and says what went wrong.
-        Reason::Host {
-            error: hidl_runtime::bindings::Error::Failed(message),
-            ..
-        } => format!("host error: {message}"),
-        Reason::Host { name, error, .. } => format!("Host function {name} failed: {error:?}"),
-        Reason::Explicit(TrapKind::ZeroDivisor) => "Division by zero".into(),
-        Reason::Explicit(TrapKind::TypeCheck) => "Type check failed".into(),
-        Reason::Explicit(TrapKind::Index) => "Index out of bounds".into(),
-        Reason::Explicit(TrapKind::Member) => "No such member".into(),
+        None => format!("the {class}s that exist go on with empty new fields"),
+    };
+    let mut place = missed.field.as_ref().map(|(_, site)| *site);
+    if let Some(fault) = &missed.fault {
+        said = format!("{}, so {said}", describe_reason(&fault.reason));
+        place = Some(fault.site);
     }
+    let file = place.and_then(|site| Some((site, program.mir().files.values().nth(site.file)?)));
+    if let Some((site, file)) = file {
+        let line = 1 + file.text[..site.span.start].matches('\n').count();
+        said = format!("{}:{line}: {said}", file.path);
+    }
+    said
 }
 
 /// A reload failure as a sentence for people.

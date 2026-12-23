@@ -225,24 +225,14 @@ impl Body<'_, '_, '_> {
         list: Value,
         el: Element,
         expr: NodeId,
-        callback: Option<(Value, FnId)>,
+        callback: Option<Value>,
         s: Span,
     ) -> Result<Value> {
         let span = self.file.ast.nodes[expr].span;
         let items = self.emit(Op::ListCopy, &[list], Type::List(el), s)?;
         let out = self.emit(Op::ListNew, &[], Type::List(el), s)?;
         self.counted(items, el, s, |this, _, item, head| {
-            let test = if let Some((callee, id)) = callback {
-                let f = &this.cx.module.functions[id];
-                let (param, result) = (f.params[0], f.result);
-                let value = this.coerce(item, param, s)?;
-                this.emit(Op::Call, &[callee, value], result, span)?
-            } else {
-                let previous = this.implicit.replace(item);
-                let test = this.expr(expr, None)?;
-                this.implicit = previous;
-                test
-            };
+            let test = this.applied(expr, callback, item, s)?;
             let keep = this.coerce(test, Type::Bool, span)?;
             let push = this.builder.block();
             this.branch(keep, push, head, span)?;

@@ -115,6 +115,10 @@ the yield, or `resume_failed(handle)` for a fault at the yield.
 A consumed or foreign continuation is rejected. A host token can have
 several waiters. Keep it live until they all complete, then reclaim it.
 
+A `thread func` task that fails faults the script that awaits it. When no
+script awaited it for 60 ticks, `unheard_failures` names it with its line.
+A host prints that after it delivered the finished tasks.
+
 Heap snapshots cover slab data only. They cannot restore VM globals,
 frame descriptors, contracts or the function cache independently.
 Use a fresh VM for independent runs. [Collection](collection.md) runs on

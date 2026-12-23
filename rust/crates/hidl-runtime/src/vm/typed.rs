@@ -5,9 +5,7 @@ use super::*;
 use crate::{Buffer, Object, SharedCase, buffer::BufferData};
 use hidl_compiler::mir::BufferElem;
 
-/// Set in [`crate::Fields::variant_tag`] for class instances. The low bits are
-/// the class ID. Enum tags number the variants of a module and never reach it.
-pub const CLASS_TAG: u32 = 1 << 31;
+pub use crate::show::CLASS_TAG;
 
 const fn elem(e: BufferElem) -> crate::buffer::BufferElem {
     match e {
@@ -149,6 +147,10 @@ impl Vm {
             .get(class as usize)
             .and_then(|c| c.fields.get(slot as usize))
             .ok_or(Reason::Invalid)?;
+        // The code comes from before a reload, which may have changed the type.
+        if self.current.is_some() {
+            self.check_field(h, name, &value)?;
+        }
         let direct = self
             .heap
             .object(h)?

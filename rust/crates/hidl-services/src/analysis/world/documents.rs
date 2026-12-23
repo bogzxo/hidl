@@ -143,12 +143,6 @@ const PROJECT: &[Key] = &[
         "Namespaces that may stay loose when `typing` is `strict`.",
     ),
     (
-        "tick_rate",
-        "60",
-        "Nothing reads this one yet. The `tick_rate` in the settings of a scene says how often the game is worked out in a second.",
-    ),
-    ("workers", "4", "Nothing reads it yet."),
-    (
         "layers",
         "[]",
         "What is in front of what and what collides, from the back to the front.",

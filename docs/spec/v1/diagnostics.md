@@ -21,7 +21,7 @@ provenance where applicable. Never emit an address as the identity of a value.
 | P004 | Invalid header, member or statement form | First incompatible token. Explain the enclosing context. |
 | P005 | Invalid assignment target or misplaced control flow | Target or keyword. Name the missing enclosing construct. |
 | P006 | Splice outside a quote | Backtick. Explain the required quote scope. |
-| P007 | Old form | The word. Name the new form and write it if one text replaces the other: `shape` is `struct`, `x switch { }` is `match x { }`, `vec(1, 2)` is `(1, 2)`, `prefab` says `2d` or `3d`. In a game also the old name of a field, such as `position` for `at`, and a known name in quotes, such as `"coin"` where a tag stands. |
+| P007 | Old form | The word. Name the new form and write it if one text replaces the other: `shape` is `struct`, `x switch { }` is `match x { }`, `vec(1, 2)` is `(1, 2)`, `prefab` says `2d` or `3d`. In a game also the old name of a field, such as `position` for `at`, and a known name in quotes, such as `"coin"` where a tag stands. Forms of C, C#, Java and JavaScript get it too, one for each place: `int x = 1;`, `void main() { }`, `f(int a)`, `x++`, `for (int i = 0; i < 3; i++)`, `fn` and `function` for `func`, `->` before the type of a result. |
 | R001 | Unknown or ambiguous name | Failing segment. Suggest the nearest visible name or qualify a tie. |
 | R002 | Inaccessible declaration | Use site. Relate the declaration and its visibility. |
 | R003 | Duplicate binding, conflicting namespace or inconsistent partial | Second declaration. Relate the first. |

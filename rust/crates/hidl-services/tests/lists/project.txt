@@ -10,8 +10,6 @@ project {
   entry_scene  [Field]
   typing  [Field]  checked
   allow_loose  [Field]
-  tick_rate  [Field]  60
-  workers  [Field]  4
   layers  [Field]
   tags  [Field]
   actions  [Field]

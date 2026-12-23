@@ -391,7 +391,7 @@ fn a_project_file_offers_its_keys_and_their_values() {
         actions.iter().any(|name| name == "move_x") && !actions.iter().any(|name| name == "jump"),
         "{actions:?}"
     );
-    assert!(project("workers: |").is_empty());
+    assert!(project("version: |").is_empty());
 }
 
 /// Nothing of the language itself can stand in a document.

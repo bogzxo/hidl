@@ -481,7 +481,7 @@ fn execute_task_on_isolate(
 ) -> (Result<PortableValue, String>, bool, Option<Vec<Vec<u32>>>) {
     let vm = match ensure_isolate(shared, slot, program, limits) {
         Ok(vm) => vm,
-        Err(e) => return (Err(e), false, None),
+        Err(e) => return (Err(format!("failed: {e}")), false, None),
     };
     vm.set_cancel_token(cancel.clone());
     if count_hits {
@@ -494,7 +494,7 @@ fn execute_task_on_isolate(
     for a in args {
         match a.into_heap(vm.heap_mut()) {
             Ok(v) => vm_args.push(v),
-            Err(e) => return (Err(e.to_string()), false, None),
+            Err(e) => return (Err(format!("failed: {e}")), false, None),
         }
     }
     let call_res = vm.call_worker_fn(fn_id, &vm_args);
@@ -507,14 +507,21 @@ fn execute_task_on_isolate(
     let result = match call_res {
         Ok(val) => match PortableValue::extract_from_worker(vm.heap_mut(), &val) {
             Ok(pv) => (Ok(pv), false, pc_hits),
-            Err(e) => (Err(e.to_string()), false, pc_hits),
+            Err(e) => (
+                Err(format!("failed: its result can't be handed over, {e}")),
+                false,
+                pc_hits,
+            ),
         },
         Err(_) if was_cancelled => (Err("cancelled".into()), true, pc_hits),
         Err(e) => {
             let msg = vm
                 .fault()
-                .map(|f| format!("{:?}", f.reason))
-                .unwrap_or_else(|| e.to_string());
+                .and_then(|f| {
+                    let file = vm.program().mir().files.values().nth(f.site.file)?;
+                    Some(format!("failed at {}:{}: {}", file.path, f.line, f.reason))
+                })
+                .unwrap_or_else(|| format!("failed: {e}"));
             (Err(msg), false, pc_hits)
         }
     };

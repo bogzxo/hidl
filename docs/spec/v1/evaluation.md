@@ -26,7 +26,9 @@ reports that trap as a compile error.
    defaults in parameter order at call time in the callee's lexical scope with
    earlier parameters in scope. A bound method retains its receiver.
    Arguments pass values, including shared reference identities.
-4. A block yields its final unterminated expression (SD42). Fallthrough with
+4. A block yields its final unterminated expression (SD42). An `if` with an
+   `else` whose blocks both yield something is such an expression: at the end of
+   a function it is the result. Fallthrough with
    no value and a bare return mean no result. A procedure call in a value
    position is an error when known and yields null through a dynamic call.
    A value-returning function must return a compatible value on every reachable
@@ -39,6 +41,8 @@ reports that trap as a compile error.
    lambda (SD41). The innermost such parameter binds it. An explicit lambda or
    a lexically bound name takes precedence. Without a known function target,
    use an explicit lambda. Chaining uses ordinary method calls (SD26).
+   `filter` and `map` of a list take a lambda, an expression with `it` or the
+   name of a function, also where the type of the list is not written.
 6. Assignment evaluates receiver and subscript once before the right side.
    Compound assignment also reads the old value before the right side.
    Apply operator, validate, then store once. Previous effects remain on a
@@ -74,9 +78,15 @@ reports that trap as a compile error.
   and uses invariant formatting. Text is immutable UTF-8. Length, slices
   and indexing count Unicode scalars, invalid indexes trap, and indexing
   returns a one-scalar string. No implicit normalization or locale comparison.
-  Proposed default scalar rendering uses decimal integers, shortest
+  Scalars are written as decimal integers, shortest
   round-tripping float decimals, lowercase booleans, `null`, `NaN`,
-  `Infinity` and `-Infinity`. Other values require an explicit formatter.
+  `Infinity` and `-Infinity`. Every other value is written as in a script:
+  `[1, 2]`, `{ "a": 1 }` for a map, `Item { name: "sword" }` for a struct or an
+  instance of a class with its fields, `Color.green` and `Form.box(2, 3)` for a
+  case, `vec3(1, 0, 0)`, `100ms`. A text inside another value stands in quotes. A
+  value that holds itself has `…` in that place, a function is `<function>`, and
+  an entity is written with its name alone, as `entity Hero`. `print` and
+  `println` write the same, and so does the debugger. None of this can fail.
 - Tuples have fixed arity and zero-based constant indexes. A vector has two to
   four f32 lanes (SD7). Add or subtract equal-width vectors lane by lane.
   Multiply or divide a vector by a scalar converted to f32. A one-lane swizzle
