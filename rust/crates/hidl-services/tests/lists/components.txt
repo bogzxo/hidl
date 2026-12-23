@@ -284,10 +284,10 @@ Material3D
   unlit  [Field]  bool
   uv_scale  [Field]  vec2
   triplanar  [Field]  bool
-  base_color_map ?  [Field]  asset
-  normal_map ?  [Field]  asset
+  base_color_map  [Field]  asset
+  normal_map  [Field]  asset
   orm_map  [Field]  asset
-  emissive_map ?  [Field]  asset
+  emissive_map  [Field]  asset
   enabled  [Field]  bool
 
 DirectionalLight3D
@@ -356,6 +356,22 @@ LightProbeVolume3D
   priority  [Field]  int
   enabled  [Field]  bool
 
+GrassField3D
+  size  [Field]  vec3
+  spacing  [Field]  float
+  slope_limit  [Field]  float
+  layer  [Field]  layers
+  density  [Field]  float
+  blades  [Field]  float
+  blade_height  [Field]  float
+  blade_width  [Field]  float
+  full  [Field]  float
+  reach  [Field]  float
+  root  [Field]  color
+  tip  [Field]  color
+  painted  [Field]  string
+  enabled  [Field]  bool
+
 Camera3D
   fov  [Field]  float
   near  [Field]  float
@@ -413,6 +429,7 @@ AudioSource3D
   volume  [Field]  float
   pitch  [Field]  float
   loop  [Field]  bool
+  autoplay  [Field]  bool
   spatialize  [Field]  bool
   min_distance  [Field]  float
   max_distance  [Field]  float

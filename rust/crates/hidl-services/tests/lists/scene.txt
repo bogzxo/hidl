@@ -102,6 +102,7 @@ an entity in 3d
   CharacterBody3D  [Struct]  component
   Collider3D  [Struct]  component
   DirectionalLight3D  [Struct]  component
+  GrassField3D  [Struct]  component
   LightProbeVolume3D  [Struct]  component
   Material3D  [Struct]  component
   NaniteMesh3D  [Struct]  component
