@@ -12,6 +12,8 @@ hidl-syntax = { path = "../hidl-syntax" }
 
 [dev-dependencies]
 hidl-bind = { path = "../hidl-bind" }
+hidl-native = { path = "../hidl-native" }
+hidl-std = { path = "../hidl-std" }
 
 [lints]
 workspace = true

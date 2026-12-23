@@ -12,6 +12,8 @@ fn main() {
             cfg.samples = n.max(1);
         } else if arg == "--dev" {
             cfg.profile = hidl_compiler::Profile::Dev;
+        } else if arg == "--debug" {
+            cfg.profile = hidl_compiler::Profile::Debug;
         } else if arg == "--smoke" {
             cfg = BenchConfig::smoke();
         } else if !arg.starts_with('-') {

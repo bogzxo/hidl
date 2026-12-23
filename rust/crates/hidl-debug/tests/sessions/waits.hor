@@ -1,0 +1,27 @@
+var log_count = 0;
+thread func work(n: int): int {
+  var s = 0;
+  for (i in 0..n) {
+    s += i;
+  }
+  return s;
+}
+func note(n: int) {
+  log_count += n;
+}
+func helper(n: int): int {
+  note(1);
+  let v = await work(n);
+  note(2);
+  return v + 1;
+}
+func main(): int {
+  var sum = 0;
+  for (i in 1..5) {
+    let v = await helper(i * 100);
+    sum += v;
+    note(i);
+  }
+  println($"sum {sum} {log_count}");
+  return sum % 50;
+}

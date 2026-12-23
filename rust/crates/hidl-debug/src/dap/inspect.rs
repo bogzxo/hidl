@@ -1,69 +1,78 @@
 use super::*;
 use hidl_compiler::{bytecode::Local, mir::Source};
 
+/// The variables of a frame that exist where it is, and where they are.
+fn locals(vm: &Vm, index: usize) -> BTreeMap<Slot, &Local> {
+    let (Some(frame), Some(symbols)) = (vm.frames().get(index), vm.program().symbols()) else {
+        return BTreeMap::new();
+    };
+    symbols.locals(frame.function, frame.pc)
+}
+fn visible(vm: &Vm, index: usize) -> BTreeMap<String, Location> {
+    let mut out = BTreeMap::new();
+    let Some(frame) = vm.frames().get(index) else {
+        return out;
+    };
+    let site = vm.program().entry(frame.function).unwrap().debug_info[frame.pc as usize];
+    for (slot, local) in locals(vm, index) {
+        if local.scope.start <= site.span.start && site.span.start < local.scope.end {
+            out.insert(local.name.clone(), Location::Local(index, slot));
+        }
+    }
+    out
+}
+fn globals(vm: &Vm, file: usize) -> BTreeMap<String, Location> {
+    let mut out = BTreeMap::new();
+    if let Some(map) = vm.program().symbols() {
+        for (&id, (owner, name)) in &map.globals {
+            if file == *owner && vm.global(id).is_ok() {
+                out.insert(name.clone(), Location::Global(id));
+            }
+        }
+    }
+    out
+}
+pub(super) fn fetch(vm: &Vm, loc: &Location) -> Option<V> {
+    let value = match loc {
+        Location::Local(index, slot) => {
+            let local = *locals(vm, *index).get(slot)?;
+            let value = vm.registers(*index)?.get(local.reg as usize)?;
+            if let V::Cell(h) = value {
+                vm.heap().cell(*h).ok()?.clone()
+            } else {
+                value.clone()
+            }
+        }
+        Location::Global(id) => vm.global(*id).ok()?.clone(),
+        Location::Field(v, k) => eval::field(vm, v, k)?,
+    };
+    vm.heap().validate(&value).ok()?;
+    Some(value)
+}
+pub(super) fn variable(vm: &Vm, index: usize, name: &str) -> Option<V> {
+    let frame = vm.frames().get(index)?;
+    let file = vm.program().mir().functions[frame.function].source.0 as usize;
+    visible(vm, index)
+        .get(name)
+        .and_then(|loc| fetch(vm, loc))
+        .or_else(|| globals(vm, file).get(name).and_then(|loc| fetch(vm, loc)))
+}
+
 impl Adapter {
-    /// The variables of a frame that exist where it is, and where they are.
+    pub(super) fn evaluate(&self, expr: &str, frame: usize) -> Result<V> {
+        self.stops.evaluate(self.vm(), expr, frame)
+    }
     fn locals(&self, index: usize) -> BTreeMap<Slot, &Local> {
-        let vm = self.vm();
-        let (Some(frame), Some(symbols)) = (vm.frames().get(index), vm.program().symbols()) else {
-            return BTreeMap::new();
-        };
-        symbols.locals(frame.function, frame.pc)
+        locals(self.vm(), index)
     }
     pub(super) fn visible(&self, index: usize) -> BTreeMap<String, Location> {
-        let mut out = BTreeMap::new();
-        let Some(frame) = self.vm().frames().get(index) else {
-            return out;
-        };
-        let site = self
-            .vm()
-            .program()
-            .entry(frame.function)
-            .unwrap()
-            .debug_info[frame.pc as usize];
-        for (slot, local) in self.locals(index) {
-            if local.scope.start <= site.span.start && site.span.start < local.scope.end {
-                out.insert(local.name.clone(), Location::Local(index, slot));
-            }
-        }
-        out
+        visible(self.vm(), index)
     }
     pub(super) fn globals(&self, file: usize) -> BTreeMap<String, Location> {
-        let mut out = BTreeMap::new();
-        if let Some(map) = self.vm().program().symbols() {
-            for (&id, (owner, name)) in &map.globals {
-                if file == *owner && self.vm().global(id).is_ok() {
-                    out.insert(name.clone(), Location::Global(id));
-                }
-            }
-        }
-        out
+        globals(self.vm(), file)
     }
     pub(super) fn fetch(&self, loc: &Location) -> Option<V> {
-        let vm = self.vm();
-        let value = match loc {
-            Location::Local(index, slot) => {
-                let local = *self.locals(*index).get(slot)?;
-                let value = vm.registers(*index)?.get(local.reg as usize)?;
-                if let V::Cell(h) = value {
-                    vm.heap().cell(*h).ok()?.clone()
-                } else {
-                    value.clone()
-                }
-            }
-            Location::Global(id) => vm.global(*id).ok()?.clone(),
-            Location::Field(v, k) => eval::field(vm, v, k)?,
-        };
-        vm.heap().validate(&value).ok()?;
-        Some(value)
-    }
-    pub(super) fn variable(&self, index: usize, name: &str) -> Option<V> {
-        let frame = self.vm().frames().get(index)?;
-        let file = self.vm().program().mir().functions[frame.function].source.0 as usize;
-        self.visible(index)
-            .get(name)
-            .and_then(|loc| self.fetch(loc))
-            .or_else(|| self.globals(file).get(name).and_then(|loc| self.fetch(loc)))
+        fetch(self.vm(), loc)
     }
     fn reference(&mut self, scope: Scope) -> Result<usize> {
         if self.refs.len() >= 4096 {
@@ -191,7 +200,7 @@ impl Adapter {
         let frame = &self.vm().frames()[index];
         let file = self.vm().program().mir().functions[frame.function].source.0 as usize;
         let path = self.vm().program().mir().files[Source(file as u32)].path.clone();
-        let line_of = |offset: usize| self.lines[file].partition_point(|&b| b <= offset);
+        let line_of = |offset: usize| self.stops.lines[file].partition_point(|&b| b <= offset);
         let mut values = vec![];
         let visible = self.visible(index);
         let locals = self.locals(index).into_values();
@@ -200,7 +209,7 @@ impl Adapter {
             .map(|local| (local.name.clone(), local.scope.start))
             .collect();
         for (name, start) in locals {
-            if let Some(v) = self.variable(index, &name) {
+            if let Some(v) = variable(self.vm(), index, &name) {
                 let (value, ty) = eval::render(self.vm(), &v);
                 values.push(json!({"name":name,"line":line_of(start),"value":value,"type":ty,"scope":"local"}));
             }
@@ -226,7 +235,7 @@ impl Adapter {
                 .filter(|(_, (owner, _))| *owner == file)
                 .filter_map(|(_, (_, name))| {
                     let line = declared(name)?;
-                    Some((name.clone(), self.lines[file][line]))
+                    Some((name.clone(), self.stops.lines[file][line]))
                 })
                 .collect();
             for (name, start) in globals {
@@ -256,7 +265,7 @@ impl Adapter {
                     let f = vm.paused_frame(i).ok_or("bad frame")?;
                     let file = vm.program().mir().functions[f.frame.function].source;
                     let src = &vm.program().mir().files[file].text;
-                    let start = self.lines[file.0 as usize][f.line - 1];
+                    let start = self.stops.lines[file.0 as usize][f.line - 1];
                     let column = 1 + src[start..start + f.column - 1].encode_utf16().count();
                     let name = std::path::Path::new(f.path)
                         .file_name()
@@ -336,6 +345,8 @@ impl Adapter {
                 match scope {
                     Scope::Locals(frame_idx) => {
                         let parsed = self.evaluate(raw_value, frame_idx)?;
+                        // What ran up to here cannot run again once this changed.
+                        self.follow();
                         let loc = self
                             .visible(frame_idx)
                             .get(name)
@@ -370,6 +381,8 @@ impl Adapter {
                     Scope::Globals(file) => {
                         let frame_idx = self.vm().frames().len().saturating_sub(1);
                         let parsed = self.evaluate(raw_value, frame_idx)?;
+                        // What ran up to here cannot run again once this changed.
+                        self.follow();
                         let loc = self
                             .globals(file)
                             .get(name)
@@ -426,7 +439,7 @@ impl Adapter {
                         reported.push(json!({"id":id,"verified":false}))
                     }
                 }
-                self.watches = watches;
+                self.stops.watches = watches;
                 Ok(json!({"breakpoints":reported}))
             }
             _ => Err(format!("unsupported request {cmd}")),

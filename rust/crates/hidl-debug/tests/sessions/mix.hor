@@ -1,0 +1,56 @@
+class Unit {
+  var hp: int = 10;
+  var name: text = "u";
+  var x: float = 0.5;
+  func hit(n: int): int {
+    hp -= n;
+    if (hp < 0) {
+      hp = 0;
+    }
+    return hp;
+  }
+}
+var total = 0;
+var scale = 1.5;
+func add(a: int, b: int): int { return a + b; }
+func fib(n: int): int {
+  if (n < 2) return n;
+  return fib(n - 1) + fib(n - 2);
+}
+func area(w: float, h: float): float {
+  let base = w * h;
+  let more = base * scale;
+  return more;
+}
+func walk(unit: Unit, n: int): int {
+  var left = n;
+  while (left > 0) {
+    unit.hit(1);
+    unit.x += 0.25;
+    left -= 1;
+  }
+  return unit.hp;
+}
+func main(): int {
+  let row: list<int> = [1, 2, 3, 4];
+  let unit = Unit();
+  var sum = 0;
+  for (i in 0..12) {
+    let v = row[i % 4];
+    sum = add(sum, v);
+    if (i % 3 == 0) {
+      println($"i {i} sum {sum}");
+    }
+    total += v * 2;
+  }
+  let f = fib(9);
+  let a = area(2.0, 3.0);
+  walk(unit, 7);
+  let double = (n: int) => n * 2;
+  sum += double(f);
+  for (e in row) {
+    sum += e; total -= 1;
+  }
+  println($"end {sum} {a} {unit.hp}");
+  return sum % 100;
+}

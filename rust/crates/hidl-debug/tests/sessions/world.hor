@@ -1,0 +1,37 @@
+enum Mode { Idle, Run(speed: float), Jump }
+var units = [];
+var ticks = 0;
+let names = ["a", "b", "c"];
+func make(i: int) {
+  let u = new { name: names[i % 3], x: i * 1.0, tags: [i, i + 1] };
+  units.push(u);
+  return u;
+}
+func step(u, dt: float) {
+  u.x += dt * 2.0;
+  let odd = ticks % 2 == 1;
+  u.tags[0] = u.tags[0] + (odd ? 1 : 2);
+  ticks += 1;
+}
+func speed(m: Mode): float => match (m) {
+  Mode.Idle => 0.0,
+  Mode.Run(s) => s,
+  Mode.Jump => 9.0,
+};
+func main(): int {
+  for (i in 0..5) make(i);
+  var t = 0.0;
+  while (t < 1.0) {
+    for (e in units) {
+      step(e, 0.1);
+    }
+    t += 0.1;
+  }
+  let modes = [Mode.Idle, Mode.Run(2.5), Mode.Jump];
+  var s = 0.0;
+  for (e in modes) { s += speed(e); }
+  let keep = [];
+  for (e in units) { if (e.x > 3.0) keep.push(e); }
+  println($"{s} {keep.length} {ticks}");
+  return keep.length;
+}

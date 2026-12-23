@@ -1,0 +1,23 @@
+var beats = 0;
+func pause(n: int): int {
+  beats += 1;
+  await wait(3fr);
+  beats += 1;
+  return n + beats;
+}
+func first(row: list<int>, at: int): int {
+  return row[at] * 2;
+}
+func main(): int {
+  var sum = 0;
+  let row: list<int> = [4, 5];
+  let get = first;
+  for (i in 0..4) {
+    sum += await pause(i);
+    println($"beat {beats} {sum}");
+    sum += try first(row, i) else 7;
+    if (i == 2) await wait(20ms);
+  }
+  sum += get(row, 1);
+  return sum % 90;
+}

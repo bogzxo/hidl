@@ -1050,7 +1050,9 @@ version = "0.1.0"
 dependencies = [
  "hidl-bind",
  "hidl-compiler",
+ "hidl-native",
  "hidl-runtime",
+ "hidl-std",
  "hidl-syntax",
  "serde_json",
 ]

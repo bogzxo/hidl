@@ -1,0 +1,206 @@
+//! Running the debuggee: as compiled code wherever nothing looks at it.
+use super::*;
+use hidl_runtime::vm::{Reason, debug::Sight};
+use stops::Clock;
+
+impl Adapter {
+    /// Start the entry. If nothing looks at its first instruction it only runs
+    /// with the next [`Self::go`], and compiled code can have all of it.
+    pub(super) fn start(&mut self, call: history::Call) {
+        self.stops.entry = self.target.entry;
+        let entry = self.target.entry.map(|id| id.0 as usize);
+        let looks = self.every()
+            || !self.vm().is_initialized()
+            || entry.is_none_or(|id| self.watched().get(id) == Some(&true));
+        if looks {
+            self.enter(&call, Some(0));
+        } else {
+            (self.step, self.furthest) = (1, 1);
+            self.pending = Some(call);
+        }
+    }
+    /// Get to the first instruction of an entry that waits to start.
+    pub(super) fn begin_pending(&mut self) {
+        if let Some(call) = self.pending.take() {
+            self.enter(&call, Some(0));
+        }
+    }
+    /// Whether the session looks at every instruction for now.
+    fn every(&self) -> bool {
+        self.stops.record.is_some()
+            || !self.stops.watches.is_empty()
+            || matches!(self.stops.running, Some(Run::In | Run::Entry))
+    }
+    /// Start the entry and run it for at most `limit` instructions.
+    pub(super) fn enter(&mut self, call: &history::Call, limit: Option<u64>) {
+        self.stops.clock = Clock {
+            base: self.vm().steps(),
+            extra: 0,
+        };
+        self.stops.entry = self.target.entry;
+        self.stops.previous = None;
+        self.stops.seen = None;
+        self.observed(limit, |vm| match call {
+            history::Call::Initialize => vm.initialize(),
+            history::Call::Function(id, args) => vm.call(*id, args),
+            history::Call::Closure(h, args) => vm.call_closure(*h, args),
+        });
+    }
+    /// Run on until something happens, or for at most `limit` instructions.
+    pub(super) fn go(&mut self, limit: Option<u64>) {
+        if self.waiting.is_some() {
+            self.poll_wait();
+        } else if let Some(call) = self.pending.take() {
+            self.enter(&call, limit);
+        } else {
+            self.observed(limit, Vm::debug_go);
+        }
+    }
+    fn observed(
+        &mut self,
+        limit: Option<u64>,
+        run: impl FnOnce(&mut Vm) -> std::result::Result<V, Trap>,
+    ) {
+        let functions = self.watched();
+        let every = self.every();
+        let sight = Sight {
+            functions,
+            depth: match self.stops.running {
+                _ if every => usize::MAX,
+                Some(Run::Over(depth)) => depth,
+                Some(Run::Out(depth)) => depth.saturating_sub(1),
+                _ => 0,
+            },
+            until: limit.map_or(u64::MAX, |n| self.vm().steps().saturating_add(n)),
+        };
+        // Only what the user sees running can be interrupted.
+        let attention = match self.stops.quiet {
+            true => Default::default(),
+            false => self.attention.clone(),
+        };
+        let stops = Box::new(std::mem::take(&mut self.stops));
+        let vm = &mut self.target.vm;
+        vm.share_attention(attention);
+        vm.debug_observe(stops, sight);
+        let result = run(vm);
+        let stops: Option<Box<dyn std::any::Any>> = vm.debug_release().map(|o| o as _);
+        let stops = stops.and_then(|stops| stops.downcast().ok());
+        self.stops = *stops.expect("the machine gives back what it got");
+        self.boundary(result);
+    }
+    /// The functions with a line somebody wants to stop at.
+    fn watched(&mut self) -> Arc<[bool]> {
+        if let Some(watched) = &self.watched {
+            return watched.clone();
+        }
+        let stops = &self.stops;
+        let armed = |file: usize, line: usize| {
+            let on = stops.breaks.get(&file);
+            on.is_some_and(|list| list.iter().any(|bp| bp.line == line))
+        };
+        let table = self.target.vm.program().bytecode();
+        let watched = table.iter().map(|entry| {
+            entry.debug_info.iter().any(|site| {
+                stops.breaks.contains_key(&site.file)
+                    && armed(
+                        site.file,
+                        stops.lines[site.file].partition_point(|&b| b <= site.span.start),
+                    )
+            })
+        });
+        let watched: Arc<[bool]> = watched.collect();
+        self.watched = Some(watched.clone());
+        watched
+    }
+
+    /// Take note of how a run ended.
+    pub(super) fn boundary(&mut self, result: std::result::Result<V, Trap>) {
+        // A suspension is not a boundary: the step is counted when the entry
+        // resumes, so it does not depend on how long the wait took.
+        if let Err(Trap::Suspended(handle)) = result
+            && self.suspend_on(handle)
+        {
+            return;
+        }
+        let steps = self.vm().steps();
+        self.step = self.stops.clock.step(steps);
+        match result {
+            Err(Trap::DebugStop) => {}
+            // It was the instruction that found the budget empty.
+            Err(Trap::Fault)
+                if self
+                    .vm()
+                    .fault()
+                    .is_some_and(|f| matches!(f.reason, Reason::Steps(_))) =>
+            {
+                self.step += 1
+            }
+            _ => {}
+        }
+        if !matches!(result, Err(Trap::DebugStop))
+            && let Some(record) = &mut self.stops.record
+        {
+            record.allocated(self.step, &self.target.vm);
+        }
+        match result {
+            Ok(v) => {
+                self.end_step = Some(self.step);
+                if matches!(self.tick, Tick::Active) {
+                    self.tick = Tick::Returned(v);
+                    self.stops.running = None;
+                } else {
+                    self.complete(if let V::Int(code) = v { code } else { 0 });
+                }
+            }
+            Err(Trap::DebugStop) => {
+                self.furthest = self.furthest.max(self.step);
+                // Without a reason it paused for a request, or as far as it
+                // was asked to go.
+                let stop = match self.stops.found.take() {
+                    None if self.stops.seen == Some(steps) => None,
+                    None => self.stops.look(&self.target.vm),
+                    found => found,
+                };
+                if let Some(stop) = stop {
+                    self.stop(stop.reason, stop.detail);
+                }
+            }
+            Err(Trap::Fault) => {
+                if self.vm().fault().is_none() {
+                    self.finish(1);
+                    return;
+                }
+                self.fault_step = Some(self.step);
+                self.furthest = self.furthest.max(self.step);
+                if let Some(here) = self.position()
+                    && let Some(record) = &mut self.stops.record
+                {
+                    record.trace(self.step, pack(here.file, here.line, false));
+                }
+                let f = self.vm().fault().expect("fault checked");
+                let path = self.display_path(f.site.file);
+                let (_, column) = self.line_column(f.site.file, f.site.span.start);
+                let message = crate::describe_reason(&f.reason);
+                let detail = json!({
+                    "description":format!("{} {message}", f.reason.code()),
+                    "text":message,
+                    "exceptionId":f.reason.code(),
+                    "line":f.line,
+                    "column":column,
+                    "path":path,
+                    "step":self.step,
+                    "tick":self.ticks,
+                });
+                self.mark("fault", format!("{} {message}", f.reason.code()));
+                self.stop("exception", detail);
+            }
+            Err(e) => {
+                self.event(
+                    "output",
+                    json!({"category":"stderr","output":format!("{e}\n")}),
+                );
+                self.finish(1);
+            }
+        }
+    }
+}

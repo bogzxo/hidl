@@ -127,6 +127,7 @@ pub struct Heap {
     pub(crate) known: KnownSlots,
     /// Names of literals in the script, by where the literal is, with the branch
     /// they were interned in. Only saves the way through all names.
+    #[cfg(feature = "vm")]
     literals: Vec<Option<(u32, Text)>>,
     /// Tells for how long a name stays where it is. Another number means that
     /// names may have gone, and that others may have their addresses. Zero says
@@ -310,6 +311,7 @@ impl Heap {
         Ok(Self {
             world,
             known: Default::default(),
+            #[cfg(feature = "vm")]
             literals: vec![],
             era: world,
             // Room for a day of writes before the numbers of the next heap.
@@ -487,6 +489,7 @@ impl Heap {
     }
 
     /// [`Self::intern`] for a text that stays where it is.
+    #[cfg(feature = "vm")]
     #[inline]
     pub(crate) fn literal(&mut self, text: &str) -> Result<Text, Trap> {
         const PLACES: usize = 128;
@@ -814,6 +817,7 @@ impl Heap {
         self.known.learn(obj, tag, slots.cast_mut());
     }
     /// Empty that table, because the program and with it all tags are others.
+    #[cfg(feature = "vm")]
     pub(crate) fn forget_known(&self) {
         self.known.forget_all();
     }
@@ -1055,6 +1059,16 @@ impl Heap {
         let extra = size_of_val(data.captures.as_slice());
         self.allocate(Kind::Closure, |s| &mut s.closures, data, extra)
     }
+    /// The value a function has when the script names it. The machine makes it
+    /// when it first needs it, and compiled code often does not, so no
+    /// instruction of the script counts as having allocated it.
+    #[cfg(feature = "vm")]
+    pub(crate) fn name_function(&mut self, function: u32) -> Result<Handle<Closure>, Trap> {
+        let captures = vec![];
+        let handle = self.alloc_closure(ClosureData { function, captures })?;
+        self.state.table.allocations -= 1;
+        Ok(handle)
+    }
 
     #[inline]
     pub fn closure(&self, handle: Handle<Closure>) -> Result<&ClosureData, Trap> {
@@ -1164,6 +1178,7 @@ impl Heap {
         self.state.table = Table::default();
         self.state.slabs = Slabs::default();
         self.state.names.clear();
+        #[cfg(feature = "vm")]
         self.literals.clear();
         self.era = fresh_branch().unwrap_or(0);
         self.state.used = 0;

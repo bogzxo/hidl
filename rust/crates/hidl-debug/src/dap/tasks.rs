@@ -30,7 +30,7 @@ impl Adapter {
         }
         self.waiting = Some(Wait {
             handle,
-            depth: self.previous.map_or(1, |p| p.depth),
+            depth: self.vm().suspended_depth(handle).unwrap_or(1),
             started: Instant::now(),
             since: Instant::now(),
         });
@@ -104,7 +104,8 @@ impl Adapter {
             *total = (*total).max(line.executions);
         }
         for (function, calls, steps) in self.target.vm.worker_function_counts() {
-            self.costs.workers(function.0, calls, steps);
+            let row = self.worker_costs.entry(function.0).or_default();
+            *row = (row.0.max(calls), row.1.max(steps));
         }
     }
 }

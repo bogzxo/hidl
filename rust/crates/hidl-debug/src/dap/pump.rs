@@ -32,6 +32,7 @@ impl Pump {
             args: vec![],
         });
         adapter.tick = Tick::Idle;
+        adapter.stops.chatty = true;
         Self { adapter, seq: 0 }
     }
     pub fn state(&self) -> State {
@@ -44,7 +45,7 @@ impl Pump {
         }
         match a.tick {
             Tick::Idle => State::Idle,
-            Tick::Active if a.running.is_some() => State::Running,
+            Tick::Active if a.stops.running.is_some() => State::Running,
             Tick::Active => State::Stopped,
             Tick::Returned(_) => State::Returned,
             Tick::Once => unreachable!(),
@@ -86,12 +87,14 @@ impl Pump {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut out = vec![];
-        if self.adapter.process(request, &mut out, &mut self.seq)? {
+        let (response, over) = self.adapter.process(&request);
+        wire::send(&mut out, &mut self.seq, response)?;
+        if over {
             self.adapter.cancel_wait();
             self.adapter.target.vm.abandon();
             self.adapter.ended = true;
         }
-        self.adapter.flush_events(&mut out, &mut self.seq)?;
+        self.flush(&mut out)?;
         Ok(out)
     }
     /// Start an entry. Use poll to drain events even when this stops
@@ -121,7 +124,7 @@ impl Pump {
         a.target.vm.debug_arm()?;
         a.target.entry = Some(entry);
         a.tick = Tick::Active;
-        a.running = Some(if a.scan.is_some() {
+        a.stops.running = Some(if a.stops.quiet {
             // Re-execution records every line boundary as a mark.
             Run::In
         } else if std::mem::take(&mut a.early) {
@@ -129,31 +132,52 @@ impl Pump {
         } else {
             Run::Continue
         });
-        let vm = &mut a.target.vm;
-        let result = match &call {
-            history::Call::Function(id, args) => vm.call(*id, args),
-            history::Call::Closure(h, args) => vm.call_closure(*h, args),
-            history::Call::Initialize => vm.initialize(),
-        };
-        a.boundary(result);
+        a.start(call);
         Ok(())
     }
     /// Stop at the next outgoing event or after at most 4096 instructions.
     pub fn poll(&mut self, instructions: usize) -> io::Result<Vec<u8>> {
-        let a = &mut self.adapter;
-        for _ in 0..instructions.min(4096) {
-            if a.ended || a.running.is_none() || !a.events.is_empty() {
-                break;
-            }
-            a.advance();
+        let mut left = instructions.min(4096) as u64;
+        while left > 0 && self.goes_on() {
+            let a = &mut self.adapter;
+            let (from, waited) = (a.step, a.waiting.is_some());
+            a.go(Some(left));
             // A task still running: the host polls again later.
             if a.waiting.is_some() {
                 break;
             }
+            let ran = a.step.saturating_sub(from);
+            left = left.saturating_sub(ran.max(waited.into()));
         }
+        self.take_events()
+    }
+    /// Run on until the next outgoing event, however long that takes, unless
+    /// something sets [`Self::attention`].
+    pub fn run(&mut self) -> io::Result<Vec<u8>> {
+        if self.goes_on() {
+            self.adapter.go(None);
+        }
+        self.take_events()
+    }
+    /// Set this from any thread to get out of [`Self::run`] at the next
+    /// boundary, and clear it before the next one.
+    pub fn attention(&self) -> Arc<AtomicBool> {
+        self.adapter.attention.clone()
+    }
+    fn goes_on(&self) -> bool {
+        let a = &self.adapter;
+        !a.ended && a.stops.running.is_some() && a.stops.events.is_empty()
+    }
+    fn take_events(&mut self) -> io::Result<Vec<u8>> {
         let mut out = vec![];
-        a.flush_events(&mut out, &mut self.seq)?;
+        self.flush(&mut out)?;
         Ok(out)
+    }
+    fn flush(&mut self, out: &mut Vec<u8>) -> io::Result<()> {
+        for event in self.adapter.stops.events.drain(..) {
+            wire::send(out, &mut self.seq, event)?;
+        }
+        Ok(())
     }
     pub fn result(&self) -> Option<&V> {
         if self.adapter.ended {
@@ -171,16 +195,15 @@ impl Pump {
         let a = &mut self.adapter;
         a.target.vm.finish_tick()?;
         a.refs.clear();
-        a.literals.get_mut().clear();
-        a.previous = None;
+        a.stops.literals.get_mut().clear();
+        a.stops.previous = None;
         // Stack locations and fields of temporary arguments must not bind
         // to unrelated frames or recycled handles on a later tick.
         a.data.retain(|_, loc| matches!(loc, Location::Global(_)));
-        a.watches
+        a.stops.watches
             .retain(|w| matches!(w.target, Location::Global(_)));
         a.tick = Tick::Idle;
-        a.origin = None;
-        a.step = 0;
+        a.leave_entry();
         a.ticks += 1;
         a.capture_tick();
         Ok(())
@@ -248,22 +271,20 @@ impl Pump {
         if !a.target.vm.same_world(checkpoint) {
             return Err(Trap::ForeignSnapshot);
         }
-        a.target.vm = checkpoint.restore()?;
+        let mut vm = checkpoint.restore()?;
+        vm.take_native(&mut a.target.vm);
+        a.target.vm = vm;
         a.waiting = None;
         a.tick = Tick::Idle;
-        a.running = None;
+        a.stops.running = None;
         a.refs.clear();
-        a.literals.get_mut().clear();
-        a.previous = None;
-        a.origin = None;
-        a.step = 0;
+        a.stops.literals.get_mut().clear();
+        a.stops.previous = None;
+        a.leave_entry();
         a.data.retain(|_, loc| matches!(loc, Location::Global(_)));
-        a.watches
+        a.stops.watches
             .retain(|w| matches!(w.target, Location::Global(_)));
-        for i in 0..a.watches.len() {
-            let value = a.fetch(&a.watches[i].target);
-            a.watches[i].previous = value;
-        }
+        a.refresh_watches();
         Ok(())
     }
     /// Stop at the entry of the next tick, as after `stopOnEntry`.
@@ -276,6 +297,7 @@ impl Pump {
     }
     pub(crate) fn hit_counts(&self) -> BTreeMap<usize, u64> {
         self.adapter
+            .stops
             .breaks
             .values()
             .flatten()
@@ -286,7 +308,7 @@ impl Pump {
     pub(crate) fn set_position(&mut self, ticks: u64, hits: &BTreeMap<usize, u64>) {
         let a = &mut self.adapter;
         a.ticks = ticks;
-        for bp in a.breaks.values_mut().flatten() {
+        for bp in a.stops.breaks.values_mut().flatten() {
             bp.hits = hits.get(&bp.id).copied().unwrap_or(0);
         }
     }
@@ -294,22 +316,19 @@ impl Pump {
     /// boundary, breakpoint and data change recorded as a mark.
     pub(crate) fn set_scan(&mut self, on: bool) -> Vec<super::history::Mark> {
         let a = &mut self.adapter;
-        let marks = a.scan.take().unwrap_or_default();
-        if on {
-            a.scan = Some(vec![]);
-        }
-        marks
+        a.stops.quiet = on;
+        std::mem::take(&mut a.stops.passed)
     }
     /// Advance a running entry until boundary `step`, the end of the entry
     /// or a fault. Returns the step reached.
     pub(crate) fn advance_until(&mut self, step: u64) -> u64 {
         let a = &mut self.adapter;
-        while a.running.is_some()
+        while a.stops.running.is_some()
             && !a.ended
             && a.step < step
             && a.step < super::history::REPLAY_LIMIT
         {
-            a.advance();
+            a.go(Some(step.min(super::history::REPLAY_LIMIT) - a.step));
             if a.waiting.is_some() && !a.wait_briefly() {
                 break;
             }
@@ -319,6 +338,7 @@ impl Pump {
     /// Stop here as if a forward stop had happened, with `reason`.
     pub(crate) fn land(&mut self, reason: &str) {
         let a = &mut self.adapter;
+        a.begin_pending();
         let detail = json!({"description":format!("tick {} step {}", a.ticks, a.step)});
         a.stop(reason, detail);
     }
@@ -338,15 +358,15 @@ impl Pump {
     pub fn checkpoint(&self) -> std::result::Result<PumpCheckpoint, Trap> {
         let a = &self.adapter;
         if self.state() != State::Idle
-            || !a.events.is_empty()
+            || !a.stops.events.is_empty()
             || !a.target.args.is_empty()
             || !a.refs.is_empty()
-            || a.previous.is_some()
-            || !a.literals.borrow().is_empty()
+            || a.stops.previous.is_some()
+            || !a.stops.literals.borrow().is_empty()
             || a.data
                 .values()
                 .any(|loc| !matches!(loc, Location::Global(_)))
-            || a.watches
+            || a.stops.watches
                 .iter()
                 .any(|w| !matches!(w.target, Location::Global(_)))
         {
@@ -360,9 +380,9 @@ impl Pump {
             seq: self.seq,
             next: a.next,
             early: a.early,
-            breaks: a.breaks.clone(),
+            breaks: a.stops.breaks.clone(),
             data: a.data.clone(),
-            watches: a.watches.clone(),
+            watches: a.stops.watches.clone(),
         })
     }
     /// Atomically replace this DAP session and VM from a same-world checkpoint.
@@ -414,11 +434,12 @@ impl PumpCheckpoint {
             args: vec![],
         });
         adapter.tick = Tick::Idle;
+        adapter.stops.chatty = true;
         adapter.started = true;
         adapter.early = self.early;
-        adapter.breaks = self.breaks.clone();
+        adapter.stops.breaks = self.breaks.clone();
         adapter.data = self.data.clone();
-        adapter.watches = self.watches.clone();
+        adapter.stops.watches = self.watches.clone();
         adapter.next = self.next;
         adapter.ticks = self.ticks;
         Ok(Pump {

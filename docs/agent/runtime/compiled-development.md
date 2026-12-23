@@ -72,8 +72,7 @@ flags lowers the limit, so that running code leaves at its next safe point.
 Stepping over a call runs it compiled. Continue no longer runs one
 instruction at a time. The step trace and the costs of a tick, which are
 written down at every instruction today, are made when someone asks for them,
-by running the tick again from its snapshot. That is what stepping back does
-already.
+by running the tick again from its snapshot.
 
 ## Hot reload
 
@@ -245,6 +244,49 @@ The host only copies what somebody touched. `Heap::written` gives the number
 of the last write to an object. If it is still the one the host saw last, no
 script wrote to the object, and nothing is compared or copied. Instances of
 classes have no such number, because compiled code writes to them directly.
+
+**The debugger (4).** A program with debug symbols compiles the same functions
+as one without. The Debug profile runs the three passes that write down what one
+instruction is about (`ShapeLowering`, `Guards`, `DirectHostCalls`), and none
+that moves or joins them, so a variable can still be changed by hand. That
+makes its compiled code about as fast as that of Dev, except that a local record
+stays an allocation. Its exits also keep the variables that are visible where they
+leave, which come from a static table of the bytecode (`Symbols::of`), so the
+VM and compiled code show the same ones. An image has no symbols, so such a
+program refuses one.
+
+`Vm::debug_observe` takes an observer and what it wants to see: the functions
+it looks at, a depth of the call stack and a number of instructions to pause
+at. It is called before each instruction of those functions, which the VM
+runs. Compiled code tests at a call whether the callee is one of them. The rest
+runs compiled. Another thread sets a flag to pause a run, and loops of programs
+with symbols test it where they jump back.
+
+In `hidl-debug`, `Stops` is that observer and decides where the session stops,
+and `run.rs` starts and continues the script. These run every instruction in
+the VM: stepping into a call, data breakpoints, and an entry that was changed by
+hand (`setVariable`, `hidl/patch`) or that has no snapshot to start again
+from. Everything else runs compiled between the functions with breakpoints:
+
+- `stepBack` runs compiled to 4,096 instructions before the current one and goes
+  line by line from there. If it finds no line, it starts eight times as far
+  back.
+- `hidl/timeline`, `hidl/heatmap` and `hidl/functionCosts` need to know what
+  every instruction did. A second machine runs the entry again from its
+  snapshot when one of them is asked for, up to where the session is, and goes
+  on from there the next time (`record.rs`). This takes about 50 ms for a
+  million instructions and ends at the four million that are kept.
+
+`tests/compiled.rs` in `hidl-debug` runs random sessions twice and compares
+every message. A session with a breakpoint whose condition holds in the last
+of 300 calls stops after 2 ms instead of 370 ms, 8 million instructions into
+the script. A breakpoint in the innermost loop still costs what its condition
+costs, about 1 us each time.
+
+Two things look different from before. A variable is shown from where it is
+assigned to where it goes out of scope, no longer with the value of the
+iteration before. And the function objects the machine makes for named
+functions no longer count as allocations of the line that first used one.
 
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to

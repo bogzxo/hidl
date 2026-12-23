@@ -46,6 +46,11 @@ while result == Err(Trap::DebugStop) {
 assert_eq!(result, Ok(Value::Int(8)));
 ```
 
+The script runs as compiled code if the VM has any (`Vm::compile_with`), except
+for the functions with breakpoints. See
+[compiled development](compiled-development.md). `hidl debug` and `hidl dap`
+wait for the compiler up to a second before the script starts.
+
 ## Repeated host entries
 
 `hidl_debug::dap::Pump` owns one VM. Feed `receive` one complete framed
@@ -57,6 +62,8 @@ identity, arity, arguments and the types of captured cells.
 
 Call `poll` immediately and again while running. Each call advances at most
 4,096 instructions or stops at an outgoing event. It never waits for input.
+`run` does the same without a limit. Set the flag `attention` returns from
+another thread to get out of it.
 Service client requests while stopped. The host owns transport deadlines
 and backpressure. On return, consume `result` before calling `finish_tick`.
 That boundary permits collection, resets the step budget and drops stack

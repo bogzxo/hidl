@@ -62,9 +62,14 @@ impl CliLauncher {
             .collect();
         Ok(())
     }
-    fn target(&self) -> Result<hidl_debug::Target, String> {
+    /// The program as built, ready to run. A session hands its compiled code on
+    /// to the machine that replaces its own.
+    fn target(&self, compiled: bool) -> Result<hidl_debug::Target, String> {
         let (program, entry) = self.built.as_ref().ok_or("the program is not built")?;
         let mut vm = execute::machine_with(program, self.limits)?;
+        if compiled {
+            compile(&mut vm);
+        }
         let args = execute::arguments(&mut vm, *entry, &self.args)?;
         Ok(hidl_debug::Target {
             vm,
@@ -72,6 +77,13 @@ impl CliLauncher {
             args,
         })
     }
+}
+
+/// Have a debug session run as compiled code. It is worth a moment before the
+/// script starts, because one that is a single long loop gets no other chance.
+pub(crate) fn compile(vm: &mut hidl_runtime::Vm) {
+    vm.compile_with(Arc::new(hidl_native::Compiler));
+    vm.await_native(std::time::Duration::from_secs(1));
 }
 
 /// Drop the `\\?\` prefix `canonicalize` adds on Windows.
@@ -168,13 +180,13 @@ impl Launch for CliLauncher {
             return Err(err);
         }
         self.failed_launch = None;
-        self.target()
+        self.target(true)
     }
     fn fresh(&mut self) -> Result<hidl_debug::Target, String> {
         if self.built.is_none() {
             return Err("the program is not built".to_owned());
         }
-        self.target()
+        self.target(false)
     }
     fn recompile(&mut self, path: &str, source: &str) -> Result<hidl_debug::Target, String> {
         let previous = self.flags.overrides.clone();
@@ -184,14 +196,14 @@ impl Launch for CliLauncher {
             self.flags.overrides = previous;
             return Err(format!("the fix does not compile:\n{e}"));
         }
-        self.target()
+        self.target(true)
     }
 }
 
 /// Serve DAP on stdio until the client disconnects.
 pub(crate) fn serve(paths: Vec<PathBuf>, args: Vec<String>, flags: project::Flags) -> Result<u8, String> {
     let launcher = CliLauncher::new(paths, args, flags);
-    hidl_debug::serve_dap_launch(std::io::stdin(), std::io::stdout().lock(), Box::new(launcher))
+    hidl_debug::serve_dap_launch(std::io::stdin(), std::io::stdout(), Box::new(launcher))
         .map_err(|e| format!("DAP error: {e}"))?;
     Ok(0)
 }
