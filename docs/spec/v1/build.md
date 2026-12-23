@@ -1,144 +1,130 @@
-# Build phases, references and metaprogramming
+# Projects and programs
 
-## Manifest and staging (D13, D15)
+## The project file
 
-Use [project.hor](examples/project.hor) with [staged.hor](examples/staged.hor).
-The following processing order avoids making an entry point depend on its own
-execution.
+A folder with a `project.hor` is a project, and all scripts in it and in the
+folders below belong to it.
 
-1. Read the project block as the builtin Project struct without invoking
-   project code. Require a unique package name, root namespace, three-part
-   version and a typed entry for executables. Read typing, allow_loose,
-   dependencies and option declarations. Index symbolic paths now and
-   resolve them against the declaration graph before emitting output.
-   The generated project.lock.hor pins resolved packages and input identities.
-   A static query may show unresolved paths but cannot execute build hooks.
-2. Register option names, docs, types and defaults. Infer static option
-   types from defaults. Proposed `Build.option` takes a literal name, a type
-   value and a named default. Collect such direct, unconditional registrations
-   before running the hook. Reject duplicate names, conflicting definitions,
-   unknown command-line names, invalid conversions and repeated overrides.
-   Apply typed `-D name=value` over defaults. The build help surface reads
-   the same metadata and attached doc comments. Reserve target selectors for
-   platform and architecture. Expose immutable config entries, config.has,
-   target.os, target.arch, target.has_jit and profile.name. The debug
-   shorthand is true only in Debug.
-3. Run the optional build function once in the sandbox with a Build value.
-   It may exclude a resolved namespace or define a typed configuration
-   constant. A define name obtained with nameof must resolve to a declared
-   option or definition slot. Reject build dependencies on excluded runtime
-   bodies or a cyclic option computation. Freeze the resulting configuration.
-4. Parse all source branches. Evaluate conditional annotations against frozen
-   config and declared compile-time values. An annotation guards its single
-   following declaration or entry. A staged conditional selects a block.
-   Resolve and type-check both arms in isolated scopes. Untaken code emits no
-   instructions, exports, runtime effects or compile-time effects. Structural
-   macro expansion needed for checking remains sandboxed. A reference to a
-   removed declaration from retained code fails. An untaken compile_error call
-   is checked for correct signature without being executed.
-5. Evaluate required constants and staged blocks in dependency order, breaking
-   independent ties by module then source order. A staged expression runs once
-   per cache identity and embeds its result. A staged block may emit checked
-   declarations including constants visible in the enclosing scope.
-   A comptime function cannot be invoked by runtime code. Ordinary functions
-   callable at compile time must be transitively pure. A reached compile_error
-   stops the query at its source span. A constant must serialize deterministically.
-   Reject live closures, suspended frames and host resources in embedded data.
-6. Validate the final entry signature, one list of text argument and an int
-   result. Reject an excluded entry, invalid visibility or unresolved required
-   dependency. Evaluate packaged data at build time in Release (D13) and
-   at load time in development profiles. Runtime-loaded data uses the same
-   language semantics and explicit host capabilities.
+```hor file=project.hor
+project {
+    name: "shop",
+    namespace: Shop,
+    version: 1.2.0,
+    entry: Shop.main,
+    typing: strict,
+    options: {
+        /// Everything costs nothing.
+        cheats: false,
+    },
+}
+```
 
-## Sandbox, query identity and diagnostics
-
-Use the reference VM through C2's Evaluator interface supplied by the host
-(C3 implements it). The compiler never imports the runtime implementation.
-The build sandbox grants only typed configuration, declared input resources,
-pure library functions, bounded syntax construction and scoped semantic
-queries. Reject ambient file access, path traversal, clock, entropy, network,
-process, environment, FFI, suspension or engine calls. This rule also applies
-inside helpers, macros and dependency code. A runtime capability grant cannot
-authorize an effect during compilation.
-
-Account instruction steps, call depth, generated nodes and logical bytes per
-query and transitively for its children. A budget fault is a compile error
-with the complete staged call and expansion trace. Detect dependency cycles
-before waiting on a query. Publish results only on success. No partial output
-or writes escape a failed evaluation.
-
-The cache identity covers the language/toolchain versions, source and reachable
-code, instantiated types, syntax including queried trivia, frozen configuration
-and target/profile, dependency lock, declared input identities and bytes,
-semantic query results and budgets. Record the precise dependency edges.
-Sort unordered inputs by canonical key. Ordered source lists retain their order.
-Never key by absolute machine path, timestamp, address or thread scheduling.
-An unchanged query reuses its result including provenance. An input change
-invalidates dependent queries transitively. A changed generated type follows
-normal reload rules at safe points. The planned build debugger can trace staged
-calls and replay them with their recorded inputs.
-
-## Macros and generators
-
-- An annotation macro receives Syntax.Decl and returns a declaration list
-  replacing that declaration in place. Preserve the original explicitly in
-  the result when augmenting it. Remove the applied annotation first. Expand
-  multiple annotations in lexical order. Resolve builtin annotations before
-  user expansion. Reject repeated expansion cycles.
-- A function macro receives unevaluated expression nodes and returns an
-  expression. The exclamation suffix marks expansion. Arity and syntax kinds
-  must match the macro signature. A splice containing an expression inserts
-  syntax. Runtime evaluation happens once per use of that syntax. Introduce a
-  hygienic temporary when using a value twice with one evaluation.
-- A quote builds a syntax subtree. Backtick followed by an identifier or
-  parenthesized staged expression splices a node, identifier or representable
-  constant of the expected kind. One expression yields Syntax.Expr. One
-  declaration yields Syntax.Decl. A sequence requires a list context.
-  Reject a mismatched kind at its splice. Ordinary introduced names bind
-  hygienically at definition scope with fresh local identities. Spliced syntax
-  retains call-site bindings. Explicit ident(text) creates a caller-visible
-  identifier, validated for spelling and collisions.
-- A generated declaration publishes its promised kind and name before forcing
-  its generator. On first demand resolve typed inputs, then run the generator
-  once per cache identity. Require its list to define exactly one matching
-  promised declaration and reject extra conflicting names. An asset-backed
-  path grants access to that declared asset alone. No registry or runtime
-  directory scan. See [macros](examples/macros.hor).
-- Type-check expansions under the destination mode. Record definition,
-  invocation, splice and generated ranges as an expanded-from chain. Primary
-  blame goes to offending input syntax, otherwise the invocation. Preserve
-  generated spans for diagnostics, debugging, hover and navigation. Expose
-  syntax, field docs, annotations, ranges, function signatures and source spans
-  through read-only compile-time semantic queries. A query on an unfinished
-  expansion reports a cycle. Only opted-in reflected types retain field names
-  and docs in Release. nameof returns the declared name after resolution.
-
-## D16 checked references
-
-A resolvable name binds to a declaration identity and kind. Rename updates the
-use, hover exposes the target, and missing, ambiguous, invisible or wrong-kind
-targets are static errors. A string never implicitly becomes a reference.
-Plain qualified names in typed reference positions bind directly. F10's
-explicit ref produces a checked reference to a named declaration without
-evaluating its value. It cannot reference a temporary or a dynamic property.
-References are independent of runtime arena handles.
-
-| Domain | Required target |
+| Field | |
 | --- | --- |
-| Entry and keybinding command | Accessible function of the required signature |
-| Assets and generator inputs | Indexed resource of the requested kind in the declared input set |
-| Task dependencies, styles and themes | Named declaration of the corresponding type |
-| Golden comparison | Named golden of a compatible result type |
-| Historical read | Typed tag plus a source expression resolved at that revision |
-| Build exclusion and loose exemption | Declared namespace |
-| Package dependency | Known package name and a three-component version token |
+| `name` | Letters, digits, spaces, `_` and `-`. Another project asks for it by this name |
+| `namespace` | What the names of its scripts begin with. No two projects of a program may have the same, or one inside the other (R003) |
+| `version` | Three numbers |
+| `entry` | The function a program starts with, `func(args: list<text>): int`. It is a name and no text (T007) and can't be `private` (R002) |
+| `entry_scene` | The scene a game starts with, by its file or its name |
+| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes) |
+| `allow_loose` | The namespaces in which a file may say `loose;` |
+| `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
+| `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
+| `lints` | How loud a hint about speed is, `{ P005: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P005)` does it for one line |
+| `uses` | What it may use of the computer: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`. What isn't named isn't there. Without this field all of it is |
+| `rust_plugins` | The plugins written in Rust that it loads |
+| `layers`, `tags`, `actions` | The names a [game](games.md) has for them |
+| `keep` | Files a game is published with although nothing names them |
 
-Generate stable namespaces from indexed folders, tables and repository refs.
-Report normalized-name collisions with both origins. The historical read
-function takes a tag and unevaluated expression. Evaluate against indexed
-content at that revision without changing a checkout. The golden comparison
-uses a checked right operand. These are syntax contracts for future features.
-See [references](examples/references.hor). Source strings remain legitimate
-for user text, option declarations, config.has keys, a standalone file import
-(SD10 and module rules) and genuinely runtime-supplied paths. They cannot
-replace an indexed asset, declaration, tag or namespace.
+`name`, `namespace` and `version` have to be there. The file is only read, so
+nothing in it can be worked out, and a function in it is an error. A few more
+fields are for the windows of Hex, and any other is an error.
+
+**Dependencies** stand behind the project on the command line, as in `hidl run
+shop ../tools`, and each needs exactly the version that is asked for. A project
+sees what is `public` in those it names itself, not in those they need.
+`hidl build` writes a `project.lock.hor` with a sum of all their files.
+
+## Leaving parts out
+
+`@if(…)` in front of a declaration, a member of a class, a field or a statement
+keeps it only if the condition holds. What is left out is read, but neither
+looked up nor checked, so it may use names that are only there on another
+system.
+
+```hor file=main.hor
+namespace Shop;
+
+@if(target.arch == "wasm32") const WHERE = "in a browser";
+@if(target.arch != "wasm32") const WHERE = "on a computer";
+
+struct Item {
+    name: text,
+    @if(config.cheats) free: bool = true,
+}
+
+func main(args: list<text>): int {
+    println(WHERE);
+    println(Item { name: "rope" });
+    @if(!profile.debug) { println("This is the real one."); }
+    0
+}
+```
+
+```sh
+hidl run -D cheats=true .
+```
+```text
+on a computer
+Item { name: "rope", free: true }
+```
+
+| | |
+| --- | --- |
+| `target.os` | `"windows"`, `"macos"`, `"linux"`, `"web"`, `"android"` or `"ios"` |
+| `target.arch` | `"x86_64"`, `"aarch64"` or `"wasm32"` |
+| `profile.debug` | `false` in what is given away, or else `true` |
+| `config.cheats` | The option of that name in `project.hor`, or what `-D cheats=…` says. It is a number, a text or a `bool` |
+
+A condition has `==`, `!=`, `!`, `&&` and `||`, and nothing else. Anything else,
+a system that doesn't exist, or an option nobody has declared is C005. These
+names are known only there, so a script that needs one later says `@if(…) const`
+as above. Scenes, prefabs and layouts have no `@if` (P004).
+
+## The commands
+
+What they work on is a script, a folder with a project, or nothing for the
+folder you are in. Behind it stand the folders of the dependencies.
+
+| | |
+| --- | --- |
+| `hidl run` | Runs it. What stands behind `--` are its `args` |
+| `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow |
+| `hidl test` | Runs its tests |
+| `hidl build` | Makes one file of it that runs without HIDL. `-o` is its name. With `--aot` it is machine code for this machine with no source in it, else the sources are in it. `--profile release` and `--target macos-arm64` say what `@if` sees |
+| `hidl fmt` | Writes a script the way all are written. `--check` only asks |
+| `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
+
+`hidl --help` has them all. A program ends with the number that `main` gives,
+and with 1 when it fails or can't be built. Texts of errors go to stderr.
+
+`hidl run` and `hidl debug` turn a script into machine code while it runs. That
+and `--vm`, which goes through it step by step, give the same results.
+
+**A test** is a function without parameters whose name begins with `test_` and
+that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
+and the others still run. Each starts with fresh `var`s of the file.
+
+```hor file=tests.hor
+namespace Shop;
+
+func test_a_rope_has_its_name(): bool => Item { name: "rope" }.name == "rope";
+```
+
+```sh
+hidl test .
+```
+```text
+ok shop/tests.hor::test_a_rope_has_its_name
+1 passed, 0 failed
+```
