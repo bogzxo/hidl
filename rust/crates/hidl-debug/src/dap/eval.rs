@@ -104,7 +104,7 @@ impl Stops {
         match node.kind {
             N::Literal => self.literal(text),
             N::Name => inspect::variable(vm, frame, text)
-                .ok_or_else(|| format!("unknown variable {text}")),
+                .ok_or_else(|| inspect::missing(vm, frame, text)),
             N::Member => field(
                 vm,
                 &eval(0)?,

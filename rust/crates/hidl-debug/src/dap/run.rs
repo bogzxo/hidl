@@ -73,8 +73,8 @@ impl Adapter {
             },
             until: limit.map_or(u64::MAX, |n| self.vm().steps().saturating_add(n)),
         };
-        // Only what the user sees running can be interrupted.
-        let attention = match self.stops.quiet {
+        // Going back is short and has to be done at once.
+        let attention = match self.stops.quiet && !self.follower {
             true => Default::default(),
             false => self.attention.clone(),
         };

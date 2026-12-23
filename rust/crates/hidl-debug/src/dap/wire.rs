@@ -1,5 +1,6 @@
 use super::*;
 use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Write};
+use std::collections::VecDeque;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::Mutex;
 use std::sync::mpsc::{TryRecvError, sync_channel};
@@ -162,15 +163,20 @@ pub fn serve_dap_launch(
     let mut launcher = Some(launcher);
     let mut pending = Pending::default();
     let mut session: Option<Adapter> = None;
+    // Requests that take long and let others go first.
+    let mut later = VecDeque::new();
     loop {
         let running = session.as_ref().is_some_and(|s| s.stops.running.is_some());
-        let next = if running {
-            // Whatever comes after this interrupts the run below.
+        let next = if running || !later.is_empty() {
+            // Whatever comes after this interrupts what follows.
             attention.store(false, Ordering::Release);
             match rx.try_recv() {
                 Ok(req) => Some(req?),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => return Ok(()),
+                Err(TryRecvError::Empty) => later.pop_front(),
+                Err(TryRecvError::Disconnected) => match later.pop_front() {
+                    Some(req) if !running => Some(req),
+                    _ => return Ok(()),
+                },
             }
         } else {
             match rx.recv() {
@@ -180,10 +186,21 @@ pub fn serve_dap_launch(
         };
         match (&mut session, next) {
             (Some(s), Some(req)) => {
+                let before = (s.step, s.ticks);
                 let (res, over) = s.process(&req);
-                locked().send(res);
+                if res["message"] == record::OVERTAKEN {
+                    later.push_back(req);
+                } else {
+                    locked().send(res);
+                }
                 if over {
                     return locked().failed.take().map_or(Ok(()), Err);
+                }
+                // They asked about a place the session is no longer at.
+                if s.stops.running.is_some() || s.ended || before != (s.step, s.ticks) {
+                    for req in later.drain(..) {
+                        locked().respond(&req, Err(record::OVERTAKEN.into()));
+                    }
                 }
             }
             (Some(s), None) => {
@@ -202,6 +219,7 @@ pub fn serve_dap_launch(
                     prelaunch(req, &mut pending, &mut launcher, &mut locked())
                 {
                     adapter.attention = attention.clone();
+                    adapter.yields = true;
                     session = Some(adapter);
                 } else if launcher.is_none() {
                     // `disconnect` before a launch.

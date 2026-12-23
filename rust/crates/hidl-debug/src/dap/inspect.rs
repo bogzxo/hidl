@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 use hidl_compiler::{bytecode::Local, mir::Source};
 
 /// The variables of a frame that exist where it is, and where they are.
@@ -49,13 +50,55 @@ pub(super) fn fetch(vm: &Vm, loc: &Location) -> Option<V> {
     vm.heap().validate(&value).ok()?;
     Some(value)
 }
+/// What a variable shows that is in scope but has no value where the frame is.
+pub(super) const UNSET: &str = "not set yet";
+/// The variables of a frame that get their first value further down.
+fn unset(vm: &Vm, index: usize) -> BTreeSet<String> {
+    let (Some(frame), Some(symbols)) = (vm.frames().get(index), vm.program().symbols()) else {
+        return BTreeSet::new();
+    };
+    let site = vm.program().entry(frame.function).unwrap().debug_info[frame.pc as usize];
+    let known = visible(vm, index);
+    let of = symbols.of(frame.function);
+    of.filter(|l| l.scope.start <= site.span.start && site.span.start < l.scope.end)
+        .filter(|l| !known.contains_key(&l.name))
+        .map(|l| l.name.clone())
+        .collect()
+}
+/// The variables of a file that its first lines have yet to set.
+fn unset_globals(vm: &Vm, file: usize) -> BTreeSet<String> {
+    let all = vm.program().symbols().map(|s| &s.globals);
+    let of = all.into_iter().flatten();
+    of.filter(|&(&id, &(owner, _))| owner == file && vm.global(id).is_err())
+        .map(|(_, (_, name))| name.clone())
+        .collect()
+}
+/// Why there is no such variable: it has no value yet, or nobody knows it.
+pub(super) fn missing(vm: &Vm, index: usize, name: &str) -> String {
+    let file = vm.frames().get(index);
+    let file = file.map(|f| vm.program().mir().functions[f.function].source.0 as usize);
+    match unset(vm, index).contains(name)
+        || file.is_some_and(|file| unset_globals(vm, file).contains(name))
+    {
+        true => UNSET.into(),
+        false => format!("unknown variable {name}"),
+    }
+}
 pub(super) fn variable(vm: &Vm, index: usize, name: &str) -> Option<V> {
     let frame = vm.frames().get(index)?;
     let file = vm.program().mir().functions[frame.function].source.0 as usize;
-    visible(vm, index)
-        .get(name)
-        .and_then(|loc| fetch(vm, loc))
-        .or_else(|| globals(vm, file).get(name).and_then(|loc| fetch(vm, loc)))
+    if let Some(loc) = visible(vm, index).get(name) {
+        return fetch(vm, loc);
+    }
+    // It hides a global of the same name already.
+    if unset(vm, index).contains(name) {
+        return None;
+    }
+    globals(vm, file).get(name).and_then(|loc| fetch(vm, loc))
+}
+
+fn without_value(name: &str) -> Json {
+    json!({"name":name,"type":"","value":UNSET,"variablesReference":0})
 }
 
 impl Adapter {
@@ -117,12 +160,18 @@ impl Adapter {
             .filter(|t| self.fetch(t).is_some())
             .ok_or("unknown variable".into())
     }
-    fn children(&self, scope: Scope, start: usize, count: usize) -> Result<Vec<(String, V)>> {
+    /// The variables in `scope`, by name. One without a value has none yet.
+    fn children(
+        &self,
+        scope: Scope,
+        start: usize,
+        count: usize,
+    ) -> Result<Vec<(String, Option<V>)>> {
         let heap = self.vm().heap();
         let err = "stale reference";
-        let values = match scope {
-            Scope::Locals(i) => self.visible(i),
-            Scope::Globals(file) => self.globals(file),
+        let (values, unset) = match scope {
+            Scope::Locals(i) => (self.visible(i), unset(self.vm(), i)),
+            Scope::Globals(file) => (self.globals(file), unset_globals(self.vm(), file)),
             Scope::Children(v) => {
                 let fields = match v {
                     V::List(h) | V::Tuple(h) => {
@@ -133,7 +182,7 @@ impl Adapter {
                             .enumerate()
                             .skip(start)
                             .take(count)
-                            .map(|(i, v)| (i.to_string(), v.clone()))
+                            .map(|(i, v)| (i.to_string(), Some(v.clone())))
                             .collect());
                     }
                     V::Map(h) => heap.map(h),
@@ -145,15 +194,20 @@ impl Adapter {
                     .iter()
                     .skip(start)
                     .take(count)
-                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .map(|(k, v)| (k.to_string(), Some(v.clone())))
                     .collect());
             }
         };
-        Ok(values
+        let set = values.into_iter().map(|(name, loc)| (name, Some(loc)));
+        let all: BTreeMap<_, _> = set.chain(unset.into_iter().map(|name| (name, None))).collect();
+        Ok(all
             .into_iter()
             .skip(start)
             .take(count)
-            .filter_map(|(name, loc)| self.fetch(&loc).map(|v| (name, v)))
+            .filter_map(|(name, loc)| match loc {
+                Some(loc) => self.fetch(&loc).map(|v| (name, Some(v))),
+                None => Some((name, None)),
+            })
             .collect())
     }
     /// `exceptionInfo` for the trapped fault: code, reason, the faulting
@@ -322,14 +376,21 @@ impl Adapter {
                     .min(128);
                 let mut vars = vec![];
                 for (name, value) in self.children(scope, start, count)? {
-                    vars.push(self.describe(&name, value)?)
+                    vars.push(match value {
+                        Some(value) => self.describe(&name, value)?,
+                        None => without_value(&name),
+                    })
                 }
                 Ok(json!({"variables":vars}))
             }
             "evaluate" => {
                 let expr = a["expression"].as_str().ok_or("expression")?;
-                let value = self.evaluate(expr, self.frame_index(a)?)?;
-                let mut out = self.describe(expr, value)?;
+                let mut out = match self.evaluate(expr, self.frame_index(a)?) {
+                    Ok(value) => self.describe(expr, value)?,
+                    // Nothing is wrong with the script.
+                    Err(why) if why == UNSET => without_value(expr),
+                    Err(why) => return Err(why),
+                };
                 out["result"] = out["value"].take();
                 Ok(out)
             }
@@ -351,7 +412,10 @@ impl Adapter {
                             .visible(frame_idx)
                             .get(name)
                             .cloned()
-                            .ok_or_else(|| format!("unknown local variable '{name}'"))?;
+                            .ok_or_else(|| match missing(self.vm(), frame_idx, name) {
+                                why if why == UNSET => format!("'{name}' is {why}"),
+                                _ => format!("unknown local variable '{name}'"),
+                            })?;
                         let Location::Local(index, slot) = loc else {
                             return Err("variable is not a local".into());
                         };

@@ -252,8 +252,14 @@ impl Stops {
                     match self.evaluate(vm, cond, frame) {
                         Ok(V::Bool(true)) => {}
                         Ok(V::Bool(false)) => continue,
-                        _ => {
-                            self.event("output",json!({"category":"stderr","output":format!("Invalid breakpoint condition: {cond}\n")}));
+                        other => {
+                            let why = match other {
+                                Err(why) if why == inspect::UNSET => {
+                                    format!("Breakpoint condition uses a variable that is {why}: {cond}\n")
+                                }
+                                _ => format!("Invalid breakpoint condition: {cond}\n"),
+                            };
+                            self.event("output", json!({"category":"stderr","output":why}));
                             hits.push(bp.id);
                             continue;
                         }
@@ -319,6 +325,7 @@ impl Stops {
             out.push_str(prefix);
             match self.evaluate(vm, expr, frame) {
                 Ok(v) => out.push_str(&eval::render(vm, &v).0),
+                Err(why) if why == inspect::UNSET => out.push_str(&why),
                 Err(_) => out.push_str("<error>"),
             }
             rest = suffix;

@@ -551,7 +551,7 @@ impl Adapter {
             .visible(frame)
             .remove(root)
             .or_else(|| self.globals(file).remove(root))
-            .ok_or_else(|| format!("unknown variable {root}"))?;
+            .ok_or_else(|| inspect::missing(self.vm(), frame, root))?;
         let local = matches!(location, Location::Local(..));
         let current = self.step;
         let before = a["beforeStep"].as_u64().unwrap_or(u64::MAX);
@@ -778,6 +778,12 @@ impl Adapter {
         }
     }
 
+    /// Whether an answer to `hidl/timeline` tells what single steps did. Without
+    /// that it needs nothing but what the session knows.
+    pub(super) fn timeline_in_detail(a: &Json) -> bool {
+        a["heatmap"].as_bool().unwrap_or(true) || a["stepCount"].as_u64() != Some(0)
+    }
+
     /// `hidl/timeline`: position, reverse availability and, when a ring
     /// exists, its policy, footprint, markers and a page of ticks.
     pub(super) fn timeline_request(&self, a: &Json) -> Result<Json> {
@@ -843,7 +849,8 @@ impl Adapter {
             .iter()
             .map(|((step, kind), detail)| json!({"tick":self.ticks,"step":step,"kind":kind,"detail":detail}))
             .collect();
-        let total_steps = trace.len().max(self.step as usize);
+        let last = (self.furthest as usize).min(TRACE_LIMIT);
+        let total_steps = last.max(self.step as usize);
         body["totalSteps"] = json!(total_steps);
         body["currentStep"] = json!(self.step);
         body["totalTicks"] = json!(self.ticks + 1);
@@ -852,11 +859,11 @@ impl Adapter {
         body["unit"] = json!(if self.steps_only() { "step" } else { "tick" });
         body["steps"] = json!({
             "first": 1,
-            "last": trace.len(),
+            "last": last,
             "active": self.step,
             "fault": self.fault_step,
             "end": self.end_step,
-            "truncated": trace.len() >= TRACE_LIMIT,
+            "truncated": last >= TRACE_LIMIT,
             "start": first,
             "lines": lines,
             "files": files,
@@ -864,7 +871,7 @@ impl Adapter {
             "paths": paths,
         });
         if self.steps_only() {
-            body["range"] = json!({"first":1,"last":trace.len().max(self.step as usize)});
+            body["range"] = json!({"first":1,"last":total_steps});
             body["active"] = json!(self.step);
             body["faultAt"] = json!(self.fault_step);
         } else {

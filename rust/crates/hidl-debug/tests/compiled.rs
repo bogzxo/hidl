@@ -149,18 +149,21 @@ impl Session {
         message
     }
     fn request(&mut self, command: &str, arguments: Json) -> Json {
-        self.seq += 1;
-        let request =
-            json!({"type":"request","seq":self.seq,"command":command,"arguments":arguments});
-        let body = request.to_string();
-        self.log.push(request);
-        write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        self.send(command, arguments);
         loop {
             let message = self.next();
             if message["type"] == "response" {
                 return message;
             }
         }
+    }
+    fn send(&mut self, command: &str, arguments: Json) {
+        self.seq += 1;
+        let request =
+            json!({"type":"request","seq":self.seq,"command":command,"arguments":arguments});
+        let body = request.to_string();
+        self.log.push(request);
+        write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
     }
     /// The next stop, or nothing if the script is over.
     fn stopped(&mut self) -> Option<Json> {
@@ -469,6 +472,97 @@ func tick(): int {
     pump.receive(&packet("continue", json!({}))).unwrap();
     pump.run().unwrap();
     assert_eq!(pump.result(), Some(&Value::Int(18)));
+}
+
+/// The timeline has to run a long script again. What the user does in the
+/// meantime comes first, and a step makes the question pointless.
+#[test]
+fn a_timeline_lets_other_requests_go_first() {
+    const SOURCE: &str = "func main(): int {
+  var sum = 0;
+  for (i in 0..900000) {
+    sum = (sum + i) % 1000;
+  }
+  sum += 1;
+  sum += 2;
+  return sum;
+}
+";
+    let mut s = Session::new(SOURCE, true);
+    s.request("initialize", json!({}));
+    s.request("launch", json!({}));
+    let line = json!({"source":{"path":PATH},"breakpoints":[{"line":6}]});
+    s.request("setBreakpoints", line);
+    s.request("configurationDone", json!({}));
+    s.stopped().unwrap();
+    // In full it takes a while, and without the steps it is known already.
+    let brief = json!({"stepCount":0,"heatmap":false});
+    let brief = s.request("hidl/timeline", brief);
+    let answers = |s: &mut Session, n: usize| {
+        let mut out = vec![];
+        while out.len() < n {
+            let message = s.next();
+            if message["type"] == "response" {
+                let command = message["command"].as_str().unwrap().to_owned();
+                out.push((command, message));
+            }
+        }
+        out
+    };
+    s.send("hidl/timeline", json!({}));
+    s.send("stackTrace", json!({"threadId":1}));
+    s.send("evaluate", json!({"expression":"sum","frameId":1}));
+    let order = answers(&mut s, 3);
+    let names: Vec<_> = order.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["stackTrace", "evaluate", "hidl/timeline"]);
+    let full = &order[2].1["body"];
+    assert_eq!(full["totalSteps"], brief["body"]["totalSteps"]);
+    assert_eq!(full["steps"]["last"], brief["body"]["steps"]["last"]);
+    assert!(full["heatmap"][PATH].is_array());
+    // Another run, because the answer is known now.
+    s.request("hidl/jumpToStep", json!({"step":1}));
+    s.stopped().unwrap();
+    let source = SOURCE.replace("1000", "999");
+    s.request("hidl/fixAndResume", json!({"path":PATH,"source":source}));
+    s.stopped().unwrap();
+    s.send("hidl/timeline", json!({}));
+    s.send("next", json!({"threadId":1}));
+    let order = answers(&mut s, 2);
+    assert_eq!(order[0].0, "next");
+    assert_eq!(order[1].0, "hidl/timeline");
+    assert_eq!(order[1].1["message"], "cancelled");
+}
+
+#[test]
+fn a_variable_without_a_value_says_so() {
+    const SOURCE: &str = "func main(): int {
+  var sum = 0;
+  for (i in 0..2) {
+    let part = i * 2;
+    sum += part;
+  }
+  let last = sum * 2;
+  return last;
+}
+";
+    let mut s = Session::new(SOURCE, true);
+    s.request("initialize", json!({}));
+    s.request("launch", json!({}));
+    let lines = json!([{"line":4,"logMessage":"part {part} of {nothing}"}, {"line":7}]);
+    s.request("setBreakpoints", json!({"source":{"path":PATH},"breakpoints":lines}));
+    s.request("configurationDone", json!({}));
+    s.stopped().unwrap();
+    let said = s.log.iter().filter(|m| m["body"]["category"] == "console");
+    let said: Vec<_> = said.map(|m| m["body"]["output"].clone()).collect();
+    assert_eq!(said, ["part not set yet of <error>\n"; 2]);
+    let hover = s.request("evaluate", json!({"expression":"last","frameId":1}));
+    assert_eq!(hover["body"]["result"], "not set yet");
+    let scopes = s.scopes(&json!(1));
+    let list = s.request("variables", json!({"variablesReference":scopes[0]}));
+    let list = list["body"]["variables"].as_array().unwrap().iter();
+    let list: Vec<_> = list.map(|v| (v["name"].as_str().unwrap(), v["value"].as_str().unwrap())).collect();
+    // The variables of the loop are out of scope behind it.
+    assert_eq!(list, [("last", "not set yet"), ("sum", "2")]);
 }
 
 /// A request gets through to a script that never comes to an end.

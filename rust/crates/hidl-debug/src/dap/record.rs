@@ -8,6 +8,10 @@
 //! from the start.
 use super::*;
 
+/// The answer to a request that waited behind others until it was pointless.
+/// DAP says this to a client that cancelled one.
+pub(super) const OVERTAKEN: &str = "cancelled";
+
 #[derive(Default)]
 pub(super) struct Record {
     /// Position at each boundary of the entry: `trace[step - 1]`.
@@ -116,18 +120,34 @@ impl Adapter {
     }
     /// Run the entry again on a machine of its own, up to where the session got.
     pub(super) fn catch_up(&mut self) {
+        self.catch_up_until(Arc::default());
+    }
+    /// The same for a request that lets others go first. It is asked again
+    /// after those, and goes on from where it was.
+    pub(super) fn catch_up_or_yield(&mut self) -> Result<()> {
+        let attention = match self.yields {
+            true => self.attention.clone(),
+            false => Arc::default(),
+        };
+        match self.catch_up_until(attention) {
+            true => Ok(()),
+            false => Err(OVERTAKEN.into()),
+        }
+    }
+    /// Returns false if `attention` stopped it on the way.
+    fn catch_up_until(&mut self, attention: Arc<AtomicBool>) -> bool {
         // The end has no position, but what the last instruction allocated.
         let furthest = self.furthest.max(self.end_step.unwrap_or(0));
         // Nothing is kept beyond that.
         let furthest = furthest.min(TRACE_LIMIT as u64 + 1);
         if self.follows() || furthest == 0 {
-            return;
+            return true;
         }
         let mut scratch = match self.scratch.take() {
             Some(scratch) => scratch,
             None => {
                 let Ok((vm, call)) = self.restore_origin() else {
-                    return;
+                    return true;
                 };
                 let entry = self.target.entry;
                 let mut scratch = Adapter::new(Target {
@@ -140,6 +160,7 @@ impl Adapter {
                     Tick::Once => Tick::Once,
                     _ => Tick::Active,
                 };
+                scratch.follower = true;
                 scratch.stops.quiet = true;
                 scratch.stops.record = Some(Record::new(&scratch.target.vm));
                 scratch.stops.running = Some(Run::Continue);
@@ -147,7 +168,13 @@ impl Adapter {
                 Box::new(scratch)
             }
         };
+        scratch.attention = attention.clone();
+        let mut done = true;
         while scratch.step < furthest && scratch.stops.running.is_some() && !scratch.ended {
+            if attention.load(Ordering::Acquire) {
+                done = false;
+                break;
+            }
             scratch.go(Some(furthest - scratch.step));
             if scratch.waiting.is_some() && !scratch.wait_briefly() {
                 break;
@@ -155,5 +182,6 @@ impl Adapter {
         }
         let _ = scratch.target.vm.take_output();
         self.scratch = Some(scratch);
+        done
     }
 }

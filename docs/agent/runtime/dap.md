@@ -91,7 +91,9 @@ tests and six standalone DAP sessions passed again on Windows x64.
    `evaluate` accepts a frame ID and read-only scalar expressions with
    names, fields, indices, arithmetic, comparisons and short circuiting.
    It rejects calls and assignments. Expressions are limited to 2,048
-   bytes, 256 nodes and 32 nested evaluations.
+   bytes, 256 nodes and 32 nested evaluations. A variable that is in scope
+   and gets its first value further down shows as `not set yet`, in the list,
+   in an evaluated expression and in a logpoint.
 4. Use `dataBreakpointInfo` with a parent variablesReference and a name,
    then `setDataBreakpoints` with the resulting dataId. Watches stop on
    value changes at instruction boundaries, including container fields.
@@ -110,6 +112,13 @@ tests and six standalone DAP sessions passed again on Windows x64.
 7. After a fault, send `hidl/fixAndResume` with `path` and the edited
    `source`. The session re-runs from the start of the tick (or entry) with
    the new code and sends `continued`. See [replay](replay.md).
+
+8. `hidl/timeline`, `hidl/heatmap` and `hidl/functionCosts` may have to run the
+   entry again (see [compiled development](compiled-development.md)). Requests
+   that come in meanwhile are answered first. If one of them moves the session
+   or starts it, the waiting ones fail with the message `cancelled`, which is
+   no error to show. `hidl/timeline` with `"stepCount": 0` and
+   `"heatmap": false` answers at once.
 
 ## Local coverage
 

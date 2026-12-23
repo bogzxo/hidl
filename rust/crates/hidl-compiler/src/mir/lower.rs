@@ -1067,7 +1067,7 @@ impl Body<'_, '_, '_> {
                 .nodes
                 .iter()
                 .filter(|n| {
-                    n.kind == N::Block
+                    matches!(n.kind, N::Block | N::For | N::Arm)
                         && n.span.start <= b.site.span.start
                         && n.span.end >= b.site.span.end
                 })

@@ -189,6 +189,10 @@ struct Adapter {
     pending: Option<history::Call>,
     /// Another machine that ran the entry again, to tell what it did.
     scratch: Option<Box<Adapter>>,
+    /// Whether this is such a machine, and may take its time.
+    follower: bool,
+    /// Whether requests come in while others are answered (`wire.rs`).
+    yields: bool,
     /// Which functions have breakpoints, until those change.
     watched: Option<Arc<[bool]>>,
     /// Pauses a run where it can, from any thread.
@@ -258,6 +262,8 @@ impl Adapter {
             scratch: None,
             called: None,
             pending: None,
+            follower: false,
+            yields: false,
             watched: None,
             timeline: None,
             travel: None,
@@ -643,17 +649,19 @@ impl Adapter {
             }
             "hidl/timeline" if self.started && !self.ended => {
                 self.harvest_workers();
-                self.catch_up();
+                if Self::timeline_in_detail(a) {
+                    self.catch_up_or_yield()?;
+                }
                 self.timeline_request(a)
             }
             "hidl/heatmap" | "hidl/executionCounts" if self.started => {
                 self.harvest_workers();
-                self.catch_up();
+                self.catch_up_or_yield()?;
                 self.heatmap_request(a)
             }
             "hidl/functionCosts" if self.started => {
                 self.harvest_workers();
-                self.catch_up();
+                self.catch_up_or_yield()?;
                 self.function_costs_request(a)
             }
             "hidl/jumpToTick" | "hidl/jumpToStep" | "hidl/jumpTo" if self.started && !self.ended => {
