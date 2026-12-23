@@ -149,6 +149,12 @@ impl Snapshot {
             out.u64(task.id.spawn_tick);
             out.u32(task.id.spawn_seq);
         });
+        for (tag, case) in (0..).zip(&state.cases) {
+            if case.key != 0 {
+                out.u32(tag);
+                out.key(case.handle().key);
+            }
+        }
         if state.random_stream != (0, 0) {
             out.tag(b'R');
             out.u64(state.random_stream.0 as u64);

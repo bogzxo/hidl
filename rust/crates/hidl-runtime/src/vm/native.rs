@@ -8,7 +8,7 @@ use super::{
     hooks::{HookCalls, HookRows},
     *,
 };
-use crate::Object;
+use crate::{Object, SharedCase};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -1133,7 +1133,39 @@ impl Vm {
         payload: impl ExactSizeIterator<Item = Value>,
     ) -> std::result::Result<Handle<Object>, Reason> {
         let program = self.program.clone();
-        self.alloc_variant(&program, enum_id, tag, payload)
+        if payload.len() == 0 {
+            return self.bare_case(&program, enum_id, tag);
+        }
+        let (case, slots) = self.alloc_variant(&program, enum_id, tag, payload)?;
+        self.heap.learn_sealed(case, tag, slots);
+        Ok(case)
+    }
+    /// By tag, the cases without payload that exist already. The table is
+    /// another one after the program changed.
+    #[doc(hidden)]
+    #[inline]
+    pub fn shared_cases(&mut self) -> *const SharedCase {
+        if self.heap.state.cases.is_empty() {
+            self.heap.state.cases = Self::case_table(&self.program);
+        }
+        self.heap.state.cases.as_ptr()
+    }
+    /// [`Self::write_slot`] for an instance that has its class tag and the
+    /// declared slots, or else the value back.
+    #[doc(hidden)]
+    #[inline]
+    pub fn replace_slot(
+        &mut self,
+        h: Handle<Object>,
+        tag: u32,
+        count: usize,
+        slot: u16,
+        value: Value,
+    ) -> std::result::Result<(), Value> {
+        if self.heap.tagged_slots(h, tag, count).is_none() {
+            return Err(value);
+        }
+        self.heap.replace_value(h, usize::from(slot), value)
     }
 }
 

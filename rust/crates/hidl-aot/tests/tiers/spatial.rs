@@ -747,7 +747,7 @@ fn of_version(image: &[u8], version: u32) -> Vec<u8> {
 
 #[test]
 fn old_images_are_refused_and_rebuilt() {
-    assert_eq!(rt::ABI_VERSION, 12);
+    assert_eq!(rt::ABI_VERSION, 13);
     let source = "func turn(q: quat, v: vec3): vec3 => q * v;";
     let program = checked(source);
     let image = compile_aot_image(&program).unwrap().image_bytes;

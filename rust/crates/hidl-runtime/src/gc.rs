@@ -1,5 +1,5 @@
 use crate::{
-    Handle, Heap, Trap, Value,
+    Handle, Heap, SharedCase, Trap, Value,
     arena::{Location, OLD_GEN, YOUNG_GEN},
     value::Kind,
 };
@@ -112,16 +112,19 @@ pub struct Collection {
 }
 
 impl Heap {
+    /// What stays alive without any script holding it.
+    fn kept(&self) -> Vec<Value> {
+        let roots = self.roots.entries.borrow();
+        let cases = self.state.cases.iter().filter_map(SharedCase::value);
+        roots.values().cloned().chain(cases).collect()
+    }
     #[cfg(all(feature = "vm", feature = "bindings"))]
     pub(crate) fn root_count(&self) -> usize {
         self.roots.entries.borrow().len()
     }
     #[cfg(feature = "debugger")]
     pub(crate) fn reload_marks(&self, vm: impl Iterator<Item = Value>) -> Result<Vec<bool>, Trap> {
-        self.trace(
-            vm.chain(self.roots.entries.borrow().values().cloned()),
-            true,
-        )
+        self.trace(vm.chain(self.kept()), true)
     }
     pub fn root<T: Copy>(&mut self, handle: Handle<T>) -> Result<Root<T>, Trap>
     where
@@ -235,7 +238,7 @@ impl Heap {
                 work.push((kind, row));
             }
         };
-        for root in vm.chain(self.roots.entries.borrow().values().cloned()) {
+        for root in vm.chain(self.kept()) {
             enqueue(&mut worklist, &root);
         }
         // Scan remembered old-space containers for young references.
@@ -350,7 +353,7 @@ impl Heap {
             self.state.gc_marks.try_reserve_exact(n)?;
             self.state.gc_marks.resize(n, false);
             self.state.gc_worklist.clear();
-            for root in vm.chain(self.roots.entries.borrow().values().cloned()) {
+            for root in vm.chain(self.kept()) {
                 if let Some((kind, key)) = root.reference()
                     && let Ok(row) = self.state.table.lookup(kind, key)
                     && !self.state.gc_marks[key.slot as usize]
@@ -714,10 +717,7 @@ impl Heap {
             return Ok(None);
         }
         // Finish every fallible worklist reservation before reclaiming a row.
-        let marks = self.trace(
-            vm.chain(self.roots.entries.borrow().values().cloned()),
-            false,
-        )?;
+        let marks = self.trace(vm.chain(self.kept()), false)?;
         let before = self.used_bytes();
         let mut survivors = 0_usize;
         let mut reclaimed = 0;

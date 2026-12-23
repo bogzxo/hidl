@@ -113,8 +113,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 let op = &self.f.insts[i].op;
                 let one = matches!(
                     op,
-                    Op::MakeVariantTag { .. }
-                        | Op::ListNew
+                    Op::ListNew
                         | Op::ListCopy
                         | Op::BufferNew(_)
                         | Op::Record(_)
@@ -122,7 +121,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         | Op::Object
                         | Op::NewCell(_)
                         | Op::Closure(_)
-                );
+                ) || matches!(op, Op::MakeVariantTag { .. })
+                    // The one object of a case without payload is on nobody's bill.
+                    && !self.f.insts[i].args.is_empty();
                 if one {
                     makes.push((at, !self.me.dynamic.contains(&i) && !self.on_route(i)));
                 }
