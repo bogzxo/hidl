@@ -128,6 +128,8 @@ pub enum Access {
     Local(usize),
     Capture(usize),
     Builtin(&'static str),
+    /// The name stands for itself, as the tag in `world.query(coin)`.
+    Word,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -219,7 +221,7 @@ impl Resolution<'_> {
     /// Follow a lexical reference to its declaration, across files or closures.
     pub fn target(&self, r: &Reference) -> Option<Slot> {
         match r.access {
-            Access::Builtin(_) => None,
+            Access::Builtin(_) | Access::Word => None,
             Access::Global(s) => Some(s),
             Access::Local(index) => Some(Slot {
                 frame: r.frame,

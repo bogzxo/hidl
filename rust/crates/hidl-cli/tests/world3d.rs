@@ -120,13 +120,14 @@ fn misspelled_3d_member_is_an_error() {
     let (code, text) = strict("wanted = hit.distance > 0.1;");
     assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
     // Calls, values and names.
-    check(", \"world\")", ", \"wrld\")", &["T019", "suggestion world"]);
-    check(", this.stand_height - this.crouch_height, \"world\")", ")", &["T010", "'distance'"]);
+    check(", world)", ", wrld)", &["T019", "suggestion world"]);
+    check(", world)", ", \"world\")", &["P007", "suggestion world"]);
+    check(", this.stand_height - this.crouch_height, world)", ")", &["T010", "'distance'"]);
     check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
     check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
-    check("this.show_view();", "pipeline3d.gi = \"probe\";", &["T010", "suggestion probes"]);
-    project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = \"probes\";");
+    check("this.show_view();", "pipeline3d.gi = probe;", &["T010", "suggestion probes"]);
+    project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = probes;");
 
     let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
     assert_eq!(json, (0, String::new()));
@@ -143,8 +144,9 @@ fn documents_are_checked() {
     check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
     check("tag: player", "tag: playr", &["T019", "suggestion player"]);
     check("layer: actors", "layer: actor", &["T019", "suggestion actors"]);
-    let blockers = "layer: \"camera_blockers\"";
-    check(blockers, "layer: \"camera_blocker\"", &["T019", "suggestion camera_blockers"]);
+    let blockers = "layer: camera_blockers";
+    check(blockers, "layer: \"camera_blockers\"", &["P007", "suggestion camera_blockers"]);
+    check(blockers, "layer: camera_blocker", &["T019", "suggestion camera_blockers"]);
     check(blockers, "layer: [world, actor]", &["T019", "suggestion actors"]);
     check(blockers, "layer: [33]", &["T010", "33"]);
     check(blockers, "layer: [world, all]", &["T010", "all is neither"]);
@@ -166,7 +168,7 @@ fn documents_are_checked() {
     check("prefabs.character_controller_3d", "prefabs.charactr", &["W003"]);
     project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8,\n  remove Mannequin");
     project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "hull: Collider3D"]);
-    for layers in ["all", "[3]", "camera_blockers", "[world, \"actors\", 3]", "5"] {
+    for layers in ["all", "[3]", "camera_blockers", "[world, actors, 3]", "5"] {
         project.accepts(PREFAB, blockers, &format!("layer: {layers}"));
     }
 }
@@ -222,7 +224,7 @@ fn completes_and_hovers_3d_members() {
         found
     };
     let mut script = |new, expected: &[&str]| complete(&mut analysis, SCRIPT, line, new, expected, &["Sprite2D"]);
-    script("me.|;", &["body", "hull", "transform", "position"]);
+    script("me.|;", &["body", "hull", "transform", "at"]);
     script("me.body.|;", &["on_floor", "leave_floor", "velocity", "slope_limit"]);
     script("me.transform.|;", &["at", "rotation", "orientation", "forward"]);
     script("nodes.|;", &["Pivot", "Mannequin", "Eye"]);
@@ -295,8 +297,10 @@ fn only_a_3d_project_has_the_3d_names() {
     assert!(check().1.contains("Unknown name 'physics3d'"));
     script("func f(hull: Collider3D) {}\nfunc main(args: list<text>): int => 0;");
     assert_eq!(check().0, 1);
-    // Mistakes in a 2D document are not this check's business.
     script("func main(args: list<text>): int => 0;");
+    let (code, text) = check();
+    assert!(code == 1 && text.contains("suggestion Sprite2D"), "{text}");
+    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Sprite2D b { flip_x: true } }");
     assert_eq!(check().0, 0);
 
     // An empty scene is enough, and every command agrees.

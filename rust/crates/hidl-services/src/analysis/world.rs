@@ -1145,11 +1145,8 @@ fn declaration(tree: &DocumentTree) -> Span {
     tree.name.as_ref().map_or_else(first, |name| name.span)
 }
 
-/// Collects what the texts, calls and values of a 3D project can name.
+/// Collects what the texts, calls and values of a project can name.
 fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
-    if !project.is_3d {
-        return;
-    }
     let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for source in sources.values() {
         project.fields.extend(source.fields.clone());
@@ -1167,6 +1164,12 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         let names = |of: &str| Some(project.namespaces.get(of)?.children.keys().cloned().collect());
         project.declared.layers = names("layers");
         project.declared.tags = names("tags");
+        let mut actions = names("actions").unwrap_or_default();
+        actions.extend(schema::ACTIONS.iter().map(|&name| name.to_owned()));
+        if project.is_3d {
+            actions.extend(schema::ACTIONS_3D.iter().map(|&name| name.to_owned()));
+        }
+        project.declared.actions = Some(actions);
     }
 }
 
@@ -1191,6 +1194,8 @@ impl Project {
                 place.ty = ty.into();
                 place.writable = false;
                 if let Some(own) = self.fields.get(ty) {
+                    // `me.health = me.health with { … }`.
+                    place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
                     place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
@@ -1211,6 +1216,9 @@ impl Project {
         };
         for root in D3.roots {
             world.insert(root.name.into(), gameplay::root_place(root.name));
+        }
+        if !scope.is_3d {
+            world.insert("pipeline".into(), gameplay::root_place("RenderPipeline2D"));
         }
         let mut add = |name: &str, children, open| {
             if let Some(root) = world.get_mut(name) {
@@ -1252,7 +1260,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let path = file.path(db);
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
-        if !tree.is_3d || !queries::parse(db, file).errors.is_empty() {
+        if !queries::parse(db, file).errors.is_empty() {
             return vec![];
         }
         let mut entities = vec![];
@@ -1290,7 +1298,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let types = queries::types(db, file);
     let shadowed = |byte| types.starting_at(byte).is_some();
     let flat = worlds(false);
-    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed);
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
     if !in_3d {
         return findings;
     }

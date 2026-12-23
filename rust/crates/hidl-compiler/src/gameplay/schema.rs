@@ -45,7 +45,7 @@ pub enum MemberKind {
 
 /// Its type is a type of the language, the name of a [`Shape`], or one of these: `color`; `asset`, the path
 /// of a file; `choice`, one of `values`; `layers`, a set of layers; `layer`, a layer or a set of them;
-/// `tag`. A `?` at the end means that it may be `null`.
+/// `tag`; `action`, one of the input. A `?` at the end means that it may be `null`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Member {
     pub name: &'static str,
@@ -60,8 +60,6 @@ pub struct Member {
     pub values: &'static [&'static str],
     /// As a document writes it. Empty for what isn't a field of a document.
     pub default: &'static str,
-    /// Other names a document may use, or a script in 2D.
-    pub aliases: &'static [&'static str],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,13 +81,7 @@ impl Member {
             params: &[],
             values: &[],
             default: "",
-            aliases: &[],
         }
-    }
-
-    const fn also(mut self, aliases: &'static [&'static str]) -> Self {
-        self.aliases = aliases;
-        self
     }
 
     /// `(from: vec3, layer?: layer) -> Hit3D?`, or the type of a field.
@@ -155,6 +147,75 @@ const fn optional(name: &'static str, ty: &'static str) -> Param {
 
 const fn one_of(name: &'static str, values: &'static [&'static str]) -> Param {
     Param { name, ty: "choice", optional: false, values }
+}
+
+const BUTTONS: [Member; 3] = [
+    method("down", &[param("action", "action")], "bool", "Whether it is held."),
+    method("held", &[param("action", "action")], "bool", "Whether it is held."),
+    method("pressed", &[param("action", "action")], "bool", "Whether it went down in this tick."),
+];
+
+const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
+
+/// The input actions every project has, besides those of its `project.hor`.
+pub const ACTIONS: &[&str] = &[
+    "move_x",
+    "move_y",
+    "steer",
+    "jump",
+    "run",
+    "fire",
+    "shoot",
+    "attack",
+    "dash",
+    "interact",
+    "throttle",
+    "accelerate",
+    "brake",
+    "turbo",
+    "sunset_toggle",
+    "render_toggle",
+];
+
+/// Those of a 3D project besides, which the default character controller asks for.
+pub const ACTIONS_3D: &[&str] = &["look_x", "look_y", "sprint", "crouch", "toggle_view"];
+
+/// A field that had another name once: the component, if it is about one alone, the old name and the new one.
+const RENAMED: &[(&str, &str, &str)] = &[
+    ("Sprite2D", "layer", "sorting_layer"),
+    ("Text2D", "layer", "sorting_layer"),
+    ("Tilemap2D", "layer", "sorting_layer"),
+    ("ParticleEmitter2D", "layer", "sorting_layer"),
+    ("Sprite2D", "color", "tint"),
+    ("Camera2D", "view_size", "viewport"),
+    ("ParticleEmitter2D", "max_age", "lifetime"),
+    ("ParticleEmitter2D", "emissive", "start_emissive_strength"),
+    ("AudioSource3D", "clip", "audio"),
+    ("AudioSource3D", "looping", "loop"),
+    ("", "position", "at"),
+    ("", "pos", "at"),
+    ("", "sorting_order", "order_in_layer"),
+    ("", "asset_path", "asset"),
+    ("", "normal_path", "normal_map"),
+    ("", "orm_path", "orm_map"),
+    ("", "emissive_path", "emissive_map"),
+    ("", "font_path", "font"),
+    ("", "layout_path", "layout"),
+    ("", "sound_path", "audio"),
+    ("", "casts_shadows", "cast_shadows"),
+    ("", "linear_drag", "linear_damping"),
+    ("", "continuous_collision", "continuous"),
+    ("", "collision_layer", "layer"),
+    ("", "collision_mask", "mask"),
+    ("", "simulation_type", "kind"),
+    ("", "start_emissive", "start_emissive_strength"),
+    ("", "end_emissive", "end_emissive_strength"),
+];
+
+/// What the field `name` of a component or entity is called now.
+pub fn renamed(of: &str, name: &str) -> Option<&'static str> {
+    let entry = RENAMED.iter().find(|(only, old, _)| *old == name && (only.is_empty() || *only == of))?;
+    Some(entry.2)
 }
 
 impl EngineSchema {
@@ -240,13 +301,12 @@ mod tests {
                 .chain(schema.roots.iter().map(|r| r.members))
                 .chain(schema.shapes.iter().map(|s| s.members));
             for members in members {
-                unique(members.iter().flat_map(|m| m.aliases.iter().copied().chain([m.name])).collect());
+                unique(members.iter().map(|m| m.name).collect());
                 for member in members {
-                    // A text of the 2D world can have names it has to be one of, and is written in quotes.
-                    assert!(member.values.is_empty() || matches!(member.ty, "choice" | "text"), "{member:?}");
+                    assert!(member.values.is_empty() || member.ty == "choice", "{member:?}");
                     assert!(member.ty != "choice" || !member.values.is_empty(), "{member:?}");
                     if !member.values.is_empty() && !member.default.is_empty() {
-                        assert!(member.values.contains(&member.default.trim_matches('"')), "{member:?}");
+                        assert!(member.values.contains(&member.default), "{member:?}");
                     }
                     // Only the last parameters can be left out.
                     assert!(member.params.is_sorted_by_key(|p| p.optional), "{member:?}");

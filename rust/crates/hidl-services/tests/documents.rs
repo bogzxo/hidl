@@ -94,7 +94,10 @@ fn an_empty_file_starts_as_what_it_is() {
     assert_eq!(scene("|"), ["scene 2d", "scene 3d"]);
     assert_eq!(scene("sc|"), ["scene 2d", "scene 3d"]);
     assert_eq!(scene("scene |"), ["2d", "3d"]);
-    assert_eq!(labels("prefabs/a.prefab.hor", "|"), ["prefab", "prefab 3d"]);
+    assert_eq!(
+        labels("prefabs/a.prefab.hor", "|"),
+        ["prefab 2d", "prefab 3d"]
+    );
     assert_eq!(
         scene("scene 2d\n|"),
         ["entity", "entity from a prefab", "settings"]
@@ -183,13 +186,13 @@ fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
     let before_comma = "scene 2d\nentity Hero {\n  Spr|,\n}";
     assert_eq!(
         inserted("scenes/a.scene.hor", before_comma, "Sprite2D"),
-        "Sprite2D ${1:sprite} {\n  $0\n}"
+        "Sprite2D ${1:sprite} {\n    $0\n}"
     );
     let sprite = "scene 2d\nentity Hero {\n  Spr|\n}";
     assert_eq!(scene(sprite)[0], "Sprite2D");
     assert_eq!(
         inserted("scenes/a.scene.hor", sprite, "Sprite2D"),
-        "Sprite2D ${1:sprite} {\n  $0\n},"
+        "Sprite2D ${1:sprite} {\n    $0\n},"
     );
 }
 
@@ -245,9 +248,9 @@ fn a_component_offers_the_fields_it_does_not_have_yet() {
     let sprite = scene(&part(
         "Sprite2D sprite {\n    tint: 0xff0000\n    |\n    order_in_layer: 2\n  }",
     ));
-    assert_eq!(sprite[0], "asset_path");
+    assert_eq!(sprite[0], "asset");
     assert!(
-        sprite.iter().any(|label| label == "casts_shadows"),
+        sprite.iter().any(|label| label == "cast_shadows"),
         "{sprite:?}"
     );
     for unwanted in ["tint", "order_in_layer", "let", "Sprite2D"] {
@@ -282,7 +285,7 @@ fn the_field_of_a_script_says_what_its_comment_says() {
 #[test]
 fn a_field_offers_its_values() {
     assert_eq!(
-        scene(&part("Sprite2D s {\n    casts_shadows: |\n  }")),
+        scene(&part("Sprite2D s {\n    cast_shadows: |\n  }")),
         ["true", "false"]
     );
     assert_eq!(
@@ -291,32 +294,26 @@ fn a_field_offers_its_values() {
     );
     assert_eq!(
         scene(&part("Light2D l {\n    type: |\n  }")),
-        ["Point", "Spot", "Directional"]
+        ["point", "spot", "directional"]
     );
     assert_eq!(
         inserted(
             "scenes/a.scene.hor",
             &part("Light2D l {\n    type: |\n  }"),
-            "Spot"
+            "spot"
         ),
-        "\"Spot\""
+        "spot"
     );
-    assert_eq!(
-        inserted(
-            "scenes/a.scene.hor",
-            &part("Light2D l {\n    type: \"|\"\n  }"),
-            "Spot"
-        ),
-        "Spot"
-    );
+    // The known names have no quotes.
+    assert!(scene(&part("Light2D l {\n    type: \"|\"\n  }")).is_empty());
     assert_eq!(scene(&part("Sprite2D s {\n    tint: |\n  }")), ["0xffffff"]);
     assert_eq!(
         scene(&part("Sprite2D s {\n    sorting_layer: |\n  }"))[..1],
         ["actors"]
     );
     assert_eq!(
-        scene(&part("RigidBody2D b {\n    collision_mask: [sky, |]\n  }")),
-        ["actors", "ground", "default"]
+        scene(&part("RigidBody2D b {\n    mask: [sky, |]\n  }")),
+        ["actors", "ground", "default", "all"]
     );
     assert_eq!(
         scene(&part("Walker w {\n    mood: |\n  }")),
@@ -338,32 +335,32 @@ fn a_path_is_one_of_the_files_of_its_kind() {
     let coin = "assets/sprites/coin.png";
     let normal = "assets/sprites/coin_n.png";
     assert_eq!(
-        scene(&part("Sprite2D s {\n    asset_path: \"|\"\n  }")),
+        scene(&part("Sprite2D s {\n    asset: \"|\"\n  }")),
         [coin, normal]
     );
     assert_eq!(
-        scene(&part("Sprite2D s {\n    normal_path: \"|\"\n  }")),
+        scene(&part("Sprite2D s {\n    normal_map: \"|\"\n  }")),
         [normal, coin]
     );
     assert_eq!(
-        scene(&part("AudioSource2D a {\n    sound_path: \"|\"\n  }")),
+        scene(&part("AudioSource2D a {\n    audio: \"|\"\n  }")),
         ["assets/audio/jump.wav"]
     );
     assert_eq!(
-        scene(&part("Tilemap2D t {\n    asset_path: \"|\"\n  }")),
+        scene(&part("Tilemap2D t {\n    asset: \"|\"\n  }")),
         ["assets/maps/level.tmx"]
     );
     assert_eq!(
-        scene(&part("CanvasLayer c {\n    layout_path: \"|\"\n  }")),
+        scene(&part("CanvasLayer c {\n    layout: \"|\"\n  }")),
         ["layouts/hud.layout.hor"]
     );
-    let bare = part("Sprite2D s {\n    asset_path: |\n  }");
+    let bare = part("Sprite2D s {\n    asset: |\n  }");
     assert_eq!(
         inserted("scenes/a.scene.hor", &bare, coin),
         format!("\"{coin}\"")
     );
     // The name of the file is enough, and all of the old path goes.
-    let text = part("Sprite2D s {\n    asset_path: \"coin|/old.png\"\n  }");
+    let text = part("Sprite2D s {\n    asset: \"coin|/old.png\"\n  }");
     let first = &at("scenes/a.scene.hor", &text)[0];
     assert_eq!(first.candidate.label, coin);
     assert_eq!(
@@ -371,7 +368,7 @@ fn a_path_is_one_of_the_files_of_its_kind() {
             first.replacement.start.character,
             first.replacement.end.character
         ),
-        (17, 29)
+        (12, 24)
     );
 }
 
@@ -404,7 +401,7 @@ fn a_project_file_offers_its_keys_and_their_values() {
 #[test]
 fn no_place_of_a_document_offers_the_language() {
     let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  at: (1, 2),\n  \
-                 layer: actors,\n  Sprite2D sprite {\n    asset_path: \"assets/sprites/coin.png\",\n    tint: 0xffffff\n  \
+                 layer: actors,\n  Sprite2D sprite {\n    asset: \"assets/sprites/coin.png\",\n    tint: 0xffffff\n  \
                  },\n  body.max_speed: 3\n}\n";
     for caret in 0..=whole.len() {
         let mut text = whole.to_owned();

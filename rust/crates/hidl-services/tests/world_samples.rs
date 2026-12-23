@@ -76,7 +76,7 @@ fn super_solstice_members_follow_the_attached_prefab() {
         &labels(&mut app, MARIO, "me.|"),
         &[
             "pose",
-            "position",
+            "at",
             "world_position",
             "rotation",
             "scale",
@@ -91,7 +91,7 @@ fn super_solstice_members_follow_the_attached_prefab() {
     );
     assert_has(
         &labels(&mut app, MARIO, "me.sprite.|"),
-        &["asset_path", "flip_x", "tint", "normal_path"],
+        &["asset", "flip_x", "tint", "normal_map"],
     );
     assert_has(
         &labels(&mut app, MARIO, "me.body.|"),

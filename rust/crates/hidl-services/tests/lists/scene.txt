@@ -150,6 +150,6 @@ at: |
 remove |
   nothing
 
-Sprite2D asset_path
+Sprite2D asset
   assets/sprites/coin.png ?  [File]
 

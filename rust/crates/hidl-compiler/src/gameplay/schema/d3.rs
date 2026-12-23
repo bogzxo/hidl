@@ -2,7 +2,7 @@
 use super::*;
 
 const ENTITY: &[Member] = &[
-    value("position", "vec3", "Where it is, relative to its parent. Short for `transform.at`."),
+    value("at", "vec3", "Where it is, relative to its parent. Short for `transform.at`."),
     value("world_position", "vec3", "Where it is in the world."),
     value("rotation", "vec3", "Pitch, yaw and roll in degrees. Short for `transform.rotation`."),
     value("scale", "vec3", "Short for `transform.scale`."),
@@ -33,19 +33,6 @@ const HIT: &[Member] = &[
     read_only("normal", "vec3", "Away from the surface, of length 1."),
     read_only("distance", "float", "Metres from the start."),
     read_only("entity", "Entity", "What was hit."),
-];
-
-const INPUT: &[Member] = &[
-    method(
-        "axis",
-        &[param("action", "text")],
-        "float",
-        "From -1 to 1. `look_x` and `look_y` are the mouse's way since the last tick, in pixels.",
-    ),
-    method("down", &[param("action", "text")], "bool", "Whether it is held."),
-    method("held", &[param("action", "text")], "bool", "Whether it is held."),
-    method("pressed", &[param("action", "text")], "bool", "Whether it went down in this tick."),
-    method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
 ];
 
 const PHYSICS: &[Member] = &[
@@ -499,11 +486,11 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "A sound with a place.",
             members: &[
                 ENABLED,
-                field("audio", "asset", "\"\"", "The file of the sound.").also(&["clip", "sound_path"]),
+                field("audio", "asset", "\"\"", "The file of the sound."),
                 choice("bus", &["music", "effects", "interface"], "effects", "The bus whose volume it follows."),
                 field("volume", "float", "1", "From 0, which is silent, to 1."),
                 field("pitch", "float", "1", "How fast it plays. 2 is an octave higher."),
-                field("loop", "bool", "false", "Begins again at its end.").also(&["looping"]),
+                field("loop", "bool", "false", "Begins again at its end."),
                 field("autoplay", "bool", "false", "Starts with the scene."),
                 field("spatialize", "bool", "true", "Heard from where the entity is. Without it, the same everywhere."),
                 field("min_distance", "float", "1", "Full volume up to here."),
@@ -532,7 +519,7 @@ pub static D3: EngineSchema = EngineSchema {
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
         Root {
             name: "world",
-            members: &[method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.")],
+            members: &[QUERY],
             doc: "Everything in the scene.",
         },
         Root { name: "assets", members: &[], doc: "The project's files, by kind and name." },
@@ -540,7 +527,18 @@ pub static D3: EngineSchema = EngineSchema {
         Root { name: "layers", members: &[], doc: "The project's layers." },
         Root { name: "tags", members: &[], doc: "The project's tags." },
         Root { name: "actions", members: &[], doc: "The project's input actions." },
-        Root { name: "input", members: INPUT, doc: "What the player presses." },
+        Root { name: "input", members: &[
+                method(
+                    "axis",
+                    &[param("action", "action")],
+                    "float",
+                    "From -1 to 1. `look_x` and `look_y` are the mouse's way since the last tick, in pixels.",
+                ),
+                BUTTONS[0],
+                BUTTONS[1],
+                BUTTONS[2],
+                method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
+            ], doc: "What the player presses." },
         Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world." },
         Root { name: "pipeline3d", members: PIPELINE, doc: "How the scene is rendered." },
     ],

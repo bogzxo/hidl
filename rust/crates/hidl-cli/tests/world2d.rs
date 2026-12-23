@@ -15,7 +15,7 @@ fn check_scene(name: &str, line: &str, scene: &str) -> (i32, String) {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("scenes")).unwrap();
     fs::create_dir_all(root.join("scripts")).unwrap();
-    fs::write(root.join("project.hor"), "project { name: \"Flat\", namespace: Flat, version: 1.0.0 }").unwrap();
+    fs::write(root.join("project.hor"), "project { name: \"Flat\", namespace: Flat, version: 1.0.0, tags: [sign], layers: [back, front] }").unwrap();
     fs::write(root.join("scenes/Main.scene.hor"), scene).unwrap();
     let script = format!("behaviour Sign {{ var seen: dynamic = null; on fixed_tick(dt: f32) {{ {line} }} }}");
     fs::write(root.join("scripts/Sign.hor"), script).unwrap();
@@ -28,7 +28,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
     for (line, parts) in [
         ("me.look.order = 3;", ["'me.look' (Sprite2D) has no member 'order'", "suggestion order_in_layer"]),
         ("me.look.flip_z = true;", ["no member 'flip_z'", "error[T019]"]),
-        ("this.seen = me.look.asset_pth;", ["no member 'asset_pth'", "suggestion asset_path"]),
+        ("this.seen = me.look.asse;", ["no member 'asse'", "suggestion asset"]),
         ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "suggestion radius"]),
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "suggestion velocity"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
@@ -42,15 +42,83 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
 #[test]
 fn everything_else_in_2d_is_left_alone() {
     for line in [
-        // Old names, and the names of documents.
-        "me.look.sorting_order = 3; me.look.layer = 1; me.look.color = 0xff00ff; me.look.OrderInLayer = 4;",
+        "me.look.sorting_layer = front; me.look.blend_mode = additive; me.at += (1, 0); let on = input.held(jump);",
+        "let sign = me; let seen = world.query(sign); let jump = input.pressed(jump); this.seen = jump;",
         "scene.Player.pipeline.set_bloom(true, 0.5, 0.8); scene.Player.body.velocity.x = 2.0;",
-        "me.look.asset_path = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = null;",
-        "me.pose.at.x += 1.0; me.score = 2; for (one in world.query(\"sign\")) { one.look.order = 3; }",
+        "me.look.asset = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = null;",
+        "me.pose.at.x += 1.0; me.score = 2; for (one in world.query(sign)) { one.look.order = 3; }",
     ] {
         let (code, text) = check("accepted", line);
         assert_eq!(code, 0, "{line} {text}");
     }
+}
+
+/// Runs a line of a script and a scene, and gives what is written instead for each old name.
+#[test]
+fn old_names_say_the_new_one() {
+    for (line, new) in [
+        ("me.position = (1.0, 2.0);", "at"),
+        ("this.seen = me.look.asset_path;", "asset"),
+        ("me.look.casts_shadows = true;", "cast_shadows"),
+        ("me.look.layer = 1;", "sorting_layer"),
+        ("me.look.color = 0xff00ff;", "tint"),
+        ("me.look.blend_mode = \"additive\";", "additive"),
+        ("me.look.blend_mode = \"Additive\";", "additive"),
+        ("for one in world.query(\"sign\") { one.enabled = false; }", "sign"),
+        ("for one in world.query(sign) { this.seen = one.position; }", "at"),
+        ("this.seen = input.pressed(\"jump\");", "jump"),
+        ("this.seen = me.tag == \"sign\";", "sign"),
+        ("scene.Player.pipeline.set_preset(\"pbr\");", "pbr"),
+    ] {
+        let (code, text) = check("old_script", line);
+        assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(&format!("suggestion {new}")), "{line} {text}");
+    }
+    for (field, new) in [
+        ("tag: \"sign\"", "sign"),
+        ("layer: \"front\"", "front"),
+        ("position: (0, 0)", "at"),
+        ("Sprite2D look { asset_path: \"a.png\" }", "asset"),
+        ("Sprite2D look { blend_mode: Additive }", "additive"),
+        ("RigidBody2D body { linear_drag: 1 }", "linear_damping"),
+        ("RigidBody2D body { simulation_type: static }", "kind"),
+        ("RigidBody2D body { mask: [\"front\"] }", "front"),
+        ("RigidBody2D body { continuous_collision: true }", "continuous"),
+        ("Collider2D body { shape: \"Aabb\" }", "box"),
+        ("AudioSource2D sound { sound_path: \"a.wav\" }", "audio"),
+    ] {
+        let (code, text) = check_scene("old_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
+        assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{field} {text}");
+        assert!(text.contains(&format!("suggestion {new}")), "{field} {text}");
+    }
+}
+
+#[test]
+fn a_2d_document_is_checked() {
+    for (field, says) in [
+        ("Sprite2D look { emissive: 2 }", "is a colour like 0xffb46b"),
+        ("Sprite2D look { asset: 3 }", "'asset' is text"),
+        ("Sprite2D look { flip_z: true }", "has no field 'flip_z'"),
+        ("NaniteMesh3D look {}", "is for a 3D document"),
+        ("at: (0, 0, 0)", "two numbers"),
+        ("origin: middle", "no 'middle'"),
+        ("layer: sky", "no layer 'sky'"),
+        ("size: 3", "two numbers"),
+    ] {
+        let (code, text) = check_scene("bad_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{field} {text}");
+        assert!(text.contains(says), "{field} {text}");
+    }
+    let fine = "scene 2d
+settings { clear: 0x203040 }
+entity A {
+    at: (0, 1), origin: top_left, size: (2, 2), z_offset: 1, layer: front, tag: sign,
+    Sprite2D look { asset: \"a.png\", sorting_layer: back, emissive: 0xffffff, emissive_strength: 0.5 },
+    RigidBody2D body { kind: static, layer: [front, 2], mask: all },
+    Light2D lamp { type: spot, direction: -90, aperture: 45, color: (1, 0.5, 0.2) },
+}";
+    let (code, text) = check_scene("good_scene", "", fine);
+    assert_eq!(code, 0, "{text}");
 }
 
 #[test]

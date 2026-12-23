@@ -167,7 +167,7 @@ line that moved an entity is found by running the one tick again with counters.
 **Types through a reload (2).** A program remembers how strictly it
 was checked, and its replacement is checked the same way.
 
-**What a script asks its host (3).** `me.body.velocity`, `input.axis("move_x")`
+**What a script asks its host (3).** `me.body.velocity`, `input.axis(move_x)`
 and `clamp(x, 0.0, 1.0)` have no types the compiler could rely on. Each of
 their instructions was a call of the interpreter's rules, so a character
 controller was slower compiled than in the VM. Now:

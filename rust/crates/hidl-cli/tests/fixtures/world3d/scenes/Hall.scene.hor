@@ -158,7 +158,7 @@ entity Hero: prefabs.character_controller_3d {
 
 entity Hud {
     CanvasLayer layer {
-        layout_path: "layouts/hud.layout.hor",
+        layout: "layouts/hud.layout.hor",
         order: 10,
     },
 }

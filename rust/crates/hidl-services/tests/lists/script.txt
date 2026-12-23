@@ -984,11 +984,11 @@ math.|
   trunc  [Function]  func trunc(x: float): float
 
 input.|
-  axis  [Function]  func axis(action: text): float
+  axis  [Function]  func axis(action: action): float
   capture_mouse  [Function]  func capture_mouse(on: bool)
-  down  [Function]  func down(action: text): bool
-  held  [Function]  func held(action: text): bool
-  pressed  [Function]  func pressed(action: text): bool
+  down  [Function]  func down(action: action): bool
+  held  [Function]  func held(action: action): bool
+  pressed  [Function]  func pressed(action: action): bool
 
 audio.|
   nothing

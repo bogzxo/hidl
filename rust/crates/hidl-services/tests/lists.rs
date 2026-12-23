@@ -256,7 +256,9 @@ fn lists_in_a_behaviour() {
         "me.body.|",
         "nodes.|",
         "nodes.Hat.|",
-        "input.pressed(\"|\")",
+        "input.pressed(|)",
+        "world.query(|)",
+        "me.sprite.blend_mode = |",
         "prefabs.|",
         "spawn(|)",
         "destroy(|)",
@@ -325,8 +327,8 @@ fn lists_in_a_scene() {
         .map(|line| (line, format!("scene 2d\nentity Hero {{\n  {line}\n}}"))),
     );
     places.push((
-        "Sprite2D asset_path",
-        "scene 2d\nentity Hero {\n  Sprite2D a {\n    asset_path: \"|\"\n  }\n}".to_owned(),
+        "Sprite2D asset",
+        "scene 2d\nentity Hero {\n  Sprite2D a {\n    asset: \"|\"\n  }\n}".to_owned(),
     ));
     check("scene", &places, "scenes/a.scene.hor");
 }

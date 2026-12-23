@@ -64,7 +64,7 @@ whole list, also an empty one, and nothing of the catalogue above is added.
 `analysis/world/places.rs` tells from the brackets and words around the caret whether a declaration, a statement or a
 value can stand there, or only a word that goes on with a value. The words of the language, with what they do, are in
 one table with their places. Some places have a list of their own: the events behind `on`, the members of a class and
-a behaviour, the parts of `expects`, the actions in `input.pressed("")` and the values left in a `match`.
+a behaviour, the parts of `expects`, the names that stand for themselves, as the actions in `input.pressed()` and the tags in `world.query()`, and the values left in a `match`.
 Where a new name is written nothing is offered.
 
 ## Whole lists

@@ -83,7 +83,7 @@ A function is hot when it is a `thread func`, is named `fixed_tick` or `frame_ti
 | `P012` | Bounds check not eliminated | Loop as `for i in 0..buf.len` |
 | `P016` | Function stays on the VM | Remove the construct in the reason |
 
-No other `P` performance codes exist. `P001` to `P006` printed as **errors** are parser errors.
+No other `P` performance codes exist. `P001` to `P007` printed as **errors** are about the way it is written. `P007` is an old form and names the new one.
 
 Silence one deliberate finding with a comment on the line or the line above:
 

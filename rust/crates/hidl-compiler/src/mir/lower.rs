@@ -76,6 +76,8 @@ struct Context<'r, 's> {
     slots: BTreeMap<(usize, NodeId), Slot>,
     refs: BTreeMap<(usize, NodeId), Slot>,
     builtins: BTreeMap<(usize, NodeId), &'static str>,
+    /// Names that stand for themselves.
+    words: BTreeSet<(usize, NodeId)>,
     functions: BTreeMap<Slot, FnId>,
     globals: BTreeMap<Slot, Global>,
     cells: BTreeMap<Slot, Cell>,
@@ -364,6 +366,7 @@ pub(crate) fn lower_symbols(
         slots: BTreeMap::new(),
         refs: BTreeMap::new(),
         builtins: BTreeMap::new(),
+        words: BTreeSet::new(),
         functions: BTreeMap::new(),
         globals: BTreeMap::new(),
         cells: BTreeMap::new(),
@@ -650,6 +653,8 @@ impl Context<'_, '_> {
                 self.refs.insert((r.site.file, r.node), slot);
             } else if let crate::Access::Builtin(name) = r.access {
                 self.builtins.insert((r.site.file, r.node), name);
+            } else if r.access == crate::Access::Word {
+                self.words.insert((r.site.file, r.node));
             }
         }
         self.register_classes_and_enums()?;

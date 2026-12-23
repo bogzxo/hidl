@@ -277,6 +277,7 @@ pub(crate) fn resolve_file(
         receivers: 0,
         captures: BTreeMap::new(),
         jobs: vec![Job::Visit(file.ast.root)],
+        words: None,
     };
     walk.run();
     out.file_scopes[i] = std::mem::take(&mut walk.top);
@@ -318,9 +319,16 @@ struct Walk<'a, 's> {
     captures: BTreeMap<(usize, Slot), usize>,
     pending: &'a mut BTreeSet<Slot>,
     jobs: Vec<Job>,
+    words: Option<BTreeMap<NodeId, crate::gameplay::words::Kind>>,
 }
 
 impl Walk<'_, '_> {
+    /// The names that stand for themselves where the script has nothing by that name.
+    fn words(&mut self) -> &BTreeMap<NodeId, crate::gameplay::words::Kind> {
+        let file = self.file;
+        self.words.get_or_insert_with(|| crate::gameplay::words::words(&file.ast))
+    }
+
     fn scoped_behaviour(&self) -> bool {
         let mut frame = Some(self.current);
         while let Some(id) = frame {
@@ -444,7 +452,13 @@ impl Walk<'_, '_> {
         let site = self.site(span);
         let name = span.text(self.file.source).unwrap();
         let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied());
-        let found = inner.map(Found::One).or_else(|| self.top.find(name));
+        let mut found = inner.map(Found::One).or_else(|| self.top.find(name));
+        // In `let jump = input.pressed(jump)` the second one is the action.
+        let pending = matches!(found, Some(Found::One(slot)) if self.pending.contains(&slot) && slot.frame == self.current);
+        let word = (found.is_none() || pending) && self.words().contains_key(&node);
+        if word {
+            found = None;
+        }
         let access = if let Some(Found::One(slot)) = found {
             let delayed = self.current != self.index && self.current != slot.frame;
             if !delayed
@@ -472,6 +486,8 @@ impl Walk<'_, '_> {
             error.related = slots.iter().map(place).collect();
             self.errors.push(error);
             return;
+        } else if word {
+            Access::Word
         } else if self.invalid.contains(name) {
             return;
         } else if let Some(Found::Hidden(slot)) = found {

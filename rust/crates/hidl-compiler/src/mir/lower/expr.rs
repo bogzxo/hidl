@@ -1470,6 +1470,10 @@ impl Body<'_, '_, '_> {
                     self.read(slot, s)?
                 }
             }
+            N::Name if self.cx.words.contains(&(self.index, id)) => {
+                let word = s.text(self.file.source).ok_or("missing name")?;
+                self.emit(Op::Str(word.into()), &[], Type::Str, s)?
+            }
             N::Name if s.text(self.file.source) == Some("this") => self.this_value(s)?,
             N::Name
                 if self.target(id).is_err()
