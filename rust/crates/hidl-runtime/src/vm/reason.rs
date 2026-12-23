@@ -71,6 +71,7 @@ impl std::fmt::Display for Reason {
                 format!("Index {index} is out of bounds for length {length}")
             }
             Reason::Member(name) => format!("No member '{name}' on this value"),
+            Reason::Missing { message, .. } => message.clone(),
             Reason::Stale => "Use of a stale handle (the value was released)".into(),
             Reason::Steps(n) => {
                 format!("Step budget of {n} instructions exceeded: is there an infinite loop?")

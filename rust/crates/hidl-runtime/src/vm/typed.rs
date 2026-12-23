@@ -76,6 +76,9 @@ impl Vm {
 
     /// Give an object something under a name.
     pub(super) fn set_member(&mut self, h: Handle<Object>, name: &str, value: Value) -> Result<()> {
+        if self.heap.object(h)?.get(name).is_none() && self.is_closed(h, name, &value) {
+            return Err(self.missing(h, name));
+        }
         match value {
             Value::Closure(_) => self.replace_method(h, name, value)?,
             value => self.heap.set_field(h, name, value)?,

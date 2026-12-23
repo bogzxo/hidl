@@ -73,7 +73,7 @@ impl CompileError {
             }
             Self::Lower(L::Resolution(site)) => vec![(Some(*site), "nothing has this name".into())],
             Self::Lower(L::Unsupported(site, why)) => vec![(Some(*site), (*why).into())],
-            Self::Lower(L::Element(site, why, _)) => vec![(Some(*site), why.clone())],
+            Self::Lower(L::Element(site, why, ..)) => vec![(Some(*site), why.clone())],
             Self::Lower(L::Invalid(e)) | Self::Verify(e) => {
                 vec![(None, format!("the compiler made wrong code, which is its fault: {e:?}"))]
             }
@@ -386,13 +386,15 @@ pub fn compile_report_resolved(
         },
         Err(CompileError::Lower(err)) => {
             let mut suggestion = None;
+            let mut code = "T010";
             let (site, msg) = match err {
                 mir::LowerError::Resolution(s) => (s, "Resolution error blocked lowering".into()),
                 mir::LowerError::Unsupported(s, reason) => {
                     let diagnostics = vec![crate::types::explained(res, s, reason, &[])];
                     return CompileOutput { program: None, diagnostics };
                 }
-                mir::LowerError::Element(s, message, instead) => {
+                mir::LowerError::Element(s, message, instead, of) => {
+                    code = of;
                     suggestion = instead;
                     (s, message)
                 }
@@ -404,7 +406,7 @@ pub fn compile_report_resolved(
                     format!("MIR verification failed: {}", v.message),
                 ),
             };
-            let mut diagnostic = site.error("T010", msg);
+            let mut diagnostic = site.error(code, msg);
             match suggestion {
                 Some(new) if new.contains(' ') => diagnostic = diagnostic.instead(new),
                 suggestion => diagnostic.suggestion = suggestion,

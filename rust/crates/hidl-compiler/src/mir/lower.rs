@@ -19,8 +19,9 @@ pub enum LowerError {
     Resolution(Site),
     Unsupported(Site, &'static str),
     /// A value of the wrong type for a typed list, or a name its receiver does
-    /// not have: the message to show, and what to write in place of the site.
-    Element(Site, String, Option<String>),
+    /// not have: the message to show, what to write in place of the site, and
+    /// the code of it.
+    Element(Site, String, Option<String>, &'static str),
     Invalid(VerifyError),
 }
 type Result<T> = std::result::Result<T, &'static str>;
@@ -63,6 +64,8 @@ struct Context<'r, 's> {
     items: Items,
     /// Set together with the "element type" error.
     mismatch: Option<String>,
+    /// The code of `mismatch`.
+    code: &'static str,
     /// What to write instead of the source `mismatch` is about.
     suggestion: Option<String>,
     starts: Vec<crate::bytecode::InitRange>,
@@ -400,6 +403,7 @@ pub(crate) fn lower_symbols(
             classes: BTreeSet::new(),
         },
         mismatch: None,
+        code: "T010",
         suggestion: None,
         starts: vec![],
         constructors: vec![],
@@ -448,7 +452,7 @@ pub(crate) fn lower_symbols(
         .collect();
     if let Err(reason) = cx.build() {
         return Err(match cx.mismatch.take() {
-            Some(message) => LowerError::Element(cx.site, message, cx.suggestion.take()),
+            Some(message) => LowerError::Element(cx.site, message, cx.suggestion.take(), cx.code),
             None => LowerError::Unsupported(cx.site, reason),
         });
     }

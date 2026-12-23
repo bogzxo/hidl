@@ -20,7 +20,7 @@ class Body() {
     var label = null;
     func fast(): f32 => this.speed;
 }
-class Me() { var body = Body(); var next = null; var number = 4; }
+class Me() { var body = Body(); var next = null; var number = 4; var extra = null; }
 
 func make_me() => Me();
 func make_input() => Input();
@@ -30,6 +30,9 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     var x: f32 = 0.0;
     var hits: int = 0;
     var seen = null;
+    // What only this host has.
+    var pad = input;
+    var own = me;
 
     on ready { this.x = input.axis("left"); }
     on fixed_tick(dt) { this.x += input.axis("right") * 2.0; let t: f32 = dt; this.hits += 1; this.x += t * dt; this.seen = dt; }
@@ -44,51 +47,51 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
         for (i in 0..3) { sum += input.axis(action) + input.axis("left"); }
         sum
     }
-    func found(action: text) => [input.find(action), input.find("left"), input.find("gone")];
-    func anything(action: text) => [input.loose(action), input.loose("word"), input.loose("gone")];
-    func nothing(action: text) => [input.find(action) == null, input.loose(action) == null, input.counted() == null];
-    func looks(action: text): int { if (input.find(action) == null) return 1; this.hits += 1; if (input.any[action] != null) return 2; 3 }
+    func found(action: text) => [this.pad.find(action), this.pad.find("left"), this.pad.find("gone")];
+    func anything(action: text) => [this.pad.loose(action), this.pad.loose("word"), this.pad.loose("gone")];
+    func nothing(action: text) => [this.pad.find(action) == null, this.pad.loose(action) == null, this.pad.counted() == null];
+    func looks(action: text): int { if (this.pad.find(action) == null) return 1; this.hits += 1; if (this.pad.any[action] != null) return 2; 3 }
     func taken(value) => this.text_only(value);
     func text_only(value: text) => [value, this.hits];
     func taken_later(value) { this.hits += 1; if (this.hits > 1) return 0; this.careful(value) }
     func careful(value: text): int { let n: int = try 10 / this.hits else 0; this.hits += 10; n }
-    func taken_map(value) => this.map_only(input.any);
+    func taken_map(value) => this.map_only(this.pad.any);
     func map_only(value: map<text, f32>) => value["left"];
-    func counts(): int { this.hits += 1; input.counted() + input.counted() }
+    func counts(): int { this.hits += 1; this.pad.counted() + this.pad.counted() }
     func changes(): f32 {
-        let first = input.more("left");
+        let first = this.pad.more("left");
         this.hits += 1;
-        first + input.more("right") + input.axis("left")
+        first + this.pad.more("right") + input.axis("left")
     }
     // The host's object gets another function, another map, another type.
     func swapped(): f32 {
         let before = input.axis("left");
-        input.axis = input.other;
+        this.pad.axis = this.pad.other;
         let after = input.axis("left");
         before * 100.0 + after
     }
-    func untyped() { input.axis = input.loose; this.hits += 1; let x: f32 = input.axis("word"); this.hits += 1; x }
-    func no_function() { input.axis = 5; this.hits += 1; input.axis("left") }
-    func failing(): f32 { this.hits += 1; let x: f32 = input.fails("left"); this.hits += 1; x }
+    func untyped() { this.pad.axis = this.pad.loose; this.hits += 1; let x: f32 = input.axis("word"); this.hits += 1; x }
+    func no_function() { this.pad.axis = 5; this.hits += 1; input.axis("left") }
+    func failing(): f32 { this.hits += 1; let x: f32 = this.pad.fails("left"); this.hits += 1; x }
     func too_many() { this.hits += 1; input.axis("left", "right") }
     func no_text(): f32 { this.hits += 1; input.axis(3) }
 
-    // Fields that are there, are new, are of another type, or are not there.
+    // Fields that are there, get another type, or are not there.
     func writes(n: int) {
         for (i in 0..n) {
             me.body.velocity = vec3(i as f32, 0.0, 0.0);
             me.body.label = me.body.velocity;
-            me.extra = i;
-            me.number = me.extra;
+            this.own.extra = i;
+            this.own.number = this.own.extra;
         }
-        [me.body.velocity, me.body.label, me.number]
+        [me.body.velocity, me.body.label, this.own.number]
     }
     func wrong_value() { this.hits += 1; me.body.speed = "fast"; this.hits += 1; let x: f32 = me.body.fast(); x }
-    func wrong_read(): f32 { me.number = "four"; this.hits += 1; let n: f32 = me.number; this.hits += 1; n }
+    func wrong_read(): f32 { this.own.number = "four"; this.hits += 1; let n: f32 = this.own.number; this.hits += 1; n }
     func not_there() { this.hits += 1; me.body.nothing.more }
-    func through_null() { this.hits += 1; me.next.body.velocity }
-    func write_through_null() { this.hits += 1; me.next.body = 1; this.hits += 1; }
-    func deep(): f32 { me.next = nodes; nodes.next = me; me.next.next.body.velocity.x + me.next.body.fast() }
+    func through_null() { this.hits += 1; this.own.next.body.velocity }
+    func write_through_null() { this.hits += 1; this.own.next.body = 1; this.hits += 1; }
+    func deep(): f32 { this.own.next = nodes; nodes.next = me; this.own.next.next.body.velocity.x + this.own.next.body.fast() }
 
     // The same check again, where the first one always ran and where it may not have.
     func checked(x, which: int): f32 {
@@ -110,14 +113,14 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
         sum
     }
     func host_changes(): int {
-        let before = me.number;
+        let before = this.own.number;
         max(me);
         this.hits += 1;
-        let after: int = me.number;
+        let after: int = this.own.number;
         after - before
     }
     // The first fault is the one the script gets to first.
     func order(d: int): f32 { let a = 10 / d; let b: f32 = me.body.nothing; b + (a as f32) }
     func order_back(d: int): f32 { let b: f32 = me.body.nothing; let a = 10 / d; b + (a as f32) }
-    func order_call(d: int): f32 { let b = input.more("left"); let a = 10 / d; let c = input.more("left"); b + c + (a as f32) }
+    func order_call(d: int): f32 { let b = this.pad.more("left"); let a = 10 / d; let c = this.pad.more("left"); b + c + (a as f32) }
 }

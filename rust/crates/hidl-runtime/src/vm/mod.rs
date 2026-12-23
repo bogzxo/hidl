@@ -1,4 +1,5 @@
 #![doc = include_str!("../../../../../docs/agent/runtime/vm.md")]
+pub mod closed;
 mod collections;
 mod concurrency;
 mod known_tasks;
@@ -125,6 +126,11 @@ pub enum Reason {
         length: usize,
     },
     Member(String),
+    /// The same for an object it is known of what it has.
+    Missing {
+        name: String,
+        message: String,
+    },
     Stale,
     Steps(u64),
     Depth(usize),
@@ -153,7 +159,7 @@ impl Reason {
             | Self::Field { .. }
             | Self::Explicit(TrapKind::TypeCheck) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",
-            Self::Member(_) | Self::Explicit(TrapKind::Member) => "V004",
+            Self::Member(_) | Self::Missing { .. } | Self::Explicit(TrapKind::Member) => "V004",
             Self::Stale => "V005",
             Self::Steps(_) | Self::Depth(_) | Self::Registers | Self::Heap | Self::Cancelled => {
                 "V006"
@@ -1513,7 +1519,10 @@ impl Vm {
                                 let _ = prev_hits;
                                 match result {
                                     Some(v) => v.clone(),
-                                    None => stop!(Reason::Member(name.clone())),
+                                    None => {
+                                        let h = *h;
+                                        stop!(self.missing(h, name))
+                                    }
                                 }
                             }
                             Value::Frozen(h) => {

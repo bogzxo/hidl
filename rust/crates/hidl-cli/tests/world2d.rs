@@ -31,6 +31,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("this.seen = me.look.asse;", ["no member 'asse'", "suggestion asset"]),
         ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "suggestion radius"]),
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "suggestion velocity"]),
+        ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
     ] {
         let (code, text) = check("refused", line);
@@ -46,7 +47,7 @@ fn everything_else_in_2d_is_left_alone() {
         "let seen = world.query(sign); let jump = input.pressed(jump); this.seen = jump;",
         "scene.Player.pipeline.set_bloom(true, 0.5, 0.8); scene.Player.body.velocity.x = 2.0;",
         "me.look.asset = \"a.png\"; me.look.tint = 0x101010; me.look.nine_slice_border = null;",
-        "me.pose.at.x += 1.0; me.score = 2; for (one in world.query(sign)) { one.look.order = 3; }",
+        "me.pose.at.x += 1.0; for (one in world.query(sign)) { one.look.order = 3; }",
     ] {
         let (code, text) = check("accepted", line);
         assert_eq!(code, 0, "{line} {text}");
@@ -190,7 +191,7 @@ fn a_scene_without_commas_is_refused() {
 fn what_the_functions_of_the_engine_give_has_a_type() {
     for (line, code) in [
         ("let walk = input.axis(move_x) * dt; this.seen = walk;", 0),
-        ("let walk = me.score * dt; this.seen = walk;", 1),
+        ("let walk = this.seen * dt; this.seen = walk;", 1),
     ] {
         let (found, text) = check("typed", line);
         assert_eq!(found, 0, "{text}");

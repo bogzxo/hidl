@@ -16,7 +16,7 @@ fn named(members: &'static [Member], name: &str) -> Option<&'static Member> {
 impl Body<'_, '_, '_> {
     /// The type of the engine that `id` has, if it is one of its names or
     /// something they lead to.
-    fn host_type(&self, id: NodeId) -> Option<&'static str> {
+    pub(super) fn host_type(&self, id: NodeId) -> Option<&'static str> {
         let ast = &self.file.ast;
         let node = &ast.nodes[id];
         let text = |span: Option<Span>| span?.text(self.file.source);
@@ -39,8 +39,7 @@ impl Body<'_, '_, '_> {
                         named(self.engine().root(of)?.members, name)?
                     }
                     of => {
-                        let members = self.engine().shape(of).or_else(|| self.engine().root(of).map(|r| r.members));
-                        named(members?, name)?
+                        named(self.host_members(of)?, name)?
                     }
                 };
                 (member.kind == MemberKind::Field).then_some(member.ty)
@@ -56,12 +55,16 @@ impl Body<'_, '_, '_> {
                     return None;
                 }
                 let of = self.host_type(target.children[0])?;
-                let members = self.engine().shape(of).or_else(|| self.engine().root(of).map(|r| r.members))?;
-                let method = named(members, text(target.name)?)?;
+                let method = named(self.host_members(of)?, text(target.name)?)?;
                 (method.kind == MemberKind::Method).then_some(method.ty)
             }
             _ => None,
         }
+    }
+
+    /// What the engine puts into a value of its type `ty`.
+    pub(super) fn host_members(&self, ty: &str) -> Option<&'static [Member]> {
+        self.engine().shape(ty).or_else(|| self.engine().root(ty).map(|root| root.members))
     }
 
     /// The component a behaviour expects beside it under this name.

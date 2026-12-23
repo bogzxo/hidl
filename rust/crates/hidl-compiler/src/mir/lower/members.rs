@@ -3,6 +3,7 @@
 //! For what a class or a behaviour declares that is so in every typing, because
 //! writing to a misspelled field would quietly make a new one.
 use super::*;
+use crate::gameplay::{Finding, schema::MemberKind};
 use hidl_syntax::Node;
 
 /// What other languages call a member, for names too far from it to be a typo.
@@ -92,7 +93,8 @@ impl Body<'_, '_, '_> {
             .iter()
             .find(|(other, member)| *other == name && candidates().any(|m| m == *member))
             .map(|(_, member)| (*member).to_owned())
-            .or_else(|| crate::names::typo(name, candidates()));
+            .or_else(|| crate::names::typo(name, candidates()))
+            .or_else(|| crate::names::longer(name, candidates()));
         let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
         if matches!(receiver, Type::Enum(_)) {
             message.push_str(" 'match' reads what a case holds.");
@@ -108,6 +110,42 @@ impl Body<'_, '_, '_> {
         }
         self.cx.suggestion = suggestion;
         self.refuse(at, message)
+    }
+
+    /// Refuse the member `n` names if the engine has no such thing where it is known what it has, and a write to one
+    /// that can only be read. The engine would never see either. The document of an entity gives it components with
+    /// names of their own, so of those it is only known here that nobody gives a new value to the old name of a field.
+    pub(super) fn engine_member(&mut self, n: &Node, written: bool) -> Result<()> {
+        let source = self.file.source;
+        let Some((at, name)) = n.name.and_then(|at| Some((at, at.text(source)?))) else {
+            return Ok(());
+        };
+        let Some(ty) = self.host_type(n.children[0]) else {
+            return Ok(());
+        };
+        let entity = matches!(ty.trim_end_matches('?'), "me" | "Entity");
+        let members = self.host_members(if entity { "me" } else { ty }).unwrap_or(&[]);
+        if members.is_empty() {
+            return Ok(());
+        }
+        let of = &self.file.ast.nodes[n.children[0]];
+        let spelled = of.span.text(source).unwrap_or(ty);
+        let Some(member) = members.iter().find(|member| member.name == name) else {
+            let names = members.iter().map(|member| member.name);
+            let found = Finding::missing_member(&format!("'{spelled}'"), ty, name, names);
+            if entity && !(written && found.code == "P007") {
+                return Ok(());
+            }
+            (self.cx.code, self.cx.suggestion) = (found.code, found.suggestion.clone());
+            return self.refuse(at, found.full());
+        };
+        if written && member.kind == MemberKind::Method {
+            return self.refuse(at, format!("'{name}' is a function and can't be set."));
+        }
+        if written && !member.writable {
+            return self.refuse(at, format!("'{name}' can only be read."));
+        }
+        Ok(())
     }
 
     /// Everything an instance of the class has, or `None` if the host can add to what its declaration lists.

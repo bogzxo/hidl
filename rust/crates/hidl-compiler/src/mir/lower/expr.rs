@@ -1276,6 +1276,7 @@ impl Body<'_, '_, '_> {
                 continue;
             }
             if n.kind == N::Member {
+                self.engine_member(n, false)?;
                 self.known_member(recv_ty, n)?;
                 if let (Type::Class(class), Some(name)) = (recv_ty, n.name.and_then(|s| s.text(self.file.source))) {
                     method = self.method_takes(class, name);
@@ -1511,6 +1512,7 @@ impl Body<'_, '_, '_> {
                         self.field_present(value, cid, name);
                         value
                     } else {
+                        self.engine_member(n, false)?;
                         self.known_member(self.builder.ty(receiver)?, n)?;
                         let receiver = self.coerce(receiver, Type::Dynamic, s)?;
                         self.emit(Op::Member(name.to_owned()), &[receiver], Type::Dynamic, s)?

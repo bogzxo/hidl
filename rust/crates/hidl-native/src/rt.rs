@@ -2352,7 +2352,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             let Some(Value::Closure(c)) = found else {
                 let reason = match found {
                     Some(_) => Reason::Invalid,
-                    None => Reason::Member(name.clone()),
+                    None => vm.missing(h, name),
                 };
                 return raise(cx, reason);
             };

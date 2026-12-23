@@ -594,13 +594,13 @@ impl Vm {
                             let _ = prev_hits;
                             match found {
                                 Some(v) => v.clone(),
-                                None => return Err(Reason::Member(name.clone())),
+                                None => return Err(self.missing(*h, name)),
                             }
                         } else {
                             fields
                                 .get(name)
                                 .cloned()
-                                .ok_or_else(|| Reason::Member(name.clone()))?
+                                .ok_or_else(|| self.missing(*h, name))?
                         }
                     }
                     Value::Frozen(h) => {

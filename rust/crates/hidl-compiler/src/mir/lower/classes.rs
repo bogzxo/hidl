@@ -856,6 +856,7 @@ impl Body<'_, '_, '_> {
             .ok_or("missing member name")?;
         let receiver = self.expr(member.children[0], None)?;
         let ty = self.builder.ty(receiver)?;
+        self.engine_member(member, true)?;
         self.known_member(ty, member)?;
         if matches!(ty, Type::Record(_)) {
             let text = |span: Span| span.text(self.file.source).unwrap_or("");

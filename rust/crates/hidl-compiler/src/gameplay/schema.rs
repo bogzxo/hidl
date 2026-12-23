@@ -245,6 +245,24 @@ impl EngineSchema {
     }
 }
 
+/// Every type the engine has and every name it puts into scope, each of them once.
+pub fn engine_types() -> &'static [&'static str] {
+    static TYPES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| {
+        let of = |schema: &'static EngineSchema| {
+            let components = schema.components.iter().map(|c| c.name);
+            components.chain(schema.shapes.iter().map(|s| s.name)).chain(schema.roots.iter().map(|r| r.name))
+        };
+        let mut types = vec!["Entity"];
+        for ty in of(&D3).chain(of(&D2)) {
+            if !types.contains(&ty) {
+                types.push(ty);
+            }
+        }
+        types
+    })
+}
+
 /// The names only a 3D project has. A script's own names win over them.
 pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d"];
 

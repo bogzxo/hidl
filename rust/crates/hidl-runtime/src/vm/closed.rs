@@ -1,0 +1,69 @@
+//! Objects that the engine or a class made, and what a script hears that asks one of them for a name it does not have.
+//! Such an object takes no new names from a script. A misspelled field would be stored there and read by nobody.
+use super::{Reason, Vm};
+use crate::{Handle, Heap, Object, Trap, Value};
+use hidl_compiler::gameplay::{Finding, schema::engine_types};
+
+/// What [`close`] writes into an object that is of none of the engine's types, such as a component of a game's own in
+/// Rust.
+const OTHER: u32 = u32::MAX;
+
+/// From now on scripts can only change what `object` has. Its host can still add to it. `ty` is the type of the engine
+/// it is one of, which stands in the messages.
+pub fn close(heap: &mut Heap, object: Handle<Object>, ty: &str) -> Result<(), Trap> {
+    let kind = engine_types().iter().position(|&known| known == ty);
+    heap.close_object(object, kind.map_or(OTHER, |kind| kind as u32))
+}
+
+impl Vm {
+    /// Whether a script can't put `value` into this object as `name`, which it does not have.
+    pub(super) fn is_closed(&self, object: Handle<Object>, name: &str, value: &Value) -> bool {
+        if self
+            .heap
+            .object(object)
+            .is_ok_and(|fields| fields.closed().is_some())
+        {
+            return true;
+        }
+        // While an object is made it gets its functions and events, and what the compiler notes there.
+        let made = matches!(value, Value::Closure(_)) || name.starts_with(['$', '<']);
+        !made && self.class_of(object).is_some()
+    }
+
+    /// Why `name` can't be read from or written to an object that does not have it.
+    #[cold]
+    #[doc(hidden)]
+    pub fn missing(&self, object: Handle<Object>, name: &str) -> Reason {
+        let plain = || Reason::Member(name.into());
+        let Ok(fields) = self.heap.object(object) else {
+            return plain();
+        };
+        let class = self
+            .class_of(object)
+            .and_then(|id| self.program.classes().get(id as usize));
+        let kind = fields
+            .closed()
+            .and_then(|kind| engine_types().get(kind as usize))
+            .copied();
+        let ty = match (kind, class) {
+            (Some(kind), _) => kind,
+            (None, Some(class)) => &class.name,
+            (None, None) if fields.closed().is_some() => "It",
+            (None, None) => return plain(),
+        };
+        let own = match fields.get("name") {
+            Some(Value::Text(own)) if ty == "Entity" => format!("'{own}'"),
+            _ => ty.to_owned(),
+        };
+        // What begins like this is between the engine and its own scripts.
+        let names = fields
+            .slots()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .filter(|name| !name.starts_with(['_', '$', '<']));
+        Reason::Missing {
+            name: name.into(),
+            message: Finding::missing_member(&own, ty, name, names).full(),
+        }
+    }
+}
