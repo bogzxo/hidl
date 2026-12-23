@@ -415,6 +415,9 @@ impl Adapter {
                     .cloned()
                     .ok_or("stale reference")?;
                 match scope {
+                    Scope::Locals(_) if name == "this" => {
+                        Err("'this' stays the same object, change its fields".into())
+                    }
                     Scope::Locals(frame_idx) => {
                         let parsed = self.evaluate(raw_value, frame_idx)?;
                         // What ran up to here cannot run again once this changed.

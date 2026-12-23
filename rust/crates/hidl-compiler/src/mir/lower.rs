@@ -868,6 +868,7 @@ impl Context<'_, '_> {
         } else if body.cx.inherited_receiver(id).is_some() {
             body.receiver_cell = params.last().copied();
         }
+        body.record_receiver()?;
         for (capture, &v) in captures.into_iter().zip(&params[argc..]) {
             body.locals.insert(capture.origin, Place::Cell(v));
             body.record_local(capture.origin, v)?;
@@ -1087,6 +1088,29 @@ impl Body<'_, '_, '_> {
                 scope,
                 reg: v.0,
             });
+        Ok(())
+    }
+    /// `this` is no variable of the script, but a debugger shows it like one.
+    fn record_receiver(&mut self) -> Result<()> {
+        let Some(cell) = self.receiver_cell else {
+            return Ok(());
+        };
+        let here = (self.id, self.here()?);
+        let f = self.builder.function();
+        let at = (here.0, here.1, f.blocks[here.1].insts.len());
+        if let Some(symbols) = &mut self.cx.symbols {
+            let slot = Slot {
+                frame: self.id.0 as usize,
+                index: usize::MAX,
+            };
+            let this = crate::bytecode::Local {
+                name: "this".into(),
+                slot,
+                scope: f.span,
+                reg: cell.0,
+            };
+            symbols.pending.entry(at).or_default().push(this);
+        }
         Ok(())
     }
     fn bind(&mut self, slot: Slot, v: Value, s: Span) -> Result<()> {

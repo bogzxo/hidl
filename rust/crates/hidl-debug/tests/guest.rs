@@ -537,3 +537,24 @@ fn what_only_a_script_alone_can_do_is_refused() {
     }
     assert_eq!(game.state(), undisturbed(20));
 }
+
+#[test]
+fn a_method_shows_its_object() {
+    let mut game = Game::new();
+    game.attach();
+    game.breakpoints(json!([{"line":line("this.turns += 1;"),"condition":"this.turns == 2"}]));
+    while !game.stopped() {
+        game.tick();
+    }
+    assert_eq!(game.value("this.turns"), "2");
+    assert_eq!(game.value("this.x == units[0].x"), "true");
+    let frame = game.vm.frames().len();
+    let scopes = game.ask("scopes", json!({"frameId":frame}));
+    let locals = scopes["scopes"][0]["variablesReference"].clone();
+    let shown = game.ask("variables", json!({"variablesReference":locals}));
+    let shown = shown["variables"].as_array().unwrap();
+    let names: Vec<_> = shown.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["by", "this"]);
+    let change = json!({"variablesReference":locals,"name":"this","value":"units[1]"});
+    assert_eq!(game.answer("setVariable", change)["success"], false);
+}
