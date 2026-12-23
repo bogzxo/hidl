@@ -2,7 +2,7 @@
 //! table of [`hidl_syntax::layouts`], which the engine reads as well.
 use super::documents::{Offer, Offers, Spot, row};
 use super::*;
-use crate::analysis::knowledge::builtin_host_bindings;
+use crate::analysis::receiver;
 use hidl_syntax::layouts::{self, Part, Property, parts};
 
 /// The first letter big and a point at the end, as the other help is.
@@ -311,11 +311,16 @@ fn sources() -> Vec<Offer> {
                 row(*name, CompletionKind::Function, "", doc).snippet("world.query(${1:tag})")
             }
             name => {
-                let known = builtin_host_bindings()
-                    .into_iter()
-                    .find(|known| known.name.rsplit('.').next() == Some(name));
-                let doc = known.and_then(|known| known.doc).unwrap_or_default();
-                row(name, CompletionKind::Function, "", &doc).snippet(format!("{name}($0)"))
+                let known = receiver::globals().find(|known| known[0] == name);
+                let doc = match (known, name) {
+                    (Some([_, _, _, doc]), _) => doc,
+                    (None, "sign") => {
+                        "-1, 0 or 1, by whether the number is below, at or above zero."
+                    }
+                    (None, "trunc") => "The number without what is behind its point.",
+                    _ => "",
+                };
+                row(name, CompletionKind::Function, "", doc).snippet(format!("{name}($0)"))
             }
         });
     }

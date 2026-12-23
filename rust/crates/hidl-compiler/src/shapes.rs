@@ -304,7 +304,9 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
 impl Analysis {
     pub(crate) fn nominal(&self, file: usize, ty: &str) -> Option<crate::mir::Type> {
         use crate::mir::{Element, Type};
+        // `Pair<int, text>` is made and checked like `Pair`.
         let lookup = |name: &str| {
+            let name = name.split_once('<').map_or(name, |(name, _)| name);
             self.names
                 .get(&(file, name.to_owned()))
                 .map(|id| *id as u32)

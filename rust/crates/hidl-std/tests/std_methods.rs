@@ -40,6 +40,29 @@ fn every_alias_names_a_module_of_the_library() {
     }
 }
 
+/// `HIDL_WRITE_LISTS=1` writes the list of the compiler anew.
+#[test]
+fn the_compiler_knows_every_function() {
+    let catalog = hidl_std::catalog();
+    let mut names: Vec<_> = catalog
+        .iter()
+        .map(|entry| entry.name.strip_prefix("core.").unwrap_or(entry.name))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    let list = names.join("\n") + "\n";
+    if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../hidl-compiler/src/library.txt"
+        );
+        std::fs::write(path, list).unwrap();
+        return;
+    }
+    let known = hidl_compiler::library::FUNCTIONS.replace("\r\n", "\n");
+    assert!(known == list, "run this test with HIDL_WRITE_LISTS=1");
+}
+
 #[test]
 fn modules_have_short_and_qualified_names() {
     let source = r#"

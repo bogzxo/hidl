@@ -72,6 +72,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.ends_with(value: text, end: text)` | bool | Whether the text ends with the other one. |
 | `core.text.replace(value: text, old: text, new: text)` | text | The text with `new` wherever `old` was. |
 | `core.text.index_of(value: text, needle: text)` | int | How many letters are before the other text, or -1 if it is not in there. |
+| `core.text.int(value: text)` | int | The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none. |
+| `core.text.float(value: text)` | float | The number written in the text, with or without a point. |
 | `core.text.split(value: text, separator: text)` | list | The parts of the text between the separators. |
 | `core.text.join(items: list, separator: text)` | text | One text from the texts of a list, with the separator between them. |
 

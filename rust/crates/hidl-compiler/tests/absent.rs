@@ -131,6 +131,14 @@ fn what_people_try_first_gets_a_sentence() {
     says("func slow(): int => 1; func f() { let a = await slow() within 1s; }", "slow()", "is for tasks");
     says("func slow(): int => 1; func f() { let a = await race(slow(), slow()); }", "slow()", "is for tasks");
     says("let c = \"a\" + 1;", "\"a\" + 1", "A text is only added to a text.");
+    says("let a = math.sqr(4.0);", "sqr", "`math` has no function 'sqr'");
+    says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
+    says("let a = math.clamp(4.0, 0.0, 1.0);", "math.clamp", "without `math.`");
+    says("let k = \"a\"; let a = new { [k]: 1 };", "[", "`entries[name] = value;`");
+    says("func f(n: ref int) { }", "ref", "`ref` is not needed");
+    says("struct Pair<A, B> { a: A, b: B } let p: Pair<int, text> = { a: 1 };", "{ a: 1 }", "Pair requires b");
+    let own = "let math = { \"a\": 1 }; func f(): dynamic => math.a;";
+    assert!(errors(own, TypingMode::Loose).is_empty());
     let map = "func f() { let m: map<text, int> = { \"b\": 1 }; let n = m.length; }";
     let found = errors(map, TypingMode::Checked);
     assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has no members.")), "{found:?}");

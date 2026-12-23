@@ -67,11 +67,12 @@ func main() {
 
 ```hor run
 func main() {
-    let count = try core.format.int("twelve") else 0;
-    println(count);
+    println(try core.text.int("12") else 0);
+    println(try core.text.int("twelve") else 0);
 }
 ```
 ```text
+12
 0
 ```
 
