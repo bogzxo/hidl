@@ -385,6 +385,24 @@ impl Scanner<'_> {
                 self.word();
                 K::Word
             }
+            b'\'' => {
+                // A text of another language. What is in it is no code.
+                let rest = &self.bytes[self.pos + 1..];
+                let end = rest
+                    .iter()
+                    .position(|b| matches!(b, b'\'' | b'"' | b'{' | b'}' | b'\r' | b'\n'));
+                self.pos += match end {
+                    Some(len) if rest[len] == b'\'' => len + 2,
+                    _ => 1,
+                };
+                self.error(
+                    "L001",
+                    start,
+                    "A text stands in double quotes, as in \"a\"",
+                    None,
+                );
+                K::Invalid
+            }
             _ => {
                 let len = match (self.peek(), self.look(1), self.look(2)) {
                     (b'<', b'=', b'>') | (b'.', b'.', b'.') => 3,

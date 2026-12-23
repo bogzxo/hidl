@@ -92,6 +92,9 @@ impl Parser<'_> {
         let mut range = false;
         let mut relation = false;
         loop {
+            if self.step_from_habit() {
+                break;
+            }
             let power = match self.word() {
                 "?" => 1,
                 "??" => 2,
@@ -200,7 +203,7 @@ impl Parser<'_> {
                 self.end(m, N::Switch);
             }
             "switch"
-                if self.token(1).kind == K::Word && self.look(1) != "with"
+                if matches!(self.token(1).kind, K::Word | K::Decimal) && self.look(1) != "with"
                     || self.look(1) == "("
                         && self
                             .closing(self.pos + 1)

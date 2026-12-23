@@ -526,6 +526,48 @@ fn old_forms_name_the_new_ones() {
     clean("scene 2d\nentity A { shape: box, Door switch {}, Door shape { switch: true } }");
 }
 
+/// People come with habits of C, C#, Java and JavaScript. Each form gets one
+/// message that shows the right one, and nothing else is said about it.
+#[test]
+fn habits_of_other_languages_get_one_clear_message() {
+    for (old, new) in [
+        ("func f() { int x = 1; g(x); }", "let x = …"),
+        ("float speed = 4.5;", "var speed = …"),
+        ("void main() { g(); }", "func main(…)'"),
+        (
+            "double add(double a, double b) { return a + b; }",
+            "func add(…): float'",
+        ),
+        ("func f(int a, string b) { }", "'a: int'"),
+        ("class A { int x = 1; void go(int by) { } }", "let x = …"),
+        ("func f() { var x = 1; x++; }", "+= 1"),
+        ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),
+        (
+            "func f() { for (int i = 0; i < 3; i++) { g(i); } }",
+            "for i in 0..10",
+        ),
+        (
+            "func f() { for (let i = 0; i < 3; i += 1) { g(i); } }",
+            "for i in 0..10",
+        ),
+        ("let a = 'one';", "double quotes"),
+    ] {
+        let errors = parse(old, FULL).errors;
+        let first = errors.first().map_or("", |e| e.message.as_str());
+        assert!(first.contains(new), "{old}: {errors:?}");
+        let most = if old.starts_with("class") { 2 } else { 1 };
+        assert!(errors.len() <= most, "{old}: {errors:?}");
+    }
+    assert_eq!(fixed("fn f() { }"), ("func f() { }".into(), vec!["P007"]));
+    assert_eq!(
+        fixed("func f() -> int { 1 }"),
+        ("func f() : int { 1 }".into(), vec!["P007"])
+    );
+    // What only looks like it.
+    clean("func f(a: int): int { let b = a - -a; let c = a + (+b); c }");
+    clean("let text = 1; let int = text; func fn(def: int): int => def;");
+}
+
 #[test]
 fn a_condition_can_have_no_brackets() {
     let kinds = |source: &str| {

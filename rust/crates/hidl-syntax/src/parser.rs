@@ -1,6 +1,7 @@
 mod body;
 mod declarations;
 mod expressions;
+mod habits;
 
 use crate::lexer::{Scanned, Tok};
 use crate::tree::{Nodes, Short, Small};
@@ -695,6 +696,9 @@ impl<'a> Parser<'a> {
     }
     /// Says whether the condition is in brackets. Without them only a block can follow.
     fn condition(&mut self, iteration: bool) -> bool {
+        if iteration && self.count_from_habit() {
+            return true;
+        }
         let brackets = self.at("(") && (iteration || self.condition_in_brackets());
         let open = self.span();
         if brackets {
