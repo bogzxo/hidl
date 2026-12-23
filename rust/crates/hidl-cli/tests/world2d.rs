@@ -53,6 +53,33 @@ fn everything_else_in_2d_is_left_alone() {
     }
 }
 
+#[test]
+fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
+    let script = "} } component Purse { coins: int = 0 } behaviour Shop { expects { purse: Purse } on ready {";
+    for (entity, parts) in [
+        ("entity A { Shop shop {} }", ["error[W002]", "purse: Purse"]),
+        ("entity A : prefabs.gone {}", ["error[W003]", "prefabs.gone"]),
+    ] {
+        let (code, text) = check_scene("missing", script, &format!("{SCENE}\n{entity}"));
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{entity} {text}");
+        assert!(parts.iter().all(|part| text.contains(part)), "{entity} {text}");
+    }
+    let (code, text) = check_scene("missing", script, &format!("{SCENE}\nentity A {{ Purse purse {{}}, Shop shop {{}} }}"));
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+fn a_hook_that_does_not_exist_names_the_ones_that_do() {
+    for (hook, said) in [
+        ("on start {", "There is no `on start`, only `on ready`"),
+        ("on ready(dt) {", "`on ready` takes nothing"),
+        ("on tick {", "`on tick` takes one value"),
+    ] {
+        let (code, text) = check("hooks", &format!("}} {hook}"));
+        assert!(code == 1 && text.contains(said), "{hook} {text}");
+    }
+}
+
 /// Runs a line of a script and a scene, and gives what is written instead for each old name.
 #[test]
 fn old_names_say_the_new_one() {

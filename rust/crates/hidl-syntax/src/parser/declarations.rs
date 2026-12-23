@@ -371,7 +371,9 @@ impl Parser<'_> {
                             | "reload"
                     )
                 ) {
-                    self.error("P004", "Unknown behaviour lifecycle hook");
+                    let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
+                    let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy` and `on reload(old)`";
+                    self.error("P004", format!("There is no `on {name}`, only {hooks}"));
                 }
                 if self.at("(") {
                     self.params();
@@ -385,7 +387,9 @@ impl Parser<'_> {
                     Some("tick" | "fixed_tick" | "reload")
                 ));
                 if actual != expected {
-                    self.error("P004", format!("Expected {expected} lifecycle parameters"));
+                    let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
+                    let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
+                    self.error("P004", format!("`on {name}` takes {takes}"));
                 }
                 self.in_function(|p| p.block(false, true));
                 self.finish(m, N::Function, name, Some(op));
