@@ -689,10 +689,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             help = true;
             continue;
         }
-        if arg == "--bundle" && mode == "build" {
-            // What `build` does anyway. Hex still says it.
-            continue;
-        }
         if arg == "--emit-mir" && mode == "build" {
             flags.emit_mir = true;
             continue;

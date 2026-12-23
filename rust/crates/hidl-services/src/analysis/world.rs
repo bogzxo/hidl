@@ -1284,6 +1284,12 @@ impl Project {
                     children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
                 }
             }
+            if name == "actions" {
+                let of_the_engine = schema::ACTIONS.iter().chain(schema::ACTIONS_3D.iter().filter(|_| self.is_3d));
+                for action in of_the_engine {
+                    children.entry((*action).into()).or_default();
+                }
+            }
             // Which files are assets isn't known well enough to call one missing.
             add(name, children, name == "assets" || (name != "prefabs" && !declared));
         }

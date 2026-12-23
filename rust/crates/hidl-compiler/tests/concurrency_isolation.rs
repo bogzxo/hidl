@@ -133,30 +133,6 @@ fn rejects_live_class_instance_sent_to_thread_func() {
 }
 
 #[test]
-fn rejects_engine_call_and_module_var_in_par_for() {
-    let msgs = compile_err_messages(
-        r#"
-        var total: int = 0;
-        func run(): int {
-            par for (i in 0..10) {
-                spawn(i);
-                total = total + i;
-            }
-            return total;
-        }
-        "#,
-    );
-    assert!(
-        msgs.iter().any(|m| m.contains("engine call")),
-        "expected engine call diagnostic: {msgs:?}"
-    );
-    assert!(
-        msgs.iter().any(|m| m.contains("mutable module `var`")),
-        "expected module var diagnostic: {msgs:?}"
-    );
-}
-
-#[test]
 fn accepts_unannotated_pure_helper_called_from_thread_func() {
     let prog = compile_ok(
         r#"

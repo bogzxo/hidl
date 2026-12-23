@@ -52,6 +52,17 @@ pub(super) fn renewals(
         same.next().filter(|_| same.next().is_none())
     };
     let old = &before.links.names.constructors;
+    // A class that has no longer a function of its own goes back to the one below it.
+    let mut again = BTreeSet::new();
+    for new in names.constructors.iter().filter(|new| new.parts.iter().any(|p| p.kind == mir::PartKind::Base)) {
+        let name = &module.classes[new.class as usize].name;
+        let was = only(&before.mir.classes, name).and_then(|was| old.iter().find(|old| old.class == was));
+        let method = |part: &&mir::Part| part.kind == mir::PartKind::Method;
+        let mut lost = was.into_iter().flat_map(|was| was.parts.iter().filter(method));
+        if lost.any(|part| !new.parts.iter().any(|new| new.kind == part.kind && new.name == part.name)) {
+            again.extend(module.line(new.class).skip(1));
+        }
+    }
     let mut out = vec![];
     for new in &names.constructors {
         let layout = &module.classes[new.class as usize];
@@ -69,7 +80,11 @@ pub(super) fn renewals(
         };
         let lost = |name: &str| forgotten.contains(&(layout.name.clone(), name.to_owned()));
         let same_file = file(&before.mir, old.make) == file(module, new.make);
-        if same_file && !new.parts.iter().any(|part| lost(&part.name)) {
+        // What it builds on and which of its functions others call can stand in another file.
+        let same_parts = new.parts.len() == old.parts.len()
+            && new.parts.iter().zip(&old.parts).all(|(new, old)| new.name == old.name && new.kind == old.kind);
+        let again = again.contains(&new.class);
+        if same_file && same_parts && !again && !new.parts.iter().any(|part| lost(&part.name)) {
             continue;
         }
         let was = &before.mir.classes[was as usize];
@@ -80,6 +95,7 @@ pub(super) fn renewals(
                 mir::PartKind::Parameter(..) | mir::PartKind::Field => 1,
                 mir::PartKind::Event => 2,
                 mir::PartKind::Method => 3,
+                mir::PartKind::Base => 4,
             };
             let alike = |old: &mir::Part| old.name == part.name && kind(old) == kind(part);
             if lost(&part.name) || !old.parts.iter().any(alike) {
@@ -94,7 +110,7 @@ pub(super) fn renewals(
             };
             if same { mir::Had::Same } else { mir::Had::Other }
         };
-        if let Some((renewal, function)) = new.renewal(module, has) {
+        if let Some((renewal, function)) = new.renewal(module, has, again) {
             module.twins.insert(renewal.renew, renewal.make);
             module.functions.push(function);
             out.push(renewal);

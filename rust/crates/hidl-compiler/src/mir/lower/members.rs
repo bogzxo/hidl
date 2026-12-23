@@ -3,6 +3,7 @@
 //! For what a class or a behaviour declares that is so in every typing, because
 //! writing to a misspelled field would quietly make a new one.
 use super::*;
+use crate::gameplay::{Finding, schema::MemberKind};
 use hidl_syntax::Node;
 
 /// What other languages call a member, for names too far from it to be a typo.
@@ -92,7 +93,8 @@ impl Body<'_, '_, '_> {
             .iter()
             .find(|(other, member)| *other == name && candidates().any(|m| m == *member))
             .map(|(_, member)| (*member).to_owned())
-            .or_else(|| crate::names::typo(name, candidates()));
+            .or_else(|| crate::names::typo(name, candidates()))
+            .or_else(|| crate::names::longer(name, candidates()));
         let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
         if matches!(receiver, Type::Enum(_)) {
             message.push_str(" 'match' reads what a case holds.");
@@ -110,65 +112,79 @@ impl Body<'_, '_, '_> {
         self.refuse(at, message)
     }
 
-    /// Everything an instance of the class has, or `None` if a subclass, a base
-    /// or the host can add to what its declaration lists.
+    /// Refuse the member `n` names if the engine has no such thing where it is known what it has, and a write to one
+    /// that can only be read. The engine would never see either. The document of an entity gives it components with
+    /// names of their own, so of those it is only known here that nobody gives a new value to the old name of a field.
+    pub(super) fn engine_member(&mut self, n: &Node, written: bool) -> Result<()> {
+        let source = self.file.source;
+        let Some((at, name)) = n.name.and_then(|at| Some((at, at.text(source)?))) else {
+            return Ok(());
+        };
+        let Some(ty) = self.host_type(n.children[0]) else {
+            return Ok(());
+        };
+        let entity = matches!(ty.trim_end_matches('?'), "me" | "Entity");
+        let members = self.host_members(if entity { "me" } else { ty }).unwrap_or(&[]);
+        if members.is_empty() {
+            return Ok(());
+        }
+        let of = &self.file.ast.nodes[n.children[0]];
+        let spelled = of.span.text(source).unwrap_or(ty);
+        let Some(member) = members.iter().find(|member| member.name == name) else {
+            let names = members.iter().map(|member| member.name);
+            let found = Finding::missing_member(&format!("'{spelled}'"), ty, name, names);
+            if entity && !(written && found.code == "P007") {
+                return Ok(());
+            }
+            (self.cx.code, self.cx.suggestion) = (found.code, found.suggestion.clone());
+            return self.refuse(at, found.full());
+        };
+        if written && member.kind == MemberKind::Method {
+            return self.refuse(at, format!("'{name}' is a function and can't be set."));
+        }
+        if written && member.is_shown() {
+            return self.refuse(at, format!("'{name}' can only be read."));
+        }
+        Ok(())
+    }
+
+    /// Everything an instance of the class has, or `None` if the host can add to what its declaration lists.
     fn class_members(&self, id: u32) -> Option<Vec<String>> {
         // The parameters of a behaviour are fields.
         let behaviour = self.cx.behaviours.contains(&id);
         if !behaviour && !self.cx.items.classes.contains(&id) {
             return None;
         }
-        let &(file, node) = self.cx.class_ids.iter().find(|(_, class)| **class == id)?.0;
-        let source = &self.cx.res.files[file];
-        let nodes = &source.ast.nodes;
         let mut members = Vec::new();
-        for &child in &nodes[node].children {
-            match nodes[child].kind {
-                N::Type if !behaviour => return None,
-                N::Parameter if behaviour => {
-                    members.extend(nodes[child].name.and_then(|s| s.text(source.source)));
+        let mut line: Vec<u32> = self.cx.module.line(id).collect();
+        line.reverse();
+        for id in line {
+            let (file, node) = self.cx.class_place(id)?;
+            let source = &self.cx.res.files[file];
+            let nodes = &source.ast.nodes;
+            for &child in &nodes[node].children {
+                match nodes[child].kind {
+                    N::Parameter if behaviour => {
+                        members.extend(nodes[child].name.and_then(|s| s.text(source.source)));
+                    }
+                    N::Type | N::Parameter | N::TypeParameter | N::Annotation | N::Computed => {}
+                    N::Argument | N::Access => {}
+                    // A hook is for the host.
+                    N::Function if nodes[child].operator.and_then(|s| s.text(source.source)) == Some("on") => {}
+                    _ => members.extend(nodes[child].name.and_then(|s| s.text(source.source))),
                 }
-                N::Type | N::Parameter | N::TypeParameter | N::Annotation | N::Computed => {}
-                // A hook is for the host.
-                N::Function if nodes[child].operator.and_then(|s| s.text(source.source)) == Some("on") => {}
-                _ => members.extend(nodes[child].name.and_then(|s| s.text(source.source))),
             }
         }
         let mut members: Vec<String> = members.into_iter().map(str::to_owned).collect();
         for (function, class) in &self.cx.class_fn_to_id {
-            if *class == id {
+            if self.cx.module.is_a(id, *class) {
                 let added = self.cx.extensions.get(function).into_iter().flatten();
                 members.extend(added.map(|&f| self.cx.module.functions[f].name.clone()));
             }
         }
-        Some(members)
-    }
-
-    /// Whether class `id` builds on class `base`, also through others.
-    pub(super) fn builds_on(&self, id: u32, base: u32) -> bool {
-        let files = &self.cx.res.files;
-        let name = |id: u32| self.cx.module.classes[id as usize].name.as_str();
+        // A function that was replaced is there once.
         let mut seen = std::collections::BTreeSet::new();
-        let mut todo = vec![name(id)];
-        while let Some(class) = todo.pop() {
-            if !seen.insert(class) {
-                continue;
-            }
-            if class == name(base) {
-                return true;
-            }
-            for file in files {
-                let nodes = &file.ast.nodes;
-                let same = |n: &&hidl_syntax::Node| {
-                    n.kind == N::Class && n.name.and_then(|s| s.text(file.source)) == Some(class)
-                };
-                for class in nodes.iter().filter(same) {
-                    let bases = class.children.iter().filter(|&&c| nodes[c].kind == N::Type);
-                    let names = bases.filter_map(|&c| nodes[c].span.text(file.source)?.split('<').next());
-                    todo.extend(names.map(str::trim));
-                }
-            }
-        }
-        false
+        members.retain(|member| seen.insert(member.clone()));
+        Some(members)
     }
 }

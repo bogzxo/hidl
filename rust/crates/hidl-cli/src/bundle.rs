@@ -1,5 +1,4 @@
-//! Self-contained bundle format for `hidl build --bundle` (WP-3.6) and
-//! standalone release executables produced by `hidl build --release` (WP-7.4).
+//! The programs that `hidl build --release` makes: the runner with the project at its end.
 //!
 //! Layout at end of the runner executable:
 //! `[runner bytes][payload bytes][payload_len: u64 LE][magic: 8 bytes]`

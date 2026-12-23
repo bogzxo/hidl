@@ -35,7 +35,7 @@ fn prefix<'a>(f: &File<'a>, id: NodeId) -> impl Iterator<Item = &'a str> {
         .take_while(|&s| s != "{")
 }
 
-fn access(f: &File<'_>, id: NodeId) -> Visibility {
+pub(crate) fn access(f: &File<'_>, id: NodeId) -> Visibility {
     match prefix(f, id).next() {
         Some("private") => Visibility::Private,
         Some("internal") => Visibility::Internal,
@@ -203,7 +203,7 @@ impl Types<'_, '_> {
         if slot.frame < out.files.len() && p.members.contains_key(&slot) {
             return Some(Ok(slot));
         }
-        let file = out.frames[slot.frame].file;
+        let file = out.binding(slot).site.file;
         let nodes = &out.files[file].ast.nodes;
         let n = &nodes[out.binding(slot).node];
         let mut children = n.children.iter().map(|&i| &nodes[i]);
@@ -309,6 +309,30 @@ fn check_access(
         e.related.push(member.site);
         errors.push(e);
     }
+}
+
+/// The member of a type with this name, and the class that declares it, which may be one that `owner` builds on.
+fn member<'p>(
+    out: &Resolution<'_>,
+    p: &'p Project,
+    owner: Slot,
+    name: &str,
+) -> Option<(Slot, &'p Member)> {
+    if let Some(member) = p.members.get(&owner)?.get(name) {
+        return Some((owner, member));
+    }
+    let class = (owner.frame, out.binding(owner).node);
+    if out.files[class.0].ast.nodes[class.1].kind != N::Class {
+        return None;
+    }
+    bases::chain(&out.files, class)
+        .into_iter()
+        .find_map(|(file, node)| {
+            let index = out.frames[file].slots.iter().position(|b| b.node == node)?;
+            let slot = Slot { frame: file, index };
+            let owner = p.owners.get(&slot).copied().unwrap_or(slot);
+            Some((owner, p.members.get(&owner)?.get(name)?))
+        })
 }
 
 /// What is wrong in `files`, and which files have to be read besides those in `read` before that is certain.
@@ -419,6 +443,14 @@ pub(super) fn check(
                     }
                 }
             }
+            if let Some(b) = target.map(|slot| out.binding(slot))
+                && b.inherited
+                && let Some(class) = enclosing[id]
+                && let Some((owner, found)) = member(out, p, class, &b.name)
+            {
+                let site = Site { file, span: n.span };
+                check_access(p, owner, enclosing[id], site, found, &b.name, &mut errors);
+            }
             if n.kind != N::Member || target.is_some() {
                 continue;
             }
@@ -427,7 +459,7 @@ pub(super) fn check(
             };
             let Some(span) = n.name else { continue };
             let name = span.text(f.source).unwrap();
-            let Some(member) = p.members.get(&owner).and_then(|m| m.get(name)) else {
+            let Some((owner, member)) = member(out, p, owner, name) else {
                 continue;
             };
             check_access(

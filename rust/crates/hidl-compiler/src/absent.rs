@@ -1,5 +1,6 @@
 //! What people from other languages write and HIDL doesn't have yet. Each of these gets one message that says so,
 //! and none of them is taken and then does nothing.
+use crate::bases::{self, has_word, listed, text};
 use crate::{Diagnostic, File, Site};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span};
 use std::collections::BTreeSet;
@@ -58,7 +59,8 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             N::Binary if text(ast, node.operator) == "in" => {
                 found.push(site(node.operator.unwrap()).error("T020", MEMBERSHIP));
             }
-            N::Class => names.extend(inherited(files, (file, id), &mut found).map(|names| (node.span, names))),
+            N::Class => found.extend(bases::mistakes(files, (file, id))),
+            N::Interface => found.extend(bases::interface_mistakes(files, (file, id))),
             N::Extend => {
                 if let Some((_, target)) = children().find(|(_, c)| c.kind == N::Type)
                     && let Some(name) = plain(text(ast, Some(target.span)))
@@ -103,10 +105,6 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
         }
     }
     errors.extend(found);
-}
-
-fn text(ast: &Ast, span: Option<Span>) -> &str {
-    span.and_then(|span| span.text(ast.source())).unwrap_or("").trim()
 }
 
 /// The name in `Fighter.Hero<int>`.
@@ -162,84 +160,4 @@ fn uncovered(files: &[File<'_>], ast: &Ast, node: &hidl_syntax::Node) -> Option<
     let missing = least.filter(|missing| !missing.is_empty())?;
     let word = Span { end: node.span.start + "match".len(), ..node.span };
     Some((word, format!("There is no arm for {}. Write one, or `_ => …` for all others.", listed(&missing))))
-}
-
-/// Whether `word` stands before the declaration of a member.
-pub(crate) fn has_word(ast: &Ast, member: &hidl_syntax::Node, word: &str) -> bool {
-    let head = Span { end: member.name.map_or(member.span.start, |name| name.start), ..member.span };
-    ast.tokens_in(head).iter().any(|token| token.span.text(ast.source()) == Some(word))
-}
-
-fn listed(names: &BTreeSet<&str>) -> String {
-    let quoted: Vec<_> = names.iter().map(|name| format!("'{name}'")).collect();
-    match &quoted[..] {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        _ => quoted.concat(),
-    }
-}
-
-/// What a class would take over from the classes and interfaces it builds on, with a message for each of them.
-fn inherited<'a>(files: &'a [File<'_>], class: Place, found: &mut Vec<Diagnostic>) -> Option<BTreeSet<&'a str>> {
-    let ast = &files[class.0].ast;
-    let node = &ast.nodes[class.1];
-    let name = text(ast, node.name);
-    let mut own = BTreeSet::new();
-    for (file, id) in classes(files, name) {
-        let ast = &files[file].ast;
-        own.extend(ast.nodes[id].children.iter().map(|&c| text(ast, ast.nodes[c].name)));
-    }
-    let is_abstract = has_word(ast, node, "abstract");
-    let mut all = BTreeSet::new();
-    for &child in &node.children {
-        let base = &ast.nodes[child];
-        let Some(base_name) = plain(text(ast, Some(base.span))).filter(|_| base.kind == N::Type) else { continue };
-        let mut missing = BTreeSet::new();
-        // Functions without a body.
-        let mut wanted = BTreeSet::new();
-        let mut seen = BTreeSet::from([name]);
-        let mut todo = vec![base_name];
-        while let Some(base) = todo.pop() {
-            if !seen.insert(base) {
-                continue;
-            }
-            for (file, id) in classes(files, base) {
-                let ast = &files[file].ast;
-                for &member in &ast.nodes[id].children {
-                    match ast.nodes[member].kind {
-                        N::Type => todo.extend(plain(text(ast, Some(ast.nodes[member].span)))),
-                        N::Field | N::Let | N::Var | N::Const | N::Event | N::Computed => {}
-                        N::Function if has_body(ast, member) => {}
-                        N::Function => {
-                            wanted.insert(text(ast, ast.nodes[member].name));
-                            continue;
-                        }
-                        _ => continue,
-                    }
-                    missing.insert(text(ast, ast.nodes[member].name));
-                }
-            }
-        }
-        missing.retain(|member| !member.is_empty() && !own.contains(member));
-        if !missing.is_empty() {
-            let list = listed(&missing);
-            let it = if missing.len() == 1 { "it" } else { "them" };
-            let message = format!(
-                "{name} doesn't get {list} from {base_name}. Taking over what a class builds on isn't there yet, \
-                 so write {it} in {name} too."
-            );
-            found.push(Site { file: class.0, span: base.span }.error("T020", message));
-        }
-        wanted.retain(|member| !member.is_empty() && !own.contains(member) && !missing.contains(member));
-        if !wanted.is_empty() && !is_abstract {
-            let message = format!("{base_name} asks for {}, which {name} doesn't have.", listed(&wanted));
-            found.push(Site { file: class.0, span: base.span }.error("T010", message));
-        }
-        all.append(&mut missing);
-    }
-    Some(all).filter(|all| !all.is_empty())
-}
-
-fn has_body(ast: &Ast, function: NodeId) -> bool {
-    let mut parts = ast.nodes[function].children.iter().map(|&c| ast.nodes[c].kind);
-    parts.any(|kind| !matches!(kind, N::Parameter | N::Type | N::TypeParameter | N::Annotation))
 }

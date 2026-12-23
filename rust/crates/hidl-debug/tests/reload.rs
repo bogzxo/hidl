@@ -394,3 +394,61 @@ func tick(): int { bell.ring(); return heard; }
     assert_eq!(save(&mut vm, &more), Vec::<String>::new());
     assert_eq!(tick(&mut vm), Value::Int(8));
 }
+
+const ZOO: &str = "var made = 0;
+func next(): int { made += 1; return made; }
+open class Animal(legs: int = 4) {
+    var id: int = next();
+    open func speak(): int { return 1; }
+    func sum(): int { return speak() * 10 + legs; }
+}
+class Dog: Animal {
+    var bones: int = 3;
+    override func speak(): int { return 2; }
+}
+let all: list<Animal> = [Animal(), Dog()];
+func tick(): int { return all[0].sum() * 100 + all[1].sum(); }
+";
+
+#[test]
+fn objects_get_what_the_class_below_theirs_has_gained() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(ZOO, profile);
+        assert_eq!(tick(&mut vm), Value::Int(1424));
+        // A field, a function and one that uses both, for objects of both classes.
+        let more = ZOO.replace("open func speak(): int { return 1; }", "var age: int = 5;
+    open func speak(): int { return 1; }
+    func old(): int { return age + 1; }").replace("+ legs;", "+ legs - 4 + old();");
+        assert_eq!(save(&mut vm, &more), Vec::<String>::new(), "{profile:?}");
+        assert_eq!(tick(&mut vm), Value::Int(1626));
+        assert_eq!(get(&vm, "made"), Value::Int(2));
+        // The class above begins to call what it replaces.
+        let calls = more.replace("return 2;", "return base.speak() + 2;");
+        assert_eq!(save(&mut vm, &calls), Vec::<String>::new());
+        assert_eq!(tick(&mut vm), Value::Int(1636));
+        // It has no function of its own any more, and then one again.
+        let without = calls.replace("override func speak(): int { return base.speak() + 2; }", "");
+        assert_eq!(save(&mut vm, &without), Vec::<String>::new());
+        assert_eq!(tick(&mut vm), Value::Int(1616));
+        assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+        assert_eq!(tick(&mut vm), Value::Int(1626));
+        assert_eq!(get(&vm, "made"), Value::Int(2));
+    }
+}
+
+#[test]
+fn a_class_begins_to_build_on_another_one() {
+    let source = |base: &str| {
+        format!(
+            "open class Named(name: int = 7) {{ var label: int = name; func named(): int {{ return label; }} }}
+class Box(size: int){base} {{ var own: int = size; }}
+let box = Box(3);
+func tick(): dynamic {{ let it: dynamic = box; return it.own; }}"
+        )
+    };
+    let mut vm = image(&source(""), Profile::Dev);
+    assert_eq!(tick(&mut vm), Value::Int(3));
+    let more = source(": Named").replace("return it.own;", "return it.own * 10 + it.named();");
+    assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+    assert_eq!(tick(&mut vm), Value::Int(37));
+}

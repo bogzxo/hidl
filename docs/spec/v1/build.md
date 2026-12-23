@@ -30,7 +30,7 @@ project {
 | `allow_loose` | The namespaces in which a file may say `loose;` |
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
-| `lints` | How loud a hint about speed is, `{ P005: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P005)` does it for one line |
+| `lints` | How loud a hint about speed is, `{ P007: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P007)` does it for one line |
 | `uses` | What it may use of the computer: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`. What isn't named isn't there. Without this field all of it is |
 | `rust_plugins` | The plugins written in Rust that it loads |
 | `layers`, `tags`, `actions` | The names a [game](games.md) has for them |

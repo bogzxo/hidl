@@ -69,7 +69,7 @@ impl Context<'_, '_> {
         let frame = &self.res.frames[slot.frame];
         let file = &self.res.files[frame.file];
         let binding = &frame.slots[slot.index];
-        let kind = file.ast.nodes[binding.node].kind;
+        let kind = self.res.files[binding.site.file].ast.nodes[binding.node].kind;
         (file.ast.nodes[frame.owner].kind == N::Class
             && matches!(
                 kind,
@@ -84,7 +84,7 @@ impl Context<'_, '_> {
         let frame = &self.res.frames[slot.frame];
         let node = frame.slots[slot.index].node;
         self.class_member(slot).is_some()
-            || self.res.files[frame.file].ast.nodes[node].kind == N::TypeParameter
+            || self.res.files[frame.slots[slot.index].site.file].ast.nodes[node].kind == N::TypeParameter
     }
 
     pub(super) fn link_class_extensions(&mut self) {
@@ -127,6 +127,48 @@ impl Context<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Which functions the classes of the program call with `base.`.
+    pub(super) fn find_called(&mut self) {
+        let mut called = BTreeSet::new();
+        for (&(file, class), &id) in &self.class_ids {
+            let Some(base) = self.module.base_of(id) else { continue };
+            let f = &self.res.files[file];
+            let around = f.ast.nodes[class].span;
+            for node in f.ast.nodes.iter().filter(|n| n.kind == N::Member) {
+                let of = &f.ast.nodes[node.children[0]];
+                let inside = around.start <= node.span.start && node.span.end <= around.end;
+                if inside && of.kind == N::Name && of.span.text(f.source) == Some("base")
+                    && let Some(name) = node.name.and_then(|s| s.text(f.source))
+                    && let Some(has) = self.has_function(base, name)
+                {
+                    called.insert((has, name.to_owned()));
+                }
+            }
+        }
+        self.called = called;
+    }
+
+    /// The class at or below `class` that says what this function does.
+    pub(super) fn has_function(&self, class: u32, name: &str) -> Option<u32> {
+        self.module.line(class).find(|&class| {
+            self.class_place(class).is_some_and(|(file, node)| {
+                let f = &self.res.files[file];
+                let nodes = &f.ast.nodes;
+                nodes[node].children.iter().any(|&member| {
+                    nodes[member].kind == N::Function
+                        && nodes[member].name.and_then(|s| s.text(f.source)) == Some(name)
+                        && crate::bases::has_body(&f.ast, member)
+                })
+            })
+        })
+    }
+
+    /// Where an object keeps a function that classes above replace and call.
+    fn base_key(&self, class: u32, name: &str) -> String {
+        let depth = self.module.line(class).count();
+        format!("$hidl.base.{}{depth}.{name}", self.module.classes[class as usize].name)
     }
 
     pub(super) fn inherited_receiver(&self, function: FnId) -> Option<Cell> {
@@ -183,13 +225,11 @@ impl Body<'_, '_, '_> {
 
     /// The parameters of a method, and which of them are floats.
     pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Vec<Taken>> {
-        let (&(index, node), _) = self.cx.class_ids.iter().find(|(_, id)| **id == class)?;
+        let (index, method) = self.cx.declared(class, name)?;
         let file = &self.cx.res.files[index];
-        let nodes = &file.ast.nodes;
-        let named = |&id: &NodeId| {
-            nodes[id].kind == N::Function && nodes[id].name.and_then(|s| s.text(file.source)) == Some(name)
-        };
-        let method = nodes[node].children.iter().copied().find(named)?;
+        if file.ast.nodes[method].kind != N::Function {
+            return None;
+        }
         let taken = parameters(file, method).into_iter().map(|parameter| {
             let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, index, file, parameter);
             let float = ty.ok().flatten().filter(|ty| matches!(ty, Type::F32 | Type::F64));
@@ -204,7 +244,7 @@ impl Body<'_, '_, '_> {
         let this = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source) == Some("this");
         let name = match n.kind {
             N::Name => self.target(id).ok().and_then(|slot| self.cx.class_member(slot)).map(|(name, _)| name),
-            N::Member if this(n.children[0]) => n.name.and_then(|s| s.text(self.file.source)).map(str::to_owned),
+            N::Member if this(n.children[0]) || self.is_base(n.children[0]) => n.name.and_then(|s| s.text(self.file.source)).map(str::to_owned),
             _ => None,
         };
         let cell = self.receiver_cell.and_then(|cell| self.builder.ty(cell).ok());
@@ -257,6 +297,26 @@ impl Body<'_, '_, '_> {
     ) -> Result<Value> {
         let frame = &self.cx.res.frames[class.0 as usize];
         let file = &self.cx.res.files[frame.file];
+        if crate::bases::has_word(&file.ast, &file.ast.nodes[frame.owner], "abstract") {
+            let name = self.cx.module.functions[class].name.clone();
+            let message = format!("{name} is an `abstract class`. Make an object of a class that builds on it.");
+            return self.refuse(span, message);
+        }
+        let mut args = Args::new();
+        args.push(callee);
+        self.constructor_values(class, actual, span, &mut args)?;
+        if is_behaviour(file, frame.owner) {
+            let null = self.emit(Op::Null, &[], Type::Null, span)?;
+            args.push(self.coerce(null, Type::Dynamic, span)?);
+        }
+        let result_ty = self.cx.module.functions[class].result;
+        self.emit(Op::Call, &args, result_ty, span)
+    }
+
+    /// What the constructor of `class` takes, and which of it was given.
+    fn constructor_values(&mut self, class: FnId, actual: &[NodeId], span: Span, args: &mut Args) -> Result<()> {
+        let frame = &self.cx.res.frames[class.0 as usize];
+        let file = &self.cx.res.files[frame.file];
         let params = parameters(file, frame.owner);
         if actual.len() > params.len() {
             return Err("wrong constructor argument count");
@@ -291,8 +351,6 @@ impl Body<'_, '_, '_> {
                 return self.refuse(arg.span, "This parameter already has a value.".into());
             }
         }
-        let mut args = Args::new();
-        args.push(callee);
         for (index, &parameter) in params.iter().enumerate() {
             let value = if let Some(id) = given[index] {
                 let arg = &self.file.ast.nodes[id];
@@ -319,12 +377,126 @@ impl Body<'_, '_, '_> {
                 args.push(self.emit(Op::Bool(given[index].is_some()), &[], Type::Bool, span)?);
             }
         }
-        if is_behaviour(file, frame.owner) {
-            let null = self.emit(Op::Null, &[], Type::Null, span)?;
-            args.push(self.coerce(null, Type::Dynamic, span)?);
+        Ok(())
+    }
+
+    /// `value`, which the name `id` gave, as an object of the class that an `is` around it found.
+    pub(super) fn narrowed(&mut self, id: NodeId, value: Value) -> Result<Value> {
+        let own = match self.builder.ty(value)? {
+            Type::Class(own) => Some(own),
+            Type::Dynamic => None,
+            _ => return Ok(value),
+        };
+        let (index, file) = (self.index, self.file);
+        let known = self.cx.narrowings.entry(index).or_insert_with(|| crate::narrow::narrowings(&file.ast));
+        if known.is_empty() {
+            return Ok(value);
         }
-        let result_ty = self.cx.module.functions[class].result;
-        self.emit(Op::Call, &args, result_ty, span)
+        let slot = self.target(id)?;
+        let span = file.ast.nodes[id].span;
+        let around = |one: &&crate::narrow::Narrowing| one.within.start <= span.start && span.end <= one.within.end;
+        let known = self.cx.narrowings[&index].iter().filter(around);
+        let Some(one) = known.filter(|one| self.target(one.name) == Ok(slot)).last().copied() else {
+            return Ok(value);
+        };
+        let binding = self.cx.res.binding(slot);
+        // Something else can be in a variable by now.
+        if self.cx.res.files[binding.site.file].ast.nodes[binding.node].kind == N::Var {
+            return Ok(value);
+        }
+        let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, index, file, one.question)?;
+        let Some(ty @ Type::Class(class)) = ty else { return Ok(value) };
+        if own.is_some_and(|own| self.cx.module.is_a(own, class)) {
+            return Ok(value);
+        }
+        let value = self.coerce(value, Type::Dynamic, span)?;
+        self.emit(Op::Guard, &[value], ty, span)
+    }
+
+    /// Whether `id` is the `base` in `base.name()`.
+    pub(super) fn is_base(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        node.kind == N::Name
+            && node.span.text(self.file.source) == Some("base")
+            && self.target(id).is_err()
+            && self.receiver_cell.is_some()
+    }
+
+    /// The function in `base.name()`, as it was before the class replaced it.
+    pub(super) fn of_base(&mut self, n: &hidl_syntax::Node, span: Span) -> Result<Value> {
+        let name = n.name.and_then(|s| s.text(self.file.source)).ok_or("missing member name")?;
+        let class = self.own_class().ok_or("missing class receiver")?;
+        let base = self.cx.module.base_of(class).ok_or("missing base class")?;
+        let below = self.spelled(Type::Class(base));
+        let Some(has) = self.cx.has_function(base, name) else {
+            let message = match self.cx.declared(base, name) {
+                Some((file, node)) if self.cx.res.files[file].ast.nodes[node].kind == N::Function => {
+                    format!("{below} doesn't say what '{name}' does, so there is nothing to call.")
+                }
+                Some(_) => format!("`base.` only calls functions. Write `{name}`."),
+                None => format!("{below} has no function '{name}'."),
+            };
+            return self.refuse(n.name.unwrap_or(span), message);
+        };
+        let key = self.cx.base_key(has, name);
+        let receiver = self.this_value(span)?;
+        let receiver = self.coerce(receiver, Type::Dynamic, span)?;
+        self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)
+    }
+
+    /// The class whose code this is.
+    fn own_class(&self) -> Option<u32> {
+        let Type::Cell(cell) = self.builder.ty(self.receiver_cell?).ok()? else {
+            return None;
+        };
+        match self.cx.module.cells[cell].ty {
+            Type::Class(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Let the class that this one builds on give the object what it has.
+    fn begin(&mut self, id: NodeId, object: Value) -> Result<Option<Part>> {
+        let files = &self.cx.res.files;
+        let place = (self.index, id);
+        let Some(base) = crate::bases::base(files, place) else { return Ok(None) };
+        let below = base.place.ok_or("missing base class")?;
+        let span = self.file.ast.nodes[base.ty].span;
+        let class = self.cx.class_ids[&below];
+        let make = *self.cx.owners.get(&below).ok_or("missing base class")?;
+        let start = self.position()?;
+        self.cx.compile(make)?;
+        self.at(span);
+        let begin = match self.cx.begins.get(&make) {
+            Some(&begin) => begin,
+            None => {
+                let layout = &self.cx.module.classes[class as usize];
+                let function = super::super::renew::beginning(&self.cx.module.functions[make], layout);
+                let begin = self.cx.module.functions.push(function.ok_or("missing base object")?);
+                self.cx.module.twins.insert(begin, make);
+                self.cx.begins.insert(make, begin);
+                begin
+            }
+        };
+        let file = &self.cx.res.files[below.0];
+        let needed = parameters(file, below.1).into_iter().filter(|&p| default_value(file, p).is_none());
+        let needed: Vec<String> = needed.map(|parameter| parameter_name(file, parameter)).collect();
+        if !needed.is_empty() && base.values.is_empty() {
+            let name = self.spelled(Type::Class(class));
+            let message = format!("{name} takes {}. Give it here, as in `{name}({})`.", needed.join(", "), needed.join(", "));
+            return self.refuse(span, message);
+        }
+        let mut args = Args::new();
+        args.push(self.emit(Op::Function(begin), &[], Type::Func(begin), span)?);
+        self.constructor_values(make, &base.values, span, &mut args)?;
+        args.push(self.coerce(object, Type::Class(class), span)?);
+        self.emit(Op::Call, &args, Type::Class(class), span)?;
+        let layout = &self.cx.module.classes[class as usize];
+        let name = layout.name.clone();
+        let methods = layout.methods.clone();
+        let own = self.cx.class_fn_to_id[&self.id];
+        self.cx.module.classes[own as usize].methods = methods;
+        Ok(Some(Part { name, kind: PartKind::Base, span, start, end: self.position()? }))
     }
 
     pub(super) fn class_body(&mut self, id: NodeId, args: &[Value]) -> Result<Value> {
@@ -399,6 +571,60 @@ impl Body<'_, '_, '_> {
             let flag = default_value(self.file, parameter).and_then(|_| defaults.next());
             parts.push(self.part(parameter, PartKind::Parameter(input, flag), start)?);
         }
+        parts.extend(self.begin(id, object)?);
+        // The functions come first, so that a field can start with what one of them says.
+        for &id in &ast.nodes[id].children {
+            let member = &ast.nodes[id];
+            let Some(name) = member.name.and_then(|s| s.text(self.file.source)) else {
+                continue;
+            };
+            let start = self.position()?;
+            match member.kind {
+                N::Function
+                    if member.children.last().is_some_and(|&last| {
+                        !matches!(
+                            ast.nodes[last].kind,
+                            N::Type | N::Annotation | N::Parameter | N::TypeParameter
+                        )
+                    }) =>
+                {
+                    let method = self.closure(id, member.span)?;
+                    // A class above replaces it and still calls it.
+                    let mut kept = None;
+                    if let Some(&cid) = self.cx.class_fn_to_id.get(&self.id)
+                        && let Some(&method_fn) = self.cx.owners.get(&(self.index, id))
+                    {
+                        let methods = &mut self.cx.module.classes[cid as usize].methods;
+                        match methods.iter_mut().find(|(m, _)| m == name) {
+                            Some((_, before)) => *before = method_fn,
+                            None => methods.push((name.to_owned(), method_fn)),
+                        }
+                        if self.cx.called.contains(&(cid, name.to_owned())) {
+                            kept = Some(self.cx.base_key(cid, name));
+                        }
+                    }
+                    self.put_case_field(object, name.into(), method, member.span)?;
+                    if member.operator.and_then(|op| op.text(self.file.source)) == Some("on")
+                        && let Some(hook) = Lifecycle::from_name(name)
+                    {
+                        hooks[hook as usize] =
+                            Some(self.coerce(method, Type::Dynamic, member.span)?);
+                    }
+                    parts.push(self.part(id, PartKind::Method, start)?);
+                    if let Some(name) = kept {
+                        let start = self.position()?;
+                        self.put_case_field(object, name.clone(), method, member.span)?;
+                        let (kind, span, end) = (PartKind::Method, member.span, self.position()?);
+                        parts.push(Part { name, kind, span, start, end });
+                    }
+                }
+                N::Event => {
+                    self.install_event(object, name, id, member.span)?;
+                    parts.push(self.part(id, PartKind::Event, start)?);
+                }
+                _ => {}
+            }
+        }
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
             if !matches!(member.kind, N::Field | N::Let | N::Var | N::Const) {
@@ -424,46 +650,6 @@ impl Body<'_, '_, '_> {
             };
             self.put_case_field(object, name.into(), value, member.span)?;
             parts.push(self.part(id, PartKind::Field, start)?);
-        }
-        for &id in &ast.nodes[id].children {
-            let member = &ast.nodes[id];
-            let Some(name) = member.name.and_then(|s| s.text(self.file.source)) else {
-                continue;
-            };
-            let start = self.position()?;
-            match member.kind {
-                N::Function
-                    if member.children.last().is_some_and(|&last| {
-                        !matches!(
-                            ast.nodes[last].kind,
-                            N::Type | N::Annotation | N::Parameter | N::TypeParameter
-                        )
-                    }) =>
-                {
-                    let method = self.closure(id, member.span)?;
-                    if let Some(&cid) = self.cx.class_fn_to_id.get(&self.id)
-                        && let Some(&method_fn) = self.cx.owners.get(&(self.index, id))
-                    {
-                        let methods = &mut self.cx.module.classes[cid as usize].methods;
-                        if !methods.iter().any(|(m, _)| m == name) {
-                            methods.push((name.to_owned(), method_fn));
-                        }
-                    }
-                    self.put_case_field(object, name.into(), method, member.span)?;
-                    if member.operator.and_then(|op| op.text(self.file.source)) == Some("on")
-                        && let Some(hook) = Lifecycle::from_name(name)
-                    {
-                        hooks[hook as usize] =
-                            Some(self.coerce(method, Type::Dynamic, member.span)?);
-                    }
-                    parts.push(self.part(id, PartKind::Method, start)?);
-                }
-                N::Event => {
-                    self.install_event(object, name, id, member.span)?;
-                    parts.push(self.part(id, PartKind::Event, start)?);
-                }
-                _ => {}
-            }
         }
         for method in self
             .cx
@@ -670,6 +856,7 @@ impl Body<'_, '_, '_> {
             .ok_or("missing member name")?;
         let receiver = self.expr(member.children[0], None)?;
         let ty = self.builder.ty(receiver)?;
+        self.engine_member(member, true)?;
         self.known_member(ty, member)?;
         if matches!(ty, Type::Record(_)) {
             let text = |span: Span| span.text(self.file.source).unwrap_or("");

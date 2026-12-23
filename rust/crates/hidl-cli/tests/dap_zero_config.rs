@@ -569,28 +569,3 @@ fn extension_style_command_line_with_dap_flag() {
     c.ok("continue", json!({"threadId":1}));
     c.finish(3);
 }
-
-#[test]
-fn a_parallel_loop_shows_its_item() {
-    let text = "func main(): int {
-    let out = Buffer<int>(4);
-    par for x in 0..4 {
-        let twice = x * 2;
-        out[x] = twice + 1;
-    }
-    return out[3];
-}
-";
-    let dir = scratch("parallel", &[("main.hor", text)]);
-    let mut c = start(&dir);
-    c.ok("launch", json!({"program":dir.join("main.hor")}));
-    let set = c.ok("setBreakpoints", json!({"source":{"path":dir.join("main.hor")},"breakpoints":[{"line":5}]}));
-    assert_eq!(set["breakpoints"][0]["verified"], true, "{set}");
-    c.ok("configurationDone", json!({}));
-    for x in 0..4 {
-        c.stop("breakpoint");
-        assert_eq!((c.eval("twice"), c.eval("x")), ((x * 2).to_string(), x.to_string()));
-        c.ok("continue", json!({"threadId":1}));
-    }
-    c.finish(7);
-}

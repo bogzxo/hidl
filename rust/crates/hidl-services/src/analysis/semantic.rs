@@ -235,12 +235,18 @@ pub(super) fn extract(
         }
     }
     for frame in res.frames.iter().filter(|f| f.file == index) {
-        for b in &frame.slots {
+        for b in frame.slots.iter().filter(|b| !b.inherited) {
             let s = Symbol::new(file, ast, b.node, b.site.span);
             if ast.nodes[ast.root].children.binary_search(&b.node).is_err() {
                 model.locals.push((scopes[b.node], s.clone()));
             }
             model.links.insert(s.span.start, s);
+        }
+        for b in frame.slots.iter().filter(|b| b.inherited) {
+            let around = scopes[ast.nodes[frame.owner].children[0]];
+            let of = &res.files[b.site.file].ast;
+            let s = Symbol::new(source(b.site.file), of, b.node, b.site.span);
+            model.locals.push((around, s));
         }
     }
     model
@@ -554,7 +560,11 @@ pub(super) fn links(
         let file = files[index];
         let ast = &res.files[index].ast;
         let mut model = Model::default();
-        for binding in frames[index].iter().flat_map(|frame| &frame.slots) {
+        for binding in frames[index]
+            .iter()
+            .flat_map(|frame| &frame.slots)
+            .filter(|b| !b.inherited)
+        {
             let symbol = Symbol::new(file, ast, binding.node, binding.site.span);
             model.links.insert(symbol.span.start, symbol);
         }

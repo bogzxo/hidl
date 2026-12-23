@@ -86,6 +86,11 @@ impl Member {
         }
     }
 
+    /// Whether a script can't put anything in its place. To an event it adds a function.
+    pub fn is_shown(&self) -> bool {
+        !self.writable && self.kind != MemberKind::Event
+    }
+
     /// `(from: vec3, layer?: layer) -> Hit3D?`, or the type of a field.
     pub fn signature(&self) -> String {
         if self.kind != MemberKind::Method {
@@ -243,6 +248,45 @@ impl EngineSchema {
         let components = self.components.iter().map(|c| c.name);
         components.chain(self.shapes.iter().map(|s| s.name)).chain(self.types.iter().copied()).find(|&t| t == name)
     }
+}
+
+/// Every type the engine has and every name it puts into scope, each of them once.
+pub fn engine_types() -> &'static [&'static str] {
+    static TYPES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| {
+        let of = |schema: &'static EngineSchema| {
+            let components = schema.components.iter().map(|c| c.name);
+            components.chain(schema.shapes.iter().map(|s| s.name)).chain(schema.roots.iter().map(|r| r.name))
+        };
+        let mut types = vec!["Entity"];
+        for ty in of(&D3).chain(of(&D2)) {
+            if !types.contains(&ty) {
+                types.push(ty);
+            }
+        }
+        types
+    })
+}
+
+/// Whether some type of the engine has a member of this name that can only be read. Few names are one.
+pub fn may_be_read_only(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let fixed = |ty: &&'static str| members(ty).iter().filter(|member| member.is_shown()).map(|member| member.name);
+        let mut names: Vec<_> = engine_types().iter().flat_map(|ty| fixed(&ty)).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    });
+    names.binary_search(&name).is_ok()
+}
+
+/// What the engine puts into a value of one of the [`engine_types`]. `me` is the entity of a 2D project, `Entity` the
+/// one of a 3D project.
+pub fn members(ty: &str) -> &'static [Member] {
+    let root = |schema: &'static EngineSchema| schema.root(ty).map(|root| root.members);
+    let found = if ty == "me" { root(&D2) } else { D3.shape(ty).or_else(|| D2.shape(ty)) };
+    found.or_else(|| root(&D3)).or_else(|| root(&D2)).unwrap_or(&[])
 }
 
 /// The names only a 3D project has. A script's own names win over them.

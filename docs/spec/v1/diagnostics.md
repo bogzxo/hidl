@@ -43,7 +43,7 @@ another mistake is left out.
 | T014 | A type is missing. Only `strict` asks for it |
 | T015 | A `{ … }` without a struct. Only `strict` asks for it |
 | T016 | A value that may be `null` is used as if it were there |
-| T019 | A part of the game that doesn't exist, such as a file, a layer or a component |
+| T019 | A part of the game that doesn't exist, such as a file, a layer, a component or a member of the engine |
 | T020 | HIDL [doesn't have this yet](README.md#not-there-yet) |
 | C001 | An object that can change is given to another thread |
 | C002 | A function for another thread uses a variable from around it |
@@ -56,7 +56,7 @@ another mistake is left out.
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
-| V004 | A member of `null`, or one that doesn't exist |
+| V004 | A member of `null`, one that doesn't exist, or a change to one that can only be read |
 | V005 | Something that isn't there any more |
 | V006 | Too many steps, too deep, too much memory, or stopped from outside |
 | V007 | The computer said no, for example to a file, or a call of the engine failed |
@@ -67,13 +67,12 @@ another mistake is left out.
 
 `hidl check --perf-report` shows these. They never stop a program unless the
 [project](build.md#the-project-file) says so with `lints`. A comment behind the
-line or above it, `// hidl: allow(P005)`, silences one.
+line or above it, `// hidl: allow(P007)`, silences one.
 
 | Code | What costs time |
 | --- | --- |
 | P001 | Calculating with a value whose type isn't known |
 | P002 | A parameter without a type, although all calls give the same one |
-| P005 | A `par for` that runs one after another |
 | P006 | `freeze` in a loop |
 | P007 | A list, an object or a function is made in a loop |
 | P011 | `f32` and `f64` in one calculation |

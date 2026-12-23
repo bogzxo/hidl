@@ -45,6 +45,15 @@ impl<T> Queue<T> {
         self.wake.notify_all();
     }
 
+    /// The next work, if there is any now.
+    pub(crate) fn next(&self) -> Option<T> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .work
+            .pop_front()
+    }
+
     /// The next work. Waits for it, and is `None` when there won't be any.
     pub(crate) fn take(&self) -> Option<T> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());

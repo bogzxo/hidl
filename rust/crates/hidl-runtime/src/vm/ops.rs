@@ -173,6 +173,10 @@ impl Vm {
                 if self.is_instance(*h, id)? {
                     return Ok(());
                 }
+                if let Some(own) = self.class_of(*h) {
+                    let name = |id: u32| self.program.mir().spelled(Type::Class(id));
+                    return Err(Reason::Object { wanted: name(id), given: name(own) });
+                }
                 Type::Dynamic
             }
             Value::Object(h) if matches!(expected, Type::Enum(_)) => {
@@ -478,6 +482,10 @@ impl Vm {
                     return Err(Reason::Invalid);
                 }
             },
+            Op::IsA(class) => match get(0) {
+                Object(h) => Bool(self.is_instance(*h, *class)?),
+                _ => Bool(false),
+            },
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,
@@ -586,13 +594,13 @@ impl Vm {
                             let _ = prev_hits;
                             match found {
                                 Some(v) => v.clone(),
-                                None => return Err(Reason::Member(name.clone())),
+                                None => return Err(self.missing(*h, name)),
                             }
                         } else {
                             fields
                                 .get(name)
                                 .cloned()
-                                .ok_or_else(|| Reason::Member(name.clone()))?
+                                .ok_or_else(|| self.missing(*h, name))?
                         }
                     }
                     Value::Frozen(h) => {

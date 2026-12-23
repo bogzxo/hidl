@@ -304,8 +304,8 @@ pub enum CheckError {
     Lower(mir::LowerError),
 }
 pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&str]) -> CheckError {
-    if let mir::LowerError::Element(site, message, suggestion) = err {
-        let mut diagnostic = site.error("T010", message);
+    if let mir::LowerError::Element(site, message, suggestion, code) = err {
+        let mut diagnostic = site.error(code, message);
         match suggestion {
             Some(new) if new.contains(' ') => diagnostic = diagnostic.instead(new),
             suggestion => diagnostic.suggestion = suggestion,

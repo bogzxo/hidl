@@ -317,7 +317,7 @@ executions and allocations with those of the interpreter after each call.
 The heat of the debugger is another one. It counts how often a line was entered
 from another one, which only the machine that follows every instruction knows.
 
-**Other threads.** A `thread func` and the body of `par for` and `par map` run
+**Other threads.** A `thread func` and the function of a `par map` run
 in the code of the machine that gives the work (`WorkerPool::set_native`). The
 tier is shared, everything it works on belongs to the worker's own machine. A
 machine starts each task with nothing, so it runs the initializers the function

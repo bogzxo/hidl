@@ -1,7 +1,7 @@
 //! VM concurrency runtime: `thread func` dispatch, deterministic `TaskId`,
 //! tick-boundary delivery, `.deliver_after(Nfr)`, `within Nfr`, `all`/`race`,
 //! `cancel_owner`, time-travel replay, worker telemetry, and deterministic
-//! fixed-256-chunk `par for` / `par map` (C2, C3, C4, C5).
+//! fixed-256-chunk `par map` (C2, C3, C4, C5).
 
 use super::*;
 use crate::{
@@ -14,10 +14,8 @@ use crate::{
         TaskRecord, TaskReplayEntry, TaskStatus,
     },
 };
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, time::Duration};
+use web_time::Instant;
 
 /// Length of one frame for runs that have no host frame loop (60 Hz).
 const UNHOSTED_FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -119,16 +117,10 @@ impl Vm {
         self.cancel = cancel;
     }
 
-    /// Configure the worker isolate pool thread count (default `(cpus - 3).max(2)`).
+    /// Configure the worker isolate pool thread count (default `(cpus - 3).max(2)`). With 0 a task runs when its
+    /// results are collected, as it does in a browser.
     pub fn set_worker_threads(&mut self, threads: usize) {
-        let count = threads.max(1);
-        self.concurrency.worker_threads = count;
-        if self
-            .concurrency
-            .pool
-            .as_ref()
-            .is_some_and(|p| p.thread_count() != count)
-        {
+        if std::mem::replace(&mut self.concurrency.worker_threads, threads) != threads {
             self.concurrency.pool = None;
             self.concurrency.in_flight = 0;
         }
@@ -166,6 +158,13 @@ impl Vm {
             if self.concurrency.in_flight == 0 || start.elapsed() >= timeout {
                 break;
             }
+            self.rest();
+        }
+    }
+
+    /// Gives the workers some time. Without any there is nobody to wait for.
+    fn rest(&self) {
+        if self.concurrency.pool.as_ref().is_none_or(|pool| pool.thread_count() > 0) {
             std::thread::sleep(Duration::from_micros(200));
         }
     }
@@ -362,7 +361,7 @@ impl Vm {
 
     /// Execute a function or zero-capture worker lambda directly on this worker
     /// isolate (never re-spawns a task, and allows `f.parent.is_some()` lambdas
-    /// used by `thread (...) => ...`, `par map`, and `par for`). A fault is an
+    /// used by `thread (...) => ...` and `par map`). A fault is an
     /// error here in every profile, as whoever waits has to hear of it.
     pub(crate) fn call_worker_fn(&mut self, fn_id: FnId, args: &[Value]) -> Host<Value> {
         let all = self.program.mir().initializers.len();
@@ -1130,7 +1129,7 @@ impl Vm {
         task_ids: &[TaskId],
         timeout: Duration,
     ) -> Host<Vec<TaskId>> {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         let mut all_delivered = Vec::new();
         while start.elapsed() < timeout {
             let mut got = self.drain_completed_tasks(self.concurrency.current_tick)?;
@@ -1141,12 +1140,12 @@ impl Vm {
             {
                 break;
             }
-            std::thread::sleep(Duration::from_micros(200));
+            self.rest();
         }
         Ok(all_delivered)
     }
 
-    /// Execute `par map(list_val, fn_val)` / lowered `par for` in fixed 256-element
+    /// Execute `par map(list_val, fn_val)` in fixed 256-element
     /// chunks independent of CPU core count, producing bit-identical results across
     /// `1`, `4`, and `16` worker threads (C5).
     pub(super) fn eval_par_map(

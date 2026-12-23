@@ -9,6 +9,7 @@
 use super::*;
 use crate::plan::{Act, Check, Read};
 use crate::routes::Path;
+use hidl_compiler::gameplay::schema::may_be_read_only;
 use hidl_runtime::vm::routes::Hint;
 
 #[derive(Default)]
@@ -169,7 +170,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         unreachable!("planned as a name")
                     };
                     let value = self.given(inst.args[2], &mut at);
-                    Act::Put { name, value, hint }
+                    let shown = may_be_read_only(&name);
+                    Act::Put {
+                        name,
+                        value,
+                        hint,
+                        shown,
+                    }
                 }
                 Op::Index => {
                     let key = self.given(inst.args[1], &mut at);

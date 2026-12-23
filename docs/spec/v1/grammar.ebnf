@@ -37,7 +37,7 @@ case = name [ parameters ] ;
 class = [ 'open' | 'abstract' ] 'class' name [ generics ] [ parameters ] [ bases ] members ;
 interface = 'interface' name [ generics ] [ bases ] members ;
 extension = 'extend' type members ;
-bases = ':' type { ',' type } ;
+bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
 member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | 'event' name parameters ';' ) ;
 
@@ -55,7 +55,7 @@ statement = { annotation } ( binding | function | choice | loop | block | simple
 simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;
-loop = 'while' condition statement | [ 'par' ] 'for' iteration statement ;
+loop = 'while' condition statement | 'for' iteration statement ;
 (* Without brackets around the condition, the statement is a block. *)
 condition = '(' expression ')' | expression ;
 iteration = '(' each ')' | each ;
@@ -70,7 +70,7 @@ coalesce = either [ '??' coalesce ] ;
 either = both { '||' both } ;
 both = equality { '&&' equality } ;
 equality = comparison { ( '==' | '!=' ) comparison } ;
-comparison = range { ( '<' | '<=' | '>' | '>=' ) range } ;
+comparison = range ( { ( '<' | '<=' | '>' | '>=' ) range } | 'is' type ) ;
 range = sum [ '..' sum ] ;
 sum = product { ( '+' | '-' ) product } ;
 product = prefix { ( '*' | '/' | '%' ) prefix } ;

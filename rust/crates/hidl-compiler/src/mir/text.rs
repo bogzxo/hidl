@@ -141,6 +141,7 @@ fn opcode(op: &Op) -> String {
         Op::VariantTagEq { tag } => format!("variant.eq:{tag}"),
         Op::VariantPayload { index } => format!("variant.payload:{index}"),
         Op::GuardType(t) => format!("guardtype:{}", ty(*t)),
+        Op::IsA(class) => format!("isa:{class}"),
         Op::CallHost(id) => format!("call.host:{id}"),
         Op::Effect(s) => format!("effect:{}", encode(s)),
         Op::Record(id) => format!("record:{id}"),
@@ -222,10 +223,11 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     for cls in &m.classes {
         write!(
             s,
-            "class {} {} {}",
+            "class {} {} {} {}",
             cls.id,
             encode(&cls.name),
-            u8::from(cls.sealed)
+            u8::from(cls.sealed),
+            cls.base.map_or("-".into(), |base| base.to_string())
         )
         .unwrap();
         for (fname, fty) in &cls.fields {
@@ -276,6 +278,9 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     }
     for id in &m.thread_functions {
         writeln!(s, "thread {id}").unwrap();
+    }
+    for (id, of) in &m.twins {
+        writeln!(s, "twin {id} {of}").unwrap();
     }
     for (id, f) in m.functions.iter() {
         write!(
@@ -497,6 +502,7 @@ fn parse_op(s: &str) -> Option<Op> {
             index: x.parse().ok()?,
         },
         "guardtype" => Op::GuardType(parse_type(x)?),
+        "isa" => Op::IsA(x.parse().ok()?),
         "call.host" => Op::CallHost(x.parse().ok()?),
         "effect" => Op::Effect(decode(x)?),
         "record" => {
@@ -658,6 +664,10 @@ fn line(
                 let id = words.next()?.parse::<u32>().ok()?;
                 let name = decode(words.next()?)?;
                 let sealed = words.next()? == "1";
+                let base = match words.next()? {
+                    "-" => None,
+                    id => Some(id.parse::<u32>().ok()?),
+                };
                 let mut fields = Vec::new();
                 let mut methods = Vec::new();
                 let mut in_methods = false;
@@ -679,6 +689,7 @@ fn line(
                     fields,
                     methods,
                     sealed,
+                    base,
                 });
             }
             "enum" => {
@@ -732,6 +743,10 @@ fn line(
                 } else {
                     expect(m.cells.push(d) == Cell(number(id, 'c')?))?;
                 }
+            }
+            "twin" => {
+                let id = FnId(number(words.next()?, 'f')?);
+                m.twins.insert(id, FnId(number(words.next()?, 'f')?));
             }
             "init" => m.initializers.push(FnId(number(words.next()?, 'f')?)),
             "thread" => m

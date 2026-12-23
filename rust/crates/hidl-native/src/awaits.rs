@@ -256,6 +256,7 @@ fn reached(program: &Program, f: &Function, callee: Value) -> Reached {
                     .methods
                     .iter()
                     .find(|(n, _)| n == name)
+                && !program.mir().is_base(class)
             {
                 return Reached::One(*t);
             }

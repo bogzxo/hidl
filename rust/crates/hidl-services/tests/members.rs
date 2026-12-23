@@ -519,3 +519,80 @@ fn a_name_that_is_there_already_is_refused() {
     );
     assert!(app.rename("m.hor", at, "z").unwrap().is_some());
 }
+
+/// A class that builds on another one, with the mark in a function of its own.
+const DOG: &str = "interface Greets { func greet(): text; }
+open class Animal(name: text): Greets {
+    var steps: int = 0;
+public:
+    var age: int = 1;
+    open func speak(): text => \"...\";
+    func greet(): text => $\"{name} says {speak()}\";
+}
+class Dog(owner: text): Animal(owner) {
+public:
+    var bones = 0;
+    override func speak(): text { § }
+}
+func call(animal: Animal, dog: Dog): text => animal.speak() + dog.speak() + dog.greet();
+";
+
+#[test]
+fn a_class_has_the_members_of_the_one_below_it() {
+    let own = ["age", "bones", "greet", "owner", "speak"];
+    assert_eq!(labels(DOG, "this.|"), own);
+    assert_eq!(
+        labels(DOG, "let dog = Dog(\"Rex\"); dog.|"),
+        ["age", "bones", "greet", "speak"]
+    );
+    assert_eq!(labels(DOG, "base.|"), ["greet", "speak"]);
+    // Where `is` has said so, a name has the members of that class.
+    let asked = DOG.replace("dog.greet()", "(animal is Dog ? animal.| : 1)");
+    assert_eq!(labels(&asked, "\"\""), ["age", "bones", "greet", "speak"]);
+    // Without anything in front they are there as well.
+    let words = labels(DOG, "return |;");
+    for word in ["age", "bones", "greet", "speak", "base"] {
+        assert!(words.iter().any(|label| label == word), "{word} {words:?}");
+    }
+    assert_eq!(
+        labels(DOG, "return a|;")
+            .iter()
+            .filter(|label| *label == "age")
+            .count(),
+        1
+    );
+    let elsewhere = DOG.replace("dog.greet()", "|");
+    assert!(!labels(&elsewhere, "\"\"").contains(&"base".to_owned()));
+    let between = DOG.replace("    var bones", "    o|\n    var bones");
+    let words = labels(&between, "\"\"");
+    assert!(
+        words.contains(&"override".to_owned()) && words.contains(&"open".to_owned()),
+        "{words:?}"
+    );
+}
+
+#[test]
+fn a_replaced_function_is_renamed_in_every_class() {
+    let source = DOG.replace('§', "age += 1; this.age += 1; base.speak()");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    for (name, count) in [("speak", 6), ("age", 3), ("greet", 3)] {
+        let places = places(&source, name);
+        assert_eq!(places.len(), count);
+        for &(line, column) in &places {
+            let at = hidl_services::analysis::Position::new(line, column + 1);
+            let found = app.references("m.hor", at).unwrap();
+            assert_eq!(found.len(), count, "{name} {line}:{column} {found:?}");
+            let edit = app.rename("m.hor", at, "other").unwrap().expect("an edit");
+            assert_eq!(edit.changes["m.hor"].len(), count);
+        }
+    }
+    let call = places(&source, "dog.speak")[0];
+    let at = hidl_services::analysis::Position::new(call.0, call.1 + 5);
+    assert_eq!(app.goto("m.hor", at).unwrap().unwrap().range.start.line, 11);
+    // A name that one of the classes has already isn't free for the others.
+    let first = places(&source, "speak")[0];
+    let at = hidl_services::analysis::Position::new(first.0, first.1);
+    assert!(app.rename("m.hor", at, "bones").is_err());
+}

@@ -14,6 +14,8 @@ use std::collections::BTreeSet;
 pub struct Fields(
     pub(crate) Vec<(Text, Value)>,
     pub(crate) Option<Text>,
+    /// Of a record how many of its fields were written, of another object what it is to its host, see
+    /// [`Heap::close_object`].
     pub(crate) Option<u32>,
     pub(crate) Option<u32>,
     /// See [`Heap::written`]. Zero says nothing. With [`WATCHED`] the next write
@@ -43,7 +45,11 @@ fn same_bits(old: &Value, new: &Value) -> bool {
 
 impl Fields {
     pub fn supplied(&self) -> usize {
-        self.2.map_or(self.0.len(), |n| n as usize)
+        self.2.filter(|_| self.1.is_some()).map_or(self.0.len(), |n| n as usize)
+    }
+    /// What [`Heap::close_object`] said of this object.
+    pub fn closed(&self) -> Option<u32> {
+        self.2.filter(|_| self.1.is_none())
     }
     pub fn shape(&self) -> Option<&str> {
         self.1.as_ref().map(Text::as_str)
@@ -371,6 +377,18 @@ impl Heap {
         fields.1 = Some(identity);
         fields.2 = supplied;
         self.known.forget(h.key.slot);
+        Ok(())
+    }
+    /// Notes that a script gives this object no new names. `kind` is up to the host.
+    pub fn close_object(&mut self, h: Handle<Object>, kind: u32) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Object, h.key)?;
+        let fields = &mut self.state.slabs.objects[row].data;
+        if fields.1.is_some() {
+            return Err(Trap::ReadOnlyRecord);
+        }
+        fields.2 = Some(kind);
+        let before = std::mem::take(&mut fields.4);
+        self.touch(before, h.key);
         Ok(())
     }
     /// A logical cap on table slots, live rows, entries and string/vector storage.
@@ -972,6 +990,8 @@ impl Heap {
     ) -> Result<Handle<Object>, Trap> {
         let mut fields = self.object(object)?.clone();
         fields.4 = 0;
+        // The copy is the script's own.
+        fields.2 = fields.2.filter(|_| fields.1.is_some());
         let mut place = 0..;
         let mut field = |value: &Value| {
             place.next().is_some_and(|n| n < declared) || !matches!(value, Value::Closure(_))

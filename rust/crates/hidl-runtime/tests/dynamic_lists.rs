@@ -190,7 +190,7 @@ fn a_worker_takes_values_of_every_declared_type() {
 struct Piece { heights: Buffer<int>, spec: Spec }
 thread func piece(spec: Spec): Piece {
     var heights: Buffer<int> = Buffer<int>(spec.width);
-    par for x in 0..spec.width { heights[x] = x * spec.width + spec.seeds[0]; }
+    for x in 0..spec.width { heights[x] = x * spec.width + spec.seeds[0]; }
     Piece { heights: heights, spec: spec }
 }
 thread func named(m: map<text, int>): int => m["a"];

@@ -340,6 +340,32 @@ impl Finding {
         Some(Self { span, code: "P007", message, suggestion: Some(new.into()) })
     }
 
+    /// The member `name` that something of the type `ty` doesn't have. It is called `what`, as far as that tells more
+    /// than its type.
+    pub fn missing_member<'a>(
+        what: &str,
+        ty: &str,
+        name: &str,
+        names: impl Iterator<Item = &'a str> + Clone,
+    ) -> Self {
+        let span = Span::default();
+        if let Some(new) = schema::renamed(ty.trim_end_matches('?'), name)
+            && names.clone().any(|name| name == new)
+        {
+            let message = format!("{what} has no '{name}', it is called '{new}'.");
+            return Self { span, code: "P007", message, suggestion: Some(new.into()) };
+        }
+        Self::unknown(span, "T019", format!("{what} has no member '{name}'."), name, names)
+    }
+
+    /// The whole message, for where nothing stands beside it.
+    pub fn full(self) -> String {
+        match self.suggestion {
+            Some(new) if self.code == "T019" => format!("{} Did you mean '{new}'?", self.message),
+            _ => self.message,
+        }
+    }
+
     /// With the nearest of `names` as a suggestion, or all of them if they are few.
     pub(crate) fn unknown<'a>(
         span: Span,
@@ -833,7 +859,8 @@ impl<'a> Checker<'a> {
             self.error(span, "T016", format!("Nullable value '{what}' must be null-checked before member access"));
         }
         let members = if self.flat {
-            D2.shape(of.name()).or_else(|| D2.root(of.name()).map(|root| root.members))
+            let ty = if of.name().trim_end_matches('?') == "Entity" { "me" } else { of.name() };
+            D2.shape(ty).or_else(|| D2.root(ty).map(|root| root.members))
         } else {
             members_of(of.name()).or_else(|| D3.root(of.name()).map(|root| root.members))
         };
@@ -873,8 +900,10 @@ impl<'a> Checker<'a> {
             // An entity from a query has components nobody knows here.
             Ty::Value(ref ty) => (None, ty.trim_end_matches('?') == "Entity"),
         };
-        if renamed.is_some() {
-            self.findings.extend(renamed);
+        if let Some(mut finding) = renamed {
+            let new = finding.suggestion.as_deref().unwrap_or("");
+            finding.message = format!("'{}' has no '{name}', it is called '{new}'.", self.spelled(receiver));
+            self.findings.push(finding);
             return None;
         }
         let lanes: &[&str] = match of.name() {
@@ -906,9 +935,6 @@ impl<'a> Checker<'a> {
                 });
             }
         } else if open || (members.is_none() && children.is_none_or(BTreeMap::is_empty)) {
-            return None;
-        }
-        if self.flat && D2.component(of.name()).is_none() {
             return None;
         }
         let what = self.spelled(receiver);

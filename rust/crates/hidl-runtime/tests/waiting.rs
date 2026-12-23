@@ -5,6 +5,7 @@ use loom::{
     thread,
 };
 #[path = "../src/pool/queue.rs"]
+#[allow(dead_code)]
 mod queue;
 use queue::{Parts, Queue};
 

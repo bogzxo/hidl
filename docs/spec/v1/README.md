@@ -18,8 +18,6 @@ exactly happens, you are right here.
 
 HIDL says so in one sentence (T010 or T020) if you write one of these.
 
-- What a class takes over from its base class, and an object of a class in the
-  place of one of its base class. Abstract functions and interfaces work.
 - Values for parameters of plain functions that are left out. Parameters of
   classes can have them.
 - Functions in a struct.

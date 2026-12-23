@@ -422,8 +422,12 @@ impl Vm {
         let Some(renewal) = program.renewals().iter().find(|r| r.make == make) else {
             return Ok(None);
         };
-        let tag = CLASS_TAG | renewal.class;
-        if self.heap.object(object)?.variant_tag() != Some(tag) || args.len() != renewal.arguments {
+        let tag = self.heap.object(object)?.variant_tag().filter(|tag| tag & CLASS_TAG != 0);
+        // It may be an object of a class that builds on this one.
+        let Some(own) = tag.map(|tag| tag & !CLASS_TAG).filter(|&own| program.mir().is_a(own, renewal.class)) else {
+            return Ok(None);
+        };
+        if args.len() != renewal.arguments {
             return Ok(None);
         }
         let layout = |program: &Program, name: &str| {
@@ -449,7 +453,8 @@ impl Vm {
                 }
             }
         }
-        args.push(Value::Object(self.heap.copy_object(object, new.fields.len())?));
+        let declared = program.classes()[own as usize].fields.len();
+        args.push(Value::Object(self.heap.copy_object(object, declared)?));
         Ok(Some((renewal.renew, args)))
     }
 
@@ -474,11 +479,16 @@ impl Vm {
             let Row::Live(row) = slab.entry(index) else {
                 continue;
             };
-            let class = |r: &&&hidl_compiler::mir::Renewal| row.data.3 == Some(CLASS_TAG | r.class);
-            if live[row.slot as usize]
-                && let Some(renewal) = renewals.iter().find(class)
-            {
-                objects.push((self.heap.state.table.handle::<Object>(row.slot), *renewal));
+            let Some(tag) = row.data.3.filter(|tag| live[row.slot as usize] && tag & CLASS_TAG != 0) else {
+                continue;
+            };
+            // What a class builds on comes first, as when an object is made.
+            let mut line: Vec<u32> = program.mir().line(tag & !CLASS_TAG).collect();
+            line.reverse();
+            for class in line {
+                if let Some(renewal) = renewals.iter().find(|r| r.class == class) {
+                    objects.push((self.heap.state.table.handle::<Object>(row.slot), *renewal));
+                }
             }
         }
         // It is no part of a tick.
@@ -623,13 +633,16 @@ impl Vm {
             let had = had.map_or(vec![], |c| c.fields.clone());
             let renewals = self.program.renewals().iter();
             let gained: Vec<&String> =
-                renewals.filter(|r| r.class == class.id).flat_map(|r| &r.gained).collect();
+                renewals.filter(|r| self.program.mir().is_a(class.id, r.class)).flat_map(|r| &r.gained).collect();
             let new = |name: &str| {
                 !had.iter().any(|(old, _)| old == name) || gained.iter().any(|new| *new == name)
             };
             class.fields.iter().map(|(name, ty)| (name.clone(), *ty, new(name))).collect()
         });
+        // Which function an object has under a name, where one class replaces that of another.
+        let methods = class(&self.program, fresh).filter(|class| class.base.is_some()).map_or(vec![], |c| c.methods);
         let given: Vec<(Text, Value)> = self.heap.object(fresh)?.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let tag = self.heap.object(object)?.variant_tag();
         let mut cells = vec![];
         for (key, value) in given {
             let name = key.as_str();
@@ -650,6 +663,16 @@ impl Vm {
                 }
                 continue;
             }
+            if let Some((_, right)) = methods.iter().find(|(method, _)| method == name)
+                && let (Some(Value::Closure(old)), Value::Closure(new)) = (&held, &value)
+            {
+                let right = self.program.function_slot(*right);
+                let [old, new] = [self.heap.closure(*old)?.function, self.heap.closure(*new)?.function];
+                if old != right && new == right {
+                    self.heap.set_field(object, name, value)?;
+                    continue;
+                }
+            }
             let declared = fields.iter().find(|(field, ..)| field == name);
             let kept = match (held, declared) {
                 (None, _) | (_, Some((_, _, true))) => None,
@@ -661,6 +684,10 @@ impl Vm {
                 (Some(_), None) => None,
             };
             self.heap.set_field(object, name, kept.unwrap_or(value))?;
+        }
+        // All of it is what its class has, so it is still one of that.
+        if let Some(tag) = tag {
+            self.heap.set_variant_tag(object, tag)?;
         }
         // One cell holds `this` for all methods of an object.
         for cell in cells {

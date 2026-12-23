@@ -917,7 +917,7 @@ impl Vm {
             Op::Member(name) => match reg(0) {
                 Value::Object(h) => match self.heap.object(*h)?.get(name) {
                     Some(value) => value.clone(),
-                    None => return Err(Reason::Member(name.clone())),
+                    None => return Err(self.missing(*h, name)),
                 },
                 &Value::Frozen(h) => self.frozen_member(h, name)?,
                 other => {

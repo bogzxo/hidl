@@ -269,6 +269,7 @@ pub(crate) fn plan(
             "V002" => {
                 let ty = |fact| match case.fact(fact) {
                     Some("int") => Type::Int,
+                    Some("null") => Type::Null,
                     Some("f32") => Type::F32,
                     Some("float") => Type::F64,
                     Some("text") => Type::Str,

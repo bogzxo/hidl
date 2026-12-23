@@ -122,7 +122,8 @@ behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int 
     func not_a_function() => me.place.at();
     func deep(n: int): int { let keep = me.body; if (n == 0) return keep.left; this.deep(n - 1) + 1 }
     func grown() {
-        me.extra = 1;
+        this.seen = new { one: 1 };
+        this.seen.extra = 1;
         let before = this.count;
         me.body.leave_floor();
         this.count - before

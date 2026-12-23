@@ -285,7 +285,7 @@ fn faults_name_the_same_place() {
     let seen = check(&tiers(), &calls);
     for (seen, reason) in seen[1..]
         .iter()
-        .zip(["Member(\"nowhere\")", "", "Boundary", "Invalid"])
+        .zip(["no member 'nowhere'", "", "Boundary", "Invalid"])
     {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }

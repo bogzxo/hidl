@@ -1066,6 +1066,7 @@ dependencies = [
  "hidl-std",
  "hidl-syntax",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -1122,6 +1123,7 @@ dependencies = [
  "hidl-native",
  "libm",
  "loom",
+ "web-time",
 ]
 
 [[package]]
@@ -1171,6 +1173,7 @@ dependencies = [
  "ureq",
  "uuid",
  "walkdir",
+ "web-time",
  "webpki-roots",
  "winit",
  "zip",

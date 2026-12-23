@@ -42,6 +42,10 @@ impl Body<'_, '_, '_> {
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
             (t, Type::Dynamic) if t.public() => Op::Box,
+            (Type::Class(id), Type::Class(base)) if self.cx.module.is_a(id, base) => {
+                let boxed = self.emit(Op::Box, &[v], Type::Dynamic, s)?;
+                return self.emit(Op::Guard, &[boxed], ty, s);
+            }
             (from, want) => return self.not_a(want, from, s),
         };
         self.emit(op, &[v], ty, s)
@@ -395,12 +399,7 @@ impl Body<'_, '_, '_> {
     }
     /// Where a class declares a field.
     pub(super) fn field_node(&self, class: u32, name: &str) -> Option<(usize, NodeId)> {
-        let mut ids = self.cx.class_ids.iter();
-        let (&(file, node), _) = ids.find(|(_, id)| **id == class)?;
-        let source = &self.cx.res.files[file];
-        let nodes = &source.ast.nodes;
-        let named = |&&c: &&NodeId| nodes[c].name.and_then(|s| s.text(source.source)) == Some(name);
-        nodes[node].children.iter().find(named).map(|&c| (file, c))
+        self.cx.declared(class, name)
     }
     fn field_present(&mut self, value: Value, class: u32, name: &str) {
         if self.builder.ty(value) == Ok(Type::Dynamic)
@@ -855,10 +854,11 @@ impl Body<'_, '_, '_> {
                 break;
             }
             if ast.nodes[id].kind == N::Member
-                && ast.nodes[ast.nodes[id].children[0]]
+                && (ast.nodes[ast.nodes[id].children[0]]
                     .span
                     .text(self.file.source)
                     == Some("this")
+                    || self.is_base(ast.nodes[id].children[0]))
             {
                 break;
             }
@@ -1276,6 +1276,7 @@ impl Body<'_, '_, '_> {
                 continue;
             }
             if n.kind == N::Member {
+                self.engine_member(n, false)?;
                 self.known_member(recv_ty, n)?;
                 if let (Type::Class(class), Some(name)) = (recv_ty, n.name.and_then(|s| s.text(self.file.source))) {
                     method = self.method_takes(class, name);
@@ -1511,6 +1512,7 @@ impl Body<'_, '_, '_> {
                         self.field_present(value, cid, name);
                         value
                     } else {
+                        self.engine_member(n, false)?;
                         self.known_member(self.builder.ty(receiver)?, n)?;
                         let receiver = self.coerce(receiver, Type::Dynamic, s)?;
                         self.emit(Op::Member(name.to_owned()), &[receiver], Type::Dynamic, s)?
@@ -1602,6 +1604,10 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Str(word.into()), &[], Type::Str, s)?
             }
             N::Name if s.text(self.file.source) == Some("this") => self.this_value(s)?,
+            N::Member if self.is_base(c[0]) => self.of_base(n, s)?,
+            N::Name if self.is_base(id) => {
+                return self.refuse(s, "`base` stands in front of a function, as in `base.name()`.".into());
+            }
             N::Name
                 if self.target(id).is_err()
                     && self.receiver_cell.is_some()
@@ -1812,7 +1818,8 @@ impl Body<'_, '_, '_> {
             }
             N::Name => {
                 if let Ok(slot) = self.target(id) {
-                    self.read(slot, s)?
+                    let value = self.read(slot, s)?;
+                    self.narrowed(id, value)?
                 } else {
                     let name = s.text(self.file.source).unwrap_or("").to_owned();
                     // Where an enum is expected, a bare name is one of its cases.
@@ -1848,6 +1855,38 @@ impl Body<'_, '_, '_> {
             )?,
             N::Object => self.object(c[0], expected, s)?,
             N::Slice => self.slice(c, s)?,
+            N::Is => {
+                let written = ast.nodes[c[1]].span.text(self.file.source).unwrap_or("").trim().to_owned();
+                if written == "null" {
+                    let at = ast.nodes[c[1]].span;
+                    return self.refuse(at, "`is` asks for a class. Write `== null`.".into());
+                }
+                let target = annotation(
+                    &mut self.cx.module,
+                    self.cx.shapes,
+                    &self.cx.items,
+                    self.index,
+                    self.file,
+                    id,
+                );
+                let Ok(Some(Type::Class(wanted))) = target else {
+                    let at = ast.nodes[c[1]].span;
+                    let message = format!("`is` asks for a class, and {written} is none. For the cases of an enum or a union there is `match`.");
+                    return self.refuse(at, message);
+                };
+                let value = self.expr(c[0], None)?;
+                let from = self.builder.ty(value)?;
+                match from {
+                    Type::Dynamic => {}
+                    Type::Class(own) if self.cx.module.is_a(own, wanted) || self.cx.module.is_a(wanted, own) => {}
+                    _ => {
+                        let from = self.spelled(from);
+                        return self.refuse(s, format!("{from} is never a {written}, so there is nothing to ask."));
+                    }
+                }
+                let value = self.coerce(value, Type::Dynamic, s)?;
+                self.emit(Op::IsA(wanted), &[value], Type::Bool, s)?
+            }
             N::Cast => {
                 let target = annotation(
                     &mut self.cx.module,
@@ -1868,6 +1907,13 @@ impl Body<'_, '_, '_> {
                     self.emit(Op::CastNum, &[value], target, s)?
                 } else if from == Type::Dynamic {
                     self.coerce(value, target, s)?
+                } else if let (Type::Class(id), Type::Class(wanted)) = (from, target) {
+                    if !self.cx.module.is_a(id, wanted) && !self.cx.module.is_a(wanted, id) {
+                        let (id, wanted) = (self.spelled(from), self.spelled(target));
+                        return self.refuse(s, format!("{id} is never a {wanted}, neither builds on the other."));
+                    }
+                    let boxed = self.emit(Op::Box, &[value], Type::Dynamic, s)?;
+                    self.emit(Op::Guard, &[boxed], target, s)?
                 } else {
                     return Err("only dynamic guard casts supported");
                 }

@@ -56,7 +56,7 @@ The entity this behaviour is on.
 | `name` | text | What the document calls it. |
 | `tag` | tag | One of the `tags` of `project.hor`. |
 | `layer` | layer | One of the `layers` of `project.hor`. |
-| `id` | int | A number no other entity has. |
+| `id` | int | Only to read. A number no other entity has. |
 | `pose` | Pose | Its place, rotation and scale in one. |
 
 ### `nodes`

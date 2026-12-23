@@ -602,3 +602,46 @@ fn a_request_interrupts_an_endless_loop() {
         assert_eq!(s.stopped().unwrap()["reason"], "step");
     }
 }
+
+/// The line of a class that another one builds on stops for an object of either, and so do its functions.
+#[test]
+fn a_breakpoint_in_a_class_counts_for_the_ones_above_it() {
+    const SOURCE: &str = "open class Animal(name: text) {
+  var legs = name.length + 1;
+  open func walk(): int => legs;
+}
+class Dog(name: text): Animal(name) {
+  var bones = legs + 1;
+  override func walk(): int => base.walk() + bones;
+}
+func main(): int {
+  let one = Animal(\"it\");
+  let dog = Dog(\"rex\");
+  return dog.walk();
+}
+";
+    for compiled in [false, true] {
+        let mut s = Session::new(SOURCE, compiled);
+        s.request("initialize", json!({}));
+        s.request("launch", json!({}));
+        let lines = json!([{"line":2}, {"line":3}, {"line":6}]);
+        s.request("setBreakpoints", json!({"source":{"path":PATH},"breakpoints":lines}));
+        s.request("configurationDone", json!({}));
+        let mut seen = vec![];
+        while s.stopped().is_some() {
+            let trace = s.request("stackTrace", json!({"threadId":1}));
+            let frames = trace["body"]["stackFrames"].as_array().unwrap().iter();
+            seen.push(frames.map(|f| format!("{} {}", f["name"].as_str().unwrap(), f["line"])).collect::<Vec<_>>().join(", "));
+            s.request("continue", json!({"threadId":1}));
+        }
+        assert_eq!(seen, [
+            // A function on one line is put into the object there.
+            "Animal 3, main 10",
+            "Animal 2, main 10",
+            "Animal 3, Dog 5, main 11",
+            "Animal 2, Dog 5, main 11",
+            "Dog 6, main 11",
+            "Animal.walk 3, Dog.walk 7, main 12",
+        ]);
+    }
+}

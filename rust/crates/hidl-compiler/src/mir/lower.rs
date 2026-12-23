@@ -19,8 +19,9 @@ pub enum LowerError {
     Resolution(Site),
     Unsupported(Site, &'static str),
     /// A value of the wrong type for a typed list, or a name its receiver does
-    /// not have: the message to show, and what to write in place of the site.
-    Element(Site, String, Option<String>),
+    /// not have: the message to show, what to write in place of the site, and
+    /// the code of it.
+    Element(Site, String, Option<String>, &'static str),
     Invalid(VerifyError),
 }
 type Result<T> = std::result::Result<T, &'static str>;
@@ -31,8 +32,8 @@ struct Items {
     /// Files checked under `typing: checked` or `strict`. The others keep the
     /// dynamic behaviour of every list `Element::parse` has no name for.
     typed: Vec<bool>,
-    /// Classes whose instances are fully described by their layout: no
-    /// subclass can stand in, and the host adds no members of its own.
+    /// Classes whose instances are described by their layout. The host adds
+    /// members of its own to the others.
     classes: BTreeSet<u32>,
 }
 impl Items {
@@ -63,6 +64,8 @@ struct Context<'r, 's> {
     items: Items,
     /// Set together with the "element type" error.
     mismatch: Option<String>,
+    /// The code of `mismatch`.
+    code: &'static str,
     /// What to write instead of the source `mismatch` is about.
     suggestion: Option<String>,
     starts: Vec<crate::bytecode::InitRange>,
@@ -85,6 +88,10 @@ struct Context<'r, 's> {
     known: BTreeSet<FnId>,
     inferring: BTreeSet<FnId>,
     class_cells: BTreeMap<FnId, Cell>,
+    /// What gives an object of a class that builds on this one what it has from there.
+    begins: BTreeMap<FnId, FnId>,
+    /// The functions that a class calls with `base.`, and the class that has them.
+    called: BTreeSet<(u32, String)>,
     extensions: BTreeMap<FnId, Vec<FnId>>,
     extension_receivers: BTreeMap<FnId, Cell>,
     active_defaults: BTreeSet<(usize, NodeId)>,
@@ -92,12 +99,13 @@ struct Context<'r, 's> {
     conversions: BTreeMap<u32, FnId>,
     thread_functions: BTreeSet<FnId>,
     par_loop_id: u32,
-    warnings: Vec<crate::Diagnostic>,
     class_ids: BTreeMap<(usize, NodeId), u32>,
     class_fn_to_id: BTreeMap<FnId, u32>,
     class_events: BTreeMap<u32, BTreeSet<String>>,
     /// What a declaration with a `?` holds when it is not null.
     present: BTreeMap<(usize, NodeId), Option<Type>>,
+    /// What the `is` of each file say about names.
+    narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -108,6 +116,22 @@ impl Context<'_, '_> {
         if !name.is_empty() && !self.module.host_functions.iter().any(|n| n == name) {
             self.module.host_functions.push(name.to_owned());
         }
+    }
+
+    /// Where a class is declared.
+    pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
+        self.class_ids.iter().find(|(_, id)| **id == class).map(|(&place, _)| place)
+    }
+
+    /// The member of this name that a class declares, or the nearest one below it.
+    pub(super) fn declared(&self, class: u32, name: &str) -> Option<(usize, NodeId)> {
+        self.module.line(class).find_map(|class| {
+            let (file, node) = self.class_place(class)?;
+            let source = &self.res.files[file];
+            let nodes = &source.ast.nodes;
+            let named = |&&c: &&NodeId| nodes[c].name.and_then(|s| s.text(source.source)) == Some(name);
+            nodes[node].children.iter().find(named).map(|&c| (file, c))
+        })
     }
 
     pub(super) fn class_field_slot(&self, class_id: u32, name: &str) -> Option<(u16, Type)> {
@@ -152,11 +176,11 @@ impl Context<'_, '_> {
                     N::Class => {
                         let cid = self.module.classes.len() as u32;
                         let can_be_built_on = ["open", "abstract"];
-                        let sealed = !can_be_built_on.iter().any(|w| crate::absent::has_word(&file.ast, n, w));
+                        let sealed = !can_be_built_on.iter().any(|w| crate::bases::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
-                        } else if sealed {
+                        } else {
                             self.items.classes.insert(cid);
                         }
                         self.module.classes.push(ClassLayout {
@@ -165,6 +189,7 @@ impl Context<'_, '_> {
                             fields: Vec::new(),
                             methods: Vec::new(),
                             sealed,
+                            base: None,
                         });
                     }
                     N::Enum | N::Union => {
@@ -179,6 +204,11 @@ impl Context<'_, '_> {
                     _ => {}
                 }
             }
+        }
+
+        for (&place, &id) in &self.class_ids {
+            let base = crate::bases::chain(&self.res.files, place).first().copied();
+            self.module.classes[id as usize].base = base.and_then(|base| self.class_ids.get(&base)).copied();
         }
 
         // Pass 2: populate field layouts, event sets, and enum variant tags/payload types.
@@ -297,6 +327,19 @@ impl Context<'_, '_> {
                 }
             }
         }
+        // The slots of a class begin with those of the one it builds on, so code for that one fits both.
+        let own: Vec<_> = self.module.classes.iter().map(|class| class.fields.clone()).collect();
+        let events = self.class_events.clone();
+        for id in 0..own.len() as u32 {
+            let below: Vec<u32> = self.module.line(id).skip(1).collect();
+            for &base in &below {
+                let fields = own[base as usize].iter().cloned();
+                self.module.classes[id as usize].fields.splice(0..0, fields);
+                if let Some(events) = events.get(&base) {
+                    self.class_events.entry(id).or_default().extend(events.iter().cloned());
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -332,7 +375,6 @@ pub(crate) fn lower_symbols(
         Module,
         Option<crate::bytecode::Symbols>,
         crate::bytecode::Names,
-        Vec<crate::Diagnostic>,
     ),
     LowerError,
 > {
@@ -361,6 +403,7 @@ pub(crate) fn lower_symbols(
             classes: BTreeSet::new(),
         },
         mismatch: None,
+        code: "T010",
         suggestion: None,
         starts: vec![],
         constructors: vec![],
@@ -384,6 +427,8 @@ pub(crate) fn lower_symbols(
         known: BTreeSet::new(),
         inferring: BTreeSet::new(),
         class_cells: BTreeMap::new(),
+        begins: BTreeMap::new(),
+        called: BTreeSet::new(),
         extensions: BTreeMap::new(),
         extension_receivers: BTreeMap::new(),
         active_defaults: BTreeSet::new(),
@@ -391,11 +436,11 @@ pub(crate) fn lower_symbols(
         conversions: BTreeMap::new(),
         thread_functions: BTreeSet::new(),
         par_loop_id: 0,
-        warnings: Vec::new(),
         class_ids: BTreeMap::new(),
         class_fn_to_id: BTreeMap::new(),
         class_events: BTreeMap::new(),
         present: BTreeMap::new(),
+        narrowings: BTreeMap::new(),
         behaviours: BTreeSet::new(),
         enum_ids: BTreeMap::new(),
     };
@@ -407,7 +452,7 @@ pub(crate) fn lower_symbols(
         .collect();
     if let Err(reason) = cx.build() {
         return Err(match cx.mismatch.take() {
-            Some(message) => LowerError::Element(cx.site, message, cx.suggestion.take()),
+            Some(message) => LowerError::Element(cx.site, message, cx.suggestion.take(), cx.code),
             None => LowerError::Unsupported(cx.site, reason),
         });
     }
@@ -448,7 +493,7 @@ pub(crate) fn lower_symbols(
         cells: cell_names,
         constructors: cx.constructors,
     };
-    Ok((cx.module, cx.symbols, names, cx.warnings))
+    Ok((cx.module, cx.symbols, names))
 }
 
 /// The only item. A name two modules declare stays dynamic here: the
@@ -688,7 +733,7 @@ impl Context<'_, '_> {
                 span: node.span,
             };
             self.owners.insert((frame.file, frame.owner), id);
-            for (index, b) in frame.slots.iter().enumerate() {
+            for (index, b) in frame.slots.iter().enumerate().filter(|(_, b)| !b.inherited) {
                 self.slots
                     .insert((frame.file, b.node), Slot { frame: i, index });
             }
@@ -805,6 +850,7 @@ impl Context<'_, '_> {
             self.module.functions.push(f);
         }
         self.link_class_extensions();
+        self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
             self.module.initializers.push(id);
@@ -955,7 +1001,10 @@ impl Context<'_, '_> {
                 && let Some(&last) = node.children.last()
             {
                 let end = &file.ast.nodes[last];
-                exit = if end.kind == N::Block {
+                exit = if node.kind == N::Class {
+                    // The bracket behind its members.
+                    Span { start: node.span.end.saturating_sub(1), end: node.span.end }
+                } else if end.kind == N::Block {
                     end.children
                         .last()
                         .map(|&id| &file.ast.nodes[id])
@@ -1204,9 +1253,8 @@ impl Body<'_, '_, '_> {
     fn read(&mut self, slot: Slot, s: Span) -> Result<Value> {
         let value = self.read_slot(slot, s)?;
         if self.builder.ty(value)? == Type::Dynamic {
-            let file = self.cx.res.frames[slot.frame].file;
-            let node = self.cx.res.binding(slot).node;
-            self.declared_present(value, file, node);
+            let binding = self.cx.res.binding(slot);
+            self.declared_present(value, binding.site.file, binding.node);
         }
         Ok(value)
     }
@@ -1443,9 +1491,6 @@ impl Body<'_, '_, '_> {
                 }
             }
             N::For => {
-                if node.operator.and_then(|s| s.text(self.file.source)) == Some("par") {
-                    return self.par_for(c, s);
-                }
                 let pattern = &ast.nodes[c[0]];
                 let range = &ast.nodes[c[1]];
                 if range.kind != N::Range {
@@ -1512,162 +1557,6 @@ impl Body<'_, '_, '_> {
             }
             _ => return Err("unsupported statement or declaration"),
         }
-        Ok(())
-    }
-    fn par_for(&mut self, c: &[NodeId], s: Span) -> Result<()> {
-        let ast = &self.file.ast;
-        let pattern = c[0];
-        let iter_node = &ast.nodes[c[1]];
-        let body_node_id = c[2];
-        let body_span = ast.nodes[body_node_id].span;
-        let iter_slot = *self
-            .cx
-            .slots
-            .get(&(self.index, pattern))
-            .ok_or("missing iteration slot")?;
-        // Check if the `par for` body references outer local slots (e.g. loop-carried
-        // accumulators like `dx += ...; out.push(...)`). Pure bodies dispatch across
-        // deterministic 256-element chunks on the worker pool (`Op::ParMap`).
-        let mut captures_outer = false;
-        let mut stack = vec![body_node_id];
-        while let Some(nid) = stack.pop() {
-            if let Some(&slot) = self.cx.refs.get(&(self.index, nid))
-                && slot != iter_slot
-                && self.locals.contains_key(&slot)
-            {
-                captures_outer = true;
-                break;
-            }
-            for &ch in &ast.nodes[nid].children {
-                stack.push(ch);
-            }
-        }
-        if captures_outer && iter_node.kind == N::Range {
-            let site = Site {
-                file: self.index,
-                span: s,
-            };
-            self.cx.warnings.push(
-                site.warning(
-                    "P005",
-                    "`par for` captures an outer local variable and falls back to a sequential loop",
-                )
-                .mark_hot()
-                .with_cost("runs serially on 1 thread instead of worker pool")
-                .with_help(
-                    "Let `par map` work out the values, or write a plain `for`.",
-                ),
-            );
-            let start = self.expr(iter_node.children[0], Some(Type::Int))?;
-            let bound = self.expr(iter_node.children[1], Some(Type::Int))?;
-            let cursor = self.builder.var(Type::Int);
-            self.builder.write(self.here()?, cursor, start)?;
-            let head = self.builder.block();
-            let body = self.builder.block();
-            let exit = self.builder.block();
-            self.jump(head, &[], s)?;
-            self.current = Some(head);
-            let i = self.builder.read(head, cursor)?;
-            self.record_local(iter_slot, i)?;
-            let test = self.binary("<", i, bound, iter_node.span)?;
-            self.branch(test, body, exit, iter_node.span)?;
-            self.enter(body)?;
-            self.bind(iter_slot, i, ast.nodes[pattern].span)?;
-            let one = self.emit(Op::Int(1), &[], Type::Int, iter_node.span)?;
-            let next = self.binary("+", i, one, iter_node.span)?;
-            self.builder.write(body, cursor, next)?;
-            self.loops.push((head, exit));
-            self.statement(body_node_id)?;
-            self.loops.pop();
-            if self.current.is_some() {
-                self.jump(head, &[], s)?;
-            }
-            self.builder.seal(head)?;
-            self.enter(exit)?;
-            return Ok(());
-        }
-        // Materialize the input list (`a..b` range or list expression).
-        let list_val = if iter_node.kind == N::Range {
-            let start = self.expr(iter_node.children[0], Some(Type::Int))?;
-            let bound = self.expr(iter_node.children[1], Some(Type::Int))?;
-            let list = self.emit(Op::List, &[], Type::Dynamic, iter_node.span)?;
-            let cursor = self.builder.var(Type::Int);
-            self.builder.write(self.here()?, cursor, start)?;
-            let head = self.builder.block();
-            let body = self.builder.block();
-            let exit = self.builder.block();
-            self.jump(head, &[], s)?;
-            self.current = Some(head);
-            let i = self.builder.read(head, cursor)?;
-            let test = self.binary("<", i, bound, iter_node.span)?;
-            self.branch(test, body, exit, iter_node.span)?;
-            self.enter(body)?;
-            let boxed = self.coerce(i, Type::Dynamic, iter_node.span)?;
-            self.emit(Op::Push, &[list, boxed], Type::Unit, iter_node.span)?;
-            let one = self.emit(Op::Int(1), &[], Type::Int, iter_node.span)?;
-            let next = self.binary("+", i, one, iter_node.span)?;
-            self.builder.write(body, cursor, next)?;
-            self.jump(head, &[], s)?;
-            self.builder.seal(head)?;
-            self.enter(exit)?;
-            list
-        } else {
-            self.expr(c[1], Some(Type::Dynamic))?
-        };
-        // Lower the `par for` body as a child function `(elem: Dynamic) -> Dynamic`
-        // executed in deterministic fixed 256-element chunks on the worker pool.
-        let mut child = Function::new("<par_for>", Source(self.index as u32), body_span);
-        child.parent = Some(self.id);
-        child.params = vec![Type::Dynamic];
-        child.result = Type::Dynamic;
-        let child_id = self.cx.module.functions.push(child.clone());
-        self.cx.known.insert(child_id);
-        let child_builder = Builder::new(child)?;
-        let entry = Block(0);
-        let param_v = child_builder.function().blocks[entry].params[0];
-        let mut locals = BTreeMap::new();
-        let mut child_body = Body {
-            implicit: None,
-            receiver_cell: None,
-            receivers: vec![],
-            cx: self.cx,
-            file: self.file,
-            index: self.index,
-            id: child_id,
-            builder: child_builder,
-            current: Some(entry),
-            locals: BTreeMap::new(),
-            loops: vec![],
-            result: Some(Type::Dynamic),
-            present: BTreeMap::new(),
-            tuples: BTreeMap::new(),
-        };
-        let var = child_body.builder.var(Type::Dynamic);
-        child_body.builder.write(entry, var, param_v)?;
-        locals.insert(iter_slot, Place::Ssa(var));
-        child_body.locals = locals;
-        let tail = if ast.nodes[body_node_id].kind == N::Block {
-            child_body.statements(&ast.nodes[body_node_id].children, true)?
-        } else {
-            Some(child_body.expr(body_node_id, Some(Type::Dynamic))?)
-        };
-        if child_body.current.is_some() {
-            let ret = match tail {
-                Some(v) => child_body.coerce(v, Type::Dynamic, body_span)?,
-                None => {
-                    let n = child_body.emit(Op::Null, &[], Type::Null, body_span)?;
-                    child_body.coerce(n, Type::Dynamic, body_span)?
-                }
-            };
-            child_body.end(Term::Return(Some(ret)), body_span)?;
-        }
-        let finished = child_body.finish()?;
-        self.cx.module.functions[child_id] = finished;
-        let closure = self.emit(Op::Closure(child_id), &[], Type::Func(child_id), s)?;
-        let closure_dyn = self.coerce(closure, Type::Dynamic, s)?;
-        let loop_id = self.cx.par_loop_id;
-        self.cx.par_loop_id = self.cx.par_loop_id.wrapping_add(1);
-        self.emit(Op::ParMap(loop_id), &[list_val, closure_dyn], Type::Dynamic, s)?;
         Ok(())
     }
     fn assign(&mut self, id: NodeId) -> Result<()> {

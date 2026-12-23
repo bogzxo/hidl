@@ -145,6 +145,11 @@ const WORDS: &[Word] = &[
         "Makes the value one of another type, as in `count as float`.",
     ),
     (
+        "is",
+        &[Place::After],
+        "Whether an object is one of a class. Inside of `if animal is Dog { }` the name is a `Dog`.",
+    ),
+    (
         "with",
         &[Place::After],
         "A copy with some fields changed, as in `item with { worth: 2 }`.",
@@ -154,7 +159,24 @@ const WORDS: &[Word] = &[
         &[Place::After],
         "How long `await` waits at most, as in `await task within 30fr`.",
     ),
+    (
+        "override",
+        &[Place::Class],
+        "A function that takes the place of one of the class below, as in `override func name(): text => \"cat\";`.",
+    ),
+    (
+        "open",
+        &[Place::File, Place::Class],
+        "Others may build on it. In front of a class for `class Dog: Animal`, in front of a function so that it can \
+         be replaced.",
+    ),
+    (
+        "abstract",
+        &[Place::File, Place::Class],
+        "A function without a body, that each class above has to write, or a class with such functions.",
+    ),
 ];
+const BASE: &str = "What a replaced function did before, as in `base.name()`.";
 /// Functions of the language that the other tables don't have.
 const FUNCTIONS: &[(&str, &str, &str)] = &[
     ("println", "(value)", "Writes a line to the output."),
@@ -281,6 +303,20 @@ const NAMES: &[&str] = &[
     "event",
     "style",
 ];
+
+/// Whether this is the head of a class with something behind its `:`.
+fn builds_on(head: &[&str]) -> bool {
+    let mut open = 0;
+    head.contains(&"class")
+        && head.iter().any(|&word| {
+            match word {
+                "(" => open += 1,
+                ")" => open -= 1,
+                _ => {}
+            }
+            open == 0 && word == ":"
+        })
+}
 
 fn starts_block(words: &[&str], opener: u8) -> Place {
     let has = |wanted: &str| words.contains(&wanted);
@@ -432,6 +468,8 @@ pub(in crate::analysis) struct Order {
     pub place: Place,
     in_behaviour: bool,
     in_type: bool,
+    /// In a class with something behind its `:`.
+    builds_on: bool,
     after_if: bool,
     after_await: bool,
     /// What stands before the caret, `spawn (` or `for ( item in`.
@@ -510,6 +548,12 @@ impl Order {
                 Some("What this function belongs to, with its fields and functions.".to_owned());
             out.push((this, 50));
         }
+        if self.builds_on {
+            let mut base = Candidate::new("base");
+            base.kind = CompletionKind::Keyword;
+            base.documentation = Some(BASE.to_owned());
+            out.push((base, 48));
+        }
         let awaited = self.before.last().is_some_and(|word| word == "await");
         let in_game = self.in_behaviour.then_some(IN_GAME).into_iter().flatten();
         for (at, &(name, detail, doc)) in in_game.chain(FUNCTIONS).enumerate() {
@@ -542,6 +586,10 @@ impl Analysis {
             place: spot.place(),
             in_behaviour: blocks.contains(&Place::Behaviour),
             in_type: blocks.contains(&Place::Behaviour) || blocks.contains(&Place::Class),
+            builds_on: spot
+                .frames
+                .iter()
+                .any(|frame| builds_on(&spot.header(frame))),
             after_if: spot.line().is_empty() && spot.after_if(),
             after_await: spot.line().contains(&"await"),
             before: {
@@ -781,6 +829,7 @@ impl Analysis {
                 place: block,
                 in_behaviour: false,
                 in_type: false,
+                builds_on: false,
                 after_if: false,
                 after_await: false,
                 before: Vec::new(),

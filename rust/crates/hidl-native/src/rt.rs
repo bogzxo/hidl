@@ -27,7 +27,9 @@ use crate::plan::{
 use hidl_compiler::mir::{
     BufferElem, Element, FnId, Global, Inst, SpatialOp, TrapKind, Type as MirType,
 };
-use hidl_compiler::{Program, Site, bytecode::Reg};
+use hidl_compiler::{
+    Program, Site, bytecode::Reg, gameplay::schema::may_be_read_only,
+};
 use hidl_runtime::{
     Cell, Closure, Handle, Known, Object, RECORD_TAG, SharedCase, Text, Value, Vm,
     vm::{
@@ -743,11 +745,15 @@ fn take_route(input: &mut &[u8]) -> Option<Route> {
                 take_operand(input, code)
             };
             let act = match kind {
-                1 => Act::Put {
-                    name: take_text(input)?,
-                    value: operand(input)?,
-                    hint: Hint::default(),
-                },
+                1 => {
+                    let name = take_text(input)?;
+                    Act::Put {
+                        value: operand(input)?,
+                        hint: Hint::default(),
+                        shown: may_be_read_only(&name),
+                        name,
+                    }
+                }
                 2 => Act::Index {
                     key: operand(input)?,
                     hint: Hint::default(),
@@ -1492,9 +1498,21 @@ impl Layouts {
     #[inline]
     fn slots(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> u64 {
         let count = self.classes[class as usize].slots;
-        vm.heap_mut()
-            .learn_slots(h, CLASS_TAG | class, count)
-            .map_or(ABSENT.as_ptr() as u64, |s| s as u64)
+        if let Some(slots) = vm.heap_mut().learn_slots(h, CLASS_TAG | class, count) {
+            return slots as u64;
+        }
+        self.slots_above(vm, h, class).unwrap_or(ABSENT.as_ptr() as u64)
+    }
+
+    /// The same for an instance of a class that builds on `class`, whose slots begin with those of it.
+    fn slots_above(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> Option<u64> {
+        let tag = vm.heap().object(h).ok()?.variant_tag()?;
+        let own = self.classes.get((tag ^ CLASS_TAG) as usize)?;
+        let builds_on = own.line.iter().skip(1).any(|&below| below == class);
+        let slots = builds_on.then(|| vm.heap_mut().tagged_slots(h, tag, own.slots))??;
+        let slots = slots.as_ptr();
+        vm.heap().learn_sealed(h, CLASS_TAG | class, slots);
+        Some(slots as u64)
     }
 
     /// Address of the first field of a record that has them in declared order,
@@ -2340,7 +2358,7 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             let Some(Value::Closure(c)) = found else {
                 let reason = match found {
                     Some(_) => Reason::Invalid,
-                    None => Reason::Member(name.clone()),
+                    None => vm.missing(h, name),
                 };
                 return raise(cx, reason);
             };
@@ -2736,7 +2754,9 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
     let mut glanced = None;
     // The acts that are most often plain.
     match (&route.act, &v) {
-        (Some((inst, Act::Put { name, value, hint })), &Value::Object(h)) => {
+        (Some((inst, Act::Put { name, value, hint, shown })), &Value::Object(h))
+            if !(*shown && vm.read_only(h, name).is_some()) =>
+        {
             let from = at;
             match operand(vm, layouts, value, &cx.words, &mut at) {
                 Ok(value) => match vm.hinted_set(h, name, hint, value) {
@@ -2831,13 +2851,14 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                     }
                 }
             }
-            Act::Put { name, hint, .. } => {
+            Act::Put { name, hint, shown, .. } => {
                 let value = args.pop().expect("its one operand");
                 if matches!(value, Value::Closure(_)) {
                     // It may take the place of a method.
                     cx.epoch = vm.next_epoch();
                 }
                 let left = match v {
+                    Value::Object(h) if *shown && vm.read_only(h, name).is_some() => Some(value),
                     Value::Object(h) => vm.hinted_set(h, name, hint, value).err(),
                     _ => Some(value),
                 };

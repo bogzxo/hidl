@@ -18,6 +18,8 @@ pub(crate) struct Part {
 pub(crate) enum PartKind {
     /// The argument it comes from, and the one that says whether it was given.
     Parameter(usize, Option<usize>),
+    /// What the class has from the one it builds on.
+    Base,
     Field,
     Event,
     Method,
@@ -54,11 +56,13 @@ pub struct Renewal {
 
 impl Constructor {
     /// The renewal without the fields that `has` says an object has already,
-    /// and its function. `None` if there is nothing to give.
+    /// and its function. `None` if there is nothing to give, unless its functions
+    /// are to be given `again`.
     pub fn renewal(
         &self,
         module: &Module,
         has: impl Fn(&Part) -> Had,
+        again: bool,
     ) -> Option<(Renewal, Function)> {
         let mut make = module.functions[self.make].clone();
         if make.parent.is_some() || !make.captures.is_empty() {
@@ -75,7 +79,7 @@ impl Constructor {
             kept.push(match part.kind {
                 PartKind::Parameter(..) => self.behaviour,
                 PartKind::Method => true,
-                PartKind::Field | PartKind::Event => *had != Had::Same,
+                PartKind::Base | PartKind::Field | PartKind::Event => *had != Had::Same,
             });
         }
         let mut lacking = vec![];
@@ -118,7 +122,7 @@ impl Constructor {
         let new = |(at, had): (usize, &Had)| {
             kept[at] && *had != Had::Same && (self.behaviour || !parameter(&self.parts[at]))
         };
-        if !self.behaviour && lacking.is_empty() && !had.iter().enumerate().any(new) {
+        if !again && !self.behaviour && lacking.is_empty() && !had.iter().enumerate().any(new) {
             return None;
         }
         let renewal = Renewal {
@@ -245,6 +249,13 @@ fn complete(f: &Function) -> bool {
         used.extend(operands(&end.term));
     }
     used.iter().all(|value| made.contains(value))
+}
+
+/// The constructor `make` for an object that is there already, which a class above has made.
+pub(crate) fn beginning(make: &Function, class: &ClassLayout) -> Option<Function> {
+    let mut f = without(make, std::iter::empty(), class)?;
+    f.name = format!("<begin:{}>", class.name);
+    Some(f)
 }
 
 /// The constructor `make` without some of its parts, for an object that it

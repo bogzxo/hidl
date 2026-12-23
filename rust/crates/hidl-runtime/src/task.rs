@@ -1,10 +1,10 @@
 //! Deterministic `TaskId`, task descriptors, replay records, and counter-based
-//! `par for` / `par map` random number generation (C3, C4, C5).
+//! `par map` random number generation (C3, C4, C5).
 
 use crate::portable::PortableValue;
 use std::sync::{Arc, atomic::AtomicBool};
 
-/// Fixed logical chunk size for `par for` and `par map` (C5).
+/// Fixed logical chunk size for `par map` (C5).
 /// Independent of CPU core count so 1, 4, and 16 workers produce bit-identical results!
 pub const PAR_CHUNK_SIZE: usize = 256;
 
@@ -101,7 +101,7 @@ impl TaskRecord {
     }
 }
 
-/// Counter-based deterministic PRNG for `par for` / `par map` (C5).
+/// Counter-based deterministic PRNG for `par map` (C5).
 /// Produces the exact same 64-bit output for a given `(tick_seed, loop_id, elem_index)`
 /// regardless of worker thread scheduling or core count (1, 4, or 16 threads).
 #[inline]
@@ -114,7 +114,7 @@ pub fn par_random_u64(tick_seed: u64, loop_id: u64, elem_index: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Deterministic uniform float in `[0.0, 1.0)` for `par for` / `par map`.
+/// Deterministic uniform float in `[0.0, 1.0)` for `par map`.
 #[inline]
 pub fn par_random_f64(tick_seed: u64, loop_id: u64, elem_index: u64) -> f64 {
     let bits = par_random_u64(tick_seed, loop_id, elem_index) >> 11;

@@ -177,7 +177,12 @@ impl Vm {
     /// The bound method for `name` on a value only known to be a list at run
     /// time, or `None` when this is not such a method.
     pub(super) fn list_method(&mut self, v: &Value, name: &str) -> Option<Result<Value>> {
-        if !matches!(v, Value::List(_)) || !matches!(name, "push" | "pop" | "remove") {
+        let known = match v {
+            Value::List(_) => matches!(name, "push" | "pop" | "remove"),
+            Value::Task(_) => matches!(name, "cancel" | "detach" | "deliver_after"),
+            _ => false,
+        };
+        if !known {
             return None;
         }
         Some(
@@ -201,6 +206,18 @@ impl Vm {
         let Value::Text(name) = self.heap.cell(name)?.clone() else {
             return Err(Reason::Invalid);
         };
+        if let Value::Task(task) = list {
+            let id = self.heap.task(task)?.id;
+            return Ok(Value::Bool(match (name.as_str(), args) {
+                ("cancel", []) => self.cancel_task(id),
+                ("detach", []) => self.detach_task(id),
+                ("deliver_after", &[Value::Frames(ticks) | Value::Int(ticks)]) => {
+                    let ticks = u64::try_from(ticks).map_err(|_| Reason::Invalid)?;
+                    self.set_task_deliver_after(id, ticks)
+                }
+                _ => return Err(Reason::Invalid),
+            }));
+        }
         let Value::List(items) = list else {
             return Err(Reason::Invalid);
         };
@@ -314,6 +331,14 @@ impl Vm {
                 expected,
                 actual,
             },
+            Reason::Object { given, .. } => Reason::Field {
+                class: class.name.clone(),
+                field: name.into(),
+                declared: program.mir().spelled(*ty),
+                given,
+                expected: *ty,
+                actual: Type::Dynamic,
+            },
             why => why,
         })
     }
@@ -350,7 +375,7 @@ impl Vm {
             }
             (Value::Object(h), Value::Text(k)) => {
                 self.check_field(h, k.as_str(), &value)?;
-                self.heap.set_field(h, k.as_str(), value)?;
+                self.set_member(h, k.as_str(), value)?;
             }
             (Value::Map(h), Value::Text(k)) => {
                 self.heap.map_insert(h, k.as_str(), value)?;

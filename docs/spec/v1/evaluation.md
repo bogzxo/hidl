@@ -191,9 +191,9 @@ nothing waits.
 - `await task within 2s` fails if it takes longer.
 - **`par map(list, f)`** works on several cores and gives the list of all results
   in their order. `f` uses only what it is given (C002).
-- `par for` is a `for` with the promise that its turns don't need each other. As
-  soon as it uses a name from around it, the turns still go one after another,
-  and the check says so (P005).
+- A browser has no other cores for a game. There a task runs when the step of
+  the game collects results, and the parts of `par map` run one after the other.
+  The game does the same as elsewhere, but a long task holds the picture up.
 
 ```hor run
 thread func sum_to(n: int): int {

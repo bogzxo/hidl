@@ -162,7 +162,7 @@ pub fn hot_functions(module: &mir::Module) -> BTreeSet<FnId> {
         seeds.insert(fid);
     }
     for (fid, f) in module.functions.iter() {
-        if matches!(f.name.as_str(), "fixed_tick" | "frame_tick" | "<par_for>") {
+        if matches!(f.name.as_str(), "fixed_tick" | "frame_tick") {
             seeds.insert(fid);
         }
     }

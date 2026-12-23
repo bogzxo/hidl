@@ -204,13 +204,15 @@ now 10
 - `public:`, `internal:` and `private:` hold for the members below them. Without
   one a member is private. What is behind a private name can still be read from
   outside today, so don't build on that it can't.
+- The fields get their values from top to bottom. One can start with what a
+  function of the class says. If that needs a field further down, which has no
+  value yet, it is V002.
 - `event` is a list of functions that are called in order when the class calls
   its name. `+=` adds one, `-=` takes the last one that is the same out again.
   While it runs, changes to the list wait for the next time.
-- `abstract class` has functions without a body, `interface` has nothing else. A
-  class that names them behind `:` has to have them all. An `interface` is also a
-  type, for every class that names it. A class can name one class and several
-  interfaces.
+- `interface` has functions without a body and nothing else. A class that names
+  it behind `:` has to have them all. An `interface` is also a type, for every
+  class that names it.
 - `extend Counter { func … }` adds functions to a class of the project. In them
   the members need `this.` in front.
 - `this` is the object itself. `count` and `this.count` are the same.
@@ -237,6 +239,84 @@ func main() {
 ```text
 Hello, cat
 cat cat
+```
+
+**A class can build on another one**, its base class, which stands behind the `:`
+with what that one is made with. Interfaces can follow. It has the members of
+the class below it, and an object of it goes wherever one of the class below is
+wanted.
+
+- Only a class with `open` or `abstract` in front can be built on, and only a
+  function with `open`, `abstract` or `override` in front can be replaced. The
+  one that takes its place says `override` and has the same parameters and the
+  same result. Every other name that is there twice is T010.
+- `base.name()` calls what the function did before. Only functions stand behind
+  `base.`.
+- `abstract class` can have functions without a body, `abstract func name():
+  text;`. Every class above that isn't abstract itself has to write them. No
+  object is made of an abstract class.
+- The class below is made first, with its own functions. Those that take their
+  place come when it is done, so none of them meets a value that isn't there yet.
+- The parameters of the class below belong to that one. What it keeps
+  `private` can't be used above it.
+- `animal is Dog` asks whether it is one, or one of a class above that. `null` is
+  none. Where the answer is yes, the name is a `Dog` from there on, in the body
+  of the `if`, behind `&&`, and below `if !(animal is Dog) { return; }`. That
+  holds for a `let`, a parameter and the item of a `for`. A `var` can have
+  changed by then, so give what is in it a name with `let` first.
+- `animal as Dog` gives a `Dog` to go on with. If it is none, that is V002.
+- A `list<Dog>` is no `list<Animal>`, because somebody could put a cat in.
+- A behaviour builds on nothing, and nothing on a behaviour. Put several of them
+  on one entity.
+
+```hor run
+abstract class Animal(name: text) {
+    var steps = 0;
+public:
+    abstract func sound(): text;
+    open func walk(by: int): int { steps += by; steps }
+    func text(): text => $"{name} says {sound()}";
+}
+
+class Dog(name: text): Animal(name) {
+public:
+    var bones = 0;
+    override func sound(): text => "woof";
+    override func walk(by: int): int {
+        bones += 1;
+        base.walk(by * 2)
+    }
+}
+
+class Fish: Animal("Fin") {
+public:
+    override func sound(): text => "blub";
+}
+
+func main() {
+    let all: list<Animal> = [Dog("Rex"), Fish()];
+    for one in all { println($"{one.text()}, {one.walk(3)}"); }
+    for one in all { if one is Dog { println(one.bones); } }
+}
+```
+```text
+Rex says woof, 6
+Fin says blub, 3
+1
+```
+
+```hor fails
+open class Animal { }
+class Dog: Animal { }
+class Fish: Animal { }
+
+func main() {
+    let one: Animal = Fish();
+    println(one as Dog);
+}
+```
+```text
+V002
 ```
 
 **An enum** is one of a few names, **a union** one of a few forms that carry

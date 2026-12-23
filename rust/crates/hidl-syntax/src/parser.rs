@@ -610,12 +610,14 @@ impl<'a> Parser<'a> {
                 }
             }
             "par" if self.look(1) == "for" => {
-                let par_op = self.bump();
+                let form = "Write `for`, or `let results = par map(items, item => …);` to work on several cores";
+                self.old(
+                    Span::new(self.span().start, self.token(1).span().end),
+                    Some("for"),
+                    form,
+                );
                 self.bump();
-                self.loops += 1;
-                self.conditional(true);
-                self.loops -= 1;
-                self.finish(m, N::For, None, Some(par_op));
+                self.statement(items, tail);
                 return;
             }
             "if" | "while" | "for" => {
@@ -731,6 +733,7 @@ impl<'a> Parser<'a> {
                 | ">"
                 | ">="
                 | "in"
+                | "is"
                 | "as"
                 | "with"
                 | ".."

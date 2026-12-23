@@ -533,6 +533,7 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f(int a, string b) { }", "'a: int'"),
         ("class A { int x = 1; void go(int by) { } }", "let x = …"),
         ("class A { public var x: int = 1; }", "Write `public:` in a line of its own"),
+        ("func f() { par for i in 0..3 { g(i); } }", "Write `for`, or `let results = par map("),
         ("behaviour A { private func go() { } }", "Write `private:` in a line of its own"),
         ("func f() { var x = 1; x++; }", "+= 1"),
         ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),

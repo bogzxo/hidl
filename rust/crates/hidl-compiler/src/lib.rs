@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
 mod absent;
+pub(crate) mod bases;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
 pub mod build;
 pub mod bytecode;
@@ -14,6 +15,7 @@ pub mod isolation;
 pub mod library;
 pub mod mir;
 mod names;
+pub mod narrow;
 mod nulls;
 mod scopes;
 pub use scopes::FileScope;
@@ -150,6 +152,8 @@ pub struct Binding {
     pub per_iteration: bool,
     /// It is a type. A variable of the same name, as in `let text: text = ""`, stands in nobody's way.
     pub is_type: bool,
+    /// A class has it from one it builds on, whose file `site` names.
+    pub inherited: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
