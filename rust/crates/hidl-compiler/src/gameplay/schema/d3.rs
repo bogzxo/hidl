@@ -135,6 +135,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "none",
                     "How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up.",
                 ),
+                field("sway", "float", "1", "How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far."),
             ],
         },
         Component {

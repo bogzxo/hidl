@@ -246,6 +246,7 @@ NaniteMesh3D
   lod_bias  [Field]  float
   tint  [Field]  color
   wind  [Field]  text
+  sway  [Field]  float
   enabled  [Field]  bool
 
 PrototypeBlock3D
