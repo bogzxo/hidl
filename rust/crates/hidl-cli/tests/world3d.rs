@@ -246,9 +246,9 @@ fn completes_and_hovers_3d_members() {
         assert!(hover.declaration.starts_with(declaration), "{}", hover.declaration);
         assert!(hover.documentation.unwrap_or_default().contains(says), "{new}");
     };
-    hover("me.body.on_fl|oor();", "on_floor() -> bool", "stood on a floor");
+    hover("me.body.on_fl|oor();", "func on_floor(): bool", "stood on a floor");
     hover("me.transform.forw|ard;", "forward: vec3", "Can only be read");
-    hover("physics3d.ray|cast();", "raycast(from: vec3", "first thing a ray hits");
+    hover("physics3d.ray|cast();", "func raycast(from: vec3", "first thing a ray hits");
     hover("nodes.Pivot.arm.len|gth;", "length: float", "Default: `4`");
 
     // The editor finds what `hidl check` finds.
