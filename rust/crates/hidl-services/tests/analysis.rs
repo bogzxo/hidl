@@ -392,3 +392,52 @@ fn the_value_of_a_key_is_not_a_type() {
     assert!(has("class A { var b: | }", "int") && !has("let gap = 4; class A { var b: | }", "gap"));
     assert!(has("let a: |", "int"));
 }
+
+#[test]
+fn callers_are_found_wherever_a_call_stands() {
+    let mut a = Analysis::new();
+    a.set_file(
+        "door.hor",
+        "behaviour Door() {
+    var open: bool = false;
+    on ready {
+        this.swing();
+        this.swing();
+    }
+    func swing() {
+        this.open = creak(2) > 1;
+    }
+}
+func creak(times: int) => times;
+let first = creak(1);
+",
+    )
+    .unwrap();
+    let said = |calls: Vec<CallHierarchyCall>| {
+        calls
+            .into_iter()
+            .map(|call| {
+                let of = call.item.detail.unwrap_or_default();
+                format!("{of}.{} {}", call.item.name, call.from_ranges.len())
+            })
+            .collect::<Vec<_>>()
+    };
+    let item = |needle: &str| {
+        a.prepare_call_hierarchy("door.hor", pos(&a, "door.hor", needle))
+            .unwrap()
+            .expect("a function")
+    };
+    let creak = item("func cre");
+    assert_eq!(creak.name, "creak");
+    assert_eq!(
+        said(a.incoming_calls(&creak).unwrap()),
+        ["Door.swing 1", ".first 1"]
+    );
+    let swing = item("func swi");
+    assert_eq!(said(a.incoming_calls(&swing).unwrap()), ["Door.on ready 2"]);
+    assert_eq!(said(a.outgoing_calls(&swing).unwrap()), [".creak 1"]);
+    // Between the names it is the function the caret is in.
+    let ready = item("on ready {");
+    assert_eq!(ready.name, "on ready");
+    assert_eq!(said(a.outgoing_calls(&ready).unwrap()), ["Door.swing 2"]);
+}
