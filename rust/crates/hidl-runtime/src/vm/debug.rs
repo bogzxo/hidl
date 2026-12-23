@@ -24,6 +24,9 @@ pub struct Sight {
     pub depth: usize,
     /// Pause when this many instructions ran.
     pub until: u64,
+    /// The program before [`Vm::prepare_symbols`], for what still runs in it.
+    /// It looks at all of its instructions.
+    pub before: Option<Arc<Program>>,
 }
 #[derive(Default)]
 pub(super) struct Debug {
@@ -88,6 +91,16 @@ impl Vm {
         self.debug_fuel = Some(0);
         self.debug.observer.take()
     }
+    /// The same for a machine that others go on to use as if nobody had looked.
+    pub fn debug_detach(&mut self) -> Option<Box<dyn Observer>> {
+        let observer = self.debug_release();
+        self.debug_fuel = None;
+        observer
+    }
+    /// The program new calls run in, also while an older one still runs.
+    pub fn newest_program(&self) -> &Arc<Program> {
+        self.current.as_ref().unwrap_or(&self.program)
+    }
     pub fn debug_go(&mut self) -> Host<Value> {
         if self.debug.sight.is_none() {
             return Err(Trap::Busy);
@@ -115,9 +128,15 @@ impl Vm {
             || self.debug.sight.as_ref().is_some_and(|sight| {
                 sight.until != u64::MAX
                     || self.depth() <= sight.depth
-                    || self.current.is_none()
-                        && sight.functions.get(function.0 as usize) == Some(&true)
+                    || self.looks_in(sight, function)
             })
+    }
+    fn looks_in(&self, sight: &Sight, function: FnId) -> bool {
+        match (&self.current, &sight.before) {
+            (None, _) => sight.functions.get(function.0 as usize) == Some(&true),
+            (Some(_), Some(before)) => Arc::ptr_eq(before, &self.program),
+            (Some(_), None) => false,
+        }
     }
     /// Whether a frame on top of the current ones would be looked at whatever
     /// it runs.
@@ -152,9 +171,7 @@ impl Vm {
             return Some(self.pause());
         }
         let function = self.frames.last()?.function;
-        let seen = self.depth() <= sight.depth
-            || self.current.is_none() && sight.functions.get(function.0 as usize) == Some(&true);
-        if !seen {
+        if self.depth() > sight.depth && !self.looks_in(sight, function) {
             return None;
         }
         let mut observer = self.debug.observer.take()?;

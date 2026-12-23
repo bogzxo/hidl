@@ -93,6 +93,9 @@ impl Adapter {
     }
     /// Follow every instruction from here on, and catch up with what ran.
     pub(super) fn follow(&mut self) {
+        if self.guest {
+            return;
+        }
         // What it prints from here on is new.
         let stops = &mut self.stops;
         stops.printed = stops.printed.min(self.step);

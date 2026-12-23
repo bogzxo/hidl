@@ -137,11 +137,24 @@ impl Program {
     }
     /// Compile against the previous image, leaving it executable on any failure.
     pub fn replacement(&self, res: &Resolution<'_>) -> Result<Self, RelinkError> {
+        self.replacement_with(res, self.symbols.is_some())
+    }
+    /// The same with or without what a debugger needs. A program that never had
+    /// it gets it this way while it runs.
+    pub fn replacement_with(
+        &self,
+        res: &Resolution<'_>,
+        symbols: bool,
+    ) -> Result<Self, RelinkError> {
         if self.profile == Profile::Release || self.links.qualified.is_empty() {
             return Err(RelinkError::Unsupported);
         }
-        let debug = self.symbols.is_some();
-        let mut next = compile_inner(res, self.profile, debug, true, None, Some(self.typing))
+        let profile = match (symbols, self.symbols.is_some()) {
+            (true, false) => Profile::Debug,
+            (false, true) => Profile::Dev,
+            _ => self.profile,
+        };
+        let mut next = compile_inner(res, profile, symbols, true, None, Some(self.typing))
             .map_err(RelinkError::Compile)?;
         let old = self.identities()?;
         next.identities()?;

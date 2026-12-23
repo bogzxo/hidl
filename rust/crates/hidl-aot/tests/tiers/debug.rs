@@ -331,6 +331,7 @@ fn sight(t: &Development, names: &[&str]) -> Sight {
             .collect(),
         depth: 0,
         until: u64::MAX,
+        before: None,
     }
 }
 

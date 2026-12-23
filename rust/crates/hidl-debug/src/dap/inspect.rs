@@ -22,10 +22,22 @@ fn visible(vm: &Vm, index: usize) -> BTreeMap<String, Location> {
     }
     out
 }
+/// What is known of the globals. A program from before the debugger came has the
+/// same ones.
+fn global_names(vm: &Vm) -> Option<&BTreeMap<Global, (usize, String)>> {
+    let newest = vm.newest_program();
+    let own = vm.program();
+    let symbols = own.symbols().or_else(|| {
+        let mut files = own.mir().files.values().zip(newest.mir().files.values());
+        let same = files.all(|(a, b)| a.path == b.path && a.text == b.text);
+        newest.symbols().filter(|_| same)
+    })?;
+    Some(&symbols.globals)
+}
 fn globals(vm: &Vm, file: usize) -> BTreeMap<String, Location> {
     let mut out = BTreeMap::new();
-    if let Some(map) = vm.program().symbols() {
-        for (&id, (owner, name)) in &map.globals {
+    if let Some(map) = global_names(vm) {
+        for (&id, (owner, name)) in map {
             if file == *owner && vm.global(id).is_ok() {
                 out.insert(name.clone(), Location::Global(id));
             }
@@ -67,8 +79,7 @@ fn unset(vm: &Vm, index: usize) -> BTreeSet<String> {
 }
 /// The variables of a file that its first lines have yet to set.
 fn unset_globals(vm: &Vm, file: usize) -> BTreeSet<String> {
-    let all = vm.program().symbols().map(|s| &s.globals);
-    let of = all.into_iter().flatten();
+    let of = global_names(vm).into_iter().flatten();
     of.filter(|&(&id, &(owner, _))| owner == file && vm.global(id).is_err())
         .map(|(_, (_, name))| name.clone())
         .collect()
@@ -268,7 +279,7 @@ impl Adapter {
                 values.push(json!({"name":name,"line":line_of(start),"value":value,"type":ty,"scope":"local"}));
             }
         }
-        if let Some(map) = self.vm().program().symbols() {
+        if let Some(map) = global_names(self.vm()) {
             let text = &self.vm().program().mir().files[Source(file as u32)].text;
             // Globals carry no span: find the declaring line.
             let declared = |name: &str| {
@@ -284,7 +295,6 @@ impl Adapter {
                 })
             };
             let globals: Vec<(String, usize)> = map
-                .globals
                 .iter()
                 .filter(|(_, (owner, _))| *owner == file)
                 .filter_map(|(_, (_, name))| {
@@ -319,7 +329,8 @@ impl Adapter {
                     let f = vm.paused_frame(i).ok_or("bad frame")?;
                     let file = vm.program().mir().functions[f.frame.function].source;
                     let src = &vm.program().mir().files[file].text;
-                    let start = self.stops.lines[file.0 as usize][f.line - 1];
+                    // An older program has other lines.
+                    let start: usize = src.split_inclusive('\n').take(f.line - 1).map(str::len).sum();
                     let column = 1 + src[start..start + f.column - 1].encode_utf16().count();
                     let name = std::path::Path::new(f.path)
                         .file_name()

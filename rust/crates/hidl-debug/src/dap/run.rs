@@ -56,15 +56,14 @@ impl Adapter {
             self.observed(limit, Vm::debug_go);
         }
     }
-    fn observed(
-        &mut self,
-        limit: Option<u64>,
-        run: impl FnOnce(&mut Vm) -> std::result::Result<V, Trap>,
-    ) {
+    /// What there is to look at, for at most `limit` instructions from here.
+    pub(super) fn sight(&mut self, limit: Option<u64>) -> Sight {
         let functions = self.watched();
         let every = self.every();
-        let sight = Sight {
+        let before = self.before.clone().filter(|_| functions.contains(&true));
+        Sight {
             functions,
+            before,
             depth: match self.stops.running {
                 _ if every => usize::MAX,
                 Some(Run::Over(depth)) => depth,
@@ -72,7 +71,14 @@ impl Adapter {
                 _ => 0,
             },
             until: limit.map_or(u64::MAX, |n| self.vm().steps().saturating_add(n)),
-        };
+        }
+    }
+    fn observed(
+        &mut self,
+        limit: Option<u64>,
+        run: impl FnOnce(&mut Vm) -> std::result::Result<V, Trap>,
+    ) {
+        let sight = self.sight(limit);
         // Going back is short and has to be done at once.
         let attention = match self.stops.quiet && !self.follower {
             true => Default::default(),
@@ -98,7 +104,7 @@ impl Adapter {
             let on = stops.breaks.get(&file);
             on.is_some_and(|list| list.iter().any(|bp| bp.line == line))
         };
-        let table = self.target.vm.program().bytecode();
+        let table = self.target.vm.newest_program().bytecode();
         let watched = table.iter().map(|entry| {
             entry.debug_info.iter().any(|site| {
                 stops.breaks.contains_key(&site.file)
@@ -153,47 +159,14 @@ impl Adapter {
                 }
             }
             Err(Trap::DebugStop) => {
-                self.furthest = self.furthest.max(self.step);
-                // Without a reason it paused for a request, or as far as it
-                // was asked to go.
-                let stop = match self.stops.found.take() {
-                    None if self.stops.seen == Some(steps) => None,
-                    None => self.stops.look(&self.target.vm),
-                    found => found,
-                };
-                if let Some(stop) = stop {
+                if let Some(stop) = self.paused() {
                     self.stop(stop.reason, stop.detail);
                 }
             }
-            Err(Trap::Fault) => {
-                if self.vm().fault().is_none() {
-                    self.finish(1);
-                    return;
-                }
-                self.fault_step = Some(self.step);
-                self.furthest = self.furthest.max(self.step);
-                if let Some(here) = self.position()
-                    && let Some(record) = &mut self.stops.record
-                {
-                    record.trace(self.step, pack(here.file, here.line, false));
-                }
-                let f = self.vm().fault().expect("fault checked");
-                let path = self.display_path(f.site.file);
-                let (_, column) = self.line_column(f.site.file, f.site.span.start);
-                let message = crate::describe_reason(&f.reason);
-                let detail = json!({
-                    "description":format!("{} {message}", f.reason.code()),
-                    "text":message,
-                    "exceptionId":f.reason.code(),
-                    "line":f.line,
-                    "column":column,
-                    "path":path,
-                    "step":self.step,
-                    "tick":self.ticks,
-                });
-                self.mark("fault", format!("{} {message}", f.reason.code()));
-                self.stop("exception", detail);
-            }
+            Err(Trap::Fault) => match self.vm().fault() {
+                None => self.finish(1),
+                Some(_) => self.fault_stop(),
+            },
             Err(e) => {
                 self.event(
                     "output",
@@ -202,5 +175,41 @@ impl Adapter {
                 self.finish(1);
             }
         }
+    }
+    /// Why the machine paused. `None` if that was for a request, or because it
+    /// got as far as it was asked to go.
+    pub(super) fn paused(&mut self) -> Option<stops::Stop> {
+        self.furthest = self.furthest.max(self.step);
+        match self.stops.found.take() {
+            None if self.stops.seen == Some(self.vm().steps()) => None,
+            None => self.stops.look(&self.target.vm),
+            found => found,
+        }
+    }
+    /// Stop at the fault the machine holds.
+    pub(super) fn fault_stop(&mut self) {
+        self.fault_step = Some(self.step);
+        self.furthest = self.furthest.max(self.step);
+        if let Some(here) = self.position()
+            && let Some(record) = &mut self.stops.record
+        {
+            record.trace(self.step, pack(here.file, here.line, false));
+        }
+        let f = self.vm().fault().expect("fault checked");
+        let path = self.display_path(f.site.file);
+        let (_, column) = self.line_column(f.site.file, f.site.span.start);
+        let message = crate::describe_reason(&f.reason);
+        let detail = json!({
+            "description":format!("{} {message}", f.reason.code()),
+            "text":message,
+            "exceptionId":f.reason.code(),
+            "line":f.line,
+            "column":column,
+            "path":path,
+            "step":self.step,
+            "tick":self.ticks,
+        });
+        self.mark("fault", format!("{} {message}", f.reason.code()));
+        self.stop("exception", detail);
     }
 }
