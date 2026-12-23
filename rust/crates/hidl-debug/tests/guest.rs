@@ -471,6 +471,27 @@ fn a_fault_stops_and_the_game_hears_of_it_later() {
     assert_eq!(game.state(), without_debugger(30, true));
 }
 
+/// The client leaves at a line of the function that then fails. Nobody is there
+/// to let it go on, so it must not stop.
+#[test]
+fn a_fault_after_the_client_left_ends_the_call() {
+    let mut game = Game::new();
+    game.risky = true;
+    game.attach();
+    let fails = line("let v = row[id]");
+    game.breakpoints(json!([{"line":fails,"condition":"id == 3"}]));
+    for _ in 0..15 {
+        game.tick();
+    }
+    assert_eq!(game.stop(), ("breakpoint".into(), fails));
+    game.detach();
+    assert!(!game.stopped());
+    for _ in 15..30 {
+        game.tick();
+    }
+    assert_eq!(game.state(), without_debugger(30, true));
+}
+
 #[test]
 fn another_value_repairs_a_fault() {
     let mut game = Game::new();
