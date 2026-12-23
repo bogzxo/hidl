@@ -616,6 +616,8 @@ A mesh from a `.glb`, `.gltf` or `.obj`.
 | `visible` | bool | `true` | Whether it is drawn. |
 | `lod_bias` | float | `0` | In powers of two: 1 allows twice the error, -1 half of it. |
 | `tint` | color | `0xffffff` | Multiplied into the color of its materials. |
+| `wind` | none, grass, bush, tree | `none` | How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the `wind_strength` of WorldEnvironment3D is 0. |
+| `sway` | float | `1` | How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far. |
 
 ### `Animator3D`
 
