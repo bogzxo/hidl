@@ -301,7 +301,9 @@ interpreter runs is counted there as before, and an answer puts both together.
 - Release has no exits. While something counts there, the interpreter runs
   everything.
 
-This takes 2 to 10 % longer than code that does not count. A tier test that
+This takes 6 to 13 % longer than code that does not count in the five small
+games of `hidl-bench`, and up to 57 % in a loop that does little but branch
+(`enum_switch`, `--dev --count`). A tier test that
 runs in Dev or Debug also runs with counters, and compares every instruction's
 executions and allocations with those of the interpreter after each call.
 
