@@ -339,6 +339,8 @@ WorldEnvironment3D
   detail_error  [Field]  float
   triangle_budget  [Field]  int
   detail_distance  [Field]  float
+  wind_strength  [Field]  float
+  wind_direction  [Field]  float
   quality  [Field]  choice
   ambient_occlusion  [Field]  bool
   antialiasing  [Field]  bool
