@@ -27,13 +27,25 @@ impl Body<'_, '_, '_> {
             return Err("nested pattern");
         }
         let mut values = vec![];
-        if target.span.text(self.file.source).unwrap().starts_with('(') {
-            let tuple = &ast.nodes[rhs];
-            if tuple.kind != N::Tuple || tuple.children.len() != slots.len() {
-                return Err("tuple arity");
-            }
-            for &item in &tuple.children {
-                values.push(self.expr(item, None)?);
+        let tuple = &ast.nodes[rhs];
+        if !target.span.text(self.file.source).unwrap().starts_with('{') {
+            if tuple.kind == N::Tuple {
+                if tuple.children.len() != slots.len() {
+                    return Err("tuple arity");
+                }
+                for &item in &tuple.children {
+                    values.push(self.expr(item, None)?);
+                }
+            } else {
+                // What a function gives or a list holds, by its place there.
+                let value = self.expr(rhs, None)?;
+                let value = self.coerce(value, Type::Dynamic, tuple.span)?;
+                for (place, &slot) in slots.iter().enumerate() {
+                    let at = self.cx.res.binding(slot).site.span;
+                    let place = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
+                    let place = self.coerce(place, Type::Dynamic, at)?;
+                    values.push(self.emit(Op::Index, &[value, place], Type::Dynamic, at)?);
+                }
             }
         } else {
             let value = self.expr(rhs, Some(Type::Dynamic))?;

@@ -85,7 +85,21 @@ pub fn check_with_mode(
             continue;
         }
         let nodes = &f.ast.nodes;
-        let mut nullable_bindings = std::collections::BTreeSet::<String>::new();
+        if mode == TypingMode::Strict {
+            for (id, name) in crate::nulls::unchecked(&f.ast) {
+                let span = nodes[id].span;
+                let message =
+                    format!("Nullable value '{name}' must be null-checked before member access");
+                reports.push(TypeReport {
+                    severity: TypeSeverity::Error,
+                    diagnostic: crate::Site {
+                        file: file_idx,
+                        span,
+                    }
+                    .error("T016", message),
+                });
+            }
+        }
         for (id, n) in nodes.iter().enumerate() {
             let site = crate::Site {
                 file: file_idx,
@@ -101,11 +115,6 @@ pub fn check_with_mode(
                         .map(|&c| &nodes[c])
                         && let Some(text) = ty_node.span.text(f.source)
                     {
-                        if text.trim_end().ends_with('?')
-                            && let Some(name) = n.name.and_then(|s| s.text(f.source))
-                        {
-                            nullable_bindings.insert(name.to_owned());
-                        }
                         if text.trim() == "dynamic" {
                             // Explicit `dynamic` escape hatch is always allowed.
                             continue;
@@ -155,48 +164,11 @@ pub fn check_with_mode(
                         });
                     }
                 }
-                N::Member if mode == TypingMode::Strict => {
-                    if let Some(&recv) = n.children.first()
-                        && nodes[recv].kind == N::Name
-                        && let Some(name) = nodes[recv].span.text(f.source)
-                        && nullable_bindings.contains(name)
-                        && !is_null_checked_ancestor(nodes, id, name, f.source)
-                    {
-                        reports.push(TypeReport {
-                            severity: TypeSeverity::Error,
-                            diagnostic: site.error(
-                                "T016",
-                                format!("Nullable value '{name}' must be null-checked before member access"),
-                            ),
-                        });
-                    }
-                }
                 _ => {}
             }
         }
     }
     reports
-}
-
-fn is_null_checked_ancestor(
-    nodes: &[hidl_syntax::Node],
-    target: hidl_syntax::NodeId,
-    name: &str,
-    source: &str,
-) -> bool {
-    nodes.iter().any(|n| {
-        n.kind == N::If
-            && n.children.first().is_some_and(|&cond| {
-                nodes[cond]
-                    .span
-                    .text(source)
-                    .is_some_and(|t| t.contains(name) && t.contains("null") && t.contains("!="))
-            })
-            && n.children[1..].iter().any(|&branch| {
-                nodes[branch].span.start <= nodes[target].span.start
-                    && nodes[target].span.end <= nodes[branch].span.end
-            })
-    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

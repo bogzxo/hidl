@@ -70,6 +70,16 @@ impl Body<'_, '_, '_> {
             }
             Type::Class(id) => match self.class_members(id) {
                 Some(members) => members,
+                None if self.is_inherited(id, name) => {
+                    let class = self.spelled(receiver);
+                    return self.refuse(
+                        at,
+                        format!(
+                            "{class} has no '{name}' of its own. What a class takes over from the class it builds on \
+                             does not run yet."
+                        ),
+                    );
+                }
                 None => return Ok(()),
             },
             Type::Enum(_) => vec![],
@@ -136,6 +146,38 @@ impl Body<'_, '_, '_> {
             }
         }
         Some(members)
+    }
+
+    /// Whether only a class that `id` builds on has `name`.
+    fn is_inherited(&self, id: u32, name: &str) -> bool {
+        let files = &self.cx.res.files;
+        let Some((&start, _)) = self.cx.class_ids.iter().find(|(_, class)| **class == id) else { return false };
+        let has = |(file, node): (usize, usize)| {
+            let nodes = &files[file].ast.nodes;
+            let named = |c: &usize| nodes[*c].name.and_then(|s| s.text(files[file].source)) == Some(name);
+            nodes[node].children.iter().any(|c| nodes[*c].kind != N::Parameter && named(c))
+        };
+        // The class with the name of the first base that is one.
+        let base = |(file, node): (usize, usize)| {
+            let nodes = &files[file].ast.nodes;
+            let bases = nodes[node].children.iter().filter(|&&c| nodes[c].kind == N::Type);
+            let names: Vec<_> = bases.filter_map(|&c| nodes[c].span.text(files[file].source)).collect();
+            files.iter().enumerate().find_map(|(at, file)| {
+                let mut classes = file.ast.nodes.iter().enumerate().filter(|(_, n)| n.kind == N::Class);
+                classes.find_map(|(id, n)| {
+                    let own = n.name.and_then(|s| s.text(file.source))?;
+                    names.iter().any(|name| name.split(['<', '(']).next() == Some(own)).then_some((at, id))
+                })
+            })
+        };
+        let mut seen = vec![start];
+        while !has(seen[seen.len() - 1]) {
+            match base(seen[seen.len() - 1]) {
+                Some(next) if !seen.contains(&next) => seen.push(next),
+                _ => return false,
+            }
+        }
+        seen.len() > 1
     }
 
     /// Why `name` is not there although a declaration has it: what an `extend`
