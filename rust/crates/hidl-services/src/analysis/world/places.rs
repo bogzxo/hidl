@@ -806,9 +806,21 @@ impl Analysis {
                         row("expects", CompletionKind::Keyword, "", doc).snippet("expects { $0 }"),
                     );
                 }
-                let doc = "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.";
-                let hit = row("func on_hit", CompletionKind::Snippet, "", doc);
-                offers.push(hit.snippet("func on_hit(hit) {\n\t$0\n}"));
+                let schema = if super::is_3d(&self.db, self.workspace) {
+                    &D3
+                } else {
+                    &D2
+                };
+                offers.extend(schema.calls.iter().map(|call| {
+                    let label = format!("func {}", call.name);
+                    let params = call.params.iter().map(|p| match p.ty {
+                        "dynamic" => p.name.to_owned(),
+                        ty => format!("{}: {ty}", p.name),
+                    });
+                    let params = params.collect::<Vec<_>>().join(", ");
+                    let body = format!("{label}({params}) {{\n\t$0\n}}");
+                    row(label, CompletionKind::Snippet, "", call.doc).snippet(body)
+                }));
             }
             return whole(offers);
         }

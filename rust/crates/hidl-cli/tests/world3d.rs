@@ -259,6 +259,94 @@ fn completes_and_hovers_3d_members() {
     assert_eq!(found.iter().map(|d| (d.code, d.suggestion.as_deref())).collect::<Vec<_>>(), [("T019", Some("body"))]);
 }
 
+const GUARD: &str = "prefabs/guard.prefab.hor";
+const GUARD_PREFAB: &str = r#"prefab 3d
+entity Guard {
+    Guard guard {},
+    entity Model {
+        NaniteMesh3D mesh { asset: "models/guard.glb" },
+        Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true },
+    },
+}
+"#;
+const GUARD_SCRIPT: &str = r#"namespace SolsticeCitadel;
+
+behaviour Guard for prefabs.guard {
+    var done: text = "";
+
+    on ready {
+        let animator = nodes.Model.animator;
+        animator.play("Walk", 0.2);
+        animator.play("Walk");
+        animator.stop();
+        animator.speed = 1.5;
+        animator.loop = false;
+        animator.playing = true;
+        animator.clip = "Run";
+        animator.time = animator.time + 0.5;
+    }
+
+    func on_finished(clip: text) {
+        this.done = clip;
+    }
+}
+"#;
+
+#[test]
+fn an_animator_is_checked_and_has_help() {
+    let project = Project::new("animator");
+    let script = "scripts/Guard.hor";
+    fs::create_dir_all(project.0.join("models")).unwrap();
+    fs::write(project.0.join("models/guard.glb"), "").unwrap();
+    project.write(GUARD, GUARD_PREFAB);
+    project.write(script, GUARD_SCRIPT);
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert_eq!(code, 0, "{text}");
+    project.refuses(GUARD, "speed: 1", "sped: 1", &["speed"]);
+    project.refuses(GUARD, "loop: true", "loop: 1", &["loop"]);
+    project.refuses(script, "animator.stop();", "animator.stopp();", &["stop"]);
+    project.refuses(script, "animator.speed = 1.5;", "animator.speeed = 1.5;", &["speed"]);
+
+    let mut analysis = editor();
+    analysis.set_file(GUARD, GUARD_PREFAB).unwrap();
+    analysis.set_file(script, GUARD_SCRIPT).unwrap();
+    assert_eq!(analysis.diagnostics(script).unwrap(), []);
+    assert_eq!(analysis.diagnostics(GUARD).unwrap(), []);
+    let mut at = |file: &str, text: &str, old: &str, new: &str| {
+        let byte = text.find(old).unwrap() + new.find('|').unwrap();
+        analysis.set_file(file, text.replacen(old, &new.replace('|', ""), 1)).unwrap();
+        let at = analysis.position(file, byte).unwrap();
+        let hover = analysis.hover(file, at).unwrap();
+        let hover = hover.map(|hover| hover.declaration + "\n" + &hover.documentation.unwrap_or_default());
+        let found = analysis.completions(file, at).unwrap();
+        let found: Vec<_> = found.into_iter().map(|item| item.candidate).collect();
+        analysis.set_file(file, text).unwrap();
+        (found, hover.unwrap_or_default())
+    };
+    let labels = |found: &[hidl_services::analysis::Candidate]| found.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
+    let (found, _) = at(script, GUARD_SCRIPT, "animator.stop();", "animator.|;");
+    for name in ["clip", "speed", "loop", "playing", "time", "play", "stop"] {
+        let item = found.iter().find(|item| item.label == name);
+        let item = item.unwrap_or_else(|| panic!("no {name} in {:?}", labels(&found)));
+        assert!(item.documentation.is_some(), "{name}");
+    }
+    let play = found.iter().find(|item| item.label == "play").unwrap();
+    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float) -> void"));
+    let (found, _) = at(GUARD, GUARD_PREFAB, "speed: 1,", "|");
+    let found = labels(&found);
+    assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
+    let (found, _) = at(script, GUARD_SCRIPT, "    func on_finished", "    |\n    func on_finished");
+    let call = found.iter().find(|item| item.label == "func on_finished").expect("the function");
+    assert!(call.documentation.as_deref().unwrap_or_default().contains("reaches its end"));
+    let says = |old: &str, new: &str, wanted: &str, at: &mut dyn FnMut(&str, &str, &str, &str) -> (Vec<_>, String)| {
+        let (_, said) = at(script, GUARD_SCRIPT, old, new);
+        assert!(said.contains(wanted), "{new}: {said}");
+    };
+    says("animator.play(\"Walk\", 0.2)", "animator.pl|ay(\"Walk\", 0.2)", "within `fade` seconds", &mut at);
+    says("func on_finished", "func on_fin|ished", "reaches its end", &mut at);
+    says("animator.speed", "animator.sp|eed", "twice as fast", &mut at);
+}
+
 #[test]
 fn asset_annotation_finds_a_missing_file() {
     let project = Project::new("assets");
