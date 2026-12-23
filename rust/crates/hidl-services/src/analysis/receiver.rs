@@ -1299,7 +1299,7 @@ impl Analysis {
         &self,
         file: Source,
         symbol: &Symbol,
-        known: &semantic::Index,
+        known: &semantic::Links,
         out: &mut Vec<Location>,
     ) {
         if !file.text(&self.db).contains(&symbol.name) {
@@ -1313,7 +1313,7 @@ impl Analysis {
             let Some(span) = reader.ast.nodes[id].name else {
                 continue;
             };
-            if known.starting_at(span.start).is_none()
+            if !known.starts_at(span.start)
                 && reader
                     .meant(id)
                     .is_some_and(|found| found.file == symbol.file && found.span == symbol.span)

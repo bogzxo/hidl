@@ -1,4 +1,4 @@
-use super::semantic::{Index, Members, Model};
+use super::semantic::{Index, Links, Members, Model};
 use super::*;
 use hidl_compiler::{
     Module,
@@ -434,7 +434,6 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
         let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
         return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose);
     }
-    let files = ws.files(db);
     let config = project(db, *ws);
     if !config.errors.is_empty() {
         return Model::errors(config.errors.clone());
@@ -445,8 +444,42 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
         .get(file_dir)
         .copied()
         .unwrap_or(hidl_compiler::TypingMode::Loose);
+    with_packages(db, *ws, selected, |packages, paths, effects| {
+        let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
+        // Only this script is looked into, of the others what they declare.
+        let mut linked = match packages::Linked::for_editor(packages, parsed, effects) {
+            Err(errors) => {
+                let files = ws.files(db);
+                let error = |e| manifest_error(db, files, e);
+                return Model::errors(errors.into_iter().map(error).collect());
+            }
+            Ok(linked) => linked,
+        };
+        let own = paths.iter().find(|&(_, &f)| f == file);
+        let own = own.and_then(|(path, _)| linked.position(path));
+        own.map_or_else(Model::default, |own| {
+            semantic::extract(db, file, linked.file(own), paths, typing_mode)
+        })
+    })
+}
+
+/// The packages these scripts are in, the file each path in them belongs to, and what the host of
+/// the game adds.
+fn with_packages<R>(
+    db: &dyn Db,
+    ws: Workspace,
+    scripts: &[Source],
+    then: impl FnOnce(
+        &[Package<'_, '_>],
+        &BTreeMap<String, Source>,
+        &[&'static str],
+    ) -> R,
+) -> R {
+    let dirs = ws.roots(db);
+    let config = project(db, ws);
+    let mut map = BTreeMap::new();
     let mut packages = BTreeMap::new();
-    for &f in selected {
+    for &f in scripts {
         let dir = directory(dirs, f.path(db)).unwrap();
         let path = if dir.is_empty() {
             f.path(db)
@@ -470,17 +503,42 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
             modules: packages.get(dir.as_str()).map_or(&[][..], Vec::as_slice),
         })
         .collect::<Vec<_>>();
-    let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, *ws));
-    let parsed = |p: &str| map.get(p).map(|&f| parse(db, f));
-    match packages::resolve_packages_cached_with_effects(&entries, parsed, names) {
-        Err(errors) => Model::errors(
-            errors
-                .into_iter()
-                .map(|e| manifest_error(db, files, e))
-                .collect(),
-        ),
-        Ok(res) => semantic::extract(db, file, &res, &map, typing_mode),
+    let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, ws));
+    then(&entries, &map, names)
+}
+
+/// Whether a file is a script of a package, which can use the others without an import.
+fn is_script_of_package(db: &dyn Db, ws: Workspace, file: Source) -> bool {
+    let path = file.path(db);
+    directory(ws.roots(db), path).is_some()
+        && !is_non_module_hor(path)
+        && !project(db, ws).manifests.values().any(|&m| m == file)
+}
+
+#[salsa::tracked(returns(ref))]
+fn links_of_packages(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Links> {
+    if !project(db, ws).errors.is_empty() {
+        return BTreeMap::new();
     }
+    let files = ws.files(db).values().copied();
+    let scripts: Vec<Source> = files.filter(|&f| is_script_of_package(db, ws, f)).collect();
+    with_packages(db, ws, &scripts, |packages, paths, effects| {
+        let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
+        packages::resolve_packages_cached_with_effects(packages, parsed, effects)
+            .map_or_else(|_| BTreeMap::new(), |res| semantic::links(db, &res, paths))
+    })
+}
+
+/// What [`types`] links the words of a file to, for looking through many files. The first one of a
+/// project is as slow as [`types`], and all others are there with it.
+#[salsa::tracked(returns(ref))]
+pub(super) fn links(db: &dyn Db, file: Source) -> Links {
+    let ws = *file.workspace(db);
+    if is_script_of_package(db, ws, file) {
+        let links = links_of_packages(db, ws).get(file.path(db));
+        return links.cloned().unwrap_or_default();
+    }
+    Links::of(types(db, file))
 }
 
 #[salsa::tracked(returns(ref))]
@@ -538,4 +596,93 @@ pub(super) fn usage(db: &dyn Db, ws: Workspace) -> BTreeMap<String, u32> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn compare(analysis: &Analysis) -> usize {
+        let db = &analysis.db;
+        let mut most = 0;
+        for (path, &file) in analysis.workspace.files(db) {
+            let alone = Links::of(types(db, file));
+            assert_eq!(links(db, file), &alone, "{path}");
+            most = most.max(alone.len());
+        }
+        most
+    }
+
+    #[test]
+    fn one_look_at_a_project_links_the_words_as_a_look_at_each_script_does() {
+        let mut analysis = Analysis::new();
+        let files = [
+            (
+                "game/project.hor",
+                "project { name: \"Game\", namespace: Game, version: 0.1.0, dependencies: { \
+                 library: 1.0.0 } }",
+            ),
+            (
+                "library/project.hor",
+                "project { name: \"library\", namespace: Library, version: 1.0.0 }",
+            ),
+            (
+                "library/shared.hor",
+                "namespace Library;\npublic class Shared {\npublic:\n    var open: int = 1;\n\
+                 internal:\n    var ours: int = 2;\n}\nclass Inner { public: var deep: int = 1; }\n",
+            ),
+            (
+                "library/user.hor",
+                "namespace Library;\nfunc use_it(s: Shared, i: Inner): int { return s.open + \
+                 s.ours + i.deep; }\n",
+            ),
+            (
+                "game/hero.hor",
+                "namespace Game;\nusing Library;\nclass Hero {\npublic:\n    var next: Hero? = \
+                 null;\n    var health: int = 3;\n    var held: Shared = Shared();\n    \
+                 func hurt(by: int): int { return this.health - by; }\n}\n",
+            ),
+            (
+                "game/play.hor",
+                "namespace Game;\nusing Library.{Shared};\nfunc play(h: Hero): int {\n    \
+                 let mine = Hero();\n    let point = { x: 1, y: 2 };\n    let other = \
+                 Library.Shared();\n    let f = (n) => n + point.x;\n    return \
+                 h.next.next.health + mine.hurt(2) + point.y + h.held.open + other.ours + f(3);\n}\n",
+            ),
+            (
+                "game/broken.hor",
+                "namespace Game;\nfunc broken(h: Hero) { h.health. ; let a = ",
+            ),
+            ("game/start.scene.hor", "scene Start { entity Hero { } }"),
+            (
+                "alone.hor",
+                "import { b } from \"beside.hor\";\nlet a = b;\n",
+            ),
+            ("beside.hor", "export let b = 2;\n"),
+        ];
+        for (path, text) in files {
+            analysis.set_file(path, text).unwrap();
+        }
+        analysis.set_package_roots(&["game", "library"]).unwrap();
+        // Everything is found but what the other package keeps to itself.
+        let found = analysis.diagnostics("game/play.hor").unwrap();
+        assert!(
+            found.len() == 1 && found[0].message.contains("'ours'"),
+            "{found:?}"
+        );
+        assert!(compare(&analysis) > 20);
+    }
+
+    #[test]
+    fn one_look_at_a_sample_links_the_words_as_a_look_at_each_script_does() {
+        let samples =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../hex/samples");
+        for sample in std::fs::read_dir(samples).into_iter().flatten().flatten() {
+            let mut analysis = Analysis::new();
+            let mut paths = crate::lsp::uri::WorkspacePaths::default();
+            paths.add_root_path(sample.path());
+            paths.index_workspace(&mut analysis);
+            assert!(compare(&analysis) > 20, "{:?}", sample.path());
+        }
+    }
 }

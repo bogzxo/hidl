@@ -225,6 +225,8 @@ pub struct CodeLens {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallHierarchyItem {
     pub name: String,
+    /// What the declaration is in, a behaviour say.
+    pub detail: Option<String>,
     pub kind: SymbolKind,
     pub path: String,
     pub range: Range,
@@ -766,6 +768,35 @@ impl Analysis {
                     is_preferred: true,
                 });
             }
+            // An unknown name the compiler has no idea for: the known ones next to it.
+            if d.code == "R001"
+                && d.fixes.is_empty()
+                && d.suggestion.is_none()
+                && let Ok(a) = self.offset(path, d.location.range.start)
+                && let Ok(b) = self.offset(path, d.location.range.end)
+                && let Some(ident) = src.get(a..b)
+            {
+                let known = self.completions(path, d.location.range.start)?;
+                let labels = known.iter().map(|known| known.candidate.label.as_str());
+                let near = near_names(ident, labels);
+                for (index, (distance, name)) in near.iter().enumerate() {
+                    let next = near.get(index + 1).map(|(distance, _)| *distance);
+                    actions.push(CodeAction {
+                        title: format!("Change to `{name}`"),
+                        kind: "quickfix",
+                        edit: WorkspaceEdit {
+                            changes: BTreeMap::from([(
+                                path.to_owned(),
+                                vec![TextEdit {
+                                    range: d.location.range,
+                                    new_text: (*name).to_owned(),
+                                }],
+                            )]),
+                        },
+                        is_preferred: index == 0 && next != Some(*distance),
+                    });
+                }
+            }
             // Quick fixes: prefer structured compiler `Fix` entries; only fall back to
             // `suggestion` when it is a single valid identifier/token (never prose advice).
             if !d.fixes.is_empty() {
@@ -837,8 +868,12 @@ impl Analysis {
         }
 
         // Source action: migrate legacy syntax if `migrate` makes changes.
+        // The migration also rewrites what is fine today, decimals for one, so a file is only offered
+        // it for what the language of today does not take.
         let (migrated, notes) = crate::migrate(src);
-        if migrated != src && !notes.iter().any(|n| n.kind == crate::Kind::Error) {
+        let legacy = !queries::parse(&self.db, file).errors.is_empty()
+            || notes.iter().any(|n| n.message.starts_with("Changed type"));
+        if legacy && migrated != src && !notes.iter().any(|n| n.kind == crate::Kind::Error) {
             let end = self.position(path, src.len())?;
             let mut changes = BTreeMap::new();
             changes.insert(
@@ -1359,8 +1394,24 @@ impl Analysis {
         Ok(Some(ranges))
     }
 
-    /// Prepare call hierarchy item for a function at `position`.
+    /// The function whose name is at `position`, or else the one `position` is in.
     pub fn prepare_call_hierarchy(
+        &self,
+        path: &str,
+        position: Position,
+    ) -> Result<Option<CallHierarchyItem>> {
+        if let Some(item) = self.function_named_at(path, position)? {
+            return Ok(Some(item));
+        }
+        let ast = &queries::parse(&self.db, self.source(path)?).ast;
+        let byte = self.offset(path, position)?;
+        enclosing_code(ast, byte, true)
+            .map(|id| self.call_item(path, ast, Some(id)))
+            .transpose()
+    }
+
+    /// The function that the name at `position` stands for.
+    fn function_named_at(
         &self,
         path: &str,
         position: Position,
@@ -1368,108 +1419,132 @@ impl Analysis {
         let Some(loc) = self.goto(path, position)? else {
             return Ok(None);
         };
-        let target_file = self.source(&loc.path)?;
-        let ast = &queries::parse(&self.db, target_file).ast;
+        let ast = &queries::parse(&self.db, self.source(&loc.path)?).ast;
         let byte = self.offset(&loc.path, loc.range.start)?;
-        for n in &ast.nodes {
-            if n.kind == N::Function
-                && let Some(ns) = n.name
-                && ns.start == byte
-            {
-                let name = ns.text(ast.source()).unwrap_or("").to_owned();
-                return Ok(Some(CallHierarchyItem {
-                    name,
-                    kind: SymbolKind::Function,
-                    path: loc.path.clone(),
-                    range: self.span_to_range(&loc.path, n.span)?,
-                    selection_range: loc.range,
-                }));
-            }
-        }
-        Ok(None)
+        ast.nodes
+            .iter()
+            .position(|n| n.kind == N::Function && n.name.is_some_and(|name| name.start == byte))
+            .map(|id| self.call_item(&loc.path, ast, Some(id)))
+            .transpose()
     }
 
-    /// Find all functions calling `item` across the workspace.
+    /// One end of a call: a declaration, or the file itself for what stands outside of all.
+    fn call_item(&self, path: &str, ast: &Ast, id: Option<NodeId>) -> Result<CallHierarchyItem> {
+        let src = ast.source();
+        let Some(id) = id else {
+            return Ok(CallHierarchyItem {
+                name: path.rsplit('/').next().unwrap_or(path).to_owned(),
+                detail: None,
+                kind: SymbolKind::Namespace,
+                path: path.to_owned(),
+                range: Range {
+                    start: self.position(path, 0)?,
+                    end: self.position(path, src.len())?,
+                },
+                selection_range: Range::default(),
+            });
+        };
+        let node = &ast.nodes[id];
+        let name = node.name.and_then(|name| name.text(src)).unwrap_or("?");
+        // What the engine calls, `on ready`, is told apart from a function of that name.
+        let hook = node.kind == N::Handler
+            || node.kind == N::Function && node.operator.and_then(|op| op.text(src)) == Some("on");
+        let detail = ast
+            .nodes
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n.kind,
+                    N::Class | N::Shape | N::Interface | N::Extend | N::Layout
+                ) && n.span.start < node.span.start
+                    && node.span.end <= n.span.end
+            })
+            .min_by_key(|n| n.span.end - n.span.start)
+            .and_then(|n| n.name?.text(src))
+            .map(str::to_owned);
+        Ok(CallHierarchyItem {
+            name: if hook {
+                format!("on {name}")
+            } else {
+                name.to_owned()
+            },
+            detail,
+            kind: match node.kind {
+                N::Function => SymbolKind::Function,
+                N::Handler => SymbolKind::Event,
+                _ => SymbolKind::Variable,
+            },
+            path: path.to_owned(),
+            range: self.span_to_range(path, node.span)?,
+            selection_range: self.span_to_range(path, node.name.unwrap_or(node.span))?,
+        })
+    }
+
+    /// Find what calls `item` across the workspace: functions, handlers, fields with a value, and the
+    /// file for what is outside of all of them.
     pub fn incoming_calls(&self, item: &CallHierarchyItem) -> Result<Vec<CallHierarchyCall>> {
         let refs = self.references(&item.path, item.selection_range.start)?;
-        let mut grouped: BTreeMap<(String, usize), (CallHierarchyItem, Vec<Range>)> =
-            BTreeMap::new();
+        let mut grouped: BTreeMap<(String, Option<NodeId>), Vec<Range>> = BTreeMap::new();
         for loc in refs {
             if loc.path == item.path && loc.range == item.selection_range {
                 continue;
             }
-            let file = self.source(&loc.path)?;
-            let ast = &queries::parse(&self.db, file).ast;
+            let ast = &queries::parse(&self.db, self.source(&loc.path)?).ast;
             let byte = self.offset(&loc.path, loc.range.start)?;
-            if let Some((caller_id, caller)) = enclosing_function(ast, byte) {
-                let key = (loc.path.clone(), caller_id);
-                let entry = grouped.entry(key).or_insert_with(|| {
-                    let name = caller
-                        .name
-                        .and_then(|s| s.text(ast.source()))
-                        .unwrap_or("<anonymous>")
-                        .to_owned();
-                    let range = self
-                        .span_to_range(&loc.path, caller.span)
-                        .unwrap_or_default();
-                    let sel = self
-                        .span_to_range(&loc.path, caller.name.unwrap_or(caller.span))
-                        .unwrap_or(range);
-                    (
-                        CallHierarchyItem {
-                            name,
-                            kind: SymbolKind::Function,
-                            path: loc.path.clone(),
-                            range,
-                            selection_range: sel,
-                        },
-                        Vec::new(),
-                    )
-                });
-                entry.1.push(loc.range);
+            // Bringing a name in is not a call of it.
+            if ast.nodes.iter().any(|n| {
+                matches!(n.kind, N::Import | N::Using) && n.span.start <= byte && byte < n.span.end
+            }) {
+                continue;
             }
+            let caller = enclosing_code(ast, byte, false);
+            grouped
+                .entry((loc.path, caller))
+                .or_default()
+                .push(loc.range);
         }
-        Ok(grouped
-            .into_values()
-            .map(|(item, from_ranges)| CallHierarchyCall { item, from_ranges })
-            .collect())
+        grouped
+            .into_iter()
+            .map(|((path, caller), from_ranges)| {
+                let ast = &queries::parse(&self.db, self.source(&path)?).ast;
+                let item = self.call_item(&path, ast, caller)?;
+                Ok(CallHierarchyCall { item, from_ranges })
+            })
+            .collect()
     }
 
-    /// Find all functions called directly by `item`.
+    /// Find all functions called directly by `item`, in the order of the first call of each.
     pub fn outgoing_calls(&self, item: &CallHierarchyItem) -> Result<Vec<CallHierarchyCall>> {
-        let file = self.source(&item.path)?;
-        let ast = &queries::parse(&self.db, file).ast;
+        let ast = &queries::parse(&self.db, self.source(&item.path)?).ast;
         let start = self.offset(&item.path, item.range.start)?;
         let end = self.offset(&item.path, item.range.end)?;
-        let mut grouped: BTreeMap<(String, usize, usize), (CallHierarchyItem, Vec<Range>)> =
-            BTreeMap::new();
-
-        for n in &ast.nodes {
-            if n.kind == N::Call
-                && n.span.start >= start
-                && n.span.end <= end
-                && let Some(&callee) = n.children.first()
-            {
-                let pos = self.position(&item.path, ast.nodes[callee].span.start)?;
-                if let Some(target) = self.prepare_call_hierarchy(&item.path, pos)? {
-                    let key = (
-                        target.path.clone(),
-                        target.selection_range.start.line,
-                        target.selection_range.start.character,
-                    );
-                    let call_range = self.span_to_range(&item.path, ast.nodes[callee].span)?;
-                    grouped
-                        .entry(key)
-                        .or_insert_with(|| (target, Vec::new()))
-                        .1
-                        .push(call_range);
-                }
+        let mut names: Vec<_> = ast
+            .nodes
+            .iter()
+            .filter(|n| n.kind == N::Call && n.span.start >= start && n.span.end <= end)
+            .filter_map(|n| {
+                let callee = &ast.nodes[*n.children.first()?];
+                // Of `door.open()` the last name is what is called.
+                Some(callee.name.unwrap_or(callee.span))
+            })
+            .collect();
+        names.sort_by_key(|name| name.start);
+        let mut calls: Vec<CallHierarchyCall> = Vec::new();
+        for name in names {
+            let at = self.position(&item.path, name.start)?;
+            let Some(target) = self.function_named_at(&item.path, at)? else {
+                continue;
+            };
+            let range = self.span_to_range(&item.path, name)?;
+            match calls.iter_mut().find(|call| call.item == target) {
+                Some(call) => call.from_ranges.push(range),
+                None => calls.push(CallHierarchyCall {
+                    item: target,
+                    from_ranges: vec![range],
+                }),
             }
         }
-        Ok(grouped
-            .into_values()
-            .map(|(item, from_ranges)| CallHierarchyCall { item, from_ranges })
-            .collect())
+        Ok(calls)
     }
 
     /// Extract the nested layout component tree for `hidl/layoutTree` (Hex native UI).
@@ -1583,12 +1658,27 @@ fn parse_hex_color(hex: &str) -> Option<RgbaColor> {
     Some(RgbaColor { r, g, b, a })
 }
 
-fn enclosing_function(ast: &Ast, byte: usize) -> Option<(NodeId, &hidl_syntax::Node)> {
-    ast.nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.kind == N::Function && n.span.start <= byte && byte <= n.span.end)
-        .min_by_key(|(_, n)| n.span.end - n.span.start)
+/// The innermost function or handler around `byte`. Without `only_functions` also a field, a property
+/// or a variable whose value is there, when no function is.
+fn enclosing_code(ast: &Ast, byte: usize, only_functions: bool) -> Option<NodeId> {
+    let innermost = |kinds: &[N]| {
+        ast.nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| {
+                kinds.contains(&n.kind)
+                    && n.name.is_some()
+                    && n.span.start <= byte
+                    && byte <= n.span.end
+            })
+            .min_by_key(|(_, n)| n.span.end - n.span.start)
+            .map(|(id, _)| id)
+    };
+    innermost(&[N::Function, N::Handler]).or_else(|| {
+        (!only_functions)
+            .then(|| innermost(&[N::Field, N::Computed, N::Property, N::Let, N::Var, N::Const]))
+            .flatten()
+    })
 }
 
 fn collect_ws_symbols(
@@ -1803,4 +1893,36 @@ fn is_keyword(s: &str) -> bool {
             | "at"
             | "nameof"
     )
+}
+
+/// Up to three of `known` that `name` may be a slip of, the closest first: at most two letters
+/// missing, too many, wrong or swapped, and at most half of a short name.
+fn near_names<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Vec<(usize, &'a str)> {
+    let mut near: Vec<_> = known
+        .filter(|other| other.len().abs_diff(name.len()) <= 2 && *other != name)
+        .map(|other| (slips(name.as_bytes(), other.as_bytes()), other))
+        .filter(|&(slips, other)| slips <= 2 && slips * 2 <= name.len().min(other.len()))
+        .collect();
+    near.sort_unstable();
+    near.dedup();
+    near.truncate(3);
+    near
+}
+
+/// How many slips of the hand lead from `a` to `b`. Two swapped letters are one.
+fn slips(a: &[u8], b: &[u8]) -> usize {
+    let mut before = vec![0; b.len() + 1];
+    let mut last: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let differs = usize::from(a[i - 1] != b[j - 1]);
+            row[j] = (last[j - 1] + differs).min(last[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(before[j - 2] + 1);
+            }
+        }
+        before = std::mem::replace(&mut last, row);
+    }
+    last[b.len()]
 }

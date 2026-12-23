@@ -1358,6 +1358,7 @@ impl LspServer {
             .unwrap_or(range);
         Ok(CallHierarchyItem {
             name,
+            detail: None,
             kind: SymbolKind::Function,
             path: self.paths.uri_to_virtual(uri),
             range,
@@ -1368,6 +1369,9 @@ impl LspServer {
     fn call_item_to_json(&self, item: &CallHierarchyItem) -> Json {
         let mut o = Json::object();
         o.insert("name", Json::from(item.name.as_str()));
+        if let Some(detail) = &item.detail {
+            o.insert("detail", Json::from(detail.as_str()));
+        }
         o.insert("kind", Json::Int(symbol_kind_code(item.kind)));
         o.insert("uri", Json::from(self.paths.virtual_to_uri(&item.path)));
         o.insert("range", range_to_json(item.range));
