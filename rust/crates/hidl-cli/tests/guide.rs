@@ -1,4 +1,4 @@
-//! Every example of `docs/guide` that is no part of a game is run here, and has to print what stands below it.
+//! Every example of `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
 //! The chapters with the games are played by the tests of Horizon.
 use std::{
     fs,
@@ -140,6 +140,21 @@ fn time_and_files() {
 #[test]
 fn mistakes() {
     read("6-debug-and-publish.md", "mistakes");
+}
+
+#[test]
+fn the_specification_of_words() {
+    read("../spec/v1/syntax.md", "words");
+}
+
+#[test]
+fn the_specification_of_types() {
+    read("../spec/v1/types.md", "spec-types");
+}
+
+#[test]
+fn the_specification_of_running() {
+    read("../spec/v1/evaluation.md", "running");
 }
 
 /// The tables of components, places and functions, as `reference.md` has them behind its first part.

@@ -901,7 +901,7 @@ fn report_around(summary: &FnSummary, site: Site, errors: &mut Vec<Diagnostic>) 
         errors.push(
             site.error("C002", format!("The function of a `par map` can't use `{name}` from around it."))
                 .with_related_msg(declared, "declared here")
-                .with_help("Put the value into the items, or fill a `Buffer` in a `par for`, which can use it."),
+                .with_help("Put the value into the items."),
         );
     }
 }

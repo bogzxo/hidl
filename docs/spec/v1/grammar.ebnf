@@ -1,134 +1,130 @@
-(* HIDL v1 review draft. Start at file. See syntax.md for token modes,
-   contextual keywords, disambiguation and constraints. Whitespace in
-   this notation means concatenation. Terminals use single quotes. *)
+(* The grammar of HIDL. Start at `file`. A text in single quotes stands for
+   itself, [ ] for at most one, { } for any number, and what stands beside
+   each other follows each other. syntax.md says what the words and the signs
+   are, and which rule wins where two of them fit. *)
 
-file = [ 'version' decimal ] [ 'layout' ] [ 'loose' ';' ] [ 'namespace' path ';' ] { use } { item } EOF ;
+(* Files *)
+file = header { use } ( document | layout | { item } ) EOF ;
+header = [ 'layout' ] [ 'loose' ';' ] [ 'namespace' path ';' ] ;
 use = 'using' path [ '.' selection ] ';' | 'import' selection 'from' string ';' ;
-selection = '{' names '}' ;
-names = name { ',' name } [ ',' ] ;
+selection = '{' name { ',' name } [ ',' ] '}' ;
 path = name { '.' name } ;
-name = identifier | splice ;
-visibility = 'public' | 'private' | 'internal' ;
-item = { annotation } ( [ visibility ] declaration | node ) | statement | project | contract | migration | stage ;
-declaration = binding | function | struct | class | interface | extension | union | enumeration | style | partial_panel | macro | generator ;
-annotation = '@' identifier [ arguments ] | '@' 'preview' body ;
-contract = 'expects' '{' field { ',' field } [ ',' ] '}' ;
-migration = 'migrate' decimal '->' decimal block ;
-project = 'project' body ;
-stage = 'comptime' ( stage_body | 'if' '(' expression ')' stage_body [ 'else' stage_body ] ) ;
-stage_body = '{' { item } '}' ;
+name = identifier ;
 
-document = ( 'scene' | 'prefab' ) ( '2d' | '3d' ) ( '{' { world_entry } '}' | { world_entry } ) ;
-world_entry = 'settings' body | entity ;
-entity = 'entity' world_name [ ':' ( world_path | string ) ] '{' [ part { ',' part } [ ',' ] ] '}' ;
-part = entity | 'remove' world_name | path world_name body | world_path ':' expression | 'on' name '=>' result ;
+(* Declarations *)
+item = { annotation } ( [ visibility ] declaration | statement ) | project ;
+declaration = binding | function | struct | class | interface | extension | enumeration | union | component | behaviour ;
+visibility = 'public' | 'private' | 'internal' ;
+annotation = '@' name [ arguments ] ;
+project = 'project' body ;
+
+binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type ] '=' expression ';' ;
+pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' name } ']' | selection ;
+function = [ 'thread' ] signature implementation ;
+signature = 'func' name [ generics ] parameters [ ':' type ] ;
+implementation = block | '=>' result ';' ;
+parameters = '(' [ parameter { ',' parameter } [ ',' ] ] ')' ;
+parameter = { annotation } name [ ':' type ] [ '=' expression ] ;
+generics = '<' generic { ',' generic } '>' ;
+generic = name [ ':' type ] ;
+
+struct = 'struct' name [ generics ] '{' [ field { ',' field } [ ',' ] ] [ '...' ] '}' ;
+field = { annotation } name ':' type [ '=' expression ] ;
+enumeration = 'enum' name '{' name { ',' name } [ ',' ] '}' ;
+union = 'union' name [ generics ] '{' case { ',' case } [ ',' ] '}' ;
+case = name [ parameters ] ;
+
+class = [ 'open' | 'abstract' ] 'class' name [ generics ] [ parameters ] [ bases ] members ;
+interface = 'interface' name [ generics ] [ bases ] members ;
+extension = 'extend' type members ;
+bases = ':' type { ',' type } ;
+members = '{' { visibility ':' | member } '}' ;
+member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | 'event' name parameters ';' ) ;
+
+component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
+behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
+expects = 'expects' '{' field { ',' field } [ ',' ] '}' ;
+hook = 'on' ( 'ready' | 'enable' | 'disable' | 'destroy' | ( 'tick' | 'fixed_tick' | 'reload' ) parameters ) block ;
+
+(* Types *)
+type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { ',' type } ')' | 'func' '(' [ type { ',' type } ] ')' [ ':' type ] ) [ '?' ] ;
+
+(* Statements *)
+block = '{' { statement } [ expression ] '}' ;
+statement = { annotation } ( binding | function | choice | loop | block | simple ';' ) ;
+simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
+assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
+choice = 'if' condition statement [ 'else' statement ] ;
+loop = 'while' condition statement | [ 'par' ] 'for' iteration statement ;
+(* Without brackets around the condition, the statement is a block. *)
+condition = '(' expression ')' | expression ;
+iteration = '(' each ')' | each ;
+each = name [ ',' name ] 'in' expression ;
+
+(* Expressions, from the loosest to the tightest *)
+expression = lambda | 'try' expression 'else' expression | conditional ;
+lambda = ( name | [ 'thread' ] parameters ) '=>' result ;
+result = block | expression ;
+conditional = coalesce [ '?' expression ':' expression ] ;
+coalesce = either [ '??' coalesce ] ;
+either = both { '||' both } ;
+both = equality { '&&' equality } ;
+equality = comparison { ( '==' | '!=' ) comparison } ;
+comparison = range { ( '<' | '<=' | '>' | '>=' ) range } ;
+range = sum [ '..' sum ] ;
+sum = product { ( '+' | '-' ) product } ;
+product = prefix { ( '*' | '/' | '%' ) prefix } ;
+prefix = ( '!' | '-' | '+' ) prefix | 'await' prefix [ 'within' prefix ] | postfix ;
+postfix = primary { arguments | ( '.' | '?.' ) name | '[' index ']' | 'as' type | 'with' body } ;
+arguments = '(' [ argument { ',' argument } [ ',' ] ] ')' ;
+argument = [ name ':' ] expression ;
+index = bound | [ bound ] '..' [ bound ] ;
+bound = [ '^' ] expression ;
+
+primary = literal | 'this' | name | '(' expression ')' | tuple | list | object | table | match | both_ways | 'par' 'map' arguments | buffer ;
+tuple = '(' expression ',' expression { ',' expression } [ ',' ] ')' ;
+list = '[' [ expression { ',' expression } [ ',' ] ] ']' ;
+object = [ 'new' | path ] body ;
+body = '{' [ entry { ',' entry } [ ',' ] ] '}' ;
+entry = { annotation } ( key ':' expression | expression ) ;
+key = name | string ;
+table = 'table' '{' row row { row } '}' ;
+row = '|' expression { '|' expression } '|' ;
+match = 'match' expression '{' arm { ',' arm } [ ',' ] '}' ;
+arm = ( '_' | literal | '-' numeric | path [ '(' [ name { ',' name } ] ')' ] ) [ 'when' expression ] '=>' result ;
+both_ways = 'if' condition block 'else' ( both_ways | block ) ;
+buffer = 'Buffer' '<' type '>' arguments ;
+literal = 'null' | 'true' | 'false' | numeric | version | size | measure | string | interpolation ;
+numeric = decimal | real | hex ;
+
+(* Scenes and prefabs *)
+document = ( 'scene' | 'prefab' ) ( '2d' | '3d' ) { settings | entity } ;
+settings = 'settings' values ;
+entity = 'entity' world_name [ ':' ( path | string ) ] '{' [ part { ',' part } [ ',' ] ] '}' ;
+part = entity | 'remove' world_name | path world_name values | world_path ':' expression ;
+values = '{' [ world_path ':' expression { ',' world_path ':' expression } [ ',' ] ] '}' ;
 world_path = world_name { '.' world_name } ;
 world_name = name | string ;
 
-binding = binder pattern [ ':' type ] '=' expression ';' ;
-binder = 'let' | 'var' | 'const' ;
-pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' names ']' | selection ;
-type = ( path [ type_args ] | '(' type ',' type { ',' type } ')' | 'func' '(' [ types ] ')' [ ':' type ] ) [ '?' ] ;
-types = type { ',' type } ;
-type_args = '<' types '>' ;
-generics = '<' generic { ',' generic } '>' ;
-generic = name [ ':' type ] ;
-bases = ':' types ;
-params = '(' [ param { ',' param } [ ',' ] ] ')' ;
-param = name [ ':' type ] [ '=' expression ] ;
-signature = 'func' name [ generics ] params [ ':' type ] ;
-function = [ 'comptime' ] signature implementation ;
-implementation = block | '=>' result ';' ;
-field = { annotation } name ':' type [ '=' expression ] ;
-struct = [ 'partial' ] 'struct' name [ generics ] [ bases ] '{' { access | method [ ',' ] | struct_member ',' } [ struct_member | '...' ] '}' ;
-struct_member = field | { annotation } name '=>' result ;
-access = visibility ':' ;
-method = { annotation } { modifier } signature ( implementation | ';' ) ;
-modifier = 'static' | 'open' | 'abstract' | 'override' ;
-class = [ 'partial' ] [ 'open' | 'abstract' ] 'class' name [ generics ] [ params ] [ bases ] members ;
-interface = 'interface' name [ generics ] [ bases ] members ;
-extension = 'extend' type members ;
-partial_panel = 'partial' 'panel' name members ;
-members = '{' { access | method | { annotation } [ 'static' ] ( binding | name '=>' result ';' | 'event' name params ';' ) } '}' ;
-enumeration = 'enum' name ( '{' names '}' | generation ) ;
-union = 'union' name [ generics ] '{' variant { ',' variant } [ ',' ] '}' ;
-variant = name [ params ] ;
-style = 'style' name body ;
+(* Layouts *)
+layout = { style | preview } element ;
+style = 'style' name '{' [ setting { ',' setting } [ ',' ] ] '}' ;
+preview = '@' 'preview' '{' [ path ':' expression { ',' path ':' expression } [ ',' ] ] '}' ;
+element = name [ name ] '{' [ inside { ',' inside } [ ',' ] ] '}' ;
+inside = setting | element | 'when' expression '{' [ setting { ',' setting } [ ',' ] ] '}' | '...' name | 'if' condition governed [ 'else' governed ] | 'for' iteration governed ;
+setting = name [ ':' expression ] ;
+(* Without brackets around the condition, this is the form in braces. *)
+governed = element | '{' [ inside { ',' inside } [ ',' ] ] '}' ;
 
-block = '{' { statement } [ expression ] '}' ;
-statement = binding | function | simple ';' | control | block | 'comptime' 'if' condition block [ 'else' block ] ;
-simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
-assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
-control = 'if' condition statement [ 'else' statement ] | 'while' condition statement | 'for' iteration statement ;
-(* Without the brackets the statement is a block, and a body in the condition
-   needs brackets of its own. *)
-condition = '(' expression ')' | expression ;
-iteration = '(' head ')' | head ;
-head = name [ ',' name ] 'in' expression ;
-
-expression = lambda | 'try' expression 'else' expression | conditional ;
-lambda = ( name | params ) '=>' result ;
-result = block | expression ;
-conditional = coalesce [ '?' expression ':' expression ] ;
-coalesce = disjunction [ '??' coalesce ] ;
-disjunction = conjunction { '||' conjunction } ;
-conjunction = equality { '&&' equality } ;
-equality = relation { ( '==' | '!=' ) relation } ;
-relation = interval ( { compare interval } | 'in' interval | 'matches' path ) ;
-compare = '<' | '<=' | '>' | '>=' ;
-interval = sum [ '..' sum ] ;
-sum = product { ( '+' | '-' ) product } ;
-product = prefix { ( '*' | '/' | '%' ) prefix } ;
-prefix = ( '!' | '-' | '+' | 'await' | 'comptime' ) prefix | postfix ;
-postfix = primary { suffix } ;
-suffix = arguments | ( '.' | '?.' ) name | '[' index ']' | 'as' type | 'with' body ;
-index = expression | [ bound ] '..' [ bound ] | '^' sum ;
-bound = [ '^' ] sum ;
-primary = literal | 'this' | path | '(' expression [ ',' expression { ',' expression } [ ',' ] ] ')'
-        | '[' [ elements ] ']' | 'new' body | body | node | table | location | 'ref' path
-        | 'curve' '(' point { ',' point } [ ',' ] ')' | invocation | quote | splice | 'match' expression arms ;
-literal = 'null' | 'true' | 'false' | numeric | version_number | size | measure | string | interpolation ;
-(* Q6 defaults plain decimal to int and decimal with a point to float.
-   Exponents as float and non-color hex as int are proposed refinements.
-   Explicit f32 uses the ordinary type annotation, never a numeric suffix. *)
-numeric = decimal | real | hex ;
-arguments = '(' [ argument { ',' argument } [ ',' ] ] ')' ;
-argument = [ name ':' ] expression [ 'at' expression ] ;
-elements = element { ',' element } [ ',' ] ;
-element = [ '...' ] expression ;
-point = expression ':' expression ;
-location = '$' ( path | '.' [ path ] ) [ arguments ] ;
-arms = '{' arm { ',' arm } [ ',' ] '}' ;
-arm = match_pattern [ 'when' expression ] '=>' result ;
-match_pattern = '_' | literal | path [ '(' [ names ] ')' ] ;
-
-node = path [ name ] [ ':' path ] body ;
-body = '{' [ entry { ',' entry } [ ',' ] ] '}' ;
-entry = { annotation } ( property | '...' expression | 'on' name '=>' result | child | 'when' expression body | expression ) ;
-property = ( path | string | '[' expression ']' ) ( ':' expression | '=>' result | '<=>' expression ) ;
-child = 'for' iteration governed | 'if' condition governed [ 'else' ( child | governed ) ] ;
-(* Only the body can follow without brackets. *)
-governed = node | body ;
-table = 'table' '{' header row { row } '}' ;
-header = '|' name { '|' name } '|' ;
-row = '|' expression { '|' expression } '|' ;
-
-macro = 'macro' ( 'annotation' | 'func' ) name params ':' type block ;
-generator = 'generator' name params ':' type block ;
-generation = '=' 'generate' path arguments ';' ;
-invocation = path '!' arguments ;
-quote = 'quote' '{' { item } [ expression ] '}' ;
-splice = '`' ( identifier | '(' expression ')' ) ;
-
-(* Lexical productions. Uppercase symbols denote scanner primitives. *)
-identifier = START { CONTINUE } ;
+(* Words and signs. Between these there is nothing. *)
+identifier = LETTER { LETTER | DIGIT } ;
 decimal = DIGIT { [ '_' ] DIGIT } ;
 exponent = ( 'e' | 'E' ) [ '+' | '-' ] decimal ;
 real = decimal ( '.' decimal [ exponent ] | exponent ) ;
 hex = '0x' HEXDIGIT { [ '_' ] HEXDIGIT } ;
-version_number = decimal '.' decimal '.' decimal ;
+version = decimal '.' decimal '.' decimal ;
 size = decimal 'x' decimal ;
 measure = ( real | decimal ) ( 'px' | '%' | 'em' | 'pt' | 'deg' | 'fr' | 'ms' | 's' ) ;
 escape = '\' ( '"' | '\' | 'n' | 'r' | 't' | '0' | 'u{' HEXDIGIT { HEXDIGIT } '}' ) ;
-string = '"' { STRING_CHAR | escape } '"' ;
-interpolation = '$"' { INTERP_CHAR | escape | '{{' | '}}' | '{' expression '}' } '"' ;
+string = '"' { CHAR | escape } '"' ;
+interpolation = '$"' { CHAR | escape | '{{' | '}}' | '{' expression '}' } '"' ;

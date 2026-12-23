@@ -137,7 +137,7 @@ const WORDS: &[Word] = &[
     (
         "par",
         VALUE,
-        "`par for` and `par map` spread the work over the cores of the processor.",
+        "`par map(list, f)` spreads the work over the cores of the processor.",
     ),
     (
         "as",

@@ -1558,7 +1558,7 @@ impl Body<'_, '_, '_> {
                 .mark_hot()
                 .with_cost("runs serially on 1 thread instead of worker pool")
                 .with_help(
-                    "Snapshot read-only outer values into a `let` binding or pass a `Buffer<T>` argument.",
+                    "Let `par map` work out the values, or write a plain `for`.",
                 ),
             );
             let start = self.expr(iter_node.children[0], Some(Type::Int))?;
