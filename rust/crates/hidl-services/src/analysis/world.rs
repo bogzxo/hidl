@@ -11,6 +11,7 @@ use std::collections::btree_map::Entry;
 
 pub(super) mod documents;
 mod layouts;
+pub(super) mod places;
 mod staged;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1800,11 +1801,46 @@ impl Analysis {
             // A document can set what a script can only read.
             documentation: match member.engine.filter(|_| queries::is_document(path)) {
                 Some(engine) => documents::field_documentation(engine),
-                None => member.documentation(),
+                None => self.world_documentation(&member),
             },
             name,
             definition,
         })
+    }
+
+    /// What there is to say about a member of the world: the engine's words, the comment of what it is, or the
+    /// file it comes from.
+    pub(super) fn world_documentation(&self, member: &Member) -> Option<String> {
+        let own = member.documentation();
+        if own.is_some() {
+            return own;
+        }
+        let project = project_world(&self.db, self.workspace);
+        let ty = project.types.get(&member.ty);
+        match member.kind {
+            WorldKind::Component => ty.and_then(Member::documentation).or_else(|| {
+                let place = ty?.location(&self.db, self.workspace)?;
+                let file = self.source(&place.path).ok()?;
+                let ast = &queries::parse(&self.db, file).ast;
+                let at = self.offset(&place.path, place.range.start).ok()?;
+                let name = ast
+                    .nodes
+                    .iter()
+                    .filter_map(|node| node.name)
+                    .find(|name| name.start == at)?;
+                semantic::declared(&self.db, file, name).0
+            }),
+            WorldKind::Prefab | WorldKind::Asset | WorldKind::Entity => {
+                let place = member.location(&self.db, self.workspace)?;
+                let what = match member.kind {
+                    WorldKind::Prefab => "The prefab of",
+                    WorldKind::Entity => "An entity of",
+                    _ => "The file",
+                };
+                Some(format!("{what} `{}`.", place.path))
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn world_completions(

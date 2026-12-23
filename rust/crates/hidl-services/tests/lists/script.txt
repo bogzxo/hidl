@@ -1,0 +1,1010 @@
+a class
+  var  [Keyword]
+  func  [Keyword]
+  const  [Keyword]
+  event  [Keyword]
+
+a shape
+  nothing
+
+func f(|
+  nothing
+
+a new file
+  let  [Keyword]
+  var  [Keyword]
+  func  [Keyword]
+  const  [Keyword]
+  behaviour  [Keyword]
+  component  [Keyword]
+  class  [Keyword]
+  shape  [Keyword]
+  enum  [Keyword]
+  interface  [Keyword]
+  union  [Keyword]
+  extend  [Keyword]
+  import  [Keyword]
+  using  [Keyword]
+  namespace  [Keyword]
+  thread  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  a  [Variable]  let a = compositor.stack({});
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+between declarations
+  let  [Keyword]
+  var  [Keyword]
+  func  [Keyword]
+  const  [Keyword]
+  behaviour  [Keyword]
+  component  [Keyword]
+  class  [Keyword]
+  shape  [Keyword]
+  enum  [Keyword]
+  interface  [Keyword]
+  union  [Keyword]
+  extend  [Keyword]
+  import  [Keyword]
+  using  [Keyword]
+  namespace  [Keyword]
+  thread  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  Being  [Class]  class Being
+  a  [Variable]  let a = compositor.stack({});
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+@| before a function
+  asset  [Annotation]
+  budget  [Annotation]
+  color  [Annotation]
+  example  [Annotation]
+  if  [Annotation]
+  owner  [Annotation]
+  preview  [Annotation]
+  primary  [Annotation]
+  range  [Annotation]
+  reflect  [Annotation]
+
+|
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  let  [Keyword]
+  var  [Keyword]
+  if  [Keyword]
+  for  [Keyword]
+  println  [Function]  func println(value)
+  while  [Keyword]
+  print  [Function]  func print(value)
+  return  [Keyword]
+  break  [Keyword]
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  continue  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  a  [Variable]  let a = compositor.stack({});
+  Mood  [Enum]  enum Mood
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  Being  [Class]  class Being
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+let a = |;
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+let a: |
+  int  [Keyword]
+  float  [Keyword]
+  f32  [Keyword]
+  bool  [Keyword]
+  text  [Keyword]
+  list  [Keyword]
+  map  [Keyword]
+  dynamic  [Keyword]
+  frozen  [Keyword]
+  Task  [Keyword]
+  Buffer  [Keyword]
+  Mood  [Enum]  enum Mood
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  Being  [Class]  class Being
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+let a: Mood = |;
+  Calm  [EnumMember]  Mood.Calm
+  Angry ?  [EnumMember]  Mood.Angry
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+le|
+  let  [Keyword]
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  while  [Keyword]
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+retu|
+  return  [Keyword]
+
+total(|)
+  items ?  [Variable]  items: list<Item>
+  items: ?  [Variable]  list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  extra: ?  [Variable]  int = 0
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+total(items, |)
+  count ?  [Variable]  let count = 1;
+  extra: ?  [Variable]  int = 0
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  len  [Function]  func len(value): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  items ?  [Variable]  items: list<Item>
+  hero ?  [Variable]  hero: Hero
+  items: ?  [Variable]  list<Item>
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+hero.hurt(|)
+  count ?  [Variable]  let count = 1;
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  len  [Function]  func len(value): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  hero ?  [Variable]  hero: Hero
+  items ?  [Variable]  items: list<Item>
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+let a = Item { | };
+  title  [Field]  title: text
+  mood ?  [Field]  mood: Mood = Mood.Calm
+  worth ?  [Field]  worth: int = 1
+
+let a = Item { mood: | };
+  Calm  [EnumMember]  Mood.Calm
+  Angry ?  [EnumMember]  Mood.Angry
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  Item  [Struct]  shape Item
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+let a = Mood.|;
+  Calm  [EnumMember]
+  Angry ?  [EnumMember]
+
+if (hero.health == 1 && |) { }
+  hero ?  [Variable]  hero: Hero
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+for (item in |) { }
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+items[0].mood switch { | }
+  all 2 that are left  [Snippet]
+  Calm  [EnumMember]  Mood.Calm
+  Angry ?  [EnumMember]  Mood.Angry
+  _  [Keyword]
+
+match items[0].mood { | }
+  all 2 that are left  [Snippet]
+  Calm  [EnumMember]  Mood.Calm
+  Angry ?  [EnumMember]  Mood.Angry
+  _  [Keyword]
+
+let a = count |
+  switch  [Keyword]
+  as  [Keyword]
+  with  [Keyword]
+
+let |
+  nothing
+
+for (|
+  nothing
+
+if (count == 1) { } |
+  else  [Keyword]
+  count ?  [Variable]  let count = 1;
+  items ?  [Variable]  items: list<Item>
+  hero ?  [Variable]  hero: Hero
+  let  [Keyword]
+  var  [Keyword]
+  if  [Keyword]
+  for  [Keyword]
+  println  [Function]  func println(value)
+  while  [Keyword]
+  print  [Function]  func print(value)
+  return  [Keyword]
+  break  [Keyword]
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  continue  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  a  [Variable]  let a = compositor.stack({});
+  Mood  [Enum]  enum Mood
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  Being  [Class]  class Being
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+return |
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  wait  [Function]  func wait(time): Task
+  Being  [Class]  class Being
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+items[0].mood switch { Calm => 1, | }
+  all 1 that are left  [Snippet]
+  Angry ?  [EnumMember]  Mood.Angry
+  _  [Keyword]
+
+for (item |
+  in  [Keyword]
+
+await |
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  items ?  [Variable]  items: list<Item>
+  count ?  [Variable]  let count = 1;
+  hero ?  [Variable]  hero: Hero
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  Hero  [Class]  class Hero : Being
+  Item  [Struct]  shape Item
+  Being  [Class]  class Being
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+math.|
+  abs  [Function]  func abs(x: float): float
+  acos ?  [Function]  func acos(x: float): float
+  asin ?  [Function]  func asin(x: float): float
+  atan ?  [Function]  func atan(x: float): float
+  atan2  [Function]  func atan2(y: float, x: float): float
+  cbrt ?  [Function]  func cbrt(x: float): float
+  ceil  [Function]  func ceil(x: float): float
+  clamp  [Function]  func clamp(x: float, lo: float, hi: float): float
+  cos  [Function]  func cos(x: float): float
+  exp ?  [Function]  func exp(x: float): float
+  exp2 ?  [Function]  func exp2(x: float): float
+  floor  [Function]  func floor(x: float): float
+  hypot ?  [Function]  func hypot(x: float, y: float): float
+  log ?  [Function]  func log(x: float): float
+  log10 ?  [Function]  func log10(x: float): float
+  log2 ?  [Function]  func log2(x: float): float
+  max  [Function]  func max(a: float, b: float): float
+  min  [Function]  func min(a: float, b: float): float
+  pick ?  [Function]  func pick(items: list): dynamic
+  pow ?  [Function]  func pow(x: float, y: float): float
+  round  [Function]  func round(x: float): float
+  sin  [Function]  func sin(x: float): float
+  sqrt  [Function]  func sqrt(x: float): float
+  tan ?  [Function]  func tan(x: float): float
+  trunc ?  [Function]  func trunc(x: float): float
+
+input.|
+  axis  [Function]  func axis(action: text): float
+  capture_mouse  [Function]  func capture_mouse(on: bool)
+  down  [Function]  func down(action: text): bool
+  held  [Function]  func held(action: text): bool
+  pressed  [Function]  func pressed(action: text): bool
+
+audio.|
+  nothing
+

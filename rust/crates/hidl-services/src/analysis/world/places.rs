@@ -1,0 +1,828 @@
+//! What can stand at a place of a script: a declaration, a statement or a value, and the places with a list of
+//! their own, such as behind `on` in a behaviour or in `input.pressed("")`.
+use super::documents::{Offer, Offers, Spot, has_word, project_actions, row};
+use super::*;
+use hidl_syntax::NodeKind as N;
+
+/// What can be written where the caret is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::analysis) enum Place {
+    /// Between the declarations of a file.
+    File,
+    /// Between the members of a class.
+    Class,
+    /// Between the members of a behaviour.
+    Behaviour,
+    /// Where a statement starts.
+    Statement,
+    /// Where a value is wanted.
+    Value,
+    /// Behind a value, where only a word that goes on with it fits.
+    After,
+}
+
+type Word = (&'static str, &'static [Place], &'static str);
+const DECLARED: &[Place] = &[Place::File, Place::Class, Place::Behaviour];
+const MEMBERS: &[Place] = &[Place::Class, Place::Behaviour];
+const FILE: &[Place] = &[Place::File];
+const CODE: &[Place] = &[Place::Statement];
+const VALUE: &[Place] = &[Place::Statement, Place::Value];
+
+/// The words of the language, the likely ones of a place first.
+const WORDS: &[Word] = &[
+    (
+        "let",
+        &[Place::Statement, Place::File],
+        "A name for a value that stays as it is.",
+    ),
+    (
+        "var",
+        &[
+            Place::Statement,
+            Place::File,
+            Place::Class,
+            Place::Behaviour,
+        ],
+        "A variable, a value that can change.",
+    ),
+    ("func", DECLARED, "A function."),
+    ("const", DECLARED, "A value known while it is compiled."),
+    ("event", MEMBERS, "Something that others can be told of."),
+    (
+        "behaviour",
+        FILE,
+        "A script for the entities of a scene. It has a line for each event, such as `on fixed_tick(dt)`.",
+    ),
+    (
+        "component",
+        FILE,
+        "Data that an entity can have, for scenes and behaviours.",
+    ),
+    (
+        "class",
+        FILE,
+        "A type with functions. Its values are shared, not copied.",
+    ),
+    ("shape", FILE, "A type with fields and nothing else."),
+    ("enum", FILE, "A type with a fixed set of names for values."),
+    ("interface", FILE, "What a class has to have."),
+    ("union", FILE, "A type that is one of several."),
+    (
+        "extend",
+        FILE,
+        "Adds functions to a type that is there already.",
+    ),
+    (
+        "import",
+        FILE,
+        "Takes names from another file, as in `import {Point} from \"lib.hor\";`.",
+    ),
+    (
+        "using",
+        FILE,
+        "Takes names from a namespace, as in `using Game.Data.{Item};`.",
+    ),
+    ("namespace", FILE, "What the names of this file belong to."),
+    (
+        "thread",
+        &[Place::File, Place::Value],
+        "Runs in the background. A call of it gives a `Task` that `await` waits for.",
+    ),
+    (
+        "if",
+        VALUE,
+        "Goes on only when the condition is true. It has a value as well, with `else`.",
+    ),
+    (
+        "else",
+        &[Place::After],
+        "What happens when the condition isn't true.",
+    ),
+    (
+        "for",
+        CODE,
+        "Does something with each item, as in `for (item in items) { }`.",
+    ),
+    ("while", CODE, "Goes on as long as the condition is true."),
+    ("return", CODE, "Leaves the function, with its result."),
+    ("break", CODE, "Leaves the loop."),
+    ("continue", CODE, "Goes on with the next round of the loop."),
+    ("true", &[Place::Value], "Yes."),
+    ("false", &[Place::Value], "No."),
+    (
+        "null",
+        &[Place::Value],
+        "No value. Only a type with a `?` can have it.",
+    ),
+    (
+        "await",
+        VALUE,
+        "Waits for a task or for a time, as in `await wait(10fr)`, without holding up the game.",
+    ),
+    (
+        "match",
+        VALUE,
+        "Picks by what a value is, as in `match mood { Calm => 0, _ => 1 }`.",
+    ),
+    (
+        "try",
+        VALUE,
+        "Takes the value behind `else` when something fails, as in `try load() else null`.",
+    ),
+    (
+        "new",
+        &[Place::Value],
+        "Makes an object with these fields, as in `new { x: 1 }`.",
+    ),
+    (
+        "par",
+        VALUE,
+        "`par for` and `par map` spread the work over the cores of the processor.",
+    ),
+    ("comptime", VALUE, "Worked out while the project is built."),
+    (
+        "switch",
+        &[Place::After],
+        "Picks by what the value before it is, as in `mood switch { Calm => 0, _ => 1 }`.",
+    ),
+    (
+        "as",
+        &[Place::After],
+        "Makes the value one of another type, as in `count as float`.",
+    ),
+    (
+        "with",
+        &[Place::After],
+        "A copy with some fields changed, as in `item with { worth: 2 }`.",
+    ),
+    (
+        "within",
+        &[Place::After],
+        "How long `await` waits at most, as in `await task within 30fr`.",
+    ),
+];
+/// Functions of the language that the other tables don't have.
+const FUNCTIONS: &[(&str, &str, &str)] = &[
+    ("println", "(value)", "Writes a line to the output."),
+    (
+        "print",
+        "(value)",
+        "Writes to the output, without going to the next line.",
+    ),
+    (
+        "wait",
+        "(time) -> Task",
+        "Waits for frames or for a time when it is awaited, as in `await wait(10fr)`.",
+    ),
+    (
+        "all",
+        "(tasks) -> Task",
+        "Done when all of the tasks are, as in `await all(a, b)`.",
+    ),
+    (
+        "race",
+        "(tasks) -> Task",
+        "Done when the first of the tasks is. The others are stopped.",
+    ),
+    (
+        "freeze",
+        "(value)",
+        "The value as one that nobody can change any more.",
+    ),
+];
+/// The engine's functions for a behaviour.
+const IN_GAME: &[(&str, &str, &str)] = &[
+    (
+        "spawn",
+        "(prefab, at: vec2)",
+        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.position)`.",
+    ),
+    (
+        "destroy",
+        "(target)",
+        "Takes an entity out of the scene at the end of the tick. `destroy(me)` is this one.",
+    ),
+];
+/// The names a behaviour has from the engine.
+const ROOTS: &[(&str, &str)] = &[
+    (
+        "me",
+        "The entity this behaviour is on, with its components.",
+    ),
+    ("nodes", "The entities below this one, by their names."),
+    (
+        "input",
+        "What the player holds and presses, as in `input.pressed(\"jump\")`.",
+    ),
+    ("prefabs", "The prefabs of the project, for `spawn`."),
+    ("scene", "The entities of the scene, by their names."),
+    ("world", "Finds entities, as in `world.query(\"enemy\")`."),
+    ("assets", "The files of the project."),
+    ("layers", "The layers of `project.hor`."),
+    ("tags", "The tags of `project.hor`."),
+    ("actions", "The actions of `project.hor`."),
+    ("pipeline", "How the scene is rendered."),
+    ("physics3d", ""),
+    ("pipeline3d", ""),
+];
+/// What a behaviour can answer: its name, what is written for it, and when it is called.
+const EVENTS: &[(&str, &str, &str)] = &[
+    (
+        "ready",
+        "ready {\n\t$0\n}",
+        "Once, when the entity comes into the scene.",
+    ),
+    (
+        "fixed_tick",
+        "fixed_tick(dt) {\n\t$0\n}",
+        "At a steady rate, 60 times a second when the scene says nothing else. Movement and rules belong here. `dt` \
+         are the seconds since the last one.",
+    ),
+    (
+        "tick",
+        "tick(dt) {\n\t$0\n}",
+        "Once for each picture that is drawn. `dt` are the seconds since the last one.",
+    ),
+    (
+        "enable",
+        "enable {\n\t$0\n}",
+        "When the entity is switched on again.",
+    ),
+    (
+        "disable",
+        "disable {\n\t$0\n}",
+        "When the entity is switched off, and before it is destroyed.",
+    ),
+    (
+        "destroy",
+        "destroy {\n\t$0\n}",
+        "Before the entity is taken out of the scene.",
+    ),
+    (
+        "reload",
+        "reload(old) {\n\t$0\n}",
+        "After the script was changed while the game runs. `old` has the values from before.",
+    ),
+];
+/// Words behind which a value starts, and not a word that goes on with one.
+const OPENS_VALUE: &[&str] = &[
+    "return", "in", "await", "else", "match", "try", "comptime", "within", "when", "if", "while",
+    "matches",
+];
+/// Words with a new name behind them.
+const NAMES: &[&str] = &[
+    "let",
+    "var",
+    "const",
+    "func",
+    "class",
+    "shape",
+    "enum",
+    "interface",
+    "component",
+    "behaviour",
+    "union",
+    "event",
+    "style",
+    "macro",
+];
+
+fn starts_block(words: &[&str], opener: u8) -> Place {
+    let has = |wanted: &str| words.contains(&wanted);
+    match () {
+        () if opener == 0 => Place::File,
+        () if opener != b'{' => Place::Value,
+        () if has("func") || words.first() == Some(&"on") => Place::Statement,
+        () if has("behaviour") => Place::Behaviour,
+        () if has("class") || has("extend") || has("interface") => Place::Class,
+        () if words.last() == Some(&"switch") => Place::Value,
+        () if matches!(words.last(), Some(&("=>" | ")" | "else")))
+            || words
+                .first()
+                .is_some_and(|word| ["for", "par"].contains(word)) =>
+        {
+            Place::Statement
+        }
+        () => Place::Value,
+    }
+}
+
+impl Spot<'_> {
+    fn header(&self, frame: &documents::Frame) -> Vec<&str> {
+        self.words(frame.header.clone())
+    }
+
+    /// Where the caret is, `start` being the beginning of the word at it.
+    fn place(&self) -> Place {
+        let count = self.tokens.len();
+        let frame = self.frame();
+        let block = starts_block(&self.header(frame), frame.opener);
+        let entry = self.line();
+        let Some(&last) = self.words(count.saturating_sub(1)..count).first() else {
+            return block;
+        };
+        if block != Place::Value {
+            // `if (…)` and `for (…)` have a statement behind them, and an annotation a declaration.
+            let head = matches!(entry.first(), Some(&("if" | "while" | "for" | "par" | "@")))
+                && last == ")";
+            if entry.is_empty() && !self.goes_on(last) || last == "else" || head {
+                return block;
+            }
+        }
+        let kind = self.tokens[count - 1].kind;
+        let finished = match kind {
+            TokenKind::Word => {
+                !OPENS_VALUE.contains(&last) && !["new", "thread", "par"].contains(&last)
+            }
+            TokenKind::String | TokenKind::Text | TokenKind::Decimal | TokenKind::Measure => true,
+            _ => matches!(last, ")" | "]"),
+        };
+        if finished && !(entry.is_empty() && frame.opener != b'{') {
+            Place::After
+        } else {
+            Place::Value
+        }
+    }
+
+    /// Where the value ends whose cases the block around the caret has.
+    fn picked(&self) -> Option<usize> {
+        let header = self.frame().header.clone();
+        let words = self.words(header.clone());
+        let last = match words.as_slice() {
+            [.., _, "switch"] => header.end.checked_sub(2)?,
+            _ if words.contains(&"match") => header.end.checked_sub(1)?,
+            _ => return None,
+        };
+        Some(self.tokens[last].span.end)
+    }
+
+    /// Whether a line that ends like this goes on in the next one.
+    fn goes_on(&self, last: &str) -> bool {
+        matches!(
+            last,
+            "=" | "+"
+                | "-"
+                | "*"
+                | "/"
+                | "%"
+                | "&&"
+                | "||"
+                | "=="
+                | "!="
+                | "<"
+                | ">"
+                | "<="
+                | ">="
+                | "??"
+                | "=>"
+                | "+="
+                | "-="
+                | "*="
+                | "/="
+                | "("
+                | "["
+                | ","
+                | "."
+                | "!"
+                | "?"
+        )
+    }
+
+    /// The words of the statement the caret is in.
+    fn line(&self) -> Vec<&str> {
+        self.words(self.frame().entry..self.tokens.len())
+    }
+
+    /// The names that are being declared by the statements around the caret, which can't be used in them yet.
+    fn being_declared(&self) -> Vec<Span> {
+        let ends = self.frames[1..].iter().map(|frame| frame.header.clone());
+        let mut lines: Vec<_> = ends.collect();
+        lines.push(self.frame().entry..self.tokens.len());
+        // The item of a loop isn't there yet in what the loop goes through.
+        let item = self.words(self.frame().entry..self.tokens.len());
+        let item = (item.get(1) == Some(&"in")).then(|| self.tokens[self.frame().entry].span);
+        let named = lines.into_iter().filter_map(|line| {
+            let words = self.words(line.clone());
+            let at = words
+                .iter()
+                .position(|word| matches!(*word, "let" | "var" | "const"))?;
+            let value = words.iter().position(|word| *word == "=")?;
+            (at + 1 < value).then(|| self.tokens[line.start + at + 1].span)
+        });
+        named.chain(item).collect()
+    }
+
+    /// Whether what stands before the caret was the block of an `if`.
+    fn after_if(&self) -> bool {
+        let count = self.tokens.len();
+        let mut depth = 0;
+        for at in (0..count).rev().take(4000) {
+            match self.words(at..at + 1)[0] {
+                "}" | ")" | "]" => depth += 1,
+                "{" | "(" | "[" => {
+                    depth -= 1;
+                    let before = self.words(at.saturating_sub(1)..at);
+                    if depth < 0 || depth == 0 && before.first() != Some(&")") {
+                        return depth == 0 && before.first() == Some(&"if");
+                    }
+                }
+                _ if depth == 0 => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+}
+
+/// What a place says about the order of its list.
+pub(in crate::analysis) struct Order {
+    pub place: Place,
+    in_behaviour: bool,
+    in_type: bool,
+    after_if: bool,
+    after_await: bool,
+    /// What stands before the caret, `spawn (` or `for ( item in`.
+    before: Vec<String>,
+    declared: Vec<Span>,
+}
+
+impl Order {
+    /// How much more likely than others something of this kind is here. Less than what a better match of the
+    /// letters is worth.
+    pub fn weight(&self, candidate: &Candidate) -> i64 {
+        // What a loop goes through is a list most of the time.
+        let list = candidate
+            .ty
+            .as_deref()
+            .is_some_and(|ty| ty.starts_with("list"));
+        let loops = self.before.last().is_some_and(|word| word == "in") && list;
+        i64::from(loops) * 60
+            + match candidate.kind {
+                CompletionKind::Variable | CompletionKind::Constant | CompletionKind::Field => 45,
+                CompletionKind::Class
+                | CompletionKind::Struct
+                | CompletionKind::Enum
+                | CompletionKind::Interface
+                    if self.place == Place::Statement =>
+                {
+                    -30
+                }
+                CompletionKind::Class
+                | CompletionKind::Struct
+                | CompletionKind::Enum
+                | CompletionKind::Interface => -10,
+                _ => 0,
+            }
+    }
+
+    /// Whether this can't be meant here, such as the variable of `let a = ` in its own value.
+    pub fn is_out(&self, symbol: &semantic::Symbol) -> bool {
+        self.declared.contains(&symbol.span)
+            || symbol.kind == N::Function && EVENTS.iter().any(|event| event.0 == symbol.name)
+    }
+
+    /// The words of the language that fit here, each with how likely it is.
+    pub fn words(&self) -> Vec<(Candidate, i64)> {
+        let mut out = Vec::new();
+        for (at, &(word, places, doc)) in WORDS.iter().enumerate() {
+            let fits = match word {
+                "else" => self.after_if && self.place == Place::Statement,
+                "within" => self.after_await && self.place == Place::After,
+                _ => places.contains(&self.place),
+            };
+            if !fits {
+                continue;
+            }
+            let mut candidate = Candidate::new(word);
+            candidate.kind = CompletionKind::Keyword;
+            candidate.documentation = Some(doc.to_owned());
+            candidate.ty = matches!(word, "true" | "false").then(|| "bool".to_owned());
+            let first = if self.place == Place::Value { 14 } else { 44 };
+            out.push((
+                candidate,
+                if word == "else" {
+                    60
+                } else {
+                    first - at as i64
+                },
+            ));
+        }
+        if self.place == Place::After {
+            return out;
+        }
+        if self.in_type {
+            let mut this = Candidate::new("this");
+            this.kind = CompletionKind::Keyword;
+            this.documentation =
+                Some("What this function belongs to, with its fields and functions.".to_owned());
+            out.push((this, 50));
+        }
+        let awaited = self.before.last().is_some_and(|word| word == "await");
+        let in_game = self.in_behaviour.then_some(IN_GAME).into_iter().flatten();
+        for (at, &(name, detail, doc)) in in_game.chain(FUNCTIONS).enumerate() {
+            let mut candidate = Candidate::new(name);
+            candidate.kind = CompletionKind::Function;
+            candidate.detail = Some(detail.to_owned());
+            candidate.documentation = Some(doc.to_owned());
+            let likely = match name {
+                "wait" | "all" | "race" if awaited => 80,
+                _ if self.place == Place::Value => -5,
+                _ => 24,
+            };
+            out.push((candidate, likely - at as i64));
+        }
+        out
+    }
+}
+
+impl Analysis {
+    /// Where the caret is in a script.
+    pub(in crate::analysis) fn order_at(&self, path: &str, start: usize) -> Option<Order> {
+        let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
+        let spot = Spot::read(ast, start);
+        let blocks: Vec<_> = spot
+            .frames
+            .iter()
+            .map(|frame| starts_block(&spot.header(frame), frame.opener))
+            .collect();
+        Some(Order {
+            place: spot.place(),
+            in_behaviour: blocks.contains(&Place::Behaviour),
+            in_type: blocks.contains(&Place::Behaviour) || blocks.contains(&Place::Class),
+            after_if: spot.line().is_empty() && spot.after_if(),
+            after_await: spot.line().contains(&"await"),
+            before: {
+                let count = spot.tokens.len();
+                let words = spot.words(count.saturating_sub(2)..count);
+                words.into_iter().map(str::to_owned).collect()
+            },
+            declared: spot.being_declared(),
+        })
+    }
+
+    /// The names the engine gives a behaviour, the likely ones first.
+    pub(in crate::analysis) fn engine_names(
+        &self,
+        path: &str,
+        byte: usize,
+        order: &Order,
+    ) -> Vec<(Candidate, i64)> {
+        if !order.in_behaviour || order.place == Place::After {
+            return Vec::new();
+        }
+        let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
+            let member = self.world_namespace(path, byte, name);
+            if !matches!(name, "me" | "input" | "world" | "pipeline")
+                && member
+                    .as_ref()
+                    .is_none_or(|member| member.children().is_empty())
+            {
+                return None;
+            }
+            let own = member.map_or("", |member| member.doc);
+            let mut candidate = Candidate::new(name);
+            candidate.kind = CompletionKind::Module;
+            candidate.documentation = Some(if doc.is_empty() { own } else { doc }.to_owned())
+                .filter(|doc| !doc.is_empty());
+            let wanted = match order.before.as_slice() {
+                [call, open] if open == "(" => {
+                    call == "spawn" && name == "prefabs" || call == "destroy" && name == "me"
+                }
+                _ => false,
+            };
+            Some((candidate, 48 - 6 * at as i64 + if wanted { 80 } else { 0 }))
+        });
+        there.collect()
+    }
+
+    /// The whole list of a place in a script where only certain things fit.
+    pub(in crate::analysis) fn code_offers(
+        &self,
+        path: &str,
+        byte: usize,
+        start: usize,
+    ) -> Option<Offers> {
+        if queries::is_document(path) {
+            return None;
+        }
+        let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
+        let spot = Spot::read(ast, start);
+        let whole = |offers| {
+            Some(Offers {
+                start,
+                end: byte,
+                offers,
+            })
+        };
+        let text = ast.source();
+        let count = spot.tokens.len();
+        if let Some(string) = ast.tokens.get(count)
+            && string.kind == TokenKind::String
+            && string.span.start < byte
+        {
+            let words = spot.words(count.saturating_sub(4)..count);
+            if !matches!(
+                words.as_slice(),
+                ["input", ".", "axis" | "down" | "held" | "pressed", "("]
+            ) {
+                return None;
+            }
+            let closed = string.span.end > byte && text[..string.span.end].ends_with('"');
+            return Some(Offers {
+                start: string.span.start + 1,
+                end: string.span.end - usize::from(closed),
+                offers: project_actions(self),
+            });
+        }
+        let line = spot.line();
+        let frame = spot.frame();
+        let block = starts_block(&spot.header(frame), frame.opener);
+        // A name nobody has yet.
+        let named = match line.as_slice() {
+            [.., before, word] if *before != "." && NAMES.contains(word) => {
+                !matches!(*before, ":" | "(" | ",")
+            }
+            [word] => NAMES.contains(word),
+            [] if frame.opener == b'(' => {
+                let header = spot.header(frame);
+                matches!(header.as_slice(), [.., "func" | "behaviour", _])
+                    || matches!(header.as_slice(), ["for"])
+            }
+            _ => false,
+        };
+        let fields = ["component", "shape", "enum", "union"];
+        let header = spot.header(frame);
+        let fields = frame.opener == b'{'
+            && header.iter().any(|word| fields.contains(word))
+            && !header.contains(&"func");
+        if named || fields && line.is_empty() {
+            return whole(Vec::new());
+        }
+        if frame.opener == b'(' && spot.header(frame).as_slice() == ["for"] && line.len() == 1 {
+            return whole(vec![row(
+                "in",
+                CompletionKind::Keyword,
+                "",
+                "What the items are taken from.",
+            )]);
+        }
+        if frame.opener == b'{'
+            && line.is_empty()
+            && let Some(value) = spot.picked()
+        {
+            let file = self.source(path).ok()?;
+            let ty = self.type_ending_at(file, value)?;
+            let taken: BTreeSet<_> = spot.tokens[frame.header.end..]
+                .windows(2)
+                .filter(|pair| pair[1].span.text(text) == Some("=>"))
+                .filter_map(|pair| pair[0].span.text(text))
+                .collect();
+            let mut values = self.enum_values(file, &ty);
+            values.retain(|(name, _)| !taken.contains(name.as_str()));
+            if values.is_empty() {
+                return None;
+            }
+            let arms: Vec<_> = values
+                .iter()
+                .enumerate()
+                .map(|(at, (name, _))| format!("{name} => ${{{}:_}},", at + 1))
+                .collect();
+            let all = row(
+                format!("all {} that are left", values.len()),
+                CompletionKind::Snippet,
+                "",
+                "A line for each value that has none yet.",
+            );
+            let mut offers = vec![all.snippet(arms.join("\n"))];
+            offers.extend(values.iter().map(|(name, doc)| {
+                let detail = format!("{ty}.{name}");
+                row(
+                    name,
+                    CompletionKind::EnumMember,
+                    detail,
+                    doc.as_deref().unwrap_or(""),
+                )
+                .snippet(format!("{name} => $0,"))
+            }));
+            offers.push(
+                row(
+                    "_",
+                    CompletionKind::Keyword,
+                    "",
+                    "Everything that has no line of its own.",
+                )
+                .snippet("_ => $0,"),
+            );
+            return whole(offers);
+        }
+        if spot.header(frame).last() == Some(&"expects") && frame.opener == b'{' {
+            return match line.as_slice() {
+                [] => whole(self.parts_to_expect(path, byte, &spot.used(ast, byte))),
+                [_, ":"] => {
+                    let project = project_world(&self.db, self.workspace);
+                    let rows = project.types.iter().map(|(name, member)| {
+                        row(
+                            name.as_str(),
+                            CompletionKind::Struct,
+                            "",
+                            member.documentation().as_deref().unwrap_or(""),
+                        )
+                    });
+                    whole(rows.collect())
+                }
+                _ => None,
+            };
+        }
+        let events = |leading: &str| {
+            // Those of this behaviour, before and after the caret.
+            let from = text[..start].rfind("behaviour").unwrap_or(0);
+            let to = text[start..]
+                .find("\nbehaviour")
+                .map_or(text.len(), |at| start + at);
+            let inside =
+                |pair: &&[hidl_syntax::Token]| pair[0].span.start > from && pair[1].span.end < to;
+            let have: Vec<_> = ast
+                .tokens
+                .windows(2)
+                .filter(|pair| pair[0].span.text(text) == Some("on"))
+                .filter(inside)
+                .filter_map(|pair| pair[1].span.text(text))
+                .collect();
+            let missing = EVENTS.iter().filter(|event| !have.contains(&event.0));
+            missing
+                .map(|&(name, body, doc)| {
+                    let label = format!("{leading}{name}");
+                    row(label, CompletionKind::Event, "", doc).snippet(format!("{leading}{body}"))
+                })
+                .collect::<Vec<_>>()
+        };
+        if block == Place::Behaviour && line.as_slice() == ["on"] {
+            return whole(events(""));
+        }
+        // Between the members only a declaration can start.
+        if matches!(block, Place::Class | Place::Behaviour) && spot.place() == block {
+            let order = Order {
+                place: block,
+                in_behaviour: false,
+                in_type: false,
+                after_if: false,
+                after_await: false,
+                before: Vec::new(),
+                declared: Vec::new(),
+            };
+            let words = order
+                .words()
+                .into_iter()
+                .filter(|(word, _)| word.kind == CompletionKind::Keyword);
+            let mut offers: Vec<_> = words
+                .map(|(candidate, _)| Offer {
+                    candidate,
+                    definition: None,
+                })
+                .collect();
+            if block == Place::Behaviour {
+                let mut all = events("on ");
+                all.append(&mut offers);
+                offers = all;
+                if !has_word(ast, "expects") {
+                    let doc = "The components the entity has to have, by the names they get here.";
+                    offers.push(
+                        row("expects", CompletionKind::Keyword, "", doc).snippet("expects { $0 }"),
+                    );
+                }
+                let doc = "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.";
+                let hit = row("func on_hit", CompletionKind::Snippet, "", doc);
+                offers.push(hit.snippet("func on_hit(hit) {\n\t$0\n}"));
+            }
+            return whole(offers);
+        }
+        None
+    }
+
+    /// The components of the prefab a behaviour is for, as they are written in `expects`.
+    fn parts_to_expect(&self, path: &str, byte: usize, taken: &BTreeSet<&str>) -> Vec<Offer> {
+        let types = &project_world(&self.db, self.workspace).types;
+        let me = self.world_namespace(path, byte, "me");
+        let parts = me
+            .iter()
+            .flat_map(|me| me.children())
+            .filter(|(name, part)| {
+                part.kind == WorldKind::Component && !taken.contains(&name.as_str())
+            });
+        parts
+            .map(|(name, part)| {
+                let known = types
+                    .get(&part.ty)
+                    .and_then(Member::documentation)
+                    .unwrap_or_default();
+                row(
+                    name.as_str(),
+                    CompletionKind::Struct,
+                    part.ty.as_str(),
+                    &known,
+                )
+                .inserts(format!("{name}: {}", part.ty))
+            })
+            .collect()
+    }
+}

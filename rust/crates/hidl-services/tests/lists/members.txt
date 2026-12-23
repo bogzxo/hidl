@@ -1,0 +1,63 @@
+hero.|
+  age  [Field]  var age: int = 1;
+  friends ?  [Field]  var friends: list<Hero> = [];
+  health  [Field]  var health: int = 3;
+  hurt  [Function]  func hurt(by: int, mood: Mood = Mood.Calm): bool
+  place ?  [Field]  var place: vec3 = vec3(1.0, 2.0, 3.0);
+
+hero.place.|
+  x  [Field]  x: float
+  y  [Field]  y: float
+  z  [Field]  z: float
+
+hero.friends.|
+  filter  [Function]  func filter(test): list<Hero>
+  len  [Field]  len: int
+  length  [Field]  length: int
+  map  [Function]  func map(value): list
+  pop  [Function]  func pop(): Hero
+  push  [Function]  func push(item: Hero)
+  remove  [Function]  func remove(index: int): Hero
+
+hero.friends[0].|
+  friends ?  [Field]  var friends: list<Hero> = [];
+  age  [Field]  var age: int = 1;
+  health  [Field]  var health: int = 3;
+  hurt  [Function]  func hurt(by: int, mood: Mood = Mood.Calm): bool
+  place ?  [Field]  var place: vec3 = vec3(1.0, 2.0, 3.0);
+
+items.filter(it.|);
+  mood ?  [Field]  mood: Mood = Mood.Calm
+  title  [Field]  title: text
+  worth ?  [Field]  worth: int = 1
+
+items[0].|
+  mood ?  [Field]  mood: Mood = Mood.Calm
+  title  [Field]  title: text
+  worth ?  [Field]  worth: int = 1
+
+"abc".|
+  len  [Field]  len: int
+  length  [Field]  length: int
+
+count.|
+  nothing
+
+vec(1, 2).|
+  x  [Field]  x: float
+  y  [Field]  y: float
+
+quat.|
+  axis_angle  [Function]  func axis_angle(axis: vec3, degrees: float): quat
+  from_euler  [Function]  func from_euler(degrees: vec3): quat
+  identity  [Field]  identity: quat
+  look_at  [Function]  func look_at(from: vec3, to: vec3, up: vec3): quat
+  rotate_toward  [Function]  func rotate_toward(from: quat, to: quat, max_degrees: float): quat
+
+this.| in a class
+  age  [Field]  var age: int = 1;
+  friends ?  [Field]  var friends: list<Hero> = [];
+  health  [Field]  var health: int = 3;
+  hurt  [Function]  func hurt(by: int, mood: Mood = Mood.Calm): bool
+  place ?  [Field]  var place: vec3 = vec3(1.0, 2.0, 3.0);
+
