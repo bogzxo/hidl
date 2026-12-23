@@ -4,7 +4,7 @@ mod concurrency;
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
-pub use counters::LineCount;
+pub use counters::{LineCount, block_offsets};
 #[cfg(feature = "bindings")]
 pub mod checkpoint;
 #[cfg(feature = "bindings")]

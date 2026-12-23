@@ -163,13 +163,14 @@ impl Scene {
 /// The same calls on the interpreter, the JIT and an image.
 pub(super) fn check(t: &Tiers, calls: &[(&str, Vec<Value>)]) -> Vec<String> {
     for t in &t.development {
-        run(&t.program, t.vms(Default::default()), calls);
+        let (_, vms) = run(&t.program, t.vms(Default::default()), calls);
+        t.same_counts(vms.each_ref(), "the calls of a behaviour");
     }
     let mut jit = t.vm();
     assert!(t.jit.install(&mut jit));
     let mut image = t.image_vm();
     assert!(t.image.install(&mut image));
-    run(&t.program, [t.vm(), jit, image], calls)
+    run(&t.program, [t.vm(), jit, image], calls).0
 }
 /// One call with every budget until it is enough. Returns how much that is.
 pub(super) fn sweep(t: &exits::Development, name: &str, args: &[Value]) -> u64 {
@@ -182,7 +183,7 @@ pub(super) fn sweep(t: &exits::Development, name: &str, args: &[Value]) -> u64 {
     });
     let before = scenes.each_ref().map(|scene| scene.vm.heap().snapshot());
     for budget in 0.. {
-        let [vm, jit, image] = [0, 1, 2].map(|i| {
+        let [vm, jit, image, counting] = [0, 1, 2, 3].map(|i| {
             let scene = &mut scenes[i];
             scene.vm.heap_mut().restore(&before[i]).unwrap();
             scene.vm.set_steps(limits.steps - budget);
@@ -190,28 +191,38 @@ pub(super) fn sweep(t: &exits::Development, name: &str, args: &[Value]) -> u64 {
         });
         assert_eq!(jit, vm, "T1 {name} with {budget} steps");
         assert_eq!(image, vm, "T2-S {name} with {budget} steps");
+        assert_eq!(counting, vm, "T1 counting {name} with {budget} steps");
+        t.same_counts(scenes.each_ref().map(|scene| &scene.vm), name);
         if !vm.starts_with("Steps(") {
             return budget;
         }
     }
     unreachable!()
 }
-fn run(program: &Program, vms: [Vm; 3], calls: &[(&str, Vec<Value>)]) -> Vec<String> {
+/// What the first machine says, which all others have to agree with.
+fn run<const N: usize>(
+    program: &Program,
+    vms: [Vm; N],
+    calls: &[(&str, Vec<Value>)],
+) -> (Vec<String>, [Vm; N]) {
     let walker = &program.gameplay().behaviours[0];
-    let [vm, jit, image] = vms.map(|vm| {
+    let mut seen = Vec::new();
+    let vms = vms.map(|vm| {
         let mut scene = Scene::new(vm, walker.constructor);
         let mut out = vec![scene.call("ready", &[])];
         for (name, args) in calls {
             out.push(scene.call(name, args));
         }
-        out
+        seen.push(out);
+        scene.vm
     });
-    for (i, expected) in vm.iter().enumerate() {
+    for (i, expected) in seen[0].iter().enumerate() {
         let what = i.checked_sub(1).map_or("ready", |i| calls[i].0);
-        assert_eq!(&jit[i], expected, "T1 {what}");
-        assert_eq!(&image[i], expected, "T2-S {what}");
+        for (other, tier) in seen[1..].iter().zip(["T1", "T2-S", "T1 counting"]) {
+            assert_eq!(&other[i], expected, "{tier} {what}");
+        }
     }
-    vm
+    (seen.swap_remove(0), vms)
 }
 
 fn tiers() -> Tiers {

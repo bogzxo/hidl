@@ -23,6 +23,7 @@ use hidl_native::JitModule;
 use hidl_runtime::{
     BufferData, PortableValue, Trap, Value, Vm, buffer::BufferElem, pool::WorkerPool, vm::Limits,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::BTreeMap,
     hint::black_box,
@@ -305,6 +306,27 @@ fn compile_in(src: &str, profile: Profile) -> Program {
     program
 }
 
+static COUNTING: AtomicBool = AtomicBool::new(false);
+/// Have the interpreter and the JIT count what runs, as while a game shows its
+/// heat view. Images do not. Release has no compiled code for it.
+pub fn count_lines() {
+    COUNTING.store(true, Ordering::Relaxed);
+}
+fn compiled(program: &Rc<Program>) -> JitModule {
+    let made = match COUNTING.load(Ordering::Relaxed) {
+        true => JitModule::compile_counting(program.clone()),
+        false => JitModule::compile(program.clone()),
+    };
+    made.expect("jit compile")
+}
+fn machine(program: Rc<Program>) -> Vm {
+    let mut vm = Vm::from_shared(program, bench_limits()).expect("vm");
+    if COUNTING.load(Ordering::Relaxed) {
+        vm.enable_counters();
+    }
+    vm
+}
+
 /// One machine per tier for a script whose `run` compiles natively.
 struct Machines {
     entry: FnId,
@@ -330,12 +352,12 @@ impl Machines {
     fn of(program: Program) -> Self {
         let program = Rc::new(program);
         let entry = program.lookup("bench.hor", "run").expect("run");
-        let jit = JitModule::compile(program.clone()).expect("jit compile");
+        let jit = compiled(&program);
         assert_eq!(jit.unsupported(entry), None);
         let report = compile_aot_image(&program).expect("aot compile");
         let image = LoadedAotImage::from_bytes(&report.image_bytes).expect("aot load");
-        let t0 = Vm::from_shared(program.clone(), bench_limits()).expect("vm");
-        let mut t1 = Vm::from_shared(program, bench_limits()).expect("vm");
+        let t0 = machine(program.clone());
+        let mut t1 = machine(program);
         let mut t2s = Vm::from_shared_arc(image.program().clone(), bench_limits()).expect("vm");
         assert!(jit.install(&mut t1) && image.install(&mut t2s));
         Self { entry, t0, t1, t2s }
@@ -507,7 +529,7 @@ pub fn bench_int_hash(cfg: &BenchConfig) -> PairedComparison {
     "#;
     let program = Rc::new(compile_in(SRC, cfg.profile));
     let entry = program.lookup("bench.hor", "run").expect("run");
-    let jit = JitModule::compile(program.clone()).expect("jit compile");
+    let jit = compiled(&program);
     assert!(
         jit.unsupported(entry).is_none(),
         "int_hash must be JIT-eligible, got: {:?}",
@@ -515,8 +537,8 @@ pub fn bench_int_hash(cfg: &BenchConfig) -> PairedComparison {
     );
     let aot_report = compile_aot_image(&program).expect("aot compile");
     let aot_image = LoadedAotImage::from_bytes(&aot_report.image_bytes).expect("aot load");
-    let mut vm_t0 = Vm::from_shared(program.clone(), bench_limits()).expect("vm");
-    let mut vm_t1 = Vm::from_shared(program, bench_limits()).expect("vm");
+    let mut vm_t0 = machine(program.clone());
+    let mut vm_t1 = machine(program);
     let mut vm_t2s =
         Vm::from_shared_arc(aot_image.program().clone(), bench_limits()).expect("vm aot");
     let n = cfg.int_hash_n;
@@ -619,7 +641,7 @@ pub fn bench_mandel_f64(cfg: &BenchConfig) -> PairedComparison {
     "#;
     let program = Rc::new(compile_in(SRC, cfg.profile));
     let entry = program.lookup("bench.hor", "run").expect("run");
-    let jit = JitModule::compile(program.clone()).expect("jit compile");
+    let jit = compiled(&program);
     assert!(
         jit.unsupported(entry).is_none(),
         "mandel_f64 must be JIT-eligible, got: {:?}",
@@ -627,8 +649,8 @@ pub fn bench_mandel_f64(cfg: &BenchConfig) -> PairedComparison {
     );
     let aot_report = compile_aot_image(&program).expect("aot compile");
     let aot_image = LoadedAotImage::from_bytes(&aot_report.image_bytes).expect("aot load");
-    let mut vm_t0 = Vm::from_shared(program.clone(), bench_limits()).expect("vm");
-    let mut vm_t1 = Vm::from_shared(program, bench_limits()).expect("vm");
+    let mut vm_t0 = machine(program.clone());
+    let mut vm_t1 = machine(program);
     let mut vm_t2s =
         Vm::from_shared_arc(aot_image.program().clone(), bench_limits()).expect("vm aot");
     let size = cfg.mandel_size;
@@ -1022,9 +1044,9 @@ pub fn bench_mover_10k(cfg: &BenchConfig) -> PairedComparison {
     let dt: f32 = 0.015625;
     let init_speeds: Vec<f32> = (0..count).map(|i| 64.0f32 + (i % 64) as f32).collect();
 
-    let jit = JitModule::compile(program.clone()).expect("jit compile");
+    let jit = compiled(&program);
     let world = |compiled: bool| {
-        let mut vm = Vm::from_shared(program.clone(), bench_limits()).expect("vm");
+        let mut vm = machine(program.clone());
         assert!(!compiled || jit.install(&mut vm));
         let mut instances = Vec::with_capacity(count);
         for &speed in &init_speeds {

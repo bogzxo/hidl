@@ -20,6 +20,8 @@ pub struct Getter {
     pub missing: Option<u64>,
     /// Steps of the function with the entry there and without.
     pub steps: [u64; 2],
+    /// The blocks it goes through for that.
+    pub blocks: [Vec<u32>; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +56,7 @@ pub fn getter(layouts: &Layouts, f: &Function) -> Option<Getter> {
     if f.params.len() > 1 || f.captures.is_empty() {
         return None;
     }
-    let (found, there) = follow(layouts, f, false)?;
+    let (found, there, way) = follow(layouts, f, false)?;
     let mut out = match found {
         Known::Field {
             cell,
@@ -71,6 +73,7 @@ pub fn getter(layouts: &Layouts, f: &Function) -> Option<Getter> {
                 ty,
                 missing: None,
                 steps: [there; 2],
+                blocks: [way.clone(), way],
             });
         }
         Known::Entry {
@@ -87,11 +90,12 @@ pub fn getter(layouts: &Layouts, f: &Function) -> Option<Getter> {
             ty,
             missing: None,
             steps: [there, 0],
+            blocks: [way, Vec::new()],
         },
         _ => return None,
     };
-    let (found, steps) = follow(layouts, f, true)?;
-    out.steps[1] = steps;
+    let (found, steps, way) = follow(layouts, f, true)?;
+    (out.steps[1], out.blocks[1]) = (steps, way);
     match found {
         Known::Null => {}
         Known::Const(ty, word) if ty == out.ty => out.missing = Some(word),
@@ -100,12 +104,13 @@ pub fn getter(layouts: &Layouts, f: &Function) -> Option<Getter> {
     Some(out)
 }
 
-/// What the function returns and after how many steps, if it does nothing on the
-/// way that this knows not of. `missing` is whether the map has no such entry.
-fn follow(layouts: &Layouts, f: &Function, missing: bool) -> Option<(Known, u64)> {
+/// What the function returns, after how many steps and through which blocks, if
+/// it does nothing on the way that this knows not of. `missing` is whether the map has no such entry.
+fn follow(layouts: &Layouts, f: &Function, missing: bool) -> Option<(Known, u64, Vec<u32>)> {
     let mut known: Vec<Option<Known>> = vec![None; f.values.len()];
     let mut block = Block(0);
     let mut steps = 0;
+    let mut way = Vec::new();
     for (i, &v) in f.blocks[block].params.iter().enumerate() {
         known[v.0 as usize] = (i < f.params.len()).then_some(Known::Param);
     }
@@ -115,6 +120,7 @@ fn follow(layouts: &Layouts, f: &Function, missing: bool) -> Option<(Known, u64)
     };
     loop {
         let data = &f.blocks[block];
+        way.push(block.0);
         for &i in &data.insts {
             steps += 1;
             if steps > MOST {
@@ -200,7 +206,7 @@ fn follow(layouts: &Layouts, f: &Function, missing: bool) -> Option<(Known, u64)
         }
         steps += 1;
         let edge = match &data.end.as_ref()?.term {
-            Term::Return(Some(v)) => return Some((known[v.0 as usize]?, steps)),
+            Term::Return(Some(v)) => return Some((known[v.0 as usize]?, steps, way)),
             Term::Jump(edge) => edge,
             Term::Branch(v, [then, other]) => match known[v.0 as usize]? {
                 Known::Flag(true) => then,

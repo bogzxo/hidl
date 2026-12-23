@@ -480,6 +480,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if let Some(steps) = counted {
             self.set_steps(steps);
         }
+        for block in [header, l.body] {
+            self.count_block(block, |low| low.b.ins().isub(next, first));
+        }
         let mut rest = args.to_vec();
         rest[place[l.counter]] = next;
         for (&n, &sum) in l.sums.iter().zip(&sums) {

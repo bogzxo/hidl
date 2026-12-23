@@ -355,9 +355,11 @@ fn an_observer_sees_the_same_in_compiled_code() {
                     ..sight(&t, names)
                 };
                 let vms = &mut t.vms(Limits::default());
-                let [vm, jit, _] = vms
+                let [vm, jit, _, counting] = vms
                     .each_mut()
                     .map(|vm| session(vm, name, &[int(n)], &sight, every));
+                assert_eq!(counting, vm, "{name}, counting, looking at {names:?}");
+                t.same_counts(vms.each_ref(), name);
                 assert_eq!(
                     jit, vm,
                     "{name}, looking at {names:?}, {depth} deep, every {every}"
@@ -379,7 +381,7 @@ fn a_pause_at_a_count_is_exact() {
                 ..sight(&t, &[])
             };
             let vms = &mut t.vms(Limits::default());
-            let [vm, jit, _] = vms
+            let [vm, jit, ..] = vms
                 .each_mut()
                 .map(|vm| session(vm, name, &[int(n)], &sight, 1));
             assert_eq!(jit, vm, "{name}, {until} at a time");

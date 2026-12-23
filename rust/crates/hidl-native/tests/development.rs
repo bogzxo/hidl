@@ -138,3 +138,95 @@ fn replaced_code_is_unmapped() {
         vm.call(add, &[Value::Int(5)]).unwrap();
     }
 }
+
+/// Counting starts and stops while the script runs on. The interpreter counts
+/// until the code that does it is there.
+#[test]
+fn counts_are_those_of_the_interpreter() {
+    let mut plain = machine();
+    let mut vm = machine();
+    vm.compile_with(Arc::new(Compiler));
+    assert!(vm.await_native(LONG));
+    let same = |vm: &mut Vm, plain: &mut Vm| {
+        for n in [3, 700] {
+            assert_eq!(call(vm, "main", n), call(plain, "main", n));
+        }
+        assert_eq!(vm.line_execution_counts(), plain.line_execution_counts());
+    };
+    let begin = plain.checkpoint().unwrap();
+    let start = vm.checkpoint().unwrap();
+    for round in 0..3 {
+        for vm in [&mut plain, &mut vm] {
+            vm.enable_counters();
+        }
+        // The first time the compiler has to make the code that counts.
+        assert_eq!(vm.has_native(), round > 0);
+        same(&mut vm, &mut plain);
+        assert!(vm.await_native(LONG));
+        same(&mut vm, &mut plain);
+        assert!(!plain.line_execution_counts().is_empty());
+
+        // The counts stay when the machine goes back, and go on from there.
+        plain.restore(&begin).unwrap();
+        vm.restore(&start).unwrap();
+        assert!(vm.has_native());
+        same(&mut vm, &mut plain);
+
+        for vm in [&mut plain, &mut vm] {
+            vm.disable_counters();
+        }
+        assert!(vm.has_native(), "the other code is still there");
+        same(&mut vm, &mut plain);
+    }
+}
+
+#[test]
+fn a_reload_goes_on_counting() {
+    let changed = SOURCE.replace("i * 7", "i + 9");
+    let sources = [Module {
+        path: "a.hor",
+        source: &changed,
+    }];
+    let mut machines = [machine(), machine()];
+    machines[1].compile_with(Arc::new(Compiler));
+    let mut seen = Vec::new();
+    for vm in &mut machines {
+        vm.enable_counters();
+        vm.await_native(LONG);
+        call(vm, "main", 100);
+        let change = vm.prepare_reload("a.hor", &resolve(&sources)).unwrap();
+        vm.apply_reload(change).unwrap();
+        assert!(vm.line_execution_counts().is_empty());
+        assert!(!vm.has_native());
+        call(vm, "main", 100);
+        vm.await_native(LONG);
+        call(vm, "main", 100);
+        let counts = vm.line_execution_counts();
+        // Without counters the code that does not count is wanted.
+        vm.disable_counters();
+        vm.await_native(LONG);
+        seen.push((counts, call(vm, "main", 100)));
+    }
+    assert!(machines[1].has_native());
+    assert_eq!(seen[0], seen[1]);
+}
+
+/// Release has no code that counts, so the interpreter does it.
+#[test]
+fn release_counts_in_the_interpreter() {
+    let sources = [Module {
+        path: "a.hor",
+        source: SOURCE,
+    }];
+    let program = Arc::new(compile(&sources, Profile::Release));
+    let mut vm = Vm::from_shared_arc(program, Default::default()).unwrap();
+    vm.initialize().unwrap();
+    vm.compile_with(Arc::new(Compiler));
+    assert!(vm.await_native(LONG));
+    vm.enable_counters();
+    assert!(!vm.await_native(LONG));
+    call(&mut vm, "main", 100);
+    assert!(!vm.line_execution_counts().is_empty());
+    vm.disable_counters();
+    assert!(vm.has_native());
+}

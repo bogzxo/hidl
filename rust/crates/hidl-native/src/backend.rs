@@ -124,6 +124,8 @@ enum Region {
     Record,
     /// The table of known slots, which only helpers write to.
     Known,
+    /// How often each block was entered.
+    Counts,
 }
 impl Region {
     fn id(self) -> u32 {
@@ -136,6 +138,7 @@ impl Region {
             Self::Item => 9,
             Self::Record => 10,
             Self::Known => 11,
+            Self::Counts => 12,
             Self::Slot(class, slot) => 1 << 31 | class << 8 | u32::from(slot),
             Self::Global(g) => 1 << 30 | g,
         }
@@ -246,10 +249,20 @@ pub fn compile<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
 ) -> Result<Compiled, NativeError> {
+    compile_as(module, program, false)
+}
+/// [`compile`], or the same with code that counts how often it enters each
+/// block. The profile has to have exits for that.
+pub fn compile_as<M: CraneliftModule>(
+    module: &mut M,
+    program: &Program,
+    counting: bool,
+) -> Result<Compiled, NativeError> {
     let emit = |what: &str, name: &str, e: &dyn std::fmt::Display| {
         NativeError::Emit(format!("{what} {name}: {e}"))
     };
     let mut plan = ModulePlan::new(program);
+    plan.blocks = (counting && plan.exits).then(|| hidl_runtime::vm::block_offsets(program));
     let order = call_order(&plan);
     plan.find_bounds(program, &order);
     let mir = program.mir();
@@ -268,6 +281,7 @@ pub fn compile<M: CraneliftModule>(
     let mut calls = Vec::new();
     let mut literals = Vec::new();
     let mut makings = Vec::new();
+    let mut makes = Vec::new();
     let mut dynamics = Vec::new();
     let mut routes = Vec::new();
     let mut exits = ExitTable::default();
@@ -294,6 +308,7 @@ pub fn compile<M: CraneliftModule>(
             &mut calls,
             &mut literals,
             &mut makings,
+            &mut makes,
             &mut dynamics,
             &mut routes,
             &mut exits,
@@ -331,6 +346,7 @@ pub fn compile<M: CraneliftModule>(
         module.clear_context(&mut ctx);
         entries.insert(id, entry);
     }
+    makes.sort_unstable();
     let signatures = plan.functions.iter().map(|(&id, f)| {
         let signature = Signature {
             params: f.params.clone(),
@@ -354,6 +370,8 @@ pub fn compile<M: CraneliftModule>(
             exits: exits.exits,
             exit_words: exits.words,
             uses_core: plan.uses_core,
+            counts: plan.blocks.is_some(),
+            makes,
         },
         eligibility: Eligibility {
             compiled: plan.functions.keys().copied().collect(),
@@ -571,6 +589,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         calls: &mut Vec<Recipe>,
         literals: &mut Vec<RecordRecipe>,
         makings: &mut Vec<crate::making::Recipe>,
+        makes: &mut Vec<(FnId, u32)>,
         dynamics: &mut Vec<Dynamic>,
         routes: &mut Vec<Route>,
         exit_table: &mut ExitTable,
@@ -633,6 +652,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::Effect(name) => mir.host_functions.contains(name),
             _ => false,
         });
+        if plan.blocks.is_some() {
+            makes.extend(low.makes().map(|pc| (id, pc)));
+        }
         low.prologue(rest, &order);
         for &block in &order {
             low.block(block)?;
@@ -674,6 +696,19 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let vector = self.b.func.dfg.value_type(v).is_vector();
         let flags = self.flags(Region::Context).with_aligned(!vector);
         self.b.ins().store(flags, v, self.cx, offset);
+    }
+    /// Note that a block was entered `times` times more, in code that counts.
+    fn count_block(&mut self, block: Block, times: impl FnOnce(&mut Self) -> V) {
+        let Some(offsets) = &self.plan.blocks else {
+            return;
+        };
+        let at = (offsets[self.id.0 as usize] + block.0) as i32 * 8;
+        let times = times(self);
+        let counts = self.constant(PTR, field::COUNTS);
+        let flags = self.flags(Region::Counts);
+        let n = self.b.ins().load(types::I64, flags, counts, at);
+        let n = self.b.ins().iadd(n, times);
+        self.b.ins().store(flags, n, counts, at);
     }
     fn iconst(&mut self, n: i64) -> V {
         self.b.ins().iconst(types::I64, n)

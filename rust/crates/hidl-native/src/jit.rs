@@ -5,7 +5,7 @@
 //! [`JitModule::install`] lets a [`Vm`] dispatch to it by itself.
 
 use crate::NativeError;
-use crate::backend::{Eligibility, compile, compiler_flags};
+use crate::backend::{Eligibility, compiler_flags};
 use crate::clif::{ClifModule, lower_module, print_clif};
 use crate::rt::{self, NativeCode, Tier, runtime_symbol_table};
 use cranelift_jit::{JITBuilder, JITModule};
@@ -46,7 +46,16 @@ impl Drop for Memory {
 pub struct Compiler;
 impl NativeCompiler for Compiler {
     fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
-        let made = emit(&program, &RuntimeAbi::default()).ok()?;
+        let made = emit(&program, &RuntimeAbi::default(), false).ok()?;
+        Some(Arc::new(Tier::new(program, made.code)))
+    }
+    fn compile_counting(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
+        // What happens in the middle of a block shows at an exit, of which
+        // Release has none.
+        if program.profile() == hidl_compiler::Profile::Release {
+            return None;
+        }
+        let made = emit(&program, &RuntimeAbi::default(), true).ok()?;
         Some(Arc::new(Tier::new(program, made.code)))
     }
 }
@@ -57,7 +66,7 @@ struct Emitted {
     eligibility: Eligibility,
 }
 /// Compile every function that can be into memory.
-fn emit(program: &Program, abi: &RuntimeAbi) -> Result<Emitted, NativeError> {
+fn emit(program: &Program, abi: &RuntimeAbi, counting: bool) -> Result<Emitted, NativeError> {
     let isa = cranelift_native::builder()
         .map_err(|e| NativeError::Emit(format!("host ISA unavailable: {e}")))?
         .finish(compiler_flags().map_err(NativeError::Emit)?)
@@ -81,7 +90,7 @@ fn emit(program: &Program, abi: &RuntimeAbi) -> Result<Emitted, NativeError> {
     // From here on an error frees what was mapped.
     let mut memory = Memory(Some(JITModule::new(jit_builder)));
     let jit = memory.0.as_mut().expect("just made");
-    let compiled = compile(jit, program)?;
+    let compiled = crate::backend::compile_as(jit, program, counting)?;
     jit.finalize_definitions()
         .map_err(|e| NativeError::Emit(format!("finalize JIT: {e}")))?;
     let entries: BTreeMap<FnId, *const u8> = compiled
@@ -113,13 +122,21 @@ pub struct JitModule {
 impl JitModule {
     /// Lower and compile a verified [`Program`] into real native CPU machine code.
     pub fn compile(program: Rc<Program>) -> Result<Self, NativeError> {
+        Self::compile_as(program, false)
+    }
+    /// The same with code that counts what runs, for a machine with
+    /// [`Vm::enable_counters`]. Release has no such code.
+    pub fn compile_counting(program: Rc<Program>) -> Result<Self, NativeError> {
+        Self::compile_as(program, true)
+    }
+    fn compile_as(program: Rc<Program>, counting: bool) -> Result<Self, NativeError> {
         if let Some(err) = program.error() {
             return Err(NativeError::InvalidProgram(format!("{err:?}")));
         }
         let clif = lower_module(program.mir())?;
         let abi = RuntimeAbi::default();
 
-        let made = emit(&program, &abi)?;
+        let made = emit(&program, &abi, counting)?;
         Ok(Self {
             program,
             clif,

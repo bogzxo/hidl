@@ -6,8 +6,16 @@
 //! step costs one increment; source lines are derived only when queried,
 //! through the bytecode's debug sites. Counts are host telemetry: they are
 //! not part of checkpoints, snapshot bytes or replay comparison.
+//!
+//! Compiled code made for counting only counts the blocks it enters. All
+//! instructions of a block run as often as the block, unless compiled code
+//! leaves in the middle of one, which [`Vm::leave_block`] sorts out. What an
+//! instruction allocates is known for those compiled code does itself. It need
+//! not make an object the interpreter would, and may make one the interpreter
+//! would not, so what is really made there says nothing about the line.
 use super::*;
-use std::collections::BTreeMap;
+use std::cell::{Cell as Count, OnceCell};
+use std::rc::Rc;
 
 pub(super) struct Counters {
     pub(super) program: Arc<Program>,
@@ -16,6 +24,74 @@ pub(super) struct Counters {
     /// Instruction that ran last, and the heap allocation count before it.
     pub(super) last: Option<(u32, u32)>,
     pub(super) baseline: u64,
+    /// How often compiled code entered each block, see [`block_offsets`].
+    blocks: Rc<[Count<u64>]>,
+    /// The first block of each function, and how many there are.
+    offsets: Vec<u32>,
+    /// Instruction pointer of the first instruction of each block.
+    starts: Vec<u32>,
+    /// Instruction pointer of each instruction, by function and its number.
+    places: Vec<Box<[u32]>>,
+    /// The instructions compiled code does itself where the interpreter
+    /// allocates something, by function and instruction pointer.
+    pub(super) makes: Vec<(FnId, u32)>,
+    lines: OnceCell<Lines>,
+}
+
+/// The number of the first block of each function when the blocks of all
+/// functions are numbered in order, and the number of blocks behind them.
+#[doc(hidden)]
+pub fn block_offsets(program: &Program) -> Vec<u32> {
+    let mut at = 0;
+    let functions = program.mir().functions.values().map(|f| {
+        let start = at;
+        at += f.blocks.len() as u32;
+        start
+    });
+    let mut offsets: Vec<u32> = functions.collect();
+    offsets.push(at);
+    offsets
+}
+
+/// Which line each instruction is on.
+struct Lines {
+    /// File and line, in order.
+    all: Vec<(usize, u32)>,
+    /// By function and instruction pointer, the place in `all`.
+    of: Vec<Box<[u32]>>,
+}
+/// No line, for an instruction the compiler came up with.
+const NOWHERE: u32 = u32::MAX;
+impl Lines {
+    fn new(program: &Program) -> Self {
+        let starts: Vec<Vec<usize>> = program
+            .mir()
+            .files
+            .values()
+            .map(|f| {
+                std::iter::once(0)
+                    .chain(f.text.match_indices('\n').map(|(i, _)| i + 1))
+                    .collect()
+            })
+            .collect();
+        let line = |site: &Site| {
+            let starts = starts.get(site.file)?;
+            let line = starts.partition_point(|&s| s <= site.span.start) as u32;
+            Some((site.file, line))
+        };
+        let sites = || program.bytecode().iter().map(|e| e.debug_info.iter());
+        let all: std::collections::BTreeSet<_> = sites().flatten().filter_map(line).collect();
+        let all: Vec<_> = all.into_iter().collect();
+        let place = |site| line(site).and_then(|l| all.binary_search(&l).ok());
+        let of = sites().map(|row| {
+            row.map(|s| place(s).map_or(NOWHERE, |i| i as u32))
+                .collect()
+        });
+        Self {
+            of: of.collect(),
+            all,
+        }
+    }
 }
 
 impl Counters {
@@ -26,9 +102,30 @@ impl Counters {
                 .map(|e| vec![0; e.code.len()].into_boxed_slice())
                 .collect()
         };
+        let offsets = block_offsets(&program);
+        let mut starts = Vec::with_capacity(offsets.last().map_or(0, |&n| n as usize));
+        let mut places = Vec::new();
+        for f in program.mir().functions.values() {
+            let mut pc = 0;
+            let mut of = vec![0; f.insts.len()].into_boxed_slice();
+            for block in f.blocks.values() {
+                starts.push(pc);
+                for (&i, at) in block.insts.iter().zip(pc..) {
+                    of[i.0 as usize] = at;
+                }
+                pc += block.insts.len() as u32 + 1;
+            }
+            places.push(of);
+        }
         Self {
             hits: zeros(&program),
             allocations: zeros(&program),
+            blocks: starts.iter().map(|_| Count::new(0)).collect(),
+            offsets,
+            starts,
+            places,
+            makes: Vec::new(),
+            lines: OnceCell::new(),
             program,
             last: None,
             baseline: 0,
@@ -63,6 +160,66 @@ impl Counters {
             *slot = slot.saturating_add(1);
         }
     }
+
+    /// The blocks of a function: how often each was entered, and its
+    /// instructions.
+    fn blocks_of(&self, f: FnId) -> impl Iterator<Item = (u64, std::ops::Range<usize>)> {
+        let f = f.0 as usize;
+        let blocks = self.offsets[f] as usize..self.offsets[f + 1] as usize;
+        let end = self.hits[f].len();
+        let starts = &self.starts[blocks.clone()];
+        self.blocks[blocks]
+            .iter()
+            .enumerate()
+            .map(move |(i, count)| {
+                let to = starts.get(i + 1).map_or(end, |&s| s as usize);
+                (count.get(), starts[i] as usize..to)
+            })
+    }
+    /// The instructions of `f` in `makes`.
+    fn made_in(&self, f: FnId) -> &[(FnId, u32)] {
+        let from = self.makes.partition_point(|m| m.0 < f);
+        let to = self.makes.partition_point(|m| m.0 <= f);
+        &self.makes[from..to]
+    }
+    /// Executions and allocations of each instruction of `f`.
+    fn totals(&self, f: FnId) -> (Vec<u64>, Vec<u64>) {
+        let row = |rows: &[Box<[u32]>]| -> Vec<u64> {
+            rows[f.0 as usize].iter().map(|&n| u64::from(n)).collect()
+        };
+        let mut hits = row(&self.hits);
+        let mut allocations = row(&self.allocations);
+        let mut makes = self.made_in(f).iter().peekable();
+        for (count, at) in self.blocks_of(f) {
+            while let Some((_, pc)) = makes.next_if(|m| (m.1 as usize) < at.end) {
+                allocations[*pc as usize] += count;
+            }
+            if count != 0 {
+                hits[at].iter_mut().for_each(|n| *n += count);
+            }
+        }
+        (hits, allocations)
+    }
+
+    /// Compiled code entered the block with instruction `pc` of `f`, and of its
+    /// instructions only those before `end` ran.
+    fn leave(&mut self, f: FnId, pc: u32, end: u32) {
+        let row = f.0 as usize;
+        let blocks = self.offsets[row] as usize..self.offsets[row + 1] as usize;
+        let block = blocks.start + self.starts[blocks].partition_point(|&s| s <= pc) - 1;
+        let count = &self.blocks[block];
+        count.set(count.get().saturating_sub(1));
+        let from = self.starts[block];
+        for n in &mut self.hits[row][from as usize..end as usize] {
+            *n = n.saturating_add(1);
+        }
+        let makes = self.makes.partition_point(|m| *m < (f, from))
+            ..self.makes.partition_point(|m| *m < (f, end));
+        for &(_, pc) in &self.makes[makes] {
+            let n = &mut self.allocations[row][pc as usize];
+            *n = n.saturating_add(1);
+        }
+    }
 }
 
 /// Execution and allocation totals of one source line.
@@ -92,11 +249,13 @@ impl Vm {
             .is_none_or(|c| !Arc::ptr_eq(&c.program, &program))
         {
             self.counters = Some(Box::new(Counters::new(program)));
+            self.choose_native();
         }
     }
     /// Stop counting and free the counters.
     pub fn disable_counters(&mut self) {
         self.counters = None;
+        self.choose_native();
     }
     pub fn counters_enabled(&self) -> bool {
         self.counters.is_some()
@@ -107,25 +266,30 @@ impl Vm {
             for row in c.hits.iter_mut().chain(c.allocations.iter_mut()) {
                 row.fill(0);
             }
+            c.blocks.iter().for_each(|n| n.set(0));
             c.last = None;
         }
     }
     /// Executions of each instruction of `function`, indexed like
     /// `Program::debug_info(function)`.
-    pub fn pc_hits(&self, function: FnId) -> Option<&[u32]> {
-        self.counters
-            .as_ref()?
-            .hits
-            .get(function.0 as usize)
-            .map(|row| &row[..])
+    pub fn pc_hits(&self, function: FnId) -> Option<Vec<u32>> {
+        Some(self.pc_totals(function)?.0)
     }
     /// Heap allocations made by each instruction of `function`.
-    pub fn pc_allocations(&self, function: FnId) -> Option<&[u32]> {
-        self.counters
-            .as_ref()?
-            .allocations
-            .get(function.0 as usize)
-            .map(|row| &row[..])
+    pub fn pc_allocations(&self, function: FnId) -> Option<Vec<u32>> {
+        Some(self.pc_totals(function)?.1)
+    }
+    fn pc_totals(&self, function: FnId) -> Option<(Vec<u32>, Vec<u32>)> {
+        let c = self.counters.as_ref()?;
+        c.hits.get(function.0 as usize)?;
+        let (hits, allocations) = c.totals(function);
+        let short = |row: Vec<u64>| {
+            let short = row
+                .into_iter()
+                .map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+            short.collect()
+        };
+        Some((short(hits), short(allocations)))
     }
     /// Per-line totals for every line that ran or allocated, in file and
     /// line order. Empty when counting is off.
@@ -133,53 +297,87 @@ impl Vm {
         let Some(c) = &self.counters else {
             return vec![];
         };
-        let program = &c.program;
-        let files: Vec<_> = program.mir().files.values().collect();
-        let starts: Vec<Vec<usize>> = files
-            .iter()
-            .map(|f| {
-                std::iter::once(0)
-                    .chain(f.text.match_indices('\n').map(|(i, _)| i + 1))
-                    .collect()
-            })
-            .collect();
-        let mut lines = BTreeMap::<(usize, u32), (u64, u64, u64)>::new();
-        for (index, entry) in program.bytecode().iter().enumerate() {
-            let hits = &c.hits[index];
-            let allocations = &c.allocations[index];
-            for (pc, site) in entry.debug_info.iter().enumerate() {
-                let (h, a) = (hits[pc], allocations[pc]);
-                if h == 0 && a == 0 {
-                    continue;
+        let lines = c.lines.get_or_init(|| Lines::new(&c.program));
+        let mut totals = vec![(0u64, 0u64, 0u64); lines.all.len()];
+        for (index, of) in lines.of.iter().enumerate() {
+            let (hits, allocations) = c.totals(FnId(index as u32));
+            for ((&line, h), a) in of.iter().zip(hits).zip(allocations) {
+                if let Some(row) = totals.get_mut(line as usize) {
+                    row.0 = row.0.max(h);
+                    row.1 += h;
+                    row.2 += a;
                 }
-                let Some(starts) = starts.get(site.file) else {
-                    continue;
-                };
-                let line = starts.partition_point(|&s| s <= site.span.start) as u32;
-                let row = lines.entry((site.file, line)).or_default();
-                row.0 = row.0.max(u64::from(h));
-                row.1 += u64::from(h);
-                row.2 += u64::from(a);
             }
         }
-        lines
-            .into_iter()
-            .map(
-                |((file, line), (executions, steps, allocations))| LineCount {
-                    file,
-                    path: files[file].path.clone(),
-                    line,
-                    executions,
-                    steps,
-                    allocations,
-                },
-            )
-            .collect()
+        let files: Vec<_> = c.program.mir().files.values().collect();
+        let ran = lines
+            .all
+            .iter()
+            .zip(totals)
+            .filter(|(_, n)| n.1 != 0 || n.2 != 0);
+        ran.map(
+            |(&(file, line), (executions, steps, allocations))| LineCount {
+                file,
+                path: files[file].path.clone(),
+                line,
+                executions,
+                steps,
+                allocations,
+            },
+        )
+        .collect()
     }
     /// Snapshot raw per-function, per-PC execution counts (for merging worker telemetry).
     pub(crate) fn snapshot_pc_hits(&self) -> Option<Vec<Vec<u32>>> {
-        let c = self.counters.as_ref()?;
-        Some(c.hits.iter().map(|row| row.to_vec()).collect())
+        let functions = 0..self.counters.as_ref()?.hits.len();
+        functions.map(|f| self.pc_hits(FnId(f as u32))).collect()
+    }
+
+    /// The counts of the blocks of the program, while something counts. They
+    /// live as long as this does.
+    #[doc(hidden)]
+    pub fn block_counts(&self) -> Option<Rc<[Count<u64>]>> {
+        Some(self.counters.as_ref()?.blocks.clone())
+    }
+    /// Compiled code that counts blocks leaves a frame in the middle of one, at
+    /// `pc`. Say so before [`Self::leave_frame`]. The interpreter counts what it
+    /// runs from there on.
+    #[doc(hidden)]
+    pub fn leave_block(&mut self, function: FnId, pc: u32) {
+        // It runs the instruction of the innermost frame again, unless a part
+        // of that happened. The other frames are at a call that goes on.
+        let done = self.leaving();
+        if let Some(c) = &mut self.counters {
+            c.leave(function, pc, pc + u32::from(done));
+        }
+    }
+    /// Compiled code has the interpreter do an instruction. Allocations from
+    /// here to [`Self::charged`] are those of that instruction.
+    #[doc(hidden)]
+    #[inline]
+    pub fn charge(&mut self, function: FnId, inst: hidl_compiler::mir::Inst) {
+        if self.counters.is_some() {
+            self.charge_to(function, inst);
+        }
+    }
+    #[cold]
+    fn charge_to(&mut self, function: FnId, inst: hidl_compiler::mir::Inst) {
+        let allocations = self.heap.allocations();
+        let Some(c) = &mut self.counters else {
+            return;
+        };
+        let pc = c.places[function.0 as usize][inst.0 as usize];
+        c.last = Some((function.0, pc));
+        c.baseline = allocations;
+    }
+    #[doc(hidden)]
+    #[inline]
+    pub fn charged(&mut self) {
+        let allocations = self.heap.allocations();
+        if let Some(c) = &mut self.counters {
+            c.settle(allocations);
+            c.last = None;
+        }
     }
     /// Per-line allocation totals (WP-2.7 heap inspector), `(file, line, count)`.
     pub fn allocation_counts(&self) -> Vec<(usize, u32, u64)> {

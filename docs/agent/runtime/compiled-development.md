@@ -92,12 +92,9 @@ milliseconds later.
 ## Counters and heat
 
 Line counts come from the bytecode instruction counts, and those follow from
-how often each block ran. A second version of the code counts blocks and
-notes which instruction allocates. It is made when the counters are turned on.
-Until it exists the VM counts.
-
-The game host turns the counters on for every recorded session. They should
-only be on while the heat view is open.
+how often each block ran. A second version of the code counts blocks. It is
+made when the counters are turned on. Until it exists the VM counts. The game
+host only turns them on while somebody looks at the heat.
 
 ## Time travel
 
@@ -164,9 +161,8 @@ call. `hidl run --vm` stays interpreted.
 
 The game host does the same for every game started from its sources on a
 desktop. Recording the history no longer counts lines. Lines are counted from
-the moment somebody asks for the heat until nobody asked for five seconds, and
-the VM runs everything in that time. The line that moved an entity is found
-by running the one tick again with counters.
+the moment somebody asks for the heat until nobody asked for five seconds. The
+line that moved an entity is found by running the one tick again with counters.
 
 **Types through a reload (2).** A program remembers how strictly it
 was checked, and its replacement is checked the same way.
@@ -287,6 +283,30 @@ Two things look different from before. A variable is shown from where it is
 assigned to where it goes out of scope, no longer with the value of the
 iteration before. And the function objects the machine makes for named
 functions no longer count as allocations of the line that first used one.
+
+**Counters (4).** `Vm::enable_counters` switches to code that adds one to a
+number at the start of each block (`Counters`, `count_block` in `backend.rs`).
+A thread makes that code the first time (`NativeCompiler::compile_counting`),
+and it stays with the machine next to the code that does not count. What the
+interpreter runs is counted there as before, and an answer puts both together.
+
+- An exit in the middle of a block takes the one away again and counts the
+  instructions that ran one by one (`Vm::leave_block`). The interpreter counts
+  what it goes on with.
+- A loop over whole vectors adds its rounds at its end. A method that is read
+  without calling it counts the blocks it would have gone through.
+- Compiled code may not make an object the interpreter makes, or make it twice.
+  So the instructions it does itself count as one allocation each time they
+  run, and only what the interpreter does for compiled code is measured.
+- Release has no exits. While something counts there, the interpreter runs
+  everything.
+
+This takes 2 to 10 % longer than code that does not count. A tier test that
+runs in Dev or Debug also runs with counters, and compares every instruction's
+executions and allocations with those of the interpreter after each call.
+
+The heat of the debugger is another one. It counts how often a line was entered
+from another one, which only the machine that follows every instruction knows.
 
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to

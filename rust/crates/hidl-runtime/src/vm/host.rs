@@ -189,10 +189,7 @@ impl Vm {
             self.hosts.note(export_id, h);
             return Ok(Value::Closure(h));
         }
-        let h = self.heap.alloc_closure(ClosureData {
-            function: u32::MAX,
-            captures: vec![],
-        })?;
+        let h = self.heap.name_function(u32::MAX)?;
         self.hosts.0.insert(
             h.key.slot,
             (export_name, route, export_id, self.heap.root(h)?),

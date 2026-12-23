@@ -1059,7 +1059,7 @@ impl Heap {
         let extra = size_of_val(data.captures.as_slice());
         self.allocate(Kind::Closure, |s| &mut s.closures, data, extra)
     }
-    /// The value a function has when the script names it. The machine makes it
+    /// The value a function has when the script names it, one of the host too. The machine makes it
     /// when it first needs it, and compiled code often does not, so no
     /// instruction of the script counts as having allocated it.
     #[cfg(feature = "vm")]

@@ -70,6 +70,16 @@ pub trait NativeTier: Send + Sync {
         args: &[Value],
         closure: Option<Handle<Closure>>,
     ) -> NativeOutcome;
+    /// Whether it counts what runs, for [`Vm::enable_counters`]. Other code
+    /// does not run while something counts.
+    fn counts(&self) -> bool {
+        false
+    }
+    /// The instructions this code does by itself where the interpreter
+    /// allocates something, by function and instruction pointer, in order.
+    fn makes(&self) -> &[(FnId, u32)] {
+        &[]
+    }
 }
 
 /// Makes a [`NativeTier`] for [`Vm::compile_with`].
@@ -77,12 +87,26 @@ pub trait NativeCompiler: Send + Sync {
     /// Called on a thread of its own. `None` leaves the program to the
     /// interpreter.
     fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>>;
+    /// The same for code that counts, see [`NativeTier::counts`].
+    fn compile_counting(&self, _program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
+        None
+    }
 }
 /// A tier that is not there yet.
 enum Pending {
     /// Nothing ran since the program changed.
     Wanted,
     Running(Receiver<Option<Arc<dyn NativeTier>>>),
+}
+/// The compiled code of a program, or what is to become it.
+#[derive(Default)]
+struct Compiled {
+    tier: Option<Arc<dyn NativeTier>>,
+    /// The functions the tier has code for.
+    runs: Box<[bool]>,
+    pending: Option<Pending>,
+    /// Whether the compiler was asked for it.
+    asked: bool,
 }
 
 /// Most parameters a call may have to be handed over.
@@ -104,21 +128,44 @@ impl NativeSlot {
     /// Work out which functions to hand over.
     fn settle(&mut self) {
         let watched = |i: usize| self.watched.as_ref().and_then(|w| w.get(i)) == Some(&true);
-        let runs = self.runs.iter().enumerate();
-        self.ready = runs.map(|(i, &runs)| runs && !watched(i)).collect();
+        let runs = self.now.runs.iter().enumerate();
+        let able = !self.barred;
+        self.ready = runs.map(|(i, &runs)| able && runs && !watched(i)).collect();
+    }
+    /// Run code that counts, or code that does not. The other one stays for
+    /// when it is wanted again.
+    fn choose(&mut self, counting: bool, barred: bool) {
+        if self.counting != counting {
+            std::mem::swap(&mut self.now, &mut self.other);
+            self.counting = counting;
+        }
+        self.barred = barred;
+        self.ask();
+        self.settle();
+    }
+    /// Want the code from the compiler, unless it was asked before.
+    fn ask(&mut self) {
+        if self.compiler.is_some() && !self.now.asked && self.now.tier.is_none() {
+            self.now.pending = Some(Pending::Wanted);
+            self.now.asked = true;
+        }
     }
 }
 #[derive(Default)]
 pub(super) struct NativeSlot {
-    tier: Option<Arc<dyn NativeTier>>,
-    /// The functions the tier has code for.
-    runs: Box<[bool]>,
+    now: Compiled,
+    /// The code that counts while `now` does not, and the other way round.
+    other: Compiled,
+    /// Whether `now` is the code that counts.
+    counting: bool,
+    /// Whether something counts another program, which leaves everything to the
+    /// interpreter.
+    barred: bool,
     /// The functions a debugger looks at.
     watched: Option<Arc<[bool]>>,
-    /// Which functions to hand over, from the two above. Compiled code reads it.
+    /// Which functions to hand over, from what is above. Compiled code reads it.
     ready: Box<[bool]>,
     compiler: Option<Arc<dyn NativeCompiler>>,
-    pending: Option<Pending>,
     /// Site of the fault a compiled call just raised, until it is recorded.
     pub(super) site: Option<Site>,
     /// VM calls made by compiled code that are still running.
@@ -163,21 +210,34 @@ impl Vm {
             return false;
         }
         let mir = self.program.mir();
-        self.native.runs = mir
-            .functions
-            .iter()
-            .map(|(id, f)| {
-                f.params.len() <= NATIVE_ARGS
-                    && !self.is_initializer(id)
-                    && !self.program.is_thread_function(id)
-                    && tier.runs(id)
-            })
-            .collect();
-        self.native.settle();
-        self.native.tier = Some(tier);
-        self.native.pending = None;
+        let runs = mir.functions.iter().map(|(id, f)| {
+            f.params.len() <= NATIVE_ARGS
+                && !self.is_initializer(id)
+                && !self.program.is_thread_function(id)
+                && tier.runs(id)
+        });
+        let made = Compiled {
+            runs: runs.collect(),
+            pending: None,
+            asked: true,
+            tier: Some(tier.clone()),
+        };
+        match tier.counts() == self.native.counting {
+            true => self.native.now = made,
+            false => self.native.other = made,
+        }
+        self.choose_native();
         self.heap.forget_known();
         true
+    }
+    /// Take the code that goes with whether something counts.
+    pub(super) fn choose_native(&mut self) {
+        let counts = self.counters.as_ref();
+        let barred = counts.is_some_and(|c| !Arc::ptr_eq(&c.program, &self.program));
+        self.native.choose(counts.is_some(), barred);
+        if let (Some(c), Some(tier)) = (&mut self.counters, &self.native.now.tier) {
+            c.makes = tier.makes().to_vec();
+        }
     }
     /// Have the program compiled while it already runs, and the ones that
     /// replace it in a reload too. Calls run natively from the moment their
@@ -185,15 +245,15 @@ impl Vm {
     /// step counts or faults.
     pub fn compile_with(&mut self, compiler: Arc<dyn NativeCompiler>) {
         self.remove_native();
-        self.native.pending = Some(Pending::Wanted);
         self.native.compiler = Some(compiler);
+        self.native.ask();
     }
     /// Wait for the compiler, but not longer than `at_most`. Returns whether
     /// there is compiled code.
     pub fn await_native(&mut self, at_most: Duration) -> bool {
         self.start_compiler();
         if self.current.is_none()
-            && let Some(Pending::Running(done)) = &self.native.pending
+            && let Some(Pending::Running(done)) = &self.native.now.pending
             && let Ok(tier) = done.recv_timeout(at_most)
         {
             self.take_compiled(tier);
@@ -202,20 +262,24 @@ impl Vm {
     }
     fn start_compiler(&mut self) {
         if let (Some(Pending::Wanted), Some(compiler)) =
-            (&self.native.pending, self.native.compiler.clone())
+            (&self.native.now.pending, self.native.compiler.clone())
         {
+            let counting = self.native.counting;
             let (give, done) = channel();
             let program = self.program.clone();
             let thread = std::thread::Builder::new().name("hidl compiler".into());
             let started = thread.spawn(move || {
                 // Nobody waits if the program changed in the meantime.
-                let _ = give.send(compiler.compile(program));
+                let _ = give.send(match counting {
+                    true => compiler.compile_counting(program),
+                    false => compiler.compile(program),
+                });
             });
-            self.native.pending = started.is_ok().then_some(Pending::Running(done));
+            self.native.now.pending = started.is_ok().then_some(Pending::Running(done));
         }
     }
     fn take_compiled(&mut self, tier: Option<Arc<dyn NativeTier>>) {
-        self.native.pending = None;
+        self.native.now.pending = None;
         if let Some(tier) = tier {
             self.install_native(tier);
         }
@@ -227,11 +291,11 @@ impl Vm {
         if self.current.is_some() {
             return;
         }
-        if let Some(Pending::Running(done)) = &self.native.pending {
+        if let Some(Pending::Running(done)) = &self.native.now.pending {
             match done.try_recv() {
                 Ok(tier) => self.take_compiled(tier),
                 Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => self.native.pending = None,
+                Err(TryRecvError::Disconnected) => self.native.now.pending = None,
             }
         }
     }
@@ -250,30 +314,33 @@ impl Vm {
         let before = std::mem::take(&mut from.native);
         self.native.compiler = before.compiler;
         if Arc::ptr_eq(&self.program, &from.program) {
-            self.native.tier = before.tier;
-            self.native.runs = before.runs;
-            self.native.settle();
-            self.native.pending = before.pending;
+            self.native.now = before.now;
+            self.native.other = before.other;
+            self.native.counting = before.counting;
+            self.choose_native();
         } else {
             self.recompile();
         }
     }
     /// Interpret everything again.
     pub fn remove_native(&mut self) {
-        self.native = NativeSlot::default();
+        self.native = NativeSlot {
+            counting: self.native.counting,
+            barred: self.native.barred,
+            ..NativeSlot::default()
+        };
     }
     pub fn has_native(&self) -> bool {
-        self.native.tier.is_some()
+        self.native.now.tier.is_some()
     }
 
     #[inline(always)]
     pub(super) fn native_ready(&mut self, id: FnId) -> bool {
-        if self.native.pending.is_some() {
+        if self.native.now.pending.is_some() {
             self.poll_compiler();
         }
         self.native.ready.get(id.0 as usize) == Some(&true)
             && self.current.is_none()
-            && self.counters.is_none()
             && !self.stepping()
     }
     /// Whether a debugger wants to see every instruction of the next frame.
@@ -297,8 +364,14 @@ impl Vm {
         args: &[Value],
         closure: Option<Handle<Closure>>,
     ) -> Option<Entered> {
-        let tier = self.native.tier.clone()?;
-        match tier.call(self, id, args, closure) {
+        let tier = self.native.now.tier.clone()?;
+        self.charged();
+        let outcome = tier.call(self, id, args, closure);
+        if let Some(c) = &mut self.counters {
+            // What compiled code made on the way is no business of the caller.
+            c.last = None;
+        }
+        match outcome {
             NativeOutcome::Declined => None,
             NativeOutcome::Value(v) => Some(Entered::Value(v)),
             NativeOutcome::Fault(reason, site) => {
@@ -592,6 +665,18 @@ impl Vm {
     /// its end, so compiled code has none that may suspend.
     #[doc(hidden)]
     pub fn run_dynamic(
+        &mut self,
+        function: FnId,
+        inst: hidl_compiler::mir::Inst,
+        args: &[Reg],
+        below: usize,
+    ) -> std::result::Result<Value, Broken> {
+        self.charge(function, inst);
+        let done = self.dynamic(function, inst, args, below);
+        self.charged();
+        done
+    }
+    fn dynamic(
         &mut self,
         function: FnId,
         inst: hidl_compiler::mir::Inst,
