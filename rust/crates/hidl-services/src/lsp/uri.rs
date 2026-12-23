@@ -1,6 +1,7 @@
 //! Bidirectional `file://` URI <-> canonical [`crate::Analysis`] virtual path mapping
 //! and bounded workspace `.hor` / `project.hor` discovery.
 use crate::Analysis;
+use hidl_syntax::files::is_left_out;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -140,20 +141,7 @@ impl WorkspacePaths {
                         let skip = path
                             .file_name()
                             .and_then(|s| s.to_str())
-                            .is_some_and(|name| {
-                                name.starts_with('.')
-                                    || matches!(
-                                        name.to_ascii_lowercase().as_str(),
-                                        "target"
-                                            | "dist"
-                                            | "publish"
-                                            | "build"
-                                            | "out"
-                                            | "node_modules"
-                                            | "bin"
-                                            | "obj"
-                                    )
-                            });
+                            .is_some_and(is_left_out);
                         if !skip {
                             stack.push(path);
                         }

@@ -44,8 +44,13 @@ pub fn has_loose_header(source: &str) -> bool {
     source
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("//"))
-        .is_some_and(|line| line == "loose;")
+        .find(|line| {
+            !line.is_empty()
+                && !["//", "version "]
+                    .iter()
+                    .any(|start| line.starts_with(start))
+        })
+        .is_some_and(|line| line.starts_with("loose;"))
 }
 
 /// Run typing-mode checks (`loose`, `checked`, `strict`) across a resolved graph.

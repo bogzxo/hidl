@@ -4,7 +4,7 @@ use hidl_compiler::{
     Module,
     packages::{self, Package},
 };
-use hidl_syntax::{ParseOptions, ParseResult, TokenKind as K};
+use hidl_syntax::{files, ParseOptions, ParseResult, TokenKind as K};
 use std::sync::Mutex;
 
 #[salsa::db]
@@ -311,18 +311,6 @@ pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str)
     directory(workspace.roots(db), path).unwrap_or("")
 }
 
-fn is_non_module_hor(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.contains("/.hex/")
-        || lower.contains("\\.hex\\")
-        || lower.ends_with(".scene.hor")
-        || lower.ends_with(".prefab.hor")
-        || lower.ends_with(".layout.hor")
-        || lower == "settings.hor"
-        || lower.ends_with("/settings.hor")
-        || lower.ends_with("\\settings.hor")
-}
-
 #[salsa::tracked(returns(ref))]
 fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
     let ws = file.workspace(db);
@@ -336,14 +324,14 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
         let p = project(db, *ws);
         if !p.errors.is_empty()
             || p.manifests.values().any(|f| *f == file)
-            || is_non_module_hor(file.path(db))
+            || files::is_document(file.path(db))
         {
             return vec![];
         }
         for (path, &dep) in files {
             if let Some(dir) = directory(dirs, path)
                 && dep != p.manifests[dir]
-                && !is_non_module_hor(path)
+                && !files::is_document(path)
             {
                 let namespace = items(db, dep)
                     .namespace
@@ -387,7 +375,7 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
 #[salsa::tracked(returns(ref))]
 pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
     db.record(file.path(db), |c| &mut c.resolve);
-    if is_non_module_hor(file.path(db)) {
+    if files::is_document(file.path(db)) {
         // Declarative UI layouts (`.layout.hor`), scenes, prefabs,
         // and `.hex/settings.hor` are not compiled as standalone HIDL code modules. Keep
         // resolved symbols for semantic highlighting/hover, but report only syntax errors so
@@ -522,7 +510,7 @@ fn with_packages<R>(
 fn is_script_of_package(db: &dyn Db, ws: Workspace, file: Source) -> bool {
     let path = file.path(db);
     directory(ws.roots(db), path).is_some()
-        && !is_non_module_hor(path)
+        && !files::is_document(path)
         && !project(db, ws).manifests.values().any(|&m| m == file)
 }
 

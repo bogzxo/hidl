@@ -473,3 +473,52 @@ fn a_file_alone_is_what_the_project_says_about_it() {
     ];
     assert!(!alone_as_together(&workers).is_empty());
 }
+
+/// Scripts of a game have no package. Those that say the same namespace see
+/// each other all the same, in whatever order they come, with the rules of a
+/// package.
+#[test]
+fn scripts_without_a_package_share_their_namespace() {
+    let has = file(
+        "z/WorldGen.hor",
+        "namespace Game;\nstruct Spec { width: int = 16 }\nenum Kind { cave, hill }\nvar LEVELS = 3;\n\
+         class Tally { var n: int = 1; public: func next(): int { n += 1; return n; } }\n\
+         func wide(s: Spec): int => s.width;\nprivate func mine(): int => 1;",
+    );
+    let uses = file(
+        "Player.hor",
+        "namespace Game;\nfunc main(): int {\n    let kind: Kind = Kind.hill;\n\
+         wide(Spec { width: 4 }) + LEVELS + Tally().next()\n}",
+    );
+    let deeper = file(
+        "a/Deeper.hor",
+        "namespace Game.Caves;\nusing Game;\nfunc cave(): Spec => Spec { width: LEVELS };",
+    );
+    for files in [[has, uses, deeper], [deeper, uses, has]] {
+        let r = hidl_compiler::resolve(&files);
+        good(&r);
+        assert!(
+            compile_resolved(&r, Profile::Dev)
+                .unwrap()
+                .error()
+                .is_none()
+        );
+    }
+
+    let wrong = |source| codes(&hidl_compiler::resolve(&[has, file("b.hor", source)]));
+    assert_eq!(wrong("namespace Game;\nfunc f(): int => mine();"), ["R002"]);
+    assert_eq!(
+        wrong("namespace Game;\nfunc f(): int => Tally().n;"),
+        ["R002"]
+    );
+    assert_eq!(
+        wrong("namespace Game;\nfunc f() { let s = Speck { width: 1 }; }"),
+        ["R001"]
+    );
+    assert_eq!(
+        wrong("namespace Other;\nfunc f() { let s = Spec { width: 1 }; }"),
+        ["R001"]
+    );
+    // One without a namespace is on its own.
+    assert_eq!(wrong("func f() { let s = Spec { width: 1 }; }"), ["R001"]);
+}

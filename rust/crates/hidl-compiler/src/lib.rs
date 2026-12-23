@@ -180,6 +180,8 @@ pub struct Resolution<'a> {
     pub file_scopes: Vec<FileScope>,
     /// Present only for manifest-driven package resolution.
     pub project: Option<packages::Project>,
+    /// The same of scripts that have namespaces and no package.
+    pub(crate) scripts: Option<packages::Project>,
     pub files: Vec<File<'a>>,
     pub frames: Vec<Frame>,
     pub imports: Vec<Import>,
@@ -324,6 +326,13 @@ fn resolve_inner<'a, 'p>(
     let (mut out, globals, ids) = prepare(input, lookup);
     let (imports, scopes) = graph::link(&out.files, &ids, &globals, &out.frames, &mut out.errors);
     out.effects = effects.to_vec();
+    let names = |f: &File<'_>| {
+        let mut nodes = f.ast.nodes[f.ast.root].children.iter();
+        nodes.any(|&id| f.ast.nodes[id].kind == hidl_syntax::NodeKind::Namespace)
+    };
+    if out.files.iter().any(names) {
+        return packages::Linked::scripts(out, globals, (imports, scopes));
+    }
     out.imports = imports;
     out.groups = graph::order(out.files.len(), &out.imports);
     walk::resolve_files(&mut out, scopes, effects);
@@ -405,6 +414,7 @@ fn prepare<'a, 'p>(
         frames,
         errors,
         project: None,
+        scripts: None,
         imports: vec![],
         groups: vec![],
         references: vec![],

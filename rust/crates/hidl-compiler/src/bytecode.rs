@@ -449,6 +449,15 @@ pub fn compile_gameplay(
 ) -> Result<Program, CompileError> {
     compile_inner(res, profile, false, false, Some(schema), None)
 }
+/// [`compile_gameplay`] with the typing mode of the project the scripts are from.
+pub fn compile_gameplay_with(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    schema: &crate::gameplay::WorldSchema,
+    mode: crate::types::TypingMode,
+) -> Result<Program, CompileError> {
+    compile_inner(res, profile, false, false, Some(schema), Some(mode))
+}
 /// Opt in to debugger-only live source bindings and stable registers.
 pub fn compile_debug(res: &crate::Resolution<'_>) -> Result<Program, CompileError> {
     compile_inner(res, Profile::Debug, true, false, None, None)

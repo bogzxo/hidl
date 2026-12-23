@@ -223,7 +223,7 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
             let entry = entry.map_err(|e| e.to_string())?;
             let (path, kind) = (entry.path(), entry.file_type().map_err(|e| e.to_string())?);
             if kind.is_dir() {
-                if !is_ignored_dir(&entry.file_name().to_string_lossy()) && !path.join("project.hor").exists() {
+                if !is_left_out(&entry.file_name().to_string_lossy()) && !path.join("project.hor").exists() {
                     todo.push(path);
                 }
             } else if kind.is_file()

@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/syntax.md")]
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
+pub mod files;
 pub mod formatter;
 pub mod layouts;
 mod lexer;

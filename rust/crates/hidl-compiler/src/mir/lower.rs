@@ -329,7 +329,7 @@ pub(crate) fn lower_symbols(
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Resolution(e.site));
     }
-    if let Some(project) = &res.project
+    if let Some(project) = res.project.as_ref().or(res.scripts.as_ref())
         && let Some(parts) = project.parts.values().find(|parts| parts.len() > 1)
     {
         return Err(LowerError::Unsupported(

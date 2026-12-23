@@ -4,6 +4,7 @@ use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
+pub use hidl_syntax::files;
 pub(crate) mod manifest;
 mod visibility;
 pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
@@ -119,6 +120,8 @@ pub struct Linked<'a> {
     errors: Vec<Diagnostic>,
     /// How many slots each file has at its top.
     slots: Vec<usize>,
+    /// What the files import by their paths, if they are scripts without a package.
+    scripts: Option<(Vec<Import>, Vec<graph::LinkedScope>)>,
     state: State,
 }
 
@@ -164,6 +167,7 @@ impl<'a> Linked<'a> {
             partial: BTreeMap::new(),
             errors: vec![],
             slots: vec![],
+            scripts: None,
             state: State::Open,
         };
         if !linked.out.errors.is_empty() && (!recover || !valid_paths) {
@@ -172,21 +176,51 @@ impl<'a> Linked<'a> {
             linked.state = State::Done;
             return Ok(linked);
         }
-        linked.namespaces();
-        visibility::register(
-            &mut linked.out,
-            &mut linked.project,
-            &mut linked.tree,
-            &linked.globals,
-        );
-        linked.parts();
-        linked.slots = linked.out.frames.iter().map(|f| f.slots.len()).collect();
-        linked.errors = std::mem::take(&mut linked.out.errors);
+        linked.declare();
         // What a worker may touch depends on everybody who calls it.
         if linked.out.files.iter().any(isolation::works) {
             linked.state = State::Whole;
         }
         Ok(linked)
+    }
+
+    /// Scripts that say which namespace they are in, but have no package. They
+    /// see each other as the files of a package do, and may import files too.
+    /// One that names no namespace is on its own.
+    pub(crate) fn scripts(
+        out: Resolution<'a>,
+        globals: Vec<Scope>,
+        imports: (Vec<Import>, Vec<graph::LinkedScope>),
+    ) -> Resolution<'a> {
+        let mut linked = Self {
+            out,
+            project: Project::default(),
+            globals,
+            tree: Tree::new(),
+            shared: Shared::default(),
+            partial: BTreeMap::new(),
+            errors: vec![],
+            slots: vec![],
+            scripts: Some(imports),
+            state: State::Whole,
+        };
+        linked.declare();
+        let mut out = linked.into_all();
+        out.scripts = out.project.take();
+        out
+    }
+
+    fn declare(&mut self) {
+        self.namespaces();
+        visibility::register(
+            &mut self.out,
+            &mut self.project,
+            &mut self.tree,
+            &self.globals,
+        );
+        self.parts();
+        self.slots = self.out.frames.iter().map(|f| f.slots.len()).collect();
+        self.errors = std::mem::take(&mut self.out.errors);
     }
 
     /// All files, in the order of their paths. The place in this list is what [`file`](Self::file) wants.
@@ -224,6 +258,9 @@ impl<'a> Linked<'a> {
     fn all(&mut self) {
         self.reset();
         self.out.errors = std::mem::take(&mut self.errors);
+        if let Some((imports, _)) = &mut self.scripts {
+            self.out.imports = std::mem::take(imports);
+        }
         let files = 0..self.out.files.len();
         for file in files.clone() {
             self.resolve(file);
@@ -358,6 +395,13 @@ impl<'a> Linked<'a> {
         if let (Some(package), Some(partial)) = (&mut scope.package, self.partial.get(&file)) {
             package.partial.clone_from(partial);
         }
+        if let Some((_, imported)) = &mut self.scripts {
+            let imported = std::mem::take(&mut imported[file]);
+            for (name, slot) in imported.names.own {
+                scope.names.own.entry(name).or_insert(slot);
+            }
+            scope.invalid.extend(imported.invalid);
+        }
         let effects = std::mem::take(&mut self.out.effects);
         // The order of the files is looked at afterwards.
         let mut pending = BTreeSet::new();
@@ -374,11 +418,20 @@ impl<'a> Linked<'a> {
 
     fn namespaces(&mut self) {
         let Self {
-            out, project, tree, ..
+            out,
+            project,
+            tree,
+            scripts,
+            ..
         } = self;
         for (file, f) in out.files.iter().enumerate() {
-            let package = f.path.split_once('/').unwrap().0;
-            let root = &project.manifests[package].namespace;
+            let (package, root) = match scripts {
+                Some(_) => ("", None),
+                None => {
+                    let package = f.path.split_once('/').unwrap().0;
+                    (package, Some(&project.manifests[package].namespace))
+                }
+            };
             let mut ns = None;
             for &id in &f.ast.nodes[f.ast.root].children {
                 let n = &f.ast.nodes[id];
@@ -392,27 +445,35 @@ impl<'a> Linked<'a> {
                         if ns.is_some() {
                             out.errors
                                 .push(site.error("R003", "Duplicate file namespace"));
-                        } else if !ancestors(&path).any(|p| p == root) {
+                        } else if let Some(root) = root
+                            && !ancestors(&path).any(|p| p == root)
+                        {
                             out.errors
                                 .push(site.error("R002", format!("Namespace outside '{root}'")));
                         } else {
                             ns = Some(path);
                         }
                     }
-                    N::Import => out
+                    N::Import if root.is_some() => out
                         .errors
                         .push(site.error("R001", "File imports require a standalone script")),
                     _ => {}
                 }
             }
-            let ns = ns.unwrap_or_else(|| root.clone());
+            // No package and no namespace can have this name.
+            let alone = || format!("\0{file}");
+            let package = match (root, &ns) {
+                (None, None) => alone(),
+                _ => package.to_owned(),
+            };
+            let ns = ns.unwrap_or_else(|| root.cloned().unwrap_or_else(alone));
             if let Some(known) = tree.get_mut(&ns) {
                 known.files.push(file);
             } else {
                 tree.entry(ns.clone()).or_default().files.push(file);
             }
             project.namespaces.push(ns);
-            project.packages.push(package.to_owned());
+            project.packages.push(package);
         }
     }
 
@@ -505,10 +566,11 @@ fn link(
 ) -> graph::LinkedScope {
     let f = &out.files[file];
     let package = p.packages[file].as_str();
-    let manifest = &p.manifests[package];
+    let manifest = p.manifests.get(package);
     let visible = |ns: &&Namespace| {
         ns.files.first().is_some_and(|&i| {
-            p.packages[i] == package || manifest.dependencies.contains_key(&p.packages[i])
+            p.packages[i] == package
+                || manifest.is_some_and(|m| m.dependencies.contains_key(&p.packages[i]))
         })
     };
     let own = &tree[&p.namespaces[file]];

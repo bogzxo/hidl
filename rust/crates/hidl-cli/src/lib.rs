@@ -4,6 +4,7 @@ mod execute;
 mod plugin;
 mod project;
 mod replay;
+use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
@@ -47,33 +48,6 @@ fn is_3d(trees: &[SourceTree]) -> bool {
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
-/// Returns whether a directory name is a hidden dot-directory or build/output folder skipped by `.hor` walkers.
-fn is_ignored_dir(name: &str) -> bool {
-    if name.starts_with('.') {
-        return true;
-    }
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "target" | "dist" | "publish" | "build" | "out" | "node_modules" | "bin" | "obj"
-    )
-}
-
-/// Returns whether `path` is a declarative scene, prefab, UI layout, or Hex settings file rather than a code module.
-fn is_non_module_hor(path: &Path) -> bool {
-    let raw = path.to_string_lossy().to_ascii_lowercase();
-    if raw.contains("/.hex/") || raw.contains("\\.hex\\") {
-        return true;
-    }
-    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-        return false;
-    };
-    let lower = name.to_ascii_lowercase();
-    lower.ends_with(".scene.hor")
-        || lower.ends_with(".prefab.hor")
-        || lower.ends_with(".layout.hor")
-        || lower == "settings.hor"
-}
-
 fn load(root: PathBuf) -> Result<SourceTree, String> {
     let path = root.join("project.hor");
     if path.is_symlink() {
@@ -101,7 +75,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let skip = path
                     .file_name()
                     .and_then(|s| s.to_str())
-                    .is_some_and(is_ignored_dir);
+                    .is_some_and(is_left_out);
                 if !skip
                     && !path
                         .join("project.hor")
@@ -116,7 +90,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 && path != root.join("project.lock.hor")
             {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
-                if is_non_module_hor(&path) {
+                if is_document(&path.to_string_lossy()) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
                     if [".scene.hor", ".prefab.hor", ".layout.hor"].iter().any(|end| relative.ends_with(end)) {
                         documents.push(document(&path, relative));
@@ -186,7 +160,7 @@ fn design_workspace(root: &Path) -> Result<hidl_services::Analysis, String> {
             };
             let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if meta.is_dir() {
-                if !is_ignored_dir(name) {
+                if !is_left_out(name) {
                     todo.push(path);
                 }
             } else if meta.is_file()
