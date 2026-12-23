@@ -1933,6 +1933,17 @@ impl Body<'_, '_, '_> {
                 {
                     lhs = self.operand(c[0], Type::F32)?;
                 }
+                // Nobody waits for a number and multiplies what comes of it by a time.
+                if ast.nodes[c[0]].kind == N::Unary
+                    && ast.nodes[c[0]].operator.and_then(|op| op.text(self.file.source)) == Some("await")
+                    && matches!(self.builder.ty(rhs)?, Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds))
+                {
+                    return self.refuse(
+                        s,
+                        "'await' takes only what stands right behind it. Put the time in brackets, 'await (n * 1s)'."
+                            .into(),
+                    );
+                }
                 self.binary(op, lhs, rhs, s)?
             }
             N::CompareChain => self.comparisons(id)?,

@@ -52,8 +52,16 @@ impl Adapter {
                 vm.poll_task_waiter(wait.handle)
             }
         } else {
-            // Timers of a standalone script elapse at once, as in `hidl run`.
             vm.timer_delay(wait.handle).and_then(|delay| {
+                // Those of a standalone script take their time, as in `hidl run`.
+                let time = match delay {
+                    Some(TimerDelay::Frames(n)) => Duration::from_secs_f64(n as f64 / 60.0),
+                    Some(TimerDelay::Time(d)) => d,
+                    None => Duration::ZERO,
+                };
+                if standalone && wait.started.elapsed() < time {
+                    return Ok(None);
+                }
                 match delay {
                     Some(TimerDelay::Frames(n)) => vm.advance_timers(n, Duration::ZERO)?,
                     Some(TimerDelay::Time(d)) => vm.advance_timers(0, d)?,

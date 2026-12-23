@@ -1,0 +1,556 @@
+# 4. A small 2D game
+
+We build a jump and run: a hero, coins, a slime that hurts, falling rocks, a
+display of the coins, and a gate that opens when the last coin is taken. After
+each section the game runs.
+
+In Hex choose **New Project** and **2D Game**, and call it `CoinRun`. You get a
+project that already runs with F5, with three pictures in `assets/sprites`. We
+keep the pictures and write the rest ourselves, file by file. If you want to
+start with an empty folder instead, put pictures of these names there:
+`player_idle.png`, `coin.png` and `tiles.png`.
+
+## A world with something to stand on
+
+Four things make a game:
+
+| File | What it is |
+| --- | --- |
+| `project.hor` | The name of the game and the words it uses |
+| `scenes/*.scene.hor` | What is where |
+| `prefabs/*.prefab.hor` | Something that can stand in a scene many times |
+| `scripts/*.hor` | What it all does |
+
+```hor file=project.hor
+project {
+    name: "CoinRun",
+    namespace: CoinRun,
+    version: 0.1.0,
+    typing: checked,
+    entry_scene: "scenes/Main.scene.hor",
+    layers: [ground, actors, pickups],
+    tags: [player, pickup, hazard],
+    actions: [move_x, jump],
+}
+```
+
+`layers` say what is drawn over what and what meets what. `tags` are names to
+find things by. `actions` are what the player can do. The engine knows which
+keys belong to `move_x` and `jump`, and the [reference](reference.md#actions)
+lists them all.
+
+A scene is made of entities. An entity has a place and components, and each
+component does one thing: `Sprite2D` shows a picture, `Collider2D` is something
+to run into.
+
+```hor file=scenes/Main.scene.hor
+scene 2d
+settings {
+    gravity: (0, -900),
+    clear: 0x14131b,
+    tick_rate: 60,
+}
+entity Camera {
+    at: (0, 0),
+    Camera2D view {
+        viewport: (640, 360),
+    },
+}
+entity Ground {
+    at: (0, -96),
+    size: (640, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tiled: true,
+    },
+    Collider2D body {
+        size: (640, 32),
+    },
+}
+entity Hero: prefabs.player {
+    at: (-200, -40),
+}
+```
+
+- `at` is the place of the middle, y goes up, and one unit is one pixel of a
+  picture.
+- `Sprite2D sprite { ... }` is a component of the type `Sprite2D` with the name
+  `sprite`. Scripts use the name.
+- `Hero: prefabs.player` takes everything from the prefab `player` and changes
+  what stands in its braces.
+
+```hor file=prefabs/player.prefab.hor
+prefab 2d
+entity Player {
+    at: (0, 0),
+    size: (24, 32),
+    tag: player,
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/player_idle.png",
+    },
+    CharacterBody2D body {
+        size: (18, 30),
+    },
+    PlayerController controller {},
+}
+```
+
+`CharacterBody2D` moves how a script says and stops at walls and floors.
+`PlayerController` is ours. A component you write yourself is called a
+**behaviour**:
+
+```hor file=scripts/PlayerController.hor
+namespace CoinRun;
+
+/// Walks with A and D or the arrows, and jumps with Space.
+behaviour PlayerController(
+    @range(10, 600) speed: f32 = 180,
+    @range(10, 900) jump_speed: f32 = 420,
+) for prefabs.player {
+    expects { body: CharacterBody2D, sprite: Sprite2D }
+
+    on fixed_tick(dt) {
+        let walk = input.axis(move_x) * this.speed;
+        let jumps = me.body.on_floor() && input.pressed(jump);
+        me.body.velocity = vec2(walk, jumps ? this.jump_speed : me.body.velocity.y);
+        if walk != 0 { me.sprite.flip_x = walk < 0; }
+    }
+}
+```
+
+Read it from the top:
+
+- What stands in the brackets can be set in a scene, for each hero its own:
+  `controller.speed: 250`. In Hex it is a slider.
+- `for prefabs.player` says where the behaviour is meant to be, so that Hex
+  knows what `me` has. `expects` names the components it can't do without.
+- `on fixed_tick(dt)` runs sixty times a second, and `dt` is the time that has
+  passed. Everything that moves belongs there.
+- `me` is the entity, and `this` is this behaviour on it.
+- `input.axis(move_x)` is -1, 0 or 1. `input.pressed(jump)` is true only in the
+  tick the key goes down.
+
+Press F5 and walk. Then change `420` to `600` **while the game runs** and save.
+The next jump is higher. You never have to start again for a change like that.
+
+## Coins
+
+```hor file=prefabs/coin.prefab.hor
+prefab 2d
+entity Coin {
+    at: (0, 0),
+    size: (16, 16),
+    tag: pickup,
+    layer: pickups,
+    Sprite2D sprite {
+        asset: "assets/sprites/coin.png",
+    },
+    Coin coin {},
+}
+```
+
+```hor file=scripts/Coin.hor
+namespace CoinRun;
+
+/// What the hero has with him.
+component Purse {
+    coins: int = 0,
+    lives: int = 3,
+}
+
+/// Turns around and waits for the hero.
+behaviour Coin(reach: f32 = 22) for prefabs.coin {
+    var time: f32 = 0;
+
+    on fixed_tick(dt) {
+        this.time += dt;
+        me.scale = vec2(cos(this.time * 4), 1);
+        if length(scene.Hero.world_position - me.world_position) < this.reach {
+            scene.Hero.purse.coins += 1;
+            destroy(me);
+        }
+    }
+}
+```
+
+A `component` holds data that several scripts share, and does nothing itself.
+`scene.Hero` finds an entity of the scene by its name, and `.purse` one of its
+components. `destroy` takes an entity out of the game.
+
+The hero needs a purse:
+
+```hor file=prefabs/player.prefab.hor
+prefab 2d
+entity Player {
+    at: (0, 0),
+    size: (24, 32),
+    tag: player,
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/player_idle.png",
+    },
+    CharacterBody2D body {
+        size: (18, 30),
+    },
+    Hurtbox2D hurt {
+        size: (16, 28),
+    },
+    Purse purse {},
+    PlayerController controller {},
+}
+```
+
+And the scene needs coins, and a block to jump on:
+
+```hor file=scenes/Main.scene.hor
+scene 2d
+settings {
+    gravity: (0, -900),
+    clear: 0x14131b,
+    tick_rate: 60,
+}
+entity Camera {
+    at: (0, 0),
+    Camera2D view {
+        viewport: (640, 360),
+    },
+}
+entity Ground {
+    at: (0, -96),
+    size: (640, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tiled: true,
+    },
+    Collider2D body {
+        size: (640, 32),
+    },
+}
+entity Block {
+    at: (-20, -48),
+    size: (64, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tiled: true,
+    },
+    Collider2D body {
+        size: (64, 32),
+    },
+}
+entity Hero: prefabs.player {
+    at: (-200, -40),
+}
+entity CoinLow: prefabs.coin {
+    at: (-120, -64),
+}
+entity CoinHigh: prefabs.coin {
+    at: (-20, -8),
+}
+entity CoinFar: prefabs.coin {
+    at: (140, -64),
+}
+```
+
+## A slime that hurts
+
+`Hitbox2D` hurts what it touches, and `Hurtbox2D` is where something can be
+hurt. The hero has one of the second kind already.
+
+```hor file=prefabs/slime.prefab.hor
+prefab 2d
+entity Slime {
+    at: (0, 0),
+    size: (24, 16),
+    tag: hazard,
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tint: 0x66dd77,
+    },
+    Hitbox2D bite {
+        size: (20, 12),
+        damage: 1,
+    },
+    Slime mind {},
+}
+```
+
+```hor file=scripts/Slime.hor
+namespace CoinRun;
+
+enum Mood { strolling, resting }
+
+/// Goes to and fro between two places, and rests at each end.
+behaviour Slime(
+    way: f32 = 60,
+    speed: f32 = 40,
+) for prefabs.slime {
+    var start: f32 = 0;
+    var direction: f32 = 1;
+    var mood: Mood = Mood.strolling;
+
+    on ready { this.start = me.at.x; }
+
+    on fixed_tick(dt) {
+        match this.mood {
+            strolling => { this.stroll(dt); },
+            resting => {},
+        }
+    }
+
+    func stroll(dt: f32) {
+        me.at += vec2(this.direction * this.speed * dt, 0);
+        if abs(me.at.x - this.start) > this.way { this.rest(); }
+    }
+
+    func rest() {
+        this.mood = Mood.resting;
+        this.direction = this.start > me.at.x ? 1 : -1;
+        await 1s;
+        this.mood = Mood.strolling;
+    }
+}
+```
+
+`on ready` runs once, when the entity comes into the game. `rest` waits a second
+in the middle of a function while everything else goes on. A behaviour that has
+several moods is easiest to read as an enum with a `match`.
+
+When something hurts the hero, the engine calls `on_hit` of its behaviours:
+
+```hor file=scripts/PlayerController.hor
+namespace CoinRun;
+
+/// Walks with A and D or the arrows, and jumps with Space.
+behaviour PlayerController(
+    @range(10, 600) speed: f32 = 180,
+    @range(10, 900) jump_speed: f32 = 420,
+) for prefabs.player {
+    expects { body: CharacterBody2D, sprite: Sprite2D, purse: Purse }
+
+    var start: vec2 = vec2(0, 0);
+    var safe: bool = false;
+
+    on ready { this.start = me.at; }
+
+    on fixed_tick(dt) {
+        let walk = input.axis(move_x) * this.speed;
+        let jumps = me.body.on_floor() && input.pressed(jump);
+        me.body.velocity = vec2(walk, jumps ? this.jump_speed : me.body.velocity.y);
+        if walk != 0 { me.sprite.flip_x = walk < 0; }
+    }
+
+    func on_hit(hit) {
+        if this.safe { return; }
+        me.purse.lives -= hit.damage;
+        if me.purse.lives <= 0 {
+            me.purse.lives = 3;
+            me.at = this.start;
+        }
+        this.blink();
+    }
+
+    /// Nothing can hurt the hero for a moment.
+    func blink() {
+        this.safe = true;
+        for i in 0..6 {
+            me.sprite.visible = i % 2 == 1;
+            await 150ms;
+        }
+        this.safe = false;
+    }
+}
+```
+
+## Rocks from the sky
+
+`spawn` puts a prefab into the running game.
+
+```hor file=prefabs/rock.prefab.hor
+prefab 2d
+entity Rock {
+    at: (0, 0),
+    size: (14, 14),
+    tag: hazard,
+    layer: actors,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tint: 0xff9966,
+    },
+    Hitbox2D edge {
+        size: (12, 12),
+        damage: 1,
+    },
+    Rock rock {},
+}
+```
+
+```hor file=scripts/Rocks.hor
+namespace CoinRun;
+
+behaviour Rock(speed: f32 = 140) for prefabs.rock {
+    on fixed_tick(dt) {
+        me.at -= vec2(0, this.speed * dt);
+        if me.at.y < -84 { destroy(me); }
+    }
+}
+
+/// Lets a rock fall every now and then.
+behaviour Sky(
+    every: f32 = 2,
+    width: f32 = 240,
+) {
+    on ready {
+        while true {
+            await (this.every * 1s);
+            let x = random.float(-this.width, this.width);
+            spawn(prefabs.rock, at: vec2(x, 170));
+        }
+    }
+}
+```
+
+A `while true` with an `await` in it is fine: it does one turn and waits. A time
+that is calculated stands in brackets.
+`random` throws the dice differently in each new game. If you go back in time in
+Hex and let the game run again, the same rocks fall in the same places.
+
+## The gate, and all of it together
+
+```hor file=scripts/Gate.hor
+namespace CoinRun;
+
+/// Rises when no coin is left.
+behaviour Gate(height: f32 = 96) {
+    var won: bool = false;
+
+    on ready {
+        while world.query(pickup).length > 0 { await 10fr; }
+        for i in 0..60 {
+            me.at += vec2(0, this.height / 60);
+            await 1fr;
+        }
+        while scene.Hero.at.x < me.at.x { await 1fr; }
+        this.won = true;
+    }
+}
+```
+
+A routine like this reads from top to bottom like a story: wait for the coins,
+rise, wait for the hero. `world.query(pickup)` gives every entity with that tag.
+
+What the player reads stands in a layout, over the picture of the scene:
+
+```hor file=layouts/hud.layout.hor
+layout
+@preview {
+    scene.Hero.purse.coins: 2,
+    scene.Hero.purse.lives: 3,
+    scene.Gate.gate.won: false,
+}
+stack hud {
+    anchor: top_left,
+    fill: horizontal,
+    direction: horizontal,
+    padding: 12,
+    spacing: 24,
+    label coins { text: $"COINS {scene.Hero.purse.coins}", color: 0xffd24a },
+    label lives {
+        text: $"LIVES {scene.Hero.purse.lives}",
+        when scene.Hero.purse.lives == 1 { color: 0xff6b5e },
+    },
+    label news { text: scene.Gate.gate.won ? "YOU MADE IT!" : "", bold },
+}
+```
+
+A layout reads the game and never changes it. `when` changes a part while
+something is true. The values in `@preview` are for Hex, which shows the layout
+without a running game.
+
+Now the whole scene:
+
+```hor file=scenes/Main.scene.hor
+scene 2d
+settings {
+    gravity: (0, -900),
+    clear: 0x14131b,
+    tick_rate: 60,
+}
+entity Camera {
+    at: (0, 0),
+    Camera2D view {
+        viewport: (640, 360),
+    },
+    CanvasLayer hud {
+        layout: "layouts/hud.layout.hor",
+    },
+    Sky sky {},
+}
+entity Ground {
+    at: (0, -96),
+    size: (640, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tiled: true,
+    },
+    Collider2D body {
+        size: (640, 32),
+    },
+}
+entity Block {
+    at: (-20, -48),
+    size: (64, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tiled: true,
+    },
+    Collider2D body {
+        size: (64, 32),
+    },
+}
+entity Gate {
+    at: (240, -16),
+    size: (16, 128),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tint: 0x8899ff,
+        tiled: true,
+    },
+    Collider2D body {
+        size: (16, 128),
+    },
+    Gate gate {},
+}
+entity Hero: prefabs.player {
+    at: (-200, -40),
+}
+entity CoinLow: prefabs.coin {
+    at: (-120, -64),
+}
+entity CoinHigh: prefabs.coin {
+    at: (-20, -8),
+}
+entity CoinFar: prefabs.coin {
+    at: (140, -64),
+}
+entity Slime: prefabs.slime {
+    at: (90, -72),
+    mind.speed: 50,
+}
+```
+
+That is a game. Things to try, all of them while it runs:
+
+- Give the hero a second jump in the air. You need a `var` that counts.
+- Let a slime disappear when the hero lands on it. `scene.Hero.body.velocity.y`
+  is below 0 while the hero falls.
+- Make a second scene.
+
+Next: [a small 3D game](5-game-3d.md).

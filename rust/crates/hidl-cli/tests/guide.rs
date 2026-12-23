@@ -136,3 +136,35 @@ fn own_types() {
 fn time_and_files() {
     read("3-time-and-files.md", "time");
 }
+
+/// The games as they are at the end of their chapters. Horizon's tests play them.
+#[test]
+fn the_games_are_checked() {
+    for (name, chapter) in [("2d", "4-game-2d.md")] {
+        let folder = Folder::new(name);
+        for fence in fences(chapter) {
+            if let Some(file) = fence.kind.strip_prefix("hor file=") {
+                folder.put(file, &fence.text);
+            }
+        }
+        for typing in ["checked", "strict"] {
+            let (well, said) = folder.hidl(&["check", "--typing", typing, "."]);
+            assert!(well && !said.contains("warning"), "{chapter}\n{said}");
+        }
+    }
+}
+
+#[test]
+fn a_script_takes_the_time_it_waits() {
+    let folder = Folder::new("waits");
+    folder.put(
+        "hello.hor",
+        "func main() { await 150ms; await 6fr; println(\"done\"); }",
+    );
+    let started = std::time::Instant::now();
+    assert_eq!(
+        folder.hidl(&["run", "hello.hor"]),
+        (true, "done\n".to_owned())
+    );
+    assert!(started.elapsed().as_millis() >= 250);
+}

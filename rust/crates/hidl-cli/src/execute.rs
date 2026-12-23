@@ -423,26 +423,27 @@ fn invoke_on(
     out: &mut dyn Write,
 ) -> Result<Value, String> {
     vm.heap_mut().seed_random(hidl_std::math::any_seed());
-    let value = call(&mut vm, id, args, out)?;
+    let value = call(&mut vm, id, args, out, true)?;
     serve(&mut vm, out)?;
     Ok(value)
 }
 
 /// Run `id`, or only the module initialisers without one, to completion. What the
 /// script printed goes to `out`, also when it faults. Tests use this: they do not
-/// stay behind to serve.
+/// stay behind to serve, and don't wait for a timer unless `real` says so.
 fn call(
     vm: &mut Vm,
     id: Option<FnId>,
     args: &[String],
     out: &mut dyn Write,
+    real: bool,
 ) -> Result<Value, String> {
     let args = arguments(vm, id, args)?;
     let result = match id {
         Some(id) => vm.call(id, &args),
         None => vm.initialize(),
     };
-    let result = drive_waits(vm, result, out);
+    let result = drive_waits(vm, result, out, real);
     write_output(vm, out)?;
     if let Some(f) = vm.fault() {
         return Err(format_fault(vm.program(), f));
@@ -469,10 +470,12 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
 }
 /// Resume an entry suspended on a timer or on a `thread func` task until it
 /// returns, faults, or waits on something only a task host could complete.
+/// Timers take their time only if `real` says so. A frame is a sixtieth of a second.
 fn drive_waits(
     vm: &mut Vm,
     mut result: Result<Value, Trap>,
     out: &mut dyn Write,
+    real: bool,
 ) -> Result<Value, Trap> {
     use hidl_runtime::vm::TimerDelay;
     use std::time::{Duration, Instant};
@@ -481,6 +484,7 @@ fn drive_waits(
     while let Err(Trap::Suspended(handle)) = result {
         // A closed pipe is reported by the last write.
         let _ = out.write_all(vm.take_output().as_bytes());
+        let _ = out.flush();
         if vm.awaits_task(handle) {
             result = loop {
                 if let Some(resumed) = vm.poll_task_waiter_unhosted(handle, &mut since)? {
@@ -490,7 +494,14 @@ fn drive_waits(
             };
             continue;
         }
-        match vm.timer_delay(handle)? {
+        let delay = vm.timer_delay(handle)?;
+        if real && let Some(delay) = delay {
+            std::thread::sleep(match delay {
+                TimerDelay::Frames(frames) => Duration::from_secs_f64(frames as f64 / 60.0),
+                TimerDelay::Time(delay) => delay,
+            });
+        }
+        match delay {
             Some(TimerDelay::Frames(frames)) => vm.advance_timers(frames, Duration::ZERO)?,
             Some(TimerDelay::Time(delay)) => vm.advance_timers(0, delay)?,
             None => break,
@@ -516,7 +527,7 @@ pub(crate) fn dispatch_with_jit(
     let mut vm = machine(&program)?;
     let vm_args = arguments(&mut vm, Some(entry_id), args)?;
     let vm_result = vm.call(entry_id, &vm_args);
-    let vm_result = drive_waits(&mut vm, vm_result, &mut std::io::stdout());
+    let vm_result = drive_waits(&mut vm, vm_result, &mut std::io::stdout(), true);
     write_output(&mut vm, &mut std::io::stdout())?;
     let vm_result = vm_result.map_err(|e| format!("VM execution failed: {e}"))?;
 
@@ -536,7 +547,7 @@ pub(crate) fn dispatch_with_jit(
     }
     let jit_result = jit_mod.call(&mut jit_vm, entry_id, &jit_args);
     // The VM's run already printed this.
-    let jit_result = drive_waits(&mut jit_vm, jit_result, &mut std::io::sink())
+    let jit_result = drive_waits(&mut jit_vm, jit_result, &mut std::io::sink(), false)
         .map_err(|e| format!("Cranelift JIT execution failed: {e}"))?;
 
     if vm_result != jit_result {
@@ -599,7 +610,7 @@ pub(crate) fn dispatch(
                     |f| format!("{}::{}", f.path, f.name),
                 );
                 let done = machine(&program)
-                    .and_then(|mut vm| call(&mut vm, Some(*id), &[], &mut std::io::stdout()));
+                    .and_then(|mut vm| call(&mut vm, Some(*id), &[], &mut std::io::stdout(), false));
                 match done {
                     Ok(Value::Bool(true)) => println!("ok {label}"),
                     other => {

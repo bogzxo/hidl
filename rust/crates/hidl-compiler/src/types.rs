@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../docs/agent/language/types.md")]
 use crate::{
     Diagnostic, Resolution,
+    gameplay::schema,
     mir::{self, Binary as B, Type as T},
 };
 use hidl_syntax::NodeKind as N;
@@ -121,16 +122,19 @@ pub fn check_with_mode(
                         }
                     }
                     if !has_ty && matches!(n.kind, N::Parameter) {
-                        let is_lifecycle_tick_param = nodes.iter().any(|owner| {
+                        // The engine calls these, and says itself what it hands them.
+                        let is_called_by_the_engine = nodes.iter().any(|owner| {
                             owner.kind == N::Function
                                 && owner.children.contains(&id)
-                                && owner.operator.and_then(|s| s.text(f.source)) == Some("on")
-                                && matches!(
-                                    owner.name.and_then(|s| s.text(f.source)),
-                                    Some("fixed_tick" | "frame_tick")
-                                )
+                                && (owner.operator.and_then(|s| s.text(f.source)) == Some("on")
+                                    || owner.name.and_then(|s| s.text(f.source)).is_some_and(
+                                        |name| {
+                                            let calls = schema::D2.calls.iter();
+                                            calls.chain(schema::D3.calls).any(|c| c.name == name)
+                                        },
+                                    ))
                         });
-                        if is_lifecycle_tick_param {
+                        if is_called_by_the_engine {
                             continue;
                         }
                         let name = n.name.and_then(|s| s.text(f.source)).unwrap_or("_");

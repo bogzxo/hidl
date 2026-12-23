@@ -232,3 +232,24 @@ func missing(xs: list<int>): int { let (a, b) = xs; a + b }"#,
     );
     assert_eq!(said, "4 6\nxy\n2 2.5\n3\ntoo few\n");
 }
+
+#[test]
+fn await_says_that_a_calculated_time_needs_brackets() {
+    let source =
+        |time| format!("func rest(n: f32) {{ await {time}; }}\nfunc main() {{ rest(0.01); }}");
+    for (time, fine) in [("(n * 1s)", true), ("n * 1s", false), ("2.0 * 30fr", false)] {
+        let source = source(time);
+        let module = Module {
+            path: "first.hor",
+            source: &source,
+        };
+        let compiled = try_compile(&[module], Profile::Dev);
+        assert_eq!(compiled.is_ok(), fine, "{time}");
+        if let Err(error) = compiled {
+            assert!(
+                format!("{error:?}").contains("brackets"),
+                "{time}: {error:?}"
+            );
+        }
+    }
+}
