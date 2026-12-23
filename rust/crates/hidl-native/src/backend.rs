@@ -596,7 +596,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     ) -> Lowered<bool> {
         let config = module.target_config();
         let mir = program.mir();
-        let f = &mir.functions[id];
+        let f = plan.body(mir, id);
         let me = &plan.functions[&id];
         let order = reverse_postorder(f);
         let preds = predecessors(f, &order);
@@ -659,7 +659,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         for &block in &order {
             low.block(block)?;
         }
-        low.close_exits(&order);
+        low.close_exits();
         low.size_window();
         let Lower { mut b, simd, .. } = low;
         b.seal_all_blocks();
@@ -1190,6 +1190,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         for (at, &i) in data.insts.iter().enumerate() {
             let inst = &self.f.insts[i];
             self.exits_before(at, i);
+            if inst.op == crate::leaves::END {
+                let to = self.exit().expect("bodies that end like this have exits");
+                self.b.ins().jump(to, &[]);
+                return Ok(());
+            }
             if self.paths.within.contains(&i) {
                 self.exits_after(i);
                 continue;
@@ -1353,6 +1358,15 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::F64(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
             Op::Null | Op::Function(_) | Op::Core | Op::Effect(_) | Op::Str(_) => Val::NONE,
             Op::Box | Op::Literal(..) | Op::Copy => self.raw(arg(0)),
+            Op::Yield => {
+                let val = self.val(arg(0));
+                if let Kind::Val(Ty::Any, _) = self.kind(arg(0)) {
+                    let params = [PTR, types::I64];
+                    let waits = self.helper("hidl_rt_waits", &params, types::I64, &[self.cx, val.reg()]);
+                    self.exit_if(waits);
+                }
+                val
+            }
             Op::Guard | Op::GuardType(_) => match *self.kind(inst.result) {
                 Kind::Val(ty, nullable) => self.coerce(arg(0), ty, nullable, span),
                 _ => self.val(arg(0)),
@@ -2901,6 +2915,10 @@ fn live_references(f: &Function, plan: &FnPlan, order: &[Block]) -> BTreeMap<Ins
                 ) || plan.dynamic.contains(&i)
                 {
                     out.insert(i, live.iter().copied().collect());
+                }
+                // An exit does not follow the references it hands over.
+                if inst.op == crate::leaves::END {
+                    continue;
                 }
                 for &a in &inst.args {
                     uses(a, &mut live);

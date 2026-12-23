@@ -10,82 +10,8 @@
 //! effect. All the reads and all the arithmetic between two effects share one
 //! exit, which is what keeps the code small.
 use super::*;
+use crate::leaves::{Set, before, before_end, live_out};
 use crate::plan::{Exit, Kept};
-
-/// A set of values as bits.
-#[derive(Clone, Default, PartialEq)]
-struct Set(Vec<u64>);
-impl Set {
-    fn new(values: usize) -> Self {
-        Self(vec![0; values.div_ceil(64)])
-    }
-    fn insert(&mut self, v: Value) {
-        self.0[v.0 as usize / 64] |= 1 << (v.0 % 64);
-    }
-    fn remove(&mut self, v: Value) {
-        self.0[v.0 as usize / 64] &= !(1 << (v.0 % 64));
-    }
-    fn iter(&self) -> impl Iterator<Item = Value> {
-        self.0.iter().enumerate().flat_map(|(i, &word)| {
-            let mut word = word;
-            std::iter::from_fn(move || {
-                let bit = (word != 0).then(|| word.trailing_zeros())?;
-                word &= word - 1;
-                Some(Value(i as u32 * 64 + bit))
-            })
-        })
-    }
-}
-
-/// Take a set over an instruction or a terminator, from behind it to before it.
-fn before_end(f: &Function, block: Block, set: &mut Set) {
-    let term = &f.blocks[block].end.as_ref().expect("planned").term;
-    if let Term::Return(Some(v)) | Term::Branch(v, _) = term {
-        set.insert(*v);
-    }
-    for e in term.edges() {
-        e.args.iter().for_each(|&a| set.insert(a));
-    }
-}
-fn before(inst: &InstData, set: &mut Set) {
-    set.remove(inst.result);
-    inst.args.iter().for_each(|&a| set.insert(a));
-}
-
-/// The values each block leaves to the ones behind it.
-fn live_out(f: &Function, order: &[Block]) -> BTreeMap<Block, Set> {
-    let empty = Set::new(f.values.len());
-    let mut out: BTreeMap<Block, Set> = order.iter().map(|&b| (b, empty.clone())).collect();
-    let mut into = out.clone();
-    loop {
-        let mut changed = false;
-        for &b in order.iter().rev() {
-            let data = &f.blocks[b];
-            let mut set = empty.clone();
-            for e in data.end.as_ref().expect("planned").term.edges() {
-                for (word, more) in set.0.iter_mut().zip(&into[&e.target].0) {
-                    *word |= more;
-                }
-            }
-            if out[&b] != set {
-                out.insert(b, set.clone());
-            }
-            before_end(f, b, &mut set);
-            data.insts
-                .iter()
-                .rev()
-                .for_each(|&i| before(&f.insts[i], &mut set));
-            data.params.iter().for_each(|&p| set.remove(p));
-            if into[&b] != set {
-                into.insert(b, set);
-                changed = true;
-            }
-        }
-        if !changed {
-            return out;
-        }
-    }
-}
 
 /// An exit whose code is written at the end of the function.
 struct Pending {
@@ -143,7 +69,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn open_exits(&mut self, steps: V) {
         let mut offsets = Vec::with_capacity(self.f.blocks.len());
         let mut pc = 0;
-        for data in self.f.blocks.values() {
+        for data in self.mir.functions[self.id].blocks.values() {
             offsets.push(pc);
             pc += data.insts.len() as u32 + 1;
         }
@@ -165,7 +91,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn makes(&self) -> impl Iterator<Item = u32> {
         let mut pc = 0;
         let mut makes = Vec::new();
-        for data in self.f.blocks.values() {
+        for (block, whole) in self.mir.functions[self.id].blocks.iter() {
+            let data = &self.f.blocks[block];
             for (&i, at) in data.insts.iter().zip(pc..) {
                 let op = &self.f.insts[i].op;
                 let one = matches!(
@@ -184,7 +111,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                     makes.push(at);
                 }
             }
-            pc += data.insts.len() as u32 + 1;
+            pc += whole.insts.len() as u32 + 1;
         }
         makes.into_iter()
     }
@@ -410,7 +337,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
 
     /// Write the code of every exit something jumps to.
-    pub(super) fn close_exits(&mut self, order: &[Block]) {
+    pub(super) fn close_exits(&mut self) {
         let Some(exits) = &mut self.exits else {
             return;
         };
@@ -423,7 +350,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             .program
             .entry(self.id)
             .expect("a function of the program");
-        let out = live_out(self.f, order);
+        // The interpreter goes on in the whole function.
+        let f = &self.mir.functions[self.id];
+        let out = live_out(f, &reverse_postorder(f));
         let leave = self.b.create_block();
         self.b.set_cold_block(leave);
         let number = self.b.append_block_param(leave, types::I32);
@@ -435,16 +364,16 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let mut at = (Block(0), 0);
         let mut first = true;
         while let Some(exit) = pending.pop() {
-            let data = &self.f.blocks[exit.block];
+            let data = &f.blocks[exit.block];
             if first || at.0 != exit.block {
                 live = out[&exit.block].clone();
-                before_end(self.f, exit.block, &mut live);
+                before_end(f, exit.block, &mut live);
                 at = (exit.block, data.insts.len());
                 first = false;
             }
             while at.1 > exit.at {
                 at.1 -= 1;
-                before(&self.f.insts[data.insts[at.1]], &mut live);
+                before(&f.insts[data.insts[at.1]], &mut live);
             }
             self.b.switch_to_block(exit.to);
             let room = self.context(PTR, field::EXIT);

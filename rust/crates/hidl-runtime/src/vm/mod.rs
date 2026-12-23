@@ -897,9 +897,10 @@ impl Vm {
         let s = self.suspended.iter().find(|s| s.handle == h)?;
         Some(s.frames.len())
     }
-    fn suspend(&mut self, waiting: Handle<Coroutine>) -> Host<Value> {
+    fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Host<Value> {
         if self.native.nested > 0 && self.keeps_frames() {
-            return self.leave_run(native::Next::Suspend(waiting));
+            self.charged();
+            return self.leave_run(native::Next::Suspend(waiting, task));
         }
         let top = self.frames.last().unwrap();
         if self
@@ -924,6 +925,9 @@ impl Vm {
                     handlers: std::mem::take(&mut self.handlers),
                 });
                 self.register_timer_waiter(handle, waiting);
+                if let Some(task) = task {
+                    self.concurrency.task_waiters.push((handle, task));
+                }
                 Err(Trap::Suspended(handle))
             }
         }
@@ -1852,11 +1856,7 @@ impl Vm {
                                         unreachable!()
                                     };
                                     self.frames.last_mut().unwrap().pc = pc;
-                                    let res = self.suspend(wh);
-                                    if let Err(Trap::Suspended(coro)) = res {
-                                        self.concurrency.task_waiters.push((coro, tid));
-                                    }
-                                    return res;
+                                    return self.suspend(wh, Some(tid));
                                 }
                             }
                         } else if matches!(op, Op::Yield | Op::TryYield)
@@ -1868,7 +1868,7 @@ impl Vm {
                             let timer = checked!(self.remaining_timer(h));
                             if !timer.is_some_and(TimerDelay::elapsed) {
                                 self.frames.last_mut().unwrap().pc = pc;
-                                return self.suspend(h);
+                                return self.suspend(h, None);
                             }
                             let result = if matches!(op, Op::TryYield) {
                                 let pair = checked!(

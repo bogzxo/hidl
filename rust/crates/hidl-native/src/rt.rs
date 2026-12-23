@@ -192,7 +192,7 @@ pub(crate) fn object_tag() -> u8 {
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
 /// version 9 the debugger, version 10 the counts.
-pub const ABI_VERSION: u32 = 10;
+pub const ABI_VERSION: u32 = 11;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -2347,6 +2347,18 @@ pub(crate) unsafe extern "C" fn hidl_rt_move(cx: *mut JitContext, to: u64, from:
     0
 }
 
+/// Whether an `await` of the value in a register needs the interpreter, because
+/// it is something to wait for. Nearly every other value is there already.
+pub(crate) unsafe extern "C" fn hidl_rt_waits(cx: *mut JitContext, register: u64) -> u64 {
+    let (vm, _, _) = unsafe { parts(cx) };
+    if register as i64 == NO_REGISTER {
+        return 0;
+    }
+    let value = vm.register(register as usize).clone();
+    let waits = matches!(value, Value::Task(_) | Value::Coroutine(_));
+    u64::from(waits || value.is_reference() && vm.heap().validate(&value).is_err())
+}
+
 /// Run an instruction by the interpreter's rules, as recipe `dynamic` says.
 /// The word buffer holds the operands compiled code has, and gets the result if
 /// it has a type. One without goes to the register `to`.
@@ -3210,7 +3222,7 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         hidl_rt_list_new hidl_rt_list_copy hidl_rt_load_field hidl_rt_record
         hidl_rt_make
         hidl_rt_exit
-        hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_dynamic
+        hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_waits hidl_rt_dynamic
         hidl_rt_route hidl_rt_host hidl_rt_admit
         hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
         hidl_rt_sin hidl_rt_sinf hidl_rt_cos hidl_rt_cosf hidl_rt_tan hidl_rt_tanf

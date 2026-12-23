@@ -329,7 +329,8 @@ fn session(script: &'static Script, seed: u64, compiled: bool) -> Vec<Json> {
         }
         stop = s.stopped();
     }
-    s.request("hidl/heatmap", json!({}));
+    let heat = s.request("hidl/heatmap", json!({}));
+    assert_eq!(heat["success"], true, "{heat}");
     s.log
 }
 

@@ -310,9 +310,24 @@ executions and allocations with those of the interpreter after each call.
 The heat of the debugger is another one. It counts how often a line was entered
 from another one, which only the machine that follows every instruction knows.
 
+**Waiting (5).** A function that may wait compiles outside Release, and so does
+everything that calls it.
+
+- `await` of a time, `try`, starting a task and `par for` belong to the
+  interpreter. The function compiles up to them and hands its frame over there
+  (`leaves.rs`). It has a body of its own for that, which ends at such an
+  instruction and reads all the interpreter still needs. A function that gets
+  there on every call has nothing to gain and stays in the interpreter.
+- `await` of anything else is an instruction like others. It hands the frame
+  over only for a task or a token of the host, and goes on with every other
+  value.
+- What a call left behind when it waits is put aside by the interpreter that
+  runs below the compiled code, with every frame up to there.
+
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to
 enough. `tiers/routes.rs` does the same for routes, with hosts that fail, give
 other types or change what the script holds, and `tiers/making.rs` compares
-the instances, with every budget and with heaps that are too full. The other tests of the tiers run
-in Dev and Debug as well.
+the instances, with every budget and with heaps that are too full.
+`tiers/waits.rs` compares every wait of a call, the frames put aside and what
+runs after it. The other tests of the tiers run in Dev and Debug as well.

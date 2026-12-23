@@ -50,7 +50,8 @@ pub(super) enum Next {
     Raise(Reason),
     /// Raise one that no `try` takes.
     Fail(Reason),
-    Suspend(Handle<Coroutine>),
+    /// Wait for this, and for a task if there is one.
+    Suspend(Handle<Coroutine>, Option<crate::TaskId>),
     /// Wait for the debugger.
     #[cfg(feature = "debugger")]
     Stop,
@@ -504,7 +505,15 @@ impl Vm {
                 Some(self.fail(reason))
             }
             Next::Fail(reason) => Some(self.fail(reason)),
-            Next::Suspend(waiting) => Some(self.suspend(waiting)),
+            Next::Suspend(waiting, task) => {
+                // Putting the frames aside is part of the `await`.
+                if let Some(top) = self.frames.last() {
+                    self.charge_place(top.function, top.pc);
+                }
+                let end = self.suspend(waiting, task);
+                self.charged();
+                Some(end)
+            }
             #[cfg(feature = "debugger")]
             Next::Stop => Some(self.pause()),
         }

@@ -362,11 +362,18 @@ impl Vm {
     }
     #[cold]
     fn charge_to(&mut self, function: FnId, inst: hidl_compiler::mir::Inst) {
+        let Some(c) = &self.counters else {
+            return;
+        };
+        let pc = c.places[function.0 as usize][inst.0 as usize];
+        self.charge_place(function, pc);
+    }
+    /// [`Self::charge`] with the place of the instruction.
+    pub(super) fn charge_place(&mut self, function: FnId, pc: u32) {
         let allocations = self.heap.allocations();
         let Some(c) = &mut self.counters else {
             return;
         };
-        let pc = c.places[function.0 as usize][inst.0 as usize];
         c.last = Some((function.0, pc));
         c.baseline = allocations;
     }

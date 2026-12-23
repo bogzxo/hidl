@@ -436,6 +436,9 @@ pub struct ModulePlan {
     /// Whether compiled code counts steps and hands frames over instead of
     /// reporting a fault, which every profile but Release needs.
     pub exits: bool,
+    /// What compiles of the functions that end in the interpreter, see
+    /// [`crate::leaves`].
+    pub bodies: BTreeMap<FnId, Function>,
     /// The number of the first block of each function, if compiled code counts
     /// how often it enters a block, see [`hidl_runtime::vm::block_offsets`].
     pub blocks: Option<Vec<u32>>,
@@ -456,6 +459,8 @@ struct Shared<'a> {
     constants: Vec<Option<Op>>,
     /// Cells written after creation, by cell.
     written: Vec<bool>,
+    /// See [`ModulePlan::exits`].
+    exits: bool,
     /// Functions that may await something.
     suspends: Vec<bool>,
     /// The cell holding `this`, for each constructor.
@@ -492,9 +497,15 @@ impl ModulePlan {
         let layouts = Layouts::new(program);
         let makings = mir.functions.iter();
         let makings = makings.filter_map(|(id, f)| Some((id, Making::of(mir, &layouts, f)?)));
+        let exits = program.profile() != Profile::Release;
+        let bodies = match exits {
+            true => crate::leaves::bodies(mir),
+            false => BTreeMap::new(),
+        };
         let shared = Shared {
             mir,
             program,
+            exits,
             makings: makings.collect(),
             layouts,
             constants: constants(mir),
@@ -537,7 +548,7 @@ impl ModulePlan {
             let mut pending: BTreeSet<FnId> = functions.keys().copied().collect();
             let mut failed = BTreeMap::new();
             while let Some(id) = pending.pop_first() {
-                let f = &mir.functions[id];
+                let f = bodies.get(&id).unwrap_or(&mir.functions[id]);
                 let plan = functions.get_mut(&id).expect("pending");
                 match shared.infer(id, f, plan, &results) {
                     Ok(result) => {
@@ -571,7 +582,7 @@ impl ModulePlan {
             }
             if failed.is_empty() {
                 for (&id, plan) in &functions {
-                    let f = &mir.functions[id];
+                    let f = bodies.get(&id).unwrap_or(&mir.functions[id]);
                     if first.contains_key(&id) && !shared.worth_it(f, plan) {
                         failed.insert(id, String::new());
                     }
@@ -622,7 +633,8 @@ impl ModulePlan {
             functions,
             rejected,
             uses_core,
-            exits: program.profile() != Profile::Release,
+            exits,
+            bodies,
             blocks: None,
             bounds: BTreeMap::new(),
             constants: shared.constants,
@@ -894,6 +906,10 @@ pub fn reverse_postorder(f: &Function) -> Vec<Block> {
 const BOUND_LIMIT: u32 = 2000;
 
 impl ModulePlan {
+    /// What compiles of a function.
+    pub fn body<'a>(&'a self, mir: &'a Module, id: FnId) -> &'a Function {
+        self.bodies.get(&id).unwrap_or(&mir.functions[id])
+    }
     /// Steps of all instructions of `f` and of the calls that do not look at
     /// the budget themselves.
     pub fn steps(&self, mir: &Module, me: &FnPlan, f: &Function) -> u32 {
@@ -934,7 +950,7 @@ impl ModulePlan {
     /// Find the bounded functions, given callees before their callers.
     pub fn find_bounds(&mut self, program: &Program, order: &[FnId]) {
         for &id in order {
-            let (me, f) = (&self.functions[&id], &program.mir().functions[id]);
+            let (me, f) = (&self.functions[&id], self.body(program.mir(), id));
             let order = reverse_postorder(f);
             let place = |b: Block| order.iter().position(|&o| o == b);
             let loops = order.iter().enumerate().any(|(i, &b)| {
@@ -1072,7 +1088,7 @@ impl Shared<'_> {
                 };
                 if plan.dynamic.contains(&i) {
                     loss = loss.saturating_add(if slow { weight * LOSS } else { 0 });
-                } else if !matches!(op, Op::Box | Op::Literal(..) | Op::Copy | Op::Null | Op::Str(_)) {
+                } else if !matches!(*op, Op::Box | Op::Literal(..) | Op::Copy | Op::Null | Op::Str(_) | crate::leaves::END) {
                     gain = gain.saturating_add(weight);
                 }
             }
@@ -1345,7 +1361,7 @@ impl Shared<'_> {
             true => self.awaits.function(target),
             false => self.suspends[target.0 as usize],
         };
-        if suspends {
+        if suspends && !self.exits {
             return Err(format!("call to {}, which may await", g.name));
         }
         match self.declared(plan, g.result) {
@@ -1372,6 +1388,19 @@ impl Shared<'_> {
             Def::Inst(i) => i,
             Def::Param(..) => unreachable!("the result of an instruction"),
         };
+        // The end of a body of [`crate::leaves`].
+        if self.exits && inst.op == crate::leaves::END {
+            let kinds = inst.args.iter().map(|v| &plan.kinds[v.0 as usize]);
+            for kind in kinds {
+                if let Kind::Unknown(why) = kind {
+                    return Err(why.clone());
+                }
+            }
+            return Ok((Kind::Never, false));
+        }
+        if self.exits && inst.op == Op::Yield {
+            return Ok((plan.kinds[inst.args[0].0 as usize].clone(), false));
+        }
         let making = plan.making.as_ref();
         if let Some(v) = making.and_then(|m| m.reads.get(&i)) {
             return Ok((plan.kinds[v.0 as usize].clone(), false));
@@ -1453,7 +1482,7 @@ impl Shared<'_> {
                 if inst.args.len() > hidl_runtime::vm::native::NATIVE_ARGS {
                     return Err("a call with too many arguments".into());
                 }
-                if self.awaits.call(self.program, f, inst) {
+                if !self.exits && self.awaits.call(self.program, f, inst) {
                     return Err("a call that may await".into());
                 }
             }
