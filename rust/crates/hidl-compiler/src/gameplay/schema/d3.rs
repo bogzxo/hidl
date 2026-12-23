@@ -350,7 +350,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("reach", "float", "80", "Metres to the last blade."),
                 field("root", "color", "0x304521", "The colour of a blade at the ground."),
                 field("tip", "color", "0x708c45", "The colour of a blade at its tip."),
-                field("painted", "string", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
+                field("painted", "text", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
             ],
         },
         Component {

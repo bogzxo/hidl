@@ -1,4 +1,5 @@
 use super::*;
+use super::world::places::{Order, Place};
 use hidl_syntax::{Ast, TokenKind as K};
 use semantic::Symbol;
 
@@ -89,24 +90,48 @@ impl Provider for Symbols {
         out.extend_from_slice(r.available);
     }
 }
+/// The types of the language.
+const TYPES: &[(&str, &str)] = &[
+    ("int", "A whole number."),
+    ("float", "A number with a part behind the point."),
+    (
+        "f32",
+        "A number with a part behind the point in 32 bits, as the engine has them.",
+    ),
+    ("bool", "`true` or `false`."),
+    ("text", "Letters, as in `\"hello\"`."),
+    (
+        "list",
+        "Many values of one type in a row, as in `list<int>`.",
+    ),
+    (
+        "map",
+        "Values that are found by a key, as in `map<text, int>`.",
+    ),
+    (
+        "dynamic",
+        "Any value. What it can do is only known when the program runs.",
+    ),
+    (
+        "frozen",
+        "A value that nobody can change, as in `frozen list<int>`.",
+    ),
+    ("Task", "Work that goes on in the background, for `await`."),
+    ("Buffer", "Bytes, for many numbers in little room."),
+];
 struct Language;
 impl Provider for Language {
     fn supports(&self, c: Context) -> bool {
-        matches!(c, Context::Expression | Context::Type)
+        c == Context::Type
     }
     fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
-        let words: &[&str] = if r.context == Context::Type {
-            &[
-                "int", "float", "f32", "bool", "text", "list", "map", "dynamic", "frozen", "Task",
-                "Buffer",
-            ]
-        } else {
-            &[
-                "true", "false", "null", "let", "var", "func", "return", "if", "for", "while",
-                "new", "thread", "frozen", "par", "within", "freeze", "all", "race", "Buffer",
-            ]
-        };
-        out.extend(words.iter().map(|s| Candidate::new(*s)));
+        let _ = r;
+        out.extend(TYPES.iter().map(|&(name, doc)| {
+            let mut c = Candidate::new(name);
+            c.kind = CompletionKind::Keyword;
+            c.documentation = Some(doc.to_owned());
+            c
+        }));
     }
 }
 struct Compositor;
@@ -439,7 +464,8 @@ impl Analysis {
         let documents = self
             .document_offers(path, byte, start)
             .or_else(|| self.layout_offers(path, byte, start))
-            .or_else(|| self.staged_offers(path, byte, start));
+            .or_else(|| self.staged_offers(path, byte, start))
+            .or_else(|| self.code_offers(path, byte, start));
         if let Some(documents) = documents {
             let prefix = &text[documents.start..byte];
             let replacement = Range {
@@ -498,7 +524,7 @@ impl Analysis {
                 let mut candidate = Candidate::new(&label);
                 candidate.kind = receiver::world_kind(member.kind);
                 candidate.ty = Some(member.ty.clone());
-                candidate.documentation = member.documentation();
+                candidate.documentation = self.world_documentation(&member);
                 if member.partial {
                     score -= 100;
                     candidate.detail = Some(format!(
@@ -729,7 +755,10 @@ impl Analysis {
         };
         let mut seen = BTreeSet::new();
         let mut items = vec![];
-        let mut push_candidate = |candidate: Candidate, provider_idx: usize| {
+        let order = (context == Context::Expression)
+            .then(|| self.order_at(path, start))
+            .flatten();
+        let mut push_candidate = |candidate: Candidate, provider_idx: usize, more: i64| {
             let label = candidate.label.as_str();
             let Some(mut score) = fuzzy(prefix, label) else {
                 return;
@@ -750,7 +779,15 @@ impl Analysis {
             if candidate.catalogue_id == Some(BROUGHT_IN) {
                 score -= 60;
             }
-            score += i64::from(usage.get(label).copied().unwrap_or(0).min(40));
+            if candidate.kind != CompletionKind::Keyword {
+                score += i64::from(usage.get(label).copied().unwrap_or(0).min(40));
+            }
+            if context == Context::Type
+                && let Some(at) = TYPES.iter().position(|ty| ty.0 == label)
+            {
+                score += 20 - at as i64;
+            }
+            score += more + order.as_ref().map_or(0, |order| order.weight(&candidate));
             score += i64::from(
                 self.ranking
                     .evidence
@@ -793,7 +830,14 @@ impl Analysis {
         );
         if !argument && cat != catalogue::CatalogueContext::Standard {
             for c in cat_candidates {
-                push_candidate(c, usize::MAX);
+                push_candidate(c, usize::MAX, 0);
+            }
+        } else if order
+            .as_ref()
+            .is_some_and(|order| order.place == Place::After)
+        {
+            for (c, more) in order.iter().flat_map(Order::words) {
+                push_candidate(c, usize::MAX, more);
             }
         } else {
             for (i, provider) in self
@@ -805,15 +849,30 @@ impl Analysis {
                 let mut candidates = vec![];
                 provider.complete(&request, &mut candidates);
                 for candidate in candidates {
-                    push_candidate(candidate, i);
+                    let there = symbols.get(candidate.label.as_str());
+                    if order
+                        .as_ref()
+                        .zip(there)
+                        .is_some_and(|(order, symbol)| order.is_out(symbol))
+                    {
+                        continue;
+                    }
+                    push_candidate(candidate, i, 0);
                 }
             }
             for c in cat_candidates {
-                push_candidate(c, usize::MAX);
+                push_candidate(c, usize::MAX, 0);
             }
-            if context == Context::Expression {
+            if let Some(order) = &order {
+                for (c, more) in self
+                    .engine_names(path, byte, order)
+                    .into_iter()
+                    .chain(order.words())
+                {
+                    push_candidate(c, usize::MAX, more);
+                }
                 for c in Self::globals() {
-                    push_candidate(c, usize::MAX);
+                    push_candidate(c, usize::MAX, 0);
                 }
             }
             // The module names themselves, once something has been typed.
@@ -822,7 +881,7 @@ impl Analysis {
                     let mut c = Candidate::new(module);
                     c.kind = CompletionKind::Module;
                     c.detail = Some("standard library".to_owned());
-                    push_candidate(c, usize::MAX);
+                    push_candidate(c, usize::MAX, 0);
                 }
             }
         }

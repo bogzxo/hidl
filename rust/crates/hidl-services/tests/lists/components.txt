@@ -1,0 +1,444 @@
+Walker (a script)
+  speed  [Field]  float
+  mood  [Field]  Mood
+
+Sprite2D
+  asset_path  [Field]  text
+  sprite_name  [Field]  text
+  smooth  [Field]  bool
+  tint  [Field]  Color
+  sorting_layer  [Field]  int
+  order_in_layer  [Field]  int
+  y_sort  [Field]  bool
+  flip_x  [Field]  bool
+  flip_y  [Field]  bool
+  visible  [Field]  bool
+  tiled  [Field]  bool
+  blend_mode  [Field]  text
+  nine_slice_border  [Field]  vec4
+  casts_shadows  [Field]  bool
+  shadow_footprint  [Field]  float
+  flash_lights  [Field]  bool
+  normal_path  [Field]  text
+  orm_path  [Field]  text
+  emissive_path  [Field]  text
+  roughness  [Field]  float
+  metallic  [Field]  float
+  normal_strength  [Field]  float
+  emissive  [Field]  float
+  emissive_strength  [Field]  float
+  enabled  [Field]  bool
+
+Animator2D
+  speed  [Field]  float
+  playing  [Field]  bool
+  enabled  [Field]  bool
+
+Text2D
+  text  [Field]
+  font_path  [Field]  text
+  scale  [Field]  float
+  size  [Field]  float
+  color  [Field]  Color
+  alignment  [Field]  text
+  sorting_layer  [Field]  int
+  order_in_layer  [Field]  int
+  offset  [Field]  vec2
+  enabled  [Field]  bool
+
+CharacterBody2D
+  size  [Field]  vec2
+  top_down  [Field]  bool
+  mass  [Field]  float
+  max_speed  [Field]  float
+  acceleration  [Field]  float
+  deceleration  [Field]  float
+  jump_speed  [Field]  float
+  gravity_scale  [Field]  float
+  enabled  [Field]  bool
+
+RigidBody2D
+  mass  [Field]  float
+  restitution  [Field]  float
+  linear_drag  [Field]  float
+  gravity_scale  [Field]  float
+  max_fall_speed  [Field]  float
+  friction  [Field]  float
+  simulation_type  [Field]  text
+  box_size  [Field]  vec2
+  offset  [Field]  vec2
+  stops_flush  [Field]  bool
+  continuous_collision  [Field]  bool
+  passes_one_way  [Field]  bool
+  collision_group  [Field]  int
+  collision_layer  [Field]  int
+  collision_mask  [Field]  int
+  enabled  [Field]  bool
+
+Collider2D
+  shape  [Field]  text
+  offset  [Field]  vec2
+  size  [Field]  vec2
+  sensor  [Field]  bool
+  one_way  [Field]  bool
+  tag  [Field]  text
+  enabled  [Field]  bool
+
+Hitbox2D
+  shape  [Field]  text
+  rect  [Field]  vec4
+  offset  [Field]  vec2
+  size  [Field]  vec2
+  layer  [Field]  int
+  mask  [Field]  int
+  active  [Field]  bool
+  damage  [Field]  int
+  knockback  [Field]  vec2
+  one_shot  [Field]  bool
+  enabled  [Field]  bool
+
+Hurtbox2D
+  shape  [Field]  text
+  rect  [Field]  vec4
+  offset  [Field]  vec2
+  size  [Field]  vec2
+  layer  [Field]  int
+  mask  [Field]  int
+  active  [Field]  bool
+  enabled  [Field]  bool
+
+Camera2D
+  active  [Field]  bool
+  position  [Field]  vec2
+  offset  [Field]  vec2
+  zoom  [Field]  float
+  rotation  [Field]  angle
+  viewport  [Field]  vec2
+  view_size  [Field]  vec2
+  world_bounds  [Field]  vec4
+  pixel_snap  [Field]  float
+  damping  [Field]  float
+  deadzone  [Field]  vec2
+  pixel_snap_anchor  [Field]  vec2
+  lookahead  [Field]  vec2
+  shake_frequency  [Field]  float
+  enabled  [Field]  bool
+
+Tilemap2D
+  asset_path  [Field]  text
+  origin  [Field]  vec2
+  opacity  [Field]  float
+  snap_parallax  [Field]  bool
+  sorting_layer  [Field]  int
+  order_in_layer  [Field]  int
+  foreground_layer  [Field]  int
+  collision  [Field]  bool
+  cast_shadows  [Field]  bool
+  silhouette_shadows  [Field]  bool
+  emit_lights  [Field]  bool
+  animation_speed  [Field]  float
+  enabled  [Field]  bool
+
+Light2D
+  type  [Field]  text
+  offset  [Field]  vec2
+  radius  [Field]  float
+  intensity  [Field]  float
+  direction  [Field]  float
+  aperture  [Field]  float
+  cone_softness  [Field]  float
+  reach  [Field]  float
+  height  [Field]  float
+  softness  [Field]  float
+  bounce  [Field]  float
+  glow  [Field]  float
+  flicker  [Field]  float
+  falloff  [Field]  float
+  sprite_shadow  [Field]  float
+  cast_shadows  [Field]  bool
+  color  [Field]  Color
+  enabled  [Field]  bool
+
+ParticleEmitter2D
+  emitting  [Field]  bool
+  rate  [Field]  float
+  lifetime  [Field]  float
+  speed  [Field]  float
+  spread  [Field]  float
+  direction  [Field]  vec2
+  gravity  [Field]  vec2
+  particle_size  [Field]  float
+  maximum  [Field]  int
+  asset_path  [Field]  text
+  visible  [Field]  bool
+  steady  [Field]  bool
+  space  [Field]  text
+  max_age  [Field]  float
+  stretch  [Field]  float
+  max_stretch  [Field]  float
+  start_color  [Field]  Color
+  end_color  [Field]  Color
+  start_emissive  [Field]  float
+  end_emissive  [Field]  float
+  emissive  [Field]  float
+  lights  [Field]  bool
+  sorting_layer  [Field]  int
+  order_in_layer  [Field]  int
+  blend_mode  [Field]  text
+  seed  [Field]  text
+  enabled  [Field]  bool
+
+AudioSource2D
+  sound_path  [Field]  text
+  bus  [Field]  text
+  volume  [Field]  float
+  pitch  [Field]  float
+  loop  [Field]  bool
+  spatialize  [Field]  bool
+  min_distance  [Field]  float
+  max_distance  [Field]  float
+  pan_spread  [Field]  float
+  rolloff  [Field]  text
+  enabled  [Field]  bool
+
+AudioListener2D
+  enabled  [Field]  bool
+
+SpawnPoint2D
+  slot  [Field]  int
+  facing  [Field]  int
+  active  [Field]  bool
+  enabled  [Field]  bool
+
+RenderPipeline2D
+  preset  [Field]  text
+  lighting_mode  [Field]  text
+  ambient  [Field]  Color
+  ambient_intensity  [Field]  float
+  shadows  [Field]  bool
+  shadow_softness  [Field]  float
+  gi_rays  [Field]  int
+  gi_bounces  [Field]  int
+  gi_intensity  [Field]  float
+  gi_scale  [Field]  float
+  bloom  [Field]  bool
+  bloom_intensity  [Field]  float
+  bloom_threshold  [Field]  float
+  tonemap  [Field]  text
+  exposure  [Field]  float
+  enabled  [Field]  bool
+
+CanvasLayer
+  layout_path  [Field]  text
+  order  [Field]  int
+  visible  [Field]  bool
+  enabled  [Field]  bool
+
+Transform2D
+  at  [Field]  vec2
+  position  [Field]  vec2
+  rotation  [Field]  angle
+  scale  [Field]  vec2
+  size  [Field]  vec2
+  z_offset  [Field]  float
+  inherit_parent  [Field]  bool
+
+NaniteMesh3D
+  asset  [Field]
+  cast_shadows  [Field]  bool
+  visible  [Field]  bool
+  lod_bias  [Field]  float
+  tint  [Field]  color
+  enabled  [Field]  bool
+
+PrototypeBlock3D
+  shape  [Field]  choice
+  size  [Field]  vec3
+  material  [Field]  text
+  collide  [Field]  bool
+  steps  [Field]  int
+  sides  [Field]  int
+  thickness  [Field]  float
+  opening  [Field]  vec4
+  angle  [Field]  float
+  radius  [Field]  float
+  csg  [Field]  choice
+  enabled  [Field]  bool
+
+Material3D
+  slot  [Field]  text
+  base_color  [Field]  color
+  metallic  [Field]  float
+  roughness  [Field]  float
+  emissive  [Field]  color
+  emissive_strength  [Field]  float
+  normal_strength  [Field]  float
+  occlusion  [Field]  float
+  clearcoat  [Field]  float
+  clearcoat_roughness  [Field]  float
+  opacity  [Field]  float
+  ior  [Field]  float
+  translucency  [Field]  float
+  alpha_cutout  [Field]  float
+  two_sided  [Field]  bool
+  unlit  [Field]  bool
+  uv_scale  [Field]  vec2
+  triplanar  [Field]  bool
+  base_color_map  [Field]  asset
+  normal_map  [Field]  asset
+  orm_map  [Field]  asset
+  emissive_map  [Field]  asset
+  enabled  [Field]  bool
+
+DirectionalLight3D
+  color  [Field]
+  illuminance  [Field]  float
+  angular_size  [Field]  float
+  cast_shadows  [Field]  bool
+  enabled  [Field]  bool
+
+OmniLight3D
+  color  [Field]
+  intensity  [Field]  float
+  range  [Field]  float
+  source_radius  [Field]  float
+  cast_shadows  [Field]  bool
+  enabled  [Field]  bool
+
+SpotLight3D
+  color  [Field]
+  intensity  [Field]  float
+  range  [Field]  float
+  source_radius  [Field]  float
+  cast_shadows  [Field]  bool
+  inner_angle  [Field]  float
+  outer_angle  [Field]  float
+  enabled  [Field]  bool
+
+WorldEnvironment3D
+  sky  [Field]  choice
+  sky_color  [Field]  color
+  sky_intensity  [Field]  float
+  ambient  [Field]  color
+  ambient_intensity  [Field]  float
+  gi  [Field]  choice
+  gi_intensity  [Field]  float
+  fog_density  [Field]  float
+  fog_height  [Field]  float
+  fog_falloff  [Field]  float
+  fog_anisotropy  [Field]  float
+  fog_color  [Field]  color
+  exposure  [Field]  choice
+  exposure_ev100  [Field]  float
+  exposure_bias  [Field]  float
+  white_temperature  [Field]  float
+  white_tint  [Field]  float
+  tonemap  [Field]  choice
+  bloom  [Field]  bool
+  bloom_intensity  [Field]  float
+  bloom_threshold  [Field]  float
+  detail_error  [Field]  float
+  triangle_budget  [Field]  int
+  detail_distance  [Field]  float
+  enabled  [Field]  bool
+
+ReflectionProbe3D
+  size  [Field]  vec3
+  blend  [Field]  float
+  refresh  [Field]  choice
+  priority  [Field]  int
+  enabled  [Field]  bool
+
+LightProbeVolume3D
+  size  [Field]  vec3
+  spacing  [Field]  float
+  blend  [Field]  float
+  priority  [Field]  int
+  enabled  [Field]  bool
+
+GrassField3D
+  size  [Field]  vec3
+  spacing  [Field]  float
+  slope_limit  [Field]  float
+  layer  [Field]  layers
+  density  [Field]  float
+  blades  [Field]  float
+  blade_height  [Field]  float
+  blade_width  [Field]  float
+  full  [Field]  float
+  reach  [Field]  float
+  root  [Field]  color
+  tip  [Field]  color
+  painted  [Field]  text
+  enabled  [Field]  bool
+
+Camera3D
+  fov  [Field]  float
+  near  [Field]  float
+  active  [Field]  bool
+  projection  [Field]  choice
+  height  [Field]  float
+  enabled  [Field]  bool
+
+SpringArm3D
+  length  [Field]  float
+  radius  [Field]  float
+  layer  [Field]  layers
+  return_speed  [Field]  float
+  late_look  [Field]  bool
+  enabled  [Field]  bool
+
+RigidBody3D
+  kind  [Field]  choice
+  mass  [Field]  float
+  velocity  [Field]  vec3
+  angular_velocity  [Field]  vec3
+  friction  [Field]  float
+  restitution  [Field]  float
+  linear_damping  [Field]  float
+  angular_damping  [Field]  float
+  gravity_scale  [Field]  float
+  lock_rotation  [Field]  bool
+  continuous  [Field]  bool
+  enabled  [Field]  bool
+
+CharacterBody3D
+  slope_limit  [Field]  float
+  step_height  [Field]  float
+  snap_distance  [Field]  float
+  skin  [Field]  float
+  push_force  [Field]  float
+  inherit_platform  [Field]  bool
+  velocity  [Field]  vec3
+  enabled  [Field]  bool
+
+Collider3D
+  shape  [Field]  choice
+  size  [Field]  vec3
+  radius  [Field]  float
+  height  [Field]  float
+  offset  [Field]  vec3
+  sensor  [Field]  bool
+  layer  [Field]  layers
+  mask  [Field]  layers
+  enabled  [Field]  bool
+
+AudioSource3D
+  audio  [Field]  asset
+  bus  [Field]  choice
+  volume  [Field]  float
+  pitch  [Field]  float
+  loop  [Field]  bool
+  autoplay  [Field]  bool
+  spatialize  [Field]  bool
+  min_distance  [Field]  float
+  max_distance  [Field]  float
+  rolloff  [Field]  choice
+  fade_in  [Field]  float
+  cone_angle  [Field]  float
+  enabled  [Field]  bool
+
+AudioListener3D
+  active  [Field]  bool
+  enabled  [Field]  bool
+

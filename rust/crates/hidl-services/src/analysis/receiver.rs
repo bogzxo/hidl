@@ -1149,7 +1149,7 @@ impl<'a> Reader<'a> {
             } else {
                 member.signature()
             }),
-            documentation: member.documentation(),
+            documentation: self.app.world_documentation(member),
             symbol: None,
             definition: member.location(&self.app.db, self.app.workspace),
             value: Some(value),
@@ -1347,6 +1347,38 @@ impl Analysis {
             .iter()
             .filter(|&&child| ast.nodes[child].span.end <= start);
         reader.parameter(call, before.count(), None)
+    }
+
+    /// The type of the value that ends at `end`.
+    pub(super) fn type_ending_at(&self, file: Source, end: usize) -> Option<String> {
+        let mut reader = Reader::new(self, file, MOST_STEPS);
+        let kinds = [N::Name, N::Member, N::Call, N::Index, N::Group];
+        let nodes = reader.ast.nodes.iter().enumerate();
+        let value = nodes.filter(|(_, node)| node.span.end == end && kinds.contains(&node.kind));
+        let (id, _) = value.min_by_key(|(_, node)| node.span.start)?;
+        let ty = reader.expr(id)?;
+        reader.spell(ty)
+    }
+
+    /// The values of an enum in their order, each with its comment.
+    pub(super) fn enum_values(&self, file: Source, name: &str) -> Vec<(String, Option<String>)> {
+        let reader = Reader::new(self, file, MOST_STEPS);
+        let Some((file, id)) = reader.type_declaration(name) else {
+            return Vec::new();
+        };
+        let ast = &queries::parse(&self.db, file).ast;
+        let children = ast.nodes[id]
+            .children
+            .iter()
+            .map(|&child| &ast.nodes[child]);
+        children
+            .filter(|child| child.kind == N::Variant)
+            .filter_map(|child| child.name)
+            .filter_map(|span| {
+                let name = span.text(ast.source())?.to_owned();
+                Some((name, semantic::declared(&self.db, file, span).0))
+            })
+            .collect()
     }
 
     /// The members of what stands before the dot at `dot`, and the type that is wanted of them.
