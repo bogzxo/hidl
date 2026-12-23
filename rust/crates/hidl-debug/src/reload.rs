@@ -3,7 +3,7 @@
 //! to Vm::prepare_reload so the original name environment is used.
 use hidl_compiler::{Module, gameplay::schema, resolve_with_effects};
 use hidl_runtime::Vm;
-pub use hidl_runtime::vm::reload::{Error, Prepared, Report};
+pub use hidl_runtime::vm::reload::{Error, Missed, Prepared, Report};
 
 /// Whether the running program is that of a 3D project: it holds a 3D document, as a bundle does, or it uses
 /// a name only a 3D project has.

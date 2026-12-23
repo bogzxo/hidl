@@ -49,10 +49,25 @@ after a swap, as they are local to the current compiled program.
 
 `Vm::prepare_changes` takes any number of changed files and new ones at once.
 A behaviour's methods and hooks may use other variables around them than
-before. The host then makes a new instance and calls `Vm::catch_up`, which
-gives the old one the new fields, methods and hooks. `Vm::outgrown` says
-whether that is needed. The initializers of all fields run for it. Fields
-that a plain class gained start as null, as nobody knows its arguments.
+before. `Vm::outgrown` says whether an instance lacks something. The host
+then calls what `Vm::renewal` gives it and hands the result to
+`Vm::catch_up`, and the instance has the new fields, methods and hooks.
+
+Only what is new is calculated. For each class of a changed file the
+compiler writes the constructor a second time, without the start values that
+the objects have already (`mir/renew.rs`). It takes a copy of the object, so
+`var half: int = this.count / 2` starts from the count of now. The parameters
+of a behaviour have their present values too. A start value that fails is
+reported with its line. The object goes on without it, and the next save tries
+it again.
+
+`Vm::catch_up_all` does the same for the objects of plain classes. These don't
+keep their parameters. A new field that needs one without a default is
+reported and stays null in the objects that exist.
+
+A routine that waited goes on in its old code. If it writes a field that has
+another type by now, the write fails and the field keeps its value. The host
+ends that routine with a message and the game goes on.
 
 Finish the current entry and call `finish_tick` before `Vm::apply_reload`
 or `dap::Pump::reload`. Busy rejects publication mid-entry. A competing

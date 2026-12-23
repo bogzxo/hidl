@@ -146,6 +146,29 @@ pub fn describe_reason(reason: &Reason) -> String {
     }
 }
 
+/// What the objects of a class didn't get from a reload, as a sentence with its
+/// place.
+pub fn describe_missed(program: &hidl_compiler::bytecode::Program, missed: &reload::Missed) -> String {
+    let class = &missed.class;
+    let mut said = match &missed.field {
+        Some((name, _)) => format!(
+            "'{name}' of {class} needs a parameter, and a {class} doesn't keep those. The ones that exist go on without it"
+        ),
+        None => format!("the {class}s that exist go on without their new fields"),
+    };
+    let mut place = missed.field.as_ref().map(|(_, site)| *site);
+    if let Some(fault) = &missed.fault {
+        said = format!("{}, so {said}", describe_reason(&fault.reason));
+        place = Some(fault.site);
+    }
+    let file = place.and_then(|site| Some((site, program.mir().files.values().nth(site.file)?)));
+    if let Some((site, file)) = file {
+        let line = 1 + file.text[..site.span.start].matches('\n').count();
+        said = format!("{}:{line}: {said}", file.path);
+    }
+    said
+}
+
 /// A reload failure as a sentence for people.
 pub fn describe_reload_error(e: &reload::Error) -> String {
     use reload::Error as E;

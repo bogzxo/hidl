@@ -66,6 +66,7 @@ struct Context<'r, 's> {
     /// What to write instead of the source `mismatch` is about.
     suggestion: Option<String>,
     starts: Option<Vec<crate::bytecode::InitRange>>,
+    constructors: Vec<Constructor>,
     symbols: Option<crate::bytecode::Symbols>,
     shapes: &'r crate::shapes::Analysis,
     res: &'r Resolution<'s>,
@@ -353,6 +354,7 @@ pub(crate) fn lower_symbols(
         mismatch: None,
         suggestion: None,
         starts: reload.then(Vec::new),
+        constructors: vec![],
         symbols: debug.then(Default::default),
         shapes,
         res,
@@ -435,6 +437,7 @@ pub(crate) fn lower_symbols(
             .map(|(slot, id)| (id, (slot.frame, res.binding(slot).name.clone())))
             .collect(),
         cells: cell_names,
+        constructors: cx.constructors,
     };
     Ok((cx.module, cx.symbols, names, cx.warnings))
 }

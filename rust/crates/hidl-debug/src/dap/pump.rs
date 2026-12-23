@@ -65,7 +65,9 @@ impl Pump {
         }
         let a = &mut self.adapter;
         let names = a.vm().program().global_names().clone();
-        let report = a.target.vm.apply_reload(change)?;
+        let before = a.vm().shared_program().clone();
+        let mut report = a.target.vm.apply_reload(change)?;
+        report.missed = a.target.vm.catch_up_all(&before)?;
         a.target.entry = None;
         a.relink(&names);
         Ok(report)

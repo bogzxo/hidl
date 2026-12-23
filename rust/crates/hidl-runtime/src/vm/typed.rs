@@ -149,6 +149,10 @@ impl Vm {
             .get(class as usize)
             .and_then(|c| c.fields.get(slot as usize))
             .ok_or(Reason::Invalid)?;
+        // The code comes from before a reload, which may have changed the type.
+        if self.current.is_some() {
+            self.check_field(h, name, &value)?;
+        }
         let direct = self
             .heap
             .object(h)?

@@ -3,7 +3,7 @@
 //! Every pass preserves source spans (I7), instruction effects, and SSA
 //! invariants verified by `mir::verify`.
 
-mod joins;
+pub(super) mod joins;
 mod lists;
 
 use super::*;
@@ -1499,7 +1499,7 @@ fn bounds_check_elimination(f: &mut Function, facts: Option<&lists::Facts>) -> b
 }
 
 /// Whether control reaches each block, without going through `avoid`.
-fn reached(f: &Function, avoid: Option<Block>) -> Vec<bool> {
+pub(super) fn reached(f: &Function, avoid: Option<Block>) -> Vec<bool> {
     let mut seen = vec![false; f.blocks.len()];
     let mut todo = vec![Block(0)];
     while let Some(b) = todo.pop() {
@@ -1781,7 +1781,7 @@ fn hoist_constants(f: &mut Function, steady: impl Fn(Element) -> bool) -> bool {
 /// Pass 11: Remove unreachable blocks, and (when `sweep_insts` is true) remove
 /// pure unused instructions. Compacts block/inst/value arenas so `mir::verify`
 /// sees dense IDs with no orphans.
-fn dead_code(f: &mut Function, sweep_insts: bool) -> bool {
+pub(super) fn dead_code(f: &mut Function, sweep_insts: bool) -> bool {
     // 1. Find reachable blocks from entry Block(0).
     let reachable = reached(f, None);
     let had_unreachable = reachable.iter().any(|&r| !r);

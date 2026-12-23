@@ -7,7 +7,7 @@ use crate::{
 use std::collections::BTreeMap;
 use std::{cmp::Reverse, collections::BinaryHeap};
 mod reload;
-pub use reload::RelinkError;
+pub use reload::{Forgotten, RelinkError};
 pub(crate) use reload::{InitRange, Names};
 
 #[derive(Clone, Debug)]
@@ -372,7 +372,7 @@ pub fn compile_report_resolved(
             diagnostics: res.errors.clone(),
         };
     }
-    match compile_inner(res, profile, false, false, None, Some(mode)) {
+    match compile_inner(res, profile, false, None, None, Some(mode)) {
         Ok(program) => {
             let diagnostics = program.diagnostics().to_vec();
             CompileOutput {
@@ -439,7 +439,7 @@ pub fn compile_resolved(
     res: &crate::Resolution<'_>,
     profile: Profile,
 ) -> Result<Program, CompileError> {
-    compile_inner(res, profile, false, false, None, None)
+    compile_inner(res, profile, false, None, None, None)
 }
 /// Compile against the ambient world and prefab contracts supplied by the host.
 pub fn compile_gameplay(
@@ -447,7 +447,7 @@ pub fn compile_gameplay(
     profile: Profile,
     schema: &crate::gameplay::WorldSchema,
 ) -> Result<Program, CompileError> {
-    compile_inner(res, profile, false, false, Some(schema), None)
+    compile_inner(res, profile, false, None, Some(schema), None)
 }
 /// [`compile_gameplay`] with the typing mode of the project the scripts are from.
 pub fn compile_gameplay_with(
@@ -456,18 +456,18 @@ pub fn compile_gameplay_with(
     schema: &crate::gameplay::WorldSchema,
     mode: crate::types::TypingMode,
 ) -> Result<Program, CompileError> {
-    compile_inner(res, profile, false, false, Some(schema), Some(mode))
+    compile_inner(res, profile, false, None, Some(schema), Some(mode))
 }
 /// Opt in to debugger-only live source bindings and stable registers.
 pub fn compile_debug(res: &crate::Resolution<'_>) -> Result<Program, CompileError> {
-    compile_inner(res, Profile::Debug, true, false, None, None)
+    compile_inner(res, Profile::Debug, true, None, None, None)
 }
 /// [`compile_debug`] with a typing mode instead of the package's own.
 pub fn compile_debug_with(
     res: &crate::Resolution<'_>,
     mode: crate::types::TypingMode,
 ) -> Result<Program, CompileError> {
-    compile_inner(res, Profile::Debug, true, false, None, Some(mode))
+    compile_inner(res, Profile::Debug, true, None, None, Some(mode))
 }
 pub(crate) fn effective_typing_mode(
     res: &crate::Resolution<'_>,
@@ -489,7 +489,7 @@ fn compile_inner(
     res: &crate::Resolution<'_>,
     profile: Profile,
     debug: bool,
-    reload: bool,
+    before: Option<(&Program, &Forgotten)>,
     world: Option<&crate::gameplay::WorldSchema>,
     typing_override: Option<crate::types::TypingMode>,
 ) -> Result<Program, CompileError> {
@@ -522,8 +522,8 @@ fn compile_inner(
     let mode = effective_typing_mode(res, typing_override);
     let type_reports = crate::types::check_with_mode(res, mode, &[]);
     diagnostics.extend(type_reports.into_iter().map(|r| r.diagnostic));
-    let (module, mut symbols, names, lower_warnings) =
-        mir::lower_symbols(res, &shapes, &[], mode, debug, reload, world).map_err(|e| {
+    let (mut module, mut symbols, names, lower_warnings) =
+        mir::lower_symbols(res, &shapes, &[], mode, debug, before.is_some(), world).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
                 crate::types::CheckError::Diagnostics(errors) => CompileError::Type(errors),
@@ -545,6 +545,9 @@ fn compile_inner(
             }
         }
     }
+    let renewals = before.map_or(vec![], |(before, forgotten)| {
+        reload::renewals(before, forgotten, &mut module, &names)
+    });
     let mut program = emit_checked(module, profile, shapes.shapes, symbols)?;
     diagnostics.extend(crate::perf::analyze(res, program.mir(), mode));
     let diagnostics = crate::perf::apply_lint_controls(res, diagnostics);
@@ -555,7 +558,7 @@ fn compile_inner(
     program.gameplay = gameplay;
     program.typing = mode;
     if profile != Profile::Release {
-        program.links = reload::Links::new(&program, res, names);
+        program.links = reload::Links::new(&program, res, names, renewals);
     }
     Ok(program)
 }

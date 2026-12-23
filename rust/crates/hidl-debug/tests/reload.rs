@@ -250,3 +250,96 @@ fn a_new_type_leaves_methods_and_collections_what_they_are() {
         }
     }
 }
+
+/// Saves `next`, and gives the objects of plain classes what is new. Returns
+/// what they miss.
+fn save(vm: &mut Vm, next: &str) -> Vec<String> {
+    let change = prepare(vm, "match.hor", next).unwrap();
+    let before = vm.shared_program().clone();
+    vm.apply_reload(change).unwrap();
+    let missed = vm.catch_up_all(&before).unwrap();
+    missed.iter().map(|missed| hidl_debug::describe_missed(vm.program(), missed)).collect()
+}
+
+const PURSE: &str = "var made = 0;
+func next(): int { made += 1; return made; }
+class Coin(worth: int, back: int = 3) {
+    var id: int = next();
+    var gold: int = worth;
+    func total(): int { return this.gold; }
+}
+let coins: list<Coin> = [Coin(5), Coin(7)];
+func tick(): int { return coins[0].total() * 100 + coins[1].total(); }
+";
+
+#[test]
+fn objects_that_exist_get_the_new_fields_and_nothing_else() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(PURSE, profile);
+        assert_eq!(tick(&mut vm), Value::Int(507));
+        // From another field, a branch, a function, a parameter with a default and a new class.
+        let more = PURSE
+            .replace(
+                "    func total(): int { return this.gold; }",
+                "    var twice: int = this.gold * 2;
+    var rich: bool = if this.gold > 6 { true } else { false };
+    var behind: int = back;
+    var lid: Lid = Lid();
+    var more = () => this.gold + 1;
+    func total(): int { return this.sum() + (if this.rich { 20 } else { 0 }) + this.behind + this.lid.n; }
+    func sum(): int { return this.twice + this.more(); }",
+            )
+            .replace("class Coin", "class Lid { var n: int = next(); }\nclass Coin");
+        assert_eq!(save(&mut vm, &more), Vec::<String>::new(), "{profile:?}");
+        // The coins made 1 and 2, so their lids are 3 and 4, and no id was made again.
+        assert_eq!(get(&vm, "made"), Value::Int(4));
+        assert_eq!(tick(&mut vm), Value::Int((10 + 6 + 3 + 3) * 100 + 14 + 8 + 20 + 3 + 4));
+        // The same text again gives nothing new.
+        let again = more.replace("+ 1;\n", "+ 2;\n");
+        assert_eq!(save(&mut vm, &again), Vec::<String>::new());
+        assert_eq!(get(&vm, "made"), Value::Int(4));
+    }
+}
+
+#[test]
+fn a_field_that_needs_a_parameter_is_told() {
+    let mut vm = image(PURSE, Profile::Dev);
+    let more = PURSE.replace("var gold: int = worth;", "var gold: int = worth;\n    var first: int = worth;\n    var ok: int = 4;");
+    let said = save(&mut vm, &more);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("match.hor:6: 'first' of Coin needs a parameter"), "{said:?}");
+    assert_eq!(save(&mut vm, &more.replace("return this.gold;", "return this.ok;")), Vec::<String>::new());
+    assert_eq!(tick(&mut vm), Value::Int(404));
+}
+
+#[test]
+fn a_start_value_that_fails_is_told_and_tried_again() {
+    let mut vm = image(PURSE, Profile::Dev);
+    let with = |value: &str| {
+        let field = format!("var gold: int = worth;\n    var part: int = {value};");
+        PURSE.replace("var gold: int = worth;", &field).replace("return this.gold;", "return this.part;")
+    };
+    let said = save(&mut vm, &with("10 / (this.gold - 5)"));
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("match.hor:6: Division by zero: 10 / 0"), "{said:?}");
+    assert_eq!(save(&mut vm, &with("10 / (this.gold - 4)")), Vec::<String>::new());
+    assert_eq!(tick(&mut vm), Value::Int(1003));
+}
+
+#[test]
+fn who_listens_to_an_event_still_does() {
+    const BELL: &str = "class Bell {
+    event rung(by: int);
+    func ring() { rung(4); }
+}
+var heard = 0;
+let bell = Bell();
+bell.rung += (by) => { heard += by; };
+func tick(): int { bell.ring(); return heard; }
+";
+    let mut vm = image(BELL, Profile::Dev);
+    assert_eq!(tick(&mut vm), Value::Int(4));
+    let more = BELL.replace("    func ring()", "    var loud: bool = true;\n    event broken(by: int);\n    func ring()");
+    assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+    assert_eq!(tick(&mut vm), Value::Int(8));
+}

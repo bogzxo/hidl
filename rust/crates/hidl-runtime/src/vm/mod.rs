@@ -276,6 +276,8 @@ pub struct Vm {
     steps: u64,
     cancel: Arc<AtomicBool>,
     fault: Option<Fault>,
+    /// Fields that couldn't be given to the objects that were there.
+    forgotten: hidl_compiler::bytecode::Forgotten,
     patch: Option<(Reg, Type)>,
     deferred_entry: Option<(FnId, Vec<Value>)>,
     #[cfg(feature = "bindings")]
@@ -364,6 +366,7 @@ impl Vm {
             steps: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             fault: None,
+            forgotten: Default::default(),
             patch: None,
             deferred_entry: None,
             #[cfg(feature = "bindings")]
@@ -914,6 +917,11 @@ impl Vm {
         let is = |&n: &usize| self.suspended.get(n).is_some_and(|s| s.handle == h);
         let guess = guess.map(|&n| n as usize).filter(is);
         guess.or_else(|| self.suspended.iter().position(|s| s.handle == h))
+    }
+    /// Whether a routine that waits comes from before a reload.
+    pub fn is_outdated(&self, h: Handle<Coroutine>) -> bool {
+        let suspension = self.suspension(h).map(|n| &self.suspended[n]);
+        suspension.is_some_and(|s| !Arc::ptr_eq(&s.program, &self.program))
     }
     fn suspension_moved(&mut self, to: usize) {
         let Some(moved) = self.suspended.get(to) else {
