@@ -776,7 +776,7 @@ pub enum Op {
     TaskAll,
     /// Structured combinator `race(t1, t2, ...)` cancelling losing tasks.
     TaskRace,
-    /// Deterministic fixed-256-chunk parallel map / lowered `par for`.
+    /// Deterministic fixed-256-chunk parallel map.
     ParMap(u32),
     /// Install a handler for `try expr else fallback`: true now, false when
     /// a recoverable fault in the protected operand unwinds back to it. It

@@ -92,7 +92,6 @@ struct Context<'r, 's> {
     conversions: BTreeMap<u32, FnId>,
     thread_functions: BTreeSet<FnId>,
     par_loop_id: u32,
-    warnings: Vec<crate::Diagnostic>,
     class_ids: BTreeMap<(usize, NodeId), u32>,
     class_fn_to_id: BTreeMap<FnId, u32>,
     class_events: BTreeMap<u32, BTreeSet<String>>,
@@ -332,7 +331,6 @@ pub(crate) fn lower_symbols(
         Module,
         Option<crate::bytecode::Symbols>,
         crate::bytecode::Names,
-        Vec<crate::Diagnostic>,
     ),
     LowerError,
 > {
@@ -391,7 +389,6 @@ pub(crate) fn lower_symbols(
         conversions: BTreeMap::new(),
         thread_functions: BTreeSet::new(),
         par_loop_id: 0,
-        warnings: Vec::new(),
         class_ids: BTreeMap::new(),
         class_fn_to_id: BTreeMap::new(),
         class_events: BTreeMap::new(),
@@ -448,7 +445,7 @@ pub(crate) fn lower_symbols(
         cells: cell_names,
         constructors: cx.constructors,
     };
-    Ok((cx.module, cx.symbols, names, cx.warnings))
+    Ok((cx.module, cx.symbols, names))
 }
 
 /// The only item. A name two modules declare stays dynamic here: the
@@ -1443,9 +1440,6 @@ impl Body<'_, '_, '_> {
                 }
             }
             N::For => {
-                if node.operator.and_then(|s| s.text(self.file.source)) == Some("par") {
-                    return self.par_for(c, s);
-                }
                 let pattern = &ast.nodes[c[0]];
                 let range = &ast.nodes[c[1]];
                 if range.kind != N::Range {
@@ -1512,162 +1506,6 @@ impl Body<'_, '_, '_> {
             }
             _ => return Err("unsupported statement or declaration"),
         }
-        Ok(())
-    }
-    fn par_for(&mut self, c: &[NodeId], s: Span) -> Result<()> {
-        let ast = &self.file.ast;
-        let pattern = c[0];
-        let iter_node = &ast.nodes[c[1]];
-        let body_node_id = c[2];
-        let body_span = ast.nodes[body_node_id].span;
-        let iter_slot = *self
-            .cx
-            .slots
-            .get(&(self.index, pattern))
-            .ok_or("missing iteration slot")?;
-        // Check if the `par for` body references outer local slots (e.g. loop-carried
-        // accumulators like `dx += ...; out.push(...)`). Pure bodies dispatch across
-        // deterministic 256-element chunks on the worker pool (`Op::ParMap`).
-        let mut captures_outer = false;
-        let mut stack = vec![body_node_id];
-        while let Some(nid) = stack.pop() {
-            if let Some(&slot) = self.cx.refs.get(&(self.index, nid))
-                && slot != iter_slot
-                && self.locals.contains_key(&slot)
-            {
-                captures_outer = true;
-                break;
-            }
-            for &ch in &ast.nodes[nid].children {
-                stack.push(ch);
-            }
-        }
-        if captures_outer && iter_node.kind == N::Range {
-            let site = Site {
-                file: self.index,
-                span: s,
-            };
-            self.cx.warnings.push(
-                site.warning(
-                    "P005",
-                    "`par for` captures an outer local variable and falls back to a sequential loop",
-                )
-                .mark_hot()
-                .with_cost("runs serially on 1 thread instead of worker pool")
-                .with_help(
-                    "Let `par map` work out the values, or write a plain `for`.",
-                ),
-            );
-            let start = self.expr(iter_node.children[0], Some(Type::Int))?;
-            let bound = self.expr(iter_node.children[1], Some(Type::Int))?;
-            let cursor = self.builder.var(Type::Int);
-            self.builder.write(self.here()?, cursor, start)?;
-            let head = self.builder.block();
-            let body = self.builder.block();
-            let exit = self.builder.block();
-            self.jump(head, &[], s)?;
-            self.current = Some(head);
-            let i = self.builder.read(head, cursor)?;
-            self.record_local(iter_slot, i)?;
-            let test = self.binary("<", i, bound, iter_node.span)?;
-            self.branch(test, body, exit, iter_node.span)?;
-            self.enter(body)?;
-            self.bind(iter_slot, i, ast.nodes[pattern].span)?;
-            let one = self.emit(Op::Int(1), &[], Type::Int, iter_node.span)?;
-            let next = self.binary("+", i, one, iter_node.span)?;
-            self.builder.write(body, cursor, next)?;
-            self.loops.push((head, exit));
-            self.statement(body_node_id)?;
-            self.loops.pop();
-            if self.current.is_some() {
-                self.jump(head, &[], s)?;
-            }
-            self.builder.seal(head)?;
-            self.enter(exit)?;
-            return Ok(());
-        }
-        // Materialize the input list (`a..b` range or list expression).
-        let list_val = if iter_node.kind == N::Range {
-            let start = self.expr(iter_node.children[0], Some(Type::Int))?;
-            let bound = self.expr(iter_node.children[1], Some(Type::Int))?;
-            let list = self.emit(Op::List, &[], Type::Dynamic, iter_node.span)?;
-            let cursor = self.builder.var(Type::Int);
-            self.builder.write(self.here()?, cursor, start)?;
-            let head = self.builder.block();
-            let body = self.builder.block();
-            let exit = self.builder.block();
-            self.jump(head, &[], s)?;
-            self.current = Some(head);
-            let i = self.builder.read(head, cursor)?;
-            let test = self.binary("<", i, bound, iter_node.span)?;
-            self.branch(test, body, exit, iter_node.span)?;
-            self.enter(body)?;
-            let boxed = self.coerce(i, Type::Dynamic, iter_node.span)?;
-            self.emit(Op::Push, &[list, boxed], Type::Unit, iter_node.span)?;
-            let one = self.emit(Op::Int(1), &[], Type::Int, iter_node.span)?;
-            let next = self.binary("+", i, one, iter_node.span)?;
-            self.builder.write(body, cursor, next)?;
-            self.jump(head, &[], s)?;
-            self.builder.seal(head)?;
-            self.enter(exit)?;
-            list
-        } else {
-            self.expr(c[1], Some(Type::Dynamic))?
-        };
-        // Lower the `par for` body as a child function `(elem: Dynamic) -> Dynamic`
-        // executed in deterministic fixed 256-element chunks on the worker pool.
-        let mut child = Function::new("<par_for>", Source(self.index as u32), body_span);
-        child.parent = Some(self.id);
-        child.params = vec![Type::Dynamic];
-        child.result = Type::Dynamic;
-        let child_id = self.cx.module.functions.push(child.clone());
-        self.cx.known.insert(child_id);
-        let child_builder = Builder::new(child)?;
-        let entry = Block(0);
-        let param_v = child_builder.function().blocks[entry].params[0];
-        let mut locals = BTreeMap::new();
-        let mut child_body = Body {
-            implicit: None,
-            receiver_cell: None,
-            receivers: vec![],
-            cx: self.cx,
-            file: self.file,
-            index: self.index,
-            id: child_id,
-            builder: child_builder,
-            current: Some(entry),
-            locals: BTreeMap::new(),
-            loops: vec![],
-            result: Some(Type::Dynamic),
-            present: BTreeMap::new(),
-            tuples: BTreeMap::new(),
-        };
-        let var = child_body.builder.var(Type::Dynamic);
-        child_body.builder.write(entry, var, param_v)?;
-        locals.insert(iter_slot, Place::Ssa(var));
-        child_body.locals = locals;
-        let tail = if ast.nodes[body_node_id].kind == N::Block {
-            child_body.statements(&ast.nodes[body_node_id].children, true)?
-        } else {
-            Some(child_body.expr(body_node_id, Some(Type::Dynamic))?)
-        };
-        if child_body.current.is_some() {
-            let ret = match tail {
-                Some(v) => child_body.coerce(v, Type::Dynamic, body_span)?,
-                None => {
-                    let n = child_body.emit(Op::Null, &[], Type::Null, body_span)?;
-                    child_body.coerce(n, Type::Dynamic, body_span)?
-                }
-            };
-            child_body.end(Term::Return(Some(ret)), body_span)?;
-        }
-        let finished = child_body.finish()?;
-        self.cx.module.functions[child_id] = finished;
-        let closure = self.emit(Op::Closure(child_id), &[], Type::Func(child_id), s)?;
-        let closure_dyn = self.coerce(closure, Type::Dynamic, s)?;
-        let loop_id = self.cx.par_loop_id;
-        self.cx.par_loop_id = self.cx.par_loop_id.wrapping_add(1);
-        self.emit(Op::ParMap(loop_id), &[list_val, closure_dyn], Type::Dynamic, s)?;
         Ok(())
     }
     fn assign(&mut self, id: NodeId) -> Result<()> {

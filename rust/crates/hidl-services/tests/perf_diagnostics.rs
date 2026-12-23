@@ -1,5 +1,5 @@
 //! Tests for 4-severity LSP diagnostics, safe `Fix`-only quick fixes, `source.fixAll.hidl`,
-//! and live isolation/performance diagnostics (`C001–C005`, `P002`, `P005`, `P011`).
+//! and live isolation/performance diagnostics (`C001–C005`, `P002`, `P007`, `P011`).
 
 use hidl_services::{
     Analysis,
@@ -202,12 +202,13 @@ func main(): int {
 }
 
 #[test]
-fn p005_par_for_outer_capture_publishes_lsp_warning_severity_2_and_compiles() {
+fn a_list_made_in_a_hot_loop_publishes_lsp_warning_severity_2_and_compiles() {
     let source = r#"
-func main(): int {
+thread func made(): int {
     var total: int = 0;
-    par for i in 0..8 {
-        total += i;
+    for i in 0..8 {
+        let pair = [i, i];
+        total += pair.length;
     }
     total
 }
@@ -216,15 +217,15 @@ func main(): int {
     analysis.set_file("main.hor", source).unwrap();
 
     let diags = analysis.diagnostics("main.hor").unwrap();
-    let p005 = diags
+    let p007 = diags
         .iter()
-        .find(|d| d.code == "P005")
-        .unwrap_or_else(|| panic!("expected P005 warning, got: {diags:#?}"));
-    assert_eq!(p005.severity, Severity::Warning);
-    assert_eq!(p005.severity.lsp_code(), 2);
-    assert!(!p005.severity.is_error());
+        .find(|d| d.code == "P007")
+        .unwrap_or_else(|| panic!("expected P007 warning, got: {diags:#?}"));
+    assert_eq!(p007.severity, Severity::Warning);
+    assert_eq!(p007.severity.lsp_code(), 2);
+    assert!(!p007.severity.is_error());
 
-    // Compilation must still succeed with a program when only P005 warning is present.
+    // Compilation must still succeed with a program when only P007 warning is present.
     let report = hidl_compiler::compile_report(
         &[hidl_compiler::Module {
             path: "main.hor",
@@ -235,16 +236,16 @@ func main(): int {
     );
     assert!(
         report.program.is_some(),
-        "P005 warning must not fail compilation: {:#?}",
+        "P007 warning must not fail compilation: {:#?}",
         report.diagnostics
     );
 
-    // Verify LSP `textDocument/publishDiagnostics` emits severity == 2 and code == "P005".
+    // Verify LSP `textDocument/publishDiagnostics` emits severity == 2 and code == "P007".
     let published = lsp_open_and_collect_diagnostics("file:///main.hor", source);
-    let lsp_p005 = published
+    let lsp_p007 = published
         .iter()
-        .find(|d| d.get("code").and_then(Json::as_str) == Some("P005"))
-        .unwrap_or_else(|| panic!("expected P005 in LSP publishDiagnostics, got: {published:#?}"));
-    assert_eq!(lsp_p005.get("severity").and_then(Json::as_i64), Some(2));
-    assert_eq!(lsp_p005.get("source").and_then(Json::as_str), Some("hidl"));
+        .find(|d| d.get("code").and_then(Json::as_str) == Some("P007"))
+        .unwrap_or_else(|| panic!("expected P007 in LSP publishDiagnostics, got: {published:#?}"));
+    assert_eq!(lsp_p007.get("severity").and_then(Json::as_i64), Some(2));
+    assert_eq!(lsp_p007.get("source").and_then(Json::as_str), Some("hidl"));
 }

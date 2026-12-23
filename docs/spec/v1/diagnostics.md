@@ -67,13 +67,12 @@ another mistake is left out.
 
 `hidl check --perf-report` shows these. They never stop a program unless the
 [project](build.md#the-project-file) says so with `lints`. A comment behind the
-line or above it, `// hidl: allow(P005)`, silences one.
+line or above it, `// hidl: allow(P007)`, silences one.
 
 | Code | What costs time |
 | --- | --- |
 | P001 | Calculating with a value whose type isn't known |
 | P002 | A parameter without a type, although all calls give the same one |
-| P005 | A `par for` that runs one after another |
 | P006 | `freeze` in a loop |
 | P007 | A list, an object or a function is made in a loop |
 | P011 | `f32` and `f64` in one calculation |

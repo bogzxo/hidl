@@ -173,7 +173,6 @@ fn what_a_thread_would_need_from_around_it() {
     for fine in [
         "let k = 3; func main() { par map([1, 2], n => n * k); }",
         "func main() { let twice = thread (n: int) => n * 2; await twice(4); }",
-        "func main() { let k = 3; let b = Buffer<int>(3); par for i in 0..3 { b[i] = i * k; } }",
     ] {
         assert_eq!(errors(fine, TypingMode::Checked), []);
     }

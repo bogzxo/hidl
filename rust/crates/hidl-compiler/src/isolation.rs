@@ -1,5 +1,5 @@
 //! Static zero-data-race isolation checker for `thread func`, `thread` lambdas,
-//! `par for`, and `par map` (C1).
+//! `par map` (C1).
 //!
 //! Two rules, zero lifetimes, zero mutexes:
 //! - Rule 1 (Boundary Sendability): live `class`/`behaviour` instances, ambient
@@ -620,23 +620,11 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         }
     }
 
-    // 7. Enforce Rule 2 inside `par for` bodies and `par map(list, fn)` arguments.
+    // 7. Enforce Rule 2 for the function of a `par map(list, fn)`.
     for (file_idx, file) in files() {
         let ast = &file.ast;
         for (nid, n) in ast.nodes.iter().enumerate() {
-            if n.kind == N::For && is_par_node(file, nid) {
-                check_par_subtree(
-                    res,
-                    file_idx,
-                    nid,
-                    &ref_by_node,
-                    &module_var_slots,
-                    &slot_to_fn_frame,
-                    &summaries,
-                    &is_engine,
-                    &mut errors,
-                );
-            } else if n.kind == N::Call && is_par_node(file, nid) {
+            if n.kind == N::Call && is_par_node(file, nid) {
                 // `par map(list_expr, fn_expr)` — check the callback argument if it's a lambda or fn ref.
                 if let Some(&arg_id) = n.children.get(2) {
                     let arg_expr = if ast.nodes[arg_id].kind == N::Argument {
@@ -815,84 +803,6 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
     }
 
     (errors, hints)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn check_par_subtree(
-    res: &Resolution<'_>,
-    file_idx: usize,
-    par_id: NodeId,
-    ref_by_node: &BTreeMap<(usize, NodeId), &crate::Reference>,
-    module_var_slots: &BTreeSet<Slot>,
-    slot_to_fn_frame: &BTreeMap<Slot, usize>,
-    summaries: &[FnSummary],
-    is_engine: &dyn Fn(&str) -> bool,
-    errors: &mut Vec<Diagnostic>,
-) {
-    let file = &res.files[file_idx];
-    let ast = &file.ast;
-    let body_id = match ast.nodes[par_id].children.last() {
-        Some(&id) => id,
-        None => return,
-    };
-    let mut stack = vec![body_id];
-    while let Some(nid) = stack.pop() {
-        let n = &ast.nodes[nid];
-        let site = Site {
-            file: file_idx,
-            span: n.span,
-        };
-        if n.kind == N::Call
-            && let Some(&callee_id) = n.children.first()
-        {
-            if let Some(dotted) = callee_dotted_name(file, callee_id)
-                && (is_engine(&dotted)
-                    || is_std_handle_call(res, ref_by_node, file_idx, callee_id, &dotted))
-            {
-                errors.push(
-                    site.error("C003", worker_call_message(&dotted))
-                        .with_help("Compute values inside `par for` and apply engine calls after the loop."),
-                );
-            } else if let Some(r) = ref_by_node.get(&(file_idx, callee_id))
-                && let Some(target) = res.target(r)
-                && let Some(&fn_frame) = slot_to_fn_frame.get(&target)
-            {
-                report_summary_violations(&summaries[fn_frame], site, "a `par for` loop", errors);
-            }
-        }
-        if let Some(r) = ref_by_node.get(&(file_idx, nid)) {
-            if let Some(target) = res.target(r) {
-                if module_var_slots.contains(&target) {
-                    let name = &res.binding(target).name;
-                    errors.push(
-                        site.error(
-                            "C004",
-                            format!(
-                                "`{name}` is a mutable module `var` and cannot be accessed from a `par for` loop."
-                            ),
-                        )
-                        .with_help("Pass values in and collect results from `par for`."),
-                    );
-                }
-            } else if n.kind == N::Name
-                && let Some(text) = n.span.text(file.source)
-                && AMBIENT_ROOTS.contains(&text)
-            {
-                errors.push(
-                    site.error(
-                        "C005",
-                        format!(
-                            "`{text}` is ambient simulation state and cannot be accessed from a `par for` loop."
-                        ),
-                    )
-                    .with_help("Snapshot data before `par for` and apply mutations afterward."),
-                );
-            }
-        }
-        for &c in &n.children {
-            stack.push(c);
-        }
-    }
 }
 
 /// The function of a `par map` gets one item and nothing else.

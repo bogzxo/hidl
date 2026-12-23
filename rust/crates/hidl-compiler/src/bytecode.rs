@@ -525,14 +525,13 @@ fn compile_inner(
     let mode = effective_typing_mode(res, typing_override);
     let type_reports = crate::types::check_with_mode(res, mode, &[]);
     diagnostics.extend(type_reports.into_iter().map(|r| r.diagnostic));
-    let (mut module, mut symbols, names, lower_warnings) =
+    let (mut module, mut symbols, names) =
         mir::lower_symbols(res, &shapes, &[], mode, debug, before.is_some(), world).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
                 crate::types::CheckError::Diagnostics(errors) => CompileError::Type(errors),
             }
         })?;
-    diagnostics.extend(lower_warnings);
     if let Some(names) = &mut symbols {
         for (id, f) in module.functions.iter() {
             let mut pc = 0;

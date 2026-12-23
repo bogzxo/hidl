@@ -55,7 +55,7 @@ statement = { annotation } ( binding | function | choice | loop | block | simple
 simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;
-loop = 'while' condition statement | [ 'par' ] 'for' iteration statement ;
+loop = 'while' condition statement | 'for' iteration statement ;
 (* Without brackets around the condition, the statement is a block. *)
 condition = '(' expression ')' | expression ;
 iteration = '(' each ')' | each ;

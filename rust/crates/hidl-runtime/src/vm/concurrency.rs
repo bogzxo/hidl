@@ -1,7 +1,7 @@
 //! VM concurrency runtime: `thread func` dispatch, deterministic `TaskId`,
 //! tick-boundary delivery, `.deliver_after(Nfr)`, `within Nfr`, `all`/`race`,
 //! `cancel_owner`, time-travel replay, worker telemetry, and deterministic
-//! fixed-256-chunk `par for` / `par map` (C2, C3, C4, C5).
+//! fixed-256-chunk `par map` (C2, C3, C4, C5).
 
 use super::*;
 use crate::{
@@ -362,7 +362,7 @@ impl Vm {
 
     /// Execute a function or zero-capture worker lambda directly on this worker
     /// isolate (never re-spawns a task, and allows `f.parent.is_some()` lambdas
-    /// used by `thread (...) => ...`, `par map`, and `par for`). A fault is an
+    /// used by `thread (...) => ...` and `par map`). A fault is an
     /// error here in every profile, as whoever waits has to hear of it.
     pub(crate) fn call_worker_fn(&mut self, fn_id: FnId, args: &[Value]) -> Host<Value> {
         let all = self.program.mir().initializers.len();
@@ -1146,7 +1146,7 @@ impl Vm {
         Ok(all_delivered)
     }
 
-    /// Execute `par map(list_val, fn_val)` / lowered `par for` in fixed 256-element
+    /// Execute `par map(list_val, fn_val)` in fixed 256-element
     /// chunks independent of CPU core count, producing bit-identical results across
     /// `1`, `4`, and `16` worker threads (C5).
     pub(super) fn eval_par_map(

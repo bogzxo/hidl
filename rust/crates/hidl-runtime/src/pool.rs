@@ -192,7 +192,7 @@ impl WorkerPool {
         std::mem::take(&mut *c)
     }
 
-    /// Execute a `par map` / `par for` over `items` in fixed [`PAR_CHUNK_SIZE`] (256)
+    /// Execute a `par map` over `items` in fixed [`PAR_CHUNK_SIZE`] (256)
     /// logical chunks independent of core count, reassembling results in exact
     /// element index order so 1, 4, and 16 threads yield bit-identical outputs (C5).
     pub fn run_par_map(
