@@ -152,7 +152,25 @@ Prefer the longest complete token except under these rules.
 ## Scenes and prefabs
 
 A file that starts with `scene 2d`, `scene 3d` or `prefab` is a document. Its
-only production is `document`. Entries need no commas between lines.
+only production is `document`. Entries in brackets have a comma after them, as in
+every other body (SD16), neighbouring children included. Entities beside each
+other in no brackets are declarations and have none.
+
+```hor
+scene 2d
+entity Hero: prefabs.player {
+    at: (0, 0),
+    Sprite2D look {
+        tint: 0xff5252,
+    },
+    control.speed: 160,
+}
+```
+
+- Before 23 December 2026 these documents had no commas. They are still read: a
+  comma can be missing after a block, at the end of a line and before `name:`.
+  It is one P002 hint for the file, at the first place, and never an error.
+  `hidl fmt` puts in all of them.
 
 - A name can be in quotes, as in `entity "My Thing" { }`. That goes for
   entities, components, `remove` and the parts of a path such as

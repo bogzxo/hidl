@@ -321,6 +321,14 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
     findings
 }
 
+/// The first place where a scene or prefab has no comma between two entries, and what to say about it. It is a hint,
+/// as the document is read all the same.
+pub fn missing_comma(ast: &Ast) -> Option<(Span, &'static str)> {
+    let (at, _) = hidl_syntax::missing_commas(ast).find(|(_, last)| !last)?;
+    let message = "Entries have a comma after them. `hidl fmt` puts in every one that is missing in this file.";
+    Some((Span::new(at, at), message))
+}
+
 struct Checker<'a> {
     ast: &'a Ast,
     around: &'a Surroundings<'a>,

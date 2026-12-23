@@ -39,7 +39,10 @@ pub fn format(ast: &Ast) -> String {
     let mut prev = None;
     let mut skip = 0;
     for &t in tokens {
-        if t.span.start < skip || matches!(t.kind, K::Whitespace | K::Eof) {
+        if t.span.start < skip
+            || matches!(t.kind, K::Whitespace | K::Eof)
+            || layout.commas.contains(&t.span.start)
+        {
             continue;
         }
         let Some(text) = t.span.text(src) else {
@@ -117,6 +120,13 @@ struct Layout {
     split: BTreeSet<usize>,
     access: BTreeSet<usize>,
     ternary: BTreeSet<usize>,
+    /// Whether this is a scene or a prefab.
+    document: bool,
+    entries: BTreeSet<usize>,
+    /// The ends of the entries that get a comma.
+    ends: BTreeSet<usize>,
+    /// The commas that are there, wherever they stand.
+    commas: BTreeSet<usize>,
     flat: BTreeSet<usize>,
     interpolations: std::collections::BTreeMap<usize, usize>,
 }
@@ -196,30 +206,65 @@ impl Layout {
         l
     }
 
-    /// Puts every entry of a scene or prefab on a line of its own. They need no commas, so nothing else
-    /// would keep them apart.
+    /// Puts every entry of a scene or prefab on a line of its own, with a comma after it. Entities beside each
+    /// other in no brackets are declarations, which have none.
     fn entries(&mut self, ast: &Ast) {
-        let header = |id: usize| matches!(ast.nodes[id].kind, N::Scene | N::Prefab);
-        let mut todo = ast.nodes[ast.root].children.to_vec();
-        todo.retain(|&id| header(id));
+        let mut todo: Vec<_> = document(ast).into_iter().collect();
+        self.document = !todo.is_empty();
         while let Some(id) = todo.pop() {
             let node = &ast.nodes[id];
             todo.extend(&node.children);
-            if !header(id) && node.kind != N::Body {
+            let body = node.kind == N::Body;
+            if !body && !matches!(node.kind, N::Scene | N::Prefab) {
                 continue;
             }
-            for (i, &child) in node.children.iter().enumerate() {
-                if i == 0 && (!header(id) || ast.nodes[child].kind == N::Body) {
+            for &child in &node.children {
+                let Span { start, end } = ast.nodes[child].span;
+                if ast.nodes[child].kind == N::Body {
                     continue;
                 }
-                let start = ast.nodes[child].span.start;
-                let before = ast.tokens.partition_point(|t| t.span.start < start);
-                if let Some(t) = ast.tokens[..before].iter().rev().find(|t| !t.kind.is_trivia()) {
-                    self.breaks.insert(t.span.end);
+                self.entries.insert(start);
+                if body {
+                    self.ends.insert(end);
                 }
+                self.commas.extend(comma_after(ast, end));
             }
         }
     }
+}
+
+/// The scene or prefab a file is.
+fn document(ast: &Ast) -> Option<usize> {
+    let header = |id: &usize| matches!(ast.nodes[*id].kind, N::Scene | N::Prefab);
+    ast.nodes[ast.root].children.iter().copied().find(header)
+}
+
+/// Where the comma behind an entry is, whatever comments are before it.
+fn comma_after(ast: &Ast, end: usize) -> Option<usize> {
+    if ast.source().as_bytes().get(end) == Some(&b',') {
+        return Some(end);
+    }
+    let after = ast.tokens.partition_point(|t| t.span.start < end);
+    let next = ast.tokens[after..].iter().find(|t| !t.kind.is_trivia())?;
+    (next.span.text(ast.source()) == Some(",")).then_some(next.span.start)
+}
+
+/// Where a comma belongs in a scene or prefab and is missing, in no order, and whether it is only the one behind the
+/// last entry in its brackets. These documents are read without commas too.
+pub fn missing_commas(ast: &Ast) -> impl Iterator<Item = (usize, bool)> {
+    let nodes = document(ast)
+        .filter(|_| ast.clean)
+        .map_or(&[][..], |_| &ast.nodes);
+    let bodies = nodes.iter().filter(|node| node.kind == N::Body);
+    bodies.flat_map(move |body| {
+        let last = body.children.last();
+        body.children.iter().filter_map(move |child| {
+            let end = ast.nodes[*child].span.end;
+            comma_after(ast, end)
+                .is_none()
+                .then_some((end, last == Some(child)))
+        })
+    })
 }
 
 #[derive(Default)]
@@ -238,7 +283,11 @@ impl Writer {
         let gap = &src[prev_end..start];
         let breaks = gap.matches(['\r', '\n']).count() - gap.matches("\r\n").count();
         let line_comment = prev.is_some_and(|x| matches!(x.kind, K::Comment | K::DocComment));
-        let blank = prev.is_some_and(|x| x.kind == K::DocComment) && breaks > 1;
+        let blank = breaks > 1
+            && (prev.is_some_and(|x| x.kind == K::DocComment)
+                || (l.document && p != "{" && word != "}"));
+        let entry = l.entries.contains(&start)
+            && prev.is_some_and(|x| !x.kind.is_trivia() || breaks > 0 || gap.contains(','));
         let closing = matches!(word, "}" | ")" | "]");
         let expanded = self.delimiters.last().copied().unwrap_or(false);
         if closing {
@@ -251,6 +300,7 @@ impl Writer {
             line_comment || breaks > 0 || t.kind == K::DocComment
         } else {
             line_comment
+                || entry
                 || l.breaks.contains(&prev_end)
                 || p == ";"
                 || (expanded && (p == "{" || p == ",") && word != "}")
@@ -294,6 +344,9 @@ impl Writer {
             }
         }
         self.out.push_str(word);
+        if l.ends.contains(&t.span.end) && !t.kind.is_trivia() {
+            self.out.push(',');
+        }
         if matches!(word, "{" | "(" | "[") {
             let multiline = word == "{" && !l.flat.contains(&start);
             self.delimiters.push(multiline);

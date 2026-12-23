@@ -2,7 +2,7 @@
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
 pub mod formatter;
 mod lexer;
-pub use formatter::format;
+pub use formatter::{format, missing_commas};
 mod parser;
 mod tree;
 pub use lexer::{Document, EditError, RelexStats, lex};

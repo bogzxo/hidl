@@ -16,7 +16,7 @@ provenance where applicable. Never emit an address as the identity of a value.
 | L002 | Malformed numeric token | Full token. Identify the first invalid digit, separator or suffix. |
 | L003 | Malformed text or unterminated token | Escape or unmatched delimiter. Relate its opener. |
 | P001 | Missing closing delimiter | Insertion point before next token. Name opener and expected closer. |
-| P002 | Missing separator | Insertion point. Suggest the required comma or semicolon. |
+| P002 | Missing separator | Insertion point. Suggest the required comma or semicolon. A hint, once for the file, in a scene or prefab without commas. |
 | P003 | Expected expression, type or declaration | Unexpected token or EOF. Report the expected category. |
 | P004 | Invalid header, member or statement form | First incompatible token. Explain the enclosing context. |
 | P005 | Invalid assignment target or misplaced control flow | Target or keyword. Name the missing enclosing construct. |

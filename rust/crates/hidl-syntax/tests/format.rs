@@ -2,7 +2,7 @@
 #[allow(dead_code)]
 mod recovery;
 
-use hidl_syntax::{Ast, ParseOptions, TokenKind as K, format, parse, parse_bytes};
+use hidl_syntax::{Ast, ParseOptions, TokenKind as K, format, missing_commas, parse, parse_bytes};
 use std::{fs, path::Path};
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,
@@ -167,20 +167,56 @@ fn corpus() {
 }
 
 #[test]
-fn world_documents_without_commas_stay_formatted() {
+fn scenes_and_prefabs_get_a_comma_after_every_entry() {
     let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . at :(1,0,0)\n remove  \"Old Hat\" }";
-    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" {\n    at: (0, 1, 0)\n}\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0)\n    remove \"Old Hat\"\n}\n";
+    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" {\n    at: (0, 1, 0),\n}\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
     assert_eq!(check("quoted names", source), expected);
 
     let source = "prefab\nnamespace  game.player ;\nentity Hero{at:(0,1)}";
-    let expected = "prefab\nnamespace game.player;\nentity Hero {\n    at: (0, 1)\n}\n";
+    let expected = "prefab\nnamespace game.player;\nentity Hero {\n    at: (0, 1),\n}\n";
     assert_eq!(check("namespace", source), expected);
 
-    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0) tag: x\n  B b { shape: box size: (1, 2, 1) }\n  b.mass: 2 }";
+    // Children are neighbours like all others, entities beside each other in no brackets are declarations.
+    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0) tag: x\n  B b { shape: box size: (1, 2, 1) }\n  entity C {}\n  b.mass: 2\n b.more: { of: 1 } }, entity D {},";
     let once = check("world", source);
+    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0),\n    tag: x,\n    B b {\n        shape: box,\n        size: (1, 2, 1),\n    },\n    entity C {},\n    b.mass: 2,\n    b.more: {\n        of: 1,\n    },\n}\nentity D {}\n";
+    assert_eq!(once, expected);
     assert_eq!(once, check("world twice", &once));
     let kinds = |s: &str| parse(s, FULL).ast.nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
     assert_eq!(kinds(source), kinds(&once));
-    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0)\n    tag: x\n    B b {\n        shape: box\n        size: (1, 2, 1)\n    }\n    b.mass: 2\n}\n";
+}
+
+#[test]
+fn comments_and_empty_lines_of_a_scene_stay() {
+    let source = "// The first level.\n\nscene 2d\n\n\n/// Who plays.\nentity Hero {\n\n  at: (0, 1) // on the floor\n  // Behind everything.\n  layer: back /* for now */, tag: player\n\n  Body body { a: 1 }\n  // Nothing more.\n}\n\n// The end.\n";
+    let expected = "// The first level.\n\nscene 2d\n\n/// Who plays.\nentity Hero {\n    at: (0, 1), // on the floor\n    // Behind everything.\n    layer: back, /* for now */\n    tag: player,\n\n    Body body {\n        a: 1,\n    },\n    // Nothing more.\n}\n\n// The end.\n";
+    let once = check("comments", source);
     assert_eq!(once, expected);
+    assert_eq!(once, check("comments twice", &once));
+}
+
+#[test]
+fn missing_commas_are_found_all_at_once() {
+    let fixed = |source: &str| {
+        let ast = parse(source, FULL).ast;
+        let mut missing: Vec<_> = missing_commas(&ast).collect();
+        missing.sort_unstable();
+        let mut text = source.to_owned();
+        for &(at, _) in missing.iter().rev() {
+            text.insert(at, ',');
+        }
+        (text, missing.iter().filter(|(_, last)| !last).count())
+    };
+    let source = "scene 2d\nentity A {\n  at: (0, 1) // here\n  B b { c: 1 d: 2, }\n  e: 3 /* , */ , f: { g: 1 }\n}\nentity H { i: 1 }\n";
+    let expected = "scene 2d\nentity A {\n  at: (0, 1), // here\n  B b { c: 1, d: 2, },\n  e: 3 /* , */ , f: { g: 1, },\n}\nentity H { i: 1, }\n";
+    assert_eq!(fixed(source), (expected.into(), 3));
+    assert_eq!(fixed(expected), (expected.into(), 0));
+    // In every other place a comma can't be left out.
+    for good in [
+        "scene 2d\nentity A { at: (0, 1), tag: b, }\nentity C { }",
+        "let a = 1;\nlet b = { c: 1, d: 2 };",
+        "scene 2d\nentity A { at: (0, 1 tag: b }",
+    ] {
+        assert_eq!(fixed(good), (good.into(), 0));
+    }
 }
