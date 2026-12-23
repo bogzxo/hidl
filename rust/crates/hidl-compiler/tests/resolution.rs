@@ -180,3 +180,10 @@ fn malformed_files_and_long_chains_terminate() {
     let out = clean(&format!("let x = 1; let y = x{};", ".z".repeat(n))).deferred;
     assert_eq!(out.len(), n);
 }
+
+#[test]
+fn a_loop_of_another_language_is_told_once() {
+    let modules = [Module { path: "a.hor", source: "func f() { for (int i = 0; i < 3; i++) { println(i); } }" }];
+    let codes: Vec<_> = resolve(&modules).errors.iter().map(|e| e.code).collect();
+    assert_eq!(codes, ["P007"]);
+}

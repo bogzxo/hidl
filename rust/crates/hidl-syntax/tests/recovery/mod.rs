@@ -1,4 +1,4 @@
-//! Byte-preserving reader shared by the draft lint and the C1 corpus test.
+//! Reads the files with mistakes that `docs/spec/v1/recovery.md` describes.
 use std::ops::Range;
 
 pub struct Case {
@@ -54,7 +54,7 @@ pub fn cases() -> Vec<Case> {
     let mut cases: Vec<Case> = vec![];
     let mut counts = vec![];
     for [id, mode, size, count, names, src] in rows(
-        include_str!("recovery.tsv"),
+        include_str!("../../../../../docs/spec/v1/recovery.tsv"),
         "id\tmode\tbytes\tdiagnostics\tsurvivors\tsource",
     ) {
         assert!(matches!(mode, "recover" | "bytes" | "clean") && !cases.iter().any(|c| c.id == id));
@@ -91,7 +91,7 @@ pub fn cases() -> Vec<Case> {
         });
     }
     for [id, code, lo, hi, anchor, detail, opener] in rows(
-        include_str!("recovery-spans.tsv"),
+        include_str!("../../../../../docs/spec/v1/recovery-spans.tsv"),
         "id\tcode\tstart\tend\tanchor\tdetail\topener",
     ) {
         let c = cases.iter_mut().find(|c| c.id == id).unwrap();

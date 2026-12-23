@@ -299,7 +299,7 @@ fn element_code(e: Element) -> (u8, u32) {
         Element::Record(n) => (9, n),
         Element::Quat => (10, 0),
         Element::Mat4 => (11, 0),
-        Element::U8 | Element::Text | Element::Motion | Element::Measure(_) => {
+        Element::U8 | Element::Text | Element::Motion | Element::Measure(_) | Element::Any => {
             unreachable!("not an element a plan holds")
         }
     }

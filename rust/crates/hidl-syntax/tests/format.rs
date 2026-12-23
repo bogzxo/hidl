@@ -1,4 +1,3 @@
-#[path = "../../../../docs/spec/v1/recovery.rs"]
 #[allow(dead_code)]
 mod recovery;
 

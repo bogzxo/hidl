@@ -1,4 +1,4 @@
-//! Every example of `docs/guide` that is no part of a game is run here, and has to print what stands below it.
+//! Every example of `docs/guide` and `docs/spec/v1` that is no part of a game is run here, and has to print what stands below it.
 //! The chapters with the games are played by the tests of Horizon.
 use std::{
     fs,
@@ -142,6 +142,31 @@ fn mistakes() {
     read("6-debug-and-publish.md", "mistakes");
 }
 
+#[test]
+fn what_an_agent_reads() {
+    read("../../.agents/skills/hidl/SKILL.md", "skill");
+}
+
+#[test]
+fn the_specification_of_words() {
+    read("../spec/v1/syntax.md", "words");
+}
+
+#[test]
+fn the_specification_of_types() {
+    read("../spec/v1/types.md", "spec-types");
+}
+
+#[test]
+fn the_specification_of_running() {
+    read("../spec/v1/evaluation.md", "running");
+}
+
+#[test]
+fn the_specification_of_projects() {
+    read("../spec/v1/build.md", "projects");
+}
+
 /// The tables of components, places and functions, as `reference.md` has them behind its first part.
 fn reference() -> String {
     use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};
@@ -245,7 +270,11 @@ fn the_reference_is_the_table_of_the_engine() {
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
-    for (name, chapter) in [("2d", "4-game-2d.md"), ("3d", "5-game-3d.md")] {
+    for (name, chapter) in [
+        ("2d", "4-game-2d.md"),
+        ("3d", "5-game-3d.md"),
+        ("rules", "../spec/v1/games.md"),
+    ] {
         let folder = Folder::new(name);
         for fence in fences(chapter) {
             let kind = &fence.kind;

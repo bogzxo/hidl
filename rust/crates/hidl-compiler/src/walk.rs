@@ -387,6 +387,7 @@ impl Walk<'_, '_> {
             exported: false,
             captured: false,
             per_iteration: self.loops > 0,
+            is_type: names::is_type(self.file.ast.nodes[node].kind),
         });
         if pending {
             self.pending.insert(slot);
@@ -442,8 +443,11 @@ impl Walk<'_, '_> {
     fn lookup(&mut self, node: NodeId, span: Span) {
         let site = self.site(span);
         let name = span.text(self.file.source).unwrap();
-        let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied());
-        let mut found = inner.map(Found::One).or_else(|| self.top.find(name));
+        let wants_type = self.file.ast.nodes[node].kind == N::Path && type_name(name, self.effects).is_some();
+        let fits = |slot: &Slot| !wants_type || self.frames[slot.frame].slots[slot.index].is_type;
+        let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied().filter(fits));
+        let top = || self.top.find(name).filter(|found| !matches!(found, Found::One(slot) if !fits(slot)));
+        let mut found = inner.map(Found::One).or_else(top);
         // In `let jump = input.pressed(jump)` the second one is the action.
         let pending = matches!(found, Some(Found::One(slot)) if self.pending.contains(&slot) && slot.frame == self.current);
         // A function is no name of anything. The `crouch` in `input.held(crouch)` is the action.

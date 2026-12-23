@@ -104,7 +104,7 @@ fn rejects_var_capturing_thread_lambda() {
         "#,
     );
     assert!(
-        msgs.iter().any(|m| m.contains("cannot capture mutable `var`") && m.contains("x")),
+        msgs.iter().any(|m| m.contains("can't use `x` from the function around it")),
         "unexpected messages: {msgs:?}"
     );
 }

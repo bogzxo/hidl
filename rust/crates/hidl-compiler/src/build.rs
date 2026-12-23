@@ -103,6 +103,7 @@ impl Recipe {
                     | "dependencies"
                     | "options"
                     | "entry_scene"
+                    | "lints"
                     | "layers"
                     | "tags"
                     | "actions"

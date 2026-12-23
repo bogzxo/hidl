@@ -33,8 +33,8 @@ fn get(vm: &Vm, name: &str) -> Value {
         .unwrap();
     vm.global(id).unwrap().clone()
 }
-const BEFORE: &str = "struct State{x:int,obsolete:int=5} var score=2; let data=State{x:7}; let alias=data; func tick(){ score+=1;return score; }";
-const AFTER: &str = "struct State{x:int,newValue:int=this.x+3} let data=State{x:99}; let alias=data; var score=0; func on_reload(old:dynamic){score+=old.data.obsolete;} func tick(){score+=data.newValue;return score;}";
+const BEFORE: &str = "struct State{x:int,obsolete:int=5} var score=2; var data=State{x:7}; var alias=data; func tick(){ score+=1;return score; }";
+const AFTER: &str = "struct State{x:int,newValue:int=this.x+3} var data=State{x:99}; var alias=data; var score=0; func on_reload(old:dynamic){score+=old.data.obsolete;} func tick(){score+=data.newValue;return score;}";
 #[test]
 fn migration_is_atomic_preserves_aliases_and_runs_hook_once() {
     for profile in [Profile::Debug, Profile::Dev] {
@@ -46,7 +46,7 @@ fn migration_is_atomic_preserves_aliases_and_runs_hook_once() {
         let bad = prepare(
             &vm,
             "match.hor",
-            r#"struct State{x:text} let data=State{x:"bad"}; var score=5;"#,
+            r#"struct State{x:text} var data=State{x:"bad"}; var score=5;"#,
         )
         .unwrap();
         assert!(matches!(vm.apply_reload(bad),Err(Error::Field(n)) if n.ends_with("State.x")));
@@ -127,7 +127,7 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
 fn deleted_targets_trap_and_are_never_rebound_to_unrelated_functions() {
     for profile in [Profile::Debug, Profile::Dev] {
         let mut vm = image(
-            "func old()=>5; let callbacks={f:old}; func tick()=>callbacks.f();",
+            "func old()=>5; var callbacks={f:old}; func tick()=>callbacks.f();",
             profile,
         );
         let Value::Object(o) = get(&vm, "callbacks") else {
@@ -136,7 +136,7 @@ fn deleted_targets_trap_and_are_never_rebound_to_unrelated_functions() {
         let Some(Value::Closure(h)) = vm.heap().object(o).unwrap().get("f").cloned() else {
             panic!()
         };
-        let after = "func other()=>42; let callbacks={f:other}; func tick()=>callbacks.f();";
+        let after = "func other()=>42; var callbacks={f:other}; func tick()=>callbacks.f();";
         vm.apply_reload(prepare(&vm, "match.hor", after).unwrap())
             .unwrap();
         assert_eq!(vm.call_closure(h, &[]), Err(Trap::FunctionRemoved));
@@ -145,11 +145,35 @@ fn deleted_targets_trap_and_are_never_rebound_to_unrelated_functions() {
         assert_eq!(vm.fault().unwrap().reason, Reason::FunctionRemoved);
         vm.abandon();
         vm.finish_tick().unwrap();
-        let put_back = "func old()=>7;let callbacks={f:old};func tick()=>old();";
+        let put_back = "func old()=>7;var callbacks={f:old};func tick()=>old();";
         vm.apply_reload(prepare(&vm, "match.hor", put_back).unwrap())
             .unwrap();
         assert_eq!(vm.call_closure(h, &[]), Err(Trap::FunctionRemoved));
         assert_eq!(tick(&mut vm), Value::Int(7));
+    }
+}
+
+/// What nothing can change while the program runs is what the script says, and keeps what it holds until that changes.
+#[test]
+fn a_let_is_worked_out_anew_if_what_it_is_made_from_changed() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let text = "const PACE=1; let twice=PACE*2; let seen=[0]; let once=seen.length; var score=0;
+            func tick(){ seen.push(1); score+=1; return twice*100+seen.length*10+score; }";
+        let mut vm = image(text, profile);
+        assert_eq!((tick(&mut vm), get(&vm, "once")), (Value::Int(221), Value::Int(1)));
+        let mut text = text.to_owned();
+        for (old, new, value) in [
+            ("PACE=1", "PACE=3", 632),
+            // A second time, and nothing but a function.
+            ("PACE=3", "PACE=4", 843),
+            ("score+=1", "score+=2", 855),
+            ("[0]", "[0,0,0]", 847),
+        ] {
+            text = text.replace(old, new);
+            vm.apply_reload(prepare(&vm, "match.hor", &text).unwrap()).unwrap();
+            assert_eq!(tick(&mut vm), Value::Int(value), "{new}");
+        }
+        assert_eq!(get(&vm, "once"), Value::Int(3));
     }
 }
 

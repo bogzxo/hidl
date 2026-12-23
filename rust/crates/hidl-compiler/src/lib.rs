@@ -148,6 +148,8 @@ pub struct Binding {
     pub captured: bool,
     /// Allocate a fresh cell for each iteration if this binding escapes.
     pub per_iteration: bool,
+    /// It is a type. A variable of the same name, as in `let text: text = ""`, stands in nobody's way.
+    pub is_type: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
