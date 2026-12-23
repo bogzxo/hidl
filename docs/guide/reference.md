@@ -803,8 +803,8 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `blade_width` | float | `0.010` | Width of a blade in metres. |
 | `full` | float | `8` | Metres up to which every blade is there. |
 | `reach` | float | `80` | Metres to the last blade. |
-| `root` | color | `0x304521` | The colour of a blade at the ground. |
-| `tip` | color | `0x708c45` | The colour of a blade at its tip. |
+| `root` | color | `0x30421f` | The colour of a blade at the ground. |
+| `tip` | color | `0x597335` | The colour of a blade at its tip. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
 ### `Camera3D`
