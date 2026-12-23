@@ -65,9 +65,9 @@ impl Parser<'_> {
                     continue;
                 }
                 "!" if self.look(1) == "(" => {
-                    self.bump();
-                    self.arguments();
-                    N::MacroCall
+                    let sign = self.bump();
+                    self.old(sign, Some(""), "A function is called without '!'");
+                    continue;
                 }
                 "as" => {
                     self.bump();
@@ -297,26 +297,6 @@ impl Parser<'_> {
                 self.end(m, N::Object);
             }
             "table" if self.look(1) == "{" => self.table(),
-            "curve" if self.look(1) == "(" => {
-                self.bump();
-                if self.look(1) == ")" {
-                    self.error("P003", "Expected at least one curve point");
-                }
-                self.sequence(")", |p| {
-                    let point = p.mark();
-                    p.expression(
-                        0,
-                        Context {
-                            stop_colon: true,
-                            ..Context::default()
-                        },
-                    );
-                    p.require(":");
-                    p.expr();
-                    p.end(point, N::Point);
-                });
-                self.end(m, N::Curve);
-            }
             "$" => {
                 self.bump();
                 let relative = self.eat(".");
@@ -337,14 +317,7 @@ impl Parser<'_> {
                 self.path();
                 self.end(m, N::Reference);
             }
-            "quote" => {
-                self.bump();
-                self.quotes += 1;
-                self.block(true, true);
-                self.quotes -= 1;
-                self.end(m, N::Quote);
-            }
-            "`" => self.splice(),
+            "`" => self.backticks(m),
             "this" => {
                 let n = self.bump();
                 self.named(m, N::Name, Some(n));
@@ -464,9 +437,6 @@ impl Parser<'_> {
                 None
             };
             p.expr();
-            if p.eat("at") {
-                p.expr();
-            }
             p.named(m, N::Argument, name);
         });
     }
@@ -561,27 +531,5 @@ impl Parser<'_> {
             self.bump();
         }
         self.end(m, N::Interpolation);
-    }
-    pub(super) fn splice(&mut self) {
-        let m = self.mark();
-        if self.quotes == 0 {
-            self.error("P006", "A splice requires an enclosing quote");
-        }
-        self.bump();
-        let mut name = None;
-        if self.at("(") {
-            let open = self.bump();
-            self.expr();
-            self.close(")", open);
-        } else if self.kind() == K::Word {
-            let word = self.bump();
-            name = Some(word);
-            if word.text(self.src) == Some("ident") && self.at("(") {
-                self.arguments();
-            }
-        } else {
-            self.error("P003", "Expected splice name or expression");
-        }
-        self.named(m, N::Splice, name);
     }
 }

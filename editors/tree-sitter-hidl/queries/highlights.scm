@@ -21,8 +21,6 @@
 (union_decl name: (identifier) @type.definition)
 (enum_decl name: (identifier) @type.definition)
 (style_decl name: (identifier) @type.definition)
-(macro_decl name: (identifier) @function.macro)
-(generator_decl name: (identifier) @function.macro)
 (function_decl name: (identifier) @function)
 (event_decl name: (identifier) @property)
 (component_decl kind: (identifier) @type name: (identifier)? @variable)
@@ -48,13 +46,7 @@
   "style"
   "expects"
   "layout"
-  "version"
   "comptime"
-  "macro"
-  "annotation"
-  "generator"
-  "generate"
-  "quote"
   "func"
   "let"
   "var"

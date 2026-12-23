@@ -63,6 +63,59 @@ impl Parser<'_> {
         }
         true
     }
+    /// Declarations that the language once was to have. Each gets one message and is left out.
+    pub(super) fn dropped(&mut self, m: Mark) -> bool {
+        let why = match (self.word(), self.look(1), self.token(1).kind) {
+            ("macro" | "generator", _, K::Word) => {
+                "HIDL has no macros. Write a function, and `comptime` in front of what is worked out before the program runs"
+            }
+            ("migrate", _, K::Decimal) => {
+                "HIDL has no 'migrate'. Give a new field a value, as in `price: int = 1`, and old data has it too"
+            }
+            ("partial", "panel", _) => {
+                "A layout has no script of its own. It shows what the fields of a behaviour hold"
+            }
+            ("version", _, K::Decimal) => {
+                "A file has no version. The one of the project stands in 'project.hor'"
+            }
+            _ => return false,
+        };
+        self.error("P004", why);
+        // Up to its body and through it. A version has none.
+        let version = self.at("version");
+        let mut depth = 0usize;
+        while !self.eof() && (depth > 0 || !matches!(self.word(), ";" | "}")) {
+            match self.word() {
+                "{" => depth += 1,
+                "}" => depth -= 1,
+                _ => {}
+            }
+            let end = depth == 0 && self.at("}") || version && self.kind() == K::Decimal;
+            self.bump();
+            if end {
+                break;
+            }
+        }
+        self.eat(";");
+        self.end(m, N::Error);
+        true
+    }
+    /// A text in backticks, as in JavaScript, up to the end of its line.
+    pub(super) fn backticks(&mut self, m: Mark) {
+        self.old_word(
+            None,
+            "A text stands in double quotes, and with values in it in $\"{name}\"",
+        );
+        self.bump();
+        while !self.eof() && !self.src[self.last..self.span().start].contains('\n') {
+            let end = self.at("`");
+            self.bump();
+            if end {
+                break;
+            }
+        }
+        self.end(m, N::Error);
+    }
     /// The type in `int a` as a parameter. Said once in a list.
     pub(super) fn parameter_from_habit(&mut self) {
         if self.type_before(0) {

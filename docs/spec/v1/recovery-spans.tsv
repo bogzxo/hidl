@@ -15,8 +15,7 @@ bad_header	P004	17	26	namespace	duplicate_namespace	-
 bad_target	P005	20	22	42	assignment_target	-
 control_scope	P005	57	62	break	loop	-
 control_scope	P005	125	131	return	function	-
-splice_scope	P006	8	9	`	quote	-
-splice_scope	P006	45	46	`	quote	-
+backticks	P007	8	9	`	old_form	-
 missing_type	P003	20	21	,	type	-
 close_eof	P001	53	53	EOF	}	33
 terminator_eof	P002	31	31	EOF	;	-

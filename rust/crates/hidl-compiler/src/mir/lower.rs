@@ -794,17 +794,14 @@ impl Context<'_, '_> {
                     });
                     self.class_cells.insert(id, cell);
                 }
-                N::Panel
-                | N::Extend
+                N::Extend
                 | N::Shape
                 | N::Interface
                 | N::Handler
                 | N::Event
                 | N::Construction
                 | N::Property
-                | N::Macro
-                | N::Generator
-                | N::Quote => {}
+                => {}
                 _ => return Err("unsupported function owner"),
             }
             self.module.functions.push(f);
@@ -1380,16 +1377,12 @@ impl Body<'_, '_, '_> {
             | N::Prefab
             | N::Style
             | N::Contract
-            | N::Panel
             | N::Enum
             | N::Union
             | N::Interface
             | N::Class
             | N::Extend
-            | N::Macro
-            | N::Generator
             | N::Project
-            | N::Migration
             | N::Shape => {}
             N::Block => {
                 self.statements(c, false)?;

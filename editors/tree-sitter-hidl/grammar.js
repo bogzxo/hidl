@@ -27,7 +27,6 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
-        $.version_header,
         $.document_header,
         $.layout_header,
         $.loose_header,
@@ -45,8 +44,6 @@ module.exports = grammar({
         $.extend_decl,
         $.style_decl,
         $.partial_decl,
-        $.macro_decl,
-        $.generator_decl,
         $.function_decl,
         $.binding_decl,
         $.component_decl,
@@ -63,7 +60,6 @@ module.exports = grammar({
         optional(choice($.argument_list, $.object_body))
       ),
 
-    version_header: ($) => seq("version", $.number),
     // A scene or a prefab. Its entities follow as components.
     document_header: ($) =>
       choice(seq("scene", choice("2d", "3d")), seq("prefab", optional(choice("2d", "3d")))),
@@ -154,10 +150,7 @@ module.exports = grammar({
         optional($.visibility),
         "enum",
         field("name", $.identifier),
-        choice(
-          seq("{", commaSep($.identifier), "}"),
-          seq("=", "generate", $.call_expression, ";")
-        )
+        seq("{", commaSep($.identifier), "}")
       ),
 
     extend_decl: ($) =>
@@ -174,27 +167,6 @@ module.exports = grammar({
 
     partial_decl: ($) =>
       seq("partial", field("kind", $.identifier), field("name", $.identifier), $.block),
-
-    macro_decl: ($) =>
-      seq(
-        optional($.visibility),
-        "macro",
-        choice("annotation", "func"),
-        field("name", $.identifier),
-        $.param_list,
-        optional(seq(":", $.type_ref)),
-        $.block
-      ),
-
-    generator_decl: ($) =>
-      seq(
-        optional($.visibility),
-        "generator",
-        field("name", $.identifier),
-        $.param_list,
-        optional(seq(":", $.type_ref)),
-        $.block
-      ),
 
     function_decl: ($) =>
       seq(
@@ -324,7 +296,6 @@ module.exports = grammar({
         $.match_expression,
         $.try_expression,
         $.await_expression,
-        $.quote_expression,
         $.table_expression,
         $.binary_expression,
         $.unary_expression,
@@ -354,8 +325,6 @@ module.exports = grammar({
       prec.right(1, seq("try", $.expression, "else", $.expression)),
 
     await_expression: ($) => prec.right(2, seq("await", $.expression)),
-
-    quote_expression: ($) => seq("quote", $.block),
 
     table_expression: ($) => seq("table", "{", repeat(/[^}]+/), "}"),
 

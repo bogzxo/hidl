@@ -134,13 +134,10 @@ fn unresolved_and_duplicate_golden() {
 }
 
 #[test]
-fn nested_patterns_and_quoted_names() {
+fn nested_patterns_and_names() {
     clean(include_str!("../../../../docs/spec/v1/examples/match.hor"));
     clean(include_str!("../../../../docs/spec/v1/examples/paths.hor"));
     clean(include_str!("../../../../docs/spec/v1/examples/types.hor"));
-    let out = clean("func f(x) { quote { let hidden = not_a_use; \x60x + \x60(x) } }");
-    assert_eq!(out.references.len(), 2);
-    assert!(out.references.iter().all(|r| r.access == Access::Local(0)));
     let out = single("func f(x = y, y = 1) { y }");
     let codes: Vec<_> = out.errors.iter().map(|e| e.code).collect();
     assert_eq!(codes, ["R001", "T020", "T020"]);

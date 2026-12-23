@@ -118,7 +118,7 @@ fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
         {
             deps.push((span.text(f.source).unwrap().to_owned(), Site { file, span }));
         }
-        if !matches!(n.kind, N::Construction | N::Object | N::Lambda | N::Quote) {
+        if !matches!(n.kind, N::Construction | N::Object | N::Lambda) {
             todo.extend(n.children.iter().rev());
         }
     }

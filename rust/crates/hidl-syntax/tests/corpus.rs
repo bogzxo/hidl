@@ -97,8 +97,6 @@ fn declarations(ast: &Ast, src: &str) -> Vec<(String, usize)> {
                 | N::Enum
                 | N::Interface
                 | N::Union
-                | N::Macro
-                | N::Generator
         ) && let Some(name) = n.name
         {
             scope.push_str(name.text(src).unwrap());

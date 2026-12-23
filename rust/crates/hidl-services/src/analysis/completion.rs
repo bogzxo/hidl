@@ -683,8 +683,7 @@ impl Analysis {
             catalogue::CatalogueContext::Asset {
                 in_string: true, ..
             }
-            | catalogue::CatalogueContext::Motion
-            | catalogue::CatalogueContext::GitRef => ast
+            | catalogue::CatalogueContext::Motion => ast
                 .tokens
                 .get(token)
                 .map_or(start, |t| (t.span.start + 1).min(byte)),

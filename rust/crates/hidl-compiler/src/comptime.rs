@@ -7,7 +7,6 @@
 //! a VM-backed implementation.
 
 use crate::stage::Budget;
-use hidl_syntax::Span;
 use std::collections::{BTreeMap, HashMap};
 
 /// Serializable value produced by a [`ComptimeEvaluator`].
@@ -81,7 +80,6 @@ pub struct ComptimeContext {
     pub bindings: BTreeMap<String, ComptimeValue>,
     pub budget: Budget,
     pub steps_used: u64,
-    pub hygiene_counter: u64,
 }
 
 impl Default for ComptimeContext {
@@ -93,18 +91,11 @@ impl Default for ComptimeContext {
             bindings: BTreeMap::new(),
             budget: Budget::default(),
             steps_used: 0,
-            hygiene_counter: 0,
         }
     }
 }
 
 impl ComptimeContext {
-    /// Generate a hygienic identifier unique to the current expansion context.
-    pub fn fresh_ident(&mut self, base: &str) -> String {
-        self.hygiene_counter += 1;
-        format!("__hidl_{base}_{}", self.hygiene_counter)
-    }
-
     /// Look up a dotted path such as `config.foo`, `target.os`, or `profile.name`.
     pub fn lookup_path(&self, path: &str) -> Option<ComptimeValue> {
         if let Some(rest) = path.strip_prefix("config.") {
@@ -306,58 +297,6 @@ impl ComptimeCache {
     pub fn clear(&mut self) {
         self.entries.clear();
     }
-}
-
-/// Provenance link for macro/quote-expanded code.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExpandedFrom {
-    pub macro_name: String,
-    pub call_site: Span,
-    pub generated: Span,
-}
-
-/// Metadata for a registered `generator name(arg: path): list<Syntax.Decl>`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GeneratorSpec {
-    pub name: String,
-    pub params: Vec<String>,
-    pub span: Span,
-}
-
-/// Compile-time reflection entry for a type field (`Type.fields` / `@reflect`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReflectedField {
-    pub name: String,
-    pub ty: String,
-    pub has_default: bool,
-}
-
-/// Expand backtick splices (`` `name ``) inside a `quote { ... }` template.
-pub fn expand_quote_splices(template: &str, splices: &BTreeMap<String, String>) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '`' {
-            let mut name = String::new();
-            while let Some(&nc) = chars.peek() {
-                if nc.is_alphanumeric() || nc == '_' {
-                    name.push(nc);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            if let Some(val) = splices.get(&name) {
-                out.push_str(val);
-            } else {
-                out.push('`');
-                out.push_str(&name);
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// Evaluate an `@if(expr)` attribute guard using any [`ComptimeEvaluator`].

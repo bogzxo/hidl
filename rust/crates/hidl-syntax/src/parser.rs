@@ -77,7 +77,6 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
         depth: 0,
         functions: 0,
         loops: 0,
-        quotes: 0,
         in_world: false,
         layout: false,
         in_struct: false,
@@ -117,7 +116,6 @@ struct Parser<'a> {
     depth: usize,
     functions: usize,
     loops: usize,
-    quotes: usize,
     in_world: bool,
     /// Whether the file starts with `layout`. Only there are styles.
     layout: bool,
@@ -251,9 +249,6 @@ impl<'a> Parser<'a> {
     fn ident(&mut self) -> Option<Span> {
         if self.kind() == K::Word {
             Some(self.bump())
-        } else if self.at("`") {
-            self.splice();
-            None
         } else {
             self.error("P003", "Expected a name");
             None
@@ -285,7 +280,6 @@ impl<'a> Parser<'a> {
                 | "as"
                 | "with"
                 | "ref"
-                | "quote"
         )
     }
     fn declaration_name(&mut self) -> Option<Span> {
@@ -438,21 +432,13 @@ impl<'a> Parser<'a> {
         self.loops = loops;
     }
     fn file(&mut self) {
-        for header in ["version", "layout", "loose", "namespace"] {
+        for header in ["layout", "loose", "namespace"] {
             if !self.at(header) {
                 continue;
             }
             let m = self.mark();
             self.bump();
             match header {
-                "version" => {
-                    if self.kind() == K::Decimal {
-                        self.bump();
-                    } else {
-                        self.error("P004", "Expected a schema revision");
-                    }
-                    self.eat(";");
-                }
                 "layout" => {
                     self.layout = true;
                     self.eat(";");

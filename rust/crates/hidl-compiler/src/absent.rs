@@ -10,12 +10,8 @@ const STRUCT_METHOD: &str =
 const STRUCT_BASE: &str = "A struct can't build on another type. Write the fields in it.";
 const COMPUTED: &str = "Members that are computed aren't there yet. Write a function";
 const STATIC: &str = "Members without an instance aren't there yet. Write it outside of the class.";
-const MACRO: &str = "Macros and generators aren't there yet. `comptime` works out a value before the program runs.";
-const MIGRATION: &str = "Bringing old data up to date with `migrate` isn't there yet.";
 const TRANSLATION: &str = "Texts in several languages aren't there yet. Write the text itself.";
-const PANEL: &str = "A script for a layout isn't there yet. A layout reads the scene by itself.";
 const BINDING: &str = "`<=>` ties a part of a layout to a value. In a script, write `name: value`.";
-const CURVE: &str = "Curves and gradients as values aren't there yet. Work it out in a function.";
 const MEMBERSHIP: &str = "`in` only stands in a `for`. Asking whether something is in a list, a map, a text or a \
                           range isn't there yet.";
 
@@ -56,14 +52,8 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                     found.push(site(span).error("T020", text));
                 }
             }
-            N::Macro | N::Generator | N::Generate | N::MacroCall => found.push(site(node.span).error("T020", MACRO)),
-            N::Migration => found.push(site(node.span).error("T020", MIGRATION)),
             N::Location => found.push(site(node.span).error("T020", TRANSLATION)),
-            N::Panel => found.push(site(node.name.unwrap_or(node.span)).error("T020", PANEL)),
             N::Binding => found.push(site(node.span).error("T010", BINDING)),
-            N::Curve => found.push(site(node.span).error("T020", CURVE)),
-            // `gradient(0x1a1030 at 0%, …)`
-            N::Argument if node.children.len() > 1 => found.push(site(node.span).error("T020", CURVE)),
             N::Switch => found.extend(uncovered(files, ast, node).map(|(span, text)| site(span).error("T006", text))),
             N::Binary if text(ast, node.operator) == "in" => {
                 found.push(site(node.operator.unwrap()).error("T020", MEMBERSHIP));

@@ -29,8 +29,6 @@ impl Rng {
             "if ",
             "else ",
             "in ",
-            "quote ",
-            "macro ",
             "@preview ",
             "comptime ",
             "switch ",

@@ -1793,7 +1793,6 @@ fn semantic_symbol(
         N::Interface => "interface",
         N::Enum => "enum",
         N::Shape | N::Union => "struct",
-        N::Panel => "component",
         N::Type | N::Style => "type",
         N::TypeParameter => "typeParameter",
         N::Variant => "enumMember",
@@ -1878,10 +1877,6 @@ fn is_keyword(s: &str) -> bool {
             | "false"
             | "null"
             | "comptime"
-            | "macro"
-            | "generator"
-            | "generate"
-            | "quote"
             | "table"
             | "layout"
             | "expects"

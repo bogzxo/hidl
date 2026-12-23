@@ -29,15 +29,12 @@ pub(crate) fn declaration(kind: N) -> bool {
             | N::Var
             | N::Const
             | N::Function
-            | N::Macro
-            | N::Generator
             | N::Class
             | N::Interface
             | N::Enum
             | N::Union
             | N::Style
             | N::Shape
-            | N::Panel
     )
 }
 

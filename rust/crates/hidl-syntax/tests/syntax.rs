@@ -180,12 +180,6 @@ fn layout_staging_and_syntactic_faults() {
     assert_eq!(root.kind, N::Layout);
     assert_eq!(ast.nodes[root.children[0]].kind, N::Annotation);
     assert_eq!(ast.nodes[root.children[1]].kind, N::Construction);
-    let staged = clean(
-        "macro func twice(e: Syntax.Expr): Syntax.Expr { quote { `e + `e } } generator kinds(sheet: path): list<Syntax.Decl> { [] } enum Kind = generate kinds(sheet); let four = twice!(2);",
-    );
-    for kind in [N::Quote, N::Splice, N::MacroCall, N::Generator, N::Generate] {
-        assert!(staged.nodes.iter().any(|n| n.kind == kind), "{kind:?}");
-    }
     for (src, code) in [
         ("let if = 1;", "P003"),
         ("layout\npanel a {} panel b {}", "P004"),
@@ -213,11 +207,8 @@ fn required_elements_and_relation_boundaries() {
         "let x: func int = 1;",
         "let (a) = pair;",
         "let [] = items;",
-        "let x = curve();",
         "let x = match value {};",
         "let x = a in b in c;",
-        "macro func emit() {}",
-        "generator items() {}",
     ] {
         assert!(
             parse(src, FULL).errors.iter().any(|e| e.code == "P003"),

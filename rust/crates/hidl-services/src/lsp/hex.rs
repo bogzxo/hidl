@@ -118,7 +118,6 @@ pub const HEX_METHODS: &[&str] = &[
     "hidl/liveValues",
     "hidl/executionHeatmap",
     "hidl/blame",
-    "hidl/expandMacro",
     "hidl/migrate",
     "hidl/updateKnowledge",
 ];
@@ -676,7 +675,6 @@ impl LspServer {
             "hidl/liveValues" => self.req_hex_live_values(params),
             "hidl/executionHeatmap" => self.req_hex_execution_heatmap(params),
             "hidl/blame" => self.req_hex_blame(params),
-            "hidl/expandMacro" => self.req_hex_expand_macro(params),
             _ => return None,
         })
     }
@@ -948,39 +946,6 @@ impl LspServer {
             out.insert("blame", b);
         } else {
             out.insert("blame", Json::Null);
-        }
-        Ok(out)
-    }
-
-    fn req_hex_expand_macro(&mut self, params: &Json) -> Result<Json, HexError> {
-        let (uri, path) = self.hex_doc(params)?;
-        let pos = params
-            .get("position")
-            .and_then(parse_position)
-            .ok_or_else(|| HexError::invalid("missing position"))?;
-        let expanded = self
-            .analysis
-            .expand_macro(&path, pos)
-            .map_err(|e| HexError::invalid(format!("{e:?}")))?;
-        let mut out = Json::object();
-        out.insert("uri", Json::from(uri));
-        if let Some(exp) = expanded {
-            let mut o = Json::object();
-            o.insert("name", Json::from(exp.name));
-            o.insert("expandedSource", Json::from(exp.expanded_source));
-            o.insert(
-                "members",
-                Json::array(exp.members.into_iter().map(Json::from).collect()),
-            );
-            if let Some(origin) = exp.origin_path {
-                o.insert("originPath", Json::from(origin));
-            }
-            if let Some(line) = exp.origin_line {
-                o.insert("originLine", Json::Int(line as i64));
-            }
-            out.insert("expansion", o);
-        } else {
-            out.insert("expansion", Json::Null);
         }
         Ok(out)
     }

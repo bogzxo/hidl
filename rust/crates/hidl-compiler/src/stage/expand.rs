@@ -182,7 +182,7 @@ impl<E: Evaluator> Expansion<'_, E> {
             }
         }
         match n.kind {
-            N::Annotation | N::Quote | N::Macro => return Ok(()),
+            N::Annotation => return Ok(()),
             N::Name if !check && self.text(span) == "debug" => {
                 if let Some(value) = self.context.values.get("debug") {
                     self.edits.push((span, value.literal()));
@@ -363,9 +363,6 @@ impl<E: Evaluator> Expansion<'_, E> {
                 }) {
                     return Ok(());
                 }
-                if n.kind == N::Quote {
-                    return Ok(());
-                }
                 if n.kind == N::Name && self.text(span) == "compile_error" {
                     return Err(error(
                         self.path,
@@ -470,28 +467,15 @@ impl<E: Evaluator> Expansion<'_, E> {
         let mut edits = vec![];
         let mut available = self.limits.bytes.saturating_sub(out.len());
         let ast = self.ast;
-        let quote_spans: Vec<Span> = ast
-            .nodes
-            .iter()
-            .filter(|node| {
-                node.kind == N::Quote
-                    && node.span.start >= span.start
-                    && node.span.end <= span.end
-            })
-            .map(|node| node.span)
-            .collect();
         for t in ast.tokens_in(span) {
             if t.kind != TokenKind::Word {
                 continue;
             }
-            let in_quote = quote_spans
-                .iter()
-                .any(|qs| t.span.start >= qs.start && t.span.end <= qs.end);
             match self.text(t.span) {
-                "comptime" if !in_quote => edits.push((t.span, "        ".into())),
-                "const" if !in_quote => edits.push((t.span, "let  ".into())),
-                "compile_error" if !in_quote => edits.push((t.span, "core.stage.fail".into())),
-                "await" | "ffi" if !in_quote => {
+                "comptime" => edits.push((t.span, "        ".into())),
+                "const" => edits.push((t.span, "let  ".into())),
+                "compile_error" => edits.push((t.span, "core.stage.fail".into())),
+                "await" | "ffi" => {
                     return Err(error(
                         self.path,
                         t.span,

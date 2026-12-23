@@ -641,13 +641,6 @@ impl LspServer {
                 })
                 .collect();
         }
-        if let Some(refs) = obj.get("gitRefs").and_then(Json::as_array) {
-            knowledge.git_refs = refs
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_owned)
-                .collect();
-        }
         self.analysis.set_knowledge(knowledge);
 
         if let Some(ev) = obj.get("runtimeEvidence").and_then(Json::as_object) {

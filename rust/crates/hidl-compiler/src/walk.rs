@@ -216,16 +216,6 @@ pub(crate) fn resolve_file(
                     }
                 }
             }
-            N::Panel => {
-                for &c in &n.children {
-                    let m = &file.ast.nodes[c];
-                    if m.kind == N::Function
-                        && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
-                    {
-                        implicit.insert(s.to_owned());
-                    }
-                }
-            }
             N::Event => {
                 if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
                     implicit.insert(s.to_owned());
@@ -496,7 +486,7 @@ impl Walk<'_, '_> {
             let binding = &self.frames[slot.frame].slots[slot.index];
             self.errors.push(packages::denied(site, binding));
             return;
-        } else if matches!(self.file.ast.nodes[node].kind, N::Name | N::Splice)
+        } else if matches!(self.file.ast.nodes[node].kind, N::Name)
             && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
         {
             Access::Builtin(t)
@@ -706,8 +696,6 @@ impl Walk<'_, '_> {
             | N::Project
             | N::Scene
             | N::Prefab
-            | N::Migration
-            | N::Generate
             | N::Annotation => {
                 self.deferred.push(self.site(n.span));
             }
@@ -718,7 +706,7 @@ impl Walk<'_, '_> {
                 }
                 self.children(children);
             }
-            N::Function | N::Lambda | N::Handler | N::Macro | N::Generator => self.function(id),
+            N::Function | N::Lambda | N::Handler => self.function(id),
             N::Reference
                 if n.span
                     .text(self.file.source)
@@ -795,21 +783,11 @@ impl Walk<'_, '_> {
                 self.jobs.push(Job::EndReceiver);
                 self.children(children);
             }
-            N::Name | N::Path | N::Splice => {
+            N::Name | N::Path => {
                 if let Some(s) = n.name {
                     self.lookup(id, s);
                 }
                 self.children(children);
-            }
-            N::Quote => {
-                let mut todo = children.to_vec();
-                while let Some(c) = todo.pop() {
-                    match ast.nodes[c].kind {
-                        N::Splice => self.jobs.push(Job::Visit(c)),
-                        N::Quote => {}
-                        _ => todo.extend(&ast.nodes[c].children),
-                    }
-                }
             }
             N::Property | N::Binding | N::Computed => {
                 for &c in children.iter().rev() {
@@ -829,7 +807,7 @@ impl Walk<'_, '_> {
             }
             N::Class => self.function(id),
             N::Contract if self.scoped_behaviour() => self.deferred.push(self.site(n.span)),
-            N::Shape | N::Interface | N::Panel | N::Extend | N::Union | N::Enum | N::Contract => {
+            N::Shape | N::Interface | N::Extend | N::Union | N::Enum | N::Contract => {
                 self.deferred.push(self.site(n.span));
                 self.receivers += 1;
                 self.jobs.push(Job::EndReceiver);

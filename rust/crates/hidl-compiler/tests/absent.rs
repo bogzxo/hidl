@@ -89,13 +89,8 @@ fn styles_and_spreads_are_for_layouts() {
 
 #[test]
 fn the_other_words_that_wait() {
-    says("macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "Macros");
-    says("migrate 2 -> 3 { new { a: 1 } }", "migrate 2 -> 3 { new { a: 1 } }", "`migrate` isn't there yet");
     says("let title = $menu.title;", "$menu.title", "Texts in several languages aren't there yet.");
-    says("partial panel menu { func open() { } }", "menu", "A layout reads the scene by itself.");
     says("class A { public: static func f(): int => 1; }", "f", "Members without an instance aren't there yet.");
-    says("let ease = curve(0: 0, 1: 1);", "curve(0: 0, 1: 1)", "Curves");
-    says("func f() { } let g = ref f;", "ref", "`ref` is not needed.");
 }
 
 #[test]
@@ -113,4 +108,16 @@ fn a_match_has_an_arm_for_every_case() {
     for arms in fine {
         assert_eq!(errors(&format!("{gears} {arms};"), TypingMode::Strict), [], "{arms}");
     }
+}
+
+#[test]
+fn what_was_dropped_says_what_to_write() {
+    says("macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "macro", "HIDL has no macros. Write a function");
+    says("generator kinds(sheet: path): list { }", "generator", "HIDL has no macros.");
+    says("migrate 2 -> 3 { new { a: 1 } }", "migrate", "Give a new field a value");
+    says("partial panel menu { func open() { } }", "partial", "A layout has no script of its own.");
+    says("version 3 let a = 1;", "version", "stands in 'project.hor'");
+    says("func f() { } let g = ref f;", "ref", "`ref` is not needed.");
+    says("let a = `hello`;", "`", "A text stands in double quotes");
+    says("func main() { println!(1); }", "!", "A function is called without '!'");
 }
