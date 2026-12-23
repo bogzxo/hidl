@@ -55,6 +55,8 @@ pub struct Missed {
     pub field: Option<(String, Site)>,
     /// Why the new fields have no value.
     pub fault: Option<Fault>,
+    /// What `field` has now in those objects, if there is such a value.
+    pub instead: Option<&'static str>,
 }
 #[derive(Debug, Default)]
 pub struct Report {
@@ -483,14 +485,18 @@ impl Vm {
         let steps = self.steps;
         for (object, renewal) in objects {
             let class = &program.classes()[renewal.class as usize].name;
-            let mut miss = |field: Option<&(String, Site)>, fault| {
+            let mut miss = |field: Option<&(String, Site)>, fault, instead| {
                 let same = |miss: &Missed| miss.class == *class && miss.field.as_ref() == field;
                 if !missed.iter().any(same) {
-                    missed.push(Missed { class: class.clone(), field: field.cloned(), fault });
+                    missed.push(Missed { class: class.clone(), field: field.cloned(), fault, instead });
                 }
             };
-            for field in &renewal.lacking {
-                miss(Some(field), None);
+            if !renewal.lacking.is_empty() {
+                let given = self.fill_in(object)?;
+                for field in &renewal.lacking {
+                    let instead = given.iter().find(|(name, _)| *name == field.0);
+                    miss(Some(field), None, instead.map(|&(_, text)| text));
+                }
             }
             let mut args = vec![Value::Null; renewal.arguments];
             for given in renewal.parameters.iter().filter_map(|(_, given)| *given) {
@@ -504,14 +510,58 @@ impl Vm {
                     self.catch_up(before, object, fresh)?;
                 }
                 _ => {
-                    miss(None, self.fault.take());
+                    miss(None, self.fault.take(), None);
                     self.forget_fault();
                     self.forget_fields(renewal.make);
+                    self.fill_in(object)?;
                 }
             }
             self.steps = steps;
         }
         Ok(missed)
+    }
+
+    /// Give the fields of `object` that have no value of their type yet an empty
+    /// one, so that the script can go on with it. Returns their names with what
+    /// they have now. There is none for an object of a class.
+    pub fn fill_in(&mut self, object: Handle<Object>) -> std::result::Result<Vec<(String, &'static str)>, Trap> {
+        use hidl_compiler::mir::Unit as U;
+        let tag = self.heap.object(object)?.variant_tag();
+        let class = tag.filter(|tag| tag & CLASS_TAG != 0).map(|tag| (tag & !CLASS_TAG) as usize);
+        let Some(class) = class.and_then(|class| self.program.classes().get(class)) else {
+            return Ok(vec![]);
+        };
+        let mut filled = vec![];
+        for (name, ty) in class.fields.clone() {
+            let held = self.heap.object(object)?.get(&name).cloned().unwrap_or(Value::Null);
+            if held != Value::Null || self.guard(&held, ty).is_ok() {
+                continue;
+            }
+            let (value, text) = match ty {
+                Type::Int => (Value::Int(0), "0"),
+                Type::F32 => (Value::F32(0.0), "0"),
+                Type::F64 => (Value::F64(0.0), "0"),
+                Type::Bool => (Value::Bool(false), "false"),
+                Type::Str => (Value::Text("".into()), "an empty text"),
+                Type::Vec2 => (Value::Vec2([0.0; 2]), "zeros"),
+                Type::Vec3 => (Value::Vec3([0.0; 3]), "zeros"),
+                Type::Vec4 => (Value::Vec4([0.0; 4].into()), "zeros"),
+                Type::Quat => (Value::Quat([0.0, 0.0, 0.0, 1.0].into()), "no rotation"),
+                Type::Measure(U::Frames) => (Value::Frames(0), "0"),
+                Type::Measure(U::Length | U::Px) => (Value::Px(0.0), "0"),
+                Type::Measure(U::Deg) => (Value::Degrees(0.0), "0"),
+                Type::Measure(U::Seconds) => (Value::Seconds(0.0), "0"),
+                Type::Measure(U::Ms) => (Value::Milliseconds(0.0), "0"),
+                Type::List(_) => (Value::List(self.heap.alloc_list()?), "an empty list"),
+                Type::Map(_) => (Value::Map(self.heap.alloc_map()?), "an empty map"),
+                _ => continue,
+            };
+            if self.guard(&value, ty).is_ok() {
+                self.heap.set_field(object, &name, value)?;
+                filled.push((name, text));
+            }
+        }
+        Ok(filled)
     }
 
     /// The new fields of a class could not be given to an object, so the next

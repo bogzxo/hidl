@@ -88,10 +88,14 @@ pub fn describe_reason(reason: &Reason) -> String {
 pub fn describe_missed(program: &hidl_compiler::bytecode::Program, missed: &reload::Missed) -> String {
     let class = &missed.class;
     let mut said = match &missed.field {
-        Some((name, _)) => format!(
-            "'{name}' of {class} needs a parameter, and a {class} doesn't keep those. The ones that exist go on without it"
-        ),
-        None => format!("the {class}s that exist go on without their new fields"),
+        Some((name, _)) => {
+            let there = match missed.instead {
+                Some(value) => format!("have {value} there"),
+                None => "go on without it".into(),
+            };
+            format!("'{name}' of {class} needs a parameter, and a {class} doesn't keep those. The ones that exist {there}")
+        }
+        None => format!("the {class}s that exist go on with empty new fields"),
     };
     let mut place = missed.field.as_ref().map(|(_, site)| *site);
     if let Some(fault) = &missed.fault {

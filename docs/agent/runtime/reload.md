@@ -58,12 +58,12 @@ compiler writes the constructor a second time, without the start values that
 the objects have already (`mir/renew.rs`). It takes a copy of the object, so
 `var half: int = this.count / 2` starts from the count of now. The parameters
 of a behaviour have their present values too. A start value that fails is
-reported with its line. The object goes on without it, and the next save tries
-it again.
+reported with its line. The field is empty until the next save tries it again:
+0, false, or an empty text, list or map. Only an object of a class stays null.
 
 `Vm::catch_up_all` does the same for the objects of plain classes. These don't
 keep their parameters. A new field that needs one without a default is
-reported and stays null in the objects that exist.
+reported and stays empty in the objects that exist.
 
 A routine that waited goes on in its old code. If it writes a field that has
 another type by now, the write fails and the field keeps its value. The host

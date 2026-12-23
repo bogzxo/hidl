@@ -308,8 +308,33 @@ fn a_field_that_needs_a_parameter_is_told() {
     let said = save(&mut vm, &more);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("match.hor:6: 'first' of Coin needs a parameter"), "{said:?}");
-    assert_eq!(save(&mut vm, &more.replace("return this.gold;", "return this.ok;")), Vec::<String>::new());
+    assert!(said[0].ends_with("The ones that exist have 0 there"), "{said:?}");
+    // A script can calculate with it, and an object made from now on has the parameter.
+    let more = more.replace("return this.gold;", "return this.ok + this.first;");
+    assert_eq!(save(&mut vm, &more), Vec::<String>::new());
     assert_eq!(tick(&mut vm), Value::Int(404));
+    let more = more.replace("return coins[0]", "coins[1] = Coin(9); return coins[0]");
+    assert_eq!(save(&mut vm, &more), Vec::<String>::new());
+    assert_eq!(tick(&mut vm), Value::Int(413));
+}
+
+#[test]
+fn a_new_field_without_its_parameter_is_empty_and_no_null() {
+    for profile in [Profile::Debug, Profile::Dev] {
+        let mut vm = image(PURSE, profile);
+        let fields = "var gold: int = worth;
+    var a: f32 = if worth > 1 { 1.5 } else { 2.5 };
+    var b: bool = worth > 1;
+    var c: text = if worth > 1 { \"a\" } else { \"b\" };
+    var d: list<int> = [worth];
+    var e: map<text, int> = { \"n\": worth };";
+        let sum = "this.d.push(3); this.e[\"k\"] = 4;
+        return this.d.len() * 10 + this.e[\"k\"] - 3 + (if this.b { 100 } else { 0 }) + this.c.len() + (if this.a == 0.0 { 0 } else { 5 });";
+        let more = PURSE.replace("var gold: int = worth;", fields).replace("return this.gold;", sum);
+        let said = save(&mut vm, &more);
+        assert_eq!(said.len(), 5, "{said:?}");
+        assert_eq!(tick(&mut vm), Value::Int(1111), "{:?}", vm.fault());
+    }
 }
 
 #[test]
@@ -322,6 +347,8 @@ fn a_start_value_that_fails_is_told_and_tried_again() {
     let said = save(&mut vm, &with("10 / (this.gold - 5)"));
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("match.hor:6: Division by zero: 10 / 0"), "{said:?}");
+    // The first coin has 0 there until then, 10 / (7 - 5) is what the other has.
+    assert_eq!(tick(&mut vm), Value::Int(5));
     assert_eq!(save(&mut vm, &with("10 / (this.gold - 4)")), Vec::<String>::new());
     assert_eq!(tick(&mut vm), Value::Int(1003));
 }
