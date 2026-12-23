@@ -35,6 +35,9 @@ const SOURCE: &str = r#"
     func member(): int { 26 + await Door(30fr).open() }
     func chosen(): int { let long = weigh(2) > 0; await (long ? 30fr : 1fr); 27 }
 
+    func until(frames: int): int { await wait(frames); 27 }
+    func long(time: s): int { await time; 27 }
+
     func result(): bool => is_null(await 30fr);
     func is_null(x: dynamic): bool => x == null;
     func protected(): int { let r = try await 30fr else 5; r == null ? 27 : 0 }
@@ -119,13 +122,28 @@ fn a_frame_count_or_duration_is_waited_for() {
     use TimerDelay::{Frames, Time};
     on_every_tier(|at, vm| {
         for name in [
-            "frames", "frames_call", "grouped", "variable", "sum", "anything", "item", "member",
-            "chosen", "protected", "protected_call",
+            "frames",
+            "frames_call",
+            "grouped",
+            "variable",
+            "sum",
+            "anything",
+            "item",
+            "member",
+            "chosen",
+            "protected",
+            "protected_call",
         ] {
             waits(at, vm, name, Frames(30), Value::Int(27));
         }
         for name in ["millis", "millis_call"] {
-            waits(at, vm, name, Time(Duration::from_millis(500)), Value::Int(27));
+            waits(
+                at,
+                vm,
+                name,
+                Time(Duration::from_millis(500)),
+                Value::Int(27),
+            );
         }
         for name in ["seconds", "seconds_call"] {
             waits(at, vm, name, Time(Duration::from_secs(2)), Value::Int(27));
@@ -145,5 +163,45 @@ fn an_await_that_has_nothing_to_wait_for_goes_on() {
         let reason = vm.fault().map(|f| f.reason.clone());
         assert_eq!(reason, Some(Reason::Invalid), "{at}");
         vm.abandon();
+    });
+}
+
+#[test]
+fn a_long_wait_keeps_its_moment_and_equal_ones_their_order() {
+    on_every_tier(|tier, vm| {
+        let start = |vm: &mut Vm, name: &str, arg: Value| {
+            let id = vm.program().lookup(PATH, name).unwrap();
+            match vm.call(id, &[arg]) {
+                Err(Trap::Suspended(h)) => h,
+                other => panic!("{tier}: {name} gave {other:?}"),
+            }
+        };
+        // More than 32 bits hold, and more than any game lasts.
+        let far = start(vm, "until", Value::Int(1 << 40));
+        let never = start(vm, "until", Value::Int(i64::MAX));
+        let days = start(vm, "long", Value::Seconds(1e6));
+        let late = start(vm, "until", Value::Int(3));
+        let soon = [(); 3].map(|()| start(vm, "until", Value::Int(2)));
+        let left = |vm: &Vm, h| vm.timer_delay(h).unwrap().unwrap();
+        assert_eq!(left(vm, far), TimerDelay::Frames(1 << 40), "{tier}");
+        assert_eq!(left(vm, never), TimerDelay::Frames(u64::MAX >> 2), "{tier}");
+        let day = TimerDelay::Time(Duration::from_secs(1_000_000));
+        assert_eq!(left(vm, days), day, "{tier}");
+        vm.cancel_suspension(soon[1]).unwrap();
+        vm.advance_timers(1, Duration::ZERO).unwrap();
+        assert_eq!(vm.ready_timers().count(), 0, "{tier}");
+        vm.advance_timers(2, Duration::ZERO).unwrap();
+        let ready: Vec<_> = vm.ready_timers().collect();
+        assert_eq!(ready, [soon[0], soon[2], late], "{tier}");
+        vm.advance_timers((1 << 40) - 3, Duration::from_secs(1_000_000))
+            .unwrap();
+        for h in vm.ready_timers().collect::<Vec<_>>() {
+            assert_eq!(vm.resume(h, Value::Null), Ok(Value::Int(27)), "{tier}");
+        }
+        assert_eq!(vm.ready_timers().count(), 0, "{tier}");
+        assert!(
+            matches!(vm.resume(never, Value::Null), Err(Trap::Busy)),
+            "{tier}"
+        );
     });
 }

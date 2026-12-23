@@ -141,7 +141,12 @@ impl Guest {
 
     /// Call the machine. `None` if a script stopped, which then has to
     /// [go on](Self::go_on) before the machine is called again.
+    ///
+    /// Nothing stops as long as the client did not [tell](Self::is_ready) where.
     pub fn call(&mut self, vm: &mut Vm, run: impl FnOnce(&mut Vm) -> Outcome) -> Option<Outcome> {
+        if !self.is_ready() {
+            return Some(run(vm));
+        }
         if !self.looks {
             self.adapter.stops.previous = None;
             self.adapter.stops.seen = None;

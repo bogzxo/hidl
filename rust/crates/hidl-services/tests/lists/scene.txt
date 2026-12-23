@@ -103,6 +103,7 @@ an entity in 3d
   Collider3D  [Struct]  component
   DirectionalLight3D  [Struct]  component
   GrassField3D  [Struct]  component
+  Joint3D  [Struct]  component
   LightProbeVolume3D  [Struct]  component
   Material3D  [Struct]  component
   NaniteMesh3D  [Struct]  component

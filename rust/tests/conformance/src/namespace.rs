@@ -62,7 +62,7 @@ pub fn check(c: &Case<'_>, inputs: &Inputs) -> (&'static str, Option<String>) {
                 span: anchor(support, c.fact("related").unwrap())
             }]
         );
-        assert!(!res.file_scopes[file].contains_key("secret"));
+        assert!(!res.file_scopes[file].get("secret").is_some());
         return ("resolve", None);
     }
     assert!(other.is_empty(), "{other:?}");
@@ -88,7 +88,7 @@ pub fn check(c: &Case<'_>, inputs: &Inputs) -> (&'static str, Option<String>) {
         (expected[1], moves),
         (root, support_file),
     ] {
-        let slot = res.file_scopes[file][name];
+        let slot = res.file_scopes[file].get(name).unwrap();
         assert_eq!(res.binding(slot).site.file, source);
         assert!(
             res.references

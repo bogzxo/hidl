@@ -1,6 +1,6 @@
 use crate::{
     Buffer, Cell, Closure, Coroutine, Frozen, Handle, List, Map, Object, Task, Text, Trap, Value,
-    arena::{Row, Slab, Slot, Table, fresh_branch},
+    arena::{Key, Row, Slab, Slot, Table, fresh_branch},
     buffer::{BufferData, BufferSlot},
     frozen::FrozenRef,
     known::{Known, KnownSlots},
@@ -16,9 +16,30 @@ pub struct Fields(
     pub(crate) Option<Text>,
     pub(crate) Option<u32>,
     pub(crate) Option<u32>,
-    /// See [`Heap::written`]. Zero says nothing. Not part of a snapshot's bytes.
+    /// See [`Heap::written`]. Zero says nothing. With [`WATCHED`] the next write
+    /// is noted. Not part of a snapshot's bytes.
     pub(crate) u64,
 );
+
+/// See [`Heap::watch`].
+const WATCHED: u64 = 1 << 63;
+
+/// Whether writing the one over the other changes nothing, not even the bits of
+/// a number. Says no where that is not quickly known.
+#[inline]
+fn same_bits(old: &Value, new: &Value) -> bool {
+    match (old, new) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Int(a), Value::Int(b)) => a == b,
+        (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+        (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
+        (Value::Vec2(a), Value::Vec2(b)) => a.map(f32::to_bits) == b.map(f32::to_bits),
+        (Value::Vec3(a), Value::Vec3(b)) => a.map(f32::to_bits) == b.map(f32::to_bits),
+        (Value::Text(a), Value::Text(b)) => a.shares_storage(b),
+        _ => false,
+    }
+}
 
 impl Fields {
     pub fn supplied(&self) -> usize {
@@ -95,6 +116,27 @@ pub(crate) struct Slabs {
     pub tasks: Slab<TaskHandleData>,
 }
 
+/// The object that stands for a case without payload wherever a script uses it.
+/// Compiled code reads this.
+#[doc(hidden)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SharedCase {
+    /// Slot and generation of its handle, or zero before the first use.
+    pub key: u64,
+    /// The branch of the handle.
+    pub branch: u64,
+}
+impl SharedCase {
+    #[inline]
+    pub(crate) fn handle(&self) -> Handle<Object> {
+        Handle::from_bits(self.key, self.branch as u32)
+    }
+    pub(crate) fn value(&self) -> Option<Value> {
+        (self.key != 0).then(|| Value::Object(self.handle()))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct State {
     pub table: Table,
@@ -116,6 +158,9 @@ pub(crate) struct State {
     pub gc_marks: Vec<bool>,
     pub gc_sweep_cursor: usize,
     pub compact_threshold: f32,
+    /// By tag, the one object of each case without payload. They are kept for as
+    /// long as the program runs, so compiled code may write one anywhere.
+    pub cases: Vec<SharedCase>,
 }
 
 /// Single-threaded script world. All reference stores pass through this API.
@@ -123,6 +168,9 @@ pub struct Heap {
     // Empty allocation only. No values, semantic state, or snapshot data.
     #[cfg(feature = "vm")]
     spare_lists: Vec<Vec<Value>>,
+    /// The same for a few longer ones, which loops over lists ask for.
+    #[cfg(feature = "vm")]
+    spare_long: Vec<Vec<Value>>,
     // Host-only addresses for compiled code, rebuilt on demand.
     pub(crate) known: KnownSlots,
     /// Names of literals in the script, by where the literal is, with the branch
@@ -136,10 +184,12 @@ pub struct Heap {
     /// The number of the last write to a field. It never goes back, not even
     /// when the state does.
     writes: u64,
+    touched: Vec<Key>,
     pub(crate) roots: crate::gc::Roots,
     pub(crate) managed: bool,
     pub(crate) world: u32,
     pub(crate) branch: u32,
+    cells_set: u64,
     pub(crate) state: State,
     // Host-only heap inspector telemetry (excluded from snapshot bytes).
     pub(crate) alloc_site_line: u32,
@@ -160,6 +210,13 @@ pub struct Heap {
 
 /// Pending script output a host has not drained yet, at most.
 pub const OUTPUT_LIMIT: usize = 1 << 20;
+
+/// Up to this capacity the buffer of a list is kept for the next one.
+#[cfg(feature = "vm")]
+const SHORT_LIST: usize = 8;
+/// How many longer buffers are kept, and up to which capacity.
+#[cfg(feature = "vm")]
+const LONG_LISTS: (usize, usize) = (4, 4096);
 
 fn values_bytes(values: &[Value]) -> Result<usize, Trap> {
     values.iter().try_fold(size_of_val(values), |size, value| {
@@ -198,6 +255,9 @@ macro_rules! fields_api {
                 return Err(Trap::ReadOnlyRecord);
             }
             if let Some(index) = fields.index(name) {
+                if same_bits(&fields.0[index].1, &value) {
+                    return Ok(());
+                }
                 let used = self.adjust(fields.0[index].1.extra(), value.extra())?;
                 // A replaced method: calls through the class tag assume the
                 // declared ones, so this instance is looked up by name now.
@@ -222,7 +282,9 @@ macro_rules! fields_api {
                 self.state.used = used;
             }
             self.write_barrier(handle.key.slot, &value);
-            self.state.slabs.$slab[row].data.4 = self.next_write();
+            let write = self.next_write();
+            let before = std::mem::replace(&mut self.state.slabs.$slab[row].data.4, write);
+            self.touch(before, handle.key);
             Ok(())
         }
 
@@ -242,7 +304,8 @@ macro_rules! fields_api {
             let (_, value) = fields.0.remove(index);
             // The slots moved.
             fields.3 = None;
-            fields.4 = 0;
+            let before = std::mem::take(&mut fields.4);
+            self.touch(before, handle.key);
             self.known.forget(handle.key.slot);
             self.state.used -= size_of::<(Text, Value)>() + value.extra();
             Ok(Some(value))
@@ -315,12 +378,16 @@ impl Heap {
             literals: vec![],
             era: world,
             // Room for a day of writes before the numbers of the next heap.
-            writes: u64::from(world) << 36,
+            writes: (u64::from(world) << 36) & !WATCHED,
+            touched: vec![],
             roots: Default::default(),
             managed: false,
             #[cfg(feature = "vm")]
             spare_lists: vec![],
+            #[cfg(feature = "vm")]
+            spare_long: vec![],
             branch: world,
+            cells_set: 0,
             state: State {
                 table: Table::default(),
                 slabs: Slabs::default(),
@@ -338,6 +405,7 @@ impl Heap {
                 gc_phase: crate::gc::GcPhase::Idle,
                 gc_step_budget: crate::gc::DEFAULT_OLD_GC_BUDGET,
                 gc_worklist: Vec::new(),
+                cases: Vec::new(),
                 gc_marks: Vec::new(),
                 gc_sweep_cursor: 0,
                 compact_threshold: 0.5,
@@ -526,6 +594,9 @@ impl Heap {
         if matches!(old, Value::Closure(_)) {
             return Err(value);
         }
+        if same_bits(old, &value) {
+            return Ok(());
+        }
         let Ok(used) = self.adjust(old.extra(), value.extra()) else {
             return Err(value);
         };
@@ -533,7 +604,8 @@ impl Heap {
         let write = self.next_write();
         let fields = &mut self.state.slabs.objects[row].data;
         fields.0[slot].1 = value;
-        fields.4 = write;
+        let before = std::mem::replace(&mut fields.4, write);
+        self.touch(before, h.key);
         self.state.used = used;
         Ok(())
     }
@@ -673,9 +745,17 @@ impl Heap {
         self.writes
     }
 
+    /// Note a write to an object whose number was `before`.
+    #[inline]
+    fn touch(&mut self, before: u64, key: Key) {
+        if before & WATCHED != 0 {
+            self.touched.push(key);
+        }
+    }
+
     /// A number that is another one after every change to a field of `obj`, so a
-    /// host that remembers it knows whether a script wrote there. It says
-    /// nothing about objects the fields refer to. `None` for instances of
+    /// host that remembers it knows whether a script wrote there. A write of the
+    /// value a field has may leave it. It says nothing about objects the fields refer to. `None` for instances of
     /// classes and for records, which compiled code writes without a trace.
     pub fn written(&mut self, obj: Handle<Object>) -> Option<u64> {
         let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
@@ -688,7 +768,47 @@ impl Heap {
             self.state.slabs.objects[row].data.4 = write;
             return Some(write);
         }
-        Some(fields.4)
+        Some(fields.4 & !WATCHED)
+    }
+
+    /// [`Self::written`], and the next change to a field of `obj` is told by
+    /// [`Self::take_touched`], so a host with many objects needs to look only at
+    /// those. `None` for what has no number, which nothing is told about. A
+    /// restored heap tells nothing about what it was before.
+    pub fn watch(&mut self, obj: Handle<Object>) -> Option<u64> {
+        let write = self.written(obj)?;
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        // Without copying a page that a snapshot shares.
+        if self.state.slabs.objects[row].data.4 & WATCHED == 0 {
+            self.state.slabs.objects[row].data.4 |= WATCHED;
+        }
+        Some(write)
+    }
+
+    /// Whether the next change to a field of `obj` will be told.
+    pub fn is_watched(&self, obj: Handle<Object>) -> bool {
+        let row = self.state.table.lookup(Kind::Object, obj.key);
+        row.is_ok_and(|row| self.state.slabs.objects[row].data.4 & WATCHED != 0)
+    }
+
+    /// The handle slots of the objects that changed since they were last watched,
+    /// some of them maybe more than once.
+    pub fn take_touched(&mut self, mut tell: impl FnMut(u32)) {
+        let mut touched = std::mem::take(&mut self.touched);
+        for key in touched.drain(..) {
+            let row = self.state.table.lookup(Kind::Object, key);
+            let watched = |row: usize| self.state.slabs.objects[row].data.4 & WATCHED != 0;
+            // Whoever watches it again has seen the change.
+            if !row.is_ok_and(watched) {
+                tell(key.slot);
+            }
+        }
+        self.touched = touched;
+    }
+
+    /// Which timeline this is. Another one after every [`Self::restore`].
+    pub fn timeline(&self) -> u32 {
+        self.branch
     }
 
     /// Resolve a field's positional slot index on an object so subsequent
@@ -722,17 +842,43 @@ impl Heap {
             return Err(Trap::ReadOnlyRecord);
         }
         let old = fields.0.get(slot).ok_or(Trap::OutOfBounds)?;
+        if same_bits(&old.1, &value) {
+            return Ok(());
+        }
         let used = self.adjust(old.1.extra(), value.extra())?;
         let is_ref = value.is_reference();
         let write = self.next_write();
         let fields = &mut self.state.slabs.objects[row].data;
         fields.0[slot].1 = value.clone();
-        fields.4 = write;
+        let before = std::mem::replace(&mut fields.4, write);
+        self.touch(before, obj.key);
         self.state.used = used;
         if is_ref {
             self.write_barrier(obj.key.slot, &value);
         }
         Ok(())
+    }
+
+    /// [`Self::set_slot`] if the field there has this name, or else the value
+    /// back.
+    #[inline]
+    pub fn set_slot_named(
+        &mut self,
+        obj: Handle<Object>,
+        slot: usize,
+        name: &str,
+        value: Value,
+    ) -> Result<Option<Value>, Trap> {
+        let row = self.state.table.lookup(Kind::Object, obj.key)?;
+        match self.state.slabs.objects[row].data.0.get(slot) {
+            Some((key, old)) if key.as_str() == name => {
+                if same_bits(old, &value) {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(Some(value)),
+        }
+        self.set_slot(obj, slot, value).map(|()| None)
     }
 
     /// Pre-allocate an object with `count` positional slots initialized to `Value::Null`.
@@ -795,6 +941,12 @@ impl Heap {
         Some(&mut self.state.slabs.objects[row].data.0)
     }
 
+    #[doc(hidden)]
+    #[inline]
+    pub fn is_object(&self, handle: Handle<Object>) -> bool {
+        self.state.table.lookup(Kind::Object, handle.key).is_ok()
+    }
+
     /// [`Self::tagged_slots`], which compiled code finds in the table of
     /// [`Self::known_slots`] from now on.
     #[doc(hidden)]
@@ -827,6 +979,20 @@ impl Heap {
     #[doc(hidden)]
     pub fn known_slots(&mut self) -> (*const Known, usize) {
         self.known.table(self.state.table.slots.len())
+    }
+
+    /// Use this object for its case from now on, and keep it.
+    #[cfg(feature = "vm")]
+    pub(crate) fn share_case(&mut self, tag: u32, case: Handle<Object>) {
+        let (key, branch) = case.to_bits();
+        self.state.cases[tag as usize] = SharedCase {
+            key,
+            branch: branch.into(),
+        };
+        // A collection that is on its way asked for the roots before.
+        if let Some(mark) = self.state.gc_marks.get_mut(case.key.slot as usize) {
+            *mark = true;
+        }
     }
 
     /// Allocate a sealed record in one step.
@@ -873,7 +1039,10 @@ impl Heap {
     #[inline]
     pub fn set_variant_tag(&mut self, obj: Handle<Object>, tag: u32) -> Result<(), Trap> {
         let row = self.state.table.lookup(Kind::Object, obj.key)?;
-        self.state.slabs.objects[row].data.3 = Some(tag);
+        let fields = &mut self.state.slabs.objects[row].data;
+        fields.3 = Some(tag);
+        let before = std::mem::take(&mut fields.4);
+        self.touch(before, obj.key);
         self.known.forget(obj.key.slot);
         Ok(())
     }
@@ -967,6 +1136,43 @@ impl Heap {
         self.allocate(Kind::List, |s| &mut s.lists, values, bytes)
     }
 
+    /// A list with the elements another one has now.
+    #[cfg(feature = "vm")]
+    pub(crate) fn list_copy(&mut self, handle: Handle<List>) -> Result<Handle<List>, Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        let items = &self.state.slabs.lists[row].data;
+        let spare = if items.len() > SHORT_LIST {
+            &mut self.spare_long
+        } else {
+            &mut self.spare_lists
+        };
+        let mut values = spare.pop().unwrap_or_default();
+        values.try_reserve_exact(items.len())?;
+        // One walk for all three, with a short way for what lists mostly hold.
+        let table = &self.state.table;
+        let (mut stale, mut extra) = (false, 0usize);
+        values.extend(items.iter().map(|item| match item {
+            Value::Object(h) => {
+                stale |= table.lookup(Kind::Object, h.key).is_err();
+                Value::Object(*h)
+            }
+            Value::Int(v) => Value::Int(*v),
+            Value::F32(v) => Value::F32(*v),
+            _ => {
+                stale |= self.validate(item).is_err();
+                extra = extra.saturating_add(item.extra());
+                item.clone()
+            }
+        }));
+        if stale {
+            return Err(Trap::StaleHandle);
+        }
+        let bytes = size_of_val(items.as_slice())
+            .checked_add(extra)
+            .ok_or(Trap::HeapLimit)?;
+        self.allocate(Kind::List, |s| &mut s.lists, values, bytes)
+    }
+
     #[cfg(feature = "vm-stats")]
     pub(crate) fn list_capacity(&self, handle: Handle<List>) -> usize {
         let row = self
@@ -1043,7 +1249,18 @@ impl Heap {
         Ok(&self.state.slabs.cells[row].data)
     }
 
+    /// Change the content of a cell from outside.
     pub fn set_cell(&mut self, handle: Handle<Cell>, value: Value) -> Result<(), Trap> {
+        self.cells_set += 1;
+        self.write_cell(handle, value)
+    }
+    /// How often something else than a script changed a cell.
+    #[cfg(feature = "vm")]
+    pub(crate) fn cells_set(&self) -> u64 {
+        self.cells_set
+    }
+
+    pub(crate) fn write_cell(&mut self, handle: Handle<Cell>, value: Value) -> Result<(), Trap> {
         let row = self.state.table.lookup(Kind::Cell, handle.key)?;
         self.validate(&value)?;
         self.state.used = self.adjust(self.state.slabs.cells[row].data.extra(), value.extra())?;
@@ -1116,6 +1333,21 @@ impl Heap {
         self.allocate(Kind::Coroutine, |s| &mut s.coroutines, data, extra)
     }
 
+    /// End a coroutine and give its stack.
+    #[cfg(feature = "vm")]
+    pub(crate) fn take_coroutine(
+        &mut self,
+        handle: Handle<Coroutine>,
+    ) -> Result<Vec<Value>, Trap> {
+        let row = self.state.table.lookup(Kind::Coroutine, handle.key)?;
+        let stack = &self.state.slabs.coroutines[row].data.stack;
+        let used = self.adjust(values_bytes(stack)?, 0)?;
+        let stack = std::mem::take(&mut self.state.slabs.coroutines[row].data.stack);
+        self.state.used = used;
+        self.remove_row(Kind::Coroutine, row)?;
+        Ok(stack)
+    }
+
     pub fn coroutine(&self, handle: Handle<Coroutine>) -> Result<&CoroutineData, Trap> {
         let row = self.state.table.lookup(Kind::Coroutine, handle.key)?;
         Ok(&self.state.slabs.coroutines[row].data)
@@ -1171,6 +1403,11 @@ impl Heap {
         Ok(&self.state.slabs.tasks[row].data)
     }
 
+    /// Every task a script may still hold.
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = &TaskHandleData> {
+        self.state.slabs.tasks.live()
+    }
+
     /// Reset this worker isolate's local heap cleanly for the next task (C2).
     #[cfg(feature = "vm")]
     pub(crate) fn reset_for_task(&mut self) {
@@ -1188,13 +1425,17 @@ impl Heap {
         self.state.remembered_bits.clear();
         self.state.gc_phase = crate::gc::GcPhase::Idle;
         self.state.gc_worklist.clear();
+        self.state.cases.clear();
         self.state.gc_marks.clear();
         self.state.gc_sweep_cursor = 0;
         self.output.clear();
         self.output_dropped = 0;
         self.alloc_counts_by_line.clear();
         #[cfg(feature = "vm")]
-        self.spare_lists.clear();
+        {
+            self.spare_lists.clear();
+            self.spare_long.clear();
+        }
     }
 
     /// Reclaim a row without tracing. Only a host or collector may do this.
@@ -1239,17 +1480,30 @@ impl Heap {
             }
             Kind::Map => table.remove(&mut slabs.maps, row),
             Kind::List => {
-                #[cfg(feature = "vm")]
+                let values = &mut slabs.lists[row].data;
+                if bytes == size_of::<Row<Vec<Value>>>() + size_of_val(values.as_slice()) {
+                    // No element owns anything, so there is nothing to drop.
+                    values.drain(..).for_each(std::mem::forget);
+                }
                 // Reuse a bounded batch of short literal buffers between
                 // sweeps. The largest batch holds at most 1/16 of the cap
                 // in element storage, even right after a high-survival pass.
-                if (1..=8).contains(&slabs.lists[row].data.capacity())
-                    && self.spare_lists.len() < (self.state.limit / 2048).min(32768)
-                    && self.spare_lists.try_reserve(1).is_ok()
+                #[cfg(feature = "vm")]
                 {
-                    let values = &mut slabs.lists[row].data;
-                    values.clear();
-                    self.spare_lists.push(std::mem::take(values));
+                    let capacity = values.capacity();
+                    let (spare, most) = if capacity <= SHORT_LIST {
+                        let most = (self.state.limit / 2048).min(32768);
+                        (&mut self.spare_lists, most)
+                    } else {
+                        (&mut self.spare_long, LONG_LISTS.0)
+                    };
+                    if (1..=LONG_LISTS.1).contains(&capacity)
+                        && spare.len() < most
+                        && spare.try_reserve(1).is_ok()
+                    {
+                        values.clear();
+                        spare.push(std::mem::take(values));
+                    }
                 }
                 table.remove(&mut slabs.lists, row)
             }

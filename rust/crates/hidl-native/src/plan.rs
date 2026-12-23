@@ -346,7 +346,6 @@ impl Layouts {
     pub fn words(&self, ty: Ty) -> usize {
         match ty {
             Ty::Enum(e) => 1 + self.enums[e as usize].as_ref().map_or(0, |e| e.words),
-            Ty::Vec(2) => 1,
             ty => words(ty),
         }
     }
@@ -418,11 +417,11 @@ pub struct FnPlan {
     pub shown: BTreeSet<Value>,
 }
 /// Words of a value in a signature.
-fn words(ty: Ty) -> usize {
+pub fn words(ty: Ty) -> usize {
     match ty {
         Ty::Buf(_) | Ty::List(_) => 4,
         Ty::Class(_) | Ty::Record(_) => 3,
-        Ty::Vec(_) | Ty::Quat => 2,
+        Ty::Vec(3..) | Ty::Quat => 2,
         Ty::Mat4 => 8,
         Ty::Enum(_) => 1 + ENUM_WORDS,
         _ => 1,
@@ -434,9 +433,9 @@ pub struct ModulePlan {
     pub functions: BTreeMap<FnId, FnPlan>,
     pub rejected: BTreeMap<FnId, String>,
     pub uses_core: bool,
-    /// Whether compiled code counts steps and hands frames over instead of
-    /// reporting a fault, which every profile but Release needs.
-    pub exits: bool,
+    /// Whether compiled code counts the instructions it runs and looks at the
+    /// budget, which every profile but Release does.
+    pub steps: bool,
     /// What compiles of the functions that end in the interpreter, see
     /// [`crate::leaves`].
     pub bodies: BTreeMap<FnId, Function>,
@@ -463,10 +462,6 @@ struct Shared<'a> {
     constants: Vec<Option<Op>>,
     /// Cells written after creation, by cell.
     written: Vec<bool>,
-    /// See [`ModulePlan::exits`].
-    exits: bool,
-    /// Functions that may await something.
-    suspends: Vec<bool>,
     /// The cell holding `this`, for each constructor.
     receiver: BTreeMap<FnId, hidl_compiler::mir::Cell>,
     awaits: Awaits,
@@ -501,20 +496,14 @@ impl ModulePlan {
         let layouts = Layouts::new(program);
         let makings = mir.functions.iter();
         let makings = makings.filter_map(|(id, f)| Some((id, Making::of(mir, &layouts, f)?)));
-        let exits = program.profile() != Profile::Release;
-        let bodies = match exits {
-            true => crate::leaves::bodies(mir),
-            false => BTreeMap::new(),
-        };
+        let bodies = crate::leaves::bodies(mir);
         let shared = Shared {
             mir,
             program,
-            exits,
             makings: makings.collect(),
             layouts,
             constants: constants(mir),
             written,
-            suspends: suspends(mir),
             receiver,
             awaits: Awaits::new(program),
             enclosed: enclosed(mir),
@@ -628,12 +617,10 @@ impl ModulePlan {
             .filter(|&id| shared.captures_receiver(id))
             .collect();
         let mut joins = BTreeMap::new();
-        if exits {
-            for (join, plan) in shared.joins(&functions) {
-                let id = FnId((mir.functions.len() + joins.len()) as u32);
-                functions.insert(id, plan);
-                joins.insert(id, join);
-            }
+        for (join, plan) in shared.joins(&functions) {
+            let id = FnId((mir.functions.len() + joins.len()) as u32);
+            functions.insert(id, plan);
+            joins.insert(id, join);
         }
         let uses_core = functions
             .values()
@@ -645,7 +632,7 @@ impl ModulePlan {
             functions,
             rejected,
             uses_core,
-            exits,
+            steps: program.profile() != Profile::Release,
             bodies,
             joins,
             blocks: None,
@@ -737,73 +724,6 @@ fn constants(mir: &Module) -> Vec<Option<Op>> {
             })
         })
         .collect()
-}
-
-/// Whether running a function can reach an `await`. A callee nothing is known
-/// about counts, because an interpreter called by compiled code must return.
-fn suspends(mir: &Module) -> Vec<bool> {
-    let mut out = vec![false; mir.functions.len()];
-    let mut edges: Vec<Vec<FnId>> = vec![Vec::new(); mir.functions.len()];
-    for (id, f) in mir.functions.iter() {
-        for inst in f.insts.values() {
-            match &inst.op {
-                Op::Yield | Op::TryYield => out[id.0 as usize] = true,
-                Op::CallStatic { target } => edges[id.0 as usize].push(*target),
-                Op::Call | Op::CallDyn => match callee(mir, f, inst.args[0]) {
-                    Callee::Known(t) => edges[id.0 as usize].push(t),
-                    Callee::Core => {}
-                    Callee::Unknown => out[id.0 as usize] = true,
-                },
-                _ => {}
-            }
-        }
-    }
-    loop {
-        let mut changed = false;
-        for i in 0..out.len() {
-            if !out[i] && edges[i].iter().any(|t| out[t.0 as usize]) {
-                out[i] = true;
-                changed = true;
-            }
-        }
-        if !changed {
-            return out;
-        }
-    }
-}
-enum Callee {
-    Known(FnId),
-    Core,
-    Unknown,
-}
-fn callee(mir: &Module, f: &Function, v: Value) -> Callee {
-    let mut v = v;
-    let mut through_member = None;
-    loop {
-        let Def::Inst(def) = f.values[v].def else {
-            break;
-        };
-        let inst = &f.insts[def];
-        match &inst.op {
-            Op::Function(t) => return Callee::Known(*t),
-            Op::Core => return Callee::Core,
-            Op::Box | Op::Literal(..) | Op::Copy => v = inst.args[0],
-            Op::Member(name) => {
-                through_member = Some(name);
-                v = inst.args[0];
-            }
-            _ => break,
-        }
-    }
-    if let (Some(name), MirType::Class(c)) = (through_member, f.values[v].ty)
-        && let Some((_, m)) = mir.classes[c as usize]
-            .methods
-            .iter()
-            .find(|(n, _)| n == name)
-    {
-        return Callee::Known(*m);
-    }
-    Callee::Unknown
 }
 
 fn describe(kind: &Kind) -> String {
@@ -932,7 +852,7 @@ impl ModulePlan {
     }
     /// Steps of all instructions of `f` and of the calls that do not look at
     /// the budget themselves.
-    pub fn steps(&self, mir: &Module, me: &FnPlan, f: &Function) -> u32 {
+    pub fn length(&self, mir: &Module, me: &FnPlan, f: &Function) -> u32 {
         let calls = f.insts.values().filter_map(|inst| match inst.op {
             // A method that is called directly does not look either.
             Op::Call | Op::CallDyn => match me.kinds[inst.args[0].0 as usize] {
@@ -978,8 +898,8 @@ impl ModulePlan {
                 end.term.edges().iter().any(|e| place(e.target) <= Some(i))
             });
             let known = me.calls.iter().all(|c| self.bounds.contains_key(c));
-            let steps = self.steps(program.mir(), me, f);
-            if self.exits
+            let steps = self.length(program.mir(), me, f);
+            if self.steps
                 && !self.joins.contains_key(&id)
                 && !loops
                 && !me.foreign && known && steps <= BOUND_LIMIT {
@@ -1492,13 +1412,6 @@ impl Shared<'_> {
             }
             return Ok(kind.clone());
         }
-        let suspends = match plan.wild {
-            true => self.awaits.function(target),
-            false => self.suspends[target.0 as usize],
-        };
-        if suspends && !self.exits {
-            return Err(format!("call to {}, which may await", g.name));
-        }
         match self.declared(plan, g.result) {
             Kind::Unknown(_) => Err(format!("untyped result of interpreted {}", g.name)),
             kind => Ok(kind),
@@ -1524,7 +1437,7 @@ impl Shared<'_> {
             Def::Param(..) => unreachable!("the result of an instruction"),
         };
         // The end of a body of [`crate::leaves`].
-        if self.exits && inst.op == crate::leaves::END {
+        if inst.op == crate::leaves::END {
             let kinds = inst.args.iter().map(|v| &plan.kinds[v.0 as usize]);
             for kind in kinds {
                 if let Kind::Unknown(why) = kind {
@@ -1533,7 +1446,7 @@ impl Shared<'_> {
             }
             return Ok((Kind::Never, false));
         }
-        if self.exits && inst.op == Op::Yield {
+        if inst.op == Op::Yield {
             return Ok((plan.kinds[inst.args[0].0 as usize].clone(), false));
         }
         let making = plan.making.as_ref();
@@ -1616,9 +1529,6 @@ impl Shared<'_> {
             Op::Call | Op::CallDyn => {
                 if inst.args.len() > hidl_runtime::vm::native::NATIVE_ARGS {
                     return Err("a call with too many arguments".into());
-                }
-                if !self.exits && self.awaits.call(self.program, f, inst) {
-                    return Err("a call that may await".into());
                 }
             }
             _ => {}

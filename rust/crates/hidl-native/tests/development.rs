@@ -1,7 +1,7 @@
 //! A program compiled while it runs: the code arrives between two calls, goes
 //! with a reload and stays through a rewind, and nobody can tell from what the
 //! script does.
-use hidl_compiler::{Module, Profile, Program, compile, resolve};
+use hidl_compiler::{Module, Profile, Program, compile, gameplay::Lifecycle, resolve};
 use hidl_native::Compiler;
 use hidl_runtime::vm::{NativeCompiler, NativeTier};
 use hidl_runtime::{Value, Vm};
@@ -78,6 +78,69 @@ fn a_reload_is_compiled_again() {
 }
 
 #[test]
+fn hooks_of_many_instances_follow_a_reload_and_a_rewind() {
+    const SOURCE: &str = "
+var all = [];
+func keep(mover) { all.push(mover); }
+behaviour Mover(speed: f32 = 2.0) {
+    var x: f32 = 0.0;
+    var turns: int = 0;
+    on fixed_tick(dt) { this.x += speed * dt; this.turns += 1; }
+}";
+    let mut seen = Vec::new();
+    for compiled in [false, true] {
+        let mut vm = Vm::from_shared_arc(program(SOURCE), Default::default()).unwrap();
+        if compiled {
+            vm.compile_with(Arc::new(Compiler));
+            assert!(vm.await_native(LONG));
+        }
+        let mut instances = Vec::new();
+        vm.initialize().unwrap();
+        for i in 0..50 {
+            let maker = vm.program().gameplay().behaviours[0].constructor;
+            let h = vm.spawn_behaviour(maker, &[Value::F32(i as f32)], &[]);
+            let keep = vm.program().lookup("a.hor", "keep").unwrap();
+            vm.call(keep, &[Value::Object(h.unwrap())]).unwrap();
+            instances.push(h.unwrap());
+        }
+        let mut out = Vec::new();
+        let mut tick = |vm: &mut Vm| {
+            let (hook, args) = (Lifecycle::FixedTick, [Value::F32(0.5)]);
+            let (count, last) = vm.call_lifecycle_each(&instances, hook, &args, &mut |_| None);
+            assert_eq!((count, last), (50, Ok(Value::Null)));
+            let field = |&h, name| vm.heap().object(h).unwrap().get(name).cloned();
+            let all = instances.iter().map(|h| (field(h, "x"), field(h, "turns")));
+            out.push((all.collect::<Vec<_>>(), vm.steps()));
+            vm.finish_tick().unwrap();
+        };
+        vm.finish_tick().unwrap();
+        tick(&mut vm);
+        let before = vm.checkpoint().unwrap();
+        tick(&mut vm);
+        let changed = SOURCE.replace("+= 1", "+= 10");
+        let sources = [Module {
+            path: "a.hor",
+            source: &changed,
+        }];
+        let change = vm.prepare_reload("a.hor", &resolve(&sources)).unwrap();
+        vm.apply_reload(change).unwrap();
+        tick(&mut vm);
+        assert!(!compiled || vm.await_native(LONG));
+        tick(&mut vm);
+        vm.restore(&before).unwrap();
+        assert!(!compiled || vm.await_native(LONG));
+        tick(&mut vm);
+        let turns = |i: usize| out[i].0[7].1.clone();
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(turns),
+            [1, 2, 12, 22, 2].map(|n| Some(Value::Int(n)))
+        );
+        seen.push(out);
+    }
+    assert_eq!(seen[0], seen[1]);
+}
+
+#[test]
 fn a_rewind_keeps_the_code() {
     let mut vm = machine();
     let before = vm.checkpoint().unwrap();
@@ -143,13 +206,30 @@ fn replaced_code_is_unmapped() {
 /// until the code that does it is there.
 #[test]
 fn counts_are_those_of_the_interpreter() {
-    let mut plain = machine();
-    let mut vm = machine();
+    same_counts([machine(), machine()]);
+    let sources = [Module {
+        path: "a.hor",
+        source: SOURCE,
+    }];
+    let program = Arc::new(compile(&sources, Profile::Release));
+    same_counts([(); 2].map(|()| {
+        let mut vm = Vm::from_shared_arc(program.clone(), Default::default()).unwrap();
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        vm
+    }));
+}
+fn same_counts([mut plain, mut vm]: [Vm; 2]) {
     vm.compile_with(Arc::new(Compiler));
     assert!(vm.await_native(LONG));
     let same = |vm: &mut Vm, plain: &mut Vm| {
         for n in [3, 700] {
-            assert_eq!(call(vm, "main", n), call(plain, "main", n));
+            let (seen, expected) = (call(vm, "main", n), call(plain, "main", n));
+            assert_eq!(seen.0, expected.0);
+            // Compiled code of Release leaves them out.
+            if vm.program().profile() == Profile::Dev {
+                assert_eq!(seen.1, expected.1);
+            }
         }
         assert_eq!(vm.line_execution_counts(), plain.line_execution_counts());
     };
@@ -209,24 +289,4 @@ fn a_reload_goes_on_counting() {
     }
     assert!(machines[1].has_native());
     assert_eq!(seen[0], seen[1]);
-}
-
-/// Release has no code that counts, so the interpreter does it.
-#[test]
-fn release_counts_in_the_interpreter() {
-    let sources = [Module {
-        path: "a.hor",
-        source: SOURCE,
-    }];
-    let program = Arc::new(compile(&sources, Profile::Release));
-    let mut vm = Vm::from_shared_arc(program, Default::default()).unwrap();
-    vm.initialize().unwrap();
-    vm.compile_with(Arc::new(Compiler));
-    assert!(vm.await_native(LONG));
-    vm.enable_counters();
-    assert!(!vm.await_native(LONG));
-    call(&mut vm, "main", 100);
-    assert!(!vm.line_execution_counts().is_empty());
-    vm.disable_counters();
-    assert!(vm.has_native());
 }

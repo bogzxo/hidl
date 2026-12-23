@@ -260,6 +260,9 @@ PrototypeBlock3D
   sides  [Field]  int
   thickness  [Field]  float
   opening  [Field]  vec4
+  opening_back  [Field]  vec4
+  opening_left  [Field]  vec4
+  opening_right  [Field]  vec4
   angle  [Field]  float
   radius  [Field]  float
   csg  [Field]  choice
@@ -369,7 +372,7 @@ GrassField3D
   reach  [Field]  float
   root  [Field]  color
   tip  [Field]  color
-  painted  [Field]  string
+  painted  [Field]  text
   enabled  [Field]  bool
 
 Camera3D
@@ -386,6 +389,21 @@ SpringArm3D
   layer  [Field]  layers
   return_speed  [Field]  float
   late_look  [Field]  bool
+  enabled  [Field]  bool
+
+Joint3D
+  kind  [Field]  choice
+  to  [Field]  text
+  anchor  [Field]  vec3
+  axis  [Field]  vec3
+  limited  [Field]  bool
+  min  [Field]  float
+  max  [Field]  float
+  motor_speed  [Field]  float
+  motor_force  [Field]  float
+  spring  [Field]  float
+  damping  [Field]  float
+  collide  [Field]  bool
   enabled  [Field]  bool
 
 RigidBody3D

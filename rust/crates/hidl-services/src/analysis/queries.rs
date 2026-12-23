@@ -444,21 +444,35 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
         .get(file_dir)
         .copied()
         .unwrap_or(hidl_compiler::TypingMode::Loose);
-    resolve_scripts(db, *ws, selected, |resolved, paths| match resolved {
-        Err(errors) => Model::errors(errors),
-        Ok(res) => semantic::extract(db, file, res, paths, typing_mode),
+    with_packages(db, *ws, selected, |packages, paths, effects| {
+        let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
+        // Only this script is looked into, of the others what they declare.
+        let mut linked = match packages::Linked::for_editor(packages, parsed, effects) {
+            Err(errors) => {
+                let files = ws.files(db);
+                let error = |e| manifest_error(db, files, e);
+                return Model::errors(errors.into_iter().map(error).collect());
+            }
+            Ok(linked) => linked,
+        };
+        let own = paths.iter().find(|&(_, &f)| f == file);
+        let own = own.and_then(|(path, _)| linked.position(path));
+        own.map_or_else(Model::default, |own| {
+            semantic::extract(db, file, linked.file(own), paths, typing_mode)
+        })
     })
 }
 
-/// Resolves these scripts of packages together. `then` also gets the file each path of the
-/// resolution belongs to.
-fn resolve_scripts<R>(
+/// The packages these scripts are in, the file each path in them belongs to, and what the host of
+/// the game adds.
+fn with_packages<R>(
     db: &dyn Db,
     ws: Workspace,
     scripts: &[Source],
     then: impl FnOnce(
-        std::result::Result<&hidl_compiler::Resolution<'_>, Vec<Diagnostic>>,
+        &[Package<'_, '_>],
         &BTreeMap<String, Source>,
+        &[&'static str],
     ) -> R,
 ) -> R {
     let dirs = ws.roots(db);
@@ -490,14 +504,7 @@ fn resolve_scripts<R>(
         })
         .collect::<Vec<_>>();
     let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, ws));
-    let parsed = |p: &str| map.get(p).map(|&f| parse(db, f));
-    match packages::resolve_packages_cached_with_effects(&entries, parsed, names) {
-        Err(errors) => {
-            let error = |e| manifest_error(db, ws.files(db), e);
-            then(Err(errors.into_iter().map(error).collect()), &map)
-        }
-        Ok(res) => then(Ok(&res), &map),
-    }
+    then(&entries, &map, names)
 }
 
 /// Whether a file is a script of a package, which can use the others without an import.
@@ -515,8 +522,10 @@ fn links_of_packages(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Links> {
     }
     let files = ws.files(db).values().copied();
     let scripts: Vec<Source> = files.filter(|&f| is_script_of_package(db, ws, f)).collect();
-    resolve_scripts(db, ws, &scripts, |resolved, paths| {
-        resolved.map_or_else(|_| BTreeMap::new(), |res| semantic::links(db, res, paths))
+    with_packages(db, ws, &scripts, |packages, paths, effects| {
+        let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
+        packages::resolve_packages_cached_with_effects(packages, parsed, effects)
+            .map_or_else(|_| BTreeMap::new(), |res| semantic::links(db, &res, paths))
     })
 }
 

@@ -28,13 +28,10 @@ pub struct Checkpoint {
     suspended: Vec<Suspension>,
     timer_frames: u64,
     timer_nanos: u64,
-    timer_deadlines: BTreeMap<u32, (u32, u64)>,
-    frame_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    duration_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    timer_keys: BTreeMap<u32, (u32, u64, u64)>,
+    frame_timers: timers::Queue,
+    duration_timers: timers::Queue,
     timer_seq: u64,
-    in_flight_tasks: Vec<crate::task::TaskDescriptor>,
-    task_replay_log: Vec<crate::task::TaskReplayEntry>,
+    tasks: known_tasks::SavedTasks,
     spawn_seq: u32,
     current_tick: u64,
     exports: Vec<Export>,
@@ -111,13 +108,10 @@ impl Vm {
             suspended: self.suspended.clone(),
             timer_frames: self.timer_frames,
             timer_nanos: self.timer_nanos,
-            timer_deadlines: self.timer_deadlines.clone(),
             frame_timers: self.frame_timers.clone(),
             duration_timers: self.duration_timers.clone(),
-            timer_keys: self.timer_keys.clone(),
             timer_seq: self.timer_seq,
-            in_flight_tasks: self.snapshot_in_flight_tasks(),
-            task_replay_log: self.concurrency.replay_log.clone(),
+            tasks: self.save_tasks(),
             spawn_seq: self.concurrency.spawn_seq,
             current_tick: self.concurrency.current_tick,
             exports,
@@ -146,7 +140,7 @@ impl Vm {
         if !self.same_world(checkpoint) {
             return Err(Trap::ForeignSnapshot);
         }
-        let mut restored = checkpoint.restore()?;
+        let mut restored = checkpoint.machine()?;
         // Heatmaps and allocation counts are host telemetry: they keep
         // accumulating across a scrub of the same program.
         if let Some(c) = self.counters.take()
@@ -157,13 +151,10 @@ impl Vm {
         // Preserve worker execution counts across scrubs of the same program.
         let worker_hits = std::mem::take(&mut self.concurrency.worker_hits);
         restored.concurrency.worker_hits = worker_hits;
-        // Preserve the full recorded replay log across a rewind so replay delivers
-        // every in-flight task on the exact same completion tick!
-        if !self.concurrency.replay_log.is_empty() {
-            restored.concurrency.replay_mode = Some(self.concurrency.replay_log.clone());
-        } else if self.concurrency.replay_mode.is_some() {
-            restored.concurrency.replay_mode = self.concurrency.replay_mode.clone();
-        }
+        restored.concurrency.worker_threads = self.concurrency.worker_threads;
+        restored.concurrency.artificial_delay = self.concurrency.artificial_delay;
+        restored.inherit_known_tasks(self);
+        restored.restart_tasks();
         restored.inherit_native(self);
         *self = restored;
         Ok(())
@@ -174,6 +165,12 @@ impl Checkpoint {
     /// Construct an independent active VM. Old handles remain valid only
     /// for the slots present in this checkpoint. New allocations diverge.
     pub fn restore(&self) -> Checked<Vm> {
+        let mut vm = self.machine()?;
+        vm.restart_tasks();
+        Ok(vm)
+    }
+
+    fn machine(&self) -> Checked<Vm> {
         let mut vm = Vm::from_shared_arc(self.program.clone(), self.limits)?;
         self.heap.install(&mut vm.heap);
         vm.unit_context = self.units;
@@ -183,32 +180,12 @@ impl Checkpoint {
         vm.suspended.clone_from(&self.suspended);
         vm.timer_frames = self.timer_frames;
         vm.timer_nanos = self.timer_nanos;
-        vm.timer_deadlines.clone_from(&self.timer_deadlines);
         vm.frame_timers.clone_from(&self.frame_timers);
         vm.duration_timers.clone_from(&self.duration_timers);
-        vm.timer_keys.clone_from(&self.timer_keys);
         vm.timer_seq = self.timer_seq;
         vm.concurrency.current_tick = self.current_tick;
         vm.concurrency.spawn_seq = self.spawn_seq;
-        vm.concurrency.replay_log.clone_from(&self.task_replay_log);
-        for desc in &self.in_flight_tasks {
-            vm.concurrency.tasks.insert(
-                desc.id,
-                crate::task::TaskRecord {
-                    id: desc.id,
-                    name: format!("inflight:{}:{}", desc.id.spawn_tick, desc.id.spawn_seq),
-                    descriptor: Some(desc.clone()),
-                    owner: desc.owner,
-                    cancel: Arc::new(AtomicBool::new(false)),
-                    deliver_after_tick: desc.deliver_after_tick,
-                    deadline_tick: desc.deadline_tick,
-                    deadline_nanos: desc.deadline_nanos,
-                    combinator: None,
-                    status: crate::task::TaskStatus::Running,
-                    delivered: false,
-                },
-            );
-        }
+        vm.load_tasks(&self.tasks);
         vm.initialized = self.initialized;
         vm.logs.clone_from(&self.logs);
         vm.last_collection = self.collection;
@@ -264,9 +241,9 @@ impl Checkpoint {
         &self.program
     }
 
-    /// In-flight worker task descriptors captured at this checkpoint.
-    pub fn in_flight_tasks(&self) -> &[crate::task::TaskDescriptor] {
-        &self.in_flight_tasks
+    /// Tasks that had not ended at this checkpoint.
+    pub fn in_flight_tasks(&self) -> Vec<crate::task::TaskDescriptor> {
+        self.tasks.in_flight()
     }
 
     /// Visit shared heap pages (see [`Snapshot::visit_pages`]).
@@ -312,15 +289,6 @@ impl Checkpoint {
         }
         out.u64(self.timer_frames);
         out.u64(self.timer_nanos);
-        if !self.timer_deadlines.is_empty() {
-            out.tag(b'T');
-            out.len(self.timer_deadlines.len());
-            for (&slot, &(kind, deadline)) in &self.timer_deadlines {
-                out.u32(slot);
-                out.u32(kind);
-                out.u64(deadline);
-            }
-        }
         out.len(self.globals.len());
         for value in &self.globals {
             out.tag(u8::from(value.is_some()));

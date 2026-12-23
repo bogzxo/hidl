@@ -76,6 +76,32 @@ step and continue, stale variable references, mutable captures, malformed
 framing, disconnect, termination and stop-on-entry. The two instruction
 tests and six standalone DAP sessions passed again on Windows x64.
 
+## A game that runs
+
+`hidl_debug::dap::Guest` is a session in a machine that belongs to somebody
+else. A game calls many functions in a tick, and any of them can stop.
+
+- `Vm::prepare_symbols` gives the running program its debug symbols, and
+  `Guest::new` begins the session. What waited before keeps running in the
+  program from before and shows no variables. Taking the symbols away again
+  ends it.
+- Nothing stops before `configurationDone`. `horizon-player --wait-for-debugger`
+  lets no tick begin until then, for 10 seconds at most or until the bridge
+  closes. A client that comes later finds a game that runs.
+- Every call goes through `call(vm, |vm| ..)`. `None` means it stopped. The
+  frames stay in the machine, and the host leaves its tick. `may_go_on` says
+  when a request let it go on, and `go_on` gives what the call returned.
+- `receive` takes a request, `take_messages` gives answers and events. Nothing
+  waits and nothing runs on another thread.
+- `resumes`, `finish_tick` and `relink` tell the session of a routine that goes
+  on, of the end of a tick, and of a program that changed or was put back.
+- A fault stops as an exception. Continue then hands the fault to the game.
+- Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
+  refused with a reason. The game has a history of its own.
+
+Horizon's `GameplayHost` keeps what is left of a stopped tick and does it later
+(`gameplay/host/stops.rs`). Functions without a breakpoint stay compiled.
+
 ## Client sequence
 
 1. Send `initialize` using one-based lines and columns, then `launch`

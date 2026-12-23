@@ -78,10 +78,13 @@ pub enum TaskStatus {
 }
 
 /// Per-task runtime record owned by the simulation VM.
+#[derive(Clone)]
 pub struct TaskRecord {
     pub id: TaskId,
     pub name: String,
     pub descriptor: Option<TaskDescriptor>,
+    /// The program its function belongs to.
+    pub program: Option<Arc<hidl_compiler::bytecode::Program>>,
     pub owner: Option<u64>,
     pub cancel: Arc<AtomicBool>,
     pub deliver_after_tick: u64,

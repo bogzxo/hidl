@@ -110,7 +110,7 @@ fn syntax(c: &Case<'_>) {
         } else {
             assert!(parsed.errors.is_empty(), "{} {:?}", c.id, parsed.errors);
         }
-        let tree = (parsed.ast.nodes, parsed.errors);
+        let tree = (parsed.ast.nodes.clone(), parsed.errors);
         if let Some(prev) = previous {
             assert_eq!(prev, tree, "{}", c.id);
         }

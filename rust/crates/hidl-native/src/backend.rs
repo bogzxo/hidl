@@ -36,14 +36,14 @@ use cranelift_codegen::ir::{
     types,
 };
 use cranelift_codegen::isa::CallConv;
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variable};
 use cranelift_module::{FuncId, Linkage, Module as CraneliftModule};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Edge, Element, FnId, Function, Inst, InstData, Module, Op,
     SpatialOp, Term, Type as MirType, Value,
 };
 use hidl_compiler::{Program, Site};
-use hidl_runtime::{Known, RECORD_TAG, vm::CLASS_TAG};
+use hidl_runtime::{Known, RECORD_TAG, SharedCase, vm::CLASS_TAG};
 use hidl_syntax::Span;
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
@@ -168,25 +168,41 @@ fn abi(ty: Ty, nullable: bool, plan: &ModulePlan, out: &mut Vec<ClifType>) {
     }
 }
 
+/// Results that travel in integer registers. ARM64 has six of them for a call,
+/// x86-64 eight.
+const INT_RESULTS: usize = 6;
+
+/// What a function gives back, status and steps first, as its values are.
+fn results(f: &FnPlan, plan: &ModulePlan) -> Vec<ClifType> {
+    let mut results = vec![types::I64; 1 + usize::from(plan.steps)];
+    if let Some((ty, nullable)) = f.result {
+        abi(ty, nullable, plan, &mut results);
+    }
+    results
+}
+/// [`results`] as they travel. The last words of a large one use float registers.
+fn carried(mut results: Vec<ClifType>) -> Vec<ClifType> {
+    let ints = results.iter().filter(|ty| ty.is_int()).count();
+    let words = results.iter_mut().rev().filter(|ty| **ty == types::I64);
+    words.take(ints.saturating_sub(INT_RESULTS)).for_each(|ty| *ty = types::F64);
+    results
+}
+
 fn signature<M: CraneliftModule>(module: &M, f: &FnPlan, plan: &ModulePlan) -> ir::Signature {
     let mut sig = module.make_signature();
     // Several results travel in registers.
     sig.call_conv = CallConv::Tail;
     let mut params = vec![PTR, types::I64];
-    // Steps so far, in and out.
-    let mut results = vec![types::I64];
-    if plan.exits {
+    if plan.steps {
+        // Steps so far, which the callee also gives back.
         params.push(types::I64);
-        results.push(types::I64);
     }
     for &ty in f.params.iter().chain(&f.captured) {
         abi(ty, false, plan, &mut params);
     }
-    if let Some((ty, nullable)) = f.result {
-        abi(ty, nullable, plan, &mut results);
-    }
     sig.params = params.into_iter().map(AbiParam::new).collect();
-    sig.returns = results.into_iter().map(AbiParam::new).collect();
+    let results = carried(results(f, plan)).into_iter();
+    sig.returns = results.map(AbiParam::new).collect();
     sig
 }
 
@@ -253,7 +269,7 @@ pub fn compile<M: CraneliftModule>(
     compile_as(module, program, false)
 }
 /// [`compile`], or the same with code that counts how often it enters each
-/// block. The profile has to have exits for that.
+/// block.
 pub fn compile_as<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
@@ -263,7 +279,8 @@ pub fn compile_as<M: CraneliftModule>(
         NativeError::Emit(format!("{what} {name}: {e}"))
     };
     let mut plan = ModulePlan::new(program);
-    plan.blocks = (counting && plan.exits).then(|| hidl_runtime::vm::block_offsets(program));
+    plan.blocks = counting.then(|| hidl_runtime::vm::block_offsets(program));
+    plan.steps |= counting;
     let order = call_order(&plan);
     plan.find_bounds(program, &order);
     let mir = program.mir();
@@ -453,7 +470,7 @@ fn lower_entry<M: CraneliftModule>(
     // Words are aligned for a word, not for a vector.
     let flags = MemFlagsData::trusted().with_aligned(false);
     let mut args = vec![cx, depth];
-    if plan.exits {
+    if plan.steps {
         args.push(b.ins().load(types::I64, flags, cx, field::STEPS));
     }
     let mut at = 0;
@@ -468,11 +485,11 @@ fn lower_entry<M: CraneliftModule>(
     let callee = module.declare_func_in_func(body, b.func);
     let call = b.ins().call(callee, &args);
     let results = b.inst_results(call).to_vec();
-    if plan.exits {
+    if plan.steps {
         b.ins().store(flags, results[1], cx, field::STEPS);
     }
     if let Some((ty, nullable)) = f.result {
-        let mut regs = &results[1 + usize::from(plan.exits)..];
+        let mut regs = &results[1 + usize::from(plan.steps)..];
         let mut at = 0;
         if nullable {
             let wide = b.ins().uextend(types::I64, regs[0]);
@@ -685,10 +702,15 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             simd: false,
         };
         let mut rest = &params[2..];
-        if plan.exits {
-            low.open_exits(rest[0]);
+        let mut steps = None;
+        if plan.steps {
+            steps = Some(rest[0]);
             rest = &rest[1..];
+        } else if low.join.is_some() {
+            // Whoever comes this way wants to know whether it went far.
+            steps = Some(low.context(types::I64, field::STEPS));
         }
+        low.open_exits(steps);
         low.paths = routes::find(f, me, &order, &me.shown, |i| low.passes(i));
         low.paths.named.retain(|&i| match &f.insts[i].op {
             Op::Effect(name) => mir.host_functions.contains(name),
@@ -757,6 +779,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let n = self.b.ins().load(types::I64, flags, counts, at);
         let n = self.b.ins().iadd(n, times);
         self.b.ins().store(flags, n, counts, at);
+    }
+    /// A result as the caller or the callee has it, see [`carried`].
+    fn carry(&mut self, v: V, ty: ClifType) -> V {
+        match self.b.func.dfg.value_type(v) == ty {
+            true => v,
+            false => self.b.ins().bitcast(ty, MemFlagsData::new(), v),
+        }
     }
     fn iconst(&mut self, n: i64) -> V {
         self.b.ins().iconst(types::I64, n)
@@ -1334,13 +1363,19 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             Term::Return(v) => {
                 let mut out = vec![self.iconst(0)];
-                out.extend(self.steps_so_far());
+                if self.plan.steps {
+                    out.extend(self.steps_so_far());
+                }
                 if let Some((ty, nullable)) = self.me.result {
                     let val = match v {
                         Some(v) => self.coerce(*v, ty, nullable, end.span),
                         None => self.null_of(ty, nullable),
                     };
                     self.flat(&val, &mut out);
+                }
+                for (at, v) in out.iter_mut().enumerate() {
+                    let ty = self.b.func.signature.returns[at].value_type;
+                    *v = self.carry(*v, ty);
                 }
                 self.close_window();
                 self.b.ins().return_(&out);
@@ -1862,9 +1897,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             return self.load_instance(ty, tag, [tag_region, region], base, offset, slow);
         }
         if let Ty::Enum(id) = ty
-            && let Some(cases) = self.bare_cases(id)
+            && let Some(cases) = self.cases_in_place(id)
         {
-            return self.load_case(ty, cases, [tag_region, region], base, offset, slow);
+            return self.load_case(ty, &cases, [tag_region, region], base, offset, slow);
         }
         let Some((tag, payload)) = inline_layout(ty) else {
             slow(self);
@@ -1990,38 +2025,46 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         .map(|field| self.b.ins().load(types::I64, flags, entry, field as i32));
         (key, branch, [known, kind, slots])
     }
-    /// The first tag of an enum whose tags follow each other, and which of them
-    /// have no payload, as bits. None without such a case.
-    fn bare_cases(&self, id: u32) -> Option<(u32, u64)> {
+    /// The first tag of an enum whose tags follow each other, and what each case
+    /// holds if compiled code can read all of that itself. None without such a
+    /// case.
+    fn cases_in_place(&self, id: u32) -> Option<(u32, Vec<Option<Vec<Ty>>>)> {
         let cases = &self.plan.layouts.enums[id as usize].as_ref()?.variants;
         let first = cases.first()?.tag;
         let follow = cases.iter().zip(first..).all(|(case, tag)| case.tag == tag);
-        let bare = cases
+        let plain = |ty: &Ty| inline_layout(*ty).is_some();
+        let held = cases
             .iter()
-            .enumerate()
-            .filter(|(_, c)| c.payload.is_empty());
-        let bits = bare.fold(0u64, |bits, (i, _)| bits | 1 << (i % 64));
-        (follow && cases.len() <= 64 && bits != 0).then_some((first, bits))
+            .map(|c| c.payload.iter().all(plain).then(|| c.payload.clone()));
+        let held: Vec<_> = held.collect();
+        (follow && held.iter().any(Option::is_some)).then_some((first, held))
     }
-    /// Read a case of an enum. One without payload is found in the table of
-    /// known slots, any other is up to `slow`.
+    /// Read a case of an enum that is in the table of known slots, together
+    /// with what it holds. Any other is up to `slow`.
     fn load_case(
         &mut self,
         ty: Ty,
-        (first, bare): (u32, u64),
+        (first, cases): &(u32, Vec<Option<Vec<Ty>>>),
         regions: [Region; 2],
         base: V,
         offset: i32,
         slow: impl FnOnce(&mut Self),
     ) -> Val {
-        let [look, near, fast, miss, join] = std::array::from_fn(|_| self.b.create_block());
+        let Ty::Enum(id) = ty else {
+            unreachable!("a case of an enum")
+        };
+        let offsets = &self.plan.layouts.enums[id as usize]
+            .as_ref()
+            .expect("planned enum")
+            .offsets;
+        let [look, near, bare, miss, join] = std::array::from_fn(|_| self.b.create_block());
         self.b.set_cold_block(miss);
         let mut regs = Vec::new();
         abi(ty, false, self.plan, &mut regs);
         for &reg in &regs {
             self.b.append_block_param(join, reg);
         }
-        let (key, branch, [known, kind, _]) = self.look_up(regions, base, offset, look, miss);
+        let (key, branch, [known, kind, slots]) = self.look_up(regions, base, offset, look, miss);
         let b = &mut self.b;
         let branch = b.ins().uextend(types::I64, branch);
         let of = b.ins().ireduce(types::I32, kind);
@@ -2030,22 +2073,50 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let foreign = b.ins().bxor(of, branch);
         let other = b.ins().bor(other, foreign);
         let tag = b.ins().ushr_imm_u(kind, 32);
-        let place = b.ins().iadd_imm_s(tag, -i64::from(first));
         b.ins().brif(other, miss, &[], near, &[]);
+
         b.switch_to_block(near);
-        let inside = b.ins().icmp_imm_u(IntCC::UnsignedLessThan, place, 64);
-        let bits = b.ins().iconst(types::I64, bare as i64);
-        let bit = b.ins().ushr(bits, place);
-        let bit = b.ins().band_imm_u(bit, 1);
-        let inside = b.ins().uextend(types::I64, inside);
-        let hit = b.ins().band(bit, inside);
-        b.ins().brif(hit, fast, &[], miss, &[]);
-        b.switch_to_block(fast);
-        let mut found = vec![BlockArg::Value(tag)];
-        for &reg in &regs[1..] {
-            found.push(BlockArg::Value(zero(b, reg)));
+        let place = b.ins().iadd_imm_s(tag, -i64::from(*first));
+        let none = b.ins().iconst(types::I64, 0);
+        let mut found = Lanes::from_elem(none, regs.len());
+        found[0] = tag;
+        let mut filled = Vec::new();
+        if cases.iter().all(|held| held.as_ref().is_some_and(Vec::is_empty)) {
+            let inside = b.ins().icmp_imm_u(IntCC::UnsignedLessThan, place, cases.len() as i64);
+            b.ins().brif(inside, bare, &[], miss, &[]);
+        } else {
+            let mut switch = Switch::new();
+            for (at, held) in cases.iter().enumerate() {
+                match held.as_deref() {
+                    Some([]) => switch.set_entry(at as u128, bare),
+                    Some(held) => {
+                        let block = b.create_block();
+                        switch.set_entry(at as u128, block);
+                        filled.push((block, held));
+                    }
+                    None => {}
+                }
+            }
+            switch.emit(b, place, miss);
         }
-        b.ins().jump(join, &found);
+        b.switch_to_block(bare);
+        let words: Vec<BlockArg> = found.iter().copied().map(BlockArg::Value).collect();
+        b.ins().jump(join, &words);
+        for (block, held) in filled {
+            self.b.switch_to_block(block);
+            let mut found = found.clone();
+            for ((at, &ty), offset) in held.iter().enumerate().zip(offsets) {
+                let (_, payload) = inline_layout(ty).expect("read in place");
+                let from = (at * SLOT + SLOT_VALUE) as i32 + payload;
+                let regs = self.payload_at(ty, Region::Record, slots, from);
+                let held = self.build(ty, false, &regs);
+                for (i, word) in self.payload_words(&held, ty).into_iter().enumerate() {
+                    found[1 + offset + i] = word;
+                }
+            }
+            let words: Vec<BlockArg> = found.iter().copied().map(BlockArg::Value).collect();
+            self.b.ins().jump(join, &words);
+        }
 
         self.b.switch_to_block(miss);
         slow(self);
@@ -2054,6 +2125,56 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.switch_to_block(join);
         let regs = self.b.block_params(join).to_vec();
         self.build(ty, false, &regs)
+    }
+    /// Put a case without payload where an object is. All of its uses share one
+    /// object that the machine keeps, so there is nothing to make or to tell
+    /// the collector. Before its first use, and for any other case, `slow` does
+    /// it.
+    fn store_case(
+        &mut self,
+        (first, count): (u32, usize),
+        tag: V,
+        [tag_region, region]: [Region; 2],
+        base: V,
+        offset: i32,
+        slow: impl FnOnce(&mut Self),
+    ) {
+        let [near, there, fast, miss, join] = std::array::from_fn(|_| self.b.create_block());
+        self.b.set_cold_block(miss);
+        let flags = self.flags(tag_region);
+        let own = self.b.ins().load(types::I8, flags, base, offset);
+        let object = i64::from(object_tag());
+        let hit = self.b.ins().icmp_imm_s(IntCC::Equal, own, object);
+        self.b.ins().brif(hit, near, &[], miss, &[]);
+
+        self.b.switch_to_block(near);
+        let place = self.b.ins().iadd_imm_s(tag, -i64::from(first));
+        let inside = self.b.ins().icmp_imm_u(IntCC::UnsignedLessThan, place, count as i64);
+        self.b.ins().brif(inside, there, &[], miss, &[]);
+
+        self.b.switch_to_block(there);
+        let flags = self.flags(Region::Known);
+        let table = self.b.ins().load(PTR, flags, self.cx, field::CASES);
+        let size = std::mem::size_of::<SharedCase>();
+        let at = self.b.ins().ishl_imm_u(tag, i64::from(size.trailing_zeros()));
+        let entry = self.b.ins().iadd(table, at);
+        let of = std::mem::offset_of!(SharedCase, key) as i32;
+        let key = self.b.ins().load(types::I64, flags, entry, of);
+        let of = std::mem::offset_of!(SharedCase, branch) as i32;
+        let branch = self.b.ins().load(types::I32, flags, entry, of);
+        self.b.ins().brif(key, fast, &[], miss, &[]);
+
+        self.b.switch_to_block(fast);
+        let flags = self.flags(region).with_aligned(false);
+        let at = offset + HANDLE as i32;
+        self.b.ins().store(flags, key, base, at);
+        self.b.ins().store(flags, branch, base, at + 8);
+        self.b.ins().jump(join, &[]);
+
+        self.b.switch_to_block(miss);
+        slow(self);
+        self.b.ins().jump(join, &[]);
+        self.b.switch_to_block(join);
     }
     /// Overwrite a `Value` in place when it already has the type.
     fn store_value(
@@ -2065,6 +2186,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         offset: i32,
         slow: impl FnOnce(&mut Self),
     ) {
+        if let Ty::Enum(id) = ty
+            && let Some((first, cases)) = self.cases_in_place(id)
+            && cases.iter().flatten().any(Vec::is_empty)
+        {
+            let place = (first, cases.len());
+            let tag = val.all()[0];
+            return self.store_case(place, tag, [tag_region, region], base, offset, slow);
+        }
         let Some((tag, payload)) = inline_layout(ty) else {
             slow(self);
             return;
@@ -2464,7 +2593,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn direct(&mut self, target: FnId, args: &[(Value, Ty)], extra: &[V], span: Span) -> Val {
         let next = self.b.ins().iadd_imm_s(self.depth, 1);
         let mut regs = vec![self.cx, next];
-        regs.extend(self.steps(1));
+        if self.plan.steps {
+            regs.extend(self.steps(1));
+        }
         for (i, &(a, ty)) in args.iter().enumerate() {
             let val = self.coerce(a, ty, false, span);
             self.flat(&val, &mut regs);
@@ -2492,12 +2623,18 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             .module
             .declare_func_in_func(self.ids[&target], self.b.func);
         let call = self.b.ins().call(callee, &regs);
-        let results = self.b.inst_results(call).to_vec();
+        let mut results = self.b.inst_results(call).to_vec();
         self.propagate(results[0]);
+        let types = self::results(&self.plan.functions[&target], self.plan);
+        for (v, ty) in results.iter_mut().zip(types) {
+            *v = self.carry(*v, ty);
+        }
         let mut values = &results[1..];
-        if self.plan.exits {
+        if self.plan.steps {
             self.set_steps(values[0]);
             values = &values[1..];
+        } else {
+            self.guess_steps();
         }
         match self.plan.functions[&target].result {
             Some((ty, nullable)) => self.build(ty, nullable, values),

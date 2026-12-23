@@ -1,4 +1,6 @@
 use super::*;
+use std::cell::RefCell;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
@@ -71,9 +73,12 @@ pub(super) fn register(
             let n = &f.ast.nodes[id];
             p.visibility.insert(slot, access(f, id));
             let owner = *ns.names.entry(key.clone()).or_insert(slot);
-            if owner != slot && !compatible(out, owner, slot) {
-                out.errors.push(names::duplicate(site, out.binding(owner)));
-                continue;
+            if owner != slot {
+                if !compatible(out, owner, slot) {
+                    out.errors.push(names::duplicate(site, out.binding(owner)));
+                    continue;
+                }
+                p.owners.insert(slot, owner);
             }
             p.parts.entry(owner).or_default().push(slot);
             if !matches!(
@@ -129,7 +134,111 @@ pub(super) fn register(
     }
 }
 
-type Targets = BTreeMap<(usize, NodeId), Slot>;
+/// What each node of the files that were read refers to.
+struct Targets {
+    files: Vec<Option<Vec<(NodeId, Slot)>>>,
+    /// The other files that somebody asked for.
+    missing: RefCell<BTreeSet<usize>>,
+}
+
+impl Targets {
+    fn new(out: &Resolution<'_>, read: &BTreeSet<usize>) -> Self {
+        let mut files = vec![None; out.files.len()];
+        for &file in read {
+            files[file] = Some(vec![]);
+        }
+        for r in &out.references {
+            if let (Some(slot), Some(file)) = (out.target(r), &mut files[r.site.file]) {
+                file.push((r.node, slot));
+            }
+        }
+        for file in files.iter_mut().flatten() {
+            // Of two for the same node the later one counts.
+            file.reverse();
+            file.sort_by_key(|&(node, _)| node);
+            file.dedup_by_key(|&mut (node, _)| node);
+        }
+        let missing = RefCell::default();
+        Self { files, missing }
+    }
+    fn get(&self, file: usize, node: NodeId) -> Option<Slot> {
+        let Some(known) = &self.files[file] else {
+            self.missing.borrow_mut().insert(file);
+            return None;
+        };
+        known
+            .binary_search_by_key(&node, |&(node, _)| node)
+            .ok()
+            .map(|i| known[i].1)
+    }
+}
+
+/// The types of bindings.
+struct Types<'a, 's> {
+    out: &'a Resolution<'s>,
+    p: &'a Project,
+    targets: &'a Targets,
+    /// Those that take their type from another binding.
+    known: BTreeMap<Slot, Option<Slot>>,
+}
+
+impl Types<'_, '_> {
+    /// The type of a binding, or the binding that has the same type.
+    fn step(&self, slot: Slot) -> Option<Result<Slot, Slot>> {
+        let Self {
+            out, p, targets, ..
+        } = self;
+        if slot.frame < out.files.len() && p.members.contains_key(&slot) {
+            return Some(Ok(slot));
+        }
+        let file = out.frames[slot.frame].file;
+        let nodes = &out.files[file].ast.nodes;
+        let n = &nodes[out.binding(slot).node];
+        let mut children = n.children.iter().map(|&i| &nodes[i]);
+        if let Some(ty) = children.find(|n| n.kind == N::Type)
+            && let Some(&path) = ty.children.first()
+            && let Some(s) = targets.get(file, path)
+        {
+            return Some(Ok(s));
+        }
+        if !names::variable(n.kind) {
+            return None;
+        }
+        let mut value = *n.children.last()?;
+        while matches!(nodes[value].kind, N::Call | N::Construction | N::Group)
+            && let Some(&first) = nodes[value].children.first()
+        {
+            value = first;
+        }
+        targets.get(file, value).map(Err)
+    }
+    fn of(&mut self, slot: Slot) -> Option<Slot> {
+        let mut end = match self.step(slot)? {
+            Ok(ty) => return Some(ty),
+            Err(next) => next,
+        };
+        // Follow aliases once per binding. Cycles have no inferred receiver.
+        let mut path = vec![slot];
+        let ty = loop {
+            if let Some(&ty) = self.known.get(&end) {
+                break ty;
+            }
+            if path.contains(&end) {
+                break None;
+            }
+            match self.step(end) {
+                Some(Err(next)) => {
+                    path.push(end);
+                    end = next;
+                }
+                Some(Ok(ty)) => break Some(ty),
+                None => break None,
+            }
+        };
+        self.known.extend(path.into_iter().map(|slot| (slot, ty)));
+        ty
+    }
+}
 
 fn signature(
     out: &Resolution<'_>,
@@ -146,7 +255,7 @@ fn signature(
             match nodes[c].kind {
                 N::Type | N::Parameter | N::TypeParameter => todo.push(c),
                 N::Path if nodes[i].kind == N::Type => {
-                    if let Some(&slot) = targets.get(&(file, c))
+                    if let Some(slot) = targets.get(file, c)
                         && p.visibility
                             .get(&slot)
                             .is_some_and(|&v| v != Visibility::Public)
@@ -190,99 +299,67 @@ fn check_access(
     }
 }
 
-pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
-    let targets: Targets = out
-        .references
-        .iter()
-        .filter_map(|r| out.target(r).map(|s| ((r.site.file, r.node), s)))
-        .collect();
+/// What is wrong in `files`, and which files have to be read besides those in `read` before that is certain.
+pub(super) fn check(
+    out: &Resolution<'_>,
+    p: &Project,
+    files: Range<usize>,
+    read: &BTreeSet<usize>,
+) -> (Vec<Diagnostic>, BTreeSet<usize>) {
+    let targets = Targets::new(out, read);
+    let mut declared = Types {
+        out,
+        p,
+        targets: &targets,
+        known: BTreeMap::new(),
+    };
     let mut errors = vec![];
-    let mut owners = BTreeMap::new();
-    for (&owner, parts) in &p.parts {
-        for &slot in parts {
-            let id = out.binding(slot).node;
-            if p.members.contains_key(&owner) {
-                owners.insert((slot.frame, id), owner);
-            }
-            if p.visibility[&slot] == Visibility::Public {
-                signature(out, p, &targets, slot.frame, id, &mut errors);
-            }
-        }
-        if p.visibility[&owner] == Visibility::Public
-            && let Some(members) = p.members.get(&owner)
-        {
-            for m in members
-                .values()
-                .filter(|m| m.visibility == Visibility::Public)
-            {
-                signature(out, p, &targets, m.site.file, m.node, &mut errors);
-            }
-        }
-    }
-    let mut declared = BTreeMap::new();
-    let mut aliases = BTreeMap::new();
-    for (frame, scope) in out.frames.iter().enumerate() {
-        let nodes = &out.files[scope.file].ast.nodes;
-        for (index, b) in scope.slots.iter().enumerate() {
-            let slot = Slot { frame, index };
-            if p.members.contains_key(&slot) {
-                declared.insert(slot, slot);
+    for file in files {
+        let f = &out.files[file];
+        let nodes = &f.ast.nodes;
+        // The types whose members are here, by the node that has them.
+        let mut owners = vec![];
+        for (index, b) in out.frames[file].slots.iter().enumerate() {
+            let slot = Slot { frame: file, index };
+            let owner = p.owners.get(&slot).copied().unwrap_or(slot);
+            let Some(&visibility) = p.visibility.get(&slot) else {
+                continue;
+            };
+            if !p.parts.contains_key(&owner) {
                 continue;
             }
-            let n = &nodes[b.node];
-            if let Some(ty) = n
-                .children
-                .iter()
-                .map(|&i| &nodes[i])
-                .find(|n| n.kind == N::Type)
-                && let Some(&path) = ty.children.first()
-                && let Some(&s) = targets.get(&(scope.file, path))
-            {
-                declared.insert(slot, s);
-            } else if names::variable(n.kind)
-                && let Some(&expr) = n.children.last()
-            {
-                let mut value = expr;
-                while matches!(nodes[value].kind, N::Call | N::Construction | N::Group)
-                    && !nodes[value].children.is_empty()
-                {
-                    value = nodes[value].children[0];
-                }
-                if let Some(&s) = targets.get(&(scope.file, value)) {
-                    aliases.insert(slot, s);
+            if visibility == Visibility::Public {
+                signature(out, p, &targets, file, b.node, &mut errors);
+            }
+            let Some(members) = p.members.get(&owner) else {
+                continue;
+            };
+            owners.push((b.node, owner));
+            if p.visibility[&owner] == Visibility::Public {
+                let here = members.values().filter(|m| m.site.file == file);
+                for m in here.filter(|m| m.visibility == Visibility::Public) {
+                    signature(out, p, &targets, file, m.node, &mut errors);
                 }
             }
         }
-    }
-    // Follow aliases once per binding. Cycles have no inferred receiver.
-    while let Some((slot, target)) = aliases.pop_first() {
-        let mut path = vec![slot];
-        let mut end = target;
-        while let Some(s) = aliases.remove(&end) {
-            path.push(end);
-            end = s;
-        }
-        if let Some(&ty) = declared.get(&end) {
-            for s in path {
-                declared.insert(s, ty);
-            }
-        }
-    }
-    for (file, f) in out.files.iter().enumerate() {
-        let nodes = &f.ast.nodes;
         let mut enclosing = vec![None; nodes.len()];
+        owners.sort_unstable();
         for (id, n) in nodes.iter().enumerate().rev() {
-            let owner = owners.get(&(file, id)).copied().or(enclosing[id]);
+            let own = owners
+                .pop_if(|&mut (node, _)| node == id)
+                .map(|(_, owner)| owner);
+            let owner = own.or(enclosing[id]);
             for &c in &n.children {
                 enclosing[c] = owner;
             }
         }
         let mut types = vec![None; nodes.len()];
+        let mut known = targets.files[file].iter().flatten().peekable();
         for (id, n) in nodes.iter().enumerate() {
-            types[id] = targets
-                .get(&(file, id))
-                .and_then(|s| declared.get(s))
-                .copied();
+            let target = known
+                .next_if(|&&(node, _)| node == id)
+                .map(|&(_, slot)| slot);
+            types[id] = target.and_then(|slot| declared.of(slot));
             if n.kind == N::Name && n.span.text(f.source) == Some("this") {
                 types[id] = enclosing[id];
             }
@@ -330,7 +407,7 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
                     }
                 }
             }
-            if n.kind != N::Member || targets.contains_key(&(file, id)) {
+            if n.kind != N::Member || target.is_some() {
                 continue;
             }
             let Some(owner) = types[n.children[0]] else {
@@ -358,9 +435,9 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
                 .find(|n| n.kind == N::Type)
                 && let Some(&path) = ty.children.first()
             {
-                types[id] = targets.get(&(member.site.file, path)).copied();
+                types[id] = targets.get(member.site.file, path);
             }
         }
     }
-    out.errors.extend(errors);
+    (errors, targets.missing.into_inner())
 }

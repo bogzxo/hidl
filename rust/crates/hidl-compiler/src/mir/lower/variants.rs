@@ -134,7 +134,7 @@ impl Body<'_, '_, '_> {
     }
 
     fn named_variant(&self, file: usize, ty: &str, name: &str) -> Option<Variant> {
-        let binding = self.cx.res.binding(*self.cx.res.file_scopes[file].get(ty)?);
+        let binding = self.cx.res.binding(self.cx.res.file_scopes[file].get(ty)?);
         self.variant_in(binding.site.file, binding.node, name)
     }
 
@@ -186,8 +186,8 @@ impl Body<'_, '_, '_> {
             return Some(case);
         }
         let mut found = self.cx.res.file_scopes[self.index]
-            .values()
-            .filter_map(|&slot| {
+            .iter()
+            .filter_map(|(_, slot)| {
                 let b = self.cx.res.binding(slot);
                 self.variant_in(b.site.file, b.node, path)
             });

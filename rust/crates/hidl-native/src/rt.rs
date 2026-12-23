@@ -16,6 +16,8 @@
 //! The host can write any value into a list a script typed, so compiled code
 //! compares the tag of every element it touches and never trusts the type.
 
+mod hooks;
+
 use crate::getters::{Getter, getter};
 use crate::making::Part;
 use crate::plan::{
@@ -27,10 +29,10 @@ use hidl_compiler::mir::{
 };
 use hidl_compiler::{Program, Site, bytecode::Reg};
 use hidl_runtime::{
-    Cell, Closure, Handle, Known, Object, RECORD_TAG, Text, Value, Vm,
+    Cell, Closure, Handle, Known, Object, RECORD_TAG, SharedCase, Text, Value, Vm,
     vm::{
         Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
-        spatial::reference,
+        hooks::HookCalls, spatial::reference,
     },
 };
 use smallvec::SmallVec;
@@ -64,8 +66,10 @@ pub struct JitContext {
     /// The heap's table of [`Known`] slots and the mask of its byte offsets.
     known: *const Known,
     known_mask: u64,
+    /// The cases without payload by tag, see [`Vm::shared_cases`].
+    cases: *const SharedCase,
     /// Instructions run so far, counted like the VM does, and how many may.
-    /// Compiled code only counts outside Release.
+    /// Release has no limit and counts little.
     steps: u64,
     step_limit: u64,
     /// Frames below the function an outgoing call leads to.
@@ -110,12 +114,15 @@ impl JitContext {
     fn charge(&self, vm: &mut Vm) {
         vm.charge(FnId((self.at >> 32) as u32), Inst(self.at as u32));
     }
-    /// Note where the table of known slots is. The heap may have replaced it
-    /// whenever anything but compiled code and its helpers ran.
+    /// Note where the table of known slots and that of the shared cases are.
+    /// Both may be other ones whenever anything but compiled code and its
+    /// helpers ran.
     fn find_known(&mut self) {
         // SAFETY: `vm` is the machine this call runs on, which nothing else
         // uses while compiled code or one of its helpers has control.
-        let (known, mask) = unsafe { &mut *self.vm }.heap_mut().known_slots();
+        let vm = unsafe { &mut *self.vm };
+        self.cases = vm.shared_cases();
+        let (known, mask) = vm.heap_mut().known_slots();
         self.known = known;
         self.known_mask = (mask * size_of::<Known>()) as u64;
     }
@@ -131,6 +138,7 @@ pub(crate) mod field {
     pub const EPOCH: i32 = offset_of!(JitContext, epoch) as i32;
     pub const KNOWN: i32 = offset_of!(JitContext, known) as i32;
     pub const KNOWN_MASK: i32 = offset_of!(JitContext, known_mask) as i32;
+    pub const CASES: i32 = offset_of!(JitContext, cases) as i32;
     pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
     pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
     pub const DEPTH: i32 = offset_of!(JitContext, depth) as i32;
@@ -191,8 +199,8 @@ pub(crate) fn object_tag() -> u8 {
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
-/// version 9 the debugger, version 10 the counts.
-pub const ABI_VERSION: u32 = 12;
+/// version 9 the debugger, version 10 the counts, version 13 the shared cases.
+pub const ABI_VERSION: u32 = 13;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -436,7 +444,7 @@ pub struct Tables {
     pub dynamics: Vec<Dynamic>,
     /// Indexed by the number passed to [`hidl_rt_route`].
     pub routes: Vec<Route>,
-    /// Indexed by the number passed to [`hidl_rt_exit`]. Release has none.
+    /// Indexed by the number passed to [`hidl_rt_exit`].
     pub exits: Vec<Exit>,
     pub exit_words: usize,
     pub uses_core: bool,
@@ -1185,45 +1193,10 @@ impl NativeCode {
                 }
             }
         }
-        let marker = 0u8;
-        let here = std::ptr::addr_of!(marker) as u64;
-        let depth = vm.depth() as u64;
-        let max_depth = vm.limits().depth as u64;
-        if depth >= max_depth {
+        let Some((mut context, outermost)) = self.context(vm, counts) else {
             return NativeOutcome::Declined;
-        }
-        let outermost = *vm.native_stack_limit() == 0;
-        if outermost {
-            *vm.native_stack_limit() = here.saturating_sub(STACK_BUDGET);
-        }
-        let stack_limit = *vm.native_stack_limit();
-        let mut context = JitContext {
-            max_depth,
-            stack_limit,
-            operands: [0; 2],
-            cancel: std::ptr::from_ref(vm.cancel_flag()).cast(),
-            globals: vm.global_slots().as_mut_ptr().cast(),
-            absent: ABSENT.as_ptr().cast(),
-            epoch: vm.next_epoch(),
-            known: std::ptr::null(),
-            known_mask: 0,
-            steps: vm.steps(),
-            step_limit: vm.step_limit(),
-            ready: vm.ready_flags().as_ptr().cast(),
-            attention: std::ptr::from_ref(vm.pause_flag()).cast(),
-            depth,
-            exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
-            bound: vm.method_words(BOUND * size_of::<Bound>() / 8).cast(),
-            counts,
-            at: 0,
-            words: [0; WORDS],
-            vm: std::ptr::from_mut(vm),
-            code: self,
-            raised: None,
-            failed: None,
-            passed: None,
         };
-        context.find_known();
+        let depth = context.depth;
         let buffer = words.as_mut_ptr();
         // SAFETY: `code` is the wrapper `backend::lower_entry` emitted with this
         // signature. It reads the words of the parameters written above, writes
@@ -1256,6 +1229,53 @@ impl NativeCode {
         }
     }
 
+    /// What compiled code gets to know about the machine, and whether nothing of
+    /// it runs yet. Then `Vm::native_stack_limit` has to become 0 again in the
+    /// end. Nothing if the call is too deep.
+    #[inline(always)]
+    fn context(&self, vm: &mut Vm, counts: *mut u64) -> Option<(JitContext, bool)> {
+        let marker = 0u8;
+        let here = std::ptr::addr_of!(marker) as u64;
+        let depth = vm.depth() as u64;
+        let max_depth = vm.limits().depth as u64;
+        if depth >= max_depth {
+            return None;
+        }
+        let outermost = *vm.native_stack_limit() == 0;
+        if outermost {
+            *vm.native_stack_limit() = here.saturating_sub(STACK_BUDGET);
+        }
+        let stack_limit = *vm.native_stack_limit();
+        let mut context = JitContext {
+            max_depth,
+            stack_limit,
+            operands: [0; 2],
+            cancel: std::ptr::from_ref(vm.cancel_flag()).cast(),
+            globals: vm.global_slots().as_mut_ptr().cast(),
+            absent: ABSENT.as_ptr().cast(),
+            epoch: vm.next_epoch(),
+            known: std::ptr::null(),
+            known_mask: 0,
+            cases: std::ptr::null(),
+            steps: vm.steps(),
+            step_limit: vm.step_limit(),
+            ready: vm.ready_flags().as_ptr().cast(),
+            attention: std::ptr::from_ref(vm.pause_flag()).cast(),
+            depth,
+            exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
+            bound: vm.method_words(BOUND * size_of::<Bound>() / 8).cast(),
+            counts,
+            at: 0,
+            words: [0; WORDS],
+            vm: std::ptr::from_mut(vm),
+            code: self,
+            raised: None,
+            failed: None,
+            passed: None,
+        };
+        context.find_known();
+        Some((context, outermost))
+    }
     fn fault(&self, status: u64, context: &mut JitContext) -> (Reason, Site) {
         let function = FnId(((status >> 8) & 0xff_ffff) as u32);
         let index = (status >> 32) as usize;
@@ -1383,14 +1403,14 @@ impl Layouts {
     }
 
     /// Have compiled code find a value of this type itself the next time, if it
-    /// is a case without payload.
+    /// is a case of an enum. Its words were just read, so it holds what the
+    /// case declares.
     fn learn(&self, vm: &Vm, v: &Value, ty: Ty) {
         if let (Ty::Enum(_), &Value::Object(h)) = (ty, v)
             && let Ok(fields) = vm.heap().object(h)
-            && fields.slots().is_empty()
             && let Some(tag) = fields.variant_tag()
         {
-            vm.heap().learn_sealed(h, tag, std::ptr::null());
+            vm.heap().learn_sealed(h, tag, fields.slots().as_ptr());
         }
     }
 
@@ -1469,6 +1489,7 @@ impl Layouts {
 
     /// Address of the first slot of an instance whose shape is exactly as
     /// declared, or of [`ABSENT`].
+    #[inline]
     fn slots(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> u64 {
         let count = self.classes[class as usize].slots;
         vm.heap_mut()
@@ -2217,21 +2238,6 @@ pub(crate) unsafe extern "C" fn hidl_rt_store_slot(
     let Some(ty) = layouts.classes[class as usize].fields[slot as usize] else {
         return raise(cx, Reason::Invalid);
     };
-    // Cases are immutable and compare by content, so storing the payload-less
-    // case a slot already holds changes nothing a script can see.
-    if let (Ty::Enum(id), &Value::Object(h)) = (ty, &target)
-        && let Some(plan) = layouts.enums[id as usize].as_ref()
-        && plan
-            .variants
-            .iter()
-            .any(|v| u64::from(v.tag) == cx.words[0] && v.payload.is_empty())
-        && let Ok(fields) = vm.heap().object(h)
-        && let Some((_, Value::Object(old))) = fields.slots().get(slot as usize)
-        && fields.variant_tag() == Some(CLASS_TAG | class)
-        && vm.heap().variant_tag(*old).map(u64::from) == Some(cx.words[0])
-    {
-        return 0;
-    }
     if let &Value::Object(h) = &target
         && in_box(ty)
         && let Some(slots) =
@@ -2242,9 +2248,14 @@ pub(crate) unsafe extern "C" fn hidl_rt_store_slot(
         return 0;
     }
     let words = cx.words;
-    let stored = layouts
-        .read(vm, ty, &words, &mut 0)
-        .and_then(|v| vm.write_slot(&target, class, slot as u16, v));
+    let count = layouts.classes[class as usize].slots;
+    let stored = layouts.read(vm, ty, &words, &mut 0).and_then(|v| {
+        let put = match target {
+            Value::Object(h) => vm.replace_slot(h, CLASS_TAG | class, count, slot as u16, v),
+            _ => Err(v),
+        };
+        put.or_else(|v| vm.write_slot(&target, class, slot as u16, v))
+    });
     match stored {
         Ok(()) => 0,
         Err(reason) => raise(cx, reason),
@@ -2897,7 +2908,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         return Ok(Some(v));
     };
     // The check is a step of its own, which there may be no budget for.
-    if acted && spent(layouts, cx) {
+    if acted && spent(cx) {
         cx.passed = Some(v);
         return Err(Stop::After);
     }
@@ -2931,10 +2942,10 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         }
     }
 }
-/// Whether the budget is used up. In Release nobody looks.
+/// Whether the budget is used up.
 #[inline]
-fn spent(layouts: &Layouts, cx: &JitContext) -> bool {
-    !layouts.exits.is_empty() && cx.steps >= cx.step_limit
+fn spent(cx: &JitContext) -> bool {
+    cx.steps >= cx.step_limit
 }
 fn reason_of(why: Broken) -> Reason {
     match why {
@@ -2972,7 +2983,7 @@ fn glance(
     // With what is checked behind it.
     let most = getter.steps[0].max(getter.steps[1]) + 1;
     if args.len() != usize::from(getter.map.is_some())
-        || !code.layouts.exits.is_empty() && cx.steps + most > cx.step_limit
+        || cx.steps.saturating_add(most) > cx.step_limit
     {
         return None;
     }
@@ -3119,7 +3130,7 @@ unsafe fn enter(
     }
     let words = &out[usize::from(nullable)..];
     // Most often it is just what the caller wants.
-    if takes(route, ty) && !(route.check.is_some() && spent(layouts, cx)) {
+    if takes(route, ty) && !(route.check.is_some() && spent(cx)) {
         let count = layouts.words(ty);
         cx.words[..count].copy_from_slice(&words[..count]);
         return Some(Ok(None));
@@ -3344,6 +3355,9 @@ impl NativeTier for Tier {
     }
     fn join(&self, vm: &mut Vm, join: usize, base: usize) -> NativeOutcome {
         self.code.join(vm, join, base)
+    }
+    fn call_hooks(&self, vm: &mut Vm, calls: &mut HookCalls<'_>) -> Option<NativeOutcome> {
+        self.code.call_hooks(vm, calls)
     }
     fn call(
         &self,

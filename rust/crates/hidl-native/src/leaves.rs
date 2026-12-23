@@ -2,7 +2,7 @@
 //!
 //! Waiting for time to pass puts the whole call aside, which only the
 //! interpreter can do. A few more instructions have no machine code either.
-//! Outside Release a function compiles up to such an instruction and hands its
+//! A function compiles up to such an instruction and hands its
 //! frame over there. For that it gets a body of its own, in which the
 //! instruction is the last one of its block and reads everything the
 //! interpreter still needs. [`END`] stands for it.

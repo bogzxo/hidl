@@ -30,7 +30,8 @@ pub(super) struct ConcurrencyState {
     pub(super) current_tick: u64,
     pub(super) current_owner: Option<u64>,
     pub(super) spawn_seq: u32,
-    pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
+    pub(super) tasks: BTreeMap<TaskId, Arc<TaskRecord>>,
+    pub(super) known: known_tasks::KnownTasks,
     /// Recorded completions for deterministic replay & time-travel checkpoints.
     pub(super) recording: bool,
     pub(super) replay_log: Vec<TaskReplayEntry>,
@@ -72,6 +73,7 @@ impl Default for ConcurrencyState {
             current_owner: None,
             spawn_seq: 0,
             tasks: BTreeMap::new(),
+            known: Default::default(),
             recording: true,
             replay_log: Vec::new(),
             replay_mode: None,
@@ -86,6 +88,9 @@ impl Default for ConcurrencyState {
 }
 
 impl ConcurrencyState {
+    fn task_mut(&mut self, id: &TaskId) -> Option<&mut TaskRecord> {
+        self.tasks.get_mut(id).map(Arc::make_mut)
+    }
     pub(super) fn ensure_pool(&mut self) -> &WorkerPool {
         if self.pool.is_none() {
             let pool = WorkerPool::new(self.worker_threads);
@@ -333,10 +338,8 @@ impl Vm {
         self.scratch.clear();
         self.handlers.clear();
         self.suspended.clear();
-        self.timer_deadlines.clear();
         self.frame_timers.clear();
         self.duration_timers.clear();
-        self.timer_keys.clear();
         self.timer_seq = 0;
         self.fault = None;
         self.patch = None;
@@ -422,6 +425,7 @@ impl Vm {
             id: task_id,
             name,
             descriptor: Some(descriptor),
+            program: Some(self.program.clone()),
             owner: self.concurrency.current_owner,
             cancel: cancel.clone(),
             deliver_after_tick: self.concurrency.current_tick,
@@ -431,8 +435,6 @@ impl Vm {
             status: TaskStatus::Running,
             delivered: false,
         };
-        self.concurrency.tasks.insert(task_id, record);
-
         // If we are in replay mode with a recorded entry for this task, skip spawning a real
         // worker if the entry already contains the inline result (still safe under 10× delay!).
         let has_replay_result = self
@@ -440,31 +442,39 @@ impl Vm {
             .replay_mode
             .as_ref()
             .is_some_and(|log| log.iter().any(|e| e.task_id == task_id));
-        if !has_replay_result {
-            let program = self.program.clone();
-            let limits = self.limits;
-            let count_hits = self.counters_enabled() || self.concurrency.count_worker_hits;
-            self.concurrency.in_flight += 1;
-            #[cfg(feature = "bindings")]
-            let effects = self.bindings.stateless_effects();
-            let pool = self.concurrency.ensure_pool();
-            #[cfg(feature = "bindings")]
-            pool.set_effects(effects);
-            pool.submit(
-                task_id,
-                program,
-                fn_id,
-                portable_args,
-                cancel,
-                limits,
-                count_hits,
-            );
+        if !has_replay_result && !self.concurrency.known.knows(&record) {
+            self.submit_task(&record, portable_args);
         }
+        self.concurrency.tasks.insert(task_id, Arc::new(record));
         let handle = self.heap.alloc_task(TaskHandleData {
             id: task_id,
             combinator: None,
         })?;
         Ok(Value::Task(handle))
+    }
+
+    /// Give the work of `task` to the pool. A buffer among `args` is moved.
+    pub(super) fn submit_task(&mut self, task: &TaskRecord, args: Vec<PortableValue>) {
+        let (Some(work), Some(program)) = (&task.descriptor, &task.program) else {
+            return;
+        };
+        let limits = self.limits;
+        let count_hits = self.counters_enabled() || self.concurrency.count_worker_hits;
+        self.concurrency.in_flight += 1;
+        #[cfg(feature = "bindings")]
+        let effects = self.bindings.stateless_effects();
+        let pool = self.concurrency.ensure_pool();
+        #[cfg(feature = "bindings")]
+        pool.set_effects(effects);
+        pool.submit(
+            task.id,
+            program.clone(),
+            FnId(work.fn_id),
+            args,
+            task.cancel.clone(),
+            limits,
+            count_hits,
+        );
     }
 
     /// Build a synthetic `all(t1, t2, ...)` task handle resolving once all children complete.
@@ -481,6 +491,7 @@ impl Vm {
             id,
             name: "all".into(),
             descriptor: None,
+            program: None,
             owner: self.concurrency.current_owner,
             cancel: Arc::new(AtomicBool::new(false)),
             deliver_after_tick: self.concurrency.current_tick,
@@ -490,7 +501,7 @@ impl Vm {
             status: TaskStatus::Running,
             delivered: false,
         };
-        self.concurrency.tasks.insert(id, record);
+        self.concurrency.tasks.insert(id, Arc::new(record));
         let handle = self.heap.alloc_task(TaskHandleData {
             id,
             combinator: Some(TaskCombinator::All(children)),
@@ -513,6 +524,7 @@ impl Vm {
             id,
             name: "race".into(),
             descriptor: None,
+            program: None,
             owner: self.concurrency.current_owner,
             cancel: Arc::new(AtomicBool::new(false)),
             deliver_after_tick: self.concurrency.current_tick,
@@ -522,7 +534,7 @@ impl Vm {
             status: TaskStatus::Running,
             delivered: false,
         };
-        self.concurrency.tasks.insert(id, record);
+        self.concurrency.tasks.insert(id, Arc::new(record));
         let handle = self.heap.alloc_task(TaskHandleData {
             id,
             combinator: Some(TaskCombinator::Race(children)),
@@ -573,7 +585,7 @@ impl Vm {
             ),
             _ => return Err(Reason::Invalid),
         };
-        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+        if let Some(rec) = self.concurrency.task_mut(&task_id) {
             rec.deadline_tick = deadline_tick;
             rec.deadline_nanos = deadline_nanos;
             if let Some(d) = &mut rec.descriptor {
@@ -589,12 +601,12 @@ impl Vm {
         self.concurrency
             .tasks
             .get(&task_id)
-            .is_some_and(TaskRecord::is_done)
+            .is_some_and(|task| task.is_done())
     }
 
     /// Cancel a single task immediately (`< 1 ms` safepoint stop).
     pub fn cancel_task(&mut self, task_id: TaskId) -> bool {
-        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+        if let Some(rec) = self.concurrency.task_mut(&task_id) {
             rec.cancel.store(true, Ordering::Release);
             if matches!(rec.status, TaskStatus::Running) {
                 rec.status = TaskStatus::Cancelled;
@@ -606,7 +618,7 @@ impl Vm {
 
     /// Detach a task from its owning entity so destroying the owner won't cancel it.
     pub fn detach_task(&mut self, task_id: TaskId) -> bool {
-        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+        if let Some(rec) = self.concurrency.task_mut(&task_id) {
             rec.owner = None;
             if let Some(d) = &mut rec.descriptor {
                 d.owner = None;
@@ -618,7 +630,7 @@ impl Vm {
 
     /// Set a fixed-latency frame hold (`task.deliver_after(Nfr)`).
     pub fn set_task_deliver_after(&mut self, task_id: TaskId, frames: u64) -> bool {
-        if let Some(rec) = self.concurrency.tasks.get_mut(&task_id) {
+        if let Some(rec) = self.concurrency.task_mut(&task_id) {
             let min_tick = rec.id.spawn_tick.saturating_add(frames);
             rec.deliver_after_tick = min_tick;
             if let Some(d) = &mut rec.descriptor {
@@ -635,6 +647,7 @@ impl Vm {
         let mut count = 0usize;
         for rec in self.concurrency.tasks.values_mut() {
             if rec.owner == Some(owner_id) {
+                let rec = Arc::make_mut(rec);
                 rec.cancel.store(true, Ordering::Release);
                 if matches!(rec.status, TaskStatus::Running) {
                     rec.status = TaskStatus::Cancelled;
@@ -854,13 +867,15 @@ impl Vm {
                     .concurrency
                     .tasks
                     .entry(entry.task_id)
-                    .or_insert_with(|| TaskRecord {
+                    .or_insert_with(|| {
+                        Arc::new(TaskRecord {
                         id: entry.task_id,
                         name: format!(
                             "replay:{}:{}",
                             entry.task_id.spawn_tick, entry.task_id.spawn_seq
                         ),
                         descriptor: None,
+                        program: None,
                         owner: None,
                         cancel: Arc::new(AtomicBool::new(false)),
                         deliver_after_tick: entry.completion_tick,
@@ -869,7 +884,9 @@ impl Vm {
                         combinator: None,
                         status: TaskStatus::Running,
                         delivered: false,
+                        })
                     });
+                let rec = Arc::make_mut(rec);
                 if !rec.delivered {
                     rec.status = if entry.cancelled {
                         TaskStatus::Cancelled
@@ -889,8 +906,15 @@ impl Vm {
         } else {
             // Drain finished worker pool completions and merge worker telemetry.
             self.collect_worker_telemetry();
+            // After going back, a task ends in the tick it ended in before.
+            let state = &mut self.concurrency;
+            state.known.repeat(current_tick, &mut state.tasks);
             for c in std::mem::take(&mut self.concurrency.pending) {
-                if let Some(rec) = self.concurrency.tasks.get_mut(&c.task_id) {
+                if self.concurrency.known.is_early(current_tick, c.task_id) {
+                    self.concurrency.pending.push(c);
+                    continue;
+                }
+                if let Some(rec) = self.concurrency.task_mut(&c.task_id) {
                     if matches!(rec.status, TaskStatus::Running) {
                         rec.status = if c.cancelled {
                             TaskStatus::Cancelled
@@ -911,6 +935,7 @@ impl Vm {
                     let timed_out = rec.deadline_tick.is_some_and(|d| current_tick >= d)
                         || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
                     if timed_out {
+                        let rec = Arc::make_mut(rec);
                         rec.cancel.store(true, Ordering::Release);
                         rec.status = TaskStatus::TimedOut;
                     }
@@ -933,9 +958,13 @@ impl Vm {
             ready_ids.sort();
 
             for id in ready_ids {
-                if let Some(rec) = self.concurrency.tasks.get_mut(&id) {
+                let state = &mut self.concurrency;
+                if let Some(record) = state.tasks.get_mut(&id) {
+                    let rec = Arc::make_mut(record);
                     rec.delivered = true;
-                    if self.concurrency.recording {
+                    state.known.remember(current_tick, record);
+                    let rec = &*record;
+                    if state.recording {
                         let (result_hash, result, failed, cancelled, timed_out) = match &rec.status
                         {
                             TaskStatus::Completed(v) => {
@@ -952,7 +981,10 @@ impl Vm {
                             TaskStatus::TimedOut => (0, None, None, false, true),
                             TaskStatus::Running => continue,
                         };
-                        self.concurrency.replay_log.push(TaskReplayEntry {
+                        if state.replay_log.len() >= 8192 {
+                            state.replay_log.drain(..4096);
+                        }
+                        state.replay_log.push(TaskReplayEntry {
                             task_id: id,
                             completion_tick: current_tick,
                             result_hash,
@@ -967,6 +999,7 @@ impl Vm {
             }
         }
 
+        self.forget_tasks();
         delivered
     }
 
@@ -1014,11 +1047,11 @@ impl Vm {
                         for cid in children {
                             self.cancel_task(cid);
                         }
-                        if let Some(rec) = self.concurrency.tasks.get_mut(&comb_id) {
+                        if let Some(rec) = self.concurrency.task_mut(&comb_id) {
                             rec.status = fail;
                         }
                     } else if all_ok {
-                        if let Some(rec) = self.concurrency.tasks.get_mut(&comb_id) {
+                        if let Some(rec) = self.concurrency.task_mut(&comb_id) {
                             rec.status = TaskStatus::Completed(PortableValue::Tuple(values));
                         }
                     }
@@ -1041,7 +1074,7 @@ impl Vm {
                                 self.cancel_task(cid);
                             }
                         }
-                        if let Some(rec) = self.concurrency.tasks.get_mut(&comb_id) {
+                        if let Some(rec) = self.concurrency.task_mut(&comb_id) {
                             rec.status = win_status;
                         }
                     }
@@ -1071,17 +1104,6 @@ impl Vm {
             std::thread::sleep(Duration::from_micros(200));
         }
         Ok(all_delivered)
-    }
-
-    /// Snapshot in-flight task descriptors for checkpointing / time-travel rewind (C3).
-    #[cfg(feature = "bindings")]
-    pub(super) fn snapshot_in_flight_tasks(&self) -> Vec<TaskDescriptor> {
-        self.concurrency
-            .tasks
-            .values()
-            .filter(|r| !r.delivered)
-            .filter_map(|r| r.descriptor.clone())
-            .collect()
     }
 
     /// Execute `par map(list_val, fn_val)` / lowered `par for` in fixed 256-element

@@ -36,7 +36,7 @@ pub mod stage;
 pub use arena::Handle;
 pub use buffer::{BufferData, BufferSlot};
 pub use frozen::{FrozenNode, FrozenRef, FrozenSegment};
-pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT};
+pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT, SharedCase};
 #[doc(hidden)]
 pub use known::{Known, RECORD_TAG};
 pub use portable::PortableValue;

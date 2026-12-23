@@ -1,5 +1,6 @@
 use super::*;
 use crate::gameplay::schema::{self, D3};
+use crate::scopes::Found;
 use hidl_syntax::NodeKind as N;
 use std::collections::BTreeSet;
 
@@ -172,101 +173,114 @@ pub(crate) fn resolve_files(
             }
         }
     }
-    for &i in out.groups.iter().flatten() {
-        let file = &out.files[i];
-        let mut implicit = BTreeSet::new();
-        for n in &file.ast.nodes {
-            match n.kind {
-                // Bare enum variants in scope when a field/binding targets the enum (SD22).
-                N::Variant => {
-                    if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+    for i in out.groups.iter().flatten().copied().collect::<Vec<_>>() {
+        resolve_file(out, i, std::mem::take(&mut scopes[i]), &globals, &mut pending, effects);
+    }
+}
+
+/// `globals` says how many slots of each file belong to its top, `pending` has the variables without a value yet.
+pub(crate) fn resolve_file(
+    out: &mut Resolution<'_>,
+    i: usize,
+    scope: graph::LinkedScope,
+    globals: &[usize],
+    pending: &mut BTreeSet<Slot>,
+    effects: &[&'static str],
+) {
+    let file = &out.files[i];
+    let mut implicit = BTreeSet::new();
+    for n in &file.ast.nodes {
+        match n.kind {
+            // Bare enum variants in scope when a field/binding targets the enum (SD22).
+            N::Variant => {
+                if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+                    implicit.insert(s.to_owned());
+                }
+            }
+            // `expects { ... }` contract fields, `@preview { ... }` keys, and `event` names.
+            N::Contract => {
+                for &c in &n.children {
+                    if let Some(s) = file.ast.nodes[c].name.and_then(|sp| sp.text(file.source))
+                    {
                         implicit.insert(s.to_owned());
                     }
                 }
-                // `expects { ... }` contract fields, `@preview { ... }` keys, and `event` names.
-                N::Contract => {
-                    for &c in &n.children {
-                        if let Some(s) = file.ast.nodes[c].name.and_then(|sp| sp.text(file.source))
-                        {
-                            implicit.insert(s.to_owned());
-                        }
-                    }
-                }
-                N::Annotation if n.name.and_then(|sp| sp.text(file.source)) == Some("preview") => {
-                    for &body in &n.children {
-                        if file.ast.nodes[body].kind == N::Body {
-                            for &prop in &file.ast.nodes[body].children {
-                                if let Some(s) = file.ast.nodes[prop]
-                                    .name
-                                    .and_then(|sp| sp.text(file.source))
-                                {
-                                    implicit.insert(s.to_owned());
-                                }
+            }
+            N::Annotation if n.name.and_then(|sp| sp.text(file.source)) == Some("preview") => {
+                for &body in &n.children {
+                    if file.ast.nodes[body].kind == N::Body {
+                        for &prop in &file.ast.nodes[body].children {
+                            if let Some(s) = file.ast.nodes[prop]
+                                .name
+                                .and_then(|sp| sp.text(file.source))
+                            {
+                                implicit.insert(s.to_owned());
                             }
                         }
                     }
                 }
-                N::Panel => {
-                    for &c in &n.children {
-                        let m = &file.ast.nodes[c];
-                        if m.kind == N::Function
-                            && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
-                        {
-                            implicit.insert(s.to_owned());
-                        }
-                    }
-                }
-                N::Event => {
-                    if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+            }
+            N::Panel => {
+                for &c in &n.children {
+                    let m = &file.ast.nodes[c];
+                    if m.kind == N::Function
+                        && let Some(s) = m.name.and_then(|sp| sp.text(file.source))
+                    {
                         implicit.insert(s.to_owned());
                     }
                 }
-                // `plural(n, ...)` placeholder parameter.
-                N::Call => {
-                    if let Some(&callee) = n.children.first()
-                        && file.ast.nodes[callee].span.text(file.source) == Some("plural")
-                        && let Some(&first_arg) = n.children.get(1)
-                        && let Some(s) = file.ast.nodes[first_arg].span.text(file.source)
-                    {
-                        implicit.insert(s.trim().to_owned());
-                    }
-                }
-                // Standalone single-file `using Namespace.{A, B};` names.
-                N::Using if scopes[i].package.is_none() => {
-                    for &c in n.children.iter().skip(1) {
-                        if let Some(s) = file.ast.nodes[c].span.text(file.source) {
-                            implicit.insert(s.to_owned());
-                        }
-                    }
-                }
-                _ => {}
             }
+            N::Event => {
+                if let Some(s) = n.name.and_then(|sp| sp.text(file.source)) {
+                    implicit.insert(s.to_owned());
+                }
+            }
+            // `plural(n, ...)` placeholder parameter.
+            N::Call => {
+                if let Some(&callee) = n.children.first()
+                    && file.ast.nodes[callee].span.text(file.source) == Some("plural")
+                    && let Some(&first_arg) = n.children.get(1)
+                    && let Some(s) = file.ast.nodes[first_arg].span.text(file.source)
+                {
+                    implicit.insert(s.trim().to_owned());
+                }
+            }
+            // Standalone single-file `using Namespace.{A, B};` names.
+            N::Using if scope.package.is_none() => {
+                for &c in n.children.iter().skip(1) {
+                    if let Some(s) = file.ast.nodes[c].span.text(file.source) {
+                        implicit.insert(s.to_owned());
+                    }
+                }
+            }
+            _ => {}
         }
-        let mut walk = Walk {
-            effects,
-            file,
-            index: i,
-            current: i,
-            globals: &globals,
-            pending: &mut pending,
-            frames: &mut out.frames,
-            references: &mut out.references,
-            errors: &mut out.errors,
-            deferred: &mut out.deferred,
-            imports: &out.imports,
-            scopes: vec![std::mem::take(&mut scopes[i].names)],
-            invalid: &scopes[i].invalid,
-            package: scopes[i].package.as_ref(),
-            implicit,
-            loops: 0,
-            arguments: 0,
-            receivers: 0,
-            captures: BTreeMap::new(),
-            jobs: vec![Job::Visit(file.ast.root)],
-        };
-        walk.run();
-        out.file_scopes[i] = std::mem::take(&mut walk.scopes[0]);
     }
+    let mut walk = Walk {
+        effects,
+        file,
+        index: i,
+        current: i,
+        globals,
+        pending,
+        frames: &mut out.frames,
+        references: &mut out.references,
+        errors: &mut out.errors,
+        deferred: &mut out.deferred,
+        imports: &out.imports,
+        top: scope.names,
+        scopes: vec![],
+        invalid: &scope.invalid,
+        package: scope.package.as_ref(),
+        implicit,
+        loops: 0,
+        arguments: 0,
+        receivers: 0,
+        captures: BTreeMap::new(),
+        jobs: vec![Job::Visit(file.ast.root)],
+    };
+    walk.run();
+    out.file_scopes[i] = std::mem::take(&mut walk.top);
 }
 
 enum Job {
@@ -293,6 +307,8 @@ struct Walk<'a, 's> {
     errors: &'a mut Vec<Diagnostic>,
     deferred: &'a mut Vec<Site>,
     imports: &'a [Import],
+    /// What the file sees at its top, below all `scopes`.
+    top: FileScope,
     scopes: Vec<Scope>,
     invalid: &'a BTreeSet<String>,
     package: Option<&'a packages::Lookups>,
@@ -348,9 +364,11 @@ impl Walk<'_, '_> {
         let owner = self.frames[self.current].owner;
         let in_class = self.file.ast.nodes[owner].kind == N::Class;
         let hook = in_class.then(|| format!("on {name}"));
-        let scope = self.scopes.last_mut().unwrap();
-        let other = || hook.as_ref().and_then(|hook| scope.get(hook));
-        if let Some(prev) = scope.get(name).or_else(other) {
+        let get = |name: &str| match self.scopes.last() {
+            Some(scope) => scope.get(name).copied(),
+            None => self.top.get(name),
+        };
+        if let Some(prev) = get(name).or_else(|| get(hook.as_ref()?)) {
             self.errors.push(names::duplicate(
                 site,
                 &self.frames[prev.frame].slots[prev.index],
@@ -363,7 +381,7 @@ impl Walk<'_, '_> {
             index: frame.slots.len(),
         };
         let key = hook.filter(|_| on).unwrap_or_else(|| name.to_owned());
-        scope.insert(key, slot);
+        self.scopes.last_mut().unwrap_or(&mut self.top.own).insert(key, slot);
         frame.slots.push(Binding {
             name: name.to_owned(),
             site,
@@ -426,8 +444,9 @@ impl Walk<'_, '_> {
     fn lookup(&mut self, node: NodeId, span: Span) {
         let site = self.site(span);
         let name = span.text(self.file.source).unwrap();
-        let access = if let Some(slot) = self.scopes.iter().rev().find_map(|s| s.get(name).copied())
-        {
+        let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied());
+        let found = inner.map(Found::One).or_else(|| self.top.find(name));
+        let access = if let Some(Found::One(slot)) = found {
             let delayed = self.current != self.index && self.current != slot.frame;
             if !delayed
                 && self.pending.contains(&slot)
@@ -448,13 +467,17 @@ impl Walk<'_, '_> {
                 self.errors.push(err);
             }
             self.access(slot)
-        } else if let Some(error) = self.package.and_then(|p| p.inaccessible.get(name)) {
-            self.errors.push(Diagnostic {
-                site,
-                ..error.clone()
-            });
+        } else if let Some(Found::Ambiguous(slots)) = found {
+            let mut error = site.error("R001", format!("Ambiguous name '{name}'"));
+            let place = |s: &Slot| self.frames[s.frame].slots[s.index].site;
+            error.related = slots.iter().map(place).collect();
+            self.errors.push(error);
             return;
         } else if self.invalid.contains(name) {
+            return;
+        } else if let Some(Found::Hidden(slot)) = found {
+            let binding = &self.frames[slot.frame].slots[slot.index];
+            self.errors.push(packages::denied(site, binding));
             return;
         } else if matches!(self.file.ast.nodes[node].kind, N::Name | N::Splice)
             && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
@@ -504,6 +527,7 @@ impl Walk<'_, '_> {
                 .scopes
                 .iter()
                 .flat_map(|s| s.keys().map(String::as_str))
+                .chain(self.top.iter().map(|(name, _)| name))
                 .filter(|name| !name.starts_with("on "))
                 .chain(TYPES.iter().copied());
             self.errors.push(names::unknown(site, name, candidates));
@@ -515,6 +539,10 @@ impl Walk<'_, '_> {
             frame: self.current,
             access,
         });
+    }
+    /// Whether a declaration has this name here.
+    fn binds(&self, name: &str) -> bool {
+        self.scopes.iter().any(|scope| scope.contains_key(name)) || self.top.get(name).is_some()
     }
     fn children(&mut self, ids: &[NodeId]) {
         self.jobs.extend(ids.iter().rev().copied().map(Job::Visit));
@@ -565,10 +593,14 @@ impl Walk<'_, '_> {
                 Job::Initialize(id) => {
                     for span in names::bindings(self.file, id) {
                         let name = span.text(self.file.source).unwrap();
-                        if let Some(slot) = self.scopes.last().unwrap().get(name)
+                        let slot = match self.scopes.last() {
+                            Some(scope) => scope.get(name).copied(),
+                            None => self.top.get(name),
+                        };
+                        if let Some(slot) = slot
                             && self.frames[slot.frame].slots[slot.index].node == id
                         {
-                            self.pending.remove(slot);
+                            self.pending.remove(&slot);
                         }
                     }
                 }
@@ -616,7 +648,7 @@ impl Walk<'_, '_> {
                 N::Name => {
                     return segments.peek().is_none()
                         && node.span.text(self.file.source) == Some(segment)
-                        && !self.scopes.iter().any(|scope| scope.contains_key(segment));
+                        && !self.binds(segment);
                 }
                 _ => return false,
             }
@@ -632,11 +664,7 @@ impl Walk<'_, '_> {
                 return;
             }
             if let Some(q) = pkg.qualified.get(&id)
-                && !self
-                    .scopes
-                    .iter()
-                    .rev()
-                    .any(|scope| scope.contains_key(q.root.as_str()))
+                && !self.binds(&q.root)
             {
                 match &q.result {
                     Ok(slot) => self.references.push(Reference {

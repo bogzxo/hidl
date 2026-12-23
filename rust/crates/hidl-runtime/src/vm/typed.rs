@@ -2,7 +2,7 @@
 //! vector lanes and integer-tagged variants. The native tiers implement the
 //! same rules, so a change here needs its counterpart in `hidl-native`.
 use super::*;
-use crate::{Buffer, Object, buffer::BufferData};
+use crate::{Buffer, Object, SharedCase, buffer::BufferData};
 use hidl_compiler::mir::BufferElem;
 
 /// Set in [`crate::Fields::variant_tag`] for class instances. The low bits are
@@ -210,21 +210,60 @@ impl Vm {
         enum_id: u32,
         tag: u32,
     ) -> Result<Value> {
+        if args.is_empty() {
+            return self.bare_case(p, enum_id, tag).map(Value::Object);
+        }
         // The registers are only read here, so lend them out of `self`.
         let regs = std::mem::take(&mut self.regs);
         let payload = args.iter().map(|&r| scalar_clone(&regs[base + r as usize]));
         let made = self.alloc_variant(p, enum_id, tag, payload);
         self.regs = regs;
-        made.map(Value::Object)
+        made.map(|(case, _)| Value::Object(case))
     }
 
+    /// Room for the shared case of every tag of a program.
+    pub(super) fn case_table(p: &Program) -> Vec<SharedCase> {
+        let variants = p.enums().iter().flat_map(|e| &e.variants);
+        let tags = variants.map(|v| v.tag as usize + 1);
+        vec![SharedCase::default(); tags.max().unwrap_or(0)]
+    }
+    /// The object of a case without payload. There is one for all, because
+    /// nothing changes a case and cases are equal by what they hold.
+    pub(super) fn bare_case(
+        &mut self,
+        p: &Program,
+        enum_id: u32,
+        tag: u32,
+    ) -> Result<Handle<Object>> {
+        if self.heap.state.cases.is_empty() {
+            self.heap.state.cases = Self::case_table(p);
+        }
+        let known = self
+            .heap
+            .state
+            .cases
+            .get(tag as usize)
+            .ok_or(Reason::Invalid)?;
+        if known.key != 0 {
+            return Ok(known.handle());
+        }
+        let (case, _) = self.alloc_variant(p, enum_id, tag, std::iter::empty())?;
+        // It belongs to no line, because which one comes first says nothing.
+        if let Some(counters) = &mut self.counters {
+            counters.baseline += 1;
+        }
+        self.heap.share_case(tag, case);
+        Ok(case)
+    }
+
+    /// Make a case, and tell where what it holds is.
     pub(super) fn alloc_variant(
         &mut self,
         p: &Program,
         enum_id: u32,
         tag: u32,
         payload: impl ExactSizeIterator<Item = Value>,
-    ) -> Result<Handle<Object>> {
+    ) -> Result<(Handle<Object>, *const (Text, Value))> {
         let index = tag as usize;
         if self.variant_names.len() <= index {
             self.variant_names.resize(index + 1, None);
@@ -253,7 +292,8 @@ impl Vm {
             };
             entries.push((key, value));
         }
-        Ok(self.heap.alloc_sealed(entries, identity, tag)?)
+        let slots = entries.as_ptr();
+        Ok((self.heap.alloc_sealed(entries, identity, tag)?, slots))
     }
 
     /// Integer comparison for a row this program tagged. A row without a tag

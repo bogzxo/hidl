@@ -64,15 +64,11 @@ impl Vm {
         hook: Lifecycle,
         args: &[Value],
     ) -> Host<Value> {
-        let table = self.heap.hinted_field(instance, "$hidl.lifecycle", &self.lifecycle);
-        let Some(Value::List(table)) = table else {
-            self.heap.object(instance)?;
-            return Err(Trap::ExpectedReference);
-        };
-        match self.heap.list(*table)?.get(hook as usize) {
-            Some(Value::Closure(closure)) => self.call_closure(*closure, args),
-            Some(Value::Null) => Ok(Value::Null),
-            _ => Err(Trap::ExpectedReference),
+        // Otherwise the fault of the call before looks like one of this hook.
+        self.ready()?;
+        match self.hook(instance, hook)? {
+            Some(closure) => self.call_closure(closure, args),
+            None => Ok(Value::Null),
         }
     }
 }

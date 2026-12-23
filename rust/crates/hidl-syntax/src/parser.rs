@@ -76,13 +76,13 @@ pub fn parse(src: &str, lexed: Lexed, trivia: bool) -> ParseResult {
     p.errors.sort_by_key(|d| (d.span.start, d.code));
     let Parser { errors, nodes, .. } = p;
     ParseResult {
-        ast: Ast {
+        ast: std::sync::Arc::new(Ast {
             root,
             nodes,
             tokens: lexed.tokens,
             source: src.into(),
             clean: errors.is_empty(),
-        },
+        }),
         errors,
     }
 }
@@ -436,7 +436,7 @@ impl<'a> Parser<'a> {
             self.end(m, if using { N::Using } else { N::Import });
         }
         let world = (self.at("scene") || self.at("prefab")) && matches!(self.look(1), "2d" | "3d")
-            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | ";" | "")
+            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | "namespace" | ";" | "")
             || self.at("prefab") && self.look(2) == "{";
         if world {
             self.world_document();

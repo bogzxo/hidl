@@ -1,4 +1,4 @@
-//! Handing a frame to the interpreter, in every profile but Release.
+//! Handing a frame to the interpreter.
 //!
 //! Bytecode has one instruction for each MIR instruction and terminator. So
 //! compiled code that cannot go on writes the values the interpreter still
@@ -22,9 +22,10 @@ struct Pending {
     count: Count,
 }
 /// How many instructions ran: `steps` before instruction `since` of the block.
+/// Nothing if this code does not count.
 #[derive(Clone, Copy)]
 struct Count {
-    steps: V,
+    steps: Option<V>,
     since: usize,
 }
 
@@ -34,7 +35,7 @@ pub(super) struct Exits {
     /// At least as many steps as can run before the next look at the count.
     length: i64,
     /// Instructions run, at the ends of the blocks and behind calls.
-    steps: Variable,
+    steps: Option<Variable>,
     count: Count,
     block: Block,
     /// The instruction being lowered.
@@ -66,7 +67,7 @@ pub(super) fn repeats(op: &Op) -> bool {
 }
 
 impl<M: CraneliftModule> Lower<'_, '_, M> {
-    pub(super) fn open_exits(&mut self, steps: V) {
+    pub(super) fn open_exits(&mut self, steps: Option<V>) {
         let mut offsets = Vec::with_capacity(self.f.blocks.len());
         let mut pc = 0;
         for data in self.mir.functions[self.source].blocks.values() {
@@ -78,12 +79,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             offsets.push(join.pc);
             // Its first block does not count.
             let own = self.f.blocks[Block(0)].insts.len() as i64 + 1;
-            steps = self.b.ins().iadd_imm_s(steps, -own);
+            steps = steps.map(|steps| self.b.ins().iadd_imm_s(steps, -own));
         }
         self.exits = Some(Exits {
             offsets,
-            length: i64::from(self.plan.steps(self.mir, self.me, self.f)),
-            steps: self.var(types::I64, steps),
+            length: i64::from(self.plan.length(self.mir, self.me, self.f)),
+            steps: steps.map(|steps| self.var(types::I64, steps)),
             count: Count { steps, since: 0 },
             block: Block(0),
             at: 0,
@@ -112,8 +113,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 let op = &self.f.insts[i].op;
                 let one = matches!(
                     op,
-                    Op::MakeVariantTag { .. }
-                        | Op::ListNew
+                    Op::ListNew
                         | Op::ListCopy
                         | Op::BufferNew(_)
                         | Op::Record(_)
@@ -121,7 +121,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         | Op::Object
                         | Op::NewCell(_)
                         | Op::Closure(_)
-                );
+                ) || matches!(op, Op::MakeVariantTag { .. })
+                    // The one object of a case without payload is on nobody's bill.
+                    && !self.f.insts[i].args.is_empty();
                 if one {
                     makes.push((at, !self.me.dynamic.contains(&i) && !self.on_route(i)));
                 }
@@ -136,7 +138,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let Some(exits) = &mut self.exits else {
             return;
         };
-        let steps = self.b.use_var(exits.steps);
+        let steps = exits.steps.map(|steps| self.b.use_var(steps));
         exits.count = Count { steps, since: 0 };
         exits.block = block;
         (exits.at, exits.from, exits.to) = (0, 0, None);
@@ -201,7 +203,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         if calls {
             exits.count = Count {
-                steps: self.b.use_var(exits.steps),
+                steps: exits.steps.map(|steps| self.b.use_var(steps)),
                 since: exits.at - behind,
             };
             if !bounded {
@@ -265,25 +267,26 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn steps(&mut self, more: usize) -> Option<V> {
         let exits = self.exits.as_ref()?;
         let ahead = exits.at - exits.count.since + more;
-        Some(self.b.ins().iadd_imm_s(exits.count.steps, ahead as i64))
+        let steps = exits.count.steps?;
+        Some(self.b.ins().iadd_imm_s(steps, ahead as i64))
     }
     pub(super) fn set_steps(&mut self, steps: V) {
         let exits = self.exits.as_ref().expect("only where steps are counted");
-        self.b.def_var(exits.steps, steps);
+        self.b.def_var(exits.steps.expect("as above"), steps);
     }
     /// The count of the last [`Self::set_steps`] on the way here.
     pub(super) fn steps_so_far(&mut self) -> Option<V> {
-        let steps = self.exits.as_ref()?.steps;
+        let steps = self.exits.as_ref()?.steps?;
         Some(self.b.use_var(steps))
     }
     /// Tell the interpreter where it is, before it runs something.
     pub(super) fn lend_steps(&mut self) {
         if let Some(steps) = self.steps(1) {
             self.set_context(steps, field::STEPS);
-            let next = self.b.ins().iadd_imm_s(self.depth, 1);
-            self.set_context(next, field::DEPTH);
-            self.lend_place();
         }
+        let next = self.b.ins().iadd_imm_s(self.depth, 1);
+        self.set_context(next, field::DEPTH);
+        self.lend_place();
     }
     /// Tell a helper which instruction this is, in code that counts.
     pub(super) fn lend_place(&mut self) {
@@ -299,8 +302,23 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
     /// Catch up with the interpreter.
     pub(super) fn resume_steps(&mut self) {
-        if self.exits.is_some() {
+        if self
+            .exits
+            .as_ref()
+            .is_some_and(|exits| exits.steps.is_some())
+        {
             let steps = self.context(types::I64, field::STEPS);
+            self.set_steps(steps);
+        }
+        self.guess_steps();
+    }
+    /// Count a call whose steps nobody counted.
+    pub(super) fn guess_steps(&mut self) {
+        const CALL: i64 = 16;
+        if !self.plan.steps
+            && let Some(steps) = self.steps_so_far()
+        {
+            let steps = self.b.ins().iadd_imm_s(steps, CALL);
             self.set_steps(steps);
         }
     }
@@ -316,10 +334,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     /// Leave the rest to the interpreter when the budget nearly is used up. It
     /// stops at the exact instruction.
     pub(super) fn check_steps(&mut self) {
-        let Some(exits) = &self.exits else {
+        let Some(exits) = self.exits.as_ref().filter(|_| self.plan.steps) else {
             return;
         };
         let Count { steps, since } = exits.count;
+        let steps = steps.expect("everything counts");
         let more = (exits.at - since) as i64;
         let over = self.exhausted(steps, more);
         self.exit_if(over);
@@ -372,7 +391,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let leave = self.b.create_block();
         self.b.set_cold_block(leave);
         let number = self.b.append_block_param(leave, types::I32);
-        let steps = self.b.append_block_param(leave, types::I64);
+        let steps = exits
+            .steps
+            .map(|_| self.b.append_block_param(leave, types::I64));
 
         // From the last exit of a block to its first, taking the live values
         // along. The exits of one block are next to each other.
@@ -426,12 +447,16 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let index = self.exit_table.exits.len() - 1;
             let index = self.b.ins().iconst(types::I32, index as i64);
             let ahead = (exit.at - exit.count.since) as i64;
-            let count = self.b.ins().iadd_imm_s(exit.count.steps, ahead);
-            self.b
-                .ins()
-                .jump(leave, &[index, count].map(BlockArg::Value));
+            let mut args = vec![BlockArg::Value(index)];
+            args.extend(
+                exit.count
+                    .steps
+                    .map(|steps| BlockArg::Value(self.b.ins().iadd_imm_s(steps, ahead))),
+            );
+            self.b.ins().jump(leave, &args);
         }
         self.b.switch_to_block(leave);
+        let steps = steps.unwrap_or_else(|| self.context(types::I64, field::STEPS));
         let status = self.helper(
             "hidl_rt_exit",
             &[PTR, types::I32, types::I64],

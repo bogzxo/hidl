@@ -1,6 +1,7 @@
 #![doc = include_str!("../../../../../docs/agent/runtime/vm.md")]
 mod collections;
 mod concurrency;
+mod known_tasks;
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
@@ -10,6 +11,7 @@ pub mod checkpoint;
 #[cfg(feature = "bindings")]
 pub use checkpoint::Checkpoint;
 mod gameplay;
+pub mod hooks;
 mod math;
 mod measures;
 pub mod native;
@@ -189,6 +191,8 @@ struct Suspension {
     program: Arc<Program>,
     handle: Handle<Coroutine>,
     waiting: Handle<Coroutine>,
+    /// Where it stands among the timers, if it waits for a time.
+    timer: Option<timers::Place>,
     frames: Vec<Frame>,
     handlers: Vec<Handler>,
 }
@@ -263,10 +267,8 @@ pub struct Vm {
     suspended_at: Vec<u32>,
     timer_frames: u64,
     timer_nanos: u64,
-    timer_deadlines: BTreeMap<u32, (u32, u64)>,
-    frame_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    duration_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    timer_keys: BTreeMap<u32, (u32, u64, u64)>,
+    frame_timers: timers::Queue,
+    duration_timers: timers::Queue,
     timer_seq: u64,
     initialized: usize,
     status: Status,
@@ -353,10 +355,8 @@ impl Vm {
             suspended_at: vec![],
             timer_frames: 0,
             timer_nanos: 0,
-            timer_deadlines: BTreeMap::new(),
-            frame_timers: BTreeMap::new(),
-            duration_timers: BTreeMap::new(),
-            timer_keys: BTreeMap::new(),
+            frame_timers: timers::Queue::default(),
+            duration_timers: timers::Queue::default(),
             timer_seq: 0,
             initialized: 0,
             status: Status::Ready,
@@ -414,6 +414,7 @@ impl Vm {
         self.literals = Self::literals(&program);
         self.initializer_bits = Self::initializer_bits(&program);
         self.variant_names.clear();
+        self.heap.state.cases.clear();
         self.field_positions = vec![0; program.member_sites()].into_boxed_slice();
         self.field_ic = vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice();
         self.program = program;
@@ -555,12 +556,12 @@ impl Vm {
             let live =
                 self.heap.coroutine(s.handle).is_ok() && self.heap.coroutine(s.waiting).is_ok();
             if !live {
-                pruned.push(s.handle);
+                pruned.extend(s.timer);
             }
             live
         });
-        for handle in pruned {
-            self.unregister_timer_waiter(handle);
+        for timer in pruned {
+            self.leave_timers(timer);
         }
         // A paused frame still owns all its registers, including caller
         // temporaries. Every suspended stack is a traced coroutine slab row.
@@ -698,10 +699,7 @@ impl Vm {
                     let site = self.native.site.take().unwrap_or(entry.debug_info[0]);
                     self.record(reason, site)
                 }
-                native::Entered::Left => match self.take_over(&program) {
-                    Some(end) => end,
-                    None => self.run(&program),
-                },
+                native::Entered::Left => self.go_on_left(),
                 native::Entered::Frame => unreachable!("the tier pushes no frame"),
             };
         }
@@ -737,6 +735,14 @@ impl Vm {
             }
         }
         self.run(&program)
+    }
+    /// Go on with the frames that compiled code left behind at the end of a call.
+    fn go_on_left(&mut self) -> Host<Value> {
+        let program = self.program.clone();
+        match self.take_over(&program) {
+            Some(end) => end,
+            None => self.run(&program),
+        }
     }
     /// [`Self::call_closure`] for a bound host method: no script frame exists,
     /// so a failure is recorded at the start of the program.
@@ -827,7 +833,7 @@ impl Vm {
         )
     }
     fn fail(&mut self, err: Reason) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             return self.leave_run(native::Next::Fail(err));
         }
         let native = self.native.site.take();
@@ -843,7 +849,7 @@ impl Vm {
         self.record(err, site)
     }
     fn record(&mut self, reason: Reason, site: Site) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             // Refused at the entry: the caller reports it, as for any call.
             self.frames.clear();
             self.regs.clear();
@@ -914,7 +920,7 @@ impl Vm {
         Some(self.suspended[self.suspension(h)?].frames.len())
     }
     fn suspend(&mut self, waiting: Handle<Coroutine>, task: Option<crate::TaskId>) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             self.charged();
             return self.leave_run(native::Next::Suspend(waiting, task));
         }
@@ -933,15 +939,16 @@ impl Vm {
         {
             Err(e) => self.fail(e.into()),
             Ok(handle) => {
+                let timer = self.join_timers(handle, waiting);
                 self.suspended.push(Suspension {
                     program: self.program.clone(),
                     handle,
                     waiting,
+                    timer,
                     frames: std::mem::take(&mut self.frames),
                     handlers: std::mem::take(&mut self.handlers),
                 });
                 self.suspension_moved(self.suspended.len() - 1);
-                self.register_timer_waiter(handle, waiting);
                 if let Some(task) = task {
                     self.concurrency.task_waiters.push((handle, task));
                 }
@@ -982,11 +989,12 @@ impl Vm {
             return Err(Trap::StaleHandle);
         };
         let output = top.base + *dst as usize;
-        self.regs.clone_from(&data.stack);
-        self.heap.release(&Value::Coroutine(h))?;
+        self.regs = self.heap.take_coroutine(h)?;
         let suspension = self.suspended.swap_remove(n);
         self.suspension_moved(n);
-        self.unregister_timer_waiter(h);
+        if let Some(timer) = suspension.timer {
+            self.leave_timers(timer);
+        }
         self.frames = suspension.frames;
         self.handlers = suspension.handlers;
         if !Arc::ptr_eq(&self.program, &program) {
@@ -1187,13 +1195,13 @@ impl Vm {
                             stop!(Reason::Cancelled)
                         }
                         attend!();
-                        if BOUNDED && self.native.joins && let Some(done) = self.join_native(pc) {
+                        if self.native.joins && let Some(done) = self.join_native(pc) {
                             joined!(done);
                         }
                     }
                 };
             }
-            if BOUNDED && std::mem::take(&mut self.native.resumed) && self.native.joins {
+            if std::mem::take(&mut self.native.resumed) && self.native.joins {
                 if let Some(done) = self.join_native(pc) {
                     joined!(done);
                 }

@@ -651,7 +651,7 @@ impl Vm {
                 let Cell(h) = get(0) else {
                     return Err(Reason::Invalid);
                 };
-                self.heap.set_cell(*h, get(1).clone())?;
+                self.heap.write_cell(*h, get(1).clone())?;
                 Null
             }
             Op::Closure(f) => {

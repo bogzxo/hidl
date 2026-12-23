@@ -39,8 +39,8 @@ A function that left continues in the VM until it returns, and its next call
 is compiled again. A routine that waits in a loop never returns, so such a
 function has ways back into its middle. See waiting.
 
-Release keeps its short fault paths. The backend is the same, and one flag
-decides about exits, so an image does not grow.
+Release was to keep its short fault paths, so that an image does not grow. It
+has the same exits today, see Release below.
 
 ## Safe points and the step count
 
@@ -130,6 +130,7 @@ end.
    calls.
 4. Counters.
 5. Exits for waiting and for instructions without machine code.
+6. The debugger in a game that runs, see [the debugger](dap.md#a-game-that-runs).
 
 Constructors, the calls of behaviours and the game-style benchmarks follow
 the first two, because they decide how much of a real game is compiled.
@@ -137,7 +138,7 @@ the first two, because they decide how much of a real game is compiled.
 ## Done
 
 **Exits, step count and budget (1).** Every profile installs compiled code,
-from the JIT or from an image. Outside Release every fault, an exhausted
+from the JIT or from an image. Every fault, an exhausted
 budget and a cancelled script leave through an exit. All instructions between
 two effects share one, at the first of them, and the interpreter runs the
 pure ones again.
@@ -231,9 +232,20 @@ and a battle of rounds. They showed what was missing:
 Open, in the order of what they would bring:
 
 - `push` and `pop` go through a helper, which is most of the path search.
-- A case with fields is copied through a helper at every read.
+- Writing a case with fields makes a new object, which is a third of the battle.
+- In development a `for` over a list walks a copy of it, because a reload may
+  replace what the loop calls. That is a sixth of the enemies.
 - A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
   by the interpreter.
+
+A case of an enum without fields exists once per heap (`SharedCase`,
+`Heap::share_case`), so compiled code stores its handle without a call. The
+handles belong to the heap's state: a rewind takes them along, a collection
+keeps them, and a reload that renumbers the cases makes new ones. No line is
+billed for the one allocation. A case with fields is read in place through the
+table of known objects, one branch per case, and compiled code may copy it where
+the interpreter shares it. So two cases are compared by what they hold, never by
+which object they are.
 
 The host only copies what somebody touched. `Heap::written` gives the number
 of the last write to an object. If it is still the one the host saw last, no
@@ -297,8 +309,6 @@ interpreter runs is counted there as before, and an answer puts both together.
 - Compiled code may not make an object the interpreter makes, or make it twice.
   So the instructions it does itself count as one allocation each time they
   run, and only what the interpreter does for compiled code is measured.
-- Release has no exits. While something counts there, the interpreter runs
-  everything.
 
 This takes 6 to 13 % longer than code that does not count in the five small
 games of `hidl-bench`, and up to 57 % in a loop that does little but branch
@@ -309,8 +319,8 @@ executions and allocations with those of the interpreter after each call.
 The heat of the debugger is another one. It counts how often a line was entered
 from another one, which only the machine that follows every instruction knows.
 
-**Waiting (5).** A function that may wait compiles outside Release, and so does
-everything that calls it.
+**Waiting (5).** A function that may wait compiles, and so does everything that
+calls it.
 
 - `await` of a time, `try`, starting a task and `par for` belong to the
   interpreter. The function compiles up to them and hands its frame over there
@@ -341,3 +351,49 @@ other types or change what the script holds, and `tiers/making.rs` compares
 the instances, with every budget and with heaps that are too full.
 `tiers/waits.rs` compares every wait of a call, the frames put aside and what
 runs after it, and checks that the ways back are taken. The other tests of the tiers run in Dev and Debug as well.
+
+**Release.** Without exits everything that waits stayed in the interpreter, and
+a routine of a game ran five times slower in Release than in development
+(`game_watch`). Code without exits was also no faster where the types are not
+known, because a run of member reads had to be split at every fault. So Release
+has the exits as well, and what it leaves out is the budget:
+
+- Its code neither counts instructions nor looks at a limit
+  (`ModulePlan::steps`). The number does not travel through the calls either.
+- A way back into a function counts for itself, with a guess for each call. The
+  VM asks how far it went before it takes that way again.
+- With counters it gets the code that counts, as in development.
+
+**One hook of all entities.** A game calls `fixed_tick` of every entity, and
+getting from the host into compiled code and back cost several times what a
+small hook does. `Vm::call_lifecycle_each` takes the whole list. Compiled code
+runs one instance after the other with one context (`rt/hooks.rs`), and what
+leads from an instance to its function and its captured values is noted once
+(`vm/hooks.rs`). That can be kept because no compiled function captures a value
+that a script changes. The rows are made again when the code, the timeline or a
+captured value changed, the last by a debugger or a host.
+
+It ends early with a call that waits or fails, and the host goes on behind it.
+An instance that cannot be noted, that has no code or for which the budget may
+not be enough gets the call it always got. With counters or a debugger every
+call is one of its own. `tiers/hooks.rs` compares both ways on every machine,
+with instances that end, faults, waits, a step back in time and every kind of
+budget.
+
+**Copying between the world and the scripts.** Scripts see an entity through
+heap objects, its views. The host copies the world into them before the hooks
+and what scripts wrote back after them, and looks only at what somebody
+changed. The heap keeps a list of the watched objects that were written
+(`Heap::watch`, `Heap::take_touched`), and writing the same bits again is no
+change. The scene gives an entity another number whenever its own pose or a
+component may have changed (`World::changed`). A component whose updates
+change nothing says so with `Component::stays_as_it_is`. One that says so and
+is wrong would show scripts an old value.
+
+Whatever makes the lists doubtful empties them: a rewind, a reload, entities
+that come or go. Then the next tick looks at everything. A host with
+`look_at_everything(true)` does that in every tick, and the tests compare with
+it (`copying_what_changed_is_the_same_as_copying_everything`, and the debugger
+that stops anywhere). In a debug build the host also compares everything it
+skips. `a_component_that_says_it_stays_as_it_is_does` goes through the
+registry, so a new component is covered.

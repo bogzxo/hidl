@@ -4,8 +4,11 @@
 //!
 //! This side is safe code: a tier gets handles and slices, and the unsafe
 //! part (raw pointers into them for the length of one call) stays in its crate.
-use super::*;
-use crate::Object;
+use super::{
+    hooks::{HookCalls, HookRows},
+    *,
+};
+use crate::{Object, SharedCase};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -86,6 +89,12 @@ pub trait NativeTier: Send + Sync {
     fn joins(&self) -> &[(FnId, u32)] {
         &[]
     }
+    /// Make one of these calls after the other, as long as each simply returns.
+    /// Gives how the one ended that did not, or nothing at one that is left to
+    /// the VM. [`HookCalls::next`] says which it is.
+    fn call_hooks(&self, _vm: &mut Vm, _calls: &mut HookCalls<'_>) -> Option<NativeOutcome> {
+        None
+    }
     /// Go on at one of [`Self::joins`], with the registers from `base` on. The
     /// result is that of the function.
     fn join(&self, _vm: &mut Vm, _join: usize, _base: usize) -> NativeOutcome {
@@ -156,6 +165,7 @@ impl NativeSlot {
     }
     /// Work out which functions to hand over.
     fn settle(&mut self) {
+        self.changes += 1;
         let watched = |i: usize| self.watched.as_ref().and_then(|w| w.get(i)) == Some(&true);
         let runs = self.now.runs.iter().enumerate();
         let able = !self.barred;
@@ -219,6 +229,9 @@ pub(super) struct NativeSlot {
     exit: Vec<u64>,
     /// See [`Vm::next_epoch`].
     epoch: u64,
+    /// How often it changed what compiled code runs.
+    pub(super) changes: u64,
+    pub(super) hooks: HookRows,
     /// What compiled code found out about methods, for one epoch.
     methods: Vec<u64>,
 }
@@ -369,6 +382,7 @@ impl Vm {
         self.native = NativeSlot {
             counting: self.native.counting,
             barred: self.native.barred,
+            changes: self.native.changes + 1,
             ..NativeSlot::default()
         };
     }
@@ -385,6 +399,29 @@ impl Vm {
             && self.current.is_none()
             && !self.stepping()
     }
+    /// Whether compiled code may run without a look at each call.
+    pub(super) fn native_runs(&mut self) -> bool {
+        if self.native.now.pending.is_some() {
+            self.poll_compiler();
+        }
+        self.native.now.tier.is_some()
+            && self.current.is_none()
+            && self.counters.is_none()
+            && !self.stepping()
+    }
+    pub(super) fn call_native_hooks(&mut self, calls: &mut HookCalls<'_>) -> Option<NativeOutcome> {
+        let tier = self.native.now.tier.clone()?;
+        tier.call_hooks(self, calls)
+    }
+    /// What becomes of a call that compiled code did not finish by itself.
+    pub(super) fn settle_native(&mut self, outcome: NativeOutcome) -> Host<Value> {
+        match outcome {
+            NativeOutcome::Value(v) => Ok(v),
+            NativeOutcome::Fault(reason, site) => self.record(reason, site),
+            NativeOutcome::Left => self.go_on_left(),
+            NativeOutcome::Declined => unreachable!("the VM makes that call"),
+        }
+    }
     /// Whether a debugger wants to see every instruction of the next frame.
     #[inline(always)]
     fn stepping(&self) -> bool {
@@ -392,11 +429,6 @@ impl Vm {
         return self.looks_above();
         #[cfg(not(feature = "debugger"))]
         false
-    }
-    /// Whether compiled code leaves its frames to the interpreter instead of
-    /// reporting a fault. Release has no use for them.
-    pub(super) fn keeps_frames(&self) -> bool {
-        self.program.profile() != Profile::Release
     }
 
     /// Hand a call over. `None` means the VM has to interpret it.
@@ -577,7 +609,7 @@ impl Vm {
     /// frames below compiled code still may.
     #[cold]
     pub(super) fn raise(&mut self, reason: Reason) -> Host<Value> {
-        if self.native.nested > 0 && self.keeps_frames() {
+        if self.native.nested > 0 {
             return self.leave_run(Next::Raise(reason));
         }
         self.fail(reason)
@@ -957,10 +989,14 @@ impl Vm {
     pub fn limits(&self) -> Limits {
         self.limits
     }
-    /// How many instructions may have run when compiled code hands over.
+    /// How many instructions may have run when compiled code hands over. Release
+    /// has no budget.
     #[doc(hidden)]
     #[inline]
     pub fn step_limit(&self) -> u64 {
+        if self.program.profile() == Profile::Release {
+            return u64::MAX;
+        }
         #[cfg(feature = "debugger")]
         return self.limits.steps.min(self.sight_end());
         #[cfg(not(feature = "debugger"))]
@@ -1097,7 +1133,39 @@ impl Vm {
         payload: impl ExactSizeIterator<Item = Value>,
     ) -> std::result::Result<Handle<Object>, Reason> {
         let program = self.program.clone();
-        self.alloc_variant(&program, enum_id, tag, payload)
+        if payload.len() == 0 {
+            return self.bare_case(&program, enum_id, tag);
+        }
+        let (case, slots) = self.alloc_variant(&program, enum_id, tag, payload)?;
+        self.heap.learn_sealed(case, tag, slots);
+        Ok(case)
+    }
+    /// By tag, the cases without payload that exist already. The table is
+    /// another one after the program changed.
+    #[doc(hidden)]
+    #[inline]
+    pub fn shared_cases(&mut self) -> *const SharedCase {
+        if self.heap.state.cases.is_empty() {
+            self.heap.state.cases = Self::case_table(&self.program);
+        }
+        self.heap.state.cases.as_ptr()
+    }
+    /// [`Self::write_slot`] for an instance that has its class tag and the
+    /// declared slots, or else the value back.
+    #[doc(hidden)]
+    #[inline]
+    pub fn replace_slot(
+        &mut self,
+        h: Handle<Object>,
+        tag: u32,
+        count: usize,
+        slot: u16,
+        value: Value,
+    ) -> std::result::Result<(), Value> {
+        if self.heap.tagged_slots(h, tag, count).is_none() {
+            return Err(value);
+        }
+        self.heap.replace_value(h, usize::from(slot), value)
     }
 }
 
