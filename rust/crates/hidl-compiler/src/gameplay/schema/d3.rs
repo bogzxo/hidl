@@ -139,6 +139,37 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Animator3D",
+            doc: "Plays the animations of the model in the mesh beside it.",
+            members: &[
+                ENABLED,
+                field(
+                    "clip",
+                    "text",
+                    "\"\"",
+                    "The animation, by its name in the file of the model. One that isn't there leaves the model at \
+                     rest. Setting it changes the animation at once.",
+                ),
+                field("speed", "float", "1", "1 is as it was made, 2 is twice as fast, below 0 goes backwards."),
+                field(
+                    "loop",
+                    "bool",
+                    "true",
+                    "Begins again at its end. Off, it keeps the last pose and `on_finished` is called.",
+                ),
+                field("playing", "bool", "true", "Off, it holds the pose it has."),
+                value("time", "float", "Seconds since the animation began. Setting it jumps there."),
+                method(
+                    "play",
+                    &[param("clip", "text"), optional("fade", "float")],
+                    "void",
+                    "Starts an animation from its beginning. It takes over from the one before within `fade` seconds, \
+                     or at once without it.",
+                ),
+                method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),
+            ],
+        },
+        Component {
             name: "PrototypeBlock3D",
             doc: "A block of the prototype kit. A shape ignores the fields it has no use for.",
             members: &[
@@ -562,4 +593,20 @@ pub static D3: EngineSchema = EngineSchema {
         Shape { name: "Hit3D", members: HIT, doc: "What a ray or a sweep hit." },
     ],
     types: &[],
+    calls: &[
+        method(
+            "on_contact",
+            &[param("contact", "dynamic")],
+            "void",
+            "Called when something touches the entity and when it lets go. The contact has `entity`, the other one, \
+             `began`, `sensor`, `point` and `normal`.",
+        ),
+        method(
+            "on_finished",
+            &[param("clip", "text")],
+            "void",
+            "Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on \
+             this entity or on one below it.",
+        ),
+    ],
 };
