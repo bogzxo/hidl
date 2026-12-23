@@ -638,7 +638,7 @@ fn waits_that_finish_in_one_tick_are_each_reported_with_their_owner() {
     assert_eq!(failed, [(next[1].1, Ok(Value::Null))]);
     assert!(matches!(
         vm.fault().map(|f| &f.reason),
-        Some(hidl_runtime::vm::Reason::FailedAwait)
+        Some(hidl_runtime::vm::Reason::FailedAwait(why)) if why == "Task 'endless' was cancelled"
     ));
     assert_eq!((vm.cancel_owner(101), vm.cancel_owner(103)), (1, 1));
 }
@@ -922,5 +922,35 @@ fn every_task_finds_what_the_file_sets() {
                 other => panic!("{name}: {other:?}"),
             }
         }
+    }
+}
+
+/// Who waits for a task hears what went wrong in it, and where.
+#[test]
+fn a_failed_wait_says_what_the_task_did() {
+    const TASKS: &str = "thread func share(n: int): int {
+    let left: int = n - 2;
+    return 10 / left;
+}
+thread func endless(): int { var i = 0; while (true) { i += 1; } i }
+func alone(): int { return await share(2); }
+func both(): dynamic { return await all(share(3), share(2)); }
+func late(): int { return await endless() within 2fr; }
+";
+    let failed = "Task 'share' failed at main.hor:3: Division by zero: 10 / 0";
+    let mut vm = build_vm(TASKS);
+    for (name, why) in [("alone", failed), ("both", failed), ("late", "Task 'endless' was not done in time")] {
+        let id = vm.program().lookup("main.hor", name).unwrap();
+        let first = vm.current_tick() + 1;
+        assert!(matches!(vm.call(id, &[]), Err(Trap::Suspended(_))), "{name}");
+        for tick in first..first + 500 {
+            vm.drain_completed_tasks_with(tick, |_| None, |_, _| ()).unwrap();
+            if vm.fault().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(vm.fault().unwrap().reason.to_string(), why);
+        vm.abandon();
     }
 }

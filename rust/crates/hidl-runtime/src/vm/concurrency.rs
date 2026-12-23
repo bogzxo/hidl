@@ -722,7 +722,7 @@ impl Vm {
             self.concurrency.current_owner = owner_of(waiter);
             let result = match self.task_result(task_id) {
                 Ok(Some(value)) => self.resume(waiter, value),
-                Ok(None) => self.resume_failed(waiter),
+                Ok(None) => self.complete(waiter, Err(self.why_failed(task_id))),
                 Err(trap) => {
                     // The heap has no room for the result. The script cannot go
                     // on without it, but the other waits still have to be served.
@@ -770,7 +770,7 @@ impl Vm {
         let (_, task) = waiters.swap_remove(at.ok_or(Trap::StaleHandle)?);
         match self.task_result(task) {
             Ok(Some(value)) => self.resume(waiter, value),
-            Ok(None) => self.resume_failed(waiter),
+            Ok(None) => self.complete(waiter, Err(self.why_failed(task))),
             // The heap has no room for the result, and the script cannot go on
             // without it.
             Err(trap) => self.cancel_suspension(waiter).and(Err(trap)),
@@ -830,7 +830,7 @@ impl Vm {
         for (coro, task_id) in due {
             let result = match self.task_result(task_id)? {
                 Some(value) => self.resume(coro, value),
-                None => self.resume_failed(coro),
+                None => self.complete(coro, Err(self.why_failed(task_id))),
             };
             if watched == Some(coro) {
                 outcome = Some(result);
@@ -860,6 +860,18 @@ impl Vm {
                 Ok(Some(value.clone().into_heap(&mut self.heap)?))
             }
             _ => Ok(None),
+        }
+    }
+
+    /// Why a task has no value, as a sentence for people.
+    pub(super) fn why_failed(&self, id: TaskId) -> String {
+        let Some(task) = self.concurrency.tasks.get(&id) else {
+            return String::new();
+        };
+        match &task.status {
+            TaskStatus::Failed(why) => why.clone(),
+            TaskStatus::TimedOut => format!("Task '{}' was not done in time", task.name),
+            _ => format!("Task '{}' was cancelled", task.name),
         }
     }
 
@@ -938,7 +950,7 @@ impl Vm {
                         } else {
                             match c.outcome {
                                 Ok(v) => TaskStatus::Completed(v),
-                                Err(e) => TaskStatus::Failed(e),
+                                Err(e) => TaskStatus::Failed(format!("Task '{}' {e}", rec.name)),
                             }
                         };
                     }
