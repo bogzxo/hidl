@@ -58,6 +58,9 @@ pub(crate) fn fresh_branch() -> Result<u32, Trap> {
 #[derive(Clone)]
 pub(crate) struct Row<T> {
     pub slot: u32,
+    /// Of a list, the timeline in which the host watches it. See
+    /// [`Heap::watch_list`](crate::Heap::watch_list).
+    pub watched: u32,
     pub data: T,
 }
 
@@ -253,7 +256,15 @@ impl Table {
             });
             (index, 1)
         };
-        slab.insert(row, Row { slot, data });
+        let watched = 0;
+        slab.insert(
+            row,
+            Row {
+                slot,
+                watched,
+                data,
+            },
+        );
         self.allocations = allocations;
         Ok(Handle {
             key: Key {
