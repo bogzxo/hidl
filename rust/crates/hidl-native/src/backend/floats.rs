@@ -13,6 +13,7 @@ use super::*;
 
 /// Values whose registers may hold any NaN where the VM has the canonical one.
 pub(super) fn loose_values(
+    mir: &Module,
     f: &Function,
     me: &FnPlan,
     order: &[Block],
@@ -79,7 +80,7 @@ pub(super) fn loose_values(
                                     .iter()
                                     .all(|&a| ty(a) == Some(part) && (is(a) || clean(a)))
                         }
-                        _ => false,
+                        _ => math::any_nan(mir, me, inst),
                     };
                 changed |= std::mem::replace(&mut loose[inst.result.0 as usize], now) != now;
             }
