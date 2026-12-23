@@ -761,7 +761,7 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `white_tint` | float | `0` | How much greener that light is, from -1 to 1. |
 | `tonemap` | none, aces, agx | `aces` |  |
 | `bloom` | bool | `true` | Whether bright things glow. |
-| `bloom_intensity` | float | `0.25` | How strong that glow is. |
+| `bloom_intensity` | float | `0.3` | How strong that glow is. |
 | `bloom_threshold` | float | `1` | How bright something has to be to glow. |
 | `detail_error` | float | `0` | How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings. |
 | `triangle_budget` | int | `0` | The triangles to draw at most. 0 leaves it to the renderer's settings. |

@@ -338,7 +338,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("white_tint", "float", "0", "How much greener that light is, from -1 to 1."),
                 choice("tonemap", &["none", "aces", "agx"], "aces", ""),
                 field("bloom", "bool", "true", "Whether bright things glow."),
-                field("bloom_intensity", "float", "0.25", "How strong that glow is."),
+                field("bloom_intensity", "float", "0.3", "How strong that glow is."),
                 field("bloom_threshold", "float", "1", "How bright something has to be to glow."),
                 field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings."),
                 field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to the renderer's settings."),
