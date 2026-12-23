@@ -318,7 +318,7 @@ pub(super) fn hover(written: &str, path: &str, range: Range) -> Option<Hover> {
                 .collect::<Vec<_>>()
                 .join(", ");
             (
-                format!("{}({params}): {}", function.name, function.result),
+                format!("func {}({params}): {}", function.name, function.result),
                 function.doc.clone(),
             )
         }

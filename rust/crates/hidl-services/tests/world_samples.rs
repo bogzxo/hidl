@@ -144,6 +144,9 @@ fn super_solstice_definitions_jump_into_documents() {
     let position = probe(&mut app, MARIO, "me.world_posi|tion");
     let hover = app.hover(PROBE, position).unwrap().unwrap();
     assert_eq!(hover.declaration, "world_position: vec2");
+    let position = probe(&mut app, MARIO, "me.body.on_flo|or()");
+    let hover = app.hover(PROBE, position).unwrap().unwrap();
+    assert_eq!(hover.declaration, "func on_floor(): bool");
 }
 
 #[test]

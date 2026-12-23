@@ -1888,7 +1888,13 @@ impl Analysis {
             });
         Some(Hover {
             declaration: match member.engine {
-                Some(engine) if engine.kind == MemberKind::Method => format!("{name}{}", engine.signature()),
+                // Written the way the list of suggestions and the scripts themselves write a function.
+                Some(engine) if engine.kind == MemberKind::Method => completion::declaration_of(
+                    &name,
+                    Some(&engine.signature()),
+                    CompletionKind::Function,
+                    true,
+                ),
                 _ => format!("{name}: {}", member.ty),
             },
             // A document can set what a script can only read.
