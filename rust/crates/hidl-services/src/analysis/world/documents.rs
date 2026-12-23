@@ -73,6 +73,11 @@ const ENTITY: &[Key] = &[
         "Whether it and everything below it takes part in the game.",
     ),
     (
+        "locked",
+        "false",
+        "Whether it is kept from being changed in the editor's view.",
+    ),
+    (
         "spatial",
         "none",
         "`none` for an entity without a place in the world, such as one that only runs a script.",
@@ -1023,6 +1028,7 @@ impl<'a> Desk<'a> {
             "layer" => self.names("layers"),
             "tag" => self.names("tags"),
             "enabled" => self.value("bool", "true"),
+            "locked" => self.value("bool", "false"),
             "spatial" => vec![row(
                 "none",
                 CompletionKind::EnumMember,

@@ -63,6 +63,19 @@ pub enum DesignerOp {
         node: String,
         style: Option<String>,
     },
+    /// Add components written as code, with everything in them, under `parent` before its child at
+    /// `index` (`None` appends). A name that is taken gets a number behind it.
+    InsertCode {
+        parent: String,
+        index: Option<usize>,
+        code: String,
+    },
+    /// Put components that are in the same one into a new one, in the place of the first.
+    WrapComponents {
+        nodes: Vec<String>,
+        kind: String,
+        name: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -538,6 +551,79 @@ impl<'a> Doc<'a> {
     }
 }
 
+/// Components written as code, one entry after the other, with names that `taken` doesn't have.
+fn pasted(code: &str, taken: impl Fn(&str) -> bool) -> Result<String, Fail> {
+    let wrong = |message: &str| (DesignerErrorKind::InvalidValue, message.to_owned());
+    let head = "layout\nstack {\n";
+    let whole = format!("{head}{code}\n}}");
+    let parsed = hidl_syntax::parse(&whole, hidl_syntax::ParseOptions::default());
+    if let Some(error) = parsed.errors.first() {
+        return Err(wrong(&format!("this isn't a component: {}", error.message)));
+    }
+    let tree = design_tree_of("", &whole);
+    let root = tree
+        .roots
+        .first()
+        .filter(|root| root.spans.body.end == whole.len());
+    let parts = root.map_or(&[][..], |root| &root.children);
+    if parts.is_empty() || root.is_some_and(|root| !root.properties.is_empty()) {
+        return Err(wrong("there are no components in this code"));
+    }
+    let named: Vec<_> = tree
+        .nodes()
+        .into_iter()
+        .filter_map(|n| Some((n.name.clone()?, n.spans.name?)))
+        .collect();
+    let mut fresh: Vec<(String, String)> = vec![];
+    for (name, _) in &named {
+        if taken(name) {
+            let free = |new: &String| !taken(new) && !named.iter().any(|(other, _)| other == new);
+            let new = (2..).map(|n| format!("{name}_{n}")).find(free).unwrap();
+            fresh.push((name.clone(), new));
+        }
+    }
+    let renamed = |word: &str| {
+        fresh
+            .iter()
+            .find(|(old, _)| old == word)
+            .map(|(_, new)| new.clone())
+    };
+    let tokens = hidl_syntax::lex(&whole, hidl_syntax::ParseOptions::default()).tokens;
+    let mut edits = vec![];
+    for (i, token) in tokens.iter().enumerate() {
+        let Some(new) = token.span.text(&whole).and_then(renamed) else {
+            continue;
+        };
+        let next = tokens
+            .get(i + 1)
+            .is_some_and(|next| next.span.text(&whole) == Some("."));
+        let after = i > 0 && tokens[i - 1].span.text(&whole) == Some(".");
+        // Its own name, and code that reads something of it. A property can be called the same.
+        if named.iter().any(|(_, span)| *span == token.span) || (next && !after) {
+            edits.push(Edit {
+                start: token.span.start,
+                end: token.span.end,
+                text: new,
+            });
+        }
+    }
+    let whole = apply_edits(&whole, edits);
+    let tree = design_tree_of("", &whole);
+    let parts = tree
+        .roots
+        .iter()
+        .flat_map(|root| &root.children)
+        .map(|part| {
+            let (_, start) = leading_comments(&whole, part.spans.entry.start);
+            let line = &whole[whole[..part.spans.entry.start]
+                .rfind('\n')
+                .map_or(0, |at| at + 1)..];
+            let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+            dedent(whole[start..part.spans.entry.end].trim_start(), indent)
+        });
+    Ok(parts.collect::<Vec<_>>().join(",\n"))
+}
+
 fn dedent(block: &str, indent: &str) -> String {
     block
         .split('\n')
@@ -773,6 +859,97 @@ fn apply_one(text: &str, op: &DesignerOp) -> Result<(String, Option<String>), Fa
             let p = doc.node(parent)?;
             let placed = doc.place_child(p, *index, &entry, "", None);
             apply_placed(text, placed, vec![])
+        }
+        DesignerOp::InsertCode {
+            parent,
+            index,
+            code,
+        } => {
+            let p = doc.node(parent)?;
+            let entry = pasted(code, |name| doc.duplicate(name, None))?;
+            let placed = doc.place_child(p, *index, &entry, "", None);
+            apply_placed(text, placed, vec![])
+        }
+        DesignerOp::WrapComponents { nodes, kind, name } => {
+            let (holder, _) = nodes
+                .first()
+                .and_then(|first| first.rsplit_once('.'))
+                .ok_or_else(|| {
+                    (
+                        DesignerErrorKind::Unsupported,
+                        "the root component can't be put into another one".to_owned(),
+                    )
+                })?;
+            if !is_ident(kind) || name.as_ref().is_some_and(|name| !is_ident(name)) {
+                return Err((DesignerErrorKind::InvalidName, "that is not a name".into()));
+            }
+            if name.as_ref().is_some_and(|name| doc.duplicate(name, None)) {
+                return Err((
+                    DesignerErrorKind::DuplicateName,
+                    "a component is already named like this".into(),
+                ));
+            }
+            let mut parts = nodes
+                .iter()
+                .map(|id| doc.node(id))
+                .collect::<Result<Vec<_>, _>>()?;
+            parts.sort_by_key(|part| part.spans.entry.start);
+            parts.dedup_by_key(|part| part.spans.entry.start);
+            for part in &parts {
+                if part
+                    .id
+                    .rsplit_once('.')
+                    .is_none_or(|(parent, _)| parent != holder)
+                {
+                    return Err((
+                        DesignerErrorKind::InvalidMove,
+                        "only components that are in the same one can be grouped".into(),
+                    ));
+                }
+                if part.condition.is_some() || part.slot.is_some() {
+                    return Err((
+                        DesignerErrorKind::Unsupported,
+                        "conditional and slot components move in code".into(),
+                    ));
+                }
+            }
+            let mut entry = kind.clone();
+            if let Some(name) = name {
+                entry.push(' ');
+                entry.push_str(name);
+            }
+            entry.push_str(" {");
+            let mut cuts = vec![];
+            for part in &parts {
+                let (cut, moved, trailing) = doc.cut(part.spans.entry);
+                cuts.push(cut);
+                entry.push('\n');
+                entry.push_str(&doc.indented(&moved, &doc.unit));
+                entry.push(',');
+                entry.push_str(&Doc::trailing(&trailing));
+            }
+            entry.push_str("\n}");
+            let first = parts[0].spans.entry;
+            let cut = cuts.remove(0);
+            // It takes the place of the first one, which was cut with its line if it had one of its own.
+            let own_line = doc.starts_line(first.start) && text[..cut.end].ends_with(['\n', '\r']);
+            let indent = doc.indent(first.start);
+            let body = doc.indented(&entry, if own_line { &indent } else { "" });
+            let (at, new) = if own_line {
+                (indent.len(), format!("{body},{}", doc.nl))
+            } else {
+                (0, format!("{body}, "))
+            };
+            let placed = Placed {
+                entry: (at, body.len() - at),
+                edits: vec![Edit {
+                    start: cut.start,
+                    end: cut.end,
+                    text: new,
+                }],
+                carrier: 0,
+            };
+            apply_placed(text, placed, cuts)
         }
         DesignerOp::RemoveComponent { node } => {
             let n = doc.node(node)?;

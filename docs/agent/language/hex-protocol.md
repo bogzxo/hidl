@@ -148,13 +148,18 @@ Params:
     { "op": "removeComponent", "node": "0.3" },
     { "op": "moveComponent", "node": "0.2", "parent": "0.1", "index": 0 },
     { "op": "renameComponent", "node": "0.1", "name": "column" },
-    { "op": "setStyle", "node": "0.1", "style": null }
+    { "op": "setStyle", "node": "0.1", "style": null },
+    { "op": "insertCode", "parent": "0", "index": 1, "code": "label a { text: \"A\" }" },
+    { "op": "wrapComponents", "nodes": ["0.1", "0.2"], "kind": "panel", "name": "group" }
   ] }
 ```
 
 `version` must equal the server's current client version, otherwise nothing is applied.
 Operations run in order; each names ids of the tree after the operations before it. `index`
-omitted appends; for `moveComponent` it counts siblings without the moved component. An
+omitted appends; for `moveComponent` it counts siblings without the moved component.
+`insertCode` adds one or more components as they are written, with everything in them. A name
+that is taken gets a number behind it. `wrapComponents` puts components that are in the same one
+into a new one, in the place of the first. An
 empty `parent` inserts the root of a layout that has none.
 
 Result:
