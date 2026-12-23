@@ -1333,6 +1333,21 @@ impl Heap {
         self.allocate(Kind::Coroutine, |s| &mut s.coroutines, data, extra)
     }
 
+    /// End a coroutine and give its stack.
+    #[cfg(feature = "vm")]
+    pub(crate) fn take_coroutine(
+        &mut self,
+        handle: Handle<Coroutine>,
+    ) -> Result<Vec<Value>, Trap> {
+        let row = self.state.table.lookup(Kind::Coroutine, handle.key)?;
+        let stack = &self.state.slabs.coroutines[row].data.stack;
+        let used = self.adjust(values_bytes(stack)?, 0)?;
+        let stack = std::mem::take(&mut self.state.slabs.coroutines[row].data.stack);
+        self.state.used = used;
+        self.remove_row(Kind::Coroutine, row)?;
+        Ok(stack)
+    }
+
     pub fn coroutine(&self, handle: Handle<Coroutine>) -> Result<&CoroutineData, Trap> {
         let row = self.state.table.lookup(Kind::Coroutine, handle.key)?;
         Ok(&self.state.slabs.coroutines[row].data)

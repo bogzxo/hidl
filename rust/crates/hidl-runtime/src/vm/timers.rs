@@ -1,13 +1,49 @@
 use super::*;
-use std::time::Duration;
+use std::{collections::VecDeque, time::Duration};
 
 const FRAME_TIMER: u32 = 1;
 const DURATION_TIMER: u32 = 2;
+/// How much of the `pc` of a timer tells its kind. Zero is a token of the host.
+const KIND_BITS: u32 = 2;
+
+/// The kind and the key of a timer somebody waits for.
+pub(super) type Place = (u32, u64, u64);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TimerDelay {
     Frames(u64),
     Time(Duration),
+}
+
+/// Who waits for which moment, in the order of the moments and then of the waits.
+/// Routines that wait for the same frame are next to each other, so coming and
+/// going is at an end of a queue, however many there are.
+#[derive(Clone, Default)]
+pub(super) struct Queue(BTreeMap<u64, VecDeque<(u64, Handle<Coroutine>)>>);
+impl Queue {
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+    /// `seq` is above every one before.
+    fn insert(&mut self, deadline: u64, seq: u64, handle: Handle<Coroutine>) {
+        self.0.entry(deadline).or_default().push_back((seq, handle));
+    }
+    fn remove(&mut self, deadline: u64, seq: u64) {
+        let Some(waiting) = self.0.get_mut(&deadline) else {
+            return;
+        };
+        if let Ok(at) = waiting.binary_search_by_key(&seq, |w| w.0) {
+            waiting.remove(at);
+        }
+        if waiting.is_empty() {
+            self.0.remove(&deadline);
+        }
+    }
+    fn due(&self, now: u64) -> impl Iterator<Item = Handle<Coroutine>> + '_ {
+        self.0
+            .range(..=now)
+            .flat_map(|(_, waiting)| waiting.iter().map(|w| w.1))
+    }
 }
 
 impl TimerDelay {
@@ -37,69 +73,56 @@ impl Vm {
             }
             _ => return Err(Reason::Invalid),
         };
-        // Version zero identifies an awaitable. Its PC distinguishes host tokens
-        // from timers, and the 64-bit deadline is tracked in `timer_deadlines`
-        // so creating a timer never allocates a `Vec` on the heap.
-        let deadline = deadline.ok_or(Reason::Invalid)?;
+        // Version zero identifies an awaitable. The deadline is in the numbers a
+        // timer has no other use for, so that it needs no storage of its own and
+        // nobody has to look it up. The last one is 146 years away.
+        let deadline = deadline.ok_or(Reason::Invalid)?.min(u64::MAX >> KIND_BITS);
         let handle = self.heap.alloc_coroutine(CoroutineData {
-            function: u32::MAX,
+            function: deadline as u32,
             version: 0,
-            pc: kind,
+            pc: (deadline >> 32 << KIND_BITS) as u32 | kind,
             stack: Vec::new(),
         })?;
-        self.timer_deadlines
-            .insert(handle.key.slot, (kind, deadline));
         Ok(Value::Coroutine(handle))
     }
 
-    pub(super) fn timer_deadline_of(&self, waiting: Handle<Coroutine>) -> Host<Option<(u32, u64)>> {
+    /// The kind and the deadline, if this is a timer.
+    fn deadline(&self, waiting: Handle<Coroutine>) -> Host<Option<(u32, u64)>> {
         let token = self.heap.coroutine(waiting)?;
-        if token.version != 0 || !matches!(token.pc, FRAME_TIMER | DURATION_TIMER) {
+        let kind = token.pc & ((1 << KIND_BITS) - 1);
+        if token.version != 0 || kind == 0 {
             return Ok(None);
         }
-        if let Some(&(kind, deadline)) = self.timer_deadlines.get(&waiting.key.slot)
-            && kind == token.pc
-        {
-            return Ok(Some((kind, deadline)));
-        }
-        let [Value::Int(deadline)] = token.stack.as_slice() else {
-            return Err(Trap::StaleHandle);
-        };
-        Ok(Some((token.pc, *deadline as u64)))
+        let high = u64::from(token.pc >> KIND_BITS);
+        Ok(Some((kind, high << 32 | u64::from(token.function))))
     }
 
-    pub(super) fn register_timer_waiter(
+    pub(super) fn join_timers(
         &mut self,
         handle: Handle<Coroutine>,
         waiting: Handle<Coroutine>,
-    ) {
-        let Ok(Some((kind, deadline))) = self.timer_deadline_of(waiting) else {
-            return;
-        };
+    ) -> Option<Place> {
+        let (kind, deadline) = self.deadline(waiting).ok()??;
         let seq = self.timer_seq;
-        self.timer_seq = seq.wrapping_add(1);
-        if kind == FRAME_TIMER {
-            self.frame_timers.insert((deadline, seq), handle);
-        } else {
-            self.duration_timers.insert((deadline, seq), handle);
-        }
-        self.timer_keys
-            .insert(handle.key.slot, (kind, deadline, seq));
+        self.timer_seq = seq + 1;
+        self.timers(kind).insert(deadline, seq, handle);
+        Some((kind, deadline, seq))
     }
 
-    pub(super) fn unregister_timer_waiter(&mut self, handle: Handle<Coroutine>) {
-        let Some((kind, deadline, seq)) = self.timer_keys.remove(&handle.key.slot) else {
-            return;
-        };
+    pub(super) fn leave_timers(&mut self, (kind, deadline, seq): Place) {
+        self.timers(kind).remove(deadline, seq);
+    }
+
+    fn timers(&mut self, kind: u32) -> &mut Queue {
         if kind == FRAME_TIMER {
-            self.frame_timers.remove(&(deadline, seq));
+            &mut self.frame_timers
         } else {
-            self.duration_timers.remove(&(deadline, seq));
+            &mut self.duration_timers
         }
     }
 
     pub(super) fn remaining_timer(&self, waiting: Handle<Coroutine>) -> Host<Option<TimerDelay>> {
-        let Some((kind, deadline)) = self.timer_deadline_of(waiting)? else {
+        let Some((kind, deadline)) = self.deadline(waiting)? else {
             return Ok(None);
         };
         Ok(Some(if kind == FRAME_TIMER {
@@ -131,44 +154,18 @@ impl Vm {
     /// Finds timer waits ready for the host to resume with `Value::Null`.
     /// Runs in `O(1)` when no timer is due and `O(ready)` otherwise.
     pub fn ready_timers(&self) -> impl Iterator<Item = Handle<Coroutine>> + '_ {
-        let frames = if self
-            .frame_timers
-            .first_key_value()
-            .is_some_and(|(&(deadline, _), _)| deadline <= self.timer_frames)
-        {
-            Some(
-                self.frame_timers
-                    .range(..=(self.timer_frames, u64::MAX))
-                    .map(|(_, &h)| h),
-            )
-        } else {
-            None
-        };
-        let durations = if self
-            .duration_timers
-            .first_key_value()
-            .is_some_and(|(&(deadline, _), _)| deadline <= self.timer_nanos)
-        {
-            Some(
-                self.duration_timers
-                    .range(..=(self.timer_nanos, u64::MAX))
-                    .map(|(_, &h)| h),
-            )
-        } else {
-            None
-        };
-        frames
-            .into_iter()
-            .flatten()
-            .chain(durations.into_iter().flatten())
+        self.frame_timers
+            .due(self.timer_frames)
+            .chain(self.duration_timers.due(self.timer_nanos))
     }
 
     /// Discard a suspended stack. Its awaitable can still be shared with other waiters.
     pub fn cancel_suspension(&mut self, handle: Handle<Coroutine>) -> Host<()> {
         let index = self.suspension(handle).ok_or(Trap::StaleHandle)?;
         self.heap.release(&Value::Coroutine(handle))?;
-        self.suspended.remove(index);
-        self.unregister_timer_waiter(handle);
+        if let Some(timer) = self.suspended.remove(index).timer {
+            self.leave_timers(timer);
+        }
         Ok(())
     }
 }

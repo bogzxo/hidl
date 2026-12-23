@@ -338,10 +338,8 @@ impl Vm {
         self.scratch.clear();
         self.handlers.clear();
         self.suspended.clear();
-        self.timer_deadlines.clear();
         self.frame_timers.clear();
         self.duration_timers.clear();
-        self.timer_keys.clear();
         self.timer_seq = 0;
         self.fault = None;
         self.patch = None;

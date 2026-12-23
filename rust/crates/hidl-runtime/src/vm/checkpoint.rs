@@ -28,10 +28,8 @@ pub struct Checkpoint {
     suspended: Vec<Suspension>,
     timer_frames: u64,
     timer_nanos: u64,
-    timer_deadlines: BTreeMap<u32, (u32, u64)>,
-    frame_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    duration_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    timer_keys: BTreeMap<u32, (u32, u64, u64)>,
+    frame_timers: timers::Queue,
+    duration_timers: timers::Queue,
     timer_seq: u64,
     tasks: known_tasks::SavedTasks,
     spawn_seq: u32,
@@ -110,10 +108,8 @@ impl Vm {
             suspended: self.suspended.clone(),
             timer_frames: self.timer_frames,
             timer_nanos: self.timer_nanos,
-            timer_deadlines: self.timer_deadlines.clone(),
             frame_timers: self.frame_timers.clone(),
             duration_timers: self.duration_timers.clone(),
-            timer_keys: self.timer_keys.clone(),
             timer_seq: self.timer_seq,
             tasks: self.save_tasks(),
             spawn_seq: self.concurrency.spawn_seq,
@@ -184,10 +180,8 @@ impl Checkpoint {
         vm.suspended.clone_from(&self.suspended);
         vm.timer_frames = self.timer_frames;
         vm.timer_nanos = self.timer_nanos;
-        vm.timer_deadlines.clone_from(&self.timer_deadlines);
         vm.frame_timers.clone_from(&self.frame_timers);
         vm.duration_timers.clone_from(&self.duration_timers);
-        vm.timer_keys.clone_from(&self.timer_keys);
         vm.timer_seq = self.timer_seq;
         vm.concurrency.current_tick = self.current_tick;
         vm.concurrency.spawn_seq = self.spawn_seq;
@@ -295,15 +289,6 @@ impl Checkpoint {
         }
         out.u64(self.timer_frames);
         out.u64(self.timer_nanos);
-        if !self.timer_deadlines.is_empty() {
-            out.tag(b'T');
-            out.len(self.timer_deadlines.len());
-            for (&slot, &(kind, deadline)) in &self.timer_deadlines {
-                out.u32(slot);
-                out.u32(kind);
-                out.u64(deadline);
-            }
-        }
         out.len(self.globals.len());
         for value in &self.globals {
             out.tag(u8::from(value.is_some()));

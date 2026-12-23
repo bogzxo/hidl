@@ -191,6 +191,8 @@ struct Suspension {
     program: Arc<Program>,
     handle: Handle<Coroutine>,
     waiting: Handle<Coroutine>,
+    /// Where it stands among the timers, if it waits for a time.
+    timer: Option<timers::Place>,
     frames: Vec<Frame>,
     handlers: Vec<Handler>,
 }
@@ -265,10 +267,8 @@ pub struct Vm {
     suspended_at: Vec<u32>,
     timer_frames: u64,
     timer_nanos: u64,
-    timer_deadlines: BTreeMap<u32, (u32, u64)>,
-    frame_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    duration_timers: BTreeMap<(u64, u64), Handle<Coroutine>>,
-    timer_keys: BTreeMap<u32, (u32, u64, u64)>,
+    frame_timers: timers::Queue,
+    duration_timers: timers::Queue,
     timer_seq: u64,
     initialized: usize,
     status: Status,
@@ -355,10 +355,8 @@ impl Vm {
             suspended_at: vec![],
             timer_frames: 0,
             timer_nanos: 0,
-            timer_deadlines: BTreeMap::new(),
-            frame_timers: BTreeMap::new(),
-            duration_timers: BTreeMap::new(),
-            timer_keys: BTreeMap::new(),
+            frame_timers: timers::Queue::default(),
+            duration_timers: timers::Queue::default(),
             timer_seq: 0,
             initialized: 0,
             status: Status::Ready,
@@ -558,12 +556,12 @@ impl Vm {
             let live =
                 self.heap.coroutine(s.handle).is_ok() && self.heap.coroutine(s.waiting).is_ok();
             if !live {
-                pruned.push(s.handle);
+                pruned.extend(s.timer);
             }
             live
         });
-        for handle in pruned {
-            self.unregister_timer_waiter(handle);
+        for timer in pruned {
+            self.leave_timers(timer);
         }
         // A paused frame still owns all its registers, including caller
         // temporaries. Every suspended stack is a traced coroutine slab row.
@@ -941,15 +939,16 @@ impl Vm {
         {
             Err(e) => self.fail(e.into()),
             Ok(handle) => {
+                let timer = self.join_timers(handle, waiting);
                 self.suspended.push(Suspension {
                     program: self.program.clone(),
                     handle,
                     waiting,
+                    timer,
                     frames: std::mem::take(&mut self.frames),
                     handlers: std::mem::take(&mut self.handlers),
                 });
                 self.suspension_moved(self.suspended.len() - 1);
-                self.register_timer_waiter(handle, waiting);
                 if let Some(task) = task {
                     self.concurrency.task_waiters.push((handle, task));
                 }
@@ -990,11 +989,12 @@ impl Vm {
             return Err(Trap::StaleHandle);
         };
         let output = top.base + *dst as usize;
-        self.regs.clone_from(&data.stack);
-        self.heap.release(&Value::Coroutine(h))?;
+        self.regs = self.heap.take_coroutine(h)?;
         let suspension = self.suspended.swap_remove(n);
         self.suspension_moved(n);
-        self.unregister_timer_waiter(h);
+        if let Some(timer) = suspension.timer {
+            self.leave_timers(timer);
+        }
         self.frames = suspension.frames;
         self.handlers = suspension.handlers;
         if !Arc::ptr_eq(&self.program, &program) {
