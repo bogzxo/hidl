@@ -1156,11 +1156,11 @@ impl Vm {
         tag: u32,
         payload: impl ExactSizeIterator<Item = Value>,
     ) -> std::result::Result<Handle<Object>, Reason> {
-        let program = self.program.clone();
         if payload.len() == 0 {
+            let program = self.program.clone();
             return self.bare_case(&program, enum_id, tag);
         }
-        let (case, slots) = self.alloc_variant(&program, enum_id, tag, payload)?;
+        let (case, slots) = self.alloc_variant(None, enum_id, tag, payload)?;
         self.heap.learn_sealed(case, tag, slots);
         Ok(case)
     }

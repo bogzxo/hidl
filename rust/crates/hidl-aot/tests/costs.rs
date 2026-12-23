@@ -52,6 +52,19 @@ const SOURCE: &str = r#"
         for (i in 0..ticks) { guard.step(); await 1fr; }
         guard.seen
     }
+    union Effect { none, burn(turns: int, damage: int), stun(turns: int) }
+    class Fighter(id: int) { var effect: Effect = Effect.none; var hurt: int = id; }
+    var kept: list<Fighter> = [Fighter(1)];
+    func burn(times: int): int {
+        let fighter = kept[0];
+        for (i in 0..times) {
+            match fighter.effect {
+                burn(turns, damage) => { fighter.hurt += damage; fighter.effect = Effect.stun(turns); },
+                _ => { fighter.effect = Effect.burn(i, 2); }
+            }
+        }
+        fighter.hurt
+    }
     func all(guards: list<Guard>, ticks: int): int {
         var far: int = 0;
         for (i in 0..ticks) { for (guard in guards) { if (guard.step()) { far += 1; } } }
@@ -140,5 +153,29 @@ fn a_loop_copies_only_a_list_that_may_change() {
         };
         let found = ["all", "fewer", "slowly"].map(copies);
         assert_eq!(found, [0, 1, 1], "{profile:?}");
+    }
+}
+
+/// A case with values is a new object each time it is written, in the memory of
+/// one that is gone.
+#[test]
+fn writing_a_case_asks_for_no_memory() {
+    const TIMES: i64 = 500;
+    for profile in [Profile::Dev, Profile::Release] {
+        let (mut vm, program) = compiled(profile);
+        let id = |name| program.lookup("main.hor", name).unwrap();
+        let mut round = || {
+            for _ in 0..200 {
+                vm.call(id("burn"), &[Value::Int(TIMES)]).unwrap();
+                vm.finish_tick().unwrap();
+            }
+            ALLOCATIONS.get()
+        };
+        let before = round();
+        let (allocated, cases) = (round() - before, 200 * TIMES as u64);
+        assert!(
+            allocated < cases / 10,
+            "{profile:?}: {allocated} for {cases} cases"
+        );
     }
 }

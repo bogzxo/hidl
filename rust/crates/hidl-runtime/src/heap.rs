@@ -171,6 +171,9 @@ pub struct Heap {
     /// The same for a few longer ones, which loops over lists ask for.
     #[cfg(feature = "vm")]
     spare_long: Vec<Vec<Value>>,
+    /// What cases of enums held, by how much, with its names.
+    #[cfg(feature = "vm")]
+    spare_cases: [Vec<Vec<(Text, Value)>>; CASE],
     // Host-only addresses for compiled code, rebuilt on demand.
     pub(crate) known: KnownSlots,
     /// Names of literals in the script, by where the literal is, with the branch
@@ -217,6 +220,9 @@ const SHORT_LIST: usize = 8;
 /// How many longer buffers are kept, and up to which capacity.
 #[cfg(feature = "vm")]
 const LONG_LISTS: (usize, usize) = (4, 4096);
+/// The most values a case holds whose memory is used again.
+#[cfg(feature = "vm")]
+const CASE: usize = 4;
 
 fn values_bytes(values: &[Value]) -> Result<usize, Trap> {
     values.iter().try_fold(size_of_val(values), |size, value| {
@@ -386,6 +392,8 @@ impl Heap {
             spare_lists: vec![],
             #[cfg(feature = "vm")]
             spare_long: vec![],
+            #[cfg(feature = "vm")]
+            spare_cases: Default::default(),
             branch: world,
             cells_set: 0,
             state: State {
@@ -995,6 +1003,13 @@ impl Heap {
         }
     }
 
+    /// Memory for a case that holds `count` values, with what another one held.
+    #[cfg(feature = "vm")]
+    #[inline]
+    pub(crate) fn spare_case(&mut self, count: usize) -> Option<Vec<(Text, Value)>> {
+        self.spare_cases.get_mut(count.wrapping_sub(1))?.pop()
+    }
+
     /// Allocate a sealed record in one step.
     #[cfg(feature = "vm")]
     pub(crate) fn alloc_sealed(
@@ -1435,6 +1450,7 @@ impl Heap {
         {
             self.spare_lists.clear();
             self.spare_long.clear();
+            self.spare_cases = Default::default();
         }
     }
 
@@ -1476,6 +1492,19 @@ impl Heap {
         match kind {
             Kind::Object => {
                 self.known.forget(slabs.objects[row].slot);
+                #[cfg(feature = "vm")]
+                {
+                    let Fields(held, sealed, _, tag, _) = &mut slabs.objects[row].data;
+                    let plain = size_of::<Row<Fields>>() + size_of_val(held.as_slice());
+                    if sealed.is_some()
+                        && bytes == plain
+                        && tag.is_some_and(|tag| tag < crate::RECORD_TAG)
+                        && let Some(spare) = self.spare_cases.get_mut(held.len().wrapping_sub(1))
+                        && spare.len() < (self.state.limit / 8192).min(32768)
+                    {
+                        spare.push(std::mem::take(held));
+                    }
+                }
                 table.remove(&mut slabs.objects, row)
             }
             Kind::Map => table.remove(&mut slabs.maps, row),
