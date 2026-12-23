@@ -193,6 +193,16 @@ through `TimeTravel::service`. A host with only the pump's own ring
 restores its own world, then calls `Pump::rewind_to(tick)`. Both keep
 breakpoints, hit counts and global watches.
 
+## Tasks after going back
+
+A checkpoint keeps every task that is under way, `all` and `race` among them,
+and who waits for them. `Vm::restore` also takes over what the machine knows of
+the time after the checkpoint (`vm/known_tasks.rs`). A `thread func` task that
+is started again with the same values by the same code ends in the tick it ended
+in before, and is not worked on again. Any other task is a new one. This is
+remembered for 1024 ticks and 64 MB of values. What is forgotten is worked on
+again and may end in another tick.
+
 ## Not yet covered
 
 Live values in `hidl/liveValues` remain WP-5.6. A Horizon host that runs a

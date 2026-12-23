@@ -130,6 +130,7 @@ end.
    calls.
 4. Counters.
 5. Exits for waiting and for instructions without machine code.
+6. The debugger in a game that runs, see [the debugger](dap.md#a-game-that-runs).
 
 Constructors, the calls of behaviours and the game-style benchmarks follow
 the first two, because they decide how much of a real game is compiled.
