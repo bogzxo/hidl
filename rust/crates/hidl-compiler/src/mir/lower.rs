@@ -1363,13 +1363,9 @@ impl Body<'_, '_, '_> {
                     self.bind(slot, v, s)?;
                 }
             }
-            N::Let | N::Var | N::Const
-                if node.kind != N::Const
-                    || c.last().is_some_and(|&x| {
-                        ast.nodes[x].kind == N::Literal
-                            && ast.tokens_in(ast.nodes[x].span)[0].kind == K::String
-                    }) =>
-            {
+            // What runs before compiling writes the value of a constant into the
+            // source. A game does without that, and gets the value as it starts.
+            N::Let | N::Var | N::Const => {
                 if node.name.is_none() {
                     return self.destructure(id);
                 }
