@@ -85,6 +85,9 @@ else. A game calls many functions in a tick, and any of them can stop.
   `Guest::new` begins the session. What waited before keeps running in the
   program from before and shows no variables. Taking the symbols away again
   ends it.
+- Nothing stops before `configurationDone`. `horizon-player --wait-for-debugger`
+  lets no tick begin until then, for 10 seconds at most or until the bridge
+  closes. A client that comes later finds a game that runs.
 - Every call goes through `call(vm, |vm| ..)`. `None` means it stopped. The
   frames stay in the machine, and the host leaves its tick. `may_go_on` says
   when a request let it go on, and `go_on` gives what the call returned.

@@ -318,6 +318,35 @@ fn a_game_goes_on_where_it_stopped() {
     assert_eq!(game.state(), undisturbed(60));
 }
 
+/// A game that waited long enough goes on without its debugger, which may
+/// still set breakpoints while the game runs.
+#[test]
+fn nothing_stops_before_the_client_said_where() {
+    let mut game = Game::new();
+    let before = game.vm.shared_program().clone();
+    game.swap(true);
+    game.guest = Some(Guest::new(&mut game.vm, Some(before), &[]).unwrap());
+    game.ask("initialize", json!({}));
+    game.ask("attach", json!({"stopOnEntry":true}));
+    let at = line("let at = unit.move(by);");
+    game.breakpoints(json!([{"line":at}]));
+    for _ in 0..3 {
+        game.tick();
+        assert!(!game.stopped());
+    }
+    game.ask("configurationDone", json!({}));
+    game.tick();
+    assert_eq!(game.stop().0, "entry");
+    game.control("continue");
+    assert_eq!(game.stop(), ("breakpoint".into(), at));
+    game.breakpoints(json!([]));
+    game.control("continue");
+    for _ in 4..12 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(12));
+}
+
 #[test]
 fn steps_go_through_a_call_and_end_with_it() {
     let mut game = Game::new();
