@@ -470,13 +470,14 @@ impl PumpCheckpoint {
             for bp in list {
                 push_len(&mut out, bp.id);
                 push_len(&mut out, bp.line);
+                out.extend_from_slice(&bp.function.map_or(u32::MAX, |id| id.0).to_le_bytes());
                 out.extend_from_slice(&bp.hits.to_le_bytes());
-                push_opt_str(&mut out, bp.condition.as_deref());
-                match bp.count {
+                push_opt_str(&mut out, bp.rule.condition.as_deref());
+                match bp.rule.count {
                     None => out.push(0),
                     Some(hit) => hit.encode(&mut out),
                 }
-                push_opt_str(&mut out, bp.log.as_deref());
+                push_opt_str(&mut out, bp.rule.log.as_deref());
             }
         }
         push_len(&mut out, self.data.len());

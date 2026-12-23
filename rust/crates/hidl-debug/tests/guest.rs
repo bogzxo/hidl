@@ -608,3 +608,37 @@ fn a_method_shows_its_object() {
     let change = json!({"variablesReference":locals,"name":"this","value":"units[1]"});
     assert_eq!(game.answer("setVariable", change)["success"], false);
 }
+
+/// A breakpoint on a function stops where each call of it starts, whatever its
+/// lines are, and leaves the breakpoints on lines alone.
+#[test]
+fn a_breakpoint_on_a_function_stops_where_it_starts() {
+    let mut game = Game::new();
+    game.attach();
+    let set = json!({"breakpoints":[{"name":"gain","condition":"n > 0"},{"name":"Unit.move","hitCondition":"2"},{"name":"nothing"}]});
+    let body = game.ask("setFunctionBreakpoints", set);
+    let found: Vec<_> = (0..3)
+        .map(|i| body["breakpoints"][i]["verified"] == true)
+        .collect();
+    assert_eq!(found, [true, true, false], "{body}");
+    assert_eq!(
+        body["breakpoints"][2]["message"],
+        "There is no function 'nothing'"
+    );
+    game.breakpoints(json!([]));
+    let mut stops = vec![];
+    game.tick();
+    while game.stopped() {
+        stops.push(game.stop().1);
+        game.control("continue");
+    }
+    let (gain, movement) = (line("var sum = 0"), line("this.x += by"));
+    assert_eq!(stops, [gain, movement, gain]);
+
+    game.ask("setFunctionBreakpoints", json!({"breakpoints":[]}));
+    game.tick();
+    assert!(!game.stopped());
+    game.detach();
+    game.tick();
+    assert_eq!(game.state(), undisturbed(3));
+}

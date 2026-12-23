@@ -247,17 +247,22 @@ impl Stops {
             return None;
         }
         let on_line = self.breaks.get(&here.file);
-        let armed = on_line.is_some_and(|list| list.iter().any(|bp| bp.line == here.line));
+        let starts = here.pc == 0 && old.is_none_or(|p| p.depth != here.depth);
+        let is_here = |bp: &Breakpoint| match bp.function {
+            Some(id) => starts && id == function,
+            None => bp.line == here.line,
+        };
+        let armed = on_line.is_some_and(|list| list.iter().any(is_here));
         if armed
             && !same_caller_line
             && let Some(mut list) = self.breaks.remove(&here.file)
         {
-            for bp in list.iter_mut().filter(|bp| bp.line == here.line) {
+            for bp in list.iter_mut().filter(|bp| is_here(bp)) {
                 bp.hits += 1;
-                if bp.count.is_some_and(|h| !h.matches(bp.hits)) {
+                if bp.rule.count.is_some_and(|h| !h.matches(bp.hits)) {
                     continue;
                 }
-                if let Some(cond) = &bp.condition {
+                if let Some(cond) = &bp.rule.condition {
                     match self.answer(vm, cond, frame).map(|answer| answer.value) {
                         Ok(V::Bool(true)) => {}
                         Ok(V::Bool(false)) => continue,
@@ -275,7 +280,7 @@ impl Stops {
                         }
                     }
                 }
-                if let Some(log) = &bp.log {
+                if let Some(log) = &bp.rule.log {
                     let line = self.interpolate(vm, log, frame);
                     self.mark(step, "log", line.clone());
                     self.event(

@@ -310,6 +310,23 @@ const CRASH: &str = "func main(): int {
 ";
 
 #[test]
+fn a_breakpoint_on_a_function_waits_for_the_program() {
+    let dir = scratch("function", &[("main.hor", "func half(n: int): int {\n    let m = n * 3;\n    return m / 6;\n}\nfunc main(): int {\n    return half(8);\n}\n")]);
+    let mut c = start(&dir);
+    let set = c.ok("setFunctionBreakpoints", json!({"breakpoints":[{"name":"half"}]}));
+    assert_eq!(set["breakpoints"][0]["verified"], false);
+    c.ok("launch", json!({"program":dir.join("main.hor")}));
+    let bound = c.event("breakpoint")["breakpoint"].clone();
+    assert_eq!((&bound["id"], &bound["verified"], &bound["line"]), (&set["breakpoints"][0]["id"], &json!(true), &json!(2)));
+    c.ok("configurationDone", json!({}));
+    let stop = c.stop("breakpoint");
+    assert_eq!(stop["hitBreakpointIds"][0], bound["id"]);
+    assert_eq!((c.line(), c.eval("n")), (2, "8".to_owned()));
+    c.ok("continue", json!({"threadId":1}));
+    c.finish(4);
+}
+
+#[test]
 fn fault_trap_exception_info_jump_and_fix_and_resume() {
     let dir = scratch("crash", &[("crash.hor", CRASH)]);
     let file = dir.join("crash.hor");

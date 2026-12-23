@@ -124,10 +124,53 @@ impl Hit {
 struct Breakpoint {
     id: usize,
     line: usize,
+    /// Stops where this function starts, and nowhere else on the line.
+    function: Option<FnId>,
     hits: u64,
+    rule: Rule,
+}
+/// When a breakpoint stops, and what it prints instead.
+#[derive(Clone, Default)]
+struct Rule {
     condition: Option<String>,
     count: Option<Hit>,
     log: Option<String>,
+}
+impl Rule {
+    /// And what is wrong with it.
+    fn read(req: &Json) -> (Self, Option<String>) {
+        let mut problem: Option<String> = None;
+        let count = match req["hitCondition"].as_str().filter(|s| !s.trim().is_empty()) {
+            Some(s) => match Hit::parse(s) {
+                Ok(h) => Some(h),
+                Err(e) => {
+                    problem = Some(e);
+                    None
+                }
+            },
+            None => None,
+        };
+        let condition = req["condition"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+        let log = req["logMessage"].as_str().map(str::to_owned);
+        if log.as_ref().is_some_and(|s| s.len() > 1024 || s.matches('{').count() > 16) {
+            problem = Some("log message too long or has more than 16 {expressions}".into());
+        }
+        if condition.as_ref().is_some_and(|s| s.len() > 2048) {
+            problem = Some("condition too long".into());
+        }
+        if let Some(cond) = &condition
+            && problem.is_none()
+        {
+            let parsed = hidl_syntax::parse(&format!("let watch = {cond};"), Default::default());
+            if !parsed.errors.is_empty() {
+                problem = Some(format!("condition '{cond}' is not an expression"));
+            }
+        }
+        (Self { condition, count, log }, problem)
+    }
 }
 /// Packed per-boundary position for the step trace: bit 31 marks a line
 /// entry (a boundary that crossed onto a line), bits 20..31 the file and
@@ -206,6 +249,8 @@ struct Adapter {
     /// The breakpoints of files the program does not have yet, as they were
     /// asked for, and their numbers.
     unmet: Vec<(Json, Vec<usize>)>,
+    /// The breakpoints on functions as they were asked for, and their numbers.
+    functions: Vec<(Json, usize)>,
     /// Which functions have breakpoints, until those change.
     watched: Option<Arc<[bool]>>,
     /// Pauses a run where it can, from any thread.
@@ -280,6 +325,7 @@ impl Adapter {
             before: None,
             yields: false,
             unmet: vec![],
+            functions: vec![],
             watched: None,
             timeline: None,
             travel: None,
@@ -544,36 +590,7 @@ impl Adapter {
         for req in &requested {
             let id = take_id(self);
             let line = number(req, "line")?;
-            let mut problem: Option<String> = None;
-            let count = match req["hitCondition"].as_str().filter(|s| !s.trim().is_empty()) {
-                Some(s) => match Hit::parse(s) {
-                    Ok(h) => Some(h),
-                    Err(e) => {
-                        problem = Some(e);
-                        None
-                    }
-                },
-                None => None,
-            };
-            let condition = req["condition"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_owned);
-            let log = req["logMessage"].as_str().map(str::to_owned);
-            if log.as_ref().is_some_and(|s| s.len() > 1024 || s.matches('{').count() > 16) {
-                problem = Some("log message too long or has more than 16 {expressions}".into());
-            }
-            if condition.as_ref().is_some_and(|s| s.len() > 2048) {
-                problem = Some("condition too long".into());
-            }
-            if let Some(cond) = &condition
-                && problem.is_none()
-            {
-                let parsed = hidl_syntax::parse(&format!("let watch = {cond};"), Default::default());
-                if !parsed.errors.is_empty() {
-                    problem = Some(format!("condition '{cond}' is not an expression"));
-                }
-            }
+            let (rule, problem) = Rule::read(req);
             let bound = Self::snap(line, &all, &entries);
             let mut body = json!({"id":id,"line":bound.unwrap_or(line),"verified":false});
             match (bound, problem) {
@@ -587,18 +604,83 @@ impl Adapter {
                     list.push(Breakpoint {
                         id,
                         line: at,
+                        function: None,
                         hits: 0,
-                        count,
-                        condition,
-                        log,
+                        rule,
                     })
                 }
             }
             reported.push(body);
         }
+        let before = self.stops.breaks.remove(&file).into_iter().flatten();
+        list.extend(before.filter(|bp| bp.function.is_some()));
         self.stops.breaks.insert(file, list);
         self.watched = None;
         Ok(json!({"breakpoints":reported}))
+    }
+    /// `setFunctionBreakpoints`. `ids` as for [`Self::set_breakpoints_with`].
+    pub(super) fn set_function_breakpoints(&mut self, a: &Json, ids: Option<&[usize]>) -> Result<Json> {
+        let asked = a["breakpoints"].as_array().ok_or("breakpoints")?;
+        if asked.len() > 256 {
+            return Err("breakpoint limit".into());
+        }
+        let mut given = ids.unwrap_or(&[]).iter().copied();
+        self.functions = asked
+            .iter()
+            .map(|req| (req.clone(), given.next().unwrap_or_else(|| self.id())))
+            .collect();
+        Ok(json!({"breakpoints":self.find_functions()}))
+    }
+    /// Binds the breakpoints on functions to the program there is now.
+    fn find_functions(&mut self) -> Vec<Json> {
+        let mut hits = BTreeMap::new();
+        for list in self.stops.breaks.values_mut() {
+            let old = list.extract_if(.., |bp| bp.function.is_some());
+            hits.extend(old.map(|bp| (bp.id, bp.hits)));
+        }
+        self.watched = None;
+        let mut reported = vec![];
+        for (req, id) in std::mem::take(&mut self.functions) {
+            let name = req["name"].as_str().unwrap_or_default().trim().to_owned();
+            let (rule, problem) = Rule::read(&req);
+            let mut body = json!({"id":id,"verified":false});
+            let program = self.vm().newest_program();
+            let mut starts = vec![];
+            let mir = program.mir();
+            for (function, entry) in mir.functions.iter() {
+                if !mir.twins.contains_key(&function)
+                    && (named(&inspect::readable(&entry.name), &name) || method(mir, function, &name))
+                    && let Some(code) = program.entry(function)
+                    && let Some(site) = code.debug_info.first()
+                {
+                    let line = self.stops.lines[site.file].partition_point(|&b| b <= site.span.start);
+                    starts.push((site.file, line, function));
+                }
+            }
+            match (starts.first(), problem) {
+                (_, Some(why)) => body["message"] = json!(why),
+                (None, None) => body["message"] = json!(format!("There is no function '{name}'")),
+                (Some(&(file, line, _)), None) => {
+                    body["verified"] = json!(true);
+                    body["line"] = json!(line);
+                    if let Some(path) = self.display_path(file) {
+                        body["source"] = json!({"path":path});
+                    }
+                    for (file, line, function) in starts {
+                        self.stops.breaks.entry(file).or_default().push(Breakpoint {
+                            id,
+                            line,
+                            function: Some(function),
+                            hits: hits.get(&id).copied().unwrap_or(0),
+                            rule: rule.clone(),
+                        });
+                    }
+                }
+            }
+            reported.push(body);
+            self.functions.push((req, id));
+        }
+        reported
     }
     /// `breakpointLocations`: the executable lines in `line..=endLine`.
     fn breakpoint_locations(&self, a: &Json) -> Result<Json> {
@@ -660,7 +742,7 @@ impl Adapter {
             "setBreakpoints" => self.set_breakpoints(a),
             "breakpointLocations" => self.breakpoint_locations(a),
             "setExceptionBreakpoints" => Ok(json!({})),
-            "setFunctionBreakpoints" => Ok(json!({"breakpoints":a["breakpoints"].as_array().map_or(vec![], |l| l.iter().map(|_| json!({"verified":false,"message":"function breakpoints are not supported; use a line breakpoint"})).collect::<Vec<_>>())})),
+            "setFunctionBreakpoints" => self.set_function_breakpoints(a, None),
             "pause" if self.stops.running.is_some() => {
                 self.begin_pending();
                 if self.stops.running.is_some() {
@@ -756,6 +838,21 @@ impl Adapter {
         }
     }
 }
+/// Whether somebody who writes `asked` means `full`, whose first parts may be missing.
+fn named(full: &str, asked: &str) -> bool {
+    let before = full.strip_suffix(asked).filter(|_| !asked.is_empty());
+    before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+}
+/// Whether `asked` is the function as a method of its class. Its own name has no class.
+fn method(mir: &hidl_compiler::mir::Module, function: FnId, asked: &str) -> bool {
+    let Some((class, method)) = asked.rsplit_once('.') else {
+        return false;
+    };
+    mir.classes
+        .iter()
+        .filter(|layout| named(&inspect::readable(&layout.name), class))
+        .any(|layout| layout.methods.iter().any(|(name, id)| *id == function && name == method))
+}
 /// The `initialize` response body.
 pub(super) fn capabilities() -> Json {
     json!({
@@ -764,7 +861,7 @@ pub(super) fn capabilities() -> Json {
         "supportsDataBreakpoints":true,"supportsEvaluateForHovers":true,
         "supportsExceptionInfoRequest":true,"supportsTerminateRequest":true,
         "supportsStepBack":true,"supportsSetVariable":true,
-        "supportsBreakpointLocationsRequest":true,
+        "supportsBreakpointLocationsRequest":true,"supportsFunctionBreakpoints":true,
         "exceptionBreakpointFilters":[]
     })
 }

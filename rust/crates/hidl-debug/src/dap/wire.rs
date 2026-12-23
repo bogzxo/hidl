@@ -114,6 +114,8 @@ pub fn serve_dap_io(
 struct Pending {
     /// Last `setBreakpoints` per source, with the IDs already reported.
     breakpoints: Vec<(String, Json, Vec<usize>)>,
+    /// The same of `setFunctionBreakpoints`.
+    functions: Option<(Json, Vec<usize>)>,
     configured: bool,
     next: usize,
 }
@@ -292,7 +294,16 @@ fn prelaunch(
             port.respond(&req, Ok(json!({"breakpoints":reported})));
         }
         "setExceptionBreakpoints" => port.respond(&req, Ok(json!({}))),
-        "setFunctionBreakpoints" | "setDataBreakpoints" => {
+        "setFunctionBreakpoints" => {
+            let asked = a["breakpoints"].as_array().map_or(0, Vec::len);
+            let ids: Vec<usize> = (pending.next + 1..=pending.next + asked).collect();
+            pending.next += asked;
+            let unknown = |id| json!({"id":id,"verified":false,"message":"Resolved when the program is launched"});
+            let list: Vec<Json> = ids.iter().map(unknown).collect();
+            pending.functions = Some((a.clone(), ids));
+            port.respond(&req, Ok(json!({"breakpoints":list})))
+        }
+        "setDataBreakpoints" => {
             let n = a["breakpoints"].as_array().map_or(0, Vec::len);
             let list: Vec<Json> = (0..n).map(|_| json!({"verified":false})).collect();
             port.respond(&req, Ok(json!({"breakpoints":list})))
@@ -338,8 +349,15 @@ fn prelaunch(
                     }
                     let (res, _) = adapter.process(&req);
                     port.send(res);
-                    for (_, args, ids) in std::mem::take(&mut pending.breakpoints) {
-                        match adapter.set_breakpoints_with(&args, Some(&ids)) {
+                    let of_files = std::mem::take(&mut pending.breakpoints).into_iter();
+                    let of_files = of_files.map(|(_, args, ids)| (args, ids, false));
+                    let of_functions = pending.functions.take().map(|(args, ids)| (args, ids, true));
+                    for (args, ids, functions) in of_files.chain(of_functions) {
+                        let set = match functions {
+                            true => adapter.set_function_breakpoints(&args, Some(&ids)),
+                            false => adapter.set_breakpoints_with(&args, Some(&ids)),
+                        };
+                        match set {
                             Ok(body) => {
                                 for bp in body["breakpoints"].as_array().into_iter().flatten() {
                                     adapter.event("breakpoint", json!({"reason":"changed","breakpoint":bp}));
