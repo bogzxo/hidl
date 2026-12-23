@@ -27,6 +27,7 @@ class Loose(any: dynamic, word: text) {
     func say(): text => said;
 }
 class Moody(mood: Mood) { var now: Mood = mood; }
+class Sleeper(at: vec2) { var place: vec2 = at; var now: Mood = Mood.Calm; var turns: int = 0; func calm(): bool => now == Mood.Calm; }
 class Bare { func one(): int => 1; }
 class Empty {}
 // Left to the interpreter.
@@ -51,6 +52,16 @@ func loose(v: dynamic): dynamic => Loose(v, "a word");
 func said(v: dynamic): text => Loose(1, v).say();
 func passed(x: dynamic, y: dynamic): dynamic => Point(x, y);
 func moods(n: int): Moody => Moody(Mood.Angry(n));
+func sleepers(n: int): int {
+    var sum: int = 0;
+    for (i in 0..n) {
+        let one = Sleeper(vec2(i as f32, 1.0));
+        if (i % 2 == 1) { one.now = Mood.Angry(i); }
+        if (one.calm()) { sum += 1; }
+        sum += one.turns + one.place.x as int;
+    }
+    sum
+}
 func bare(): int => Bare().one();
 func empty(): dynamic => Empty();
 func held(n: int): Holder => Holder(n);

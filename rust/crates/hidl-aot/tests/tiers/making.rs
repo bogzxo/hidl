@@ -28,6 +28,7 @@ fn calls() -> Vec<(&'static str, Vec<Arg>)> {
         ("passed", vec![f32(1.0), text("x")]),
         ("passed", vec![null(), f32(1.0)]),
         ("moods", vec![int(4)]),
+        ("sleepers", vec![int(4)]),
         ("bare", vec![]),
         ("empty", vec![]),
         ("held", vec![int(4)]),
@@ -46,7 +47,8 @@ fn constructors_are_compiled() {
         let jit = JitModule::compile(program.clone()).unwrap();
         let why = |name: &str| jit.unsupported(program.lookup(PATH, name).unwrap());
         for name in [
-            "Point", "Named", "Whole", "Loose", "Moody", "Bare", "Empty", "chain", "sums",
+            "Point", "Named", "Whole", "Loose", "Moody", "Sleeper", "Bare", "Empty", "chain",
+            "sums",
         ] {
             assert_eq!(why(name), None, "{name} in {profile:?}");
         }

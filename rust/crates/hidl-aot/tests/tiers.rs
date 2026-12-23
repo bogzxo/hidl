@@ -280,7 +280,6 @@ fn everything_but_the_list_code_is_native() {
         interpreted,
         [
             "<init>: module initialiser",
-            "Body: parameter 1 has no type",
             "bad_list: `List` needs the interpreter",
             "listy: `List` needs the interpreter",
         ]

@@ -3,7 +3,7 @@
 //! each method. Compiled code works out the values of the fields and hands all
 //! of them to one helper, which makes the instance in the same order.
 use crate::plan::Layouts;
-use hidl_compiler::mir::{Def, FnId, Function, Inst, Module, Op, Term, Type, Value};
+use hidl_compiler::mir::{Def, FnId, Function, Inst, InstData, Module, Op, Term, Type, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One thing a constructor does to its new instance. `T` is a value of the
@@ -134,8 +134,8 @@ impl Making {
                     }
                     last = i;
                 }
-                op => {
-                    if inst.args.iter().any(mine) || !pure(op) {
+                _ => {
+                    if inst.args.iter().any(mine) || !pure(inst) {
                         return None;
                     }
                     continue;
@@ -157,35 +157,38 @@ impl Making {
 }
 
 /// Whether an instruction only works out a value, or finds that it can't.
-fn pure(op: &Op) -> bool {
-    matches!(
-        op,
-        Op::Int(_)
-            | Op::Bool(_)
-            | Op::F32(_)
-            | Op::F64(_)
-            | Op::Null
-            | Op::Str(_)
-            | Op::Function(_)
-            | Op::Core
-            | Op::Box
-            | Op::Literal(..)
-            | Op::Copy
-            | Op::Load(_)
-            | Op::Guard
-            | Op::GuardType(_)
-            | Op::CastNum
-            | Op::Widen
-            | Op::Not
-            | Op::Neg
-            | Op::Binary(_)
-            | Op::Vec2
-            | Op::Vec3
-            | Op::Vec4
-            | Op::Vector
-            | Op::VecLane(_)
-            | Op::Quat
-            | Op::Mat4
-            | Op::Spatial(_)
-    )
+fn pure(inst: &InstData) -> bool {
+    // All uses of a case without payload share one object.
+    let shared = matches!(inst.op, Op::MakeVariantTag { .. }) && inst.args.is_empty();
+    shared
+        || matches!(
+            inst.op,
+            Op::Int(_)
+                | Op::Bool(_)
+                | Op::F32(_)
+                | Op::F64(_)
+                | Op::Null
+                | Op::Str(_)
+                | Op::Function(_)
+                | Op::Core
+                | Op::Box
+                | Op::Literal(..)
+                | Op::Copy
+                | Op::Load(_)
+                | Op::Guard
+                | Op::GuardType(_)
+                | Op::CastNum
+                | Op::Widen
+                | Op::Not
+                | Op::Neg
+                | Op::Binary(_)
+                | Op::Vec2
+                | Op::Vec3
+                | Op::Vec4
+                | Op::Vector
+                | Op::VecLane(_)
+                | Op::Quat
+                | Op::Mat4
+                | Op::Spatial(_)
+        )
 }
