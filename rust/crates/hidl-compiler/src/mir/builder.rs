@@ -18,6 +18,8 @@ pub struct Builder {
     function: Function,
     states: PrimaryMap<Block, State>,
     vars: PrimaryMap<Var, Type>,
+    /// The variables that parameters were made for.
+    own: BTreeMap<Value, Var>,
 }
 
 impl Builder {
@@ -30,6 +32,7 @@ impl Builder {
             function,
             states: PrimaryMap::new(),
             vars: PrimaryMap::new(),
+            own: BTreeMap::new(),
         };
         let entry = this.block();
         for ty in this.function.params.clone() {
@@ -215,6 +218,7 @@ impl Builder {
             }
             let index = self.function.blocks[b].params.len();
             let v = self.append(b, ty);
+            self.own.insert(v, var);
             let s = &mut self.states[b];
             s.defs.insert(var, v);
             if s.sealed {
@@ -247,6 +251,10 @@ impl Builder {
             }
         }
         Ok(())
+    }
+    /// The parameters made for variables, by the variable they are for.
+    pub fn own(&self) -> &BTreeMap<Value, Var> {
+        &self.own
     }
     pub fn finish(self) -> Result<Function> {
         for (b, s) in self.states.iter() {

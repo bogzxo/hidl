@@ -3,6 +3,7 @@ mod collections;
 mod expr;
 mod host;
 mod lists;
+mod locals;
 mod members;
 mod records;
 mod spatial;
@@ -933,7 +934,7 @@ impl Context<'_, '_> {
             body.ret(tail, exit)?;
         }
         let result = body.result.unwrap_or(Type::Unit);
-        let mut function = body.builder.finish()?;
+        let mut function = body.finish()?;
         function.result = result;
         self.module.functions[id] = function;
         self.known.insert(id);
@@ -968,6 +969,29 @@ impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
         let b = self.here()?;
         Ok((b, self.builder.function().blocks[b].insts.len()))
+    }
+    /// The function, and for a debugger where its variables are.
+    fn finish(self) -> Result<Function> {
+        let own = match self.cx.symbols {
+            Some(_) => self.builder.own().clone(),
+            None => BTreeMap::new(),
+        };
+        let mut function = self.builder.finish()?;
+        let Some(symbols) = &mut self.cx.symbols else {
+            return Ok(function);
+        };
+        let changes = symbols.pending.range((self.id, Block(0), 0)..(FnId(self.id.0 + 1), Block(0), 0));
+        let changes: Vec<_> = changes
+            .map(|(&(_, block, index), locals)| ((block, index), locals.as_slice()))
+            .collect();
+        let vars = |slot| match self.locals.get(&slot) {
+            Some(&Place::Ssa(var)) => Some(var),
+            _ => None,
+        };
+        for (block, start) in locals::settle(&mut function, &own, vars, &changes) {
+            symbols.begins.insert((self.id, block), start);
+        }
+        Ok(function)
     }
     fn at(&mut self, span: Span) {
         self.cx.site = Site {
@@ -1344,14 +1368,15 @@ impl Body<'_, '_, '_> {
                 self.jump(head, &[], s)?;
                 self.current = Some(head);
                 let i = self.builder.read(head, cursor)?;
-                let test = self.binary("<", i, bound, range.span)?;
-                self.branch(test, body, exit, range.span)?;
-                self.enter(body)?;
                 let slot = *self
                     .cx
                     .slots
                     .get(&(self.index, c[0]))
                     .ok_or("missing iteration slot")?;
+                self.record_local(slot, i)?;
+                let test = self.binary("<", i, bound, range.span)?;
+                self.branch(test, body, exit, range.span)?;
+                self.enter(body)?;
                 self.bind(slot, i, pattern.span)?;
                 let one = self.emit(Op::Int(1), &[], Type::Int, range.span)?;
                 let next = self.binary("+", i, one, range.span)?;
@@ -1445,6 +1470,7 @@ impl Body<'_, '_, '_> {
             self.jump(head, &[], s)?;
             self.current = Some(head);
             let i = self.builder.read(head, cursor)?;
+            self.record_local(iter_slot, i)?;
             let test = self.binary("<", i, bound, iter_node.span)?;
             self.branch(test, body, exit, iter_node.span)?;
             self.enter(body)?;
@@ -1535,7 +1561,7 @@ impl Body<'_, '_, '_> {
             };
             child_body.end(Term::Return(Some(ret)), body_span)?;
         }
-        let finished = child_body.builder.finish()?;
+        let finished = child_body.finish()?;
         self.cx.module.functions[child_id] = finished;
         let closure = self.emit(Op::Closure(child_id), &[], Type::Func(child_id), s)?;
         let closure_dyn = self.coerce(closure, Type::Dynamic, s)?;

@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 #[path = "tiers/behaviours.rs"]
 mod behaviours;
+#[path = "tiers/debug.rs"]
+mod debug;
 #[path = "tiers/exits.rs"]
 mod exits;
 #[path = "tiers/games.rs"]

@@ -1,7 +1,15 @@
 use super::*;
-use hidl_compiler::mir::Source;
+use hidl_compiler::{bytecode::Local, mir::Source};
 
 impl Adapter {
+    /// The variables of a frame that exist where it is, and where they are.
+    fn locals(&self, index: usize) -> BTreeMap<Slot, &Local> {
+        let vm = self.vm();
+        let (Some(frame), Some(symbols)) = (vm.frames().get(index), vm.program().symbols()) else {
+            return BTreeMap::new();
+        };
+        symbols.locals(frame.function, frame.pc)
+    }
     pub(super) fn visible(&self, index: usize) -> BTreeMap<String, Location> {
         let mut out = BTreeMap::new();
         let Some(frame) = self.vm().frames().get(index) else {
@@ -13,11 +21,9 @@ impl Adapter {
             .entry(frame.function)
             .unwrap()
             .debug_info[frame.pc as usize];
-        if let Some(scope) = self.vars.get(index) {
-            for (slot, local) in scope {
-                if local.scope.start <= site.span.start && site.span.start < local.scope.end {
-                    out.insert(local.name.clone(), Location::Local(index, *slot));
-                }
+        for (slot, local) in self.locals(index) {
+            if local.scope.start <= site.span.start && site.span.start < local.scope.end {
+                out.insert(local.name.clone(), Location::Local(index, slot));
             }
         }
         out
@@ -37,7 +43,7 @@ impl Adapter {
         let vm = self.vm();
         let value = match loc {
             Location::Local(index, slot) => {
-                let local = self.vars.get(*index)?.get(slot)?;
+                let local = *self.locals(*index).get(slot)?;
                 let value = vm.registers(*index)?.get(local.reg as usize)?;
                 if let V::Cell(h) = value {
                     vm.heap().cell(*h).ok()?.clone()
@@ -187,18 +193,12 @@ impl Adapter {
         let path = self.vm().program().mir().files[Source(file as u32)].path.clone();
         let line_of = |offset: usize| self.lines[file].partition_point(|&b| b <= offset);
         let mut values = vec![];
-        let locals: Vec<(String, usize)> = self
-            .vars
-            .get(index)
-            .map(|scope| {
-                let visible = self.visible(index);
-                scope
-                    .values()
-                    .filter(|l| visible.contains_key(&l.name))
-                    .map(|l| (l.name.clone(), l.scope.start))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let visible = self.visible(index);
+        let locals = self.locals(index).into_values();
+        let locals: Vec<(String, usize)> = locals
+            .filter(|local| visible.contains_key(&local.name))
+            .map(|local| (local.name.clone(), local.scope.start))
+            .collect();
         for (name, start) in locals {
             if let Some(v) = self.variable(index, &name) {
                 let (value, ty) = eval::render(self.vm(), &v);
@@ -344,12 +344,8 @@ impl Adapter {
                         let Location::Local(index, slot) = loc else {
                             return Err("variable is not a local".into());
                         };
-                        let local = self
-                            .vars
-                            .get(index)
-                            .and_then(|s| s.get(&slot))
-                            .ok_or("stale local")?;
-                        let reg_idx = local.reg as usize;
+                        let locals = self.locals(index);
+                        let reg_idx = locals.get(&slot).ok_or("stale local")?.reg as usize;
                         let reg_val = self
                             .vm()
                             .registers(index)

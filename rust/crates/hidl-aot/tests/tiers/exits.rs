@@ -142,7 +142,7 @@ pub(super) fn deep(vm: &Vm, v: &Value, depth: usize) -> String {
 
 /// Everything that leaves compiled code at a place of its own, and a `try`
 /// above and below it.
-const LEAVES: &str = r#"
+pub(super) const LEAVES: &str = r#"
 var log: int = 0;
 class Shot(at: f32) {
     var x: f32 = at;

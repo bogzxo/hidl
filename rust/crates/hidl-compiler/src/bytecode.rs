@@ -23,7 +23,22 @@ pub struct Local {
 pub struct Symbols {
     pub globals: BTreeMap<mir::Global, (usize, String)>,
     pub changes: BTreeMap<(FnId, u32), Vec<Local>>,
+    /// Where every variable is that exists at the start of a block.
+    starts: BTreeMap<(FnId, u32), Vec<Local>>,
     pub(crate) pending: BTreeMap<(FnId, Block, usize), Vec<Local>>,
+    pub(crate) begins: BTreeMap<(FnId, Block), Vec<Local>>,
+}
+impl Symbols {
+    /// The variables that exist where `pc` is about to run, in every scope.
+    pub fn locals(&self, function: FnId, pc: u32) -> BTreeMap<crate::Slot, &Local> {
+        let to = (function, pc);
+        let start = self.starts.range((function, 0)..=to).next_back();
+        let from = start.map_or(0, |(&(_, at), _)| at);
+        let changes = self.changes.range((function, from)..=to);
+        let of = start.map(|(_, locals)| locals).into_iter();
+        let of = of.chain(changes.map(|(_, locals)| locals)).flatten();
+        of.map(|local| (local.slot, local)).collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -396,6 +411,13 @@ pub fn compile_gameplay(
 pub fn compile_debug(res: &crate::Resolution<'_>) -> Result<Program, CompileError> {
     compile_inner(res, Profile::Debug, true, false, None, None)
 }
+/// [`compile_debug`] with a typing mode instead of the package's own.
+pub fn compile_debug_with(
+    res: &crate::Resolution<'_>,
+    mode: crate::types::TypingMode,
+) -> Result<Program, CompileError> {
+    compile_inner(res, Profile::Debug, true, false, None, Some(mode))
+}
 pub(crate) fn effective_typing_mode(
     res: &crate::Resolution<'_>,
     override_mode: Option<crate::types::TypingMode>,
@@ -461,6 +483,8 @@ fn compile_inner(
         for (id, f) in module.functions.iter() {
             let mut pc = 0;
             for (block, data) in f.blocks.iter() {
+                let start = names.begins.remove(&(id, block)).unwrap_or_default();
+                names.starts.insert((id, pc), start);
                 for index in 0..=data.insts.len() {
                     if let Some(changes) = names.pending.remove(&(id, block, index)) {
                         names.changes.insert((id, pc), changes);

@@ -170,7 +170,6 @@ impl Pump {
         }
         let a = &mut self.adapter;
         a.target.vm.finish_tick()?;
-        a.vars.clear();
         a.refs.clear();
         a.literals.get_mut().clear();
         a.previous = None;
@@ -253,7 +252,6 @@ impl Pump {
         a.waiting = None;
         a.tick = Tick::Idle;
         a.running = None;
-        a.vars.clear();
         a.refs.clear();
         a.literals.get_mut().clear();
         a.previous = None;
@@ -342,7 +340,6 @@ impl Pump {
         if self.state() != State::Idle
             || !a.events.is_empty()
             || !a.target.args.is_empty()
-            || !a.vars.is_empty()
             || !a.refs.is_empty()
             || a.previous.is_some()
             || !a.literals.borrow().is_empty()

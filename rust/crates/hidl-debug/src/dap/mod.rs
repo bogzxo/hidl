@@ -9,7 +9,6 @@ mod tasks;
 mod wire;
 use hidl_compiler::{
     Slot,
-    bytecode::Local,
     mir::{FnId, Global},
 };
 use hidl_runtime::{Trap, Value as V, Vm};
@@ -167,7 +166,6 @@ struct Adapter {
     early: bool,
     previous: Option<Point>,
     events: Vec<Json>,
-    vars: Vec<BTreeMap<Slot, Local>>,
     refs: BTreeMap<usize, Scope>,
     data: BTreeMap<String, Location>,
     watches: Vec<Watch>,
@@ -248,7 +246,6 @@ impl Adapter {
             running: None,
             previous: None,
             events: vec![],
-            vars: vec![],
             refs: BTreeMap::new(),
             data: BTreeMap::new(),
             watches: vec![],
@@ -513,19 +510,7 @@ impl Adapter {
             self.finish(1);
             return;
         };
-        self.vars.resize_with(here.depth, BTreeMap::new);
-        let vm = &self.target.vm;
-        let function = vm.frames()[here.depth - 1].function;
-        if let Some(changes) = vm
-            .program()
-            .symbols()
-            .and_then(|s| s.changes.get(&(function, here.pc)))
-        {
-            let locals = &mut self.vars[here.depth - 1];
-            for local in changes {
-                locals.insert(local.slot, local.clone());
-            }
-        }
+        let function = self.vm().frames()[here.depth - 1].function;
         let old = self.previous.replace(here);
         self.costs.record(
             self.step,
