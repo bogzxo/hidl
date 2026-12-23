@@ -710,6 +710,43 @@ impl Vm {
         Ok(delivered)
     }
 
+    /// The first half of [`Self::drain_completed_tasks_with`], for a host that
+    /// resumes the waits itself: what finished is delivered, and
+    /// [`Self::due_task`] names who waited for it.
+    pub fn deliver_completed_tasks(&mut self, tick: u64) -> Vec<TaskId> {
+        self.deliver_tasks(tick)
+    }
+
+    /// The next suspension whose task was delivered, for
+    /// [`Self::resume_task`]. They come in the order of their tasks.
+    pub fn due_task(&mut self) -> Option<Handle<Coroutine>> {
+        if self.concurrency.task_waiters.is_empty() {
+            return None;
+        }
+        let mut due = self.take_due_waiters();
+        due.retain(|&(waiter, _)| self.suspension(waiter).is_some());
+        let first = due.first().map(|&(waiter, _)| waiter);
+        self.concurrency.task_waiters.extend(due);
+        first
+    }
+
+    /// Resume a suspension [`Self::due_task`] named, with what its task gave.
+    pub fn resume_task(&mut self, waiter: Handle<Coroutine>) -> Host<Value> {
+        if self.status != Status::Ready {
+            return Err(Trap::Busy);
+        }
+        let waiters = &mut self.concurrency.task_waiters;
+        let at = waiters.iter().position(|&(h, _)| h == waiter);
+        let (_, task) = waiters.swap_remove(at.ok_or(Trap::StaleHandle)?);
+        match self.task_result(task) {
+            Ok(Some(value)) => self.resume(waiter, value),
+            Ok(None) => self.resume_failed(waiter),
+            // The heap has no room for the result, and the script cannot go on
+            // without it.
+            Err(trap) => self.cancel_suspension(waiter).and(Err(trap)),
+        }
+    }
+
     /// Whether `waiter` is a suspension waiting on a task.
     pub fn awaits_task(&self, waiter: Handle<Coroutine>) -> bool {
         self.concurrency

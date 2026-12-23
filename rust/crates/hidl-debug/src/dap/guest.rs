@@ -67,6 +67,8 @@ pub struct Guest {
     parked: Option<(Handle<Coroutine>, Run)>,
     /// What the machine had counted when the last call began.
     began: Arc<AtomicU64>,
+    /// The globals of the program it knows.
+    names: BTreeMap<Global, (usize, String)>,
     over: bool,
 }
 
@@ -106,10 +108,10 @@ impl Guest {
             patch: None,
             parked: None,
             began,
+            names: BTreeMap::new(),
             over: false,
         };
-        guest.relink(vm, &BTreeMap::new());
-        guest.adapter.before = before;
+        guest.relink(vm, before);
         Ok(guest)
     }
     /// Let the adapter work with the game's machine.
@@ -127,6 +129,10 @@ impl Guest {
     /// Whether the client lets the stopped script run on.
     pub fn may_go_on(&self) -> bool {
         self.is_stopped() && self.adapter.stops.running.is_some()
+    }
+    /// Whether the client told all it wants to stop at.
+    pub fn is_ready(&self) -> bool {
+        self.adapter.started
     }
     /// Whether the client left.
     pub fn is_over(&self) -> bool {
@@ -197,6 +203,10 @@ impl Guest {
         self.adapter.ticks = tick;
         self.adapter.stops.begin();
         self.adapter.stops.clock = Default::default();
+    }
+    /// The next calls are of the game's own affair and nothing looks at them.
+    pub fn step_aside(&mut self, vm: &mut Vm) {
+        self.look_away(vm);
     }
     /// The script that stopped will not go on, because the game went elsewhere.
     pub fn abandon(&mut self, vm: &mut Vm) {
@@ -406,14 +416,14 @@ impl Guest {
         messages
     }
 
-    /// The machine has another program. `names` are the globals of the one
-    /// before ([`global_names`](hidl_compiler::Program::global_names)).
-    pub fn relink(&mut self, vm: &mut Vm, names: &BTreeMap<Global, (usize, String)>) {
+    /// The machine has another program, which needs symbols as the first one did.
+    /// `before` as for [`Self::new`].
+    pub fn relink(&mut self, vm: &mut Vm, before: Option<Arc<Program>>) {
         self.look_away(vm);
-        self.with(vm, |a| {
-            a.relink(names);
-            a.before = None;
-        });
+        let next = vm.program().global_names().clone();
+        let names = std::mem::replace(&mut self.names, next);
+        self.with(vm, |a| a.relink(&names));
+        self.adapter.before = before;
     }
 }
 
