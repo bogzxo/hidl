@@ -23,6 +23,9 @@ struct Changes {
     /// The same for a list of unknown element type.
     any_set: bool,
     any_grown: bool,
+    /// A function of the host ran. It got nothing that leads to a list and does
+    /// not change one that it kept, but no memory may depend on that.
+    host: bool,
     /// Code nothing is known about.
     unknown: bool,
 }
@@ -33,6 +36,7 @@ impl Changes {
         shrunk: Vec::new(),
         any_set: false,
         any_grown: false,
+        host: false,
         unknown: true,
     };
     fn merge(&mut self, other: &Self) {
@@ -49,6 +53,7 @@ impl Changes {
         }
         self.any_set |= other.any_set;
         self.any_grown |= other.any_grown;
+        self.host |= other.host;
         self.unknown |= other.unknown;
     }
     fn sets(&self, el: Element) -> bool {
@@ -95,7 +100,32 @@ fn definition(f: &Function, v: Value) -> Option<&Op> {
     }
 }
 
+/// What a function of the host may change that gets these.
+fn host(f: &Function, args: &[Value]) -> Changes {
+    let plain = |&v: &Value| {
+        let ty = known_type(f, v);
+        ty.number()
+            || ty.is_vec()
+            || matches!(
+                ty,
+                Type::Null | Type::Bool | Type::Str | Type::Measure(_) | Type::Quat | Type::Mat4
+            )
+    };
+    if !args.iter().all(plain) {
+        return Changes::UNKNOWN;
+    }
+    Changes {
+        host: true,
+        ..Changes::default()
+    }
+}
+
 /// Module facts, computed once and independent of later edits to a function.
+///
+/// They hold in development as well. A hot reload replaces the whole program and
+/// only while no script runs, and a frame that waited goes on in the program it
+/// started in. So what a loop without a wait calls stays what it is, and nothing
+/// is known across a wait.
 pub(super) struct Facts {
     /// By function, with everything it calls.
     changes: Vec<Changes>,
@@ -103,12 +133,10 @@ pub(super) struct Facts {
     /// be an instance of another class with the same fields, so the receiver's
     /// class does not narrow it down.
     methods: BTreeMap<String, Vec<FnId>>,
-    /// A hot reload may replace a callee, so only Release looks into calls.
-    calls: bool,
 }
 
 impl Facts {
-    pub(super) fn new(module: &Module, profile: Profile) -> Option<Self> {
+    pub(super) fn new(module: &Module) -> Option<Self> {
         let lists = module.functions.values().any(|f| {
             f.insts
                 .values()
@@ -145,7 +173,6 @@ impl Facts {
         let mut facts = Self {
             changes: vec![Changes::default(); module.functions.len()],
             methods,
-            calls: profile == Profile::Release,
         };
         loop {
             let mut settled = true;
@@ -197,9 +224,15 @@ impl Facts {
                 }
             }
             Op::CallStatic { target } => return self.call(&[*target]),
-            Op::Call | Op::CallDyn => return self.callee(f, inst.args[0]),
-            Op::CallHost(_)
-            | Op::ParMap(_)
+            Op::Call | Op::CallDyn => {
+                let effect = matches!(definition(f, origin(f, inst.args[0])), Some(Op::Effect(_)));
+                if !effect {
+                    return self.callee(f, inst.args[0]);
+                }
+                return host(f, &inst.args[1..]);
+            }
+            Op::CallHost(_) => return host(f, &inst.args),
+            Op::ParMap(_)
             | Op::Yield
             | Op::TryYield
             | Op::SpawnThread(_)
@@ -212,9 +245,6 @@ impl Facts {
     }
 
     fn call(&self, targets: &[FnId]) -> Changes {
-        if !self.calls {
-            return Changes::UNKNOWN;
-        }
         let mut out = Changes::default();
         for t in targets {
             match self.changes.get(t.0 as usize) {
@@ -261,7 +291,7 @@ impl Facts {
     /// Whether the length of every `list<el>` stays the same while `id` runs.
     pub(super) fn keeps_lengths(&self, id: FnId, el: Element) -> bool {
         let own = &self.changes[id.0 as usize];
-        !own.grows(el) && !own.shrinks(el)
+        !own.host && !own.grows(el) && !own.shrinks(el)
     }
 }
 
@@ -460,6 +490,6 @@ pub(super) fn stays_in_bounds(facts: &Facts, f: &Function, len: Inst, access: In
     let private = definition(f, list) == Some(&Op::ListCopy) && reads(f, &at, list).is_some();
     private || {
         let period = between(f, &at, len, &[access]);
-        untouched(facts, f, &at, list, &period, |c, el| c.shrinks(el))
+        untouched(facts, f, &at, list, &period, |c, el| c.host || c.shrinks(el))
     }
 }

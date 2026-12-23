@@ -1145,11 +1145,8 @@ fn declaration(tree: &DocumentTree) -> Span {
     tree.name.as_ref().map_or_else(first, |name| name.span)
 }
 
-/// Collects what the texts, calls and values of a 3D project can name.
+/// Collects what the texts, calls and values of a project can name.
 fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
-    if !project.is_3d {
-        return;
-    }
     let mut functions: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for source in sources.values() {
         project.fields.extend(source.fields.clone());
@@ -1167,6 +1164,12 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         let names = |of: &str| Some(project.namespaces.get(of)?.children.keys().cloned().collect());
         project.declared.layers = names("layers");
         project.declared.tags = names("tags");
+        let mut actions = names("actions").unwrap_or_default();
+        actions.extend(schema::ACTIONS.iter().map(|&name| name.to_owned()));
+        if project.is_3d {
+            actions.extend(schema::ACTIONS_3D.iter().map(|&name| name.to_owned()));
+        }
+        project.declared.actions = Some(actions);
     }
 }
 
@@ -1191,6 +1194,8 @@ impl Project {
                 place.ty = ty.into();
                 place.writable = false;
                 if let Some(own) = self.fields.get(ty) {
+                    // `me.health = me.health with { … }`.
+                    place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
                     place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
@@ -1211,6 +1216,9 @@ impl Project {
         };
         for root in D3.roots {
             world.insert(root.name.into(), gameplay::root_place(root.name));
+        }
+        if !scope.is_3d {
+            world.insert("pipeline".into(), gameplay::root_place("RenderPipeline2D"));
         }
         let mut add = |name: &str, children, open| {
             if let Some(root) = world.get_mut(name) {
@@ -1241,6 +1249,55 @@ impl Project {
     }
 }
 
+/// What a layout reads: the entities of the scenes that show it. If none does, such as for one that another layout
+/// includes, those of every scene, any of which may not be there.
+#[salsa::tracked(returns(ref))]
+fn layout_scope(db: &dyn Db, layout: Source) -> BindingScope {
+    let workspace = *layout.workspace(db);
+    let project = project_world(db, workspace);
+    let folder = queries::package_root(db, workspace, layout.path(db));
+    let name = layout.path(db)[folder.len()..].trim_start_matches('/');
+    let scenes: Vec<_> = (workspace.files(db).iter())
+        .filter(|(path, _)| project.documents.contains_key(*path))
+        .filter(|(_, file)| document_tree(db, **file).as_ref().is_some_and(|tree| tree.kind == DocumentKind::Scene))
+        .collect();
+    let shows = |file: Source| {
+        let ast = &queries::parse(db, file).ast;
+        ast.nodes.iter().any(|node| {
+            let value = node.children.last().filter(|_| node.kind == N::Property);
+            let text = value.and_then(|&value| ast.nodes[value].span.text(ast.source()));
+            text.and_then(hidl_syntax::unquote).is_some_and(|text| text == name)
+        })
+    };
+    let showing: Vec<_> = scenes.iter().filter(|(_, file)| shows(**file)).copied().collect();
+    let open = showing.is_empty();
+    let used = if open { scenes } else { showing };
+    let entities = |path: &String| -> Members {
+        project.documents[path].iter().map(|(name, root)| (name.clone(), root.as_member())).collect()
+    };
+    let is_3d = used.iter().any(|(_, file)| is_3d_document(db, **file));
+    let scene = intersect(&used.iter().map(|(path, _)| entities(path)).collect::<Vec<_>>());
+    BindingScope { scene, is_3d, open, ..BindingScope::default() }
+}
+
+/// What is wrong in a layout: what no game could show, and what the scenes that show it don't have.
+fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
+    let ast = &queries::parse(db, layout).ast;
+    let mistake = |mistake: hidl_syntax::layouts::Mistake| Finding {
+        span: mistake.span,
+        code: "T011",
+        message: mistake.message,
+        suggestion: None,
+    };
+    let mut findings: Vec<_> = hidl_syntax::layouts::check(ast).into_iter().map(mistake).collect();
+    let project = project_world(db, *layout.workspace(db));
+    let scope = layout_scope(db, layout);
+    let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();
+    let scene = Place { ty: "scene".into(), children, open: scope.open, writable: false };
+    findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
+    findings
+}
+
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
 /// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
@@ -1252,7 +1309,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let path = file.path(db);
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
-        if !tree.is_3d || !queries::parse(db, file).errors.is_empty() {
+        if !queries::parse(db, file).errors.is_empty() {
             return vec![];
         }
         let mut entities = vec![];
@@ -1278,6 +1335,10 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     if queries::is_document(path) {
         return vec![];
     }
+    if queries::is_layout(path) {
+        let written = queries::parse(db, file).errors.is_empty();
+        return if written { layout_findings(db, file) } else { vec![] };
+    }
     let engine = gameplay::engine_world();
     let worlds = |wanted: bool| -> BTreeMap<_, _> {
         let of = |behaviour: &Behaviour| {
@@ -1288,9 +1349,12 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         authored(db, file).behaviours.iter().filter_map(of).collect()
     };
     let types = queries::types(db, file);
-    let shadowed = |byte| types.starting_at(byte).is_some();
+    let shadowed = |byte| {
+        let own = types.starting_at(byte)?;
+        Some(gameplay::Own { function: own.kind == N::Function, ty: own.ty.clone() })
+    };
     let flat = worlds(false);
-    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed);
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
     if !in_3d {
         return findings;
     }
@@ -1348,11 +1412,14 @@ fn lookup<'a>(
 }
 
 fn scope<'a>(
-    db: &dyn Db,
+    db: &'a dyn Db,
     file: Source,
     project: &'a Project,
     byte: usize,
 ) -> Option<&'a BindingScope> {
+    if queries::is_layout(file.path(db)) {
+        return Some(layout_scope(db, file));
+    }
     let b = authored(db, file)
         .behaviours
         .iter()
@@ -1508,6 +1575,23 @@ fn world_hits(
 
 #[salsa::tracked(returns(ref))]
 fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
+    find_occurrences(db, file, &|byte| {
+        queries::types(db, file).starting_at(byte).is_some()
+    })
+}
+
+/// [`occurrences`] for looking through many files.
+#[salsa::tracked(returns(ref))]
+fn occurrences_of_many(db: &dyn Db, file: Source) -> Vec<Occurrence> {
+    find_occurrences(db, file, &|byte| queries::links(db, file).starts_at(byte))
+}
+
+/// `shadowed` says whether the word at a place means something that is declared.
+fn find_occurrences(
+    db: &dyn Db,
+    file: Source,
+    shadowed: &dyn Fn(usize) -> bool,
+) -> Vec<Occurrence> {
     let workspace = *file.workspace(db);
     let project = project_world(db, workspace);
     let ast = &queries::parse(db, file).ast;
@@ -1538,7 +1622,6 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
     for b in &local.behaviours {
         path_hits(&mut result, &project.namespaces, &b.target);
     }
-    let mut shadowed = None;
     for (id, node) in ast.nodes.iter().enumerate() {
         if !matches!(node.kind, N::Name | N::Member) {
             continue;
@@ -1551,12 +1634,7 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
         let Some(mut members) = roots(project, binding, &root.name) else {
             continue;
         };
-        if local.tree.is_none()
-            && shadowed
-                .get_or_insert_with(|| queries::types(db, file))
-                .starting_at(root.span.start)
-                .is_some()
-        {
+        if local.tree.is_none() && shadowed(root.span.start) {
             continue;
         }
         if chain.len() == 1 {
@@ -1614,6 +1692,16 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
 }
 
 impl Analysis {
+    /// What is wrong in a file while the line `written` is being written. In a scene a comma that is missing there is
+    /// still to come, and an error about it would come and go.
+    pub(crate) fn diagnostics_while_writing(&self, path: &str, written: Option<usize>) -> Result<Vec<Diagnostic>> {
+        let mut result = self.diagnostics(path)?.to_vec();
+        if let Some(line) = written.filter(|_| queries::is_document(path)) {
+            result.retain(|d| d.code != "P002" || d.location.range.start.line != line);
+        }
+        Ok(result)
+    }
+
     /// Whether this is a 3D project, by the documents it has.
     pub fn is_3d(&self) -> bool {
         is_3d(&self.db, self.workspace)
@@ -1624,11 +1712,8 @@ impl Analysis {
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
-        if !self.is_3d() {
-            return Ok(findings(db, file, strict).clone());
-        }
         let mut result = vec![];
-        if queries::is_document(path) {
+        if queries::is_document(path) || queries::is_layout(path) {
             let finding = |e: &hidl_syntax::Diagnostic| Finding {
                 span: e.span,
                 code: e.code,
@@ -1638,6 +1723,9 @@ impl Analysis {
             result.extend(queries::parse(db, file).errors.iter().map(finding));
         }
         result.extend(findings(db, file, strict).iter().cloned());
+        if !self.is_3d() {
+            return Ok(result);
+        }
         let issues = &project_world(db, self.workspace).issues;
         result.extend(issues.iter().filter(|issue| issue.is_3d && issue.at.path == path).map(|issue| Finding {
             span: issue.at.span,
@@ -1706,6 +1794,18 @@ impl Analysis {
             assets.remove(path)
         };
         if changed {
+            self.bump()?;
+            self.workspace.set_assets(&mut self.db).to(assets);
+        }
+        Ok(())
+    }
+
+    /// [`Self::set_asset_file`] for many that are there.
+    pub fn add_asset_files(&mut self, new: Vec<String>) -> Result<()> {
+        let mut assets = self.workspace.assets(&self.db).clone();
+        let before = assets.len();
+        assets.extend(new.into_iter().filter(|path| valid(path)));
+        if assets.len() != before {
             self.bump()?;
             self.workspace.set_assets(&mut self.db).to(assets);
         }
@@ -1795,7 +1895,13 @@ impl Analysis {
             });
         Some(Hover {
             declaration: match member.engine {
-                Some(engine) if engine.kind == MemberKind::Method => format!("{name}{}", engine.signature()),
+                // Written the way the list of suggestions and the scripts themselves write a function.
+                Some(engine) if engine.kind == MemberKind::Method => completion::declaration_of(
+                    &name,
+                    Some(&engine.signature()),
+                    CompletionKind::Function,
+                    true,
+                ),
                 _ => format!("{name}: {}", member.ty),
             },
             // A document can set what a script can only read.
@@ -1934,7 +2040,7 @@ impl Analysis {
             .files(&self.db)
             .values()
             .flat_map(|&file| {
-                occurrences(&self.db, file)
+                occurrences_of_many(&self.db, file)
                     .iter()
                     .filter(|candidate| candidate.member.origin.as_ref() == Some(identity))
                     .map(move |candidate| queries::location(&self.db, file, candidate.span))
@@ -1969,7 +2075,7 @@ impl Analysis {
         let files = self.workspace.files(&self.db).values();
         files
             .flat_map(|&file| {
-                occurrences(&self.db, file)
+                occurrences_of_many(&self.db, file)
                     .iter()
                     .filter(|hit| hit.member.origin.as_ref() == Some(&declared))
                     .map(move |hit| queries::location(&self.db, file, hit.span))

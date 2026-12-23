@@ -1,5 +1,53 @@
 use crate::{Diagnostic, Lexed, ParseOptions, ParseResult, Span, Token, TokenKind as K};
+use memchr::memchr2;
 use std::ops::Range;
+
+/// A token as the lexer and the parser hold it, in half the room of a [`Token`]. Whoever makes one from a text has
+/// asked [`too_long`] before.
+#[derive(Clone, Copy)]
+pub(crate) struct Tok {
+    pub kind: K,
+    pub start: u32,
+    pub end: u32,
+}
+
+impl Tok {
+    pub fn span(self) -> Span {
+        Span::new(self.start as usize, self.end as usize)
+    }
+}
+
+impl From<Tok> for Token {
+    fn from(tok: Tok) -> Self {
+        Self {
+            kind: tok.kind,
+            span: tok.span(),
+        }
+    }
+}
+
+/// What the lexer hands to the parser.
+pub(crate) struct Scanned {
+    pub tokens: Vec<Tok>,
+    pub errors: Vec<Diagnostic>,
+}
+
+/// Places in a text are kept in 32 bits, and so are its nodes, of which there can be more than one for a letter.
+pub(crate) fn too_long(len: usize) -> Option<Scanned> {
+    if len <= 1 << 30 {
+        return None;
+    }
+    let error = Diagnostic::new("L001", Span::default(), "A text can have at most 1 GB");
+    let tokens = vec![Tok {
+        kind: K::Eof,
+        start: 0,
+        end: 0,
+    }];
+    Some(Scanned {
+        tokens,
+        errors: vec![error],
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -16,37 +64,47 @@ struct Frame {
 #[derive(Default)]
 struct Line {
     end: usize,
-    tokens: Vec<Token>,
+    tokens: Vec<Tok>,
     errors: Vec<Diagnostic>,
     stack: Vec<Frame>,
 }
 
 struct Scanner<'a> {
     src: &'a str,
+    /// The text up to the end of the line.
+    bytes: &'a [u8],
     pos: usize,
-    line: Line,
+    /// Nothing but blanks since the start of the line.
+    blank: bool,
+    line: &'a mut Line,
 }
 
 impl Scanner<'_> {
-    fn rest(&self) -> &str {
-        &self.src[self.pos..self.line.end]
+    fn rest(&self) -> &[u8] {
+        &self.bytes[self.pos..]
     }
     fn starts(&self, t: &str) -> bool {
-        self.rest().starts_with(t)
+        self.rest().starts_with(t.as_bytes())
     }
     fn peek(&self) -> u8 {
-        self.rest().as_bytes().first().copied().unwrap_or(0)
+        self.look(0)
+    }
+    /// The byte `n` ahead, or zero at the end of the line.
+    fn look(&self, n: usize) -> u8 {
+        self.bytes.get(self.pos + n).copied().unwrap_or(0)
     }
     fn advance(&mut self) {
-        if let Some(ch) = self.rest().chars().next() {
-            self.pos += ch.len_utf8();
-        }
+        self.pos += match self.peek() {
+            0xf0.. => 4,
+            0xe0.. => 3,
+            0x80.. => 2,
+            _ => usize::from(self.pos < self.bytes.len()),
+        };
     }
-    fn emit(&mut self, kind: K, start: usize) {
-        self.line.tokens.push(Token {
-            kind,
-            span: Span::new(start, self.pos),
-        });
+    fn word(&mut self) {
+        let part = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        let rest = self.rest();
+        self.pos += rest.iter().position(|b| !part(b)).unwrap_or(rest.len());
     }
     fn error(&mut self, code: &'static str, start: usize, message: &str, opener: Option<Span>) {
         let mut d = Diagnostic::new(code, Span::new(start, self.pos), message);
@@ -106,13 +164,7 @@ impl Scanner<'_> {
                 issue = issue.or(self.digits(false));
                 kind = K::Size;
             } else {
-                while self.peek() == b'.'
-                    && self
-                        .rest()
-                        .as_bytes()
-                        .get(1)
-                        .is_some_and(u8::is_ascii_digit)
-                {
+                while self.peek() == b'.' && self.look(1).is_ascii_digit() {
                     self.pos += 1;
                     issue = issue.or(self.digits(false));
                     if kind == K::Real {
@@ -148,9 +200,10 @@ impl Scanner<'_> {
                         }
                         issue = issue.or(self.digits(false));
                     }
-                    if let Some(unit) = ["deg", "px", "em", "pt", "fr", "ms", "s", "%"]
-                        .into_iter()
-                        .find(|u| self.starts(u))
+                    if matches!(self.peek(), b'%' | b'a'..=b'z')
+                        && let Some(unit) = ["deg", "px", "em", "pt", "fr", "ms", "s", "%"]
+                            .into_iter()
+                            .find(|u| self.starts(u))
                     {
                         self.pos += unit.len();
                         kind = K::Measure;
@@ -203,7 +256,7 @@ impl Scanner<'_> {
     fn quoted(&mut self, start: usize) {
         self.pos += 1;
         let opener = Span::new(start, self.pos);
-        while self.pos < self.line.end {
+        while self.pos < self.bytes.len() {
             match self.peek() {
                 b'"' => {
                     self.pos += 1;
@@ -211,7 +264,8 @@ impl Scanner<'_> {
                 }
                 b'\r' | b'\n' => break,
                 b'\\' => self.escape(opener),
-                _ => self.advance(),
+                // None of the bytes above is part of a longer character.
+                _ => self.pos += 1,
             }
         }
         self.line
@@ -219,7 +273,7 @@ impl Scanner<'_> {
             .push(Diagnostic::new("L003", opener, "Unterminated string"));
     }
     fn text(&mut self, start: usize, opener: Span) -> K {
-        while self.pos < self.line.end {
+        while self.pos < self.bytes.len() {
             if self.starts("{{") || self.starts("}}") {
                 self.pos += 2;
                 continue;
@@ -244,7 +298,7 @@ impl Scanner<'_> {
                         "Unterminated interpolation",
                     ));
                     self.line.stack.pop();
-                    self.pos = self.line.end;
+                    self.pos = self.bytes.len();
                     return K::Whitespace;
                 }
                 b'}' => {
@@ -252,17 +306,17 @@ impl Scanner<'_> {
                     self.pos += 1;
                     self.error("L003", p, "Unmatched interpolation brace", Some(opener));
                 }
-                _ => self.advance(),
+                _ => self.pos += 1,
             }
         }
         K::Text
     }
     fn comment(&mut self) -> K {
-        if let Some(n) = self.rest().find("*/") {
+        if let Some(n) = self.src[self.pos..self.bytes.len()].find("*/") {
             self.pos += n + 2;
             self.line.stack.pop();
         } else {
-            self.pos = self.line.end;
+            self.pos = self.bytes.len();
         }
         K::BlockComment
     }
@@ -298,9 +352,11 @@ impl Scanner<'_> {
                 K::Whitespace
             }
             b'/' if self.starts("//") => {
-                let doc =
-                    self.starts("///") && self.line.tokens.iter().all(|t| t.kind == K::Whitespace);
-                self.pos += self.rest().trim_end_matches(['\r', '\n']).len();
+                let doc = self.starts("///") && self.blank;
+                self.pos = self.bytes.len();
+                while matches!(self.bytes[self.pos - 1], b'\r' | b'\n') {
+                    self.pos -= 1;
+                }
                 if doc { K::DocComment } else { K::Comment }
             }
             b'/' if self.starts("/*") => {
@@ -318,35 +374,34 @@ impl Scanner<'_> {
                 K::InterpolationStart
             }
             b'2' | b'3'
-                if self.rest().as_bytes().get(1) == Some(&b'd')
-                    && !self
-                        .rest()
-                        .as_bytes()
-                        .get(2)
-                        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_') =>
+                if self.look(1) == b'd'
+                    && !(self.look(2).is_ascii_alphanumeric() || self.look(2) == b'_') =>
             {
                 self.pos += 2;
                 K::Word
             }
             b'0'..=b'9' => self.number(start),
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
-                while self.peek().is_ascii_alphanumeric() || self.peek() == b'_' {
-                    self.pos += 1;
-                }
+                self.word();
                 K::Word
             }
             _ => {
-                if let Some(op) = [
-                    "<=>", "...", "?.", "??", "=>", "->", "==", "!=", "<=", ">=", "&&", "||", "+=",
-                    "-=", "*=", "/=", "%=", "..",
-                ]
-                .into_iter()
-                .find(|op| self.starts(op))
-                {
-                    self.pos += op.len();
-                    K::Punctuation
-                } else if b"()[]{}:,;.+-*/%!?=<>|@$\x60^".contains(&self.peek()) {
-                    self.pos += 1;
+                let len = match (self.peek(), self.look(1), self.look(2)) {
+                    (b'<', b'=', b'>') | (b'.', b'.', b'.') => 3,
+                    (b'?', b'.' | b'?', _)
+                    | (b'=' | b'-', b'>', _)
+                    | (b'=' | b'!' | b'<' | b'>', b'=', _)
+                    | (b'+' | b'-' | b'*' | b'/' | b'%', b'=', _)
+                    | (b'&', b'&', _)
+                    | (b'|', b'|', _)
+                    | (b'.', b'.', _) => 2,
+                    (b'(' | b')' | b'[' | b']' | b'{' | b'}' | b':' | b',' | b';', ..)
+                    | (b'.' | b'+' | b'-' | b'*' | b'/' | b'%' | b'!' | b'?' | b'=', ..)
+                    | (b'<' | b'>' | b'|' | b'@' | b'$' | b'`' | b'^', ..) => 1,
+                    _ => 0,
+                };
+                self.pos += len;
+                if len > 0 {
                     K::Punctuation
                 } else {
                     self.advance();
@@ -358,31 +413,51 @@ impl Scanner<'_> {
     }
 }
 
-fn scan_line(src: &str, start: usize, stack: &[Frame]) -> Line {
-    let end = match src[start..].find(['\r', '\n']) {
+/// Add what is in the line at `start` to `line`, whose stack says what the line begins in.
+fn scan_line(src: &str, start: usize, trivia: bool, line: &mut Line) {
+    let end = match memchr2(b'\r', b'\n', &src.as_bytes()[start..]) {
         Some(len) => {
             let i = start + len;
-            i + if src[i..].starts_with("\r\n") { 2 } else { 1 }
+            i + if src.as_bytes()[i..].starts_with(b"\r\n") {
+                2
+            } else {
+                1
+            }
         }
         None => src.len(),
     };
-    let line = Line {
-        end,
-        stack: stack.to_vec(),
-        ..Line::default()
-    };
+    line.end = end;
     let mut s = Scanner {
         src,
+        bytes: &src.as_bytes()[..end],
         pos: start,
+        blank: true,
         line,
     };
     while s.pos < end {
-        let p = s.pos;
-        let k = s.token(p);
-        debug_assert!(s.pos > p && s.pos <= end);
-        s.emit(k, p);
+        let start = s.pos;
+        let kind = s.token(start);
+        debug_assert!(s.pos > start && s.pos <= end);
+        s.blank &= kind == K::Whitespace;
+        if trivia || !kind.is_trivia() {
+            let end = s.pos as u32;
+            s.line.tokens.push(Tok {
+                kind,
+                start: start as u32,
+                end,
+            });
+        }
     }
-    s.line
+}
+
+/// The line at `start` with all its blanks and comments, for a [`Document`].
+fn line_at(src: &str, start: usize, stack: &[Frame]) -> Line {
+    let mut line = Line {
+        stack: stack.to_vec(),
+        ..Line::default()
+    };
+    scan_line(src, start, true, &mut line);
+    line
 }
 
 fn state(lines: &[Line]) -> &[Frame] {
@@ -418,7 +493,7 @@ impl Document {
         let mut token_count = 0;
         let mut start = 0;
         while start < src.len() {
-            let line = scan_line(&src, start, state(&lines));
+            let line = line_at(&src, start, state(&lines));
             start = line.end;
             token_count += line.tokens.len();
             ends.push(start);
@@ -501,7 +576,7 @@ impl Document {
                     }
                 }
             }
-            let line = scan_line(&self.src, start, stack);
+            let line = line_at(&self.src, start, stack);
             start = line.end;
             changed.push(line);
         }
@@ -526,18 +601,26 @@ impl Document {
         Ok(stats)
     }
     pub fn lexed(&self, opts: ParseOptions) -> Lexed {
+        self.scanned(opts.retain_trivia).into()
+    }
+    fn scanned(&self, trivia: bool) -> Scanned {
+        if let Some(refused) = too_long(self.src.len()) {
+            return refused;
+        }
         let mut tokens = Vec::with_capacity(self.token_count + 1);
         let mut errors = vec![];
         for (line, &end) in self.lines.iter().zip(&self.ends) {
             let delta = displacement(end, line.end);
-            if opts.retain_trivia && delta == 0 {
+            if trivia && delta == 0 {
                 tokens.extend_from_slice(&line.tokens);
             } else {
                 for &t in &line.tokens {
-                    if opts.retain_trivia || !t.kind.is_trivia() {
-                        tokens.push(Token {
+                    if trivia || !t.kind.is_trivia() {
+                        let Span { start, end } = shifted(t.span(), delta);
+                        tokens.push(Tok {
                             kind: t.kind,
-                            span: shifted(t.span, delta),
+                            start: start as u32,
+                            end: end as u32,
                         });
                     }
                 }
@@ -558,7 +641,11 @@ impl Document {
     }
     /// Reuse scanned lines but materialize the owned token stream and rebuild the entire AST.
     pub fn parse(&self, opts: ParseOptions) -> ParseResult {
-        crate::parser::parse(&self.src, self.lexed(opts), opts.retain_trivia)
+        crate::parser::parse(
+            &self.src,
+            self.scanned(opts.retain_trivia),
+            opts.retain_trivia,
+        )
     }
 }
 
@@ -583,11 +670,11 @@ impl Frame {
 }
 
 fn finish(
-    mut tokens: Vec<Token>,
+    mut tokens: Vec<Tok>,
     mut errors: Vec<Diagnostic>,
     len: usize,
     stack: &[Frame],
-) -> Lexed {
+) -> Scanned {
     if let Some(frame) = stack.last() {
         let message = if frame.mode == Mode::Comment {
             "Unterminated block comment"
@@ -596,30 +683,43 @@ fn finish(
         };
         errors.push(Diagnostic::new("L003", frame.opener, message));
     }
-    tokens.push(Token {
+    let end = len as u32;
+    tokens.push(Tok {
         kind: K::Eof,
-        span: Span::new(len, len),
+        start: end,
+        end,
     });
     errors.sort_by_key(|d| (d.span.start, d.code));
-    Lexed { tokens, errors }
+    Scanned { tokens, errors }
+}
+
+impl From<Scanned> for Lexed {
+    fn from(scanned: Scanned) -> Self {
+        let tokens = scanned.tokens.into_iter().map(Token::from).collect();
+        Self {
+            tokens,
+            errors: scanned.errors,
+        }
+    }
 }
 
 /// Scan once without retaining a document, physical line cache or source copy.
 pub fn lex(src: &str, opts: ParseOptions) -> Lexed {
-    let mut start = 0;
-    let mut stack = Vec::new();
-    let mut tokens = Vec::new();
-    let mut errors = Vec::new();
-    while start < src.len() {
-        let line = scan_line(src, start, &stack);
-        start = line.end;
-        stack = line.stack;
-        tokens.extend(
-            line.tokens
-                .into_iter()
-                .filter(|t| opts.retain_trivia || !t.kind.is_trivia()),
-        );
-        errors.extend(line.errors);
+    scan(src, opts.retain_trivia).into()
+}
+
+pub(crate) fn scan(src: &str, trivia: bool) -> Scanned {
+    if let Some(refused) = too_long(src.len()) {
+        return refused;
     }
-    finish(tokens, errors, src.len(), &stack)
+    // In a scene there is one token in about four bytes, in a script in five.
+    let tokens = Vec::with_capacity(src.len() / 4 + 1);
+    let mut all = Line {
+        tokens,
+        ..Line::default()
+    };
+    while all.end < src.len() {
+        scan_line(src, all.end, trivia, &mut all);
+    }
+    finish(all.tokens, all.errors, src.len(), &all.stack)
 }

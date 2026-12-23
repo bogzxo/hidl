@@ -227,6 +227,8 @@ pub(super) struct NativeSlot {
     next: Option<Next>,
     /// Where an exit writes what it hands over.
     exit: Vec<u64>,
+    /// Memory for the registers of the next frame that is left, empty.
+    spare: Vec<Value>,
     /// See [`Vm::next_epoch`].
     epoch: u64,
     /// How often it changed what compiled code runs.
@@ -259,10 +261,12 @@ impl Vm {
             return false;
         }
         let mir = self.program.mir();
+        // Anywhere else a call of a thread function starts a task.
+        let worker = self.concurrency.is_worker_isolate;
         let runs = mir.functions.iter().map(|(id, f)| {
             f.params.len() <= NATIVE_ARGS
                 && !self.is_initializer(id)
-                && !self.program.is_thread_function(id)
+                && (worker || !self.program.is_thread_function(id))
                 && tier.runs(id)
         });
         let mut joins: BTreeMap<FnId, Vec<Way>> = BTreeMap::new();
@@ -284,6 +288,24 @@ impl Vm {
         self.choose_native();
         self.heap.forget_known();
         true
+    }
+    /// The code this machine has, that which counts and that which does not.
+    pub(crate) fn native_tiers(&self) -> Vec<Arc<dyn NativeTier>> {
+        let both = [&self.native.now, &self.native.other];
+        both.into_iter().filter_map(|c| c.tier.clone()).collect()
+    }
+    /// Run in the code another machine has, and in no other.
+    pub(crate) fn adopt_native(&mut self, tiers: &[Arc<dyn NativeTier>]) {
+        let own = self.native_tiers();
+        let same = |a: &Arc<dyn NativeTier>| tiers.iter().any(|b| Arc::ptr_eq(a, b));
+        if !own.iter().all(same) {
+            self.remove_native();
+        }
+        for tier in tiers {
+            if !self.native_tiers().iter().any(|own| Arc::ptr_eq(own, tier)) {
+                self.install_native(tier.clone());
+            }
+        }
     }
     /// Take the code that goes with whether something counts.
     pub(super) fn choose_native(&mut self) {
@@ -505,7 +527,11 @@ impl Vm {
             return None;
         }
         self.native.joined += 1;
-        let far = self.steps.saturating_sub(before) >= STEPS || !matches!(outcome, NativeOutcome::Left);
+        // Compiled code of Release does not count its steps, so there every way
+        // stays open. What it hands the frame over for costs far more there.
+        let far = self.steps.saturating_sub(before) >= STEPS
+            || self.program.profile() == Profile::Release
+            || !matches!(outcome, NativeOutcome::Left);
         let ways = self.native.now.joins.get_mut(&function);
         if let Some(way) = ways.into_iter().flatten().find(|way| way.pc == pc) {
             way.short = if far { 0 } else { way.short + 1 };
@@ -519,14 +545,23 @@ impl Vm {
     }
 
     /// Hand a frame over, the innermost one first. `pc` is the instruction the
-    /// frame is at, and `values` go to the registers they name.
+    /// frame is at, and `fill` writes its registers. It gets what
+    /// [`Self::exit_words`] holds as well.
     #[doc(hidden)]
-    pub fn leave_frame(&mut self, function: FnId, pc: u32, values: Vec<(Reg, Value)>) {
+    pub fn leave_frame(
+        &mut self,
+        function: FnId,
+        pc: u32,
+        fill: impl FnOnce(&mut Self, &[u64], &mut [Value]),
+    ) {
         let count = self.program.entry(function).map_or(0, |e| e.registers);
-        let mut regs = vec![Value::Null; count];
-        for (r, v) in values {
-            regs[r as usize] = v;
-        }
+        // A routine that waits in every tick would allocate these each time.
+        let mut regs = std::mem::take(&mut self.native.spare);
+        regs.resize(count, Value::Null);
+        // Compiled code knows where the words are, so they come back in place.
+        let words = std::mem::take(&mut self.native.exit);
+        fill(self, &words, &mut regs);
+        self.native.exit = words;
         self.native.next.get_or_insert(Next::Run);
         self.native.left.push(LeftFrame {
             function,
@@ -619,7 +654,8 @@ impl Vm {
     /// goes on with them, unless this returns how it ends.
     #[cold]
     pub(super) fn take_over(&mut self, p: &Program) -> Option<Host<Value>> {
-        for left in std::mem::take(&mut self.native.left).into_iter().rev() {
+        let mut all = std::mem::take(&mut self.native.left);
+        for mut left in all.drain(..).rev() {
             let frame = self.frames.len() as u32;
             let handlers = left.handlers.into_iter();
             self.handlers.extend(handlers.map(|(pc, dst)| Handler { frame, pc, dst }));
@@ -629,8 +665,16 @@ impl Vm {
                 pc: left.pc,
                 base: self.regs.len(),
             });
-            self.regs.extend(left.regs);
+            if self.regs.is_empty() {
+                std::mem::swap(&mut self.regs, &mut left.regs);
+            } else {
+                self.regs.append(&mut left.regs);
+            }
+            if left.regs.capacity() > self.native.spare.capacity() {
+                self.native.spare = left.regs;
+            }
         }
+        self.native.left = all;
         match self.native.next.take()? {
             Next::Run => None,
             Next::Raise(reason) => {
@@ -1132,11 +1176,11 @@ impl Vm {
         tag: u32,
         payload: impl ExactSizeIterator<Item = Value>,
     ) -> std::result::Result<Handle<Object>, Reason> {
-        let program = self.program.clone();
         if payload.len() == 0 {
+            let program = self.program.clone();
             return self.bare_case(&program, enum_id, tag);
         }
-        let (case, slots) = self.alloc_variant(&program, enum_id, tag, payload)?;
+        let (case, slots) = self.alloc_variant(None, enum_id, tag, payload)?;
         self.heap.learn_sealed(case, tag, slots);
         Ok(case)
     }

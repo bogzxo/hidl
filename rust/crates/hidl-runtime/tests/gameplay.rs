@@ -73,7 +73,7 @@ fn qualified_cases_construct_and_destructure() {
         enum Loop { always, once }
         union Hit { landed(damage: int), miss }
         union OtherHit { landed(damage: int), miss }
-        shape Move { repeat: Loop = once }
+        struct Move { repeat: Loop = once }
         func choose(hit: Hit): int {
             match hit {
                 landed(amount) when amount > 0 => amount,

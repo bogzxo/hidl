@@ -63,7 +63,7 @@ const RESERVED: &[&str] = &[
     "loose", "macro", "match", "matches", "me", "mut", "namespace", "new", "not", "null", "on",
     "open", "or", "out", "override", "panel", "par", "partial", "prefab", "preview", "print",
     "private", "public", "pure", "quote", "record", "ref", "reload", "return", "scene", "sealed",
-    "self", "shape", "signal", "state", "static", "style", "super", "switch", "task", "this",
+    "self", "signal", "state", "static", "struct", "style", "super", "task", "this",
     "thread", "tick", "true", "try", "type", "union", "using", "var", "version", "when", "while",
     "with", "within", "yield",
 ];

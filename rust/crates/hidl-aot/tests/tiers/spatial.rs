@@ -360,7 +360,7 @@ fn tiers_agree_on_every_spatial_op() {
 const PLACES: &str = r#"
 enum Turn { none, by(to: quat, speed: f32) }
 enum Order { wait, go(by: mat4) }
-shape Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
+struct Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
 class Craft(facing: quat, n: int) {
     var at: vec3 = vec3(1.0, 2.0, 3.0);
     var orientation: quat = facing;
@@ -625,7 +625,7 @@ func back(q: quat, v: vec3): vec3 { let r: quat = one(any(q)); r * v }
 
 /// The system allocator, counting for each thread by itself.
 struct Counting;
-thread_local!(static ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+thread_local!(pub(crate) static ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
 fn count() {
     let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
 }
@@ -727,6 +727,37 @@ func run(n: int): f32 {
     let before = ALLOCATIONS.get();
     vm.call(entry, &[Value::Int(10)]).unwrap();
     assert!(ALLOCATIONS.get() - before > 100);
+}
+
+/// Two vectors, a number and a vector, and `(1, 2)` beside a vector.
+#[test]
+fn vectors_multiply_and_divide_lane_by_lane() {
+    let t = Tiers::of(checked(
+        "func two(a: vec2, n: int): vec2 => a * (2, n) + (6, 1) / a + n * a - a / (4, 0.5);
+         func three(a: vec3, b: vec3): vec3 => a * b / (1, 2, 3) + 1.5 / b;
+         func four(a: vec4): bool => a * a == (1, 4, 9, 16);",
+    ));
+    for name in ["two", "three", "four"] {
+        let id = t.program.lookup(PATH, name).unwrap();
+        assert_eq!(t.jit.unsupported(id), None, "{name}");
+    }
+    let vec4 = |v: [f32; 4]| V(Value::Vec4(std::rc::Rc::new(v)));
+    let calls = [
+        ("two", vec![V(Value::Vec2([3.0, 4.0])), int(3)]),
+        ("two", vec![V(Value::Vec2([0.0, -0.0])), int(-1)]),
+        (
+            "three",
+            vec![
+                V(Value::Vec3([1.0, 2.0, 3.0])),
+                V(Value::Vec3([0.5, 0.0, -2.0])),
+            ],
+        ),
+        ("four", vec![vec4([1.0, 2.0, 3.0, 4.0])]),
+        ("four", vec![vec4([1.0, 2.0, 3.0, 5.0])]),
+    ];
+    for (call, out) in calls.iter().zip(t.check(&calls)) {
+        assert!(out.0.is_ok(), "{call:?}: {out:?}");
+    }
 }
 
 // ---- images and other processors --------------------------------------------

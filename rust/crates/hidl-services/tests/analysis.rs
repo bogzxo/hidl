@@ -69,7 +69,7 @@ fn incremental_recovery_across_package_prefixes() {
     .unwrap();
     a.set_file(
         "app/types",
-        "namespace Game.Data; shape Item { name: text }",
+        "namespace Game.Data; struct Item { name: text }",
     )
     .unwrap();
     let source = "namespace Game.Client; using Game.Data.{Item}; let a = Item { name: \"x\" }; let b = a.name;";
@@ -168,7 +168,7 @@ fn symbols_recover_while_typing() {
 }
 
 const LIB: &str =
-    "/// A point.\nshape Point {\n    /// Horizontal axis.\n    x: int, y: int = 4, tag: text?\n}";
+    "/// A point.\nstruct Point {\n    /// Horizontal axis.\n    x: int, y: int = 4, tag: text?\n}";
 #[test]
 fn shapes_defaults_fields_docs_and_navigation() {
     let mut a = Analysis::new();
@@ -302,7 +302,7 @@ fn packages_follow_manifest_changes_and_recovery() {
     a.set_file("game/main", "using Library; let p = Point { ")
         .unwrap();
     assert_eq!(labels(&a, "game/main", "Point { ").len(), 3);
-    a.set_file("vendor/data", "internal shape Point { hidden: bool }")
+    a.set_file("vendor/data", "internal struct Point { hidden: bool }")
         .unwrap();
     assert!(!labels(&a, "game/main", "Point { ").contains(&"hidden".into()));
     assert!(
@@ -391,4 +391,53 @@ fn the_value_of_a_key_is_not_a_type() {
     // Behind the name of a field, a parameter or a variable a type follows.
     assert!(has("class A { var b: | }", "int") && !has("let gap = 4; class A { var b: | }", "gap"));
     assert!(has("let a: |", "int"));
+}
+
+#[test]
+fn callers_are_found_wherever_a_call_stands() {
+    let mut a = Analysis::new();
+    a.set_file(
+        "door.hor",
+        "behaviour Door() {
+    var open: bool = false;
+    on ready {
+        this.swing();
+        this.swing();
+    }
+    func swing() {
+        this.open = creak(2) > 1;
+    }
+}
+func creak(times: int) => times;
+let first = creak(1);
+",
+    )
+    .unwrap();
+    let said = |calls: Vec<CallHierarchyCall>| {
+        calls
+            .into_iter()
+            .map(|call| {
+                let of = call.item.detail.unwrap_or_default();
+                format!("{of}.{} {}", call.item.name, call.from_ranges.len())
+            })
+            .collect::<Vec<_>>()
+    };
+    let item = |needle: &str| {
+        a.prepare_call_hierarchy("door.hor", pos(&a, "door.hor", needle))
+            .unwrap()
+            .expect("a function")
+    };
+    let creak = item("func cre");
+    assert_eq!(creak.name, "creak");
+    assert_eq!(
+        said(a.incoming_calls(&creak).unwrap()),
+        ["Door.swing 1", ".first 1"]
+    );
+    let swing = item("func swi");
+    assert_eq!(said(a.incoming_calls(&swing).unwrap()), ["Door.on ready 2"]);
+    assert_eq!(said(a.outgoing_calls(&swing).unwrap()), [".creak 1"]);
+    // Between the names it is the function the caret is in.
+    let ready = item("on ready {");
+    assert_eq!(ready.name, "on ready");
+    assert_eq!(said(a.outgoing_calls(&ready).unwrap()), ["Door.swing 2"]);
 }

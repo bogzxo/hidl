@@ -339,7 +339,7 @@ pub fn migrate(old_src: &str) -> (String, Vec<Note>) {
     if initial
         .errors
         .iter()
-        .any(|e| e.code == "P002" && e.insert == Some(";") && e.span.end == source.len())
+        .any(|e| e.code == "P002" && e.insert == Some(";") && source[e.span.end..].trim().is_empty())
         && let Some(last) = initial.ast.tokens.iter().rev().find(|t| t.kind != K::Eof)
     {
         source.insert(last.span.end, ';');
@@ -490,6 +490,10 @@ pub fn migrate(old_src: &str) -> (String, Vec<Note>) {
                 // A legacy vector lane was already a float. Migrating -0 through
                 // HIDL's integer unary minus would erase its sign bit.
                 if ast.nodes[n.children[0]].span.text(&source) == Some("vec") {
+                    // Nothing is known here about the type that is expected.
+                    if let lanes @ 2..=4 = n.children.len() - 1 {
+                        changes.replace(ast.nodes[n.children[0]].span, format!("vec{lanes}"));
+                    }
                     for &argument in &n.children[1..] {
                         let Some(&expr) = ast.nodes[argument].children.first() else {
                             continue;
@@ -523,6 +527,11 @@ pub fn migrate(old_src: &str) -> (String, Vec<Note>) {
                 }
             }
             _ => {}
+        }
+    }
+    for error in res.errors.iter().filter(|e| e.code == "P007") {
+        if let Some(new) = &error.suggestion {
+            changes.replace(error.site.span, new.clone());
         }
     }
     if objects > 0 {

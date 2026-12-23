@@ -1,7 +1,7 @@
 #![cfg(feature = "vm")]
 use hidl_compiler::{
     Module, Profile,
-    bytecode::{Code, CompileError},
+    bytecode::{Code, CompileError, compile_report},
     compile, emit,
     mir::{self, Global, Type, Unit},
     resolve, types,
@@ -209,7 +209,7 @@ fn unit_arithmetic_keeps_dimensions_uses_explicit_context_and_preserves_tuple_or
 #[test]
 fn shapes_derive_defaults_recheck_ranges_and_keep_motion_separate_from_text() {
     let src = r#"
-    shape Action { @range(0, 60) start: frames, active:frames=this.start, input:motion, size:(px,px) }
+    struct Action { @range(0, 60) start: frames, active:frames=this.start, input:motion, size:(px,px) }
     const command="236P+K";
     let a=Action { start:3, input:command, size:(6,8) };
     let b=a with {start:7fr};
@@ -301,7 +301,7 @@ fn numeric_literals_apply_context_once_without_retyping_an_expression() {
 
 #[test]
 fn unresolved_length_is_storable_without_layout_context() {
-    let src = "shape Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap; func pixels():px=>width();";
+    let src = "struct Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap; func pixels():px=>width();";
     for p in PROFILES {
         let mut vm = make(src, p);
         assert_eq!(invoke(&mut vm, "width", &[]), Ok(Value::Percent(50.)));
@@ -377,4 +377,89 @@ fn dynamic_numbers_cast_and_frozen_annotations_freeze() {
     assert_eq!(call("grid"), Ok(Value::Int(8)));
     // Text never converts to a number.
     assert!(call("text").is_err());
+}
+
+#[test]
+fn a_tuple_is_a_vector_where_one_is_expected() {
+    for p in PROFILES {
+        let mut vm = make(
+            "struct A { p: vec2, q: vec3 = (1, 2, 3) }
+            class Foe(at: vec2, hp: int = 5) { var goal: vec2 = at; var h: int = hp; }
+            func half(v: vec2): vec2 { return v * 0.5; }
+            func field(): f32 { let a = A { p: (3, 4) }; return a.p.x + a.p.y + a.q.z; }
+            func call(): f32 { return half((2, 4)).y; }
+            func add(x: f32): f32 { let v: vec2 = (x, 1); return ((v + (0, 1)) * (2, 2)).y; }
+            func named(): int { let f = Foe((1, 2), hp: 7); f.goal = (3, 4); return f.h; }
+            func swapped(): int { return Foe(hp: 8, at: (1, 2)).h; }
+            func left(): int { return Foe(at: (1, 2)).h; }
+            func same(): bool { let v = vec2(1, 2); return v == (1, 2); }
+            func later(v): f32 { return (v + (0, 1)).y; }
+            func both(v: vec2, w): f32 { return (v / (2, 4) + 6 / v + 2 * w + 4 / w).y; }
+            func given(): f32 { let t = (1, 2); return half(t).y; }",
+            p,
+        );
+        let number = Value::F32(10.0);
+        assert_eq!(invoke(&mut vm, "field", &[]), Ok(number), "{p:?}");
+        assert_eq!(invoke(&mut vm, "call", &[]), Ok(Value::F32(2.0)));
+        let x = [Value::F32(1.0)];
+        assert_eq!(invoke(&mut vm, "add", &x), Ok(Value::F32(4.0)));
+        assert_eq!(invoke(&mut vm, "named", &[]), Ok(Value::Int(7)));
+        assert_eq!(invoke(&mut vm, "swapped", &[]), Ok(Value::Int(8)));
+        assert_eq!(invoke(&mut vm, "left", &[]), Ok(Value::Int(5)));
+        assert_eq!(invoke(&mut vm, "same", &[]), Ok(Value::Bool(true)));
+        let v = [Value::Vec2([1.0, 2.0])];
+        assert_eq!(invoke(&mut vm, "later", &v), Ok(Value::F32(3.0)));
+        let both = [Value::Vec2([1.0, 2.0]), Value::Vec2([1.0, 2.0])];
+        assert_eq!(invoke(&mut vm, "both", &both), Ok(Value::F32(9.5)));
+        assert_eq!(invoke(&mut vm, "given", &[]), Ok(Value::F32(1.0)));
+    }
+}
+
+#[test]
+fn a_struct_that_is_called_or_changed_says_what_to_write() {
+    let first = |body: &str| {
+        let source = format!(
+            "struct A {{ a: int, b: int = 2 }}\nclass Foe(h: int, g: int = 1) {{ }}\nfunc f() {{ {body} }}"
+        );
+        let sources = [Module {
+            path: "a.hor",
+            source: &source,
+        }];
+        let mode = types::TypingMode::default();
+        let code = compile_report(&sources, Profile::Release, mode);
+        let error = (code.diagnostics.first())
+            .unwrap_or_else(|| panic!("{body} is accepted"))
+            .clone();
+        let new = error.fixes.first().map(|fix| {
+            assert_eq!(fix.edits.len(), 1);
+            fix.edits[0].1.clone()
+        });
+        (error.code.to_string(), error.message, new)
+    };
+    let (code, message, fix) = first("let s = A(a: 1);");
+    assert_eq!(
+        (code.as_str(), fix.as_deref()),
+        ("P007", Some("A { a: 1 }")),
+        "{message}"
+    );
+    assert_eq!(
+        first("let s = A(1, 3);").2.as_deref(),
+        Some("A { a: 1, b: 3 }")
+    );
+    let (_, message, fix) = first("var s = A { a: 1 }; s.a = 3;");
+    assert_eq!(fix.as_deref(), Some("s = s with { a: 3 }"), "{message}");
+    let (_, message, fix) = first("var s = A { a: 1 }; s.a += 3;");
+    assert_eq!(
+        fix.as_deref(),
+        Some("s = s with { a: s.a + 3 }"),
+        "{message}"
+    );
+    for (body, says) in [
+        ("Foe(x: 3);", "no parameter 'x'"),
+        ("Foe(3, h: 3);", "already has a value"),
+        ("Foe(h: 3, 4);", "go before"),
+    ] {
+        let message = first(body).1;
+        assert!(message.contains(says), "{body}: {message}");
+    }
 }

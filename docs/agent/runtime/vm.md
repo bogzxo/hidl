@@ -37,7 +37,7 @@ function lookup and debug sites via `debug_info(id)`.
 Each table entry has a canonical path, qualified name, version, signature,
 register count, input register order and a site for every instruction.
 Nested names include the lexical parent and source offset. The immutable
-first version is 1. Shape metadata and replacing entries at safe points
+first version is 1. Struct metadata and replacing entries at safe points
 require later work.
 
 Load with `Vm::load(program)` or `Vm::with_limits(program, limits)`.

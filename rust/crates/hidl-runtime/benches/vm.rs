@@ -43,7 +43,7 @@ const WORKLOADS: &[(&str, &str, i64)] = &[
     ),
     (
         "shape_fields",
-        "shape P { x: int, y: int } func run(n: int): int { let p = P { x: 2, y: 5 }; var s = 0; for (i in 0..n) { s += p.x * p.y; } s }",
+        "struct P { x: int, y: int } func run(n: int): int { let p = P { x: 2, y: 5 }; var s = 0; for (i in 0..n) { s += p.x * p.y; } s }",
         500_000,
     ),
     (

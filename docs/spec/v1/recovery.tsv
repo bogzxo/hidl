@@ -10,7 +10,7 @@ bad_header	recover	76	1	retained@39 run@58	namespace First;\nnamespace Second;\n
 bad_target	recover	62	1	update@5 update.local@36 done@53	func update() {\n    42 = 1;\n    let local = 2;\n}\nlet done = 3;
 control_scope	recover	152	2	outer@5 outer.inner@47 outer.inner.safe@68 outer.local@112 kept@140	func outer() {\n    while (true) {\n        func inner() { break; let safe = 1; }\n        continue;\n    }\n    let local = 2;\n}\nreturn 3;\nfunc kept() { 4 }
 splice_scope	recover	68	2	good@16 tail@59	let a = `x;\nlet good = quote { `x };\nlet b = `(x + 1);\nlet tail = 9;
-missing_type	recover	47	1	Pair@6 Pair.right@21 kept@38	shape Pair { left: , right: int }\nlet kept = 0;
+missing_type	recover	48	1	Pair@7 Pair.right@22 kept@39	struct Pair { left: , right: int }\nlet kept = 0;
 close_eof	recover	53	1	ready@4 unfinished@20 unfinished.held@43	let ready = 1;\nfunc unfinished() {\n    let held = 2;\n
 terminator_eof	recover	31	1	ready@4 last@20	let ready = 1;\r\nlet last = "λ"
 initializer_eof	recover	36	1	before@5	func before() { 1 }\nlet unfinished =

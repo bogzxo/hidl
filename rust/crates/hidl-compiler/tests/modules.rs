@@ -178,3 +178,13 @@ fn long_dependency_chain() {
         (0..n).rev().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn an_old_vector_is_reported_once() {
+    let module = Module {
+        path: "a.hor",
+        source: "func f(): vec2 => vec(1.0, 2.0);",
+    };
+    let codes: Vec<_> = resolve(&[module]).errors.iter().map(|e| e.code).collect();
+    assert_eq!(codes, ["P007"]);
+}

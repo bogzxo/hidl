@@ -1,2 +1,2 @@
-shape Box { n: int }
+struct Box { n: int }
 func read(value: Box?): int => value.n;

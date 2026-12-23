@@ -196,32 +196,27 @@ const USES: &[Key] = &[
     ("sys", "", "Asks the system about itself."),
     ("ffi", "", "Calls libraries that are not HIDL."),
 ];
-/// The actions the engine has keys for without anybody setting them.
-const ACTIONS: &[&str] = &[
-    "move_x",
-    "move_y",
-    "jump",
-    "run",
-    "fire",
-    "shoot",
-    "attack",
-    "dash",
-    "interact",
-    "steer",
-    "throttle",
-    "accelerate",
-    "brake",
-    "turbo",
-    "sunset_toggle",
-    "render_toggle",
-    "look_x",
-    "look_y",
-    "sprint",
-    "crouch",
-    "toggle_view",
-];
+/// The actions of the project, and those the engine has keys for, for a place that names one.
+/// The `layers` or `tags` of the project.
+pub(super) fn project_names(analysis: &Analysis, project: &Project, group: &str) -> Vec<Offer> {
+    let Some(group_member) = project.namespaces.get(group) else {
+        return Vec::new();
+    };
+    let detail = group.trim_end_matches('s');
+    let names = group_member.children.iter().map(|(name, member)| {
+        let mut row = row(name, CompletionKind::Constant, detail, "");
+        row.definition = member.location(&analysis.db, analysis.workspace);
+        row
+    });
+    // The one of the engine comes after those of the project.
+    let (own, engine): (Vec<_>, Vec<_>) = names.partition(|row| row.definition.is_some());
+    own.into_iter().chain(engine).collect()
+}
 
-/// The actions of the project, and those the engine has keys for, for a text that names one.
+fn engine_actions() -> impl Iterator<Item = &'static &'static str> {
+    schema::ACTIONS.iter().chain(schema::ACTIONS_3D)
+}
+
 pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
     let project = project_world(&analysis.db, analysis.workspace);
     let own = project.namespaces.get("actions");
@@ -241,9 +236,7 @@ pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
             row
         })
         .collect();
-    let more = ACTIONS
-        .iter()
-        .filter(|name| !own.iter().any(|(there, _)| there == *name));
+    let more = engine_actions().filter(|name| !own.iter().any(|(there, _)| there == *name));
     rows.extend(more.map(|&name| {
         row(
             name,
@@ -255,13 +248,46 @@ pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
     rows
 }
 
-const SCENE_2D: &str = "scene 2d\nsettings {\n  gravity: (0, -980)\n  clear: 0x5c94fc\n}\n\nentity Camera {\n  \
-                        Camera2D view {\n    viewport: (480, 270)\n  }\n}\n\n$0";
-const SCENE_3D: &str = "scene 3d\nsettings {\n  gravity: (0, -9.81, 0)\n}\n\nentity Camera {\n  at: (0, 2, 6)\n  \
-                        Camera3D view {\n  }\n}\n\nentity Sun {\n  rotation: (-50, 30, 0)\n  DirectionalLight3D light \
-                        {\n  }\n}\n\n$0";
-const PREFAB_2D: &str = "prefab\nentity ${1:Name} {\n  size: (${2:16}, ${3:16})\n  $0\n}";
-const PREFAB_3D: &str = "prefab 3d\nentity ${1:Name} {\n  $0\n}";
+const SCENE_2D: &str = "scene 2d
+settings {
+    gravity: (0, -980),
+    clear: 0x5c94fc,
+}
+
+entity Camera {
+    Camera2D view {
+        viewport: (480, 270),
+    },
+}
+
+$0";
+const SCENE_3D: &str = "scene 3d
+settings {
+    gravity: (0, -9.81, 0),
+}
+
+entity Camera {
+    at: (0, 2, 6),
+    Camera3D view {
+    },
+}
+
+entity Sun {
+    rotation: (-50, 30, 0),
+    DirectionalLight3D light {
+    },
+}
+
+$0";
+const PREFAB_2D: &str = "prefab 2d
+entity ${1:Name} {
+    size: (${2:16}, ${3:16}),
+    $0
+}";
+const PREFAB_3D: &str = "prefab 3d
+entity ${1:Name} {
+    $0
+}";
 
 pub(super) fn row(
     label: impl Into<String>,
@@ -310,7 +336,7 @@ fn key_row(&(name, default, doc): &Key) -> Offer {
     match default {
         "\"\"" => row.snippet(format!("{name}: \"$0\"")),
         "[]" => row.snippet(format!("{name}: [$0]")),
-        "{}" => row.snippet(format!("{name}: {{\n  $0\n}}")),
+        "{}" => row.snippet(format!("{name}: {{\n    $0\n}}")),
         _ => row.inserts(format!("{name}: ")),
     }
 }
@@ -482,38 +508,29 @@ fn usual_name(ty: &str) -> String {
 }
 
 /// Whether a field takes one or more of the project's layers.
-fn takes_layers(name: &str, ty: &str) -> bool {
-    matches!(
-        ty.trim_end_matches('?').to_ascii_lowercase().as_str(),
-        "layer" | "layers"
-    ) || ty == "int"
-        && matches!(
-            name,
-            "layer"
-                | "mask"
-                | "sorting_layer"
-                | "foreground_layer"
-                | "collision_layer"
-                | "collision_mask"
-        )
+fn takes_layers(ty: &str) -> bool {
+    matches!(ty.trim_end_matches('?'), "layer" | "layers")
 }
 
 /// The kinds of files a field takes the path of, as [`asset_kind`] names them.
 fn file_kind(component: &str, field: &str) -> Option<&'static str> {
     Some(match field {
-        "asset_path" if component == "Tilemap2D" => "maps",
-        "asset" => "models",
-        "sound_path" | "audio" | "clip" => "audio",
-        "font_path" => "fonts",
-        "layout_path" => "layouts",
-        _ if field.ends_with("_path") || field.ends_with("_map") => "sprites",
+        "asset" => match component {
+            "Tilemap2D" => "maps",
+            "Sprite2D" | "ParticleEmitter2D" => "sprites",
+            _ => "models",
+        },
+        "audio" => "audio",
+        "font" => "fonts",
+        "layout" => "layouts",
+        _ if field.ends_with("_map") => "sprites",
         _ => return None,
     })
 }
 
 /// How the name of a picture ends that is made for this field.
 fn map_endings(field: &str) -> &'static [&'static str] {
-    match field.trim_end_matches("_path").trim_end_matches("_map") {
+    match field.trim_end_matches("_map") {
         "normal" => &["_n", "_normal"],
         "orm" => &["_orm", "_arm"],
         "emissive" => &["_e", "_emissive"],
@@ -581,18 +598,7 @@ impl<'a> Desk<'a> {
     }
 
     fn names(&self, group: &str) -> Vec<Offer> {
-        let Some(group_member) = self.project.namespaces.get(group) else {
-            return Vec::new();
-        };
-        let detail = group.trim_end_matches('s');
-        let names = group_member.children.iter().map(|(name, member)| {
-            let mut row = row(name, CompletionKind::Constant, detail, "");
-            row.definition = member.location(&self.analysis.db, self.analysis.workspace);
-            row
-        });
-        // The one of the engine comes after those of the project.
-        let (own, engine): (Vec<_>, Vec<_>) = names.partition(|row| row.definition.is_some());
-        own.into_iter().chain(engine).collect()
+        project_names(self.analysis, self.project, group)
     }
 
     /// The files of a kind, as a document writes their paths.
@@ -773,7 +779,7 @@ impl<'a> Desk<'a> {
                 "component"
             };
             let mut row = row(name, CompletionKind::Struct, kind, doc)
-                .snippet(format!("{name} ${{1:{}}} {{\n  $0\n}}", usual_name(name)));
+                .snippet(format!("{name} ${{1:{}}} {{\n    $0\n}}", usual_name(name)));
             row.definition = member.location(&self.analysis.db, self.analysis.workspace);
             rows.push(row);
         }
@@ -855,10 +861,10 @@ impl<'a> Desk<'a> {
         };
         if let Some(engine) = self.engine(component).filter(|_| ty.origin.is_none()) {
             // In the order of the table, and `enabled`, which every one has, after what makes it special.
-            let known = engine.members.iter().filter(|member| {
-                let names = std::iter::once(&member.name).chain(member.aliases);
-                !member.default.is_empty() && !names.into_iter().any(|name| used.contains(name))
-            });
+            let known = engine
+                .members
+                .iter()
+                .filter(|member| !member.default.is_empty() && !used.contains(member.name));
             let (always, own): (Vec<&EngineMember>, Vec<_>) =
                 known.partition(|member| member.name == "enabled");
             let known = own.into_iter().chain(always);
@@ -897,12 +903,8 @@ impl<'a> Desk<'a> {
                 .get(component)
                 .is_none_or(|ty| ty.origin.is_none())
         });
-        let member = engine.and_then(|component| {
-            component
-                .members
-                .iter()
-                .find(|member| member.name == key || member.aliases.contains(&key))
-        });
+        let member =
+            engine.and_then(|component| component.members.iter().find(|member| member.name == key));
         let ty = match member {
             Some(member) => member.ty,
             None => match self
@@ -916,23 +918,27 @@ impl<'a> Desk<'a> {
             },
         };
         let bare = ty.trim_end_matches('?');
+        let chosen = member.is_some_and(|member| !member.values.is_empty())
+            || self.project.declared.enums.contains_key(bare)
+            || takes_layers(ty)
+            || bare == "tag";
+        if chosen && self.quoted {
+            // One of the known names has no quotes.
+            return Vec::new();
+        }
         if let Some(member) = member.filter(|member| !member.values.is_empty()) {
             return member
                 .values
                 .iter()
                 .map(|&value| {
-                    let default = value == member.default.trim_matches('"');
+                    let default = value == member.default;
                     let row = row(
                         value,
                         CompletionKind::EnumMember,
                         if default { "default" } else { "" },
                         member.doc,
                     );
-                    if member.ty == "choice" && !self.quoted {
-                        row
-                    } else {
-                        row.inserts(self.quoted(value))
-                    }
+                    row
                 })
                 .collect();
         }
@@ -942,14 +948,14 @@ impl<'a> Desk<'a> {
                 .map(|case| row(case, CompletionKind::EnumMember, bare, ""))
                 .collect();
         }
-        if takes_layers(key, ty) {
+        if takes_layers(ty) {
             let mut rows = self.names("layers");
             if ty == "layers" {
                 rows.push(row("all", CompletionKind::Constant, "", "Every layer."));
             }
             return rows;
         }
-        if bare.eq_ignore_ascii_case("tag") {
+        if bare == "tag" {
             return self.names("tags");
         }
         if matches!(bare, "text" | "asset")
@@ -995,7 +1001,7 @@ impl<'a> Desk<'a> {
                     })
                     .collect()
             }
-            "Color" | "color" => {
+            "color" => {
                 let doc = "Red, green and blue in two digits each, as on the web.";
                 vec![row("0xffffff", CompletionKind::Color, "colour", doc)]
             }
@@ -1029,11 +1035,6 @@ impl<'a> Desk<'a> {
                 .collect(),
             _ => {
                 let own = if self.is_3d { ENTITY_3D } else { ENTITY_2D };
-                let key = if matches!(key, "position" | "pos") {
-                    "at"
-                } else {
-                    key
-                };
                 own.iter()
                     .find(|(name, ..)| *name == key)
                     .and_then(|(_, default, _)| numbers(default))
@@ -1060,7 +1061,7 @@ impl<'a> Desk<'a> {
                 ];
                 let prefabs = [
                     snippet(
-                        "prefab",
+                        "prefab 2d",
                         PREFAB_2D,
                         "An entity that scenes and scripts can make copies of.",
                     ),
@@ -1078,9 +1079,9 @@ impl<'a> Desk<'a> {
             }
             [] => {
                 let entity = if self.is_3d {
-                    "entity ${1:Name} {\n  at: (${2:0}, ${3:0}, ${4:0})\n  $0\n}"
+                    "entity ${1:Name} {\n    at: (${2:0}, ${3:0}, ${4:0}),\n    $0\n}"
                 } else {
-                    "entity ${1:Name} {\n  at: (${2:0}, ${3:0})\n  $0\n}"
+                    "entity ${1:Name} {\n    at: (${2:0}, ${3:0}),\n    $0\n}"
                 };
                 let mut rows = vec![
                     snippet(
@@ -1099,7 +1100,7 @@ impl<'a> Desk<'a> {
                 {
                     rows.push(snippet(
                         "settings",
-                        "settings {\n  $0\n}",
+                        "settings {\n    $0\n}",
                         "The gravity, the colour behind everything and the tick rate.",
                     ));
                 }
@@ -1282,8 +1283,7 @@ impl Analysis {
         if place.frames[depth].opener == b'[' {
             let header = place.words(place.frames[depth].header.clone());
             let [
-                "layers" | "tags" | "actions" | "uses" | "allow_loose" | "layer" | "mask"
-                | "collision_layer" | "collision_mask",
+                "layers" | "tags" | "actions" | "uses" | "allow_loose" | "layer" | "mask",
                 ":",
             ] = header.as_slice()
             else {
@@ -1315,8 +1315,8 @@ impl Analysis {
                 if !entry.is_empty() || has_word(ast, "project") {
                     return None;
                 }
-                let text = "project {\n  name: \"${1:Name}\",\n  namespace: ${2:Name},\n  version: 0.1.0,\n  typing: \
-                            checked,\n  $0\n}";
+                let text = "project {\n    name: \"${1:Name}\",\n    namespace: ${2:Name},\n    version: 0.1.0,\n    typing: \
+                            checked,\n    $0\n}";
                 vec![
                     row(
                         "project",
@@ -1333,8 +1333,7 @@ impl Analysis {
             }
             Block::Settings => desk.settings(&entry, &used),
             Block::Project if in_list => match entry.first() {
-                Some(&"actions") => ACTIONS
-                    .iter()
+                Some(&"actions") => engine_actions()
                     .map(|&name| {
                         row(
                             name,
@@ -1384,6 +1383,21 @@ impl Analysis {
             offers.clear();
         }
         offers.retain(|offer| !taken.contains(offer.candidate.label.as_str()));
+        // What closes itself has the comma after it that every entry in brackets has.
+        if document
+            && entry.is_empty()
+            && place.frame().opener != 0
+            && !text[end..].trim_start().starts_with(',')
+        {
+            for candidate in offers.iter_mut().map(|offer| &mut offer.candidate) {
+                if candidate.snippet
+                    && let Some(text) = &mut candidate.insert_text
+                    && text.ends_with(['}', ']', '"'])
+                {
+                    text.push(',');
+                }
+            }
+        }
         Some(Offers { start, end, offers })
     }
 }

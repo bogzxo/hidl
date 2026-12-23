@@ -60,13 +60,11 @@
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   actions  [Module]
   pipeline  [Module]
-  a  [Variable]  let a = compositor.stack({});
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Stats ?  [Struct]  component Stats
@@ -84,23 +82,22 @@ me.|
   body  [Struct]  CharacterBody2D
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
-  layer  [Field]  layer: Layer
+  layer  [Field]  layer: layer
   name  [Field]  name: text
   pose  [Field]  pose: Pose
-  position  [Field]  position: vec2
   rotation  [Field]  rotation: angle
   scale  [Field]  scale: vec2
   sprite  [Struct]  Sprite2D
   stats ?  [Struct]  Stats
-  tag  [Field]  tag: Tag
+  tag  [Field]  tag: tag
   world_position  [Field]  world_position: vec2
 
 me.sprite.|
-  asset_path  [Field]  asset_path: text
-  blend_mode  [Field]  blend_mode: text
-  casts_shadows  [Field]  casts_shadows: bool
-  emissive  [Field]  emissive: float
-  emissive_path  [Field]  emissive_path: text
+  asset  [Field]  asset: asset
+  blend_mode  [Field]  blend_mode: choice
+  cast_shadows  [Field]  cast_shadows: bool
+  emissive  [Field]  emissive: color
+  emissive_map  [Field]  emissive_map: asset
   emissive_strength  [Field]  emissive_strength: float
   enabled  [Field]  enabled: bool
   flash_lights  [Field]  flash_lights: bool
@@ -108,17 +105,17 @@ me.sprite.|
   flip_y  [Field]  flip_y: bool
   metallic  [Field]  metallic: float
   nine_slice_border  [Field]  nine_slice_border: vec4
-  normal_path  [Field]  normal_path: text
+  normal_map  [Field]  normal_map: asset
   normal_strength  [Field]  normal_strength: float
   order_in_layer  [Field]  order_in_layer: int
-  orm_path  [Field]  orm_path: text
+  orm_map  [Field]  orm_map: asset
   roughness  [Field]  roughness: float
   shadow_footprint  [Field]  shadow_footprint: float
   smooth  [Field]  smooth: bool
-  sorting_layer  [Field]  sorting_layer: int
+  sorting_layer  [Field]  sorting_layer: layer
   sprite_name  [Field]  sprite_name: text
   tiled  [Field]  tiled: bool
-  tint  [Field]  tint: Color
+  tint  [Field]  tint: color
   visible  [Field]  visible: bool
   y_sort  [Field]  y_sort: bool
 
@@ -143,28 +140,27 @@ nodes.Hat.|
   at  [Field]  at: vec2
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
-  layer  [Field]  layer: Layer
+  layer  [Field]  layer: layer
   name  [Field]  name: text
   pose  [Field]  pose: Pose
-  position  [Field]  position: vec2
   rotation  [Field]  rotation: angle
   scale  [Field]  scale: vec2
-  tag  [Field]  tag: Tag
+  tag  [Field]  tag: tag
   world_position  [Field]  world_position: vec2
 
-input.pressed("|")
+input.pressed(|)
   jump  [Constant]
   left  [Constant]
   accept  [Constant]
   move_x  [Constant]
   move_y  [Constant]
+  steer  [Constant]
   run  [Constant]
   fire  [Constant]
   shoot  [Constant]
   attack  [Constant]
   dash  [Constant]
   interact  [Constant]
-  steer  [Constant]
   throttle  [Constant]
   accelerate  [Constant]
   brake  [Constant]
@@ -176,6 +172,18 @@ input.pressed("|")
   sprint  [Constant]
   crouch  [Constant]
   toggle_view  [Constant]
+
+world.query(|)
+  enemy ?  [Constant]  tag
+  player ?  [Constant]  tag
+  untagged ?  [Constant]  tag
+
+me.sprite.blend_mode = |
+  alpha ?  [EnumMember]
+  additive ?  [EnumMember]
+  multiply ?  [EnumMember]
+  premultiplied ?  [EnumMember]
+  replace ?  [EnumMember]
 
 prefabs.|
   player  [File]  Prefab
@@ -222,7 +230,6 @@ spawn(|)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -244,7 +251,6 @@ spawn(|)
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -296,7 +302,6 @@ destroy(|)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -318,7 +323,6 @@ destroy(|)
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -373,7 +377,6 @@ await |
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -392,7 +395,6 @@ await |
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
-  a  [Variable]  let a = compositor.stack({});
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -404,7 +406,6 @@ await |
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a = await wait(1fr) |
-  switch  [Keyword]
   as  [Keyword]
   with  [Keyword]
   within  [Keyword]

@@ -56,7 +56,7 @@ pub(super) enum CatalogueContext {
     GitRef,
     /// IS23: binding contract entry inside `expects { ... }`.
     Contract,
-    /// IS15: enum switch arms inside `expr switch { | }`.
+    /// IS15: enum switch arms inside `match expr { | }`.
     SwitchArms {
         enum_name: String,
         existing: BTreeSet<String>,
@@ -364,17 +364,14 @@ impl Analysis {
             }
         }
 
-        // IS15: `expr switch { | }` missing enum arms.
+        // IS15: `match expr { | }` missing enum arms.
         if let Some(brace) = trimmed.rfind('{') {
             let before_brace = trimmed[..brace].trim_end();
-            if let Some(before_sw) = before_brace.strip_suffix("switch")
+            let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            let scrutinee = &before_brace[before_brace.trim_end_matches(name).len()..];
+            if (before_brace[..before_brace.len() - scrutinee.len()].trim_end()).ends_with("match")
                 && !trimmed[brace..].contains('}')
             {
-                let scrutinee = before_sw
-                    .trim_end()
-                    .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                    .next()
-                    .unwrap_or("");
                 if let Some(sym) = model.visible(byte).get(scrutinee)
                     && let Some(ty) = sym.ty.as_deref()
                 {
@@ -395,7 +392,7 @@ impl Analysis {
             if words.len() == 2
                 && !matches!(
                     words[0],
-                    "let" | "var" | "const" | "func" | "shape" | "class"
+                    "let" | "var" | "const" | "func" | "struct" | "class"
                 )
             {
                 return CatalogueContext::Style;
@@ -1251,7 +1248,7 @@ fn detect_call_arg_context(trimmed: &str) -> Option<(String, BTreeSet<String>)> 
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
         .map_or(0, |i| i + 1);
     let callee = &before[callee_start..];
-    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "switch") {
+    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match") {
         return None;
     }
     let inside = &trimmed[open + 1..];

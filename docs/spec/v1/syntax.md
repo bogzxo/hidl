@@ -49,7 +49,7 @@ Prefer the longest complete token except under these rules.
 
 1. A word scanner consumes all CONTINUE characters. The proposed hard words
    are `let var const func if else while for in return break continue true false
-   null this new try await comptime switch as with ref quote`. Other word
+   null this new try await comptime as with ref quote`. Other word
    terminals are contextual at the start of their productions. After a dot,
    as a property name, in a named argument label, or after `@`, accept even
    hard words as names. A declaration name cannot be a hard word. Contextual
@@ -100,17 +100,19 @@ Prefer the longest complete token except under these rules.
   A layout file has exactly one top-level component node and may also have
   declarations and one contract. Declarations whose own bodies close with
   braces take no semicolon. Bindings, expression statements, expression-bodied
-  functions and class computed members take one. In a shape, a field or
+  functions and class computed members take one. In a struct, a field or
   computed member requires a comma whenever another member or `...` follows.
-  A method is self-delimiting. Body entries require commas, including
-  neighboring children. Trailing commas are accepted where shown (SD16).
+  A method is self-delimiting and may have one. Body entries require commas,
+  including neighboring children. Data is separated with commas and code ends
+  with semicolons; the wrong one of the two is P002 with the right one as its
+  fix. Trailing commas are accepted where shown (SD16).
 - Prefer a declaration to the same statement at file scope. A standalone
   block wins at a statement boundary. An opening brace after an arrow always
   starts a block (SD18). In expression position a standalone braced body is
-  an unresolved **target literal**. The checker needs a shape, map or config
+  an unresolved **target literal**. The checker needs a struct, map or config
   target. Use `new` for an anonymous object. A bare type-shaped path followed
   by an optional instance name, style and body forms a node expression
-  (SD15). A node without an expected type may construct a named shape.
+  (SD15). A node without an expected type may construct a named struct.
   A class call uses parentheses.
 - Consume the longest dotted path, stopping before a selector group.
   Calls, subscripts and optional members continue a path as postfix operations.
@@ -125,7 +127,7 @@ Prefer the longest complete token except under these rules.
 - In a `when` layout condition, stop before the first unnested body brace.
   In the true branch of a ternary, stop before its unmatched colon. Parenthesize
   a constructed object or styled node if it would consume such a delimiter.
-  In switch guards stop before the arm arrow. For an arrow after a name or
+  In match guards stop before the arm arrow. For an arrow after a name or
   balanced parameter list in other expression contexts prefer a lambda.
   Parentheses with one expression group it. A comma requires a second element
   for a tuple. A named argument label is recognized only at argument start.
@@ -151,8 +153,22 @@ Prefer the longest complete token except under these rules.
 
 ## Scenes and prefabs
 
-A file that starts with `scene 2d`, `scene 3d` or `prefab` is a document. Its
-only production is `document`. Entries need no commas between lines.
+A file that starts with `scene 2d`, `scene 3d`, `prefab 2d` or `prefab 3d` is a
+document. Its
+only production is `document`. Entries in brackets have a comma after them, as in
+every other body (SD16), neighbouring children included. Entities beside each
+other in no brackets are declarations and have none.
+
+```hor
+scene 2d
+entity Hero: prefabs.player {
+    at: (0, 0),
+    Sprite2D look {
+        tint: 0xff5252,
+    },
+    control.speed: 160,
+}
+```
 
 - A name can be in quotes, as in `entity "My Thing" { }`. That goes for
   entities, components, `remove` and the parts of a path such as
@@ -160,15 +176,16 @@ only production is `document`. Entries need no commas between lines.
   with a space in its name can't be reached through `nodes`.
 - With quotes or without, a name is the same. Two siblings called `Hero` and
   `"Hero"` are P004. An empty name is P003.
-- The base of an entity is a prefab by its name, `entity Player : prefabs.player`,
-  or by its file, `entity Player : "prefabs/player.prefab.hor"`. A file is
+- The base of an entity is a prefab by its name, `entity Player: prefabs.player`,
+  or by its file, `entity Player: "prefabs/player.prefab.hor"`. A file is
   looked up from the folder of the document first, then from the project's.
 
 ## Syntax diagnostics and recovery
 
 Every diagnostic carries a code, severity, primary byte range, message,
 optional fix and ordered related ranges. Identify missing delimiters at the
-next token's start, with a related opener. Unexpected text owns its full token
+next token's start, with a related opener, and missing separators at the end of
+the token they belong behind. Unexpected text owns its full token
 range. Keep invalid nodes and trivia where requested. Insert missing separators
 when the next member or statement already starts. Otherwise skip balanced
 input to a comma, semicolon, row bar, closing delimiter or next declaration

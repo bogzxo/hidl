@@ -186,7 +186,7 @@ impl Session {
                 let changed = game
                     .source
                     .replace(rule, r#"return view.facing_away ? "towards" : "crouch";"#)
-                    + "\nshape TrainingState{start:int,obsolete:int=5} let history=TrainingState{start:3}; var reloads=0; func on_reload(old:dynamic){reloads+=1;}";
+                    + "\nstruct TrainingState{start:int,obsolete:int=5} let history=TrainingState{start:3}; var reloads=0; func on_reload(old:dynamic){reloads+=1;}";
                 let report = game.reload(changed)?;
                 assert!(report.hook);
                 assert_eq!(game.global("behaviours")?, before);

@@ -696,7 +696,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             captured: Vec::new(),
             live: live_references(f, me, &order),
             dominator: dominators(f, &order),
-            loose: floats::loose_values(f, me, &order, &preds),
+            loose: floats::loose_values(program.mir(), f, me, &order, &preds),
             preds,
             checked: Vec::new(),
             simd: false,
@@ -818,6 +818,16 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let word = 1 | (u64::from(self.id.0) & 0xff_ffff) << 8 | site << 32;
         let word = self.iconst(word as i64);
         self.leave(word);
+    }
+    /// What is rarely gone through, with every block it needs. One of them left
+    /// between the others makes compiled code jump over it each time.
+    fn aside<T>(&mut self, rare: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.b.func.dfg.num_blocks();
+        let out = rare(self);
+        for block in before..self.b.func.dfg.num_blocks() {
+            self.b.set_cold_block(ClifBlock::from_u32(block as u32));
+        }
+        out
     }
     /// Continue in a new block unless `cond` holds.
     fn fault_if(&mut self, cond: V, why: Why, span: Span) {
@@ -1013,6 +1023,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             unreachable!("planned as a number")
         };
         let val = self.val(v);
+        (ty, self.present(&val, Why::Invalid, span).reg())
+    }
+    /// [`Self::number`] for what treats all NaNs alike.
+    fn any_number(&mut self, v: Value, span: Span) -> (Ty, V) {
+        let Kind::Val(ty, _) = *self.kind(v) else {
+            unreachable!("planned as a number")
+        };
+        let val = self.raw(v);
         (ty, self.present(&val, Why::Invalid, span).reg())
     }
     /// Rust's `as` between number types, which the VM uses.
@@ -1687,6 +1705,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             return Val::many(out);
         }
+        if let Ty::Vec(_) = rt {
+            let x = self.convert_raw(a.reg(), lt, Ty::F32);
+            let lanes = b.all().to_vec();
+            let out = (lanes.into_iter())
+                .map(|y| self.float_op(op, Ty::F32, x, y))
+                .collect();
+            return Val::many(out);
+        }
         let (x, y) = (a.reg(), b.reg());
         if op.comparison() {
             return Val::one(self.compare(op, lt, rt, x, y));
@@ -1916,7 +1942,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.set_cold_block(miss);
         self.b.ins().brif(hit, fast, &[], miss, &[]);
         self.b.switch_to_block(miss);
-        slow(self);
+        self.aside(slow);
         let val = self.words(ty, false, &mut 0);
         let mut out = Vec::new();
         self.flat(&val, &mut out);
@@ -1969,7 +1995,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.ins().brif(other, miss, &[], join, &found);
 
         self.b.switch_to_block(miss);
-        slow(self);
+        self.aside(slow);
         let regs = [
             self.context(types::I64, field::WORDS),
             self.context(types::I32, field::WORDS + 8),
@@ -2119,7 +2145,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
 
         self.b.switch_to_block(miss);
-        slow(self);
+        self.aside(slow);
         let val = self.words(ty, false, &mut 0);
         self.join(&val, join);
         self.b.switch_to_block(join);
@@ -2172,7 +2198,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.ins().jump(join, &[]);
 
         self.b.switch_to_block(miss);
-        slow(self);
+        self.aside(slow);
         self.b.ins().jump(join, &[]);
         self.b.switch_to_block(join);
     }
@@ -2209,7 +2235,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.b.set_cold_block(miss);
         self.b.ins().brif(hit, fast, &[], miss, &[]);
         self.b.switch_to_block(miss);
-        slow(self);
+        self.aside(slow);
         self.b.ins().jump(join, &[]);
         self.b.switch_to_block(fast);
         let mut regs = Vec::new();
@@ -2781,7 +2807,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             low.b.ins().brif(odd, miss, &[], fast, &[]);
 
             low.b.switch_to_block(miss);
-            let val = slow(low);
+            let val = low.aside(slow);
             low.join(&val, join);
 
             low.b.switch_to_block(fast);
@@ -2888,20 +2914,19 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
     fn core(&mut self, path: &str, inst: &InstData) -> Val {
         let which = intrinsic(path).expect("planned intrinsic");
+        if math::any_nan(self.mir, self.me, inst) {
+            let (_, x) = self.any_number(inst.args[1], inst.span);
+            let b = &mut self.b;
+            return Val::one(match which {
+                Intrinsic::Sqrt => b.ins().sqrt(x),
+                Intrinsic::Floor => b.ins().floor(x),
+                Intrinsic::Ceil => b.ins().ceil(x),
+                _ => b.ins().trunc(x),
+            });
+        }
         let (ty, x) = self.number(inst.args[1], inst.span);
         let narrow = ty == Ty::F32;
         let width = if narrow { types::F32 } else { types::F64 };
-        let b = &mut self.b;
-        let rounded = match which {
-            Intrinsic::Sqrt => Some(b.ins().sqrt(x)),
-            Intrinsic::Floor => Some(b.ins().floor(x)),
-            Intrinsic::Ceil => Some(b.ins().ceil(x)),
-            Intrinsic::Trunc => Some(b.ins().trunc(x)),
-            _ => None,
-        };
-        if let Some(v) = rounded {
-            return Val::one(self.canonical(v));
-        }
         let b = &mut self.b;
         Val::one(match which {
             Intrinsic::Abs if ty == Ty::Int => {

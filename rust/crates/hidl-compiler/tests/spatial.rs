@@ -238,7 +238,7 @@ fn a_scripts_own_names_win() {
         "var dot = 1; var cross = 2; func f(): int => dot + cross;",
         "class quat(start: int) { var n: int = start; } func f(q: quat): int => q.n; func g() => f(quat(3));",
         "enum mat4 { on, off } func f(m: mat4): bool => m == mat4.on;",
-        "shape quat { a: int } func f(q: quat): int => q.a;",
+        "struct quat { a: int } func f(q: quat): int => q.a;",
         "func distance(a: int, b: int): int => b - a; func f(): int => distance(1, 4);",
     ];
     for source in own {

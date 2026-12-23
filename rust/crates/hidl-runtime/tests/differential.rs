@@ -79,9 +79,9 @@ fn record_fields_read_by_declared_name_whatever_the_layout() {
     // Defaults are stored after the supplied fields and `with` keeps the
     // supplied order, so a declared offset is not always the stored one.
     for src in [
-        "shape P { x: int, y: int = this.x + 1, z: int } func f(n: int): int { let p = P { z: n, x: 2 }; p.x * 100 + p.y * 10 + p.z }",
-        "shape P { x: int, y: int = this.x + 1, z: int } func f(n: int): int { let p = P { x: 1, z: 3 }; let q = p with { z: n }; q.y * 10 + q.z }",
-        "shape P { a: int, b: int } func f(n: int): int { let p = P { b: n, a: 7 }; p.a - p.b }",
+        "struct P { x: int, y: int = this.x + 1, z: int } func f(n: int): int { let p = P { z: n, x: 2 }; p.x * 100 + p.y * 10 + p.z }",
+        "struct P { x: int, y: int = this.x + 1, z: int } func f(n: int): int { let p = P { x: 1, z: 3 }; let q = p with { z: n }; q.y * 10 + q.z }",
+        "struct P { a: int, b: int } func f(n: int): int { let p = P { b: n, a: 7 }; p.a - p.b }",
     ] {
         for n in [0, 4] {
             agree(src, &[Value::Int(n)]);

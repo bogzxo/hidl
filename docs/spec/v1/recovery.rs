@@ -106,7 +106,14 @@ pub fn cases() -> Vec<Case> {
             assert!(matches!(code, "P001" | "P002" | "P003"));
         } else {
             let bytes = decode(anchor);
-            assert!(c.source[span.start..].starts_with(&bytes), "{id}: {anchor}");
+            let blanks = c.source[span.start..]
+                .iter()
+                .take_while(|b| code == "P002" && b.is_ascii_whitespace())
+                .count();
+            assert!(
+                c.source[span.start + blanks..].starts_with(&bytes),
+                "{id}: {anchor}"
+            );
             let width = if matches!(code, "P001" | "P002") {
                 0
             } else {

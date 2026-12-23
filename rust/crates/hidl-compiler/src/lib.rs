@@ -13,6 +13,8 @@ mod graph;
 pub mod isolation;
 pub mod mir;
 mod names;
+mod scopes;
+pub use scopes::FileScope;
 pub mod oop;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
 pub mod packages;
@@ -28,7 +30,7 @@ mod walk;
 pub mod world;
 
 use hidl_syntax::{Ast, NodeId, ParseOptions, Span, parse};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Copy, Clone)]
 pub struct Module<'a> {
@@ -40,7 +42,7 @@ pub struct Module<'a> {
 pub struct File<'a> {
     pub path: String,
     pub source: &'a str,
-    pub ast: Ast,
+    pub ast: std::sync::Arc<Ast>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +89,16 @@ impl Diagnostic {
         self
     }
 
+    /// The whole source this is about is to be written as `new`.
+    pub(crate) fn instead(self, new: String) -> Self {
+        let site = self.site;
+        self.with_fix(Fix {
+            title: format!("Write `{new}`"),
+            edits: vec![(site, new)],
+            applicability: Applicability::MachineApplicable,
+        })
+    }
+
     pub fn with_cost(mut self, cost: impl Into<String>) -> Self {
         self.cost = Some(cost.into());
         self
@@ -116,6 +128,8 @@ pub enum Access {
     Local(usize),
     Capture(usize),
     Builtin(&'static str),
+    /// The name stands for itself, as the tag in `world.query(coin)`.
+    Word,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -163,7 +177,7 @@ pub struct Import {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Resolution<'a> {
     /// Complete file-level lookup after precedence, visibility and ambiguity checks.
-    pub file_scopes: Vec<BTreeMap<String, Slot>>,
+    pub file_scopes: Vec<FileScope>,
     /// Present only for manifest-driven package resolution.
     pub project: Option<packages::Project>,
     pub files: Vec<File<'a>>,
@@ -178,6 +192,18 @@ pub struct Resolution<'a> {
     /// Host effect names given to [`resolve_with_effects`]. A host declaration
     /// wins over a standard-library alias of the same name.
     pub(crate) effects: Vec<&'static str>,
+    /// Set when this is about one file of a project.
+    pub(crate) part: Option<Part>,
+}
+
+/// One file of a project, with the others that had to be read to understand it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Part {
+    pub file: usize,
+    /// Resolved as well, from their beginning to their end.
+    pub read: BTreeSet<usize>,
+    /// Those, and the files with the declarations they refer to.
+    pub seen: BTreeSet<usize>,
 }
 
 /// Names that reach a `core.<name>` standard-library module when no declaration
@@ -195,7 +221,7 @@ impl Resolution<'_> {
     /// Follow a lexical reference to its declaration, across files or closures.
     pub fn target(&self, r: &Reference) -> Option<Slot> {
         match r.access {
-            Access::Builtin(_) => None,
+            Access::Builtin(_) | Access::Word => None,
             Access::Global(s) => Some(s),
             Access::Local(index) => Some(Slot {
                 frame: r.frame,
@@ -337,18 +363,26 @@ fn prepare<'a, 'p>(
             })
             .cloned()
             .unwrap_or_else(|| parse(source, ParseOptions::default()));
-        errors.extend(parsed.errors.into_iter().map(|d| Diagnostic {
-            code: d.code,
-            site: Site { file, span: d.span },
-            related: d.related().map(|span| Site { file, span }).collect(),
-            message: d.message,
-            suggestion: d.insert.map(str::to_owned),
-            severity: d.severity,
-            related_messages: vec![],
-            help: None,
-            fixes: vec![],
-            cost: None,
-            hot: false,
+        errors.extend(parsed.errors.into_iter().map(|d| {
+            Diagnostic {
+                code: d.code,
+                fixes: (d.fix().into_iter())
+                    .map(|(title, text)| Fix {
+                        title,
+                        edits: vec![(Site { file, span: d.span }, text.into())],
+                        applicability: Applicability::MachineApplicable,
+                    })
+                    .collect(),
+                site: Site { file, span: d.span },
+                related: d.related().map(|span| Site { file, span }).collect(),
+                message: d.message,
+                suggestion: d.insert.filter(|text| !text.is_empty()).map(str::to_owned),
+                severity: d.severity,
+                related_messages: vec![],
+                help: None,
+                cost: None,
+                hot: false,
+            }
         }));
         files.push(File {
             path,
@@ -366,7 +400,7 @@ fn prepare<'a, 'p>(
         globals.push(names::globals(i, f, &mut frames[i], &mut errors));
     }
     let out = Resolution {
-        file_scopes: vec![Scope::new(); files.len()],
+        file_scopes: vec![FileScope::default(); files.len()],
         files,
         frames,
         errors,
@@ -376,15 +410,20 @@ fn prepare<'a, 'p>(
         references: vec![],
         deferred: vec![],
         effects: vec![],
+        part: None,
     };
     (out, globals, ids)
 }
 
 fn finish(mut out: Resolution<'_>) -> Resolution<'_> {
+    sort(&mut out);
+    out
+}
+
+fn sort(out: &mut Resolution<'_>) {
     out.references
         .sort_by_key(|r| (r.site.file, r.site.span.start));
     out.errors
         .sort_by_key(|e| (e.site.file, e.site.span.start, e.code));
     out.deferred.sort_by_key(|s| (s.file, s.span.start));
-    out
 }

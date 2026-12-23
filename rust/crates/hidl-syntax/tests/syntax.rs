@@ -7,7 +7,7 @@ const FULL: ParseOptions = ParseOptions {
 fn clean(src: &str) -> Ast {
     let result = parse(src, FULL);
     assert!(result.errors.is_empty(), "{src:?} {:?}", result.errors);
-    result.ast
+    std::sync::Arc::unwrap_or_clone(result.ast)
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn numeric_diagnostics_locate_the_fault_after_edits() {
 
 #[test]
 fn documentation_follows_annotations_and_stops_at_blank_lines() {
-    let src = "\u{feff}/// Person\r\n@reflect\r\nshape Person {\r\n    /// One\r\n    /// Two\r\n    @range(0, 4) value: int,\r\n    /// Detached\r\n\r\n    other: int\r\n}";
+    let src = "\u{feff}/// Person\r\n@reflect\r\nstruct Person {\r\n    /// One\r\n    /// Two\r\n    @range(0, 4) value: int,\r\n    /// Detached\r\n\r\n    other: int\r\n}";
     let ast = clean(src);
     let docs = |name| {
         let i = ast
@@ -150,7 +150,7 @@ let a: list<int>=[];
 let matrix: list<Pair> = table { | key | value || 1 | (x || y) || 2 | false | };
 let mid = group[1..^1];
 let f = (v: int) => v > 0 ? v : -v;
-let guard = x switch { yes when ready => 1, _ => 0 };
+let guard = match x { yes when ready => 1, _ => 0 };
 let options = new { for: 4, if: true };
 "#;
     let ast = clean(src);
@@ -212,7 +212,7 @@ fn required_elements_and_relation_boundaries() {
         "let (a) = pair;",
         "let [] = items;",
         "let x = curve();",
-        "let x = value switch {};",
+        "let x = match value {};",
         "let x = a in b in c;",
         "let x = a < b matches C;",
         "macro func emit() {}",
@@ -309,24 +309,58 @@ entity Parent: prefabs.player {
         Some("shadow")
     );
 
-    let prefab = "prefab Player { entity Root { entity Child { Transform pose {} } } }";
+    let prefab = "prefab 2d Player { entity Root { entity Child { Transform pose {} } } }";
     let ast = clean(prefab);
     let header = &ast.nodes[ast.nodes[ast.root].children[0]];
     assert_eq!(header.kind, N::Prefab);
     assert_eq!(header.name.unwrap().text(prefab), Some("Player"));
     clean("scene 3d { entity Camera {} }");
-    for header in ["prefab", "prefab 2d", "prefab 3d", "prefab 3d;", "scene 3d", "scene 2d;"] {
+    for header in ["prefab 2d", "prefab 3d", "scene 3d", "scene 2d"] {
         let source = format!("{header}\nentity Root {{ at: (0, 1, 0) }}");
         let ast = clean(&source);
         clean(&format!("{header} {{ entity Root {{}} }}"));
         let root = &ast.nodes[ast.nodes[ast.root].children[0]];
-        assert_eq!(root.kind, if header.starts_with("scene") { N::Scene } else { N::Prefab }, "{header}");
+        assert_eq!(
+            root.kind,
+            if header.starts_with("scene") {
+                N::Scene
+            } else {
+                N::Prefab
+            },
+            "{header}"
+        );
         assert_eq!(ast.nodes[root.children[0]].kind, N::Entity, "{header}");
     }
-    let bad = "prefab { entity Root { Sprite sprite {} entity sprite {} } }";
+    let bad = "prefab 2d { entity Root { Sprite sprite {}, entity sprite {} } }";
     let errors = parse(bad, FULL).errors;
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].span.text(bad), Some("sprite"));
+}
+
+#[test]
+fn a_world_document_may_name_its_namespace() {
+    for header in ["prefab 2d", "scene 3d"] {
+        for rest in [
+            "entity Root { at: (0, 1) }",
+            "settings { gravity: 9.8 }\nentity Root {}",
+        ] {
+            let source = format!("{header}\nnamespace game.player;\n{rest}");
+            let ast = clean(&source);
+            let root = &ast.nodes[ast.nodes[ast.root].children[0]];
+            let kinds: Vec<_> = root.children.iter().map(|&n| ast.nodes[n].kind).collect();
+            assert_eq!(kinds[0], N::Namespace, "{source}");
+            assert_eq!(kinds.last(), Some(&N::Entity), "{source}");
+            let path = ast.nodes[root.children[0]].children[0];
+            assert_eq!(ast.nodes[path].span.text(&source), Some("game.player"));
+        }
+    }
+    // The name of a prefab, as before.
+    let named = "prefab 2d namespace { entity Root {} }";
+    let ast = clean(named);
+    let root = &ast.nodes[ast.nodes[ast.root].children[0]];
+    assert_eq!(root.name.unwrap().text(named), Some("namespace"));
+    let twice = "prefab 2d\nnamespace a;\nnamespace b;\nentity Root {}";
+    assert!(!parse(twice, FULL).errors.is_empty());
 }
 
 #[test]
@@ -334,17 +368,19 @@ fn names_of_a_world_document_can_be_in_quotes() {
     let source = r#"scene 3d
 entity Hero : "prefabs/player.prefab.hor" { at: (0, 1, 0) }
 entity "My Thing" {
-    BlockShape3D "the \"block\"" { size: (1, 2, 1) }
-    "Left Arm".at: (1, 0, 0)
-    body."mass": 3
-    remove "Old Hat"
+    BlockShape3D "the \"block\"" { size: (1, 2, 1) },
+    "Left Arm".at: (1, 0, 0),
+    body."mass": 3,
+    remove "Old Hat",
     entity "Left Arm" : prefabs.arm {}
 }
 "#;
     let ast = clean(source);
     let find = |kind| {
         let nodes = ast.nodes.iter().filter(move |n| n.kind == kind);
-        nodes.map(|n| n.name.and_then(|s| s.text(source)).map(spoken)).collect::<Vec<_>>()
+        nodes
+            .map(|n| n.name.and_then(|s| s.text(source)).map(spoken))
+            .collect::<Vec<_>>()
     };
     let named = |names: &[&'static str]| names.iter().map(|&n| Some(n.into())).collect::<Vec<_>>();
     assert_eq!(find(N::Entity), named(&["Hero", "Left Arm", "My Thing"]));
@@ -352,10 +388,18 @@ entity "My Thing" {
     assert_eq!(find(N::Remove), named(&["Old Hat"]));
     let of = |kind| {
         let nodes = ast.nodes.iter().filter(move |n| n.kind == kind);
-        nodes.map(|n| n.span.text(source).unwrap()).collect::<Vec<_>>()
+        nodes
+            .map(|n| n.span.text(source).unwrap())
+            .collect::<Vec<_>>()
     };
     assert!(of(N::Literal).contains(&"\"prefabs/player.prefab.hor\""));
-    let paths = ["at", "size", "\"Left Arm\".at", "body.\"mass\"", "prefabs.arm"];
+    let paths = [
+        "at",
+        "size",
+        "\"Left Arm\".at",
+        "body.\"mass\"",
+        "prefabs.arm",
+    ];
     assert_eq!(of(N::Path), paths);
 
     for (bad, code) in [
@@ -369,13 +413,16 @@ entity "My Thing" {
         ("class \"My Thing\" {}", "P003"),
         ("let x = a.\"b\";", "P003"),
     ] {
-        assert!(parse(bad, FULL).errors.iter().any(|e| e.code == code), "{bad}");
+        assert!(
+            parse(bad, FULL).errors.iter().any(|e| e.code == code),
+            "{bad}"
+        );
     }
     // One mistake, one message.
     for bad in [
         "scene 2d entity \"\" { at: (0, 1) } entity Next {}",
         "scene 2d entity Hero : \"\" { at: (0, 1) }",
-        "scene 2d entity Hero { remove \"\" at: (0, 1) }",
+        "scene 2d entity Hero { remove \"\", at: (0, 1) }",
     ] {
         let errors = parse(bad, FULL).errors;
         assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
@@ -383,18 +430,148 @@ entity "My Thing" {
     }
 }
 
-#[test]
-fn fields_of_a_world_document_need_no_comma() {
-    let kinds = |source: &str| clean(source).nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
-    let commas = "prefab 3d\nentity A { B b { shape: box, size: (1, 2, -1), mask: [1, 2], on: true }, tag: x }";
-    let none = "prefab 3d\nentity A { B b { shape: box size: (1, 2, -1) mask: [1, 2] on: true } tag: x }";
-    assert_eq!(kinds(commas), kinds(none));
-    // Only a field may follow, and only here.
-    for bad in [
-        "prefab 3d\nentity A { B b { shape: box 3 } }",
-        "prefab 3d\nentity A { B b { shape: box size } }",
-        "let a = { x: 1 y: 2 };",
-    ] {
-        assert!(parse(bad, FULL).errors.iter().any(|e| e.code == "P002"), "{bad}");
+/// The text after every fix that is offered, and what was said.
+fn fixed(source: &str) -> (String, Vec<&'static str>) {
+    let mut errors = parse(source, FULL).errors;
+    errors.sort_by_key(|e| e.span.start);
+    let codes = errors.iter().map(|e| e.code).collect();
+    let mut text = source.to_owned();
+    for error in errors.iter().rev() {
+        let (_, new) = error.fix().unwrap_or_else(|| panic!("{source}: {error:?}"));
+        text.replace_range(error.span.start..error.span.end, new);
     }
+    clean(&text);
+    (text, codes)
+}
+
+#[test]
+fn data_has_commas_and_code_has_semicolons() {
+    for (bad, good) in [
+        (
+            "scene 2d\nentity A {\n  at: (0, 1) // here\n  B b { c: 1 d: 2 }\n  tag: x\n}",
+            "scene 2d\nentity A {\n  at: (0, 1), // here\n  B b { c: 1, d: 2 },\n  tag: x\n}",
+        ),
+        (
+            "scene 2d\nentity A { entity B {} entity C {}; remove d }",
+            "scene 2d\nentity A { entity B {}, entity C {}, remove d }",
+        ),
+        (
+            "scene 2d;\nentity A {},\nentity B {}",
+            "scene 2d\nentity A {}\nentity B {}",
+        ),
+        ("struct A { a: int; b: int }", "struct A { a: int, b: int }"),
+        ("enum A { a; b }", "enum A { a, b }"),
+        (
+            "layout\npanel root { label a {} label b {} }",
+            "layout\npanel root { label a {}, label b {} }",
+        ),
+        (
+            "project { name: \"a\" version: 1.0.0 }",
+            "project { name: \"a\", version: 1.0.0 }",
+        ),
+        (
+            "class A { var a: int = 1, let b: int = 2\n}",
+            "class A { var a: int = 1; let b: int = 2;\n}",
+        ),
+        (
+            "func a() { b(), c()\n\n    d() }",
+            "func a() { b(); c();\n\n    d() }",
+        ),
+    ] {
+        let (text, codes) = fixed(bad);
+        assert_eq!(text, good);
+        assert!(codes.iter().all(|&c| c == "P002"), "{bad}: {codes:?}");
+    }
+    // A method of a struct can have a comma behind it and needs none.
+    clean(
+        "struct A { a: int, func b(): int { 1 }, func c(): int => 2, func d(): int => 3; func e() { } f: int }",
+    );
+}
+
+#[test]
+fn old_forms_name_the_new_ones() {
+    for (old, new) in [
+        ("shape A { a: int }", "struct A { a: int }"),
+        (
+            "partial shape A<T> { a: T }",
+            "partial struct A<T> { a: T }",
+        ),
+        ("let a = vec(1, 2);", "let a = (1, 2);"),
+        (
+            "func f(x: A): int { switch (x) { a => 1 } }",
+            "func f(x: A): int { match (x) { a => 1 } }",
+        ),
+        (
+            "let a = switch x { a => 1 };",
+            "let a = match x { a => 1 };",
+        ),
+    ] {
+        assert_eq!(fixed(old), (new.into(), vec!["P007"]));
+    }
+    for (old, new) in [
+        ("let a = f(x) switch { a => 1 };", "match x { }"),
+        ("prefab\nentity A { at: (0, 1) }", "prefab 3d"),
+        ("prefab { entity A {} }", "prefab 2d"),
+        ("prefab A { entity A {} }", "prefab 2d"),
+    ] {
+        let errors = parse(old, FULL).errors;
+        assert_eq!(errors.len(), 1, "{old}: {errors:?}");
+        assert!(
+            errors[0].code == "P007" && errors[0].message.contains(new),
+            "{old}: {errors:?}"
+        );
+    }
+    // The words are free for names.
+    clean("let shape = 1; let switch = shape; struct A { shape: int, switch: int }");
+    clean("scene 2d\nentity A { shape: box, Door switch {}, Door shape { switch: true } }");
+}
+
+#[test]
+fn a_condition_can_have_no_brackets() {
+    let kinds = |source: &str| {
+        clean(source)
+            .nodes
+            .iter()
+            .map(|n| n.kind)
+            .collect::<Vec<_>>()
+    };
+    for (with, without) in [
+        (
+            "if (a) { b(); } else if (c.d()) { }",
+            "if a { b(); } else if c.d() { }",
+        ),
+        ("while (i < 3) { i += 1; }", "while i < 3 { i += 1; }"),
+        ("for (i in 0..3) { b(i); }", "for i in 0..3 { b(i); }"),
+        (
+            "let x = if (a) { 1 } else { 2 };",
+            "let x = if a { 1 } else { 2 };",
+        ),
+        (
+            "comptime if (a) { func b() { } }",
+            "comptime if a { func b() { } }",
+        ),
+    ] {
+        assert_eq!(kinds(with), kinds(without), "{without}");
+    }
+    let ifs = |source: &str| {
+        let ast = clean(source);
+        let node = ast
+            .nodes
+            .iter()
+            .find(|n| matches!(n.kind, N::If | N::While))
+            .unwrap();
+        ast.nodes[node.children[0]]
+            .span
+            .text(source)
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(ifs("if (a || b) && c { }"), "(a || b) && c");
+    assert_eq!(ifs("while (a + 1).b() > 2 { }"), "(a + 1).b() > 2");
+    assert_eq!(ifs("if (a) b();"), "a");
+    assert_eq!(ifs("if (a) (b).c();"), "a");
+    assert_eq!(ifs("if (a) { } (b).c();"), "a");
+    assert_eq!(ifs("if a == (B { c: 1 }) { }"), "a == (B { c: 1 })");
+    let errors = parse("func f() { if a return; }", FULL).errors;
+    assert!(errors[0].message.contains("Expected '{'"), "{errors:?}");
 }

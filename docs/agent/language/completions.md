@@ -8,7 +8,7 @@ and host-supplied `Knowledge` metadata.
 
 | ID | Context | Backing source |
 | --- | --- | --- |
-| IS1 | Unset shape fields inside `Type { \| }`, required first | C2 shapes + `///` docs |
+| IS1 | Unset struct fields inside `Type { \| }`, required first | C2 structs + `///` docs |
 | IS2 | Bare enum members where target type is an enum (`loop_while: \|`) | Workspace enums |
 | IS3 | Valid measurement units after numeric literals (`width: 50\|`) | `BUILTIN_UNITS` + field type |
 | IS4 | Localisation keys `$...` and relative `$.` with text & width warning | `Knowledge.locales` + workspace locale files |
@@ -22,7 +22,7 @@ and host-supplied `Knowledge` metadata.
 | IS12 | Unimported workspace symbols with auto-import `additional_edits` | Workspace top-level declarations |
 | IS13 | Named call arguments with types and defaults | Workspace functions + host bindings |
 | IS14 | Implicit `it.` members inside `.filter`/`.map` | Inferred collection element type |
-| IS15 | Missing enum `switch` arms as one snippet or individual arms | Workspace enums |
+| IS15 | Missing enum `match` arms as one snippet or individual arms | Workspace enums |
 | IS17 | Annotations after `@` with parameter snippets | `BUILTIN_ANNOTATIONS` |
 | IS18 | Component event handlers after `on ` | Component metadata |
 | IS19 | State fields after `<=>` two-way binding | Visible variables & fields |
@@ -47,10 +47,10 @@ whole list, also an empty one, and nothing of the catalogue above is added.
 | --- | --- | --- | --- |
 | `*.scene.hor`, `*.prefab.hor` | entities, prefabs after `:`, components, their fields that aren't set yet, values, files between quotes, layers and tags | `analysis/world/documents.rs` | the engine tables `D2` and `D3`, the scripts of the workspace, the files of the project |
 | `project.hor` | keys and values | `analysis/world/documents.rs` | the keys the engine reads |
-| `*.layout.hor` | parts after `compositor.`, properties, values, parents | `analysis/world/layouts.rs` | `analysis/layouts.txt` |
+| `*.layout.hor` | parts, properties, values, styles, what the scenes that show it have, after `include` the other layouts | `analysis/world/layouts.rs` | `layouts.txt` of `hidl-syntax` |
 | `@if(`, `comptime if (` and what is behind `target.`, `config.`, `profile.` | names known while compiling | `analysis/world/staged.rs` | the compiler and the project |
 
-- `analysis/layouts.txt` is written by a test of Hex from the code that reads a layout. The test fails when they
+- `layouts.txt` of `hidl-syntax` is written by a test of Hex from the code that reads a layout. The test fails when they
   differ. `HEX_WRITE_TABLES=1 cargo test --lib layout_table` in Hex writes it again.
 - A test of the engine compares `D2` with what its components read, their types and their defaults.
 - The space is a trigger character for the value behind `layer: ` and the event behind `on `. After anything else
@@ -64,7 +64,7 @@ whole list, also an empty one, and nothing of the catalogue above is added.
 `analysis/world/places.rs` tells from the brackets and words around the caret whether a declaration, a statement or a
 value can stand there, or only a word that goes on with a value. The words of the language, with what they do, are in
 one table with their places. Some places have a list of their own: the events behind `on`, the members of a class and
-a behaviour, the parts of `expects`, the actions in `input.pressed("")` and the values left in a `switch` or `match`.
+a behaviour, the parts of `expects`, the names that stand for themselves, as the actions in `input.pressed()` and the tags in `world.query()`, and the values left in a `match`.
 Where a new name is written nothing is offered.
 
 ## Whole lists

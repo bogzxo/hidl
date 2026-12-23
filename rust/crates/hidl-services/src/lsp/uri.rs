@@ -8,6 +8,8 @@ use std::{
 };
 
 const MAX_SCAN_FILES: usize = 10_000;
+/// Pictures, sounds and models, of which only the names are kept.
+const MAX_SCAN_ASSETS: usize = 100_000;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Default)]
@@ -38,14 +40,35 @@ impl WorkspacePaths {
             return existing.clone();
         }
         let virtual_path = if let Some(fs_path) = file_uri_to_path(uri) {
-            self.path_to_virtual(&fs_path)
+            let real = fs::canonicalize(&fs_path).unwrap_or(fs_path);
+            self.path_to_virtual(&real)
         } else {
             sanitize_virtual(uri)
         };
-        self.uri_to_virtual.insert(key, virtual_path.clone());
+        self.keep(key, uri, &virtual_path);
+        virtual_path
+    }
+
+    fn keep(&mut self, key: String, uri: &str, virtual_path: &str) {
+        self.uri_to_virtual.insert(key, virtual_path.to_owned());
         self.virtual_to_uri
-            .entry(virtual_path.clone())
+            .entry(virtual_path.to_owned())
             .or_insert_with(|| uri.to_owned());
+    }
+
+    /// [`Self::uri_to_virtual`] for a file found below a root, which has no link in its path.
+    fn found_to_virtual(&mut self, path: &Path) -> String {
+        let uri = path_to_file_uri(path);
+        let key = if cfg!(windows) {
+            uri.to_ascii_lowercase()
+        } else {
+            uri.clone()
+        };
+        if let Some(existing) = self.uri_to_virtual.get(&key) {
+            return existing.clone();
+        }
+        let virtual_path = self.path_to_virtual(path);
+        self.keep(key, &uri, &virtual_path);
         virtual_path
     }
 
@@ -71,8 +94,7 @@ impl WorkspacePaths {
         file_uri_to_path(&self.virtual_to_uri(virtual_path))
     }
 
-    fn path_to_virtual(&self, fs_path: &Path) -> String {
-        let norm = fs::canonicalize(fs_path).unwrap_or_else(|_| fs_path.to_path_buf());
+    fn path_to_virtual(&self, norm: &Path) -> String {
         for (idx, root) in self.roots.iter().enumerate() {
             if let Ok(rel) = norm.strip_prefix(root) {
                 let rel_str = rel
@@ -97,8 +119,8 @@ impl WorkspacePaths {
     pub fn index_workspace(&mut self, analysis: &mut Analysis) -> Vec<String> {
         let roots = self.roots.clone();
         let mut package_dirs: BTreeSet<String> = BTreeSet::new();
-        let mut indexed = Vec::new();
-        let mut count = 0usize;
+        let mut scripts = Vec::new();
+        let mut assets = Vec::new();
 
         for root in &roots {
             let mut stack = vec![root.clone()];
@@ -106,20 +128,15 @@ impl WorkspacePaths {
                 let Ok(entries) = fs::read_dir(&dir) else {
                     continue;
                 };
-                let mut paths: Vec<PathBuf> =
-                    entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-                paths.sort();
-                for path in paths {
-                    if count >= MAX_SCAN_FILES {
-                        break;
-                    }
-                    let Ok(meta) = fs::symlink_metadata(&path) else {
-                        continue;
-                    };
-                    if meta.file_type().is_symlink() {
-                        continue;
-                    }
-                    if meta.is_dir() {
+                let mut entries: Vec<_> = entries
+                    .filter_map(|entry| {
+                        let entry = entry.ok()?;
+                        Some((entry.path(), entry.file_type().ok()?))
+                    })
+                    .collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                for (path, kind) in entries {
+                    if kind.is_dir() {
                         let skip = path
                             .file_name()
                             .and_then(|s| s.to_str())
@@ -140,32 +157,37 @@ impl WorkspacePaths {
                         if !skip {
                             stack.push(path);
                         }
-                    } else if meta.is_file()
-                        && crate::analysis::world::asset_kind(&path.to_string_lossy()).is_some()
+                    } else if !kind.is_file() {
+                        continue;
+                    } else if crate::analysis::world::asset_kind(&path.to_string_lossy()).is_some()
                     {
-                        let vpath = self.uri_to_virtual(&path_to_file_uri(&path));
-                        let _ = analysis.set_asset_file(&vpath, true);
-                        count += 1;
-                    } else if meta.is_file()
-                        && meta.len() <= MAX_FILE_BYTES
+                        if assets.len() < MAX_SCAN_ASSETS {
+                            assets.push(self.found_to_virtual(&path));
+                        }
+                    } else if scripts.len() < MAX_SCAN_FILES
                         && path.extension().is_some_and(|e| e == "hor")
                         && path.file_name().is_none_or(|n| n != "project.lock.hor")
-                        && let Ok(text) = fs::read_to_string(&path)
                     {
-                        let uri = path_to_file_uri(&path);
-                        let vpath = self.uri_to_virtual(&uri);
-                        if path.file_name().is_some_and(|n| n == "project.hor") {
-                            let dir_part = vpath.rsplit_once('/').map_or("", |(d, _)| d);
-                            package_dirs.insert(dir_part.to_owned());
-                        }
-                        if analysis.set_file(&vpath, text).is_ok() {
-                            indexed.push(vpath);
-                            count += 1;
-                        }
+                        scripts.push(path);
                     }
                 }
             }
         }
+
+        let mut files = Vec::new();
+        for (path, text) in scripts.iter().zip(read_all(&scripts)) {
+            let Some(text) = text else {
+                continue;
+            };
+            let vpath = self.found_to_virtual(path);
+            if path.file_name().is_some_and(|n| n == "project.hor") {
+                let dir_part = vpath.rsplit_once('/').map_or("", |(d, _)| d);
+                package_dirs.insert(dir_part.to_owned());
+            }
+            files.push((vpath, text));
+        }
+        let _ = analysis.add_asset_files(assets);
+        let indexed = analysis.add_files(files);
 
         if !package_dirs.is_empty() {
             let refs: Vec<&str> = package_dirs.iter().map(String::as_str).collect();
@@ -173,6 +195,27 @@ impl WorkspacePaths {
         }
         indexed
     }
+}
+
+/// The texts of these files, in their order. Small files wait longer for the disk than for anything
+/// else, so several are read at a time.
+fn read_all(paths: &[PathBuf]) -> Vec<Option<String>> {
+    let read = |path: &PathBuf| {
+        let small = fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_FILE_BYTES);
+        small.then(|| fs::read_to_string(path).ok()).flatten()
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let part = paths.len().div_ceil(threads).max(16);
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = paths
+            .chunks(part)
+            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().unwrap_or_default())
+            .collect()
+    })
 }
 
 /// Canonical key for URI lookup so `file:///D:/...`, `file:///d:/...`,

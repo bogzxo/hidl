@@ -157,7 +157,7 @@ pub fn describe_reload_error(e: &reload::Error) -> String {
         E::Trap(t) => format!("runtime error while applying the change: {t}"),
         E::Global(g) => format!("global '{g}' cannot be migrated"),
         E::Field(f) => format!("field '{f}' changed type and cannot be migrated"),
-        E::Shape(s) => format!("shape '{s}' cannot be migrated"),
+        E::Shape(s) => format!("struct '{s}' cannot be migrated"),
         E::Hook(Some(f)) => format!("on_reload failed: {} at line {}", describe_reason(&f.reason), f.line),
         E::Hook(None) => "on_reload failed".into(),
         E::Initializer(Some(f)) => format!(

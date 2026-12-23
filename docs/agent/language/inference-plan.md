@@ -10,7 +10,7 @@ module-qualified names. The general member path emits a dynamic
 `Member` operation. C3 currently stores a position hint per bytecode
 site, checks the name at that position, then scans on a miss. No value
 or heap handle is retained by the hint. A position alone cannot prove
-the identity of a shape or the type of its result.
+the identity of a struct or the type of its result.
 
 ## Implementation order
 
@@ -24,7 +24,7 @@ the identity of a shape or the type of its result.
    Widen conflicting facts conservatively. Do not evaluate a trapping
    operation on a dead edge. Preserve I7 sites, I8 arithmetic and I9
    boundaries. Debug remains the unoptimized reference path.
-3. Replace a proved shape read with a checked fixed-offset LoadField.
+3. Replace a proved struct read with a checked fixed-offset LoadField.
    Keep dynamic reads for unknown receivers and open extras. Tie dynamic
    sites to VM-local layout identities with a generic fallback. Verify
    keys on misses and handle insertion, removal, reinsertion, layout
@@ -39,7 +39,7 @@ the identity of a shape or the type of its result.
 ## Performance evidence
 
 Use identical sources and outputs with passes enabled and disabled in
-matched release builds. Separate repeated typed reads, nested shape
+matched release builds. Separate repeated typed reads, nested struct
 loops and polymorphic loose access. Record cache hits, misses and
 instructions outside the timing runs. Preserve raw paired samples and
 the slow cases. Agree on the numeric interpretation of “several times

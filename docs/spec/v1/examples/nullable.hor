@@ -1,4 +1,4 @@
-shape Box { n: int }
+struct Box { n: int }
 func count(box: Box?): int {
     if (box == null) return 0;
     box.n

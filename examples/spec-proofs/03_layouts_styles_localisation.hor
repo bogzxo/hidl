@@ -41,42 +41,42 @@ style card {
 // - `$.` resolves to `<file_namespace>.<component_name>` (SD35)
 // - `$.subtitle` resolves relative to file namespace (SD35)
 // - `$agents.found(n: 2)` absolute key with named placeholder (SD4)
-stack page : card {
+stack page: card {
     label title {
         $.,
         bold,
         wrap,
-    }
+    },
 
     label subtitle {
         $.subtitle,
         color: 0xa99bff,
-    }
+    },
 
-    stack toolbar : row {
+    stack toolbar: row {
         textbox filter {
             text <=> state.filter, // Two-way binding (SD40)
-        }
+        },
 
         button save {
             $toolbar.save,
             icon: "save",
             on click => on_save_clicked(), // Event handler in place (SD40)
-        }
-    }
+        },
+    },
 
     // Control flow inside layout bodies generates children (SD39)
     for (a in agents) {
         button {
             a.name,
-        }
-    }
+        },
+    },
 
     if (debug) {
         label {
             $agents.found(n: agents.len()),
-        }
-    }
+        },
+    },
 }
 
 // Partial code-behind for the layout above (Types section)

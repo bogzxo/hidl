@@ -92,7 +92,7 @@ func replaced(x: int): int {
 
 enum Mood { Idle, Chase, Flee }
 union Effect { none, burn(turns: int, damage: f32), slow(by: f32), gone }
-shape Stats { attack: int, armor: f32 }
+struct Stats { attack: int, armor: f32 }
 class Unit(start: Mood) {
   var mood: Mood = start;
   var effect: Effect = Effect.none;

@@ -2,6 +2,7 @@
 //! every tier, and no way for a value of another type to be read as one.
 use super::*;
 use hidl_compiler::compile_report;
+use hidl_compiler::mir::Op;
 use hidl_compiler::types::TypingMode;
 
 const LISTS: &str = include_str!("../fixtures/lists.hor");
@@ -173,6 +174,43 @@ fn a_list_may_change_while_it_is_walked() {
         out[i].0.as_ref().unwrap_err().0.clone()
     };
     assert_eq!(shrunk("shrink"), "Bounds { index: 7, length: 7 }");
+}
+
+/// A host that takes elements off a list it kept does so at a bad moment, but no
+/// tier reads behind the end.
+#[test]
+fn a_host_that_shortens_a_walked_list_is_noticed() {
+    let source = "func walk(xs: list<int>): f32 {
+        var sum: f32 = 0.0;
+        for (x in xs) { sum += sqrt(x as f32) as f32; }
+        sum
+    }";
+    for profile in [Profile::Dev, Profile::Release] {
+        let program = Rc::new(checked(source, profile));
+        let insts = program
+            .mir()
+            .functions
+            .values()
+            .flat_map(|f| f.insts.values());
+        assert!(!insts.map(|i| &i.op).any(|op| *op == Op::ListCopy));
+        let jit = JitModule::compile(program.clone()).unwrap();
+        for native in [false, true] {
+            let mut vm = Vm::from_shared(program.clone(), Default::default()).unwrap();
+            assert!(!native || jit.install(&mut vm));
+            let list = vm.heap_mut().list_from(vec![Value::Int(4); 5]).unwrap();
+            vm.bindings_mut()
+                .install_effect("sqrt", &[("x", "f64")], "f64", move |heap, args| {
+                    heap.pop(list).unwrap();
+                    Ok(args[0].clone())
+                })
+                .unwrap();
+            let walk = program.lookup(PATH, "walk").unwrap();
+            let result = vm.call(walk, &[Value::List(list)]);
+            let fault = vm.fault().map(|f| format!("{:?}", f.reason));
+            let expected = "Bounds { index: 3, length: 2 }";
+            assert_eq!(fault.as_deref(), Some(expected), "{native} {result:?}");
+        }
+    }
 }
 
 #[test]

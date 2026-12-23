@@ -120,13 +120,14 @@ fn misspelled_3d_member_is_an_error() {
     let (code, text) = strict("wanted = hit.distance > 0.1;");
     assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
     // Calls, values and names.
-    check(", \"world\")", ", \"wrld\")", &["T019", "suggestion world"]);
-    check(", this.stand_height - this.crouch_height, \"world\")", ")", &["T010", "'distance'"]);
+    check(", world)", ", wrld)", &["T019", "suggestion world"]);
+    check(", world)", ", \"world\")", &["P007", "suggestion world"]);
+    check(", this.stand_height - this.crouch_height, world)", ")", &["T010", "'distance'"]);
     check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
     check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
-    check("this.show_view();", "pipeline3d.gi = \"probe\";", &["T010", "suggestion probes"]);
-    project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = \"probes\";");
+    check("this.show_view();", "pipeline3d.gi = probe;", &["T010", "suggestion probes"]);
+    project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = probes;");
 
     let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
     assert_eq!(json, (0, String::new()));
@@ -143,8 +144,9 @@ fn documents_are_checked() {
     check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
     check("tag: player", "tag: playr", &["T019", "suggestion player"]);
     check("layer: actors", "layer: actor", &["T019", "suggestion actors"]);
-    let blockers = "layer: \"camera_blockers\"";
-    check(blockers, "layer: \"camera_blocker\"", &["T019", "suggestion camera_blockers"]);
+    let blockers = "layer: camera_blockers";
+    check(blockers, "layer: \"camera_blockers\"", &["P007", "suggestion camera_blockers"]);
+    check(blockers, "layer: camera_blocker", &["T019", "suggestion camera_blockers"]);
     check(blockers, "layer: [world, actor]", &["T019", "suggestion actors"]);
     check(blockers, "layer: [33]", &["T010", "33"]);
     check(blockers, "layer: [world, all]", &["T010", "all is neither"]);
@@ -157,16 +159,16 @@ fn documents_are_checked() {
     check("length: 4", "length => 4", &["P004", "name: value"]);
     check("length: 4", "length: 4, length: 5", &["T003", "twice"]);
     check("AudioListener3D ears", "AudioListener3D", &["P004", "needs a name"]);
-    project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: vec(0, 1.65, 0)");
+    project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: (0, 1.65, 0)");
     let check = |old, new, parts: &[&str]| project.refuses(HALL, old, new, parts);
     check("controller.sprint_speed", "controller.sprint_sped", &["T003", "suggestion sprint_speed"]);
     check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "suggestion length"]);
     check("controller.sprint_speed: 8", "remove hul", &["T019", "'hul'"]);
     check("refresh: once", "refresh: onse", &["T010", "suggestion once"]);
     check("prefabs.character_controller_3d", "prefabs.charactr", &["W003"]);
-    project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8\n  remove Mannequin");
+    project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8,\n  remove Mannequin");
     project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "hull: Collider3D"]);
-    for layers in ["all", "[3]", "camera_blockers", "[world, \"actors\", 3]", "5"] {
+    for layers in ["all", "[3]", "camera_blockers", "[world, actors, 3]", "5"] {
         project.accepts(PREFAB, blockers, &format!("layer: {layers}"));
     }
 }
@@ -176,7 +178,7 @@ fn documents_are_checked() {
 fn unreadable_documents_are_reported() {
     let project = Project::new("unreadable");
     let (code, text) = project.with(PREFAB, "tag: player", "tag: ");
-    assert!(code == 1 && text.contains(&format!("{PREFAB}:5:8: error[P003]")), "{text}");
+    assert!(code == 1 && text.contains(&format!("{PREFAB}:4:10: error[P003]")), "{text}");
     assert!(!text.contains("error[T"), "{text}");
     fs::write(project.0.join("prefabs/broken.prefab.hor"), b"prefab 3d\nentity A { tag: \"\xff\" }").unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
@@ -222,7 +224,7 @@ fn completes_and_hovers_3d_members() {
         found
     };
     let mut script = |new, expected: &[&str]| complete(&mut analysis, SCRIPT, line, new, expected, &["Sprite2D"]);
-    script("me.|;", &["body", "hull", "transform", "position"]);
+    script("me.|;", &["body", "hull", "transform", "at"]);
     script("me.body.|;", &["on_floor", "leave_floor", "velocity", "slope_limit"]);
     script("me.transform.|;", &["at", "rotation", "orientation", "forward"]);
     script("nodes.|;", &["Pivot", "Mannequin", "Eye"]);
@@ -246,9 +248,9 @@ fn completes_and_hovers_3d_members() {
         assert!(hover.declaration.starts_with(declaration), "{}", hover.declaration);
         assert!(hover.documentation.unwrap_or_default().contains(says), "{new}");
     };
-    hover("me.body.on_fl|oor();", "on_floor() -> bool", "stood on a floor");
+    hover("me.body.on_fl|oor();", "func on_floor(): bool", "stood on a floor");
     hover("me.transform.forw|ard;", "forward: vec3", "Can only be read");
-    hover("physics3d.ray|cast();", "raycast(from: vec3", "first thing a ray hits");
+    hover("physics3d.ray|cast();", "func raycast(from: vec3", "first thing a ray hits");
     hover("nodes.Pivot.arm.len|gth;", "length: float", "Default: `4`");
 
     // The editor finds what `hidl check` finds.
@@ -295,8 +297,10 @@ fn only_a_3d_project_has_the_3d_names() {
     assert!(check().1.contains("Unknown name 'physics3d'"));
     script("func f(hull: Collider3D) {}\nfunc main(args: list<text>): int => 0;");
     assert_eq!(check().0, 1);
-    // Mistakes in a 2D document are not this check's business.
     script("func main(args: list<text>): int => 0;");
+    let (code, text) = check();
+    assert!(code == 1 && text.contains("suggestion Sprite2D"), "{text}");
+    project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Sprite2D b { flip_x: true } }");
     assert_eq!(check().0, 0);
 
     // An empty scene is enough, and every command agrees.
@@ -383,7 +387,10 @@ fn every_2d_sample_checks_as_before() {
             let known = |line: &&str| name == "rad_horizon_racer" && line.contains("has no member 'order'");
             let errors: Vec<_> = text.lines().filter(|l| l.contains("error[")).filter(|l| !known(l)).collect();
             assert_eq!(errors, [""; 0], "{name} {how}");
-            assert!(code == 1 && text.contains("'order'") || text == format!("Checked {modules} modules\n"), "{text}");
+            // Without commas in the scenes, or with them: what is said about that isn't about the scripts.
+            let said = text.lines().filter(|l| l.contains("]: ") && !l.contains("hint[P002]"));
+            let clean = text.starts_with(&format!("Checked {modules} modules\n")) && said.count() == 0;
+            assert!(code == 1 && text.contains("'order'") || clean, "{text}");
         };
         expected(hidl(&root, &["check", "."]), "as it is");
         expected(hidl(&root, &["check", "--typing", "strict", "."]), "strict");

@@ -3,6 +3,26 @@
 use super::*;
 use hidl_runtime::prelude::{Math, Width};
 
+/// Whether the function is a call of compiled code, which gives the one NaN.
+fn called(which: Math) -> bool {
+    matches!(which, Math::Sin | Math::Cos | Math::Tan | Math::Atan2)
+}
+/// Whether the result of a call is a float that may be any NaN, as that of
+/// arithmetic. No function of the prelude tells one NaN from another.
+pub(super) fn any_nan(mir: &Module, me: &FnPlan, inst: &InstData) -> bool {
+    match &inst.op {
+        Op::CallHost(host) => math_of(mir, *host).is_some_and(|which| !called(which)),
+        Op::Call | Op::CallDyn => match &me.kinds[inst.args[0].0 as usize] {
+            Kind::Core(path) => matches!(
+                intrinsic(path),
+                Some(Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc)
+            ),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn math(&mut self, which: Math, inst: &InstData) -> Val {
         let widths: Vec<Width> = inst
@@ -14,7 +34,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             })
             .collect();
         let result = which.result(&widths).expect("planned as this function");
-        let operands = inst.args.iter().map(|&v| self.number(v, inst.span));
+        let operands = inst.args.iter().map(|&v| self.any_number(v, inst.span));
         let operands: Vec<(Ty, V)> = operands.collect();
         if result == Width::Int {
             let v: Vec<V> = operands.iter().map(|&(_, v)| v).collect();
@@ -26,7 +46,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let exact = !matches!(which, Math::Lerp | Math::MoveToward);
         let fits = |(i, w): (usize, &Width)| *w == Width::F32 || short[i].is_some();
         let narrow = result == Width::F32 && exact && widths.iter().enumerate().all(fits);
-        let trigonometry = matches!(which, Math::Sin | Math::Cos | Math::Tan | Math::Atan2);
+        let trigonometry = called(which);
         let ty = match narrow || trigonometry && result == Width::F32 {
             true => Ty::F32,
             false => Ty::F64,
@@ -47,8 +67,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if trigonometry {
             return Val::one(out);
         }
-        let out = self.convert_raw(out, ty, Ty::F32);
-        Val::one(self.canonical(out))
+        // See `any_nan`.
+        Val::one(self.convert_raw(out, ty, Ty::F32))
     }
 
     /// The value of a constant that 32 bits hold as well.

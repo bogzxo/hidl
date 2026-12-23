@@ -1,2 +1,2 @@
 enum Loop { always, held }
-func running(x: Loop): bool => x switch { always => true };
+func running(x: Loop): bool => match x { always => true };

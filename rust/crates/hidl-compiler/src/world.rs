@@ -1,7 +1,7 @@
 //! Authored scene and prefab declarations, before resolving inheritance.
 use crate::gameplay::{
-    Declared, Finding, Place, literal_text, members_of,
-    schema::{self, D2, D3},
+    Declared, Finding, Place, literal_text, plain_name, quoted,
+    schema::{self, D2, D3, EngineSchema},
     type_of, unknown_name,
 };
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind, spoken};
@@ -187,9 +187,9 @@ pub fn document_tree(ast: &Ast) -> Option<DocumentTree> {
     };
     let children = doc
         .children
-        .first()
+        .iter()
         .map(|&id| &ast.nodes[id])
-        .filter(|n| n.kind == N::Body)
+        .find(|n| n.kind == N::Body)
         .map_or(doc.children.as_slice(), |n| &n.children);
     Some(DocumentTree {
         kind,
@@ -199,7 +199,7 @@ pub fn document_tree(ast: &Ast) -> Option<DocumentTree> {
     })
 }
 
-/// What a 3D document is checked against.
+/// What a document is checked against.
 pub struct Surroundings<'a> {
     pub declared: &'a Declared,
     /// The project's own components and behaviours, from [`component_types`].
@@ -208,18 +208,23 @@ pub struct Surroundings<'a> {
     pub entity: &'a dyn Fn(Span) -> Option<&'a Place>,
 }
 
-/// The keys an entity of a 3D document has besides its components.
-const ENTITY_KEYS: &[(&str, &str)] = &[
-    ("at", "vec3"),
-    ("pos", "vec3"),
-    ("position", "vec3"),
-    ("rotation", "vec3"),
-    ("scale", "vec3"),
-    ("tag", "tag"),
-    ("layer", "layer"),
-    ("enabled", "bool"),
-    ("spatial", "choice"),
+type Values = &'static [&'static str];
+
+const ORIGINS: Values =
+    &["top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"];
+
+/// The keys an entity has besides its components: those of its pose, and then the ones of both worlds.
+const POSE_2D: &[(&str, &str, Values)] = &[
+    ("at", "vec2", &[]),
+    ("size", "vec2", &[]),
+    ("rotation", "float", &[]),
+    ("scale", "vec2", &[]),
+    ("origin", "choice", ORIGINS),
+    ("z_offset", "float", &[]),
 ];
+const POSE_3D: &[(&str, &str, Values)] = &[("at", "vec3", &[]), ("rotation", "vec3", &[]), ("scale", "vec3", &[])];
+const ENTITY_KEYS: &[(&str, &str, Values)] =
+    &[("tag", "tag", &[]), ("layer", "layer", &[]), ("enabled", "bool", &[]), ("spatial", "choice", &["none"])];
 
 /// The fields a document can give the components and behaviours of a script. `@color` and `@asset` are part of
 /// their types here.
@@ -324,13 +329,15 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
 struct Checker<'a> {
     ast: &'a Ast,
     around: &'a Surroundings<'a>,
+    is_3d: bool,
     findings: Vec<Finding>,
 }
 
-/// Compares a 3D document with the engine and the project: the types and fields of components, the values they
+/// Compares a document with the engine and the project: the types and fields of components, the values they
 /// get, and the names of layers and tags.
 pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Finding> {
-    let mut checker = Checker { ast, around, findings: Vec::new() };
+    let is_3d = schema::is_3d_document(ast.source());
+    let mut checker = Checker { ast, around, is_3d, findings: Vec::new() };
     for (id, node) in ast.nodes.iter().enumerate() {
         match node.kind {
             N::Entity => checker.entity(id),
@@ -351,6 +358,16 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
 type Field = (String, &'static [&'static str]);
 
 impl Checker<'_> {
+    fn schema(&self) -> &'static EngineSchema {
+        if self.is_3d { &D3 } else { &D2 }
+    }
+
+    /// The HUD of a 3D document has components of the 2D world.
+    fn engine_component(&self, name: &str) -> Option<&'static schema::Component> {
+        let hud = || D2.component(name).filter(|_| self.is_3d);
+        self.schema().component(name).or_else(hud)
+    }
+
     fn error(&mut self, span: Span, code: &'static str, message: String) {
         self.findings.push(Finding { span, code, message, suggestion: None });
     }
@@ -415,7 +432,6 @@ impl Checker<'_> {
                 N::Name | N::Literal => true,
                 N::Tuple | N::List | N::Group | N::Member | N::Argument => all(&node.children),
                 N::Unary => kind(ast, node.children[0]) == "a number" && text(id).starts_with('-'),
-                N::Call => text(node.children[0]) == "vec" && all(&node.children[1..]),
                 N::Object | N::Body => all(&node.children),
                 N::Property => node.children.last().is_some_and(|&value| plain(ast, value)),
                 _ => false,
@@ -448,10 +464,14 @@ impl Checker<'_> {
         let fields = self.fields(id);
         let name = component.ty.name.rsplit('.').next().unwrap_or("");
         let own = self.around.types;
-        if !own.contains_key(name) && D3.component(name).is_none() {
-            // A HUD has components of the 2D world. Those are not checked any further.
-            if D2.component(name).is_none() {
-                let known = D3.components.iter().map(|c| c.name).chain(own.keys().map(String::as_str));
+        if !own.contains_key(name) && self.engine_component(name).is_none() {
+            // Nothing else is known of one that is in the wrong world.
+            let schema = self.schema();
+            if D3.component(name).is_some() {
+                let message = format!("'{name}' is for a 3D document, and this one is 2D.");
+                self.error(component.ty.span, "R001", message);
+            } else {
+                let known = schema.components.iter().map(|c| c.name).chain(own.keys().map(String::as_str));
                 let message = format!("There is no component '{name}'.");
                 self.findings.push(Finding::unknown(component.ty.span, "R001", message, name, known));
             }
@@ -476,10 +496,16 @@ impl Checker<'_> {
             }
             known = own.children.keys().map(String::as_str).collect();
         } else {
-            D3.component(component)?;
-            let fields = || members_of(component).unwrap_or(&[]).iter().filter(|m| !m.default.is_empty());
-            if let Some(field) = fields().find(|m| m.name == key.name || m.aliases.contains(&key.name.as_str())) {
+            let members = self.engine_component(component)?.members;
+            let fields = || members.iter().filter(|m| !m.default.is_empty());
+            if let Some(field) = fields().find(|m| m.name == key.name) {
                 return Some((field.ty.into(), field.values));
+            }
+            if let Some(finding) = Finding::renamed(key.span, component, &key.name)
+                && fields().any(|m| Some(m.name) == finding.suggestion.as_deref())
+            {
+                self.findings.push(finding);
+                return None;
             }
             known = fields().map(|m| m.name).collect();
         }
@@ -492,8 +518,16 @@ impl Checker<'_> {
     fn entity_field(&mut self, path: &[Segment], entity: Option<&Place>) -> Option<Field> {
         let (key, rest) = path.split_first()?;
         if rest.is_empty() {
-            if let Some((name, ty)) = ENTITY_KEYS.iter().find(|(name, _)| *name == key.name) {
-                return Some(((*ty).into(), if *name == "spatial" { &["none"] } else { &[] }));
+            let pose = if self.is_3d { POSE_3D } else { POSE_2D };
+            let keys = || pose.iter().chain(ENTITY_KEYS);
+            if let Some((_, ty, values)) = keys().find(|(name, ..)| *name == key.name) {
+                return Some(((*ty).into(), values));
+            }
+            if let Some(finding) = Finding::renamed(key.span, "Entity", &key.name)
+                && keys().any(|(name, ..)| Some(*name) == finding.suggestion.as_deref())
+            {
+                self.findings.push(finding);
+                return None;
             }
             if key.name == "size" {
                 let message = "A 3D entity has no 'size'. A block or a collider has one.".into();
@@ -501,7 +535,7 @@ impl Checker<'_> {
                 return None;
             }
             let message = format!("An entity has no '{}'.", key.name);
-            let known = ENTITY_KEYS.iter().map(|(name, _)| *name);
+            let known = keys().map(|(name, ..)| *name);
             self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, known));
             return None;
         }
@@ -530,8 +564,7 @@ impl Checker<'_> {
         let found = match node.kind {
             N::Name | N::Literal | N::Tuple | N::List => kind(ast, id),
             N::Unary => "a number",
-            // `vec(1, 2, 3)` is `(1, 2, 3)`.
-            N::Call | N::Group => "a vector",
+            N::Group => "a vector",
             N::Member => "text",
             N::Object => "an object",
             _ => return,
@@ -539,21 +572,23 @@ impl Checker<'_> {
         let text = literal_text(ast, id).or_else(|| {
             matches!(node.kind, N::Name | N::Member).then(|| node.span.text(ast.source()).map(str::to_owned)).flatten()
         });
-        let entries = node.children.iter().filter(|&&c| node.kind != N::Call || ast.nodes[c].kind == N::Argument).count();
+        let entries = node.children.len();
         let list = matches!(found, "a vector" | "a list");
+        let hex = ast.tokens_in(node.span).first().is_some_and(|t| t.kind == TokenKind::Hex);
         let wanted = match ty {
-            "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" if found != "a number" => "a number",
-            "bool" if !matches!(found, "a boolean" | "a number") => "true or false",
+            "float" | "angle" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" if found != "a number" => "a number",
+            "bool" if found != "a boolean" => "true or false",
             "text" | "tag" | "asset" if found != "text" => "text",
             "vec2" if !list || entries != 2 => "two numbers like (1, 2)",
             "vec3" if !list || entries != 3 => "three numbers like (1, 2, 3)",
             "vec4" if !list || entries != 4 => "four numbers like (1, 2, 3, 4)",
-            "color" if !(found == "a number" || list && matches!(entries, 3 | 4)) => {
+            // A plain number would be the strength of a light, which is not what a color is.
+            "color" if !(hex || list && matches!(entries, 3 | 4)) => {
                 "a colour like 0xffb46b or (1, 0.7, 0.4)"
             }
             "layers" => return self.layers(id, name, found),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
-            "choice" if !matches!(found, "a number" | "text") => "one of its names",
+            "choice" if found != "text" => "one of its names",
             _ => "",
         };
         let span = node.span;
@@ -564,6 +599,7 @@ impl Checker<'_> {
             }));
         }
         let Some(text) = text else { return };
+        let count = self.findings.len();
         if let Some(cases) = self.around.declared.enums.get(ty) {
             if !cases.contains(&text) {
                 let message = format!("{ty} has no '{text}'.");
@@ -571,6 +607,17 @@ impl Checker<'_> {
             }
         } else if ty != "layer" || text != "all" {
             self.findings.extend(unknown_name(span, &text, ty, values, self.around.declared));
+        }
+        let named = matches!(ty, "choice" | "tag" | "layer") || self.around.declared.enums.contains_key(ty);
+        if named && self.findings.len() == count {
+            self.unquoted(id);
+        }
+    }
+
+    /// The names a value is chosen from stand without quotes.
+    fn unquoted(&mut self, id: NodeId) {
+        if let Some(name) = literal_text(self.ast, id).filter(|name| plain_name(name)) {
+            self.findings.push(quoted(self.ast.nodes[id].span, name));
         }
     }
 
@@ -590,8 +637,11 @@ impl Checker<'_> {
                 "a number" if text.parse().is_ok_and(|n: u32| (1..=32).contains(&n)) => {}
                 // `all` is every layer, so it stands alone.
                 "text" if layer == id || text.trim_matches('"') != "all" => {
-                    let layer = literal_text(ast, layer).unwrap_or_else(|| text.to_owned());
-                    self.findings.extend(unknown_name(span, &layer, "layers", &[], self.around.declared));
+                    let layer_name = literal_text(ast, layer).unwrap_or_else(|| text.to_owned());
+                    match unknown_name(span, &layer_name, "layers", &[], self.around.declared) {
+                        Some(finding) => self.findings.push(finding),
+                        None => self.unquoted(layer),
+                    }
                 }
                 _ => {
                     let message = format!(
@@ -621,5 +671,23 @@ fn kind(ast: &Ast, id: NodeId) -> &'static str {
                 _ => "a value",
             },
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_namespace_hides_no_entity() {
+        for text in [
+            "prefab 2d\nnamespace player;\nentity Player { entity Muzzle {} }",
+            "prefab 2d\nnamespace player;\n{ entity Player { entity Muzzle {} } }",
+        ] {
+            let parsed = hidl_syntax::parse(text, Default::default());
+            assert!(parsed.errors.is_empty(), "{text} {:?}", parsed.errors);
+            let tree = document_tree(&parsed.ast).unwrap();
+            assert_eq!(tree.entities.len(), 1, "{text}");
+        }
     }
 }

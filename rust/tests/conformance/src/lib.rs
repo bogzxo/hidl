@@ -34,7 +34,7 @@ fn owner(id: &str, reached: &str) -> &'static str {
         "lex" => "1.2",
         _ => match id {
             "properties" | "comma" | "semicolon" | "unclosed" | "bad_splice" | "same_name"
-            | "empty_name" => "1.2",
+            | "empty_name" | "one_line" => "1.2",
             "unknown" | "outside_3d" | "duplicate" | "uninitialized" | "private_import" => "1.4",
             "moves" | "settings" | "misspelled" | "table_width" | "theme" => "1.5",
             "imports" | "visibility" => "1.8",
@@ -110,7 +110,7 @@ fn syntax(c: &Case<'_>) {
         } else {
             assert!(parsed.errors.is_empty(), "{} {:?}", c.id, parsed.errors);
         }
-        let tree = (parsed.ast.nodes, parsed.errors);
+        let tree = (parsed.ast.nodes.clone(), parsed.errors);
         if let Some(prev) = previous {
             assert_eq!(prev, tree, "{}", c.id);
         }
@@ -593,7 +593,7 @@ fn all_stage_checks_survive_checkout_line_endings() {
         let report = run(&files);
         assert_eq!(
             (report.rows.len(), report.pending(), report.plans.len()),
-            (84, 16, 43)
+            (85, 16, 43)
         );
     }
 }

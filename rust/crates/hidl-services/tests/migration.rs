@@ -15,7 +15,7 @@ fn converted(source: &str) -> String {
 fn negative_zero_is_preserved_only_in_float_lanes() {
     let out = converted("let a=vec(-0,0,-0.0); let b=-0;");
     assert!(
-        out.contains("vec(-0.0,0,-0.0)") && out.ends_with("let b=-0;"),
+        out.contains("vec3(-0.0,0,-0.0)") && out.ends_with("let b=-0;"),
         "{out}"
     );
     assert_eq!(converted(&out), out);

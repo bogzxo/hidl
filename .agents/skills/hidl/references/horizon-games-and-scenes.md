@@ -90,11 +90,11 @@ behaviour PlayerControl(
     }
 
     on fixed_tick(dt: f32) {
-        let x = me.pose.at.x + input.axis("move_x") * this.speed * dt;
-        let y = me.pose.at.y + input.axis("move_y") * this.speed * dt;
+        let x = me.pose.at.x + input.axis(move_x) * this.speed * dt;
+        let y = me.pose.at.y + input.axis(move_y) * this.speed * dt;
         me.pose.at = (clamp_f32(x, -150.0, 150.0), clamp_f32(y, -80.0, 80.0));
 
-        let coins = world.query("coin");
+        let coins = world.query(coin);
         for coin in coins {
             if (!coin.enabled) continue;
             if (within(me.pose.at.x, me.pose.at.y, coin.pose.at.x, coin.pose.at.y, 14.0)) {
@@ -109,18 +109,18 @@ behaviour PlayerControl(
 `prefabs/player.prefab.hor`:
 
 ```hor
-prefab
+prefab 2d
 entity Player {
-  at: (0, 0)
-  size: (16, 16)
-  tag: player
-  layer: actors
-  Wallet wallet {
-    coins: 0
-  }
-  PlayerControl control {
-    speed: 140
-  }
+    at: (0, 0),
+    size: (16, 16),
+    tag: player,
+    layer: actors,
+    Wallet wallet {
+        coins: 0,
+    },
+    PlayerControl control {
+        speed: 140,
+    },
 }
 ```
 
@@ -129,60 +129,55 @@ entity Player {
 ```hor
 scene 2d
 settings {
-  gravity: (0, 0)
-  clear: 0x101018
-  tick_rate: 60
+    gravity: (0, 0),
+    clear: 0x101018,
+    tick_rate: 60,
 }
 
 entity Camera {
-  at: (0, 0)
-  Camera2D view {
-    viewport: (320, 180)
-    zoom: 1
-    active: true
-  }
+    at: (0, 0),
+    Camera2D view {
+        viewport: (320, 180),
+        zoom: 1,
+        active: true,
+    },
 }
 
 entity Hero : prefabs.player {
-  at: (0, 0)
-  control.speed: 160
+    at: (0, 0),
+    control.speed: 160,
 }
 
 entity CoinA {
-  at: (0, 0)
-  size: (8, 8)
-  tag: coin
+    at: (0, 0),
+    size: (8, 8),
+    tag: coin,
 }
 
 entity Hud {
-  at: (0, 0)
-  CanvasLayer layer {
-    layout_path: "layouts/hud.layout.hor"
-    order: 10
-  }
+    at: (0, 0),
+    CanvasLayer layer {
+        layout: "layouts/hud.layout.hor",
+        order: 10,
+    },
 }
 ```
 
 `layouts/hud.layout.hor`:
 
 ```hor
-let hud = compositor.stack({
-    anchor: "top_left",
-    pivot: "top_left",
-    fill: "horizontal",
-    direction: "horizontal",
+layout
+@preview { scene.Hero.wallet.coins: 3 }
+stack hud {
+    anchor: top_left,
+    fill: horizontal,
+    direction: horizontal,
     padding: 10,
     spacing: 22,
-    color: vec(0.06, 0.09, 0.16, 0.72),
-    radius: 0,
-});
-
-let hud_title = compositor.label({
-    parent: hud,
-    text: "DOT CHASE",
-    bold: true,
-    color: vec(1.0, 0.92, 0.62, 1.0),
-});
+    color: 0x0f1729b8,
+    label title { text: "DOT CHASE", bold, color: 0xffeb9e },
+    label coins { text: $"COINS {scene.Hero.wallet.coins}" },
+}
 ```
 
 Run it:
@@ -221,10 +216,10 @@ behaviour Target() {
 | `me.enabled`, `me.name` | Switch off, identify |
 | `me.<instance>` | A sibling component |
 | `me.body.velocity`, `me.body.on_floor()`, `me.body.on_wall()` | With a `CharacterBody2D` named `body`. `velocity` is in units per second. The scene's `gravity`, times the body's `gravity_scale`, adds to it every tick, so a script sets a jump speed once and leaves `velocity.y` alone after that |
-| `me.sprite.asset_path`, `flip_x`, `tint`, `order`, `casts_shadows` | With a `Sprite2D` named `sprite` |
+| `me.sprite.asset`, `flip_x`, `tint`, `order`, `cast_shadows` | With a `Sprite2D` named `sprite` |
 | `nodes.Muzzle.world_position` | A child entity |
 | `scene.Hero` | An entity by name, or `null` |
-| `world.query("tag")` | Entities with a tag |
+| `world.query(tag)` | Entities with a tag |
 | `spawn(prefabs.coin, at: (x, y))` | Instantiate `prefabs/coin.prefab.hor` |
 | `destroy(me)` | Remove an entity |
 | `input.axis(a)`, `input.held(a)`, `input.pressed(a)` | Actions |
@@ -255,15 +250,17 @@ The engine binds keys by **action name**. A name it does not know is never press
 
 ## Prefabs and scenes
 
-A prefab file is `prefab` followed by one `entity`. A scene instance inherits it and overrides properties with `instance.property`:
+Every entry in the brackets of an entity or a component has a comma after it, the `}` of a child included. Entities beside each other have none. `hidl fmt` puts in what is missing.
+
+A prefab file is `prefab 2d` or `prefab 3d` followed by one `entity`. A scene instance inherits it and overrides properties with `instance.property`:
 
 ```hor
 scene 2d
 entity EliteStalker : prefabs.stalker {
-  at: (0, 64)
-  sprite.tint: 0xff6b8b
-  health.max: 6
-  ai.speed: 108
+    at: (0, 64),
+    sprite.tint: 0xff6b8b,
+    health.max: 6,
+    ai.speed: 108,
 }
 ```
 
@@ -276,34 +273,38 @@ Name the material maps explicitly. They are not found by file name when a scene 
 ```hor
 scene 2d
 entity QuestionBlock {
-  at: (64, -20)
-  size: (16, 16)
-  Sprite2D sprite {
-    asset_path: "assets/sprites/question_block.png"
-    normal_path: "assets/sprites/question_block_n.png"
-    orm_path: "assets/sprites/question_block_orm.png"
-    emissive_path: "assets/sprites/question_block_e.png"
-    casts_shadows: true
-    shadow_footprint: 0.25
-  }
+    at: (64, -20),
+    size: (16, 16),
+    Sprite2D sprite {
+        asset: "assets/sprites/question_block.png",
+        normal_map: "assets/sprites/question_block_n.png",
+        orm_map: "assets/sprites/question_block_orm.png",
+        emissive_map: "assets/sprites/question_block_e.png",
+        cast_shadows: true,
+        shadow_footprint: 0.25,
+    },
 }
 ```
 
-When a script later changes `asset_path`, maps named after the old picture follow to the matching names of the new one. `shadow_footprint` is how much of the sprite blocks light, from the bottom up (1 is all).
+When a script later changes `asset`, maps named after the old picture follow to the matching names of the new one. `shadow_footprint` is how much of the sprite blocks light, from the bottom up (1 is all).
+
+`emissive` is the colour a sprite glows in and `emissive_strength` how much of it, from 0 for not at all to 1. Everything that is an angle is in degrees, `rotation` as well as `direction`, `aperture` and `spread`.
+
+Names that are known have no quotes: tags and layers of `project.hor`, input actions, and the values a field can have, such as `type: spot`. Text, such as a path or a name on the screen, has them.
 
 Choose the technique with one `RenderPipeline2D` entity. Presets: `unlit`, `direct`, `pbr`, `pathtraced`, `cinematic`.
 
 ```hor
 scene 2d
 entity RenderPipeline {
-  RenderPipeline2D pipeline {
-    preset: "pathtraced"
-    ambient: 0xbfd4ff
-    ambient_intensity: 0.75
-    bloom: true
-    bloom_intensity: 0.3
-    bloom_threshold: 0.9
-  }
+    RenderPipeline2D pipeline {
+        preset: pathtraced,
+        ambient: 0xbfd4ff,
+        ambient_intensity: 0.75,
+        bloom: true,
+        bloom_intensity: 0.3,
+        bloom_threshold: 0.9,
+    },
 }
 ```
 
@@ -312,11 +313,11 @@ From a script:
 ```hor
 behaviour RenderSwitch() {
     on fixed_tick(dt: f32) {
-        if (!input.pressed("render_toggle")) return;
-        if (pipeline.is_preset("pathtraced")) {
-            pipeline.set_preset("unlit");
+        if (!input.pressed(render_toggle)) return;
+        if (pipeline.is_preset(pathtraced)) {
+            pipeline.set_preset(unlit);
         } else {
-            pipeline.set_preset("pathtraced");
+            pipeline.set_preset(pathtraced);
             pipeline.set_bloom(true, 0.3, 0.9);
         }
     }
@@ -327,7 +328,15 @@ Other calls: `set_lighting_mode`, `set_pathtracing(on, rays, bounces)`, `set_sha
 
 ## HUD
 
-A `.layout.hor` file builds widgets with `compositor.*` and is shown by a `CanvasLayer`. The samples use `compositor.stack` and `compositor.label` with fixed text. They do not show script values, and this skill has not verified a binding from script state to a layout.
+A `.layout.hor` file is shown by a `CanvasLayer`, over a 2D and over a 3D scene. It starts with `layout`, then come styles, `@preview` and one part with the others in it: `stack`, `label`, `progress_bar`, `image`, `grid`, `group` and so on.
+
+- It reads the game and is worked out again after every tick: `scene.Hero.stats.coins`, `scene.Hero.controller.keys`, `world.query(enemy).length`. It can't write, call your functions or answer to a click.
+- Choices are plain names, colours are `0xRRGGBB` or `0xRRGGBBAA`, texts with values are `$"HP {scene.Hero.health.current}"`.
+- `when scene.Hero.health.current <= 2 { color: 0xff6b5e }` sets properties only then. `if condition { … } else { … }` and `for item in list { … }` make parts.
+- `style warning { … }` holds shared properties, used as `label a: warning { … }` or `...warning`.
+- `include hp { file: "hp.layout.hor" }` puts another layout there, by its path from this one.
+- `@preview { scene.Hero.stats.coins: 7 }` gives Hex values while no game runs.
+- `hidl check` finds parts, properties and names of the scene that aren't there.
 
 ## Speed in games
 

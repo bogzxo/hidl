@@ -120,11 +120,11 @@
       "patterns": [
         {
           "name": "keyword.control.hidl",
-          "match": "\\b(if|else|for|in|while|return|switch|when|await|try|break|continue|match|on)\\b"
+          "match": "\\b(if|else|for|in|while|return|when|await|try|break|continue|match|on)\\b"
         },
         {
           "name": "keyword.declaration.hidl",
-          "match": "\\b(namespace|using|import|from|shape|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|version|comptime|macro|annotation|generator|generate|quote|func|let|var|const|table|uses|loose|project|migrate)\\b"
+          "match": "\\b(namespace|using|import|from|struct|class|interface|union|enum|extend|event|partial|panel|style|expects|layout|version|comptime|macro|annotation|generator|generate|quote|func|let|var|const|table|uses|loose|project|migrate)\\b"
         },
         {
           "name": "storage.modifier.hidl",

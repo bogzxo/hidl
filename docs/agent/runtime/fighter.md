@@ -124,7 +124,7 @@ isolate the performance impact of the changes.
 
 ### WP-1.5 work in progress
 
-The [shape build](../../../rust/tests/conformance/results/fighter-shapes-windows-x64.tsv)
+The [struct build](../../../rust/tests/conformance/results/fighter-shapes-windows-x64.tsv)
 and its [repeat](../../../rust/tests/conformance/results/fighter-shapes-repeat-windows-x64.tsv)
 matched all 4,718,592 timed output bytes and won 21 and 25 of 36 paired
 samples respectively. Both runs favored the VM on Turtle and Runner by

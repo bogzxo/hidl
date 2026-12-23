@@ -1,8 +1,8 @@
 //! Static shape layouts and construction plans. Expressions are lowered by
 //! the ordinary SSA builder. This pass never evaluates source code.
 use crate::{Diagnostic, File, Resolution, Site, names};
-use hidl_syntax::{NodeId, NodeKind as N, ParseOptions, Span, TokenKind as K, parse};
-use std::collections::BTreeMap;
+use hidl_syntax::{NodeId, NodeKind as N, Span, TokenKind as K};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 pub struct Field {
@@ -125,20 +125,43 @@ fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
     }
     deps
 }
-fn declare(
-    f: &File<'_>,
-    file: usize,
-    id: NodeId,
-    full: &hidl_syntax::Ast,
-    errors: &mut Vec<Diagnostic>,
-) -> Shape {
+/// `A(a: 1)`, which is written `A { a: 1 }` for a struct.
+fn called(f: &File<'_>, file: usize, id: NodeId, shape: &Shape) -> Diagnostic {
+    let node = &f.ast.nodes[id];
+    let fields = (node.children[1..].iter().enumerate())
+        .map(|(index, &arg)| {
+            let arg = &f.ast.nodes[arg];
+            let value = f.ast.nodes[*arg.children.last()?].span.text(f.source)?;
+            let name = match arg.name {
+                Some(name) => name.text(f.source)?,
+                None => &shape.fields.get(index)?.name,
+            };
+            Some(format!("{name}: {value}"))
+        })
+        .collect::<Option<Vec<_>>>();
+    let new = match fields.as_deref() {
+        Some([]) => format!("{} {{ }}", shape.name),
+        Some(fields) => format!("{} {{ {} }}", shape.name, fields.join(", ")),
+        None => format!("{} {{ … }}", shape.name),
+    };
+    let site = Site {
+        file,
+        span: node.span,
+    };
+    let error = site.error("P007", format!("A struct is written `{new}`."));
+    if fields.is_some() {
+        return error.instead(new);
+    }
+    error
+}
+fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) -> Shape {
     let n = &f.ast.nodes[id];
     let span = n.name.unwrap();
     let mut shape = Shape {
         name: span.text(f.source).unwrap().into(),
         module: f.path.clone(),
         site: Site { file, span },
-        documentation: full.documentation(id, f.source),
+        documentation: f.ast.documentation(id, f.source),
         fields: vec![],
         open: false,
         complex: false,
@@ -172,7 +195,7 @@ fn declare(
             name,
             site,
             ty: String::new(),
-            documentation: full.documentation(child, f.source),
+            documentation: f.ast.documentation(child, f.source),
             primary: false,
             range: None,
             default: None,
@@ -529,29 +552,27 @@ impl Analysis {
 
 /// Check resolved declarations and all identifiable concrete construction sites.
 pub fn analyze(res: &Resolution<'_>) -> Analysis {
+    examine(res).0
+}
+
+/// The analysis, and for a resolution of one file the others that have to be read before it is certain.
+pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
     let mut a = Analysis::default();
+    let mut missing = BTreeSet::new();
     if !res.errors.is_empty() {
         a.errors.clone_from(&res.errors);
-        return a;
+        return (a, missing);
     }
     let mut names = BTreeMap::new();
-    for (file, f) in res.files.iter().enumerate() {
+    let part = res.part.as_ref();
+    let seen = |file: &usize| part.is_none_or(|part| part.seen.contains(file));
+    for (file, f) in res.files.iter().enumerate().filter(|(file, _)| seen(file)) {
         let ast = &f.ast;
-        let mut full = None;
         for &id in &ast.nodes[ast.root].children {
             if ast.nodes[id].kind != N::Shape || ast.nodes[id].name.is_none() {
                 continue;
             }
-            let docs = full.get_or_insert_with(|| {
-                parse(
-                    f.source,
-                    ParseOptions {
-                        retain_trivia: true,
-                    },
-                )
-                .ast
-            });
-            let shape = declare(f, file, id, docs, &mut a.errors);
+            let shape = declare(f, file, id, &mut a.errors);
             for field in &shape.fields {
                 if let Some(default) = field.default {
                     a.errors.extend(literal_check(f, file, field, default));
@@ -562,9 +583,9 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
         }
     }
     if a.shapes.is_empty() {
-        return a;
+        return (a, missing);
     }
-    if res.project.is_some() {
+    if part.is_some() || res.project.is_some() {
         for r in &res.references {
             if let crate::Access::Global(slot) = r.access
                 && let Some(&index) = names.get(&(slot.frame, res.binding(slot).name.clone()))
@@ -592,7 +613,8 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
     }
     a.names = names;
     use crate::mir::{Element, Type};
-    for (file, f) in res.files.iter().enumerate() {
+    let asked = |file: &usize| part.is_none_or(|part| part.file == *file);
+    for (file, f) in res.files.iter().enumerate().filter(|(file, _)| asked(file)) {
         let ast = &f.ast;
         let mut targets = BTreeMap::new();
         // Parser arena IDs are postorder. Visit parents first to propagate
@@ -637,6 +659,15 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
                         a.object(f, file, id, s);
                     }
                 }
+                (N::Call, _)
+                    if ast.nodes[n.children[0]].kind == N::Name
+                        && let Some(&s) = a
+                            .names
+                            .get(&(file, spelling(f, ast.nodes[n.children[0]].span))) =>
+                {
+                    let error = called(f, file, id, &a.shapes[s]);
+                    a.errors.push(error);
+                }
                 (N::Object, Some(Type::Record(s))) => a.object(f, file, id, s as usize),
                 (N::List, Some(Type::List(el))) => {
                     for &child in &n.children {
@@ -671,9 +702,13 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
                 for item in &plan.fields {
                     if let Source::Explicit(value) = item.source
                         && let Some(field) = shape.field(&item.name)
-                        && let Some(ty) = a.nominal(field.site.file, field.ty.trim_end_matches('?'))
                     {
-                        targets.insert(value, ty);
+                        let home = field.site.file;
+                        if let Some(ty) = a.nominal(home, field.ty.trim_end_matches('?')) {
+                            targets.insert(value, ty);
+                        } else if part.is_some_and(|part| !part.read.contains(&home)) {
+                            missing.insert(home);
+                        }
                     }
                 }
             }
@@ -681,5 +716,5 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
     }
     a.errors
         .sort_by_key(|d| (d.site.file, d.site.span.start, d.code));
-    a
+    (a, missing)
 }

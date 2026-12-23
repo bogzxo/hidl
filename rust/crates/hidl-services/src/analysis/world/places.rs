@@ -1,6 +1,6 @@
 //! What can stand at a place of a script: a declaration, a statement or a value, and the places with a list of
 //! their own, such as behind `on` in a behaviour or in `input.pressed("")`.
-use super::documents::{Offer, Offers, Spot, has_word, project_actions, row};
+use super::documents::{Offer, Offers, Spot, has_word, project_actions, project_names, row};
 use super::*;
 use hidl_syntax::NodeKind as N;
 
@@ -63,7 +63,7 @@ const WORDS: &[Word] = &[
         FILE,
         "A type with functions. Its values are shared, not copied.",
     ),
-    ("shape", FILE, "A type with fields and nothing else."),
+    ("struct", FILE, "A type with fields and nothing else."),
     ("enum", FILE, "A type with a fixed set of names for values."),
     ("interface", FILE, "What a class has to have."),
     ("union", FILE, "A type that is one of several."),
@@ -140,11 +140,6 @@ const WORDS: &[Word] = &[
         "`par for` and `par map` spread the work over the cores of the processor.",
     ),
     ("comptime", VALUE, "Worked out while the project is built."),
-    (
-        "switch",
-        &[Place::After],
-        "Picks by what the value before it is, as in `mood switch { Calm => 0, _ => 1 }`.",
-    ),
     (
         "as",
         &[Place::After],
@@ -276,7 +271,7 @@ const NAMES: &[&str] = &[
     "const",
     "func",
     "class",
-    "shape",
+    "struct",
     "enum",
     "interface",
     "component",
@@ -295,11 +290,10 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
         () if has("func") || words.first() == Some(&"on") => Place::Statement,
         () if has("behaviour") => Place::Behaviour,
         () if has("class") || has("extend") || has("interface") => Place::Class,
-        () if words.last() == Some(&"switch") => Place::Value,
         () if matches!(words.last(), Some(&("=>" | ")" | "else")))
             || words
                 .first()
-                .is_some_and(|word| ["for", "par"].contains(word)) =>
+                .is_some_and(|word| ["for", "par", "if", "while", "else"].contains(word)) =>
         {
             Place::Statement
         }
@@ -349,7 +343,6 @@ impl Spot<'_> {
         let header = self.frame().header.clone();
         let words = self.words(header.clone());
         let last = match words.as_slice() {
-            [.., _, "switch"] => header.end.checked_sub(2)?,
             _ if words.contains(&"match") => header.end.checked_sub(1)?,
             _ => return None,
         };
@@ -596,6 +589,38 @@ impl Analysis {
     }
 
     /// The whole list of a place in a script where only certain things fit.
+    /// The names that can stand for themselves here, as `coin` in `world.query(coin)`, and the texts of the script.
+    fn known_names(&self, path: &str, byte: usize, start: usize) -> Option<Vec<Offer>> {
+        let file = self.source(path).ok()?;
+        let source = queries::parse(&self.db, file).ast.source();
+        let before = source[..start].trim_end();
+        if !before.ends_with(['(', ',', '=', '[', ':']) {
+            return None;
+        }
+        // Nothing stands there yet that the tree could have.
+        let text = format!("{}known{}", &source[..start], &source[byte..]);
+        let ast = hidl_syntax::parse(&text, Default::default()).ast;
+        let (ty, values) = hidl_compiler::gameplay::known_names(&ast, start)?;
+        let project = project_world(&self.db, self.workspace);
+        let mut offers: Vec<_> = match ty {
+            "choice" => values
+                .iter()
+                .map(|&value| row(value, CompletionKind::EnumMember, "", ""))
+                .collect(),
+            "action" => project_actions(self),
+            _ => project_names(self, project, if ty == "tag" { "tags" } else { "layers" }),
+        };
+        if ty == "layers" {
+            offers.push(row("all", CompletionKind::Constant, "", "Every layer."));
+        }
+        let visible = queries::resolve(&self.db, file).visible(byte);
+        let texts = visible
+            .into_iter()
+            .filter(|(_, symbol)| symbol.ty.as_deref() == Some("text"));
+        offers.extend(texts.map(|(name, _)| row(name, CompletionKind::Variable, "text", "")));
+        Some(offers)
+    }
+
     pub(in crate::analysis) fn code_offers(
         &self,
         path: &str,
@@ -620,19 +645,10 @@ impl Analysis {
             && string.kind == TokenKind::String
             && string.span.start < byte
         {
-            let words = spot.words(count.saturating_sub(4)..count);
-            if !matches!(
-                words.as_slice(),
-                ["input", ".", "axis" | "down" | "held" | "pressed", "("]
-            ) {
-                return None;
-            }
-            let closed = string.span.end > byte && text[..string.span.end].ends_with('"');
-            return Some(Offers {
-                start: string.span.start + 1,
-                end: string.span.end - usize::from(closed),
-                offers: project_actions(self),
-            });
+            return None;
+        }
+        if let Some(offers) = self.known_names(path, byte, start) {
+            return whole(offers);
         }
         let line = spot.line();
         let frame = spot.frame();
@@ -650,7 +666,7 @@ impl Analysis {
             }
             _ => false,
         };
-        let fields = ["component", "shape", "enum", "union"];
+        let fields = ["component", "struct", "enum", "union"];
         let header = spot.header(frame);
         let fields = frame.opener == b'{'
             && header.iter().any(|word| fields.contains(word))

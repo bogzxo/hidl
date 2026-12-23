@@ -134,27 +134,8 @@ impl Provider for Language {
         }));
     }
 }
-struct Compositor;
-impl Provider for Compositor {
-    fn supports(&self, c: Context) -> bool {
-        c == Context::Expression
-    }
-    fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
-        if !r.path.to_ascii_lowercase().ends_with(".layout.hor") {
-            return;
-        }
-        let mut c = Candidate::new("compositor");
-        c.kind = CompletionKind::Module;
-        c.detail = Some("the layout".into());
-        c.documentation = Some(
-            "Makes the parts of the layout, such as `compositor.label({ text: \"Hello\" })`."
-                .into(),
-        );
-        out.push(c);
-    }
-}
 pub(super) fn defaults() -> Vec<Box<dyn Provider>> {
-    vec![Box::new(Symbols), Box::new(Language), Box::new(Compositor)]
+    vec![Box::new(Symbols), Box::new(Language)]
 }
 
 #[derive(Debug, Clone)]

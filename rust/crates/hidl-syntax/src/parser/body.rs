@@ -13,14 +13,25 @@ impl<'a> Parser<'a> {
             self.bump(); // The caller already recognized 2d or 3d.
             N::Scene
         } else {
-            self.bump();
-            if matches!(self.word(), "2d" | "3d") {
+            let word = self.bump();
+            if !matches!(self.word(), "2d" | "3d") {
+                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d'");
+            } else {
                 self.bump();
             }
             N::Prefab
         };
-        // As Horizon reads it, whether entities or a `{` follow.
-        self.eat(";");
+        if self.at(";") {
+            self.no_separator("No ';' belongs behind the header of a scene or prefab");
+        }
+        // Horizon writes the namespace here when it converts an old document.
+        if self.at("namespace") && self.look(1) != "{" {
+            let header = self.mark();
+            self.bump();
+            self.path();
+            self.semi();
+            self.end(header, N::Namespace);
+        }
         // `scene 2d settings { ... }` is an unnamed scene that starts with its settings block.
         let name = if self.kind() == K::Word
             && self.look(1) == "{"
@@ -34,18 +45,16 @@ impl<'a> Parser<'a> {
         if self.at("{") {
             self.body_entries(true);
         } else {
-            self.eat(";");
-            let mut names = std::collections::BTreeSet::new();
             while !self.eof() {
                 let pos = self.pos;
                 if self.at("entity") {
                     let entity = self.mark();
                     self.entity(entity);
-                    self.unique_world_child(&mut names);
-                    self.eat(",");
+                    self.unique_world_child(m.start);
                 } else if self.at("settings") && self.look(1) == "{" {
                     self.entry(true);
-                    self.eat(",");
+                } else if self.at(",") {
+                    self.no_separator("Entities at the top of the file have no ',' between them");
                 } else {
                     self.error("P004", "Expected an entity or a world body");
                     self.bump();
@@ -78,13 +87,12 @@ impl<'a> Parser<'a> {
         self.named(mark, N::Entity, name);
     }
 
-    fn unique_world_child(&mut self, names: &mut std::collections::BTreeSet<std::borrow::Cow<'a, str>>) {
-        if let Some(&id) = self.pending.last() {
-            let node = &self.nodes[id];
+    fn unique_world_child(&mut self, body: usize) {
+        if let Some(node) = self.latest() {
             if matches!(node.kind, N::Entity | N::Construction)
-                && let Some(span) = node.name
+                && let Some(span) = node.name.span()
                 && let Some(name) = span.text(self.src)
-                && !names.insert(crate::spoken(name))
+                && !self.siblings.insert((body, crate::spoken(name)))
             {
                 self.errors.push(Diagnostic::new(
                     "P004",
@@ -103,28 +111,13 @@ impl<'a> Parser<'a> {
         let m = self.mark();
         let open = self.bump();
         self.nested(|p| {
-            let mut names = std::collections::BTreeSet::new();
             while !p.eof() && !p.at("}") {
                 let pos = p.pos;
                 p.entry(world);
                 if world {
-                    p.unique_world_child(&mut names);
+                    p.unique_world_child(open.start);
                 }
-                let last_is_block = p.pending.last().is_some_and(|&id| {
-                    let k = p.nodes[id].kind;
-                    matches!(
-                        k,
-                        N::Construction | N::For | N::If | N::When | N::Entity | N::Remove
-                    )
-                });
-                let newline_sep = (world || p.in_world)
-                    && p.last <= p.span().start
-                    && p.src[p.last..p.span().start].contains(['\n', '\r']);
-                // `{ shape: box size: (1, 2, 1) }`, as Horizon reads it.
-                let next_field = (world || p.in_world) && p.kind() == K::Word && p.look(1) == ":";
-                if last_is_block || newline_sep || next_field {
-                    p.eat(",");
-                } else if !p.at("}") && !p.comma("}") {
+                if !p.at("}") && !p.comma("}") && !p.eof() {
                     p.missing(",", None);
                 }
                 p.progress(pos);
@@ -132,6 +125,15 @@ impl<'a> Parser<'a> {
         });
         self.close("}", open);
         self.end(m, N::Body);
+    }
+
+    /// What an `if` or a `for` in a body is about: one part, or entries in braces.
+    fn governed(&mut self) {
+        if self.at("{") {
+            self.body();
+        } else {
+            self.expr();
+        }
     }
 
     fn entry(&mut self, world: bool) {
@@ -156,13 +158,20 @@ impl<'a> Parser<'a> {
                 self.in_function(|p| p.result());
                 self.named(m, N::Handler, name);
             }
-            "for" | "if" if self.look(1) == "(" => {
+            "for" | "if" if !matches!(self.look(1), ":" | "," | "}" | "=>" | "." | "<=>") => {
                 let iteration = self.at("for");
                 self.bump();
-                self.condition(iteration);
-                self.expr();
+                let brackets = self.condition(iteration);
+                if !brackets && !self.at("{") {
+                    self.error("P003", "Expected '{' after a condition without brackets");
+                }
+                self.governed();
                 if !iteration && self.eat("else") {
-                    self.expr();
+                    if self.at("if") {
+                        self.entry(world)
+                    } else {
+                        self.governed()
+                    }
                 }
                 self.end(m, if iteration { N::For } else { N::If });
             }
@@ -225,7 +234,7 @@ impl<'a> Parser<'a> {
     }
 
     fn is_key(&self) -> bool {
-        self.matching[self.pos]
+        self.closing(self.pos)
             .is_some_and(|i| matches!(self.look(i + 1 - self.pos), ":" | "=>" | "<=>"))
     }
 

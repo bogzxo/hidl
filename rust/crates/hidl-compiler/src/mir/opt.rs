@@ -124,7 +124,7 @@ pub fn optimize_with_shapes(
             Pass::EscapeAndScalarReplacement => run_per_fn(module, &ctx, scalar_replace),
             Pass::CheckElimination => run_per_fn(module, &ctx, check_elimination),
             Pass::BoundsCheckElimination => {
-                let facts = lists::Facts::new(module, profile);
+                let facts = lists::Facts::new(module);
                 run_per_fn(module, &ctx, |f, _| {
                     let copies = facts
                         .as_ref()
@@ -134,7 +134,7 @@ pub fn optimize_with_shapes(
             }
             Pass::DirectHostCalls => direct_host_calls(module, &mut ctx),
             Pass::ConstantHoisting => {
-                let facts = lists::Facts::new(module, profile);
+                let facts = lists::Facts::new(module);
                 let mut changed = false;
                 for (id, f) in module.functions.iter_mut() {
                     changed |= hoist_constants(f, |el| {

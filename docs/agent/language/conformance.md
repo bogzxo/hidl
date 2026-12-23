@@ -83,7 +83,7 @@ during staging. The remaining 66 reach the regular module resolver.
 | Compile time | 2 | C002 after 1,024 VM steps at while with spin in the trace, C001 at clock() with zero effects |
 | Suspension | 1 | Original later() returned (1, offline) after 40 ticks and two ordered effects. General handlers and durable replay remain open. |
 | Build | 1 | Static option discovery and checked namespace exclusions on iOS and Linux |
-| Shape checker | 2 | Compiler rejection with exact T003 suggestion and T008 width and sites |
+| Struct checker | 2 | Compiler rejection with exact T003 suggestion and T008 width and sites |
 | Type checker | 4 | T004, T005 and both T009 cases match at the specified spans |
 | Verified MIR | 2 | W001 and T001 await WP-6.6 |
 | VM | 35 | 27 value cases and eight trap cases passed in all three profiles |
@@ -92,9 +92,9 @@ The [current stage report](../../../rust/tests/conformance/results/stages-vector
 identifies every case's owner and first observed blocker. Twenty-one diagnostics
 plus the manifest case and 35 VM cases completed. All 19 remaining rows appear as pending.
 The strict command returns 2. No JIT or AOT case has run.
-Compared with the [shape report](../../../rust/tests/conformance/results/stages-shapes-windows-x64.tsv),
+Compared with the [struct report](../../../rust/tests/conformance/results/stages-shapes-windows-x64.tsv),
 integer_range, fraction_int, units, unit_mix and bad_motion now complete.
-The shape follow-up checks both diagnostics through compile_resolved.
+The struct follow-up checks both diagnostics through compile_resolved.
 The local WP-1.5 data-record suite and WP-2.4 host macro checks have
 passed separately. The [effects adapter](../../../rust/tests/conformance/src/effects.rs)
 installs real VM-local callbacks and separately verifies the runtime clock grant.
@@ -158,7 +158,7 @@ or lowering limit cannot satisfy a later expected diagnostic.
 
 | Owner | Outstanding cases |
 | --- | --- |
-| WP-1.5 shapes | moves requires enum cases and theme requires visual builtins |
+| WP-1.5 structs | moves requires enum cases and theme requires visual builtins |
 | WP-1.8 packages | imports links its names and awaits enum cases and F10 |
 | WP-2.4 bindings | await needs general handlers and WP-5.1 replay |
 | WP-4.1 host | layout |

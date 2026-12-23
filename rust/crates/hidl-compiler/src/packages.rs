@@ -1,6 +1,8 @@
 use super::*;
+use crate::scopes::Names;
 use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 pub(crate) mod manifest;
 mod visibility;
@@ -26,12 +28,13 @@ pub struct Project {
     /// The first slot identifies the type. Parts follow canonical source order.
     pub parts: BTreeMap<Slot, Vec<Slot>>,
     pub members: BTreeMap<Slot, BTreeMap<String, Member>>,
+    /// The type that a part belongs to, for all parts but the first.
+    pub(crate) owners: BTreeMap<Slot, Slot>,
 }
 
 #[derive(Default)]
 pub(crate) struct Lookups {
     pub partial: BTreeMap<NodeId, Scope>,
-    pub inaccessible: BTreeMap<String, Diagnostic>,
     pub qualified: BTreeMap<NodeId, Qualified>,
 }
 
@@ -95,100 +98,359 @@ fn resolve_packages_inner<'a, 'p>(
     recover: bool,
     effects: &[&'static str],
 ) -> Result<Resolution<'a>, Vec<ManifestError>> {
-    let (manifests, input) = manifest::collect(inputs)?;
-    let valid_paths = input.iter().all(|(path, _, _)| path.is_some());
-    let (mut out, globals, _) = prepare(input, lookup);
-    let mut project = Project {
-        manifests,
-        ..Project::default()
-    };
-    if !out.errors.is_empty() && (!recover || !valid_paths) {
-        out.project = Some(project);
-        return Ok(finish(out));
-    }
-    let mut tree = Tree::new();
-    for (file, f) in out.files.iter().enumerate() {
-        let package = f.path.split_once('/').unwrap().0;
-        let root = &project.manifests[package].namespace;
-        let mut ns = None;
-        for &id in &f.ast.nodes[f.ast.root].children {
-            let n = &f.ast.nodes[id];
-            let site = Site { file, span: n.span };
-            match n.kind {
-                N::Namespace => {
-                    let Some(&child) = n.children.first() else {
-                        continue;
-                    };
-                    let path = shapes::spelling(f, f.ast.nodes[child].span);
-                    if ns.is_some() {
-                        out.errors
-                            .push(site.error("R003", "Duplicate file namespace"));
-                    } else if !ancestors(&path).any(|p| p == root) {
-                        out.errors
-                            .push(site.error("R002", format!("Namespace outside '{root}'")));
-                    } else {
-                        ns = Some(path);
-                    }
-                }
-                N::Import => out
-                    .errors
-                    .push(site.error("R001", "File imports require a standalone script")),
-                _ => {}
-            }
-        }
-        let ns = ns.unwrap_or_else(|| root.clone());
-        tree.entry(ns.clone()).or_default().files.push(file);
-        project.namespaces.push(ns);
-        project.packages.push(package.to_owned());
-    }
-    visibility::register(&mut out, &mut project, &mut tree, &globals);
-    let mut scopes = vec![];
-    for (file, local) in globals.iter().enumerate() {
-        scopes.push(link(&mut out, &project, &tree, file, local));
-    }
-    // A separate member scope keeps bare references valid across partial files.
-    // These slots are never added to the namespace's exports.
-    for (owner, parts) in project.parts.iter().filter(|(_, parts)| parts.len() > 1) {
-        let mut merged = Scope::new();
-        for (name, member) in &project.members[owner] {
-            let file = member.site.file;
-            let slots = &mut out.frames[file].slots;
-            merged.insert(
-                name.clone(),
-                Slot {
-                    frame: file,
-                    index: slots.len(),
-                },
-            );
-            slots.push(Binding {
-                name: name.clone(),
-                site: member.site,
-                node: member.node,
-                exported: false,
-                captured: false,
-                per_iteration: false,
-            });
-        }
-        for &slot in parts {
-            scopes[slot.frame]
-                .package
-                .as_mut()
-                .unwrap()
-                .partial
-                .insert(out.binding(slot).node, merged.clone());
-        }
-    }
-    out.groups = (0..out.files.len()).map(|i| vec![i]).collect();
-    out.effects = effects.to_vec();
-    walk::resolve_files(&mut out, scopes, effects);
-    initialization(&mut out);
-    visibility::check(&mut out, &project);
-    out.project = Some(project);
-    Ok(finish(out))
+    Linked::new(inputs, lookup, recover, effects).map(Linked::into_all)
 }
 
-fn denied(out: &Resolution<'_>, site: Site, slot: Slot) -> Diagnostic {
-    let b = out.binding(slot);
+/// The files of a project with what each declares, ready to resolve a single one.
+///
+/// To know what the names in a file mean takes the declarations of all files, but what is written inside of the
+/// others only here and there. So [`file`](Self::file) costs about the time of that file, where
+/// [`resolve_packages_cached_with_effects`] goes through the whole project.
+pub struct Linked<'a> {
+    /// Before the first request and between them only the declarations are in here.
+    out: Resolution<'a>,
+    project: Project,
+    globals: Vec<Scope>,
+    tree: Tree,
+    shared: Shared,
+    /// The members of types in parts, by file.
+    partial: BTreeMap<usize, BTreeMap<NodeId, Scope>>,
+    /// What is wrong with the syntax and the declarations.
+    errors: Vec<Diagnostic>,
+    /// How many slots each file has at its top.
+    slots: Vec<usize>,
+    state: State,
+}
+
+#[derive(PartialEq, Eq)]
+enum State {
+    /// Files can be resolved one by one.
+    Open,
+    /// The answer to every request is the whole project, which is not there yet.
+    Whole,
+    /// `out` is the answer to every request.
+    Done,
+}
+
+impl<'a> Linked<'a> {
+    /// For editors: declarations that the parser recovered are there, next to the errors.
+    pub fn for_editor<'p>(
+        inputs: &[Package<'_, 'a>],
+        lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
+        effects: &[&'static str],
+    ) -> Result<Self, Vec<ManifestError>> {
+        Self::new(inputs, lookup, true, effects)
+    }
+
+    fn new<'p>(
+        inputs: &[Package<'_, 'a>],
+        lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
+        recover: bool,
+        effects: &[&'static str],
+    ) -> Result<Self, Vec<ManifestError>> {
+        let (manifests, input) = manifest::collect(inputs)?;
+        let valid_paths = input.iter().all(|(path, _, _)| path.is_some());
+        let (mut out, globals, _) = prepare(input, lookup);
+        out.effects = effects.to_vec();
+        let mut linked = Self {
+            project: Project {
+                manifests,
+                ..Project::default()
+            },
+            out,
+            globals,
+            tree: Tree::new(),
+            shared: Shared::default(),
+            partial: BTreeMap::new(),
+            errors: vec![],
+            slots: vec![],
+            state: State::Open,
+        };
+        if !linked.out.errors.is_empty() && (!recover || !valid_paths) {
+            linked.out.project = Some(std::mem::take(&mut linked.project));
+            linked.out = finish(linked.out);
+            linked.state = State::Done;
+            return Ok(linked);
+        }
+        linked.namespaces();
+        visibility::register(
+            &mut linked.out,
+            &mut linked.project,
+            &mut linked.tree,
+            &linked.globals,
+        );
+        linked.parts();
+        linked.slots = linked.out.frames.iter().map(|f| f.slots.len()).collect();
+        linked.errors = std::mem::take(&mut linked.out.errors);
+        // What a worker may touch depends on everybody who calls it.
+        if linked.out.files.iter().any(isolation::works) {
+            linked.state = State::Whole;
+        }
+        Ok(linked)
+    }
+
+    /// All files, in the order of their paths. The place in this list is what [`file`](Self::file) wants.
+    pub fn files(&self) -> &[File<'a>] {
+        &self.out.files
+    }
+
+    /// The place of the file with this path, which starts with the name of its package.
+    pub fn position(&self, path: &str) -> Option<usize> {
+        self.out
+            .files
+            .binary_search_by(|f| f.path.as_str().cmp(path))
+            .ok()
+    }
+
+    /// What the whole resolution says about this file: its scope, references, frames, imports and errors. There
+    /// may be the same for some other files, which it needed to read. Errors in files it did not read are left out.
+    pub fn file(&mut self, file: usize) -> &Resolution<'a> {
+        if self.state == State::Open && !self.one(file) {
+            self.state = State::Whole;
+        }
+        if self.state == State::Whole {
+            self.all();
+        }
+        &self.out
+    }
+
+    fn into_all(mut self) -> Resolution<'a> {
+        if self.state != State::Done {
+            self.all();
+        }
+        self.out
+    }
+
+    fn all(&mut self) {
+        self.reset();
+        self.out.errors = std::mem::take(&mut self.errors);
+        let files = 0..self.out.files.len();
+        for file in files.clone() {
+            self.resolve(file);
+        }
+        self.out.groups = files.clone().map(|i| vec![i]).collect();
+        initialization(&mut self.out);
+        let read = files.clone().collect();
+        let (errors, _) = visibility::check(&self.out, &self.project, files, &read);
+        self.answer(errors);
+        self.state = State::Done;
+    }
+
+    /// Whether this file could be resolved alone.
+    fn one(&mut self, file: usize) -> bool {
+        self.reset();
+        self.out.part = Some(Part {
+            file,
+            read: BTreeSet::new(),
+            seen: BTreeSet::new(),
+        });
+        let mut todo = BTreeSet::from([file]);
+        let errors = loop {
+            for file in todo {
+                self.read(file);
+            }
+            let files = file..file + 1;
+            let read = &self.out.part.as_ref().unwrap().read;
+            let (errors, mut missing) = visibility::check(&self.out, &self.project, files, read);
+            missing.append(&mut shapes::examine(&self.out).1);
+            if missing.is_empty() {
+                break errors;
+            }
+            todo = missing;
+        };
+        let mut early = vec![];
+        let mut others = vec![];
+        for r in self.out.references.iter().filter(|r| r.site.file == file) {
+            if let Some(slot) = initializes(&self.out, r) {
+                if slot.frame == file {
+                    early.push(uninitialized(&self.out, r.site, slot));
+                } else {
+                    others.push(slot.frame);
+                }
+            }
+        }
+        if self.leads(others, file) {
+            return false;
+        }
+        let out = &mut self.out;
+        let seen = &out.part.as_ref().unwrap().seen;
+        let known = self.errors.iter().filter(|e| seen.contains(&e.site.file));
+        out.errors.extend(known.cloned());
+        out.errors.extend(early);
+        self.answer(errors);
+        true
+    }
+
+    /// Resolve a file for the sake of the one that was asked for, if it is not there yet.
+    fn read(&mut self, file: usize) {
+        if !self.out.part.as_mut().unwrap().read.insert(file) {
+            return;
+        }
+        let before = self.out.references.len();
+        self.resolve(file);
+        let seen = &mut self.out.part.as_mut().unwrap().seen;
+        seen.insert(file);
+        for r in &self.out.references[before..] {
+            if let Access::Global(slot) = r.access {
+                seen.insert(slot.frame);
+            }
+        }
+    }
+
+    /// Whether one of the files `from` needs the file `to`, directly or through others.
+    fn leads(&mut self, from: Vec<usize>, to: usize) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut todo = from;
+        while let Some(file) = todo.pop() {
+            if file == to {
+                return true;
+            }
+            if !seen.insert(file) {
+                continue;
+            }
+            self.read(file);
+            let imports = self.out.imports.iter().filter(|i| i.site.file == file);
+            todo.extend(imports.map(|i| i.target));
+            for r in self.out.references.iter().filter(|r| r.site.file == file) {
+                if let Access::Global(slot) = r.access {
+                    todo.push(slot.frame);
+                }
+            }
+        }
+        false
+    }
+
+    fn answer(&mut self, errors: Vec<Diagnostic>) {
+        let out = &mut self.out;
+        out.errors.extend(errors);
+        out.project = Some(std::mem::take(&mut self.project));
+        sort(out);
+    }
+
+    /// Back to the declarations.
+    fn reset(&mut self) {
+        let out = &mut self.out;
+        if let Some(project) = out.project.take() {
+            self.project = project;
+        }
+        if let Some(part) = out.part.take() {
+            for file in part.read {
+                out.file_scopes[file] = FileScope::default();
+                out.frames[file].slots.truncate(self.slots[file]);
+            }
+        }
+        out.frames.truncate(out.files.len());
+        out.imports.clear();
+        out.references.clear();
+        out.errors.clear();
+        out.deferred.clear();
+    }
+
+    fn resolve(&mut self, file: usize) {
+        let mut scope = link(
+            &mut self.out,
+            &self.project,
+            &self.tree,
+            &mut self.shared,
+            file,
+            &self.globals[file],
+        );
+        if let (Some(package), Some(partial)) = (&mut scope.package, self.partial.get(&file)) {
+            package.partial.clone_from(partial);
+        }
+        let effects = std::mem::take(&mut self.out.effects);
+        // The order of the files is looked at afterwards.
+        let mut pending = BTreeSet::new();
+        walk::resolve_file(
+            &mut self.out,
+            file,
+            scope,
+            &self.slots,
+            &mut pending,
+            &effects,
+        );
+        self.out.effects = effects;
+    }
+
+    fn namespaces(&mut self) {
+        let Self {
+            out, project, tree, ..
+        } = self;
+        for (file, f) in out.files.iter().enumerate() {
+            let package = f.path.split_once('/').unwrap().0;
+            let root = &project.manifests[package].namespace;
+            let mut ns = None;
+            for &id in &f.ast.nodes[f.ast.root].children {
+                let n = &f.ast.nodes[id];
+                let site = Site { file, span: n.span };
+                match n.kind {
+                    N::Namespace => {
+                        let Some(&child) = n.children.first() else {
+                            continue;
+                        };
+                        let path = shapes::spelling(f, f.ast.nodes[child].span);
+                        if ns.is_some() {
+                            out.errors
+                                .push(site.error("R003", "Duplicate file namespace"));
+                        } else if !ancestors(&path).any(|p| p == root) {
+                            out.errors
+                                .push(site.error("R002", format!("Namespace outside '{root}'")));
+                        } else {
+                            ns = Some(path);
+                        }
+                    }
+                    N::Import => out
+                        .errors
+                        .push(site.error("R001", "File imports require a standalone script")),
+                    _ => {}
+                }
+            }
+            let ns = ns.unwrap_or_else(|| root.clone());
+            if let Some(known) = tree.get_mut(&ns) {
+                known.files.push(file);
+            } else {
+                tree.entry(ns.clone()).or_default().files.push(file);
+            }
+            project.namespaces.push(ns);
+            project.packages.push(package.to_owned());
+        }
+    }
+
+    /// A separate member scope keeps bare references valid across partial files.
+    /// These slots are never added to the namespace's exports.
+    fn parts(&mut self) {
+        let Self { out, project, .. } = self;
+        for (owner, parts) in project.parts.iter().filter(|(_, parts)| parts.len() > 1) {
+            let mut merged = Scope::new();
+            for (name, member) in &project.members[owner] {
+                let file = member.site.file;
+                let slots = &mut out.frames[file].slots;
+                merged.insert(
+                    name.clone(),
+                    Slot {
+                        frame: file,
+                        index: slots.len(),
+                    },
+                );
+                slots.push(Binding {
+                    name: name.clone(),
+                    site: member.site,
+                    node: member.node,
+                    exported: false,
+                    captured: false,
+                    per_iteration: false,
+                });
+            }
+            for &slot in parts {
+                let node = out.binding(slot).node;
+                let scopes = self.partial.entry(slot.frame).or_default();
+                scopes.insert(node, merged.clone());
+            }
+        }
+    }
+}
+
+pub(crate) fn denied(site: Site, b: &Binding) -> Diagnostic {
     let mut err = site.error("R002", format!("Inaccessible declaration '{}'", b.name));
     err.related.push(b.site);
     err
@@ -202,36 +464,64 @@ fn accessible(p: &Project, file: usize, slot: Slot) -> bool {
     }
 }
 
-type Choices = BTreeMap<String, BTreeSet<Slot>>;
+/// What the files of one package have in common.
+#[derive(Default)]
+struct Shared {
+    /// By namespace and package.
+    names: BTreeMap<String, BTreeMap<String, Arc<Names>>>,
+    /// By package, the paths of all namespaces it sees, and of what is around them.
+    prefixes: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Shared {
+    fn names(&mut self, p: &Project, package: &str, path: &str, ns: &Namespace) -> Arc<Names> {
+        if let Some(names) = self.names.get(path).and_then(|by| by.get(package)) {
+            return names.clone();
+        }
+        let sees = |slot: &Slot| match p.visibility[slot] {
+            Visibility::Private => false,
+            Visibility::Internal => p.packages[slot.frame] == package,
+            Visibility::Public => true,
+        };
+        let (visible, hidden) = ns
+            .names
+            .iter()
+            .map(|(name, &slot)| (name.clone(), slot))
+            .partition(|(_, s)| sees(s));
+        let names = Arc::new(Names { visible, hidden });
+        let by = self.names.entry(path.to_owned()).or_default();
+        by.insert(package.to_owned(), names.clone());
+        names
+    }
+}
 
 fn link(
     out: &mut Resolution<'_>,
     p: &Project,
     tree: &Tree,
+    shared: &mut Shared,
     file: usize,
     local: &Scope,
 ) -> graph::LinkedScope {
     let f = &out.files[file];
-    let manifest = &p.manifests[&p.packages[file]];
+    let package = p.packages[file].as_str();
+    let manifest = &p.manifests[package];
     let visible = |ns: &&Namespace| {
         ns.files.first().is_some_and(|&i| {
-            p.packages[file] == p.packages[i] || manifest.dependencies.contains_key(&p.packages[i])
+            p.packages[i] == package || manifest.dependencies.contains_key(&p.packages[i])
         })
     };
-    let mut pkg = Lookups::default();
-    let mut scope = Scope::new();
+    let own = &tree[&p.namespaces[file]];
+    let mut scope = FileScope {
+        // Partial declarations use a single canonical identity in every part.
+        own: local
+            .iter()
+            .map(|(name, &slot)| (name.clone(), own.names.get(name).copied().unwrap_or(slot)))
+            .collect(),
+        namespace: Some(shared.names(p, package, &p.namespaces[file], own)),
+        ..FileScope::default()
+    };
     let mut invalid = BTreeSet::new();
-    let mut explicit = Choices::new();
-    let mut wildcard = Choices::new();
-    let mut current = Choices::new();
-    let mut hidden = Scope::new();
-    for (name, &slot) in &tree[&p.namespaces[file]].names {
-        if accessible(p, file, slot) {
-            current.entry(name.clone()).or_default().insert(slot);
-        } else {
-            hidden.insert(name.clone(), slot);
-        }
-    }
     for &id in &f.ast.nodes[f.ast.root].children {
         let n = &f.ast.nodes[id];
         if n.kind != N::Using {
@@ -243,7 +533,7 @@ fn link(
         let span = f.ast.nodes[child].span;
         let path = shapes::spelling(f, span);
         let site = Site { file, span };
-        let Some(ns) = tree.get(&path).filter(visible) else {
+        let Some((path, ns)) = tree.get_key_value(&path).filter(|(_, ns)| visible(ns)) else {
             out.errors.push(names::unknown(
                 site,
                 &path,
@@ -254,13 +544,7 @@ fn link(
             continue;
         };
         if n.children.len() == 1 {
-            for (name, &slot) in &ns.names {
-                if accessible(p, file, slot) {
-                    wildcard.entry(name.clone()).or_default().insert(slot);
-                } else {
-                    hidden.insert(name.clone(), slot);
-                }
-            }
+            scope.used.push(shared.names(p, package, path, ns));
             for &target in &ns.files {
                 if target != file {
                     out.imports.push(Import {
@@ -277,7 +561,7 @@ fn link(
                 let at = Site { file, span };
                 match ns.names.get(name) {
                     Some(&slot) if accessible(p, file, slot) => {
-                        explicit.entry(name.into()).or_default().insert(slot);
+                        scope.selected.entry(name.into()).or_default().insert(slot);
                         if slot.frame != file {
                             out.imports.push(Import {
                                 site: at,
@@ -289,7 +573,7 @@ fn link(
                     other => {
                         invalid.insert(name.to_owned());
                         out.errors.push(if let Some(&s) = other {
-                            denied(out, at, s)
+                            denied(at, out.binding(s))
                         } else {
                             names::unknown(at, name, ns.names.keys().map(String::as_str))
                         });
@@ -298,44 +582,14 @@ fn link(
             }
         }
     }
-    for (key, target) in hidden {
-        if !invalid.contains(&key) {
-            pkg.inaccessible
-                .insert(key, denied(out, out.binding(target).site, target));
-        }
+    if !shared.prefixes.contains_key(package) {
+        let seen = tree.iter().filter(|(_, ns)| visible(ns));
+        let paths = seen.flat_map(|(path, _)| ancestors(path).map(str::to_owned));
+        shared.prefixes.insert(package.to_owned(), paths.collect());
     }
-    for level in [wildcard, explicit, current] {
-        for (name, slots) in level {
-            if slots.len() == 1 {
-                pkg.inaccessible.remove(&name);
-                scope.insert(name, *slots.first().unwrap());
-            } else {
-                scope.remove(&name);
-                let related: Vec<_> = slots.iter().map(|&s| out.binding(s).site).collect();
-                let mut e = related[0].error("R001", format!("Ambiguous name '{name}'"));
-                e.related = related;
-                pkg.inaccessible.insert(name, e);
-            }
-        }
-    }
-    for (name, &slot) in local {
-        // Partial declarations use a single canonical identity in every part.
-        scope.insert(
-            name.clone(),
-            tree[&p.namespaces[file]]
-                .names
-                .get(name)
-                .copied()
-                .unwrap_or(slot),
-        );
-    }
-    let mut prefixes = BTreeSet::new();
-    for (path, ns) in tree {
-        if visible(&ns) {
-            prefixes.extend(ancestors(path));
-        }
-    }
-    qualify(out, p, file, tree, &prefixes, &mut pkg);
+    let prefixes = &shared.prefixes[package];
+    let mut pkg = Lookups::default();
+    qualify(out, p, file, tree, prefixes, &mut pkg);
     graph::LinkedScope {
         names: scope,
         invalid,
@@ -348,7 +602,7 @@ fn qualify(
     p: &Project,
     file: usize,
     tree: &Tree,
-    prefixes: &BTreeSet<&str>,
+    prefixes: &BTreeSet<String>,
     pkg: &mut Lookups,
 ) {
     let f = &out.files[file];
@@ -381,7 +635,7 @@ fn qualify(
                     let at = Site { file, span: part };
                     let result = match ns.and_then(|s| s.names.get(key)) {
                         Some(&slot) if accessible(p, file, slot) => Ok(slot),
-                        Some(&slot) => Err(denied(out, at, slot)),
+                        Some(&slot) => Err(denied(at, out.binding(slot))),
                         None => Err(names::unknown(
                             at,
                             key,
@@ -406,6 +660,27 @@ fn qualify(
             }
         }
     }
+}
+
+/// The variable that has to have its value before this is read while the file starts.
+fn initializes(out: &Resolution<'_>, r: &Reference) -> Option<Slot> {
+    let Access::Global(slot) = r.access else {
+        return None;
+    };
+    let file = r.site.file;
+    let n = &out.files[slot.frame].ast.nodes[out.binding(slot).node];
+    let late = file == slot.frame && r.site.span.start >= n.span.end;
+    (r.frame == file && names::variable(n.kind) && !late).then_some(slot)
+}
+
+fn uninitialized(out: &Resolution<'_>, site: Site, slot: Slot) -> Diagnostic {
+    let b = out.binding(slot);
+    let mut e = site.error(
+        "R004",
+        format!("Read of '{}' before initialization", b.name),
+    );
+    e.related.push(b.site);
+    e
 }
 
 fn initialization(out: &mut Resolution<'_>) {
@@ -433,23 +708,13 @@ fn initialization(out: &mut Resolution<'_>) {
         order[i] = pos;
     }
     for r in &out.references {
-        let Access::Global(slot) = r.access else {
+        let file = r.site.file;
+        let Some(slot) = initializes(out, r).filter(|slot| order[slot.frame] >= order[file]) else {
             continue;
         };
-        let file = r.site.file;
-        if r.frame != file || order[slot.frame] < order[file] {
-            continue;
-        }
-        let b = out.binding(slot);
-        let n = &out.files[slot.frame].ast.nodes[b.node];
-        if !names::variable(n.kind) || (file == slot.frame && r.site.span.start >= n.span.end) {
-            continue;
-        }
-        let mut e = r.site.error(
-            "R004",
-            format!("Read of '{}' before initialization", b.name),
-        );
+        let mut e = uninitialized(out, r.site, slot);
         if file != slot.frame {
+            let place = e.related.pop();
             e.related.push(edges[&(file, slot.frame)]);
             let mut todo = VecDeque::from([slot.frame]);
             let mut via = BTreeMap::new();
@@ -473,8 +738,8 @@ fn initialization(out: &mut Resolution<'_>) {
                 i = s.file;
             }
             e.related.extend(chain.into_iter().rev());
+            e.related.extend(place);
         }
-        e.related.push(b.site);
         out.errors.push(e);
     }
 }

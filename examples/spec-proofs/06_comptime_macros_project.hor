@@ -24,7 +24,7 @@ comptime {
 }
 
 // Conditional compilation over any compile-time expression (WP-2.9, SD10)
-@if(config.trace)
+@if (config.trace)
 func trace_log(msg: text) {
     // Only compiled when `-D trace=true`
     let _ = msg;
@@ -61,7 +61,7 @@ macro func check_positive(e: Syntax.Expr): Syntax.Expr {
 // Opt-in runtime reflection via @reflect + annotation macro usage
 @reflect
 @inspector
-shape SampleConfig {
+struct SampleConfig {
     /// Maximum entities per world
     max_entities: int = 1024,
 }

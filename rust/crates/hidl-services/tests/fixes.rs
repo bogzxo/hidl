@@ -53,5 +53,33 @@ fn only_a_file_of_the_old_language_is_offered_the_migration() {
     assert!(is_offered(
         "func go() { for (let a in [1]) { println(a); } }"
     ));
-    assert!(is_offered("shape Item { value: number }"));
+    assert!(is_offered("struct Item { value: number }"));
+}
+
+#[test]
+fn what_the_parser_can_put_right_is_a_fix() {
+    for (path, source, expected) in [
+        (
+            "a.scene.hor",
+            "scene 2d\nentity A {\n  at: (0, 1)\n  tag: b\n}\n",
+            "scene 2d\nentity A {\n  at: (0, 1),\n  tag: b\n}\n",
+        ),
+        ("a.hor", "shape A { a: int }\n", "struct A { a: int }\n"),
+        (
+            "b.hor",
+            "let a = 1\n\nlet b = 2;\n",
+            "let a = 1;\n\nlet b = 2;\n",
+        ),
+    ] {
+        let mut app = Analysis::default();
+        app.set_file(path, source).unwrap();
+        let found = app.diagnostics(path).unwrap();
+        let actions = app.code_actions(path, found[0].location.range).unwrap();
+        let edit = &actions[0].edit.changes[path][0];
+        let mut lines: Vec<_> = source.lines().map(str::to_owned).collect();
+        let (start, end) = (edit.range.start, edit.range.end);
+        assert_eq!(start.line, end.line);
+        lines[start.line].replace_range(start.character..end.character, &edit.new_text);
+        assert_eq!(lines.join("\n") + "\n", expected);
+    }
 }

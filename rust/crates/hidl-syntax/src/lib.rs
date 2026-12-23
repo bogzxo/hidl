@@ -1,10 +1,13 @@
 #![doc = include_str!("../../../../docs/agent/language/syntax.md")]
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
 pub mod formatter;
+pub mod layouts;
 mod lexer;
 pub use formatter::format;
 mod parser;
+mod tree;
 pub use lexer::{Document, EditError, RelexStats, lex};
+pub use tree::{Tree, parse_document};
 
 /// Half-open byte offsets in the original source, including any BOM.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -50,6 +53,11 @@ pub fn unquote(raw: &str) -> Option<String> {
 
 /// A name as it is meant. Scenes and prefabs can write theirs in quotes.
 pub fn spoken(name: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(inside) = name.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        && !inside.contains('\\')
+    {
+        return inside.into();
+    }
     unquote(name).map_or(name.into(), Into::into)
 }
 
@@ -104,11 +112,23 @@ pub struct Diagnostic {
     pub opener: Option<Span>,
     /// First malformed part of an L002 literal, or a missing digit's insertion point.
     pub offending: Option<Span>,
+    /// The text that belongs in the place of `span`.
     pub insert: Option<&'static str>,
 }
 impl Diagnostic {
     pub fn related(&self) -> impl Iterator<Item = Span> {
         self.opener.into_iter().chain(self.offending)
+    }
+
+    /// What puts it right, and the text that goes in the place of `span`.
+    pub fn fix(&self) -> Option<(String, &'static str)> {
+        let text = self.insert?;
+        let title = match (text, self.span.start == self.span.end) {
+            ("", _) => "Remove it".into(),
+            (_, true) => format!("Insert '{text}'"),
+            _ => format!("Change to '{text}'"),
+        };
+        Some((title, text))
     }
 
     pub(crate) fn new(code: &'static str, span: Span, message: impl Into<String>) -> Self {
@@ -278,8 +298,11 @@ pub struct Node {
     pub span: Span,
     pub name: Option<Span>,
     pub operator: Option<Span>,
-    pub children: Vec<NodeId>,
+    pub children: Children,
 }
+
+/// Most nodes have two children at most, and those need no list of their own.
+pub type Children = smallvec::SmallVec<[NodeId; 2]>;
 
 /// Post-order arena. Even very long operator chains drop without recursion.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -327,15 +350,24 @@ impl Ast {
         )
     }
 
-    /// Adjacent leading documentation, when parsed with trivia. The node
+    /// Adjacent leading documentation, also when parsed without trivia. The node
     /// starts at its first annotation, so attributes need no special scan.
     pub fn documentation(&self, id: NodeId, src: &str) -> Option<String> {
         let start = self.nodes.get(id)?.span.start;
         let before = self.tokens.partition_point(|t| t.span.end <= start);
+        let last = self.tokens[..before].iter().rfind(|t| !t.kind.is_trivia());
+        // Between two tokens there is nothing but blanks and comments.
+        let gap = src.get(last.map_or(0, |t| t.span.end)..start)?;
+        if !gap.contains("///") {
+            return None;
+        }
         let mut lines = Vec::new();
         let mut breaks = 0;
-        for t in self.tokens[..before].iter().rev() {
-            let text = t.span.text(src)?;
+        let with_trivia = ParseOptions {
+            retain_trivia: true,
+        };
+        for t in lex(gap, with_trivia).tokens.iter().rev() {
+            let text = t.span.text(gap)?;
             match t.kind {
                 TokenKind::Whitespace => {
                     breaks += text.matches(['\n', '\r']).count() - text.matches("\r\n").count();
@@ -348,6 +380,7 @@ impl Ast {
                     lines.push(doc.strip_prefix(' ').unwrap_or(doc));
                     breaks = 0;
                 }
+                TokenKind::Eof => {}
                 _ => break,
             }
         }
@@ -357,12 +390,17 @@ impl Ast {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParseResult {
-    pub ast: Ast,
+    /// Shared, because a compiler and an editor both hold on to it.
+    pub ast: std::sync::Arc<Ast>,
     pub errors: Vec<Diagnostic>,
 }
 
 pub fn parse(src: &str, opts: ParseOptions) -> ParseResult {
-    parser::parse(src, lex(src, opts), opts.retain_trivia)
+    parser::parse(
+        src,
+        lexer::scan(src, opts.retain_trivia),
+        opts.retain_trivia,
+    )
 }
 
 /// Reject ill-formed bytes at the boundary without changing the source coordinates.
@@ -373,9 +411,10 @@ pub fn parse_bytes(src: &[u8], opts: ParseOptions) -> ParseResult {
             let start = err.valid_up_to();
             let end = err.error_len().map_or(src.len(), |n| start + n);
             let mut result = parse("", opts);
-            result.ast.clean = false;
-            result.ast.tokens[0].span = Span::new(src.len(), src.len());
-            result.ast.nodes[result.ast.root].span = Span::new(0, src.len());
+            let ast = std::sync::Arc::make_mut(&mut result.ast);
+            ast.clean = false;
+            ast.tokens[0].span = Span::new(src.len(), src.len());
+            ast.nodes[ast.root].span = Span::new(0, src.len());
             result.errors.push(Diagnostic::new(
                 "L001",
                 Span::new(start, end),

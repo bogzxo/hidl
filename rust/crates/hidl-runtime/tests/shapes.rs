@@ -19,7 +19,7 @@ fn load(source: &str, p: Profile) -> Vm {
 #[test]
 fn layered_records_merge_supplied_keys_before_defaults() {
     let src = r#"
-    shape Settings {anchor:int=1, pivot:int=this.anchor, name:text?, tags:list<int> = [1], ...}
+    struct Settings {anchor:int=1, pivot:int=this.anchor, name:text?, tags:list<int> = [1], ...}
     let a=Settings{anchor:3,name:"A",owner:true,tags:[2,3]};
     let b=Settings{name:null};
     let c=Settings{anchor:9};
@@ -49,7 +49,7 @@ fn layered_records_merge_supplied_keys_before_defaults() {
         try_compile(
             &[Module {
                 path: "incompatible.hor",
-                source: "shape A{x:int} shape B{x:int} let c=layer(A{x:1},B{x:2});"
+                source: "struct A{x:int} struct B{x:int} let c=layer(A{x:1},B{x:2});"
             }],
             Profile::Debug
         )
@@ -60,7 +60,7 @@ fn layered_records_merge_supplied_keys_before_defaults() {
 #[test]
 fn defaults_observe_explicit_values_without_aliases_or_reordering() {
     let src = r#"
-    shape Panel {pivot:int=this.anchor,anchor:int=4,label:text?,tags:list<int> = [1],bold:bool=false,...}
+    struct Panel {pivot:int=this.anchor,anchor:int=4,label:text?,tags:list<int> = [1],bold:bool=false,...}
     let p=Panel {extra:true,anchor:7,bold};
     let q:Panel={};
     let r=Panel{};
@@ -102,7 +102,7 @@ fn defaults_observe_explicit_values_without_aliases_or_reordering() {
 #[test]
 fn equality_uses_record_identity_and_values() {
     let vm = load(
-        "shape P{x:int=1,y:int=2} shape Q{x:int=1,y:int=2} let a=P{x:1}==P{y:2};let b=P{}!=Q{};let c=P{}!=P{y:4};",
+        "struct P{x:int=1,y:int=2} struct Q{x:int=1,y:int=2} let a=P{x:1}==P{y:2};let b=P{}!=Q{};let c=P{}!=P{y:4};",
         Profile::Debug,
     );
     for i in 0..3 {
@@ -113,7 +113,7 @@ fn equality_uses_record_identity_and_values() {
 #[test]
 fn explicit_null_suppresses_default() {
     let vm = load(
-        "shape P{x:int,y:int=this.x+1,tag:text?=\"hi\"} let p=P{x:1,tag:null};",
+        "struct P{x:int,y:int=this.x+1,tag:text?=\"hi\"} let p=P{x:1,tag:null};",
         Profile::Debug,
     );
     let Value::Object(p) = vm.global(Global(0)).unwrap() else {
@@ -128,7 +128,7 @@ fn imports_keep_the_declaration_scope() {
     let modules = [
         Module {
             path: "lib.hor",
-            source: "private let base=3;shape Panel{pivot:int=this.anchor+base,anchor:int=2}",
+            source: "private let base=3;struct Panel{pivot:int=this.anchor+base,anchor:int=2}",
         },
         Module {
             path: "main.hor",
@@ -152,7 +152,7 @@ fn dynamic_inputs_are_checked_before_publication() {
     for p in [Profile::Debug, Profile::Dev, Profile::Release] {
         for bad in [Value::Int(6), Value::Bool(true)] {
             let mut vm = load(
-                "shape P{@range(1,5) x:int} func build(n:dynamic):dynamic=>P{x:n};",
+                "struct P{@range(1,5) x:int} func build(n:dynamic):dynamic=>P{x:n};",
                 p,
             );
             let id = vm.program().lookup("main.hor", "build").unwrap();
@@ -177,14 +177,14 @@ fn dynamic_inputs_are_checked_before_publication() {
 #[test]
 fn nested_records_collections_and_table_defaults() {
     let src = r#"
-    shape Move {
+    struct Move {
         phase:Phase={start:2},
         cancel:int=this.phase.start,
         steps:list<Phase>=[{start:3}],
         actions:map<text,Phase>={jab:{start:4}},
         next:Move?,
     }
-    shape Phase {start:int, end:int=this.start+1}
+    struct Phase {start:int, end:int=this.start+1}
     let rows:list<Phase> = table { | start | | 1 | | 5 | };
     let first=Move{};
     let again=Move{next:first};
@@ -215,8 +215,8 @@ fn nested_records_collections_and_table_defaults() {
 #[test]
 fn nominal_alias_guards_survive_calls_and_collection() {
     let src = r#"
-    shape A {name:text="a"}
-    shape B {name:text="a"}
+    struct A {name:text="a"}
+    struct B {name:text="a"}
     let xs:list<A> = table{|name| |"x"|};
     let by_name:map<text,A>={one:A{}};
     let good=A{};
@@ -260,8 +260,8 @@ fn nominal_alias_guards_survive_calls_and_collection() {
 #[test]
 fn dynamic_materialization_keeps_order_and_checks_nested_inputs() {
     let src = r#"
- shape Phase{end:int=this.start+1,@range(0,10) start:int=2,tag:text?,...}
- shape Item{phase:Phase,title:text}
+ struct Phase{end:int=this.start+1,@range(0,10) start:int=2,tag:text?,...}
+ struct Item{phase:Phase,title:text}
  func adapt(raw:dynamic):Item=>raw;
  let source=new {title:"jab",phase:new {bonus:true,start:4}};
  let a=adapt(source);
@@ -305,7 +305,7 @@ fn dynamic_materialization_keeps_order_and_checks_nested_inputs() {
 
 #[test]
 fn invalid_dynamic_candidates_never_publish_a_record() {
-    let src = r#"shape P{@range(1,4) x:int,n:text?} func adapt(raw:dynamic):P=>raw;
+    let src = r#"struct P{@range(1,4) x:int,n:text?} func adapt(raw:dynamic):P=>raw;
  let unknown=new {x:2,other:0};let wrong=new {x:true};let missing=new {};let high=new {x:5};let bad_note=new {x:2,n:42};"#;
     for index in 0..5 {
         let mut vm = load(src, Profile::Debug);
@@ -321,7 +321,7 @@ fn invalid_dynamic_candidates_never_publish_a_record() {
 #[test]
 fn shallow_copies_recheck_but_do_not_recompute_stored_fields() {
     let vm = load(
-        r#"shape Panel{pivot:int=this.anchor,anchor:int=1,tags:list<int>=[1],...}
+        r#"struct Panel{pivot:int=this.anchor,anchor:int=1,tags:list<int>=[1],...}
    let base=Panel{extra:true,anchor:5};
    let changed=base with {anchor:9};
    let spread=Panel{...new {anchor:4,extra:true},anchor:6};
@@ -349,7 +349,7 @@ fn move_catalog_checks_one_fresh_default_per_instance_in_declaration_scope() {
     let source = r#"
       var count=0;
       func next():int {count+=1; count}
-      shape Move {
+      struct Move {
         phases:map<text,Phase>,
         @range(0,100) priority:int=10,
         cancellable:bool=false,
@@ -357,7 +357,7 @@ fn move_catalog_checks_one_fresh_default_per_instance_in_declaration_scope() {
         ...
       }
       /// One phase of a move
-      shape Phase {
+      struct Phase {
         animation:text,
         cancel:int=this.commit,
         commit:int=next(),
@@ -396,11 +396,11 @@ fn typed_replacement_and_checked_conversion_keep_identity_across_modules() {
     let modules = [
         Module {
             path: "a.hor",
-            source: "shape P{x:int=1} func make():P=>P{};",
+            source: "struct P{x:int=1} func make():P=>P{};",
         },
         Module {
             path: "b.hor",
-            source: r#"import { make } from "a.hor"; shape P{x:int=1} var p:P={}; func replace(x:dynamic){p=x;} let foreign=make();"#,
+            source: r#"import { make } from "a.hor"; struct P{x:int=1} var p:P={}; func replace(x:dynamic){p=x;} let foreign=make();"#,
         },
     ];
     let mut vm = Vm::load(try_compile(&modules, Profile::Debug).unwrap()).unwrap();

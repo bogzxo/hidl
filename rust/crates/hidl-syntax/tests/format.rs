@@ -80,7 +80,7 @@ fn canonical_comments_types_interpolation_and_control_flow() {
     let src = "\u{feff}/// Count\r\n@range(0,4)\r\nfunc count(xs:list<int>,a:int):int{let s=$\"x:{a+1}\";// keep\r\nif(a>0){return -a;}else{return xs[^1];}}";
     assert_eq!(
         check("function", src),
-        "\u{feff}/// Count\n@range(0, 4) func count(xs: list<int>, a: int): int {\n    let s = $\"x:{a+1}\"; // keep\n    if (a > 0) {\n        return -a;\n    } else {\n        return xs[^1];\n    }\n}\n"
+        "\u{feff}/// Count\n@range(0, 4)\nfunc count(xs: list<int>, a: int): int {\n    let s = $\"x:{a+1}\"; // keep\n    if (a > 0) { return -a; } else { return xs[^1]; }\n}\n"
     );
     assert_eq!(
         check("separate", "/// next\n\nlet x=1;"),
@@ -102,12 +102,117 @@ fn canonical_comments_types_interpolation_and_control_flow() {
     assert_eq!(check("empty", "   "), "");
 }
 
+/// What the author put on lines of its own stays there.
+#[test]
+fn empty_lines_and_lists_over_several_lines_stay() {
+    let source = r#"namespace A;
+import { a,
+  b } from "x";
+
+
+let one = 1;
+
+// note
+let grid: list<int> = [
+  0, 1, 2,
+
+    3, 4, 5
+];
+let sum = grid.map((x) => x + 1)
+  .filter((x) => {
+     x > 2 })
+  .len();
+enum Mood { calm, angry }
+enum Long {
+  calm, angry(how: int)
+}
+class A(h: int) { var hp: int = h; func a(): int { this.hp }
+
+  @export
+  func b() { return; } }
+func f(a: int,
+   b: Foe?): int {
+
+  if (a > 1
+     && b != null) return 3;
+  let p = P { x: 1.0, y: 2.0 };
+  let q = P {
+     x: 1.0, // first
+     y: 2.0 };
+  call(a, {
+    x: 1
+  });
+  let s = a > 1
+    ? 2
+    : -3;
+  foo(
+    a, // one
+    -b
+  );
+
+}
+"#;
+    let expected = r#"namespace A;
+import {
+    a,
+    b,
+} from "x";
+
+let one = 1;
+
+// note
+let grid: list<int> = [
+    0, 1, 2,
+
+    3, 4, 5,
+];
+let sum = grid.map((x) => x + 1)
+    .filter((x) => {
+        x > 2
+    })
+    .len();
+enum Mood { calm, angry }
+enum Long {
+    calm,
+    angry(how: int),
+}
+class A(h: int) {
+    var hp: int = h;
+    func a(): int { this.hp }
+
+    @export
+    func b() { return; }
+}
+func f(a: int,
+    b: Foe?): int {
+    if (a > 1
+        && b != null) return 3;
+    let p = P { x: 1.0, y: 2.0 };
+    let q = P {
+        x: 1.0, // first
+        y: 2.0,
+    };
+    call(a, {
+        x: 1,
+    });
+    let s = a > 1
+        ? 2
+        : -3;
+    foo(
+        a, // one
+        -b
+    );
+}
+"#;
+    assert_eq!(check("lines", source), expected);
+}
+
 #[test]
 fn structure_and_declarations() {
-    let src = "shape Pair<A,B>{/// trailing\n first:A,\n/// second\nsecond:B,}let x=Pair{first:1,second:2};";
+    let src = "struct Pair<A,B>{/// trailing\n first:A,\n/// second\nsecond:B,}let x=Pair{first:1,second:2};";
     assert_eq!(
         check("shape", src),
-        "shape Pair<A, B> { /// trailing\n    first: A,\n    /// second\n    second: B,\n}\nlet x = Pair {\n    first: 1,\n    second: 2\n};\n"
+        "struct Pair<A, B> { /// trailing\n    first: A,\n    /// second\n    second: B,\n}\nlet x = Pair { first: 1, second: 2 };\n"
     );
     assert_eq!(
         check("table", "let t=table{|a|b||1|2|};"),
@@ -159,7 +264,7 @@ fn corpus() {
             }
         }
     }
-    assert_eq!(count, 103);
+    assert_eq!(count, 104);
     check(
         "library",
         &fs::read_to_string(harness.join("support/library.hor")).unwrap(),
@@ -167,16 +272,31 @@ fn corpus() {
 }
 
 #[test]
-fn world_documents_without_commas_stay_formatted() {
-    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . at :(1,0,0)\n remove  \"Old Hat\" }";
-    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" {\n    at: (0, 1, 0)\n}\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0)\n    remove \"Old Hat\"\n}\n";
+fn scenes_and_prefabs_get_a_comma_after_every_entry() {
+    let source = "scene 3d\nentity Hero:\"prefabs/player.prefab.hor\"{at:(0,1,0)}\nentity  \"My Thing\"{ \"Left Arm\" . at :(1,0,0),\n remove  \"Old Hat\" }";
+    let expected = "scene 3d\nentity Hero: \"prefabs/player.prefab.hor\" { at: (0, 1, 0) }\nentity \"My Thing\" {\n    \"Left Arm\".at: (1, 0, 0),\n    remove \"Old Hat\",\n}\n";
     assert_eq!(check("quoted names", source), expected);
 
-    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0) tag: x\n  B b { shape: box size: (1, 2, 1) }\n  b.mass: 2 }";
+    let source = "prefab 2d\nnamespace  game.player ;\nentity Hero{at:(0,1)}";
+    let expected = "prefab 2d\nnamespace game.player;\nentity Hero { at: (0, 1) }\n";
+    assert_eq!(check("namespace", source), expected);
+
+    // Children are neighbours like all others, entities beside each other in no brackets are declarations.
+    let source = "prefab 3d\nentity A : prefabs.b { at: (0, 1, 0), tag: x,\n  B b { shape: box, size: (1, 2, 1) },\n  entity C {},\n  b.mass: 2,\n b.more: { of: 1 } } entity D {}";
     let once = check("world", source);
+    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0),\n    tag: x,\n    B b {\n        shape: box,\n        size: (1, 2, 1),\n    },\n    entity C {},\n    b.mass: 2,\n    b.more: { of: 1 },\n}\nentity D {}\n";
+    assert_eq!(once, expected);
     assert_eq!(once, check("world twice", &once));
     let kinds = |s: &str| parse(s, FULL).ast.nodes.iter().map(|n| n.kind).collect::<Vec<_>>();
     assert_eq!(kinds(source), kinds(&once));
-    let expected = "prefab 3d\nentity A: prefabs.b {\n    at: (0, 1, 0)\n    tag: x\n    B b {\n        shape: box\n        size: (1, 2, 1)\n    }\n    b.mass: 2\n}\n";
-    assert_eq!(once, expected);
 }
+
+#[test]
+fn comments_and_empty_lines_of_a_scene_stay() {
+    let source = "// The first level.\n\nscene 2d\n\n\n/// Who plays.\nentity Hero {\n\n  at: (0, 1), // on the floor\n  // Behind everything.\n  layer: back /* for now */, tag: player,\n\n  Body body { a: 1 }\n  // Nothing more.\n}\n\n// The end.\n";
+    let expected = "// The first level.\n\nscene 2d\n\n/// Who plays.\nentity Hero {\n    at: (0, 1), // on the floor\n    // Behind everything.\n    layer: back, /* for now */\n    tag: player,\n\n    Body body { a: 1 },\n    // Nothing more.\n}\n\n// The end.\n";
+    let once = check("comments", source);
+    assert_eq!(once, expected);
+    assert_eq!(once, check("comments twice", &once));
+}
+

@@ -20,7 +20,7 @@ assert_eq!(mir::parse(&printed).unwrap(), module);
 ## Boundaries
 
 I7 retains the source site on MIR and emitted code. I9 covers parameter
-binding, returns, stores, captured cells, casts, shape materialization
+binding, returns, stores, captured cells, casts, struct materialization
 and collection mutation. A dynamic value crossing a typed boundary runs
 `GuardType` or the boolean specialization. A collection keeps its contract
 against the full generational handle. Push and indexed writes check this
@@ -38,7 +38,7 @@ type contradictions. Report the original source slice when showing a fix.
 
 A file under `typing: checked` or `strict` without a `loose;` header checks
 `list<T>` while it compiles. `T` is one of `int`, `f32`, `float`, `bool`,
-`text`, a unit, `vec2`, `vec3`, `vec4`, a shape, an enum or a sealed class.
+`text`, a unit, `vec2`, `vec3`, `vec4`, a struct, an enum or a sealed class.
 The type follows the list through variables, fields, parameters, results,
 literals, `xs[i]`, `xs[^i]`, `xs[i] = v`, `xs[i] += v`, `push`, `pop`, `len`,
 `filter` and both forms of `for`. A value of another type is T010, reported at
@@ -70,11 +70,11 @@ In the same files a member that the type of its receiver does not have is
 T010, reported at the name, with a suggestion where there is a close one:
 `list<int> has no member 'remove_at'. Did you mean 'remove'?` Without this
 check the access would fault with V004 when the line runs. It covers `list<T>`,
-text, `Buffer<T>`, tasks, vectors, tuples, shapes, enums and sealed classes,
+text, `Buffer<T>`, tasks, vectors, tuples, structs, enums and sealed classes,
 and assignments as well as reads.
 
 A name is accepted when the type does not say everything the value has:
-`dynamic`, maps, frozen values, open shapes, behaviours, and classes that are
+`dynamic`, maps, frozen values, open structs, behaviours, and classes that are
 open, abstract or have a base.
 
 ## Awaiting a time
@@ -123,7 +123,7 @@ Run `cargo test --locked -p hidl-runtime --test types` and repeat with
 [conformance](conformance.md) for the pending inventory.
 
 This implementation covers scalar and flat tuple annotations, typed
-collections and data shapes. General inference and field specialization
+collections and data structs. General inference and field specialization
 belong to WP-6.2, nominal declarations to WP-6.5 and typing modes and
 flow narrowing to WP-6.6. General constant evaluation belongs to WP-2.8.
 The type pass does not establish a VM timing win, remote CI or final

@@ -216,7 +216,7 @@ impl Vm {
         // The registers are only read here, so lend them out of `self`.
         let regs = std::mem::take(&mut self.regs);
         let payload = args.iter().map(|&r| scalar_clone(&regs[base + r as usize]));
-        let made = self.alloc_variant(p, enum_id, tag, payload);
+        let made = self.alloc_variant(Some(p), enum_id, tag, payload);
         self.regs = regs;
         made.map(|(case, _)| Value::Object(case))
     }
@@ -247,7 +247,7 @@ impl Vm {
         if known.key != 0 {
             return Ok(known.handle());
         }
-        let (case, _) = self.alloc_variant(p, enum_id, tag, std::iter::empty())?;
+        let (case, _) = self.alloc_variant(Some(p), enum_id, tag, std::iter::empty())?;
         // It belongs to no line, because which one comes first says nothing.
         if let Some(counters) = &mut self.counters {
             counters.baseline += 1;
@@ -256,10 +256,11 @@ impl Vm {
         Ok(case)
     }
 
-    /// Make a case, and tell where what it holds is.
+    /// Make a case, and tell where what it holds is. It is one of `p`, or of the
+    /// program that runs.
     pub(super) fn alloc_variant(
         &mut self,
-        p: &Program,
+        p: Option<&Program>,
         enum_id: u32,
         tag: u32,
         payload: impl ExactSizeIterator<Item = Value>,
@@ -271,6 +272,14 @@ impl Vm {
         let identity = match &self.variant_names[index] {
             Some(name) => name.clone(),
             None => {
+                let own;
+                let p = match p {
+                    Some(p) => p,
+                    None => {
+                        own = self.program.clone();
+                        &own
+                    }
+                };
                 let variant = p
                     .enums()
                     .get(enum_id as usize)
@@ -281,16 +290,25 @@ impl Vm {
                 name
             }
         };
-        let mut entries = Vec::new();
+        let mut entries = self.heap.spare_case(payload.len()).unwrap_or_default();
         entries
-            .try_reserve_exact(payload.len())
+            .try_reserve_exact(payload.len() - entries.len())
             .map_err(|_| Reason::Heap)?;
         for (index, value) in payload.enumerate() {
             let key = match self.variant_keys.get(index) {
-                Some(key) => key.clone(),
+                Some(key) => match entries.get_mut(index) {
+                    Some(entry) if entry.0.shares_storage(key) => {
+                        entry.1 = value;
+                        continue;
+                    }
+                    _ => key.clone(),
+                },
                 None => self.heap.intern(&format!("$hidl.{index}"))?,
             };
-            entries.push((key, value));
+            match entries.get_mut(index) {
+                Some(entry) => *entry = (key, value),
+                None => entries.push((key, value)),
+            }
         }
         let slots = entries.as_ptr();
         Ok((self.heap.alloc_sealed(entries, identity, tag)?, slots))

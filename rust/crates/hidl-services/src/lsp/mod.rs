@@ -49,6 +49,8 @@ pub struct LspServer {
     shutting_down: bool,
     /// Client document versions from didOpen/didChange, for versioned `hidl/*` requests.
     client_versions: BTreeMap<String, i64>,
+    /// The file and the line where something was typed last.
+    written: Option<(String, usize)>,
     /// Asset folders from `initializationOptions.assetRoots`, searched first for thumbnails.
     asset_roots: Vec<PathBuf>,
     /// Typed `error.data` of the request being answered.
@@ -76,6 +78,7 @@ impl LspServer {
             initialized: false,
             shutting_down: false,
             client_versions: BTreeMap::new(),
+            written: None,
             asset_roots: Vec::new(),
             error_data: None,
             checks_later: false,
@@ -243,6 +246,8 @@ impl LspServer {
                             && let Some(range) = parse_range(range_json)
                             && let Ok(mut doc) = self.analysis.document(&vpath)
                         {
+                            let line = range.start.line + text.matches('\n').count();
+                            self.written = Some((vpath.clone(), line));
                             let version = doc.version();
                             let _ = doc.update(Edit {
                                 version,
@@ -271,6 +276,7 @@ impl LspServer {
                     .and_then(Json::as_str)
                 {
                     let vpath = self.paths.uri_to_virtual(uri);
+                    self.written = None;
                     if let Some(text) = params.get("text").and_then(Json::as_str) {
                         let _ = self.analysis.set_file(&vpath, text);
                     }
@@ -694,11 +700,16 @@ impl LspServer {
         Ok(())
     }
 
+    /// What to show about a file now.
+    fn diagnostics(&self, vpath: &str) -> crate::analysis::Result<Vec<crate::analysis::Diagnostic>> {
+        let written = self.written.as_ref().filter(|(path, _)| path == vpath);
+        self.analysis.diagnostics_while_writing(vpath, written.map(|(_, line)| *line))
+    }
+
     fn publish_diagnostics(&self, vpath: &str, output: &mut impl Write) -> io::Result<()> {
         let diags = self
-            .analysis
             .diagnostics(vpath)
-            .unwrap_or(&[])
+            .unwrap_or_default()
             .iter()
             .map(|d| self.diag_to_json(d))
             .collect();
@@ -715,7 +726,6 @@ impl LspServer {
     fn req_pull_diagnostics(&mut self, params: &Json) -> Result<Json, (i64, String)> {
         let path = self.doc_path(params)?;
         let items = self
-            .analysis
             .diagnostics(&path)
             .map_err(analysis_err)?
             .iter()
@@ -747,8 +757,11 @@ impl LspServer {
         let typed = params
             .get("context")
             .and_then(|context| context.get("triggerCharacter"));
-        if typed.and_then(Json::as_str) == Some(" ") && !self.waits_for_one(&path, pos) {
-            // A space asks for the value behind `layer: ` and the event behind `on `. Anywhere else nobody waits for a list.
+        if matches!(typed.and_then(Json::as_str), Some(" " | "("))
+            && !self.waits_for_one(&path, pos)
+        {
+            // A space asks for the value behind `layer: ` and the event behind `on `. Anywhere else nobody waits for a
+            // list, and behind the bracket of a call Enter would take what nobody asked for.
             self.last_completions.clear();
             let mut list = Json::object();
             list.insert("isIncomplete", Json::Bool(false));
@@ -1358,6 +1371,7 @@ impl LspServer {
             .unwrap_or(range);
         Ok(CallHierarchyItem {
             name,
+            detail: None,
             kind: SymbolKind::Function,
             path: self.paths.uri_to_virtual(uri),
             range,
@@ -1368,6 +1382,9 @@ impl LspServer {
     fn call_item_to_json(&self, item: &CallHierarchyItem) -> Json {
         let mut o = Json::object();
         o.insert("name", Json::from(item.name.as_str()));
+        if let Some(detail) = &item.detail {
+            o.insert("detail", Json::from(detail.as_str()));
+        }
         o.insert("kind", Json::Int(symbol_kind_code(item.kind)));
         o.insert("uri", Json::from(self.paths.virtual_to_uri(&item.path)));
         o.insert("range", range_to_json(item.range));

@@ -8,6 +8,8 @@ use hidl_runtime::{BufferData, Fault, Value, Vm, buffer::BufferElem};
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "tiers/absent.rs"]
+mod absent;
 #[path = "tiers/behaviours.rs"]
 mod behaviours;
 #[path = "tiers/cases.rs"]
@@ -18,6 +20,8 @@ mod debug;
 mod exits;
 #[path = "tiers/games.rs"]
 mod games;
+#[path = "tiers/guards.rs"]
+mod guards;
 #[path = "tiers/hooks.rs"]
 mod hooks;
 #[path = "tiers/known.rs"]
@@ -32,6 +36,8 @@ mod routes;
 mod spatial;
 #[path = "tiers/waits.rs"]
 mod waits;
+#[path = "tiers/workers.rs"]
+mod workers;
 
 /// What a game's host gives its scripts.
 fn prepare(vm: &mut Vm, math: bool) {
@@ -278,7 +284,6 @@ fn everything_but_the_list_code_is_native() {
         interpreted,
         [
             "<init>: module initialiser",
-            "Body: parameter 1 has no type",
             "bad_list: `List` needs the interpreter",
             "listy: `List` needs the interpreter",
         ]

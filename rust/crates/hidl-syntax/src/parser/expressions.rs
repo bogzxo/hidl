@@ -47,6 +47,13 @@ impl Parser<'_> {
         loop {
             let kind = match self.word() {
                 "(" => {
+                    let callee = self
+                        .latest()
+                        .filter(|n| n.kind == N::Name)
+                        .and_then(|n| n.name.span());
+                    if let Some(vec) = callee.filter(|n| n.text(self.src) == Some("vec")) {
+                        self.old(vec, Some(""), "Write '(1, 2)' in place of 'vec(1, 2)'");
+                    }
                     self.arguments();
                     N::Call
                 }
@@ -72,8 +79,9 @@ impl Parser<'_> {
                     self.body();
                     N::With
                 }
-                "switch" => {
-                    self.bump();
+                "switch" if self.look(1) == "{" => {
+                    let word = self.bump();
+                    self.old(word, None, "Write 'match x { }' in place of 'x switch { }'");
                     self.arms();
                     N::Switch
                 }
@@ -191,6 +199,19 @@ impl Parser<'_> {
                 self.arms();
                 self.end(m, N::Switch);
             }
+            "switch"
+                if self.token(1).kind == K::Word && self.look(1) != "with"
+                    || self.look(1) == "("
+                        && self
+                            .closing(self.pos + 1)
+                            .is_some_and(|i| self.look(i + 1 - self.pos) == "{") =>
+            {
+                self.old_word(Some("match"), "'switch' is called 'match'");
+                self.bump();
+                self.before_body();
+                self.arms();
+                self.end(m, N::Switch);
+            }
             "try" => {
                 self.bump();
                 self.expression(0, ctx);
@@ -198,7 +219,7 @@ impl Parser<'_> {
                 self.expression(0, ctx);
                 self.end(m, N::Try);
             }
-            "if" if self.look(1) == "(" => {
+            "if" => {
                 self.bump();
                 self.condition(false);
                 self.block(false, true);
@@ -391,8 +412,8 @@ impl Parser<'_> {
     }
     fn is_lambda_at(&self, offset: usize) -> bool {
         let pos = self.pos + offset;
-        pos < self.matching.len()
-            && self.matching[pos].is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
+        self.closing(pos)
+            .is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
     }
     fn is_generic_call(&self) -> bool {
         if self.look(1) != "<" {
@@ -529,7 +550,7 @@ impl Parser<'_> {
                 if self.kind() == K::HoleEnd {
                     self.bump();
                 } else if !self.eof() {
-                    self.missing("}", Some(token.span));
+                    self.missing("}", Some(token.span()));
                 }
                 self.end(h, N::Hole);
             }

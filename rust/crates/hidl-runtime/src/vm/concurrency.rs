@@ -51,6 +51,8 @@ pub(super) struct ConcurrencyState {
     pub(super) in_flight: usize,
     /// Count worker line executions even while this VM keeps no counters.
     pub(super) count_worker_hits: bool,
+    /// The initializers a task's function needs, by function, in an isolate.
+    needs: BTreeMap<FnId, Arc<[FnId]>>,
 }
 
 /// Cancel running tasks before the pool joins its threads, so that dropping a
@@ -83,6 +85,7 @@ impl Default for ConcurrencyState {
             pending: Vec::new(),
             in_flight: 0,
             count_worker_hits: false,
+            needs: BTreeMap::new(),
         }
     }
 }
@@ -338,16 +341,15 @@ impl Vm {
         self.scratch.clear();
         self.handlers.clear();
         self.suspended.clear();
-        self.timer_deadlines.clear();
         self.frame_timers.clear();
         self.duration_timers.clear();
-        self.timer_keys.clear();
         self.timer_seq = 0;
         self.fault = None;
         self.patch = None;
         self.deferred_entry = None;
         self.status = Status::Ready;
         self.steps = 0;
+        self.initialized = 0;
         self.globals.fill(None);
         self.functions.fill(None);
         self.contracts.get_mut().clear();
@@ -358,14 +360,23 @@ impl Vm {
 
     /// Execute a function or zero-capture worker lambda directly on this worker
     /// isolate (never re-spawns a task, and allows `f.parent.is_some()` lambdas
-    /// used by `thread (...) => ...`, `par map`, and `par for`).
+    /// used by `thread (...) => ...`, `par map`, and `par for`). A fault is an
+    /// error here in every profile, as whoever waits has to hear of it.
     pub(crate) fn call_worker_fn(&mut self, fn_id: FnId, args: &[Value]) -> Host<Value> {
-        if self.initialized < self.program.mir().initializers.len() {
+        let all = self.program.mir().initializers.len();
+        if self.initialized < all {
             self.ready()?;
-            let result = self.initialize();
-            if self.fault.is_some() || result.is_err() {
-                return result;
+            let mir = self.program.mir();
+            let needs = self.concurrency.needs.entry(fn_id);
+            let needs = needs.or_insert_with(|| super::reach::initializers(mir, fn_id).into());
+            for &id in needs.clone().iter() {
+                self.enter(id, &[], None)?;
+                if self.fault.is_some() {
+                    return Err(Trap::Fault);
+                }
             }
+            // Nothing it can get to reads what the others set.
+            self.initialized = all;
         }
         self.ready()?;
         let program = self.program.clone();
@@ -391,7 +402,11 @@ impl Vm {
                 }
             }
         }
-        self.enter(fn_id, &args, None)
+        let result = self.enter(fn_id, &args, None)?;
+        match self.fault {
+            Some(_) => Err(Trap::Fault),
+            None => Ok(result),
+        }
     }
 
     fn next_task_id(&mut self) -> TaskId {
@@ -465,9 +480,11 @@ impl Vm {
         self.concurrency.in_flight += 1;
         #[cfg(feature = "bindings")]
         let effects = self.bindings.stateless_effects();
+        let tiers = self.native_tiers();
         let pool = self.concurrency.ensure_pool();
         #[cfg(feature = "bindings")]
         pool.set_effects(effects);
+        pool.set_native(tiers);
         pool.submit(
             task.id,
             program.clone(),
@@ -1155,12 +1172,14 @@ impl Vm {
         let limits = self.limits;
         #[cfg(feature = "bindings")]
         let effects = self.bindings.stateless_effects();
+        let tiers = self.native_tiers();
         let pool = self.concurrency.ensure_pool();
         #[cfg(feature = "bindings")]
         pool.set_effects(effects);
+        pool.set_native(tiers);
         let mapped = pool
             .run_par_map(program, fn_id, items, tick_seed, u64::from(loop_id), limits)
-            .map_err(|_| Reason::Invalid)?;
+            .map_err(|e| e.unwrap_or(Reason::Invalid))?;
         let mut heap_out = Vec::with_capacity(mapped.len());
         for pv in mapped {
             heap_out.push(pv.into_heap(&mut self.heap)?);

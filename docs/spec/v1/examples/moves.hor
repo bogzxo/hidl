@@ -1,6 +1,6 @@
 namespace Fighter.Moves;
 enum Loop { always, held, never }
-shape Move {
+struct Move {
     /// Frames before the first hit.
     @range(0, 60) startup: frames,
     active: frames = this.startup,

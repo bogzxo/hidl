@@ -1,88 +1,9 @@
-//! What can be written in a layout: the parts `compositor` makes, their properties and the values of those. The table
-//! is made from the code that reads a layout, by a test of Hex that also notices when it falls behind.
+//! What can be written in a layout: its parts, their properties and the values of those. What there is stands in the
+//! table of [`hidl_syntax::layouts`], which the engine reads as well.
 use super::documents::{Offer, Offers, Spot, row};
 use super::*;
-use std::sync::OnceLock;
-
-const TABLE: &str = include_str!("../layouts.txt");
-
-struct Property {
-    name: &'static str,
-    ty: &'static str,
-    words: Vec<&'static str>,
-    doc: &'static str,
-}
-
-struct Part {
-    name: &'static str,
-    /// Whether others can be put into it.
-    holds: bool,
-    doc: &'static str,
-    properties: Vec<Property>,
-    /// What every other part has and this one doesn't.
-    without: Vec<&'static str>,
-}
-
-fn parts() -> &'static [Part] {
-    static PARTS: OnceLock<Vec<Part>> = OnceLock::new();
-    PARTS.get_or_init(|| {
-        let mut parts: Vec<Part> = Vec::new();
-        for line in TABLE.lines().filter(|line| !line.starts_with('#')) {
-            if let Some(name) = line.strip_prefix("  -") {
-                if let Some(part) = parts.last_mut() {
-                    part.without.push(name);
-                }
-            } else if let Some(property) = line.strip_prefix("  ") {
-                let mut columns = property.splitn(4, '|');
-                let mut next = || columns.next().unwrap_or("");
-                let (name, ty, words, doc) = (next(), next(), next(), next());
-                let words = words.split(' ').filter(|word| !word.is_empty()).collect();
-                if let Some(part) = parts.last_mut() {
-                    part.properties.push(Property {
-                        name,
-                        ty,
-                        words,
-                        doc,
-                    });
-                }
-            } else {
-                let (name, doc) = line.split_once('|').unwrap_or((line, ""));
-                let holds = name.ends_with('+');
-                parts.push(Part {
-                    name: name.trim_end_matches('+'),
-                    holds,
-                    doc,
-                    properties: Vec::new(),
-                    without: Vec::new(),
-                });
-            }
-        }
-        parts
-    })
-}
-
-fn part(name: &str) -> Option<&'static Part> {
-    parts()
-        .iter()
-        .find(|part| part.name == name && !matches!(name, "*" | "on"))
-}
-
-/// Everything a part can be told: its own properties, those every part has, and what it answers to.
-fn properties(part: &'static Part) -> impl Iterator<Item = &'static Property> {
-    let shared = |name: &'static str| {
-        parts()
-            .iter()
-            .filter(move |part| part.name == name)
-            .flat_map(|part| &part.properties)
-    };
-    let common = move || shared("*").filter(move |property| !part.without.contains(&property.name));
-    let parent = common().filter(|property| property.name == "parent");
-    let rest = common().filter(|property| property.name != "parent");
-    parent
-        .chain(&part.properties)
-        .chain(rest)
-        .chain(shared("on"))
-}
+use crate::analysis::knowledge::builtin_host_bindings;
+use hidl_syntax::layouts::{self, Part, Property, parts};
 
 /// The first letter big and a point at the end, as the other help is.
 fn sentence(text: &str) -> String {
@@ -375,171 +296,319 @@ fn word_help(property: &Property, word: &str) -> String {
     own.map_or_else(|| sentence(property.doc), |(_, text)| (*text).to_owned())
 }
 
-fn values(property: &Property, quoted: bool) -> Vec<Offer> {
+/// What an expression can begin with.
+fn sources() -> Vec<Offer> {
+    let mut rows = vec![row(
+        "scene",
+        CompletionKind::Module,
+        "",
+        "The entities of the scene, by their names.",
+    )];
+    for name in layouts::FUNCTIONS {
+        rows.push(match *name {
+            "world.query" => {
+                let doc = "The entities with a tag. `.length` says how many there are.";
+                row(*name, CompletionKind::Function, "", doc).snippet("world.query(${1:tag})")
+            }
+            name => {
+                let known = builtin_host_bindings()
+                    .into_iter()
+                    .find(|known| known.name.rsplit('.').next() == Some(name));
+                let doc = known.and_then(|known| known.doc).unwrap_or_default();
+                row(name, CompletionKind::Function, "", &doc).snippet(format!("{name}($0)"))
+            }
+        });
+    }
+    rows
+}
+
+fn values(property: &Property) -> Vec<Offer> {
     if !property.words.is_empty() {
-        let words = property.words.iter().map(|word| {
-            let text = if quoted {
-                (*word).to_owned()
-            } else {
-                format!("\"{word}\"")
-            };
+        let help = |word: &'static str| {
             row(
-                *word,
+                word,
                 CompletionKind::EnumMember,
                 "",
                 &word_help(property, word),
             )
-            .inserts(text)
-        });
-        return words.collect();
-    }
-    if quoted {
-        return Vec::new();
+        };
+        return property.words.iter().map(|&word| help(word)).collect();
     }
     let shape = |label: &str, detail: &str, text: &str| {
         row(label, CompletionKind::Snippet, detail, "").snippet(text)
     };
-    match property.ty {
+    let mut rows = match property.ty {
         "bool" => ["true", "false"]
             .iter()
             .map(|&word| row(word, CompletionKind::Constant, "", &sentence(property.doc)))
             .collect(),
-        "vec2" => vec![shape("vec(0, 0)", "x and y", "vec(${1:0}, ${2:0})")],
+        "vec2" => vec![shape("(0, 0)", "x and y", "(${1:0}, ${2:0})")],
         "insets" => vec![
             shape("8", "all four sides", "${1:8}"),
+            shape("(8, 4)", "beside, above and below", "(${1:8}, ${2:4})"),
             shape(
-                "vec(8, 4)",
-                "beside, above and below",
-                "vec(${1:8}, ${2:4})",
-            ),
-            shape(
-                "vec(8, 4, 8, 4)",
+                "(8, 4, 8, 4)",
                 "left, top, right, bottom",
-                "vec(${1:8}, ${2:4}, ${3:8}, ${4:4})",
+                "(${1:8}, ${2:4}, ${3:8}, ${4:4})",
             ),
         ],
-        "color" => vec![shape(
-            "vec(1, 1, 1, 1)",
-            "red, green, blue and how solid",
-            "vec(${1:1}, ${2:1}, ${3:1}, ${4:1})",
-        )],
-        "func" => vec![shape(
-            "func() { }",
-            "what happens then",
-            "func() {\n    $0\n}",
-        )],
+        "color" => vec![
+            shape("0xffffff", "red, green and blue", "0x${1:ffffff}"),
+            shape("0xffffff80", "and how solid", "0x${1:ffffff80}"),
+        ],
+        "text" => vec![
+            shape("\"\"", "a text", "\"$0\""),
+            shape("$\"{ }\"", "a text with values in it", "\\$\"{$0}\""),
+        ],
         _ => Vec::new(),
+    };
+    if matches!(property.ty, "bool" | "number" | "text") {
+        rows.extend(sources());
     }
+    rows
+}
+
+fn part_rows() -> impl Iterator<Item = Offer> {
+    parts().map(|part| {
+        let text = match (part.name, part.primary()) {
+            ("include", _) => "include ${1:name} { file: \"$0\" }".to_owned(),
+            (name, Some(primary)) if primary.ty == "text" => {
+                format!("{name} ${{1:name}} {{ {}: \"$0\" }}", primary.name)
+            }
+            (name, _) => format!("{name} ${{1:name}} {{\n    $0\n}}"),
+        };
+        let detail = if part.holds { "holds others" } else { "" };
+        row(part.name, CompletionKind::Class, detail, part.doc).snippet(text)
+    })
+}
+
+fn property_rows<'a>(
+    properties: impl Iterator<Item = &'static Property>,
+    used: &BTreeSet<&'a str>,
+) -> Vec<Offer> {
+    let mut seen = used.clone();
+    let mut rows = Vec::new();
+    for property in properties.filter(|property| seen.insert(property.name)) {
+        let ty = if property.words.is_empty() {
+            property.ty
+        } else {
+            ""
+        };
+        let row = row(
+            property.name,
+            CompletionKind::Field,
+            ty,
+            &sentence(property.doc),
+        );
+        rows.push(row.inserts(format!("{}: ", property.name)));
+    }
+    rows
+}
+
+fn keyword(name: &str, doc: &str, text: &str) -> Offer {
+    row(name, CompletionKind::Keyword, "", doc).snippet(text)
+}
+
+/// What can be told by what stands in front of the `{` around the caret.
+enum Around {
+    Part(&'static Part),
+    Style,
+    Preview,
+}
+
+/// The part in front of a `{`, `stack hud` or `for (row in rows) label`.
+fn part_of(header: &[&str]) -> Option<&'static Part> {
+    let at = |index: &usize| {
+        let first = *index == 0 || matches!(header[index - 1], ")" | "else" | ",");
+        first && !matches!(header.get(index + 1), Some(&("." | ":")))
+    };
+    let index = (0..header.len())
+        .rev()
+        .filter(at)
+        .find(|&index| layouts::part(header[index]).is_some())?;
+    layouts::part(header[index])
 }
 
 impl Analysis {
-    /// What can be written at `byte` of a layout, or `None` where it is code like any other.
+    /// What can be written at `byte` of a layout, or `None` where it goes on with a value of the game.
     pub(in crate::analysis) fn layout_offers(
         &self,
         path: &str,
         byte: usize,
         start: usize,
     ) -> Option<Offers> {
-        if !path.to_ascii_lowercase().ends_with(".layout.hor") {
+        if !queries::is_layout(path) {
             return None;
         }
         let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
         let (quoted, start, end) = documents::between_quotes(ast, byte)
             .map_or((false, start, byte), |(from, to)| (true, from, to));
         let spot = Spot::read(ast, if quoted { start - 1 } else { start });
-        let words = |range: std::ops::Range<usize>| spot.words(range);
-        let count = spot.tokens.len();
-        if !quoted && count >= 2 && words(count - 2..count) == ["compositor", "."] {
-            let known = parts()
-                .iter()
-                .filter(|part| !matches!(part.name, "*" | "on"));
-            let offers = known.map(|part| {
-                let mut row = row(part.name, CompletionKind::Function, "", part.doc)
-                    .snippet(format!("{}({{\n    $0\n}})", part.name));
-                row.candidate.detail =
-                    Some(if part.holds { "holds others" } else { "" }.to_owned())
-                        .filter(|said| !said.is_empty());
-                row
-            });
-            return Some(Offers {
-                start,
-                end,
-                offers: offers.collect(),
-            });
-        }
-        // `compositor.label({ … })`: the braces are in the brackets of the call.
-        let [.., call, _] = spot.frames.as_slice() else {
-            return None;
-        };
-        if (spot.frame().opener, call.opener) != (b'{', b'(') || !spot.frame().header.is_empty() {
+        let last = spot
+            .tokens
+            .last()
+            .map(|token| (token.kind, token.span.text(ast.source()).unwrap_or("")));
+        if !quoted && matches!(last, Some((_, "." | "?."))) {
             return None;
         }
-        let made = words(call.header.clone());
-        let [.., "compositor", ".", name] = made.as_slice() else {
-            return None;
+        let around = spot
+            .frames
+            .iter()
+            .rev()
+            .filter(|frame| frame.opener == b'{')
+            .find_map(|frame| match spot.words(frame.header.clone()).as_slice() {
+                ["style", ..] => Some(Around::Style),
+                ["@", "preview", ..] | ["@preview", ..] => Some(Around::Preview),
+                header => part_of(header).map(Around::Part),
+            });
+        let properties = || -> Vec<&'static Property> {
+            match around {
+                Some(Around::Part(part)) => part.writable().collect(),
+                Some(Around::Style) => parts().flat_map(Part::writable).collect(),
+                _ => Vec::new(),
+            }
         };
-        let part = part(name)?;
         let entry = spot.entry();
-        let offers = match entry.as_slice() {
-            [] if quoted => Vec::new(),
-            [] => {
-                let used = spot.used(ast, byte);
-                let mut rows = Vec::new();
-                for property in properties(part).filter(|property| !used.contains(property.name)) {
-                    let ty = if property.words.is_empty() {
-                        property.ty
-                    } else {
-                        ""
-                    };
-                    let row = row(
-                        property.name,
-                        CompletionKind::Field,
-                        ty,
-                        &sentence(property.doc),
-                    );
-                    let name = property.name;
-                    rows.push(match property.ty {
-                        "text" if property.words.is_empty() => {
-                            row.snippet(format!("{name}: \"$0\""))
-                        }
-                        "func" => row.snippet(format!("{name}: func() {{\n    $0\n}}")),
-                        _ => row.inserts(format!("{name}: ")),
-                    });
-                }
-                rows
-            }
-            ["parent", ":"] if !quoted => {
-                // The parts made above this one that others can be put into, the last one first.
-                let mut rows = Vec::new();
-                for at in 0..count.saturating_sub(5) {
-                    if let ["let" | "var", own, "=", "compositor", ".", kind] =
-                        words(at..at + 6).as_slice()
-                        && self::part(kind).is_some_and(|kind| kind.holds)
-                        && !made.contains(own)
-                    {
-                        let mut row = row(*own, CompletionKind::Variable, *kind, "");
-                        let span = spot.tokens[at + 1].span;
-                        row.definition = self
-                            .source(path)
-                            .ok()
-                            .map(|file| queries::location(&self.db, file, span));
-                        rows.insert(0, row);
-                    }
-                }
-                rows
-            }
-            [key, ":"] => {
-                let property = properties(part).find(|property| property.name == *key)?;
-                let offers = values(property, quoted);
-                if offers.is_empty() && !quoted {
-                    return None;
-                }
-                offers
-            }
-            _ if quoted => Vec::new(),
-            _ => return None,
+        let styles = || -> Vec<Offer> {
+            let styles = ast.nodes.iter().filter(|node| node.kind == N::Style);
+            let names = styles.filter_map(|node| node.name?.text(ast.source()));
+            names
+                .map(|name| row(name, CompletionKind::Style, "", "A style of this layout."))
+                .collect()
         };
+        let in_hole = {
+            let holes = spot.tokens.iter().rev();
+            let mut holes = holes
+                .filter(|token| matches!(token.kind, TokenKind::HoleStart | TokenKind::HoleEnd));
+            holes
+                .next()
+                .is_some_and(|token| token.kind == TokenKind::HoleStart)
+        };
+        let block = matches!(spot.frame().opener, 0 | b'{');
+        let offers = match entry.as_slice() {
+            _ if in_hole => sources(),
+            _ if quoted => match (&around, entry.as_slice()) {
+                (Some(Around::Part(part)), ["file", ":"]) => self.layout_files(path, part.name),
+                _ => Vec::new(),
+            },
+            // `stack hud : quiet`.
+            [kind, .., ":"] if block && layouts::part(kind).is_some() && spot.tokens.len() > 1 => {
+                styles()
+            }
+            [.., "..."] => styles(),
+            [] if spot.frames.len() == 1 => self.layout_top(ast, spot.tokens.is_empty()),
+            [] if block => match around {
+                Some(Around::Preview) => Vec::new(),
+                Some(Around::Style) => {
+                    property_rows(properties().into_iter(), &spot.used(ast, byte))
+                }
+                Some(Around::Part(part)) => {
+                    let mut rows = property_rows(properties().into_iter(), &spot.used(ast, byte));
+                    if part.holds {
+                        rows.extend(part_rows());
+                        let doc = "One part for each item of a list.";
+                        rows.push(keyword(
+                            "for",
+                            doc,
+                            "for ${1:item} in ${2:list} label { text: \\$\"{${1:item}}\" }",
+                        ));
+                        rows.push(keyword(
+                            "if",
+                            "A part that is there only then.",
+                            "if ${1:condition} label { $0 }",
+                        ));
+                    }
+                    let doc = "Properties that count only then.";
+                    rows.push(keyword("when", doc, "when ${1:condition} { $0 }"));
+                    rows
+                }
+                None => Vec::new(),
+            },
+            [name, ":"] if block => {
+                let property = properties()
+                    .into_iter()
+                    .find(|property| property.name == *name);
+                property.map_or_else(Vec::new, values)
+            }
+            // `text: "a" + `, `if (`, `when `: an expression goes on.
+            [] | [_, ":", ..] | ["if" | "when", ..] | [.., "in"] => sources(),
+            _ if !block => sources(),
+            _ => Vec::new(),
+        };
+        // What closes itself has the comma after it that every entry in brackets has.
+        let mut offers = offers;
+        if entry.is_empty()
+            && spot.frames.len() > 1
+            && !quoted
+            && !in_hole
+            && !ast.source()[end..].trim_start().starts_with(',')
+        {
+            for candidate in offers.iter_mut().map(|offer| &mut offer.candidate) {
+                if let Some(text) = &mut candidate.insert_text
+                    && text.ends_with('}')
+                {
+                    text.push(',');
+                }
+            }
+        }
         Some(Offers { start, end, offers })
+    }
+
+    /// What stands at the top of a layout, in the order it is written in.
+    fn layout_top(&self, ast: &Ast, empty: bool) -> Vec<Offer> {
+        if empty && !documents::has_word(ast, "layout") {
+            let text = "layout\nstack ${1:hud} {\n    anchor: top_left,\n    $0\n}";
+            return vec![keyword("layout", "What a game shows over its scene.", text)];
+        }
+        let mut rows = vec![
+            keyword(
+                "style",
+                "Properties that several parts have.",
+                "style ${1:name} { $0 }",
+            ),
+            keyword(
+                "@preview",
+                "Values to show while no game runs.",
+                "@preview { scene.${1:Hero}: $0 }",
+            ),
+        ];
+        if !ast.nodes.iter().any(|node| node.kind == N::Layout) {
+            rows.splice(0..0, part_rows());
+        }
+        rows
+    }
+
+    /// The files an `include` or an `image` can name.
+    fn layout_files(&self, path: &str, part: &str) -> Vec<Offer> {
+        let folder = queries::package_root(&self.db, self.workspace, path);
+        let inside = |file: &str| {
+            Some(
+                file.strip_prefix(folder)?
+                    .trim_start_matches('/')
+                    .to_owned(),
+            )
+        };
+        let files = self
+            .workspace
+            .files(&self.db)
+            .keys()
+            .chain(self.workspace.assets(&self.db));
+        let files = files.filter(|file| match part {
+            "include" => queries::is_layout(file) && *file != path,
+            _ => asset_kind(file).is_some_and(|(category, _)| category == "sprites"),
+        });
+        let beside = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let name = |file: &String| match part {
+            // From the folder of this layout.
+            "include" => file
+                .strip_prefix(beside)
+                .map(|rest| rest.trim_start_matches('/').to_owned()),
+            _ => inside(file),
+        };
+        files
+            .filter_map(name)
+            .map(|file| row(file, CompletionKind::File, "", ""))
+            .collect()
     }
 }
 
@@ -550,7 +619,7 @@ mod tests {
     /// Both ways: no text for a word that can't be written, and none of these properties has a word without a text.
     #[test]
     fn the_texts_are_for_the_words_of_the_table() {
-        let all = || parts().iter().flat_map(|part| &part.properties);
+        let all = || layouts::table().iter().flat_map(|part| &part.properties);
         for (name, texts) in WORDS {
             let same: Vec<_> = all().filter(|property| property.name == *name).collect();
             assert!(!same.is_empty(), "{name} is no property");

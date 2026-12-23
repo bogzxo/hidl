@@ -200,9 +200,52 @@ pub fn implicit_freeze_hints(res: &Resolution<'_>) -> Vec<FreezeHint> {
     analyze(res, &[]).1
 }
 
+/// Whether something in this file runs on a worker.
+pub(crate) fn works(file: &File<'_>) -> bool {
+    (0..file.ast.nodes.len()).any(|id| is_thread_node(file, id) || is_par_node(file, id))
+}
+
+/// The files that can have a part in what is wrong with a worker: those with workers, those that call them,
+/// and all that they refer to. `None` without any worker.
+fn concerned(res: &Resolution<'_>) -> Option<Vec<bool>> {
+    // Whoever resolves one file alone has made sure that the project has no worker.
+    if res.part.is_some() {
+        return None;
+    }
+    let mut concerned: Vec<_> = res.files.iter().map(works).collect();
+    if !concerned.contains(&true) {
+        return None;
+    }
+    let mut edges = vec![vec![]; res.files.len()];
+    let mut callers = vec![];
+    for r in &res.references {
+        if let Some(slot) = res.target(r) {
+            let (from, to) = (r.site.file, res.frames[slot.frame].file);
+            if from != to {
+                edges[from].push(to);
+                if concerned[to] && !concerned[from] {
+                    callers.push(from);
+                }
+            }
+        }
+    }
+    callers.extend((0..res.files.len()).filter(|&file| concerned[file]));
+    let mut todo = callers;
+    while let Some(file) = todo.pop() {
+        concerned[file] = true;
+        todo.extend(std::mem::take(&mut edges[file]));
+    }
+    Some(concerned)
+}
+
 fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec<FreezeHint>) {
     let mut errors = Vec::new();
     let mut hints = Vec::new();
+    let Some(concerned) = concerned(res) else {
+        return (errors, hints);
+    };
+    let frames = || res.frames.iter().enumerate().filter(|(_, frame)| concerned[frame.file]);
+    let files = || res.files.iter().enumerate().filter(|&(file, _)| concerned[file]);
 
     // 1. Collect all declared `class` / `behaviour` type names (non-sendable live instances).
     let mut class_names: BTreeSet<String> = BTreeSet::new();
@@ -218,7 +261,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
 
     // 2. Map every function/lambda declaration node to its frame slot if named, and its frame index.
     let mut node_to_frame: BTreeMap<(usize, NodeId), usize> = BTreeMap::new();
-    for (frame_idx, frame) in res.frames.iter().enumerate() {
+    for (frame_idx, frame) in frames() {
         node_to_frame.insert((frame.file, frame.owner), frame_idx);
     }
 
@@ -230,7 +273,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
     let mut class_slots: BTreeSet<Slot> = BTreeSet::new();
     let mut mutable_container_slots: BTreeSet<Slot> = BTreeSet::new();
 
-    for (frame_idx, frame) in res.frames.iter().enumerate() {
+    for (frame_idx, frame) in frames() {
         let is_module_frame = frame.parent.is_none();
         let file = &res.files[frame.file];
         for (index, b) in frame.slots.iter().enumerate() {
@@ -332,13 +375,13 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
 
     // 3. Index references by (file, node) for quick lookup.
     let mut ref_by_node: BTreeMap<(usize, NodeId), &crate::Reference> = BTreeMap::new();
-    for r in &res.references {
+    for r in res.references.iter().filter(|r| concerned[r.site.file]) {
         ref_by_node.insert((r.site.file, r.node), r);
     }
 
     // 4. Build direct summaries for every frame (function/lambda).
     let mut summaries = vec![FnSummary::default(); res.frames.len()];
-    for (frame_idx, frame) in res.frames.iter().enumerate() {
+    for (frame_idx, frame) in frames() {
         let file = &res.files[frame.file];
         let owner = &file.ast.nodes[frame.owner];
         if matches!(owner.kind, N::Function | N::Lambda) && is_thread_node(file, frame.owner) {
@@ -361,7 +404,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
     };
 
     // Walk every reference in the program to populate direct module_vars, ambient, and callees.
-    for r in &res.references {
+    for r in res.references.iter().filter(|r| concerned[r.site.file]) {
         let file = &res.files[r.site.file];
         let node = &file.ast.nodes[r.node];
         let summary = &mut summaries[r.frame];
@@ -390,7 +433,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         .map(|f| vec![None; f.ast.nodes.len()])
         .collect();
     // Process parent frames before children so nested functions override their owner.
-    for (frame_idx, frame) in res.frames.iter().enumerate() {
+    for (frame_idx, frame) in frames() {
         let file = &res.files[frame.file];
         let mut stack = vec![frame.owner];
         while let Some(nid) = stack.pop() {
@@ -404,7 +447,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         }
     }
 
-    for (file_idx, file) in res.files.iter().enumerate() {
+    for (file_idx, file) in files() {
         let ast = &file.ast;
         for (nid, n) in ast.nodes.iter().enumerate() {
             let Some(frame_idx) = node_frame[file_idx][nid] else {
@@ -495,7 +538,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
     }
 
     // 6. Enforce Rule 2 on every `thread func` and `thread` lambda.
-    for (frame_idx, frame) in res.frames.iter().enumerate() {
+    for (frame_idx, frame) in frames() {
         let s = &summaries[frame_idx];
         if !s.is_thread {
             continue;
@@ -566,7 +609,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
     }
 
     // 7. Enforce Rule 2 inside `par for` bodies and `par map(list, fn)` arguments.
-    for (file_idx, file) in res.files.iter().enumerate() {
+    for (file_idx, file) in files() {
         let ast = &file.ast;
         for (nid, n) in ast.nodes.iter().enumerate() {
             if n.kind == N::For && is_par_node(file, nid) {
@@ -621,7 +664,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
     }
 
     // 8. Enforce Rule 1 (Boundary Sendability) at call sites of `thread func`s.
-    for (file_idx, file) in res.files.iter().enumerate() {
+    for (file_idx, file) in files() {
         let ast = &file.ast;
         for n in &ast.nodes {
             if n.kind != N::Call {
@@ -703,7 +746,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                     ),
                                 )
                                 .with_related_msg(res.binding(target).site, "class instance declared here")
-                                .with_help("Copy the needed fields into a shape or `freeze(...)` snapshot."),
+                                .with_help("Copy the needed fields into a struct or `freeze(...)` snapshot."),
                         );
                         continue;
                     }
@@ -750,7 +793,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                     "Live `{cname}` instance cannot be sent to a `thread func`."
                                 ),
                             )
-                            .with_help("Pass a plain shape or `freeze(...)` value instead."),
+                            .with_help("Pass a plain struct or `freeze(...)` value instead."),
                     );
                 }
             }

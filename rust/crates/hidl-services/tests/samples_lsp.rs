@@ -1,6 +1,6 @@
 //! Integration tests verifying zero false LSP diagnostics and cross-file symbol resolution
 //! across Hex's bundled HIDL v1 sample game projects (including root-level `project.hor`,
-//! `.layout.hor` ambient `compositor`, `.scene.hor`/`.prefab.hor`, and `.hex/settings.hor`).
+//! `.layout.hor` and the scene it is shown over, `.scene.hor`/`.prefab.hor`, and `.hex/settings.hor`).
 
 use hidl_services::{Analysis, analysis::Position, lsp::uri::WorkspacePaths};
 use std::{
@@ -70,9 +70,19 @@ fn pos_of(analysis: &Analysis, path: &str, needle: &str, offset: usize) -> Posit
     analysis.position(path, byte).expect("position")
 }
 
+/// What is said about a file, but for the hint that a scene has no commas yet. The games are read without them too.
+fn said(analysis: &Analysis, path: &str) -> Vec<hidl_services::analysis::Diagnostic> {
+    let mut said = analysis.diagnostics(path).expect("diagnostics").to_vec();
+    said.retain(|d| (d.code, d.severity) != ("P002", hidl_services::analysis::Severity::Hint));
+    said
+}
+
 #[test]
 fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
-    let sample = Path::new(r"D:\Dev\rust\hex\samples\rad_horizon_racer");
+    let sample = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../hex/samples/rad_horizon_racer"
+    ));
     if !sample.join("project.hor").is_file() {
         return;
     }
@@ -98,7 +108,7 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
     );
 
     for path in &files {
-        let diags = analysis.diagnostics(path).expect("diagnostics");
+        let diags = said(&analysis, path);
         assert!(
             diags.is_empty(),
             "expected 0 diagnostics in {path}, got: {diags:#?}"
@@ -140,29 +150,30 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
         "expected '1 reference' CodeLens on generate_highway_course, got: {lenses:#?}"
     );
 
-    // `compositor.` completion in `.layout.hor` returns Horizon.UI constructors.
-    let comp_pos = pos_of(&analysis, "layouts/hud.layout.hor", "compositor.", 11);
-    let items: Vec<String> = analysis
-        .completions("layouts/hud.layout.hor", comp_pos)
-        .expect("completions")
-        .into_iter()
-        .map(|c| c.candidate.label)
-        .collect();
-    assert!(items.iter().any(|l| l == "stack"), "items: {items:?}");
-    assert!(items.iter().any(|l| l == "label"), "items: {items:?}");
+    // The HUD goes on with what the scene that shows it has.
+    let position = pos_of(&analysis, "layouts/hud.layout.hor", "scene.PlayerCar.", 16);
+    let items = analysis
+        .completions("layouts/hud.layout.hor", position)
+        .expect("completions");
+    let items: Vec<String> = items.into_iter().map(|c| c.candidate.label).collect();
+    assert!(items.iter().any(|l| l == "telemetry"), "items: {items:?}");
 }
 
 #[test]
 fn all_bundled_samples_have_zero_lsp_diagnostics() {
     for slug in ["super_solstice", "rad_horizon_racer", "solstice_dungeon"] {
-        let sample = Path::new(r"D:\Dev\rust\hex\samples").join(slug);
+        let sample = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../hex/samples"
+        ))
+        .join(slug);
         if !sample.join("project.hor").is_file() {
             continue;
         }
         let temp = TempCopy::from_sample(&sample, slug);
         let analysis = index_sample(&temp.0);
         for path in analysis.file_paths() {
-            let diags = analysis.diagnostics(&path).expect("diagnostics");
+            let diags = said(&analysis, &path);
             assert!(
                 diags.is_empty(),
                 "sample {slug}: expected 0 diagnostics in {path}, got: {diags:#?}"

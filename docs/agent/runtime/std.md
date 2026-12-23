@@ -111,7 +111,7 @@ csv.stringify(rows, options?)
 
 `core.hidl.parse` and `core.hidl.stringify` remain as before.
 
-`hor` writes values as HIDL data text and reads it back without running any code: shapes,
+`hor` writes values as HIDL data text and reads it back without running any code: structs,
 class instances (data fields only), enum variants, vectors, `Buffer<u8>`, unit numbers
 and versions. To get a saved class instance back with its methods, construct one and call
 `hor.apply(instance, hor.load(path))`. An unknown type name decodes to an object with a

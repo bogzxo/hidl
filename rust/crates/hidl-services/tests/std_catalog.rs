@@ -65,7 +65,10 @@ fn functions_and_modules_have_hover_text() {
         .hover("m", a.position("m", 12).unwrap())
         .unwrap()
         .expect("hover on a function");
-    assert_eq!(hover.declaration, "core.fs.read_text(path: text): text");
+    assert_eq!(
+        hover.declaration,
+        "func core.fs.read_text(path: text): text"
+    );
     assert_eq!(
         hover.documentation.as_deref(),
         Some("Read a whole UTF-8 file as text.")

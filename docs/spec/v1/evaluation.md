@@ -45,7 +45,7 @@ reports that trap as a compile error.
    failed store. Targets must denote mutable bindings, fields, elements or
    subscriptions. No assignment through optional chains, computed fields or
    swizzles.
-7. In a switch evaluate the subject once. Test arms in order. A pattern binds
+7. In a match evaluate the subject once. Test arms in order. A pattern binds
    payloads only inside its guard and result. A false guard resumes the search.
    The first successful arm alone evaluates its result. Require coverage of
    all union/enum cases plus null if allowed, or a wildcard. Other subjects
@@ -65,7 +65,7 @@ reports that trap as a compile error.
   and ordered units after conversion. Equality never coerces text to numbers.
 - Null equals only null. Compare booleans, text, enum tags and checked references
   by value or referred declaration. Compare tuples, records, vectors and tagged
-  unions by matching nominal type, case and stored elements. Shape comparison
+  unions by matching nominal type, case and stored elements. Struct comparison
   excludes computed members and includes open fields by name. Lists, maps,
   loose objects, classes and closures use identity. Mutable references break
   structural recursion. Reject recursive by-value layouts without indirection.

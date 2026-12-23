@@ -12,7 +12,7 @@ enum Loop {
 }
 
 /// A fighting-game move with defaults, doc comments, annotations & computed members
-shape Move {
+struct Move {
     /// Display name; @primary allows unnamed first value in body (SD32)
     @primary
     name: text,
@@ -36,20 +36,20 @@ shape Move {
     next: ref Move? = null,
 }
 
-/// Shape with a field whose default is computed from another field (WP-1.5)
-shape Box {
+/// Struct with a field whose default is computed from another field (WP-1.5)
+struct Box {
     anchor: (f32, f32) = (0.5, 0.5),
     pivot: (f32, f32) = this.anchor,
 }
 
-shape FrameRow {
+struct FrameRow {
     move_name: text,
     startup: fr,
     active: fr,
     recovery: fr,
 }
 
-// Constructing shapes: `Type name? { body }` with required commas (SD15, SD16)
+// Constructing structs: `Type name? { body }` with required commas (SD15, SD16)
 let jab = Move {
     "Standing Jab",
     damage: 5,
@@ -59,7 +59,7 @@ let jab = Move {
     loop_while: held, // bare enum member (SD22)
 };
 
-// `with` makes a modified copy of a shape record (Types section)
+// `with` makes a modified copy of a struct record (Types section)
 let heavy = jab with {
     name: "Standing Heavy",
     damage => jab.damage * 3,
@@ -82,8 +82,8 @@ func summarize(m: Move) {
 // Tables are typed expressions (SD19)
 let frame_table: list<FrameRow> = table {
     | move_name | startup | active | recovery |
-    | "jab"     | 4fr     | 3fr    | 6fr      |
-    | "sweep"   | 7fr     | 4fr    | 18fr     |
+    | "jab" | 4fr | 3fr | 6fr |
+    | "sweep" | 7fr | 4fr | 18fr |
 };
 
 // Collection types only in type positions; literals construct values (SD21)

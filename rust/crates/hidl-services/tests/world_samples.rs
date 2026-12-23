@@ -6,7 +6,9 @@ use std::{collections::BTreeSet, path::Path};
 const PROBE: &str = "scripts/Probe.hor";
 
 fn sample(name: &str) -> Option<Analysis> {
-    let root = Path::new(r"D:\Dev\rust\hex\samples").join(name);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../hex/samples")
+        .join(name);
     if !root.join("project.hor").is_file() {
         return None;
     }
@@ -74,7 +76,7 @@ fn super_solstice_members_follow_the_attached_prefab() {
         &labels(&mut app, MARIO, "me.|"),
         &[
             "pose",
-            "position",
+            "at",
             "world_position",
             "rotation",
             "scale",
@@ -89,7 +91,7 @@ fn super_solstice_members_follow_the_attached_prefab() {
     );
     assert_has(
         &labels(&mut app, MARIO, "me.sprite.|"),
-        &["asset_path", "flip_x", "tint", "normal_path"],
+        &["asset", "flip_x", "tint", "normal_map"],
     );
     assert_has(
         &labels(&mut app, MARIO, "me.body.|"),
@@ -142,6 +144,9 @@ fn super_solstice_definitions_jump_into_documents() {
     let position = probe(&mut app, MARIO, "me.world_posi|tion");
     let hover = app.hover(PROBE, position).unwrap().unwrap();
     assert_eq!(hover.declaration, "world_position: vec2");
+    let position = probe(&mut app, MARIO, "me.body.on_flo|or()");
+    let hover = app.hover(PROBE, position).unwrap().unwrap();
+    assert_eq!(hover.declaration, "func on_floor(): bool");
 }
 
 #[test]

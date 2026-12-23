@@ -39,7 +39,7 @@ The same API exposes diagnostics with code, related locations and suggestion,
 hover, goto, references including declarations, and C1 formatting. Navigation
 uses resolved slots and original declaration spans across imports, captures
 and shadowing. A project-wide reference request visits file indexes in path
-order. Querying an unresolved name yields no target. The shape checker
+order. Querying an unresolved name yields no target. The struct checker
 reports its existing errors after successful name resolution. Missing
 dependencies and invalid manifests use the manifest's location.
 
@@ -47,7 +47,7 @@ dependencies and invalid manifests use the manifest's location.
 
 [Salsa queries](../../../rust/crates/hidl-services/src/analysis/queries.rs)
 memoize line indexes, compact C1 parses, import and namespace summaries,
-project configuration, reachable inputs, C2 results, shape members, basic
+project configuration, reachable inputs, C2 results, struct members, basic
 types, diagnostics and usage counts. C2 consumes the cached compact syntax
 and checks its source against the current text. Its result includes the
 actual file lookup after visibility, precedence and ambiguity checks. The
@@ -62,7 +62,7 @@ possible qualified namespace roots. Lookup is conservative for a qualified
 root. Collective usage ranking depends on the whole project's identifiers.
 Per-file `counts` records query executions so tests can distinguish a cache
 hit from recomputing an identical result. These counts measure query runs,
-excluding internal C2 work such as rechecking shapes within a linked group.
+excluding internal C2 work such as rechecking structs within a linked group.
 
 ## Completions
 

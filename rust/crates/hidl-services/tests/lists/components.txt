@@ -3,29 +3,29 @@ Walker (a script)
   mood  [Field]  Mood
 
 Sprite2D
-  asset_path  [Field]  text
+  asset  [Field]
   sprite_name  [Field]  text
   smooth  [Field]  bool
-  tint  [Field]  Color
-  sorting_layer  [Field]  int
+  tint  [Field]  color
+  sorting_layer  [Field]  layer
   order_in_layer  [Field]  int
   y_sort  [Field]  bool
   flip_x  [Field]  bool
   flip_y  [Field]  bool
   visible  [Field]  bool
   tiled  [Field]  bool
-  blend_mode  [Field]  text
+  blend_mode  [Field]  choice
   nine_slice_border  [Field]  vec4
-  casts_shadows  [Field]  bool
+  cast_shadows  [Field]  bool
   shadow_footprint  [Field]  float
   flash_lights  [Field]  bool
-  normal_path  [Field]  text
-  orm_path  [Field]  text
-  emissive_path  [Field]  text
+  normal_map  [Field]  asset
+  orm_map  [Field]  asset
+  emissive_map  [Field]  asset
   roughness  [Field]  float
   metallic  [Field]  float
   normal_strength  [Field]  float
-  emissive  [Field]  float
+  emissive  [Field]  color
   emissive_strength  [Field]  float
   enabled  [Field]  bool
 
@@ -36,12 +36,12 @@ Animator2D
 
 Text2D
   text  [Field]
-  font_path  [Field]  text
+  font  [Field]  asset
   scale  [Field]  float
   size  [Field]  float
-  color  [Field]  Color
-  alignment  [Field]  text
-  sorting_layer  [Field]  int
+  color  [Field]
+  alignment  [Field]  choice
+  sorting_layer  [Field]  layer
   order_in_layer  [Field]  int
   offset  [Field]  vec2
   enabled  [Field]  bool
@@ -60,23 +60,23 @@ CharacterBody2D
 RigidBody2D
   mass  [Field]  float
   restitution  [Field]  float
-  linear_drag  [Field]  float
+  linear_damping  [Field]  float
   gravity_scale  [Field]  float
   max_fall_speed  [Field]  float
   friction  [Field]  float
-  simulation_type  [Field]  text
+  kind  [Field]  choice
   box_size  [Field]  vec2
   offset  [Field]  vec2
   stops_flush  [Field]  bool
-  continuous_collision  [Field]  bool
+  continuous  [Field]  bool
   passes_one_way  [Field]  bool
   collision_group  [Field]  int
-  collision_layer  [Field]  int
-  collision_mask  [Field]  int
+  layer  [Field]  layers
+  mask  [Field]  layers
   enabled  [Field]  bool
 
 Collider2D
-  shape  [Field]  text
+  shape  [Field]  choice
   offset  [Field]  vec2
   size  [Field]  vec2
   sensor  [Field]  bool
@@ -85,12 +85,12 @@ Collider2D
   enabled  [Field]  bool
 
 Hitbox2D
-  shape  [Field]  text
+  shape  [Field]  choice
   rect  [Field]  vec4
   offset  [Field]  vec2
   size  [Field]  vec2
-  layer  [Field]  int
-  mask  [Field]  int
+  layer  [Field]  layers
+  mask  [Field]  layers
   active  [Field]  bool
   damage  [Field]  int
   knockback  [Field]  vec2
@@ -98,23 +98,22 @@ Hitbox2D
   enabled  [Field]  bool
 
 Hurtbox2D
-  shape  [Field]  text
+  shape  [Field]  choice
   rect  [Field]  vec4
   offset  [Field]  vec2
   size  [Field]  vec2
-  layer  [Field]  int
-  mask  [Field]  int
+  layer  [Field]  layers
+  mask  [Field]  layers
   active  [Field]  bool
   enabled  [Field]  bool
 
 Camera2D
   active  [Field]  bool
-  position  [Field]  vec2
+  at  [Field]  vec2
   offset  [Field]  vec2
   zoom  [Field]  float
   rotation  [Field]  angle
   viewport  [Field]  vec2
-  view_size  [Field]  vec2
   world_bounds  [Field]  vec4
   pixel_snap  [Field]  float
   damping  [Field]  float
@@ -125,13 +124,13 @@ Camera2D
   enabled  [Field]  bool
 
 Tilemap2D
-  asset_path  [Field]  text
+  asset  [Field]
   origin  [Field]  vec2
   opacity  [Field]  float
   snap_parallax  [Field]  bool
-  sorting_layer  [Field]  int
+  sorting_layer  [Field]  layer
   order_in_layer  [Field]  int
-  foreground_layer  [Field]  int
+  foreground_layer  [Field]  layer
   collision  [Field]  bool
   cast_shadows  [Field]  bool
   silhouette_shadows  [Field]  bool
@@ -140,7 +139,7 @@ Tilemap2D
   enabled  [Field]  bool
 
 Light2D
-  type  [Field]  text
+  type  [Field]  choice
   offset  [Field]  vec2
   radius  [Field]  float
   intensity  [Field]  float
@@ -156,7 +155,7 @@ Light2D
   falloff  [Field]  float
   sprite_shadow  [Field]  float
   cast_shadows  [Field]  bool
-  color  [Field]  Color
+  color  [Field]
   enabled  [Field]  bool
 
 ParticleEmitter2D
@@ -169,28 +168,26 @@ ParticleEmitter2D
   gravity  [Field]  vec2
   particle_size  [Field]  float
   maximum  [Field]  int
-  asset_path  [Field]  text
+  asset  [Field]
   visible  [Field]  bool
   steady  [Field]  bool
-  space  [Field]  text
-  max_age  [Field]  float
+  space  [Field]  choice
   stretch  [Field]  float
   max_stretch  [Field]  float
-  start_color  [Field]  Color
-  end_color  [Field]  Color
-  start_emissive  [Field]  float
-  end_emissive  [Field]  float
-  emissive  [Field]  float
+  start_color  [Field]  color
+  end_color  [Field]  color
+  start_emissive_strength  [Field]  float
+  end_emissive_strength  [Field]  float
   lights  [Field]  bool
-  sorting_layer  [Field]  int
+  sorting_layer  [Field]  layer
   order_in_layer  [Field]  int
-  blend_mode  [Field]  text
+  blend_mode  [Field]  choice
   seed  [Field]  text
   enabled  [Field]  bool
 
 AudioSource2D
-  sound_path  [Field]  text
-  bus  [Field]  text
+  audio  [Field]  asset
+  bus  [Field]  choice
   volume  [Field]  float
   pitch  [Field]  float
   loop  [Field]  bool
@@ -198,7 +195,7 @@ AudioSource2D
   min_distance  [Field]  float
   max_distance  [Field]  float
   pan_spread  [Field]  float
-  rolloff  [Field]  text
+  rolloff  [Field]  choice
   enabled  [Field]  bool
 
 AudioListener2D
@@ -211,9 +208,9 @@ SpawnPoint2D
   enabled  [Field]  bool
 
 RenderPipeline2D
-  preset  [Field]  text
-  lighting_mode  [Field]  text
-  ambient  [Field]  Color
+  preset  [Field]  choice
+  lighting_mode  [Field]  choice
+  ambient  [Field]  color
   ambient_intensity  [Field]  float
   shadows  [Field]  bool
   shadow_softness  [Field]  float
@@ -224,19 +221,18 @@ RenderPipeline2D
   bloom  [Field]  bool
   bloom_intensity  [Field]  float
   bloom_threshold  [Field]  float
-  tonemap  [Field]  text
+  tonemap  [Field]  choice
   exposure  [Field]  float
   enabled  [Field]  bool
 
 CanvasLayer
-  layout_path  [Field]  text
+  layout  [Field]  asset
   order  [Field]  int
   visible  [Field]  bool
   enabled  [Field]  bool
 
 Transform2D
   at  [Field]  vec2
-  position  [Field]  vec2
   rotation  [Field]  angle
   scale  [Field]  vec2
   size  [Field]  vec2
@@ -343,8 +339,10 @@ WorldEnvironment3D
   detail_error  [Field]  float
   triangle_budget  [Field]  int
   detail_distance  [Field]  float
-  wind_strength  [Field]  float
-  wind_direction  [Field]  float
+  quality  [Field]  choice
+  ambient_occlusion  [Field]  bool
+  antialiasing  [Field]  bool
+  reflections  [Field]  bool
   enabled  [Field]  bool
 
 ReflectionProbe3D

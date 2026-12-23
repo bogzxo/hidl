@@ -4,13 +4,13 @@ use hidl_git::{
     merge_three_way,
 };
 
-const BASE: &str = "shape Jab {\n    damage: Int = 10\n    range: Int = 2\n}\n\nshape Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 + 4;\n";
+const BASE: &str = "struct Jab {\n    damage: Int = 10,\n    range: Int = 2\n}\n\nstruct Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 + 4;\n";
 
 #[test]
 fn reformatting_and_comments_are_not_changes() {
-    let reformatted = "shape Jab {\n    damage: Int = 10 // tuned\n    range: Int =   2\n}\n\nshape Kick { damage: Int = 20 }\n\nlet speed = 3+4;\n";
+    let reformatted = "struct Jab {\n    damage: Int = 10, // tuned\n    range: Int =   2\n}\n\nstruct Kick { damage: Int = 20 }\n\nlet speed = 3+4;\n";
     assert_eq!(diff_sources(BASE, reformatted), Vec::new());
-    let split = "shape Jab {\n    damage: Int = 10\n    range: Int = 2\n}\n\nshape Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 +\n    // still seven\n    4;\n";
+    let split = "struct Jab {\n    damage: Int = 10,\n    range: Int = 2\n}\n\nstruct Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 +\n    // still seven\n    4;\n";
     assert_eq!(diff_sources(BASE, split), Vec::new());
 }
 
@@ -153,6 +153,17 @@ fn scene_merge_preserves_named_siblings_and_applies_structural_additions() {
     assert_eq!(merged["Root.sprite.visible"], "false");
     assert_eq!(merged["Root.pose.x"], "17");
     assert_eq!(merged["Root.New.sprite.z"], "22");
+}
+
+#[test]
+fn what_is_added_to_a_scene_has_the_commas_of_its_neighbours() {
+    let base = "scene 2d\nentity Hero {\n    at: (0, 0),\n    Body body {},\n}\n";
+    let ours = base.replace("(0, 0)", "(1, 0)");
+    let theirs = base.replace("body {}", "body {\n        mass: 2,\n    },\n    tag: player");
+    let merged = merge_three_way(base, &ours, &theirs).merged;
+    assert!(merged.contains("(1, 0)") && merged.contains("tag: player"));
+    let parsed = hidl_syntax::parse(&merged, Default::default());
+    assert!(parsed.errors.is_empty(), "{merged}");
 }
 
 #[test]

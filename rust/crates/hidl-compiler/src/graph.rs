@@ -27,8 +27,9 @@ pub(crate) fn canonical(base: &str, path: &str) -> Option<String> {
 
 pub(crate) use hidl_syntax::unquote as decode;
 
+#[derive(Default)]
 pub(crate) struct LinkedScope {
-    pub names: Scope,
+    pub names: FileScope,
     pub invalid: BTreeSet<String>,
     pub package: Option<packages::Lookups>,
 }
@@ -46,7 +47,7 @@ pub(crate) fn link(
         let ast = &f.ast;
         let mut scope = LinkedScope {
             package: None,
-            names: globals[i].clone(),
+            names: globals[i].clone().into(),
             invalid: BTreeSet::new(),
         };
         let mut selected = BTreeMap::new();
@@ -116,7 +117,7 @@ pub(crate) fn link(
                 }
                 if let Some(&prev) = selected.get(name) {
                     if !globals[i].contains_key(name) {
-                        scope.names.remove(name);
+                        scope.names.own.remove(name);
                     }
                     let mut e = site.error(
                         "R001",
@@ -128,12 +129,14 @@ pub(crate) fn link(
                 }
                 selected.insert(name, site);
                 // File declarations take precedence over explicit imports.
-                scope.names.entry(name.to_owned()).or_insert(slot);
+                scope.names.own.entry(name.to_owned()).or_insert(slot);
                 imp.selections.push((span, slot));
             }
             imports.push(imp);
         }
-        scope.invalid.retain(|name| !scope.names.contains_key(name));
+        scope
+            .invalid
+            .retain(|name| !scope.names.own.contains_key(name));
         scopes.push(scope);
     }
     (imports, scopes)

@@ -88,12 +88,27 @@ pub(super) fn binary(op: Binary, l: &Value, r: &Value, max_text: usize) -> Resul
                     .lanes()
                     .filter(|v| v.len() == a.len())
                     .ok_or(Reason::Invalid)?[i],
-                Mul | Div => lane(r)?,
+                Mul | Div => match r.lanes() {
+                    Some(v) => *v
+                        .get(i)
+                        .filter(|_| v.len() == a.len())
+                        .ok_or(Reason::Invalid)?,
+                    None => lane(r)?,
+                },
                 _ => return Err(Reason::Invalid),
             };
             result[i] = ieee!(x, y, crate::canonical_f32);
         }
         return vector(&result[..a.len()]);
+    }
+    if matches!(op, Mul | Div)
+        && let (Ok(x), Some(b)) = (lane(l), r.lanes())
+    {
+        let mut result = [0.; 4];
+        for (result, &y) in result.iter_mut().zip(b) {
+            *result = ieee!(x, y, crate::canonical_f32);
+        }
+        return vector(&result[..b.len()]);
     }
     Ok(match (l, r) {
         (Int(a), Int(b)) => Int(op.integer(*a, *b).map_err(|_| Reason::Zero(*a, *b))?),

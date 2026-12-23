@@ -2,48 +2,64 @@ mod body;
 mod declarations;
 mod expressions;
 
-use crate::{
-    Ast, Diagnostic, Lexed, Node, NodeId, NodeKind as N, ParseResult, Span, Token, TokenKind as K,
-};
+use crate::lexer::{Scanned, Tok};
+use crate::tree::{Nodes, Short, Small};
+use crate::{Ast, Diagnostic, NodeId, NodeKind as N, ParseResult, Span, TokenKind as K};
+use std::borrow::Cow;
+use std::collections::HashSet;
 
-pub fn parse(src: &str, lexed: Lexed, trivia: bool) -> ParseResult {
+pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
     // Keep the lossless token stream independent of contextual punctuation
     // splitting and trivia filtering in the grammar cursor.
-    let compact;
-    let tokens = if trivia {
-        compact = lexed
-            .tokens
+    let Scanned { tokens, errors } = scanned;
+    let (nodes, errors) = if trivia {
+        let compact: Vec<_> = tokens
             .iter()
             .copied()
             .filter(|t| !t.kind.is_trivia())
-            .collect::<Vec<_>>();
-        &compact
+            .collect();
+        read(src, &compact, errors)
     } else {
-        &lexed.tokens
+        read(src, &tokens, errors)
     };
+    ParseResult {
+        ast: std::sync::Arc::new(Ast {
+            root: nodes.root(),
+            nodes: nodes.owned(),
+            tokens: tokens.into_iter().map(Into::into).collect(),
+            source: src.into(),
+            clean: errors.is_empty(),
+        }),
+        errors,
+    }
+}
+
+/// The grammar. `tokens` has neither blanks nor comments.
+pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes, Vec<Diagnostic>) {
     // Avoid rescanning the rest of the file for each unmatched '(' or '['.
-    let mut matching = vec![None; tokens.len()];
+    // Nothing is closed by the first token, so zero stands for none.
+    let mut matching = vec![0; tokens.len()];
     let (mut parens, mut brackets) = (Vec::new(), Vec::new());
     for (i, t) in tokens
         .iter()
         .enumerate()
         .filter(|(_, t)| t.kind == K::Punctuation)
     {
-        let open = match t.span.text(src) {
-            Some("(") => {
+        let open = match src.as_bytes()[t.start as usize] {
+            b'(' => {
                 parens.push(i);
                 continue;
             }
-            Some("[") => {
+            b'[' => {
                 brackets.push(i);
                 continue;
             }
-            Some(")") => parens.pop(),
-            Some("]") => brackets.pop(),
+            b')' => parens.pop(),
+            b']' => brackets.pop(),
             _ => continue,
         };
         if let Some(j) = open {
-            matching[j] = Some(i);
+            matching[j] = i as u32;
         }
     }
     let mut p = Parser {
@@ -51,40 +67,30 @@ pub fn parse(src: &str, lexed: Lexed, trivia: bool) -> ParseResult {
         tokens,
         matching,
         pos: 0,
-        split: 0,
+        now: tokens[0],
+        word: "",
         last: 0,
-        nodes: vec![],
+        nodes: Nodes::with_room(tokens.len()),
         pending: vec![],
-        errors: lexed.errors,
+        errors,
         depth: 0,
         functions: 0,
         loops: 0,
         quotes: 0,
         in_world: false,
+        in_struct: false,
+        siblings: HashSet::new(),
     };
+    p.word = p.text(p.now);
     p.file();
-    let root = p.finish(
-        Mark {
-            start: 0,
-            children: 0,
-        },
-        N::File,
-        None,
-        None,
-    );
-    p.nodes[root].span.end = src.len();
+    let start = Mark {
+        start: 0,
+        children: 0,
+    };
+    let root = p.finish(start, N::File, None, None);
+    p.nodes.list[root].end = src.len() as u32;
     p.errors.sort_by_key(|d| (d.span.start, d.code));
-    let Parser { errors, nodes, .. } = p;
-    ParseResult {
-        ast: Ast {
-            root,
-            nodes,
-            tokens: lexed.tokens,
-            source: src.into(),
-            clean: errors.is_empty(),
-        },
-        errors,
-    }
+    (p.nodes, p.errors)
 }
 
 #[derive(Clone, Copy)]
@@ -95,19 +101,26 @@ struct Mark {
 
 struct Parser<'a> {
     src: &'a str,
-    tokens: &'a [Token],
-    split: usize,
-    matching: Vec<Option<usize>>,
+    tokens: &'a [Tok],
+    /// The closing bracket of each opening one, or zero.
+    matching: Vec<u32>,
     pos: usize,
+    /// The token at `pos` without the part that was split off, and its text.
+    now: Tok,
+    word: &'a str,
     last: usize,
-    nodes: Vec<Node>,
-    pending: Vec<NodeId>,
+    nodes: Nodes,
+    pending: Vec<u32>,
     errors: Vec<Diagnostic>,
     depth: usize,
     functions: usize,
     loops: usize,
     quotes: usize,
     in_world: bool,
+    /// The function that comes is one of a `struct`, where a `,` can end it.
+    in_struct: bool,
+    /// The names of entities and components, with where the body they are in starts.
+    siblings: HashSet<(usize, Cow<'a, str>)>,
 }
 
 impl<'a> Parser<'a> {
@@ -118,23 +131,32 @@ impl<'a> Parser<'a> {
         }
     }
     fn finish(&mut self, m: Mark, kind: N, name: Option<Span>, operator: Option<Span>) -> NodeId {
-        let id = self.nodes.len();
+        let id = self.nodes.list.len();
         // A missing child can have a zero-width span at the next token,
         // beyond the last consumed byte when intervening trivia is present.
-        let children = self.pending.split_off(m.children);
+        let children = &self.pending[m.children..];
         let end = children
             .iter()
-            .map(|&child| self.nodes[child].span.end)
-            .fold(self.last.max(m.start), usize::max);
-        self.nodes.push(Node {
+            .map(|&child| self.nodes.list[child as usize].end)
+            .fold(self.last.max(m.start) as u32, u32::max);
+        let first = self.nodes.links.len() as u32;
+        self.nodes.links.extend_from_slice(children);
+        self.nodes.list.push(Small {
             kind,
-            span: Span::new(m.start, end),
-            name,
-            operator,
-            children,
+            start: m.start as u32,
+            end,
+            name: Short::new(name),
+            operator: Short::new(operator),
+            first,
+            count: children.len() as u32,
         });
-        self.pending.push(id);
+        self.pending.truncate(m.children);
+        self.pending.push(id as u32);
         id
+    }
+    /// The node that was finished last, if it has no parent yet.
+    fn latest(&self) -> Option<Small> {
+        self.pending.last().map(|&id| self.nodes.list[id as usize])
     }
     fn end(&mut self, m: Mark, kind: N) {
         self.finish(m, kind, None, None);
@@ -142,15 +164,21 @@ impl<'a> Parser<'a> {
     fn named(&mut self, m: Mark, kind: N, name: Option<Span>) {
         self.finish(m, kind, name, None);
     }
-    fn token(&self, n: usize) -> Token {
-        let mut t = self.tokens[(self.pos + n).min(self.tokens.len() - 1)];
+    fn token(&self, n: usize) -> Tok {
         if n == 0 {
-            t.span.start += self.split;
+            return self.now;
         }
-        t
+        self.tokens[(self.pos + n).min(self.tokens.len() - 1)]
+    }
+    /// Where the bracket that opens at the token `pos` is closed.
+    fn closing(&self, pos: usize) -> Option<usize> {
+        self.matching
+            .get(pos)
+            .filter(|&&i| i > 0)
+            .map(|&i| i as usize)
     }
     fn span(&self) -> Span {
-        self.token(0).span
+        self.token(0).span()
     }
     fn kind(&self) -> K {
         self.token(0).kind
@@ -159,15 +187,21 @@ impl<'a> Parser<'a> {
         self.kind() == K::Eof
     }
     fn look(&self, n: usize) -> &'a str {
-        let t = self.token(n);
+        if n == 0 {
+            self.word
+        } else {
+            self.text(self.token(n))
+        }
+    }
+    fn text(&self, t: Tok) -> &'a str {
         // The interpolation delimiters are not ordinary body punctuation.
         match t.kind {
             K::HoleStart | K::HoleEnd | K::Text | K::InterpolationEnd => "\0",
-            _ => &self.src[t.span.start..t.span.end],
+            _ => &self.src[t.start as usize..t.end as usize],
         }
     }
     fn word(&self) -> &'a str {
-        self.look(0)
+        self.word
     }
     fn at(&self, s: &str) -> bool {
         self.word() == s
@@ -176,7 +210,8 @@ impl<'a> Parser<'a> {
         let s = self.span();
         if !self.eof() {
             self.pos += 1;
-            self.split = 0;
+            self.now = self.tokens[self.pos];
+            self.word = self.text(self.now);
             self.last = s.end;
         }
         s
@@ -193,7 +228,8 @@ impl<'a> Parser<'a> {
         if self.eat(s) {
             true
         } else if self.at(compound) {
-            self.split += s.len();
+            self.now.start += s.len() as u32;
+            self.word = self.text(self.now);
             self.last = self.span().start;
             true
         } else {
@@ -242,7 +278,6 @@ impl<'a> Parser<'a> {
                 | "try"
                 | "await"
                 | "comptime"
-                | "switch"
                 | "as"
                 | "with"
                 | "ref"
@@ -286,7 +321,13 @@ impl<'a> Parser<'a> {
         name
     }
     fn missing(&mut self, s: &'static str, opener: Option<Span>) {
-        let pos = self.span().start;
+        // A separator belongs behind what it ends, which can be lines before
+        // the next token.
+        let pos = if opener.is_some() {
+            self.span().start
+        } else {
+            self.last
+        };
         let mut d = Diagnostic::new(
             if opener.is_some() { "P001" } else { "P002" },
             Span::new(pos, pos),
@@ -301,14 +342,36 @@ impl<'a> Parser<'a> {
             self.missing(s, Some(open));
         }
     }
+    /// A form HIDL had before. `new` replaces `span`, if that is all there is to it.
+    fn old(&mut self, span: Span, new: Option<&'static str>, msg: impl Into<String>) {
+        let mut d = Diagnostic::new("P007", span, msg);
+        d.insert = new;
+        self.errors.push(d);
+    }
+    fn old_word(&mut self, new: Option<&'static str>, msg: &str) {
+        self.old(self.span(), new, msg);
+    }
     fn semi(&mut self) {
-        if !self.eat(";")
-            && !self.errors.last().is_some_and(|d| {
-                d.span == self.span() && (self.eof() || d.code == "P003" && self.boundary())
-            })
-        {
+        if self.eat(";") {
+            return;
+        }
+        if self.at(",") {
+            self.wrong(";", "Code ends with ';' and not with ','");
+        } else if !self.errors.last().is_some_and(|d| {
+            d.span == self.span() && (self.eof() || d.code == "P003" && self.boundary())
+        }) {
             self.missing(";", None);
         }
+    }
+    /// The other separator stands where `s` belongs.
+    fn wrong(&mut self, s: &'static str, msg: &str) {
+        let mut d = Diagnostic::new("P002", self.span(), msg);
+        d.insert = Some(s);
+        self.errors.push(d);
+        self.bump();
+    }
+    fn no_separator(&mut self, msg: &str) {
+        self.wrong("", msg);
     }
     fn progress(&mut self, start: usize) {
         if self.pos == start && !self.eof() {
@@ -325,6 +388,10 @@ impl<'a> Parser<'a> {
     }
     fn comma(&mut self, close: &str) -> bool {
         if self.eat(",") {
+            return true;
+        }
+        if self.at(";") && close == "}" {
+            self.wrong(",", "Entries are separated with ',' and not with ';'");
             return true;
         }
         if self.at(close) || self.boundary() {
@@ -436,7 +503,7 @@ impl<'a> Parser<'a> {
             self.end(m, if using { N::Using } else { N::Import });
         }
         let world = (self.at("scene") || self.at("prefab")) && matches!(self.look(1), "2d" | "3d")
-            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | ";" | "")
+            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | "namespace" | "")
             || self.at("prefab") && self.look(2) == "{";
         if world {
             self.world_document();
@@ -450,7 +517,7 @@ impl<'a> Parser<'a> {
             let previous = self.pending.len();
             self.statement(true, false);
             for &id in &self.pending[previous..] {
-                let node = &self.nodes[id];
+                let node = &self.nodes.list[id as usize];
                 let duplicate = match node.kind {
                     N::Layout => {
                         roots += 1;
@@ -469,7 +536,7 @@ impl<'a> Parser<'a> {
                 if duplicate {
                     self.errors.push(Diagnostic::new(
                         "P004",
-                        self.tokens[pos].span,
+                        self.tokens[pos].span(),
                         "Duplicate top-level construct",
                     ));
                 }
@@ -556,9 +623,8 @@ impl<'a> Parser<'a> {
             "par" if self.look(1) == "for" => {
                 let par_op = self.bump();
                 self.bump();
-                self.condition(true);
                 self.loops += 1;
-                self.statement(false, false);
+                self.conditional(true);
                 self.loops -= 1;
                 self.finish(m, N::For, None, Some(par_op));
                 return;
@@ -566,11 +632,10 @@ impl<'a> Parser<'a> {
             "if" | "while" | "for" => {
                 let kw = self.word();
                 self.bump();
-                self.condition(kw == "for");
                 if kw != "if" {
                     self.loops += 1;
                 }
-                self.statement(false, false);
+                self.conditional(kw == "for");
                 if kw != "if" {
                     self.loops -= 1;
                 }
@@ -591,12 +656,12 @@ impl<'a> Parser<'a> {
                     self.end(m, N::Error);
                     return;
                 }
-                let lhs = &self.nodes[*self.pending.last().unwrap()];
+                let lhs = self.latest().unwrap();
                 if matches!(self.word(), "=" | "+=" | "-=" | "*=" | "/=" | "%=") {
                     if !matches!(lhs.kind, N::Name | N::Member | N::Index) {
                         self.errors.push(Diagnostic::new(
                             "P005",
-                            lhs.span,
+                            lhs.span(),
                             "Invalid assignment target",
                         ));
                     }
@@ -620,20 +685,21 @@ impl<'a> Parser<'a> {
         };
         self.end(m, kind);
     }
-    fn condition(&mut self, iteration: bool) {
-        if iteration && !self.at("(") {
-            let m = self.mark();
-            let name = self.ident();
-            if self.eat(",") {
-                self.ident();
-            }
-            self.named(m, N::Pattern, name);
-            self.require("in");
-            self.before_body();
-            return;
+    /// The condition of an `if` or a loop and what it governs.
+    fn conditional(&mut self, iteration: bool) {
+        if self.condition(iteration) || self.at("{") {
+            self.statement(false, false);
+        } else if !self.errors.last().is_some_and(|d| d.span == self.span()) {
+            self.error("P003", "Expected '{' after a condition without brackets");
         }
+    }
+    /// Says whether the condition is in brackets. Without them only a block can follow.
+    fn condition(&mut self, iteration: bool) -> bool {
+        let brackets = self.at("(") && (iteration || self.condition_in_brackets());
         let open = self.span();
-        self.require("(");
+        if brackets {
+            self.bump();
+        }
         if iteration {
             let m = self.mark();
             let name = self.ident();
@@ -643,7 +709,45 @@ impl<'a> Parser<'a> {
             self.named(m, N::Pattern, name);
             self.require("in");
         }
-        self.expr();
-        self.close(")", open);
+        if brackets {
+            self.expr();
+            self.close(")", open);
+        } else {
+            self.before_body();
+        }
+        brackets
+    }
+    /// Whether the brackets that open here hold the whole condition. In
+    /// `(a || b) && c { }` they don't.
+    fn condition_in_brackets(&self) -> bool {
+        let Some(end) = self.closing(self.pos) else {
+            return true;
+        };
+        let next = self.token(end + 1 - self.pos);
+        !matches!(
+            self.text(next),
+            "." | "?."
+                | "["
+                | "?"
+                | "??"
+                | "||"
+                | "&&"
+                | "=="
+                | "!="
+                | "<"
+                | "<="
+                | ">"
+                | ">="
+                | "in"
+                | "matches"
+                | "as"
+                | "with"
+                | ".."
+                | "+"
+                | "-"
+                | "*"
+                | "/"
+                | "%"
+        )
     }
 }

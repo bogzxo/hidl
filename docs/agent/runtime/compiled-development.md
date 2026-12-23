@@ -167,7 +167,7 @@ line that moved an entity is found by running the one tick again with counters.
 **Types through a reload (2).** A program remembers how strictly it
 was checked, and its replacement is checked the same way.
 
-**What a script asks its host (3).** `me.body.velocity`, `input.axis("move_x")`
+**What a script asks its host (3).** `me.body.velocity`, `input.axis(move_x)`
 and `clamp(x, 0.0, 1.0)` have no types the compiler could rely on. Each of
 their instructions was a call of the interpreter's rules, so a character
 controller was slower compiled than in the VM. Now:
@@ -233,9 +233,7 @@ Open, in the order of what they would bring:
 
 - `push` and `pop` go through a helper, which is most of the path search.
 - Writing a case with fields makes a new object, which is a third of the battle.
-- In development a `for` over a list walks a copy of it, because a reload may
-  replace what the loop calls. That is a sixth of the enemies.
-- A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
+- A class with a parameter of a struct type, `Fighter(strength: Stats)`, is made
   by the interpreter.
 
 A case of an enum without fields exists once per heap (`SharedCase`,
@@ -319,11 +317,17 @@ executions and allocations with those of the interpreter after each call.
 The heat of the debugger is another one. It counts how often a line was entered
 from another one, which only the machine that follows every instruction knows.
 
+**Other threads.** A `thread func` and the body of `par for` and `par map` run
+in the code of the machine that gives the work (`WorkerPool::set_native`). The
+tier is shared, everything it works on belongs to the worker's own machine. A
+machine starts each task with nothing, so it runs the initializers the function
+may read from, and no others (`vm/reach.rs`). A fault in a task fails the task,
+and one in `par map` is the fault of the caller at that place.
+
 **Waiting (5).** A function that may wait compiles, and so does everything that
 calls it.
 
-- `await` of a time, `try`, starting a task and `par for` belong to the
-  interpreter. The function compiles up to them and hands its frame over there
+- `await` of a time, `try` and starting a task belong to the interpreter. The function compiles up to them and hands its frame over there
   (`leaves.rs`). It has a body of its own for that, which ends at such an
   instruction and reads all the interpreter still needs. A function that gets
   there on every call has nothing to gain and stays in the interpreter.
@@ -339,8 +343,9 @@ calls it.
   registers, and where a value may come from before the way in or from the last
   round, the block gets a parameter for it. Instructions, homes and counts are
   those of the original. The VM looks for a way when it goes on after a wait and
-  at every loop edge. There is none for less than about 40 instructions without
-  a loop, because going there and back costs about 300 ns. A way that keeps
+  at every loop edge. There is none for less than four instructions without a
+  loop and without a call, because the interpreter has done those before compiled
+  code is reached. Going there and back allocates nothing. A way that keeps
   handing the frame back at once is left out for a while. A frame with a
   breakpoint or one that is stepped through takes no way back.
 
