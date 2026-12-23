@@ -451,6 +451,10 @@ impl Vm {
         &mut self.heap
     }
     #[cfg(feature = "bindings")]
+    pub fn bindings(&self) -> &crate::bindings::Bindings {
+        &self.bindings
+    }
+    #[cfg(feature = "bindings")]
     pub fn bindings_mut(&mut self) -> &mut crate::bindings::Bindings {
         &mut self.bindings
     }

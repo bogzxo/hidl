@@ -64,14 +64,20 @@ pub(crate) fn is_game(ast: &Ast) -> bool {
     ast.nodes[ast.root].children.iter().any(|&id| word(id) == Some("behaviour"))
 }
 
+/// The names in a part of a behaviour that can stand for themselves.
+pub fn in_part(ast: &Ast) -> Vec<NodeId> {
+    places(ast).into_keys().collect()
+}
+
 /// The names in the file that can stand for themselves, with what has to stand there. One that is
 /// not among the values of a choice is here too, so that it is reported as that and not as an unknown name.
 pub(crate) fn words(ast: &Ast) -> BTreeMap<NodeId, Kind> {
+    if is_game(ast) { places(ast) } else { BTreeMap::new() }
+}
+
+fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
     let text = |span: Option<hidl_syntax::Span>| span.and_then(|s| s.text(ast.source())).unwrap_or("");
     let mut words = BTreeMap::new();
-    if !is_game(ast) {
-        return words;
-    }
     let mut take = |id: NodeId, kinds: &[Kind]| {
         let mut todo = vec![id];
         while let Some(id) = todo.pop() {

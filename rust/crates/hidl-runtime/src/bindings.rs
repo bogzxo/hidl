@@ -107,6 +107,12 @@ pub struct Bindings {
 type EffectHandler = dyn FnMut(&mut Heap, &[Value]) -> Result<Value>;
 
 impl Bindings {
+    /// What scripts call these by, without an import.
+    pub fn effect_names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let effects = self.functions.values().filter(|f| f.kind == Kind::Effect);
+        effects.map(|f| f.name)
+    }
+
     /// The stateless effects, which worker isolates get too: each is a plain
     /// function of its arguments.
     #[cfg(feature = "vm")]

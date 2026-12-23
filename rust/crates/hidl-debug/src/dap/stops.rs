@@ -42,6 +42,7 @@ pub(super) struct Stops {
     pub(super) breaks: BTreeMap<usize, Vec<Breakpoint>>,
     pub(super) watches: Vec<Watch>,
     pub(super) literals: std::cell::RefCell<BTreeMap<String, V>>,
+    pub(super) compiled: std::cell::RefCell<watch::Compiled>,
     pub(super) running: Option<Run>,
     /// The function the current entry called.
     pub(super) entry: Option<FnId>,
@@ -257,7 +258,7 @@ impl Stops {
                     continue;
                 }
                 if let Some(cond) = &bp.condition {
-                    match self.evaluate(vm, cond, frame) {
+                    match self.answer(vm, cond, frame).map(|answer| answer.value) {
                         Ok(V::Bool(true)) => {}
                         Ok(V::Bool(false)) => continue,
                         other => {
@@ -265,7 +266,8 @@ impl Stops {
                                 Err(why) if why == inspect::UNSET => {
                                     format!("Breakpoint condition uses a variable that is {why}: {cond}\n")
                                 }
-                                _ => format!("Invalid breakpoint condition: {cond}\n"),
+                                Err(why) => format!("Invalid breakpoint condition: {cond}\n{why}\n"),
+                                Ok(_) => format!("Invalid breakpoint condition: {cond}\nIt is not true or false\n"),
                             };
                             self.event("output", json!({"category":"stderr","output":why}));
                             hits.push(bp.id);
@@ -338,8 +340,9 @@ impl Stops {
                 break;
             };
             out.push_str(prefix);
-            match self.evaluate(vm, expr, frame) {
-                Ok(v) => out.push_str(&eval::render(vm, &v).0),
+            match self.answer(vm, expr, frame) {
+                Ok(watch::Answer { value: V::Text(text), .. }) => out.push_str(text.as_str()),
+                Ok(v) => out.push_str(&eval::render(v.of.as_deref().unwrap_or(vm), &v.value).0),
                 Err(why) if why == inspect::UNSET => out.push_str(&why),
                 Err(_) => out.push_str("<error>"),
             }

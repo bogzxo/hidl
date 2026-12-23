@@ -2,6 +2,10 @@ use super::*;
 
 impl Vm {
     #[cfg(feature = "debugger")]
+    pub fn debug_member(&self, v: &Value, name: &str) -> Result<Value> {
+        self.member(v, name)
+    }
+    #[cfg(feature = "debugger")]
     pub fn debug_index(&self, v: &Value, key: &Value) -> Result<Value> {
         self.index(v, key, false)
     }

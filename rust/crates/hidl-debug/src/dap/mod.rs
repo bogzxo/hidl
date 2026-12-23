@@ -10,6 +10,7 @@ mod record;
 mod run;
 mod stops;
 mod tasks;
+mod watch;
 mod wire;
 use hidl_compiler::{
     Slot,
@@ -150,7 +151,8 @@ fn unpack(v: u32) -> Option<(usize, usize, bool)> {
 enum Scope {
     Locals(usize),
     Globals(usize),
-    Children(V),
+    /// Parts of a value, which may be in the machine of a watch.
+    Children(watch::Answer),
 }
 #[derive(Clone)]
 enum Location {

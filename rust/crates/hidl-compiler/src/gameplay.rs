@@ -5,7 +5,7 @@ use schema::{D2, D3, Member, MemberKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod schema;
-pub(crate) mod words;
+pub mod words;
 
 pub const WORLD_BINDINGS: &[&str] = &[
     "me", "nodes", "scene", "world", "assets", "prefabs", "layers", "tags", "actions", "input",

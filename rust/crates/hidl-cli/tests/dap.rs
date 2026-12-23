@@ -204,7 +204,9 @@ fn turtle_training_behavior_conditional_break_and_live_parent_frame() {
     );
     assert_eq!(c.eval("pressed_for + 2", 2), "11");
     assert_eq!(c.eval("view.distance < 90", 1), "true");
-    c.reject("evaluate", json!({"expression":"press(\"B\")"}));
+    // A watch may call what changes something, and it changes nothing.
+    assert_eq!(c.eval("press(\"B\")", 2), "null");
+    c.reject("evaluate", json!({"expression":"pressing = \"B\""}));
     assert_eq!(c.eval("pressing", 2), "\"X\"");
     // UI capabilities block VM checkpoints; the launcher rebuilds the
     // entry instead, so reverse execution still works.

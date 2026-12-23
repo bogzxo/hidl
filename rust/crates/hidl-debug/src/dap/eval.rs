@@ -1,7 +1,7 @@
 //! Read-only expression trees. No calls, assignment, await or new script heap data.
 use super::*;
 use hidl_compiler::mir::Binary;
-use hidl_runtime::task::TaskStatus;
+use hidl_runtime::{Handle, Object, task::TaskStatus, vm::CLASS_TAG};
 use hidl_syntax::{Ast, NodeId, NodeKind as N, ParseOptions};
 
 pub(super) fn field(vm: &Vm, object: &V, key: &str) -> Option<V> {
@@ -18,6 +18,7 @@ pub(super) fn field(vm: &Vm, object: &V, key: &str) -> Option<V> {
             .get(key.parse::<usize>().ok()?)
             .cloned(),
         V::Text(t) if key == "length" => Some(V::Int(t.as_str().chars().count() as i64)),
+        V::Vec2(_) | V::Vec3(_) | V::Vec4(_) | V::Quat(_) => vm.debug_member(object, key).ok(),
         _ => None,
     }
 }
@@ -104,6 +105,7 @@ impl Stops {
         match node.kind {
             N::Literal => self.literal(text),
             N::Name => inspect::variable(vm, frame, text)
+                .or_else(|| watch::of_host(vm, frame, text))
                 .ok_or_else(|| inspect::missing(vm, frame, text)),
             N::Member => field(
                 vm,
@@ -159,7 +161,148 @@ impl Stops {
         }
     }
 }
-pub(super) fn render(vm: &Vm, v: &V) -> (String, &'static str) {
+/// How many characters a value may have on one line, about.
+const WIDTH: usize = 120;
+
+/// Whether people want to see this part of an object. What the compiler and the
+/// host put there, and methods, are left out.
+pub(super) fn shows(name: &str, value: &V) -> bool {
+    (!name.starts_with("$hidl.") || placed(name).is_some()) && !matches!(value, V::Closure(_))
+}
+/// The place of what an enum case holds, which has no name.
+pub(super) fn placed(name: &str) -> Option<&str> {
+    let place = name.strip_prefix("$hidl.")?;
+    place.bytes().all(|b| b.is_ascii_digit()).then_some(place)
+}
+
+/// A value on one line, and its type.
+pub(super) fn render(vm: &Vm, v: &V) -> (String, String) {
+    let mut room = WIDTH;
+    line(vm, v, 0, &mut room)
+}
+
+/// `parts` between brackets, as many as there is room for.
+fn within<'a>(
+    vm: &Vm,
+    [open, close]: [&str; 2],
+    parts: impl ExactSizeIterator<Item = (Option<&'a str>, &'a V)>,
+    depth: usize,
+    room: &mut usize,
+) -> String {
+    let count = parts.len();
+    if count == 0 {
+        return format!("{}{}", open.trim_end(), close.trim_start());
+    }
+    if depth > 2 || *room == 0 {
+        return format!("{}…{}", open.trim_end(), close.trim_start());
+    }
+    let mut out = open.to_owned();
+    for (at, (name, value)) in parts.enumerate() {
+        if at > 0 {
+            out.push_str(", ");
+        }
+        if *room == 0 {
+            out.push_str(&format!("… {} more", count - at));
+            break;
+        }
+        if let Some(name) = name {
+            out.push_str(name);
+            out.push_str(": ");
+            *room = room.saturating_sub(name.len() + 2);
+        }
+        out.push_str(&line(vm, value, depth + 1, room).0);
+        *room = room.saturating_sub(2);
+    }
+    out.push_str(close);
+    out
+}
+
+fn line(vm: &Vm, v: &V, depth: usize, room: &mut usize) -> (String, String) {
+    match v {
+        V::List(l) | V::Tuple(l) => {
+            let items = vm.heap().list(*l).unwrap_or_default();
+            let items = items.iter().map(|v| (None, v));
+            match v {
+                V::List(_) => (within(vm, ["[", "]"], items, depth, room), "list".to_owned()),
+                _ => (within(vm, ["(", ")"], items, depth, room), "tuple".to_owned()),
+            }
+        }
+        V::Map(h) => {
+            let entries: Vec<_> = vm.heap().map(*h).into_iter().flat_map(|m| m.iter()).collect();
+            let entries = entries.into_iter().map(|(k, v)| (Some(k.as_str()), v));
+            (within(vm, ["{", "}"], entries, depth, room), "map".to_owned())
+        }
+        V::Object(h) => object(vm, *h, depth, room),
+        V::Cell(h) => match vm.heap().cell(*h) {
+            Ok(inner) if !matches!(inner, V::Cell(_)) => return line(vm, inner, depth, room),
+            _ => ("<cell>".into(), "cell".into()),
+        },
+        _ => {
+            let (text, ty) = simple(vm, v);
+            *room = room.saturating_sub(text.chars().count());
+            (text, ty.to_owned())
+        }
+    }
+}
+
+fn object(vm: &Vm, h: Handle<Object>, depth: usize, room: &mut usize) -> (String, String) {
+    let Ok(fields) = vm.heap().object(h) else {
+        return ("<stale>".into(), "object".into());
+    };
+    let program = vm.newest_program();
+    let shape = fields.shape();
+    // A host handle is a sealed `#std.{kind}` object with an `id`.
+    if let Some(kind) = shape.and_then(|shape| shape.strip_prefix("#std.")) {
+        let text = match fields.get("id") {
+            Some(V::Int(id)) => format!("<{kind} #{id}>"),
+            _ => format!("<{kind}>"),
+        };
+        return (text, "handle".into());
+    }
+    let entity = shape.is_none()
+        && fields.variant_tag().is_none()
+        && matches!((fields.get("id"), fields.get("name")), (Some(_), Some(V::Text(_))));
+    let parts: Vec<_> = fields
+        .iter()
+        .filter(|(name, value)| shows(name.as_str(), value))
+        .filter(|(name, _)| !(entity && matches!(name.as_str(), "id" | "name")))
+        .map(|(name, value)| (Some(name.as_str()).filter(|n| placed(n).is_none()), value))
+        .collect();
+    let cases = program.enums().iter();
+    let mut cases = cases.flat_map(|e| e.variants.iter().map(move |v| (e, v)));
+    if let Some((of, case)) = shape.and_then(|shape| cases.find(|(_, v)| v.identity == shape)) {
+        let name = format!("{}.{}", of.name, case.name);
+        *room = room.saturating_sub(name.len());
+        let text = match parts.is_empty() {
+            true => name,
+            false => within(vm, [&format!("{name}("), ")"], parts.into_iter(), depth, room),
+        };
+        return (text, of.name.clone());
+    }
+    let class = fields.variant_tag().filter(|tag| tag & CLASS_TAG != 0);
+    let class = class.and_then(|tag| program.classes().get((tag & !CLASS_TAG) as usize));
+    let name = match (class, shape) {
+        (Some(class), _) => class.name.clone(),
+        (None, Some(shape)) => shape.rsplit([':', '#', '.', '/']).next().unwrap_or(shape).to_owned(),
+        // An entity goes by its name.
+        (None, None) => match fields.get("name") {
+            Some(V::Text(name)) if entity => format!("\"{}\"", name.as_str()),
+            _ => String::new(),
+        },
+    };
+    *room = room.saturating_sub(name.len());
+    let open = if name.is_empty() { "{ ".to_owned() } else { format!("{name} {{ ") };
+    let text = within(vm, [&open, " }"], parts.into_iter(), depth, room);
+    let ty = match (class, shape) {
+        (None, None) if name.is_empty() => "object".to_owned(),
+        (None, None) => "Entity".to_owned(),
+        _ => name,
+    };
+    (text, ty)
+}
+
+/// A value without parts.
+fn simple(vm: &Vm, v: &V) -> (String, &'static str) {
     match v {
         V::Null => ("null".into(), "null"),
         V::Bool(b) => (b.to_string(), "bool"),
@@ -170,23 +313,7 @@ pub(super) fn render(vm: &Vm, v: &V) -> (String, &'static str) {
             format!("{:?}", t.as_str().chars().take(512).collect::<String>()),
             "text",
         ),
-        V::List(l) | V::Tuple(l) => (
-            format!("[{}]", vm.heap().list(*l).map_or(0, |v| v.len())),
-            "list",
-        ),
-        V::Object(h) => {
-            let Ok(fields) = vm.heap().object(*h) else {
-                return ("<stale>".into(), "object");
-            };
-            let shape = fields.shape().unwrap_or("object");
-            // A host handle is a sealed `#std.{kind}` object with an `id`.
-            match (shape.strip_prefix("#std."), fields.get("id")) {
-                (Some(kind), Some(V::Int(id))) => (format!("<{kind} #{id}>"), "handle"),
-                (Some(kind), _) => (format!("<{kind}>"), "handle"),
-                (None, _) => (shape.to_owned(), "object"),
-            }
-        }
-        V::Map(_) => ("map".into(), "map"),
+        V::List(_) | V::Tuple(_) | V::Map(_) | V::Object(_) | V::Cell(_) => ("…".into(), "object"),
         V::Closure(_) => ("<function>".into(), "func"),
         V::Coroutine(_) => ("<coroutine>".into(), "coroutine"),
         V::Task(h) => {
@@ -206,10 +333,6 @@ pub(super) fn render(vm: &Vm, v: &V) -> (String, &'static str) {
                 "task",
             )
         }
-        V::Cell(h) => match vm.heap().cell(*h) {
-            Ok(inner) if !matches!(inner, V::Cell(_)) => render(vm, inner),
-            _ => ("<cell>".into(), "cell"),
-        },
         V::Buffer(h) => (
             vm.heap().buffer(*h).map_or_else(
                 |_| "<buffer>".into(),

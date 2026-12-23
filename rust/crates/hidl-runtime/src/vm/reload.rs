@@ -34,6 +34,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 type Checked<T> = std::result::Result<T, Error>;
 
+#[derive(Clone)]
 pub struct Prepared {
     base: Arc<Program>,
     next: Arc<Program>,
@@ -120,6 +121,16 @@ impl Vm {
             next: Arc::new(next),
             file: None,
         })
+    }
+
+    /// This program with something more at the end of `path`, for
+    /// [`Self::apply_reload`] on a machine set [aside](Self::aside). Nothing
+    /// moves and no `on_reload` runs.
+    #[cfg(feature = "debugger")]
+    pub fn prepare_question(&self, path: &str, res: &Resolution<'_>) -> Checked<Prepared> {
+        let mut prepared = self.prepare_reload(path, res)?;
+        prepared.file = None;
+        Ok(prepared)
     }
 
     pub fn apply_reload(&mut self, change: Prepared) -> Checked<Report> {
