@@ -132,6 +132,8 @@ pub const DESIGNER_OPERATIONS: &[&str] = &[
     "moveComponent",
     "renameComponent",
     "setStyle",
+    "insertCode",
+    "wrapComponents",
 ];
 
 const IMAGE_FORMATS: &[&str] = &["png", "jpeg", "gif", "bmp", "webp", "qoi", "dds", "ktx2"];
@@ -607,6 +609,20 @@ pub fn designer_ops_from_json(ops: &[Json]) -> Result<Vec<DesignerOp>, HexError>
                 "setStyle" => DesignerOp::SetStyle {
                     node: s("node")?,
                     style: opt("style"),
+                },
+                "insertCode" => DesignerOp::InsertCode {
+                    parent: s("parent")?,
+                    index,
+                    code: s("code")?,
+                },
+                "wrapComponents" => DesignerOp::WrapComponents {
+                    nodes: op
+                        .get("nodes")
+                        .and_then(Json::as_array)
+                        .and_then(|nodes| nodes.iter().map(|id| id.as_str().map(str::to_owned)).collect())
+                        .ok_or_else(|| fail(format!("operation {i} needs a list 'nodes'")))?,
+                    kind: s("kind")?,
+                    name: opt("name"),
                 },
                 other => return Err(fail(format!("unknown designer operation '{other}'"))),
             })
