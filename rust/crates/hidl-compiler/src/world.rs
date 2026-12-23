@@ -223,8 +223,13 @@ const POSE_2D: &[(&str, &str, Values)] = &[
     ("z_offset", "float", &[]),
 ];
 const POSE_3D: &[(&str, &str, Values)] = &[("at", "vec3", &[]), ("rotation", "vec3", &[]), ("scale", "vec3", &[])];
-const ENTITY_KEYS: &[(&str, &str, Values)] =
-    &[("tag", "tag", &[]), ("layer", "layer", &[]), ("enabled", "bool", &[]), ("spatial", "choice", &["none"])];
+const ENTITY_KEYS: &[(&str, &str, Values)] = &[
+    ("tag", "tag", &[]),
+    ("layer", "layer", &[]),
+    ("enabled", "bool", &[]),
+    ("locked", "bool", &[]),
+    ("spatial", "choice", &["none"]),
+];
 
 /// The fields a document can give the components and behaviours of a script. `@color` and `@asset` are part of
 /// their types here.

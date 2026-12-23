@@ -139,7 +139,7 @@ fn a_2d_document_is_checked() {
     let fine = "scene 2d
 settings { clear: 0x203040 }
 entity A {
-    at: (0, 1), origin: top_left, size: (2, 2), z_offset: 1, layer: front, tag: sign,
+    at: (0, 1), origin: top_left, size: (2, 2), z_offset: 1, layer: front, tag: sign, locked: true,
     Sprite2D look { asset: \"a.png\", sorting_layer: back, emissive: 0xffffff, emissive_strength: 0.5 },
     RigidBody2D body { kind: static, layer: [front, 2], mask: all },
     Light2D lamp { type: spot, direction: -90, aperture: 45, color: (1, 0.5, 0.2) },
