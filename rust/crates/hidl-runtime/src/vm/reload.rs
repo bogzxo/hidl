@@ -1,7 +1,11 @@
 //! Checked VM transaction for the debugger's prepared module replacement.
 use super::*;
 use crate::{arena::Entry as Row, value::Kind};
-use hidl_compiler::{Resolution, bytecode::RelinkError};
+use hidl_compiler::{
+    Resolution,
+    bytecode::RelinkError,
+    mir::{Element, Module as Mir},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug)]
@@ -42,6 +46,34 @@ pub struct Report {
     pub retained: usize,
     pub hook: bool,
 }
+/// The type of a collection with the numbers of the next program. `None` if that
+/// has no such type.
+fn renumbered(before: &Mir, after: &Mir, ty: Type) -> Option<Type> {
+    let at = |n: Option<usize>| n.and_then(|n| u32::try_from(n).ok());
+    let element = |el| {
+        Some(match el {
+            Element::Class(id) => {
+                let name = &before.classes.get(id as usize)?.name;
+                Element::Class(at(after.classes.iter().position(|c| c.name == *name))?)
+            }
+            Element::Enum(id) => {
+                let name = &before.enums.get(id as usize)?.name;
+                Element::Enum(at(after.enums.iter().position(|e| e.name == *name))?)
+            }
+            Element::Record(id) => {
+                let name = before.records.get(id as usize)?;
+                Element::Record(at(after.records.iter().position(|r| r == name))?)
+            }
+            el => el,
+        })
+    };
+    Some(match ty {
+        Type::List(el) => Type::List(element(el)?),
+        Type::Map(el) => Type::Map(element(el)?),
+        ty => ty,
+    })
+}
+
 impl Vm {
     /// The caller may compile while execution is paused, but publication is a
     /// separate operation. File order is also the debugger's source index.
@@ -120,6 +152,12 @@ impl Vm {
         // First of all, because what follows checks types and makes objects,
         // both with the numbers of the new program.
         vm.retag(&self.program)?;
+        let (before, after) = (self.program.mir(), vm.program.mir());
+        vm.contracts.get_mut().retain(|_, (_, ty)| {
+            let now = renumbered(before, after, *ty);
+            *ty = now.unwrap_or(*ty);
+            now.is_some()
+        });
         vm.heap.state.cases.clear();
         let hook = change.file.and_then(|file| {
             let path = &self.program.mir().files[Source(file as u32)].path;

@@ -414,17 +414,18 @@ pub(crate) fn lower_symbols(
     for (&fn_id, &cell_id) in &cx.class_cells {
         cell_names
             .entry(cell_id)
-            .or_insert_with(|| format!("<this:{}>", fn_id.0));
+            .or_insert_with(|| format!("<this:{}>", cx.module.functions[fn_id].name));
     }
     for (&fn_id, &cell_id) in &cx.extension_receivers {
         cell_names
             .entry(cell_id)
-            .or_insert_with(|| format!("<ext_this:{}>", fn_id.0));
+            .or_insert_with(|| format!("<ext_this:{}>", cx.module.functions[fn_id].name));
     }
     for cell_id in cx.module.cells.keys() {
         cell_names
             .entry(cell_id)
-            .or_insert_with(|| format!("<synth_cell:{}>", cell_id.0));
+            // Its number is another one as soon as something is added before it.
+            .or_insert_with(|| "<synth_cell>".into());
     }
     let names = crate::bytecode::Names {
         starts: cx.starts.unwrap_or_default(),

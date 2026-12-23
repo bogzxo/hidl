@@ -39,6 +39,11 @@ pub enum RelinkError {
     Exhausted,
 }
 
+/// Whether a type of one program is what `b` is in another one.
+fn same_type(before: &mir::Module, a: mir::Type, after: &mir::Module, b: mir::Type) -> bool {
+    std::mem::discriminant(&a) == std::mem::discriminant(&b) && before.spelled(a) == after.spelled(b)
+}
+
 impl Links {
     pub(super) fn new(p: &Program, res: &Resolution<'_>, names: Names) -> Self {
         let mut parents = vec![];
@@ -166,15 +171,13 @@ impl Program {
                 let before = &self.table[was.0 as usize];
                 let a = &self.mir.functions[was];
                 let b = &next.mir.functions[id];
-                if !a
-                    .captures
-                    .iter()
-                    .map(|c| (self.links.names.cells.get(c).map(String::as_str), self.mir.cells[*c].ty))
-                    .eq(b
-                        .captures
-                        .iter()
-                        .map(|c| (next.links.names.cells.get(c).map(String::as_str), next.mir.cells[*c].ty)))
-                {
+                // By name, because a new class changes the numbers of the others.
+                let same = a.captures.len() == b.captures.len()
+                    && a.captures.iter().zip(&b.captures).all(|(a, b)| {
+                        self.links.names.cells.get(a) == next.links.names.cells.get(b)
+                            && same_type(&self.mir, self.mir.cells[*a].ty, &next.mir, next.mir.cells[*b].ty)
+                    });
+                if !same {
                     return Err(RelinkError::Captures(key.clone()));
                 }
                 let changed = before.code != entry.code
