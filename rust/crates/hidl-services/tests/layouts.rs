@@ -34,6 +34,27 @@ fn has(labels: &[String], wanted: &str) -> bool {
 }
 
 #[test]
+fn a_word_says_what_it_does() {
+    let words = at("compositor.stack({ fill: | });");
+    let said = |word: &str| {
+        let item = words.iter().find(|item| item.candidate.label == word);
+        item.and_then(|item| item.candidate.documentation.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        said("horizontal"),
+        "As wide as its parent has room for. The height stays its own."
+    );
+    let mut all: Vec<_> = ["none", "horizontal", "vertical", "both"].map(said).into();
+    all.sort_unstable();
+    all.dedup();
+    assert!(
+        all.len() == 4 && all.iter().all(|text| !text.is_empty()),
+        "{all:?}"
+    );
+}
+
+#[test]
 fn compositor_makes_every_part_there_is() {
     let parts = labels("let hud = compositor.|");
     for wanted in [

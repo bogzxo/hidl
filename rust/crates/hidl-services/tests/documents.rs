@@ -146,6 +146,14 @@ fn an_entity_is_a_copy_of_a_prefab_of_its_own_dimension() {
         scene("scene 2d\nentity Hero: \"|\""),
         ["prefabs/player.prefab.hor"]
     );
+    // The card says what a copy of it has, by its name and by its file.
+    for text in ["entity Hero: |", "entity Hero: \"|\""] {
+        let items = at("scenes/a.scene.hor", &format!("scene 2d\n{text}"));
+        assert_eq!(
+            items[0].candidate.documentation.as_deref(),
+            Some("- `CharacterBody2D` body\n\nInside it: `Hat`.")
+        );
+    }
     // The name of an entity is up to whoever writes it.
     assert!(scene("scene 2d\nentity |").is_empty());
 }

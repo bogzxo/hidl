@@ -617,7 +617,12 @@ impl<'a> Desk<'a> {
         });
         let rows = paths.into_iter().filter_map(|path| {
             let shown = inside(path)?;
-            let mut row = row(&shown, CompletionKind::File, "", "").inserts(self.quoted(&shown));
+            let doc = if kind == "prefabs" {
+                self.what_is_in(path)
+            } else {
+                String::new()
+            };
+            let mut row = row(&shown, CompletionKind::File, "", &doc).inserts(self.quoted(&shown));
             row.definition = Some(Location {
                 path: path.clone(),
                 range: Range::default(),
@@ -625,6 +630,47 @@ impl<'a> Desk<'a> {
             Some(row)
         });
         rows.collect()
+    }
+
+    /// What a copy of the prefab at `path` gets: its components and what is inside it.
+    fn what_is_in(&self, path: &str) -> String {
+        const MOST: usize = 8;
+        let mut blocks = Vec::new();
+        for entity in self
+            .project
+            .documents
+            .get(path)
+            .into_iter()
+            .flat_map(|roots| roots.values())
+        {
+            let mut parts: Vec<_> = entity
+                .components
+                .iter()
+                .map(|(name, part)| format!("- `{}` {name}", part.ty))
+                .collect();
+            let more = parts.len().saturating_sub(MOST);
+            parts.truncate(MOST);
+            if more > 0 {
+                parts.push(format!("- and {more} more"));
+            }
+            if !parts.is_empty() {
+                blocks.push(parts.join("\n"));
+            }
+            let mut inside: Vec<_> = entity
+                .children
+                .keys()
+                .map(|name| format!("`{name}`"))
+                .collect();
+            let more = inside.len().saturating_sub(MOST);
+            inside.truncate(MOST);
+            if more > 0 {
+                inside.push(format!("{more} more"));
+            }
+            if !inside.is_empty() {
+                blocks.push(format!("Inside it: {}.", inside.join(", ")));
+            }
+        }
+        blocks.join("\n\n")
     }
 
     fn prefabs(&self) -> Vec<Offer> {
@@ -641,7 +687,8 @@ impl<'a> Desk<'a> {
                 if origin.path == self.path || is_3d_document(db, file) != self.is_3d {
                     return None;
                 }
-                let mut row = row(name, CompletionKind::File, &origin.path, "")
+                let doc = self.what_is_in(&origin.path);
+                let mut row = row(name, CompletionKind::File, &origin.path, &doc)
                     .inserts(format!("prefabs.{name}"));
                 row.definition = member.location(db, workspace);
                 Some(row)

@@ -99,6 +99,282 @@ fn sentence(text: &str) -> String {
     format!("{first}{}{dot}", letters.as_str())
 }
 
+/// What a word does as the value of a property, where its name leaves something open. `top_left` says it all.
+const WORDS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "fill",
+        &[
+            (
+                "none",
+                "It keeps its own size, or takes as much as what is in it needs.",
+            ),
+            (
+                "horizontal",
+                "As wide as its parent has room for. The height stays its own.",
+            ),
+            (
+                "vertical",
+                "As high as its parent has room for. The width stays its own.",
+            ),
+            ("both", "As wide and as high as its parent has room for."),
+        ],
+    ),
+    (
+        "direction",
+        &[
+            ("vertical", "From top to bottom."),
+            ("horizontal", "From left to right."),
+        ],
+    ),
+    (
+        "intro",
+        &[
+            ("none", "It is simply there."),
+            ("pop", "It grows out of nothing, a little too far and back."),
+            ("fade", "It appears out of nothing where it belongs."),
+            (
+                "slide",
+                "It comes in from `intro_offset` and fades in on the way.",
+            ),
+        ],
+    ),
+    (
+        "intro_easing",
+        &[
+            ("linear", "The same speed all the way."),
+            ("out_quad", "Fast at first, then slower and slower."),
+            ("out_cubic", "Very fast at first, with a long soft end."),
+            (
+                "in_out_cubic",
+                "Slow at first, fast in the middle and slow at the end.",
+            ),
+            (
+                "out_back",
+                "A little too far, then back to where it belongs.",
+            ),
+            (
+                "out_elastic",
+                "Past the end and back a few times, as on a spring.",
+            ),
+            (
+                "out_bounce",
+                "It bounces at the end like a ball that was dropped.",
+            ),
+        ],
+    ),
+    (
+        "hover",
+        &[
+            ("none", "Nothing happens."),
+            (
+                "grow",
+                "It gets a little bigger around its middle. `hover_amount` is a part of its size, 0.025 when left alone.",
+            ),
+            (
+                "shrink",
+                "It gets a little smaller, as if it was pushed in. `hover_amount` is a part of its size, 0.025 when left alone.",
+            ),
+            (
+                "lift",
+                "It rises. `hover_amount` is how far, 1.5 when left alone.",
+            ),
+            (
+                "nudge",
+                "It steps to the right, as the rows of a menu do. `hover_amount` is how far, 2 when left alone.",
+            ),
+            (
+                "pulse",
+                "It breathes in and out for as long as the pointer stays.",
+            ),
+            (
+                "glow",
+                "It lights up, with the skin's hover colour laid over it.",
+            ),
+        ],
+    ),
+    (
+        "slide",
+        &[
+            ("none", "It is there or it isn't, without a movement."),
+            (
+                "left",
+                "It goes off to the left, as a side bar on the left does.",
+            ),
+            ("right", "It goes off to the right."),
+            ("up", "It goes up and away, as a bar along the top does."),
+            (
+                "down",
+                "It goes down and away, as a panel along the bottom does.",
+            ),
+        ],
+    ),
+    (
+        "indicator",
+        &[
+            ("none", "No line."),
+            ("left", "A line down its left edge while it is selected."),
+            ("right", "A line down its right edge while it is selected."),
+            ("top", "A line along its top while it is selected."),
+            ("bottom", "A line along its bottom while it is selected."),
+            (
+                "horizontal",
+                "A line down its left and its right edge while it is selected.",
+            ),
+            (
+                "vertical",
+                "A line along its top and its bottom while it is selected.",
+            ),
+            ("all", "A line on all four edges while it is selected."),
+        ],
+    ),
+    (
+        "tone",
+        &[
+            ("neutral", "No meaning of its own, in the ordinary colours."),
+            ("accent", "The skin's accent, for what matters most."),
+            ("success", "For something that went well."),
+            ("warning", "For something to be careful with."),
+            (
+                "danger",
+                "For something that went wrong or can't be taken back.",
+            ),
+            ("info", "For something worth knowing."),
+        ],
+    ),
+    (
+        "ink_role",
+        &[
+            ("default", "The colour of ordinary text."),
+            (
+                "muted",
+                "Quieter than ordinary text, for what is less important.",
+            ),
+            ("accent", "The skin's accent colour."),
+            ("success", "The colour for something that went well."),
+            ("warning", "The colour for something to be careful with."),
+            ("danger", "The colour for something that went wrong."),
+            ("info", "The colour for something worth knowing."),
+            (
+                "on_accent",
+                "The colour that can be read on the accent colour.",
+            ),
+        ],
+    ),
+    (
+        "chrome",
+        &[
+            (
+                "auto",
+                "Cards with round corners, or flat in a skin with square ones. Embedded when what it stands on asks for that.",
+            ),
+            ("none", "No headers and no tabs, only what is in the panes."),
+            ("flat", "Square panes side by side with a line around each."),
+            (
+                "embedded",
+                "No ground of its own, what it stands on shows between the panes.",
+            ),
+            (
+                "carded",
+                "Every group of panes is a card with round corners and a gap around it.",
+            ),
+        ],
+    ),
+    (
+        "surface_role",
+        &[
+            ("none", "No role."),
+            (
+                "canvas",
+                "The background of the whole window, without an edge.",
+            ),
+            ("panel", "The ground of a panel, with a line around it."),
+            ("raised", "A step above the panel it stands on."),
+            ("card", "An island with large round corners on a panel."),
+            (
+                "overlay",
+                "What floats above everything else, solid and with a strong edge.",
+            ),
+            ("field", "The ground of a box somebody types into."),
+            ("control", "The ground of a button."),
+            ("control_hover", "A button with the pointer over it."),
+            ("control_pressed", "A button that is held down."),
+            (
+                "control_disabled",
+                "A button that can't be used, half see-through.",
+            ),
+            ("accent_tint", "A breath of the accent colour."),
+            (
+                "success_tint",
+                "A breath of the colour for something that went well.",
+            ),
+            (
+                "warning_tint",
+                "A breath of the colour for something to be careful with.",
+            ),
+            (
+                "danger_tint",
+                "A breath of the colour for something that went wrong.",
+            ),
+            (
+                "info_tint",
+                "A breath of the colour for something worth knowing.",
+            ),
+            (
+                "selection",
+                "The ground of what is selected, with an edge of the accent colour.",
+            ),
+            (
+                "embedded",
+                "No ground, for a section of a surface that has one.",
+            ),
+            ("pane_header", "The strip with the name of a pane over it."),
+            ("splitter", "The line between two panes."),
+            ("tab", "The ground of a tab."),
+            (
+                "menu",
+                "The ground of a menu, solid and with a strong edge.",
+            ),
+            (
+                "tooltip",
+                "The ground of a tooltip, solid and with a thin edge.",
+            ),
+            ("scroll_thumb", "The part of a scroll bar that is dragged."),
+            (
+                "scroll_track",
+                "What the thumb of a scroll bar runs in, which can't be seen.",
+            ),
+            ("status", "The strip along the bottom of a window."),
+        ],
+    ),
+    (
+        "resize",
+        &[
+            ("left", "Its left edge can be dragged."),
+            ("right", "Its right edge can be dragged."),
+            ("top", "Its top can be dragged."),
+            ("bottom", "Its bottom can be dragged."),
+            ("horizontal", "Its left and its right edge can be dragged."),
+            ("vertical", "Its top and its bottom can be dragged."),
+            (
+                "all",
+                "All four edges can be dragged, and the corners drag two at once.",
+            ),
+        ],
+    ),
+];
+
+/// The text for `word`, or that of its property.
+fn word_help(property: &Property, word: &str) -> String {
+    let name = match property.name {
+        "chrome_style" => "chrome",
+        "resizable" => "resize",
+        name => name,
+    };
+    let own = WORDS.iter().find(|(of, _)| *of == name);
+    let own = own.and_then(|(_, words)| words.iter().find(|(known, _)| *known == word));
+    own.map_or_else(|| sentence(property.doc), |(_, text)| (*text).to_owned())
+}
+
 fn values(property: &Property, quoted: bool) -> Vec<Offer> {
     if !property.words.is_empty() {
         let words = property.words.iter().map(|word| {
@@ -111,7 +387,7 @@ fn values(property: &Property, quoted: bool) -> Vec<Offer> {
                 *word,
                 CompletionKind::EnumMember,
                 "",
-                &sentence(property.doc),
+                &word_help(property, word),
             )
             .inserts(text)
         });
@@ -264,5 +540,28 @@ impl Analysis {
             _ => return None,
         };
         Some(Offers { start, end, offers })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both ways: no text for a word that can't be written, and none of these properties has a word without a text.
+    #[test]
+    fn the_texts_are_for_the_words_of_the_table() {
+        let all = || parts().iter().flat_map(|part| &part.properties);
+        for (name, texts) in WORDS {
+            let same: Vec<_> = all().filter(|property| property.name == *name).collect();
+            assert!(!same.is_empty(), "{name} is no property");
+            for (word, _) in *texts {
+                let known = same.iter().any(|property| property.words.contains(word));
+                assert!(known, "{name} can't be {word}");
+            }
+            for word in same.iter().flat_map(|property| &property.words) {
+                let told = texts.iter().any(|(known, _)| known == word);
+                assert!(told, "nothing is said about {name} {word}");
+            }
+        }
     }
 }
