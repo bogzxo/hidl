@@ -299,21 +299,47 @@ pub(super) fn extract(
     }
     // Consult C2's declaration identities before assembling member lists. A
     // private declaration in a different file must never leak by simple name.
-    let mut owners: BTreeMap<_, _> = res.file_scopes[index]
-        .iter()
-        .map(|(name, slot)| (name.to_owned(), slot))
-        .collect();
     for r in res.references.iter().filter(|r| r.site.file == index) {
         if let Some(slot) = res.target(r)
             && let Some(path) = ast.nodes[r.node].span.text(ast.source())
             && path.contains('.')
+            && let Some(fields) = fields_of(res, slot, Some(index), &source)
         {
-            owners.insert(path.split_whitespace().collect::<String>(), slot);
+            let path = path.split_whitespace().collect::<String>();
+            model.fields.insert(path, fields);
         }
     }
-    for (name, &slot) in &owners {
+    // The members of a type take as long as what is written in it, and a game has thousands of types. A
+    // script gets those of the types it names, and of the types that what it names has or gives.
+    let scope = &res.file_scopes[index];
+    let mut known = BTreeSet::new();
+    let mut left: Vec<String> = Vec::new();
+    let mut name_all = |text: &str, left: &mut Vec<String>| {
+        for word in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            if !word.is_empty() && !known.contains(word) {
+                known.insert(word.to_owned());
+                left.push(word.to_owned());
+            }
+        }
+    };
+    name_all(ast.source(), &mut left);
+    let linked = model.links.values();
+    let types = linked.chain(model.fields.values().flat_map(BTreeMap::values));
+    for ty in types.filter_map(|symbol| symbol.ty.as_deref()) {
+        name_all(ty, &mut left);
+    }
+    while let Some(name) = left.pop() {
+        let Some(slot) = scope.get(&name) else {
+            continue;
+        };
+        if let Some(ty) = model.globals.get(&name).and_then(|s| s.ty.as_deref()) {
+            name_all(ty, &mut left);
+        }
         if let Some(fields) = fields_of(res, slot, Some(index), &source) {
-            model.fields.insert(name.clone(), fields);
+            for ty in fields.values().filter_map(|field| field.ty.as_deref()) {
+                name_all(ty, &mut left);
+            }
+            model.fields.insert(name, fields);
         }
     }
     model
