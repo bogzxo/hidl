@@ -766,6 +766,35 @@ impl Analysis {
                     is_preferred: true,
                 });
             }
+            // An unknown name the compiler has no idea for: the known ones next to it.
+            if d.code == "R001"
+                && d.fixes.is_empty()
+                && d.suggestion.is_none()
+                && let Ok(a) = self.offset(path, d.location.range.start)
+                && let Ok(b) = self.offset(path, d.location.range.end)
+                && let Some(ident) = src.get(a..b)
+            {
+                let known = self.completions(path, d.location.range.start)?;
+                let labels = known.iter().map(|known| known.candidate.label.as_str());
+                let near = near_names(ident, labels);
+                for (index, (distance, name)) in near.iter().enumerate() {
+                    let next = near.get(index + 1).map(|(distance, _)| *distance);
+                    actions.push(CodeAction {
+                        title: format!("Change to `{name}`"),
+                        kind: "quickfix",
+                        edit: WorkspaceEdit {
+                            changes: BTreeMap::from([(
+                                path.to_owned(),
+                                vec![TextEdit {
+                                    range: d.location.range,
+                                    new_text: (*name).to_owned(),
+                                }],
+                            )]),
+                        },
+                        is_preferred: index == 0 && next != Some(*distance),
+                    });
+                }
+            }
             // Quick fixes: prefer structured compiler `Fix` entries; only fall back to
             // `suggestion` when it is a single valid identifier/token (never prose advice).
             if !d.fixes.is_empty() {
@@ -837,8 +866,12 @@ impl Analysis {
         }
 
         // Source action: migrate legacy syntax if `migrate` makes changes.
+        // The migration also rewrites what is fine today, decimals for one, so a file is only offered
+        // it for what the language of today does not take.
         let (migrated, notes) = crate::migrate(src);
-        if migrated != src && !notes.iter().any(|n| n.kind == crate::Kind::Error) {
+        let legacy = !queries::parse(&self.db, file).errors.is_empty()
+            || notes.iter().any(|n| n.message.starts_with("Changed type"));
+        if legacy && migrated != src && !notes.iter().any(|n| n.kind == crate::Kind::Error) {
             let end = self.position(path, src.len())?;
             let mut changes = BTreeMap::new();
             changes.insert(
@@ -1803,4 +1836,36 @@ fn is_keyword(s: &str) -> bool {
             | "at"
             | "nameof"
     )
+}
+
+/// Up to three of `known` that `name` may be a slip of, the closest first: at most two letters
+/// missing, too many, wrong or swapped, and at most half of a short name.
+fn near_names<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Vec<(usize, &'a str)> {
+    let mut near: Vec<_> = known
+        .filter(|other| other.len().abs_diff(name.len()) <= 2 && *other != name)
+        .map(|other| (slips(name.as_bytes(), other.as_bytes()), other))
+        .filter(|&(slips, other)| slips <= 2 && slips * 2 <= name.len().min(other.len()))
+        .collect();
+    near.sort_unstable();
+    near.dedup();
+    near.truncate(3);
+    near
+}
+
+/// How many slips of the hand lead from `a` to `b`. Two swapped letters are one.
+fn slips(a: &[u8], b: &[u8]) -> usize {
+    let mut before = vec![0; b.len() + 1];
+    let mut last: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let differs = usize::from(a[i - 1] != b[j - 1]);
+            row[j] = (last[j - 1] + differs).min(last[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(before[j - 2] + 1);
+            }
+        }
+        before = std::mem::replace(&mut last, row);
+    }
+    last[b.len()]
 }
