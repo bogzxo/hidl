@@ -138,3 +138,32 @@ fn for_walks_a_frozen_list_on_the_caller_and_on_a_worker() {
         cmd(".", &["run", "scripts/frozen.hor", mode], 36);
     }
 }
+
+#[test]
+fn a_task_that_fails_unnoticed_is_printed_at_the_end() {
+    let dir = std::env::temp_dir().join(format!("hidl-unheard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("mill.hor");
+    std::fs::write(
+        &file,
+        "thread func share(n: int): int {
+    return 10 / n;
+}
+thread func one(): int { 1 }
+func main(): int {
+    let job = share(0);
+    while (!job.done) { await one(); }
+    return 0;
+}
+",
+    )
+    .unwrap();
+    let (out, err) = cmd(".", &["run", file.to_str().unwrap()], 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out, "");
+    assert!(
+        err.starts_with("Task 'share' failed at ")
+            && err.ends_with("mill.hor:2: Division by zero: 10 / 0\n"),
+        "{err}"
+    );
+}

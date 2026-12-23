@@ -459,6 +459,10 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
     if dropped > 0 {
         eprintln!("{dropped} script output writes were dropped, too much at once");
     }
+    vm.deliver_completed_tasks(vm.current_tick());
+    for failure in vm.unheard_failures(true) {
+        eprintln!("{failure}");
+    }
     Ok(())
 }
 /// Resume an entry suspended on a timer or on a `thread func` task until it

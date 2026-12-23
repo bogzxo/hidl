@@ -53,6 +53,7 @@ pub(super) struct ConcurrencyState {
     pub(super) count_worker_hits: bool,
     /// The initializers a task's function needs, by function, in an isolate.
     needs: BTreeMap<FnId, Arc<[FnId]>>,
+    pub(super) unheard: unheard::Unheard,
 }
 
 /// Cancel running tasks before the pool joins its threads, so that dropping a
@@ -86,6 +87,7 @@ impl Default for ConcurrencyState {
             in_flight: 0,
             count_worker_hits: false,
             needs: BTreeMap::new(),
+            unheard: Default::default(),
         }
     }
 }
@@ -850,6 +852,9 @@ impl Vm {
                 .partition(|(_, id)| tasks.get(id).is_some_and(|rec| rec.delivered));
         self.concurrency.task_waiters = waiting;
         due.sort_by_key(|&(_, id)| id);
+        for &(_, id) in &due {
+            self.heard(id);
+        }
         due
     }
 
@@ -1028,6 +1033,12 @@ impl Vm {
             }
         }
 
+        for &id in &delivered {
+            let state = &mut self.concurrency;
+            if let Some(TaskStatus::Failed(why)) = state.tasks.get(&id).map(|task| &task.status) {
+                state.unheard.add(id, current_tick, why);
+            }
+        }
         self.forget_tasks();
         delivered
     }

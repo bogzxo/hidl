@@ -436,6 +436,9 @@ impl Adapter {
         }
         self.stops.running = None;
         self.ended = true;
+        for failure in self.target.vm.unheard_failures(true) {
+            self.event("output", json!({"category":"stderr","output":format!("{failure}\n")}));
+        }
         self.event("exited", json!({"exitCode":code}));
         self.event("terminated", json!({}));
     }

@@ -24,6 +24,7 @@ pub mod spatial;
 mod typed;
 pub use typed::CLASS_TAG;
 mod timers;
+mod unheard;
 pub use timers::TimerDelay;
 mod recovery;
 mod reason;
@@ -1933,6 +1934,7 @@ impl Vm {
                                     | crate::task::TaskStatus::Cancelled
                                     | crate::task::TaskStatus::TimedOut,
                                 ) => {
+                                    self.heard(tid);
                                     if matches!(op, Op::TryYield) {
                                         let pair = checked!(
                                             self.heap

@@ -954,3 +954,43 @@ func late(): int { return await endless() within 2fr; }
         vm.abandon();
     }
 }
+
+/// A task nobody awaits says once that it failed. One that is awaited a little
+/// later, alone or with others, says it there.
+#[test]
+fn a_failure_nobody_awaits_is_told_once() {
+    const TASKS: &str = "thread func share(n: int): int {
+    let left: int = n - 2;
+    return 10 / left;
+}
+func leave() { share(2); }
+func later(): bool {
+    let one = share(2);
+    let two = share(2);
+    await wait(30fr);
+    let first = try await one else 7;
+    let both = try await all(two, two) else null;
+    return first == 7;
+}
+";
+    let mut vm = build_vm(TASKS);
+    for (name, count) in [("leave", 1), ("later", 0)] {
+        let id = vm.program().lookup("main.hor", name).unwrap();
+        let _ = vm.call(id, &[]);
+        let mut told = Vec::new();
+        for _ in 0..200 {
+            let tick = vm.current_tick() + 1;
+            vm.advance_timers(1, Duration::ZERO).unwrap();
+            let ready: Vec<_> = vm.ready_timers().collect();
+            for timer in ready {
+                let _ = vm.resume(timer, Value::Null);
+            }
+            vm.drain_completed_tasks(tick).unwrap();
+            assert!(vm.fault().is_none(), "{:?}", vm.fault());
+            told.extend(vm.unheard_failures(false));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let failed = "Task 'share' failed at main.hor:3: Division by zero: 10 / 0";
+        assert_eq!(told, vec![failed; count], "{name}");
+    }
+}
