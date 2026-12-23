@@ -103,7 +103,11 @@ impl Body<'_, '_, '_> {
             return None;
         }
         let name = callee.name?.text(self.file.source)?;
-        let of = *callee.children.first()?;
+        let mut of = *callee.children.first()?;
+        // `let animator = nodes.Model.animator` stands for what it was made from.
+        while let Some(from) = self.constant(of).filter(|_| ast.nodes[of].kind == N::Name) {
+            of = from;
+        }
         let mut methods = match self.host_type(of) {
             Some(of) => return named(D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?, name),
             // Something beside or below an entity by the name it has in its document.
