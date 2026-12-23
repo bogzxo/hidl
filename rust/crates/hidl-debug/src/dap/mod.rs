@@ -1,6 +1,7 @@
 //! Debug Adapter Protocol for a host-selected Debug program.
 mod eval;
 mod costs;
+mod guest;
 mod history;
 mod inspect;
 mod launch;
@@ -12,11 +13,13 @@ mod tasks;
 mod wire;
 use hidl_compiler::{
     Slot,
+    bytecode::Program,
     mir::{FnId, Global},
 };
 use hidl_runtime::{Trap, Value as V, Vm};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub(crate) use history::Mark;
+pub use guest::Guest;
 pub use history::Travel;
 pub use launch::{Launch, LaunchRequest, program_path};
 use pump::Tick;
@@ -191,6 +194,10 @@ struct Adapter {
     scratch: Option<Box<Adapter>>,
     /// Whether this is such a machine, and may take its time.
     follower: bool,
+    /// Whether the machine is a running game's (`guest.rs`).
+    guest: bool,
+    /// The program before this one, if it is the same without symbols.
+    before: Option<Arc<Program>>,
     /// Whether requests come in while others are answered (`wire.rs`).
     yields: bool,
     /// Which functions have breakpoints, until those change.
@@ -263,6 +270,8 @@ impl Adapter {
             called: None,
             pending: None,
             follower: false,
+            guest: false,
+            before: None,
             yields: false,
             watched: None,
             timeline: None,
@@ -454,7 +463,7 @@ impl Adapter {
     fn code_lines(&self, file: usize) -> (std::collections::BTreeSet<usize>, Vec<std::collections::BTreeSet<usize>>) {
         let mut all = std::collections::BTreeSet::new();
         let mut entries = vec![];
-        for entry in self.vm().program().bytecode().iter() {
+        for entry in self.vm().newest_program().bytecode().iter() {
             let lines: std::collections::BTreeSet<usize> = entry
                 .debug_info
                 .iter()

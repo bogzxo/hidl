@@ -165,6 +165,12 @@ impl JitModule {
         self.eligibility.rejected.get(&entry).map(String::as_str)
     }
 
+    /// How many ways there are into the middle of `entry`, for a call that was
+    /// left to the VM.
+    pub fn joins(&self, entry: FnId) -> usize {
+        self.code.joins_of(entry)
+    }
+
     /// The fault of the last native call that faulted, with the VM's reason
     /// and the faulting instruction's source site.
     pub fn last_fault(&self) -> Option<Fault> {

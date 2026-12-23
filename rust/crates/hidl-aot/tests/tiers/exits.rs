@@ -8,7 +8,7 @@ use hidl_runtime::vm::{Limits, Reason};
 pub(super) struct Development {
     pub(super) profile: Profile,
     pub(super) program: Rc<Program>,
-    jit: JitModule,
+    pub(super) jit: JitModule,
     counting: JitModule,
     /// None of a program for a debugger.
     image: Option<LoadedAotImage>,
@@ -96,9 +96,13 @@ impl Development {
     /// Returns whether the budget ran out.
     fn same(&self, vms: &mut [Vm; 4], name: &str, args: &[Arg], how: &str) -> bool {
         let seen = vms.each_mut().map(|vm| Seen::of(vm, name, args));
-        let [expected, jit, image, counting] = &seen;
+        self.compare(vms, &seen, &format!("{name}{args:?} {how}"))
+    }
+    /// The same was seen on all of them. Returns whether the budget ran out.
+    pub(super) fn compare(&self, vms: &[Vm; 4], seen: &[Seen; 4], how: &str) -> bool {
+        let [expected, jit, image, counting] = seen;
         for (tier, other) in [("T1", jit), ("T2-S", image), ("T1 counting", counting)] {
-            let what = format!("{:?} {tier} {name}{args:?} {how}", self.profile);
+            let what = format!("{:?} {tier} {how}", self.profile);
             assert_eq!(other.outcome, expected.outcome, "{what}");
             assert_eq!(other.steps, expected.steps, "steps of {what}");
             assert_eq!(other.fault, expected.fault, "{what}");
@@ -119,13 +123,13 @@ impl Development {
                 }
             }
         }
-        self.same_counts(vms.each_ref(), &format!("{name}{args:?} {how}"));
+        self.same_counts(vms.each_ref(), how);
         matches!(&expected.fault, Some(f) if matches!(f.reason, Reason::Steps(_)))
     }
 }
 
 /// What a call left behind.
-struct Seen {
+pub(super) struct Seen {
     outcome: Outcome,
     steps: u64,
     /// With the frames of every caller.
@@ -136,6 +140,13 @@ struct Seen {
 impl Seen {
     fn of(vm: &mut Vm, name: &str, args: &[Arg]) -> Self {
         let outcome = call(vm, name, args);
+        let seen = Self::after(vm, outcome);
+        vm.abandon();
+        let _ = vm.finish_tick();
+        seen
+    }
+    /// What there is to see once a run stopped.
+    pub(super) fn after(vm: &Vm, outcome: Outcome) -> Self {
         let frames = (0..vm.frames().len()).map(|i| {
             let registers = vm.registers(i).unwrap().iter();
             (
@@ -143,15 +154,12 @@ impl Seen {
                 registers.map(|v| deep(vm, v, 3)).collect(),
             )
         });
-        let seen = Self {
+        Self {
             outcome,
             frames: frames.collect(),
             steps: vm.steps(),
             fault: vm.fault().cloned(),
-        };
-        vm.abandon();
-        let _ = vm.finish_tick();
-        seen
+        }
     }
 }
 /// A value without its handles, which depend on what else was allocated.

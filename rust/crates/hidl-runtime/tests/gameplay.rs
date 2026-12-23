@@ -256,3 +256,46 @@ fn v2_examples_initialize_without_runtime_faults() {
         assert_eq!(vm.initialize(), Ok(Value::Null), "{:?}", vm.fault());
     }
 }
+
+#[test]
+fn a_hook_does_not_hide_the_function_of_its_name() {
+    use hidl_compiler::gameplay::Lifecycle;
+    const SOURCE: &str = "var gone: int = 0;
+        func destroy(n: int) { gone += n; }
+        func total(): int => gone;
+        behaviour Bomb() {
+            on destroy { gone += 100; }
+            on tick(dt) { destroy(3); }
+        }";
+    fn resolved(source: &str) -> hidl_compiler::Resolution<'_> {
+        let path = "gameplay.hor";
+        hidl_compiler::resolve(&[Module { path, source }])
+    }
+    let program = hidl_compiler::bytecode::compile_gameplay(
+        &resolved(SOURCE),
+        Profile::Dev,
+        &Default::default(),
+    )
+    .unwrap();
+    let bomb = program.gameplay().behaviours[0].constructor;
+    let mut vm = Vm::load(program).unwrap();
+    vm.initialize().unwrap();
+    let bomb = vm.spawn_behaviour(bomb, &[], &[]).unwrap();
+    vm.call_lifecycle(bomb, Lifecycle::Tick, &[Value::F32(0.1)])
+        .unwrap();
+    assert_eq!(run(&mut vm, "total"), Ok(Value::Int(3)));
+    vm.call_lifecycle(bomb, Lifecycle::Destroy, &[]).unwrap();
+    assert_eq!(run(&mut vm, "total"), Ok(Value::Int(103)));
+
+    // One behaviour still has only one thing of a name.
+    for more in [
+        "on destroy {}",
+        "func destroy() {}",
+        "var destroy: int = 1;",
+    ] {
+        let twice = SOURCE.replace("on tick", &format!("{more} on tick"));
+        let resolved = resolved(&twice);
+        let errors: Vec<_> = resolved.errors.iter().map(|e| e.code).collect();
+        assert_eq!(errors, ["R003"], "{more}");
+    }
+}

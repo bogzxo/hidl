@@ -1,0 +1,560 @@
+//! A debugger in a game that runs. The game calls many functions a tick, and a
+//! stop in one of them must leave it as it would have been without.
+use hidl_compiler::{
+    Module, Resolution,
+    bytecode::{Profile, try_compile},
+    resolve,
+};
+use hidl_debug::dap::Guest;
+use hidl_runtime::{Coroutine, Handle, Trap, Value, Vm};
+use serde_json::{Value as Json, json};
+use std::sync::Arc;
+use std::time::Duration;
+
+const PATH: &str = "game.hor";
+const GAME: &str = r#"var log: int = 0;
+class Unit(at: int) {
+    var x: int = at;
+    var turns: int = 0;
+    func move(by: int): int {
+        this.x += by;
+        this.turns += 1;
+        this.x
+    }
+}
+let units: list<Unit> = [Unit(1), Unit(2), Unit(3)];
+func gain(n: int): int {
+    var sum = 0;
+    for (i in 0..4) {
+        sum += i * n;
+    }
+    sum
+}
+func update(id: int): int {
+    let unit = units[id];
+    let by = gain(id) % 7;
+    let at = unit.move(by);
+    log = (log * 31 + at) % 1000003;
+    at
+}
+func patrol(id: int): int {
+    var round = 0;
+    let unit = units[id];
+    while (round < 500) {
+        unit.move(1);
+        let before = unit.x;
+        await wait(2fr);
+        log = (log * 17 + unit.x - before) % 1000003;
+        round += 1;
+    }
+    round
+}
+func risky(id: int): int {
+    let row: list<int> = [1, 2, 3];
+    let v = row[id];
+    log += v;
+    v
+}
+"#;
+
+fn line(text: &str) -> usize {
+    let at = GAME.lines().position(|l| l.contains(text));
+    at.unwrap_or_else(|| panic!("no line has {text}")) + 1
+}
+fn sources() -> Resolution<'static> {
+    resolve(&[Module {
+        path: PATH,
+        source: GAME,
+    }])
+}
+
+/// What a tick has left to do.
+#[derive(Clone, Copy, Debug)]
+enum Todo {
+    Update(i64),
+    Start(i64),
+    Risky(i64),
+    Resume(Handle<Coroutine>),
+}
+struct Game {
+    vm: Vm,
+    guest: Option<Guest>,
+    left: std::collections::VecDeque<Todo>,
+    /// Whether some of its calls fail.
+    risky: bool,
+    tick: u64,
+    /// What every call gave.
+    results: Vec<String>,
+    said: Vec<Json>,
+    seq: u64,
+}
+impl Game {
+    fn new() -> Self {
+        let modules = [Module {
+            path: PATH,
+            source: GAME,
+        }];
+        let mut vm = Vm::load(try_compile(&modules, Profile::Dev).unwrap()).unwrap();
+        hidl_std::install(&mut vm, hidl_std::Capabilities::desktop()).unwrap();
+        vm.compile_with(Arc::new(hidl_native::Compiler));
+        assert!(vm.await_native(Duration::from_secs(60)));
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        Self {
+            vm,
+            guest: None,
+            left: Default::default(),
+            risky: false,
+            tick: 0,
+            results: vec![],
+            said: vec![],
+            seq: 0,
+        }
+    }
+    fn swap(&mut self, symbols: bool) {
+        let next = self.vm.prepare_symbols(&sources(), symbols).unwrap();
+        self.vm.apply_reload(next).unwrap();
+        assert!(self.vm.await_native(Duration::from_secs(60)));
+    }
+    fn attach(&mut self) {
+        let before = self.vm.shared_program().clone();
+        self.swap(true);
+        self.guest = Some(Guest::new(&mut self.vm, Some(before), &[]).unwrap());
+        let body = self.ask("initialize", json!({}));
+        assert_eq!(body["supportsStepBack"], false);
+        self.ask("attach", json!({"cwd":"/games/one"}));
+        self.ask("configurationDone", json!({}));
+    }
+    fn detach(&mut self) {
+        self.ask("disconnect", json!({}));
+        let on = self.guest.as_ref().unwrap();
+        assert!(on.is_over());
+        if on.may_go_on() {
+            self.go_on();
+        }
+        self.guest = None;
+        self.swap(false);
+    }
+    fn answer(&mut self, command: &str, arguments: Json) -> Json {
+        self.seq += 1;
+        let request =
+            json!({"type":"request","seq":self.seq,"command":command,"arguments":arguments});
+        let guest = self.guest.as_mut().unwrap();
+        guest.receive(&mut self.vm, &request);
+        self.said.extend(guest.take_messages());
+        let mine = |m: &&Json| m["type"] == "response" && m["request_seq"] == self.seq;
+        self.said.iter().find(mine).expect("an answer").clone()
+    }
+    fn ask(&mut self, command: &str, arguments: Json) -> Json {
+        let answer = self.answer(command, arguments);
+        assert_eq!(answer["success"], true, "{answer}");
+        answer["body"].clone()
+    }
+    fn breakpoints(&mut self, list: Json) {
+        let body = self.ask(
+            "setBreakpoints",
+            json!({"source":{"path":"/games/one/game.hor"},"breakpoints":list}),
+        );
+        for on in body["breakpoints"].as_array().unwrap() {
+            assert_eq!(on["verified"], true, "{on}");
+        }
+    }
+
+    /// One tick, or as much of it as runs until a script stops.
+    fn tick(&mut self) {
+        assert!(self.left.is_empty() && !self.stopped());
+        self.tick += 1;
+        self.vm
+            .advance_timers(1, Duration::from_millis(16))
+            .unwrap();
+        let ready: Vec<_> = self.vm.ready_timers().collect();
+        self.left.extend(ready.into_iter().map(Todo::Resume));
+        if self.tick == 2 {
+            self.left.extend([Todo::Start(0), Todo::Start(2)]);
+        }
+        self.left.extend((0..3).map(Todo::Update));
+        if self.risky && self.tick.is_multiple_of(5) {
+            self.left.push_back(Todo::Risky(self.tick as i64 / 5 % 5));
+        }
+        self.rest();
+    }
+    fn stopped(&self) -> bool {
+        self.guest.as_ref().is_some_and(Guest::is_stopped)
+    }
+    fn rest(&mut self) {
+        while let Some(next) = self.left.pop_front() {
+            let (name, id) = match next {
+                Todo::Update(id) => ("update", id),
+                Todo::Start(id) => ("patrol", id),
+                Todo::Risky(id) => ("risky", id),
+                Todo::Resume(_) => ("", 0),
+            };
+            let run = |vm: &mut Vm| match next {
+                Todo::Resume(h) => vm.resume(h, Value::Null),
+                _ => {
+                    let function = vm.program().lookup(PATH, name).unwrap();
+                    vm.call(function, &[Value::Int(id)])
+                }
+            };
+            let result = match &mut self.guest {
+                Some(guest) => {
+                    if let Todo::Resume(h) = next {
+                        guest.resumes(&mut self.vm, h);
+                    }
+                    guest.call(&mut self.vm, run)
+                }
+                None => Some(run(&mut self.vm)),
+            };
+            if !self.after(result) {
+                return;
+            }
+        }
+        if let Some(guest) = &mut self.guest {
+            guest.finish_tick(&mut self.vm, self.tick);
+            self.said.extend(guest.take_messages());
+        }
+        self.vm.finish_tick().unwrap();
+    }
+    fn after(&mut self, result: Option<Result<Value, Trap>>) -> bool {
+        if let Some(guest) = &mut self.guest {
+            self.said.extend(guest.take_messages());
+        }
+        let Some(result) = result else {
+            return false;
+        };
+        self.results.push(match (self.vm.fault(), result) {
+            (Some(fault), Ok(_) | Err(Trap::Fault)) => {
+                let text = format!("{} {}", fault.reason.code(), fault.line);
+                self.vm.abandon();
+                text
+            }
+            (None, Ok(value)) => format!("{value:?}"),
+            (None, Err(Trap::Suspended(_))) => "waits".into(),
+            (_, other) => panic!("{other:?}"),
+        });
+        true
+    }
+    fn go_on(&mut self) {
+        let guest = self.guest.as_mut().unwrap();
+        assert!(guest.may_go_on());
+        let result = guest.go_on(&mut self.vm);
+        if self.after(result) {
+            self.rest();
+        }
+    }
+    fn control(&mut self, command: &str) {
+        self.ask(command, json!({"threadId":1}));
+        self.go_on();
+    }
+    /// The last stop: why, and in which line.
+    fn stop(&self) -> (String, usize) {
+        let mut stops = self.said.iter().rev();
+        let stop = stops.find(|m| m["event"] == "stopped").expect("a stop");
+        let line = stop["body"]["hidl"]["line"].as_u64().unwrap() as usize;
+        (stop["body"]["reason"].as_str().unwrap().into(), line)
+    }
+    fn value(&mut self, expression: &str) -> String {
+        let depth = self.vm.frames().len();
+        let body = self.ask("evaluate", json!({"expression":expression,"frameId":depth}));
+        body["result"].as_str().unwrap().into()
+    }
+    fn state(&mut self) -> (Vec<String>, String) {
+        let id = self
+            .vm
+            .program()
+            .global_names()
+            .iter()
+            .find(|(_, n)| n.1 == "log");
+        let log = self.vm.global(*id.unwrap().0).unwrap().clone();
+        (self.results.clone(), format!("{log:?} {}", self.tick))
+    }
+}
+
+/// The game without a debugger.
+fn undisturbed(ticks: u64) -> (Vec<String>, String) {
+    without_debugger(ticks, false)
+}
+fn without_debugger(ticks: u64, risky: bool) -> (Vec<String>, String) {
+    let mut game = Game::new();
+    game.risky = risky;
+    for _ in 0..ticks {
+        game.tick();
+    }
+    game.state()
+}
+
+#[test]
+fn a_game_goes_on_where_it_stopped() {
+    let mut game = Game::new();
+    for _ in 0..7 {
+        game.tick();
+    }
+    game.attach();
+    game.breakpoints(json!([{"line":line("sum += i * n"),"condition":"n == 2 && i == 1"}]));
+    let mut stops = 0;
+    for _ in 7..40 {
+        game.tick();
+        while game.stopped() {
+            assert_eq!(game.stop(), ("breakpoint".into(), line("sum += i * n")));
+            assert_eq!(game.value("n * 10 + i"), "21");
+            let trace = game.ask("stackTrace", json!({"threadId":1}));
+            assert_eq!(trace["totalFrames"], 2);
+            assert_eq!(trace["stackFrames"][1]["name"], "update");
+            assert_eq!(
+                trace["stackFrames"][0]["source"]["path"],
+                "/games/one/game.hor"
+            );
+            stops += 1;
+            // Whatever is stopped keeps answering until it goes on.
+            assert!(!game.guest.as_ref().unwrap().may_go_on());
+            game.control("continue");
+        }
+    }
+    assert_eq!(stops, 33);
+    game.detach();
+    for _ in 40..60 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(60));
+}
+
+#[test]
+fn steps_go_through_a_call_and_end_with_it() {
+    let mut game = Game::new();
+    game.attach();
+    game.breakpoints(json!([{"line":line("let by = gain"),"condition":"id == 1"}]));
+    game.tick();
+    assert_eq!(game.stop(), ("breakpoint".into(), line("let by = gain")));
+    game.control("stepIn");
+    assert_eq!(game.stop(), ("step".into(), line("var sum = 0")));
+    game.control("next");
+    assert_eq!(game.stop().1, line("for (i in 0..4)"));
+    game.control("stepOut");
+    assert_eq!(game.stop().1, line("let by = gain"));
+    game.control("next");
+    assert_eq!(game.stop().1, line("let at = unit.move"));
+    game.control("next");
+    assert_eq!(game.stop().1, line("log = (log * 31 + at)"));
+    game.control("next");
+    assert_eq!(game.stop().1, line("log = (log * 31 + at)") + 1);
+    // Behind the end nothing stops any more until the breakpoint.
+    game.control("next");
+    assert!(!game.stopped());
+    game.tick();
+    assert_eq!(game.stop(), ("breakpoint".into(), line("let by = gain")));
+    game.breakpoints(json!([]));
+    game.control("continue");
+    for _ in 2..30 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(30));
+}
+
+#[test]
+fn a_step_over_a_wait_ends_behind_it() {
+    let mut game = Game::new();
+    game.attach();
+    game.breakpoints(json!([{"line":line("await wait(2fr)"),"condition":"id == 2"}]));
+    game.tick();
+    game.tick();
+    assert_eq!(game.stop(), ("breakpoint".into(), line("await wait(2fr)")));
+    game.breakpoints(json!([]));
+    game.control("next");
+    assert!(!game.stopped());
+    game.tick();
+    assert!(!game.stopped());
+    game.tick();
+    assert_eq!(game.stop(), ("step".into(), line("log = (log * 17")));
+    assert_eq!(game.value("id"), "2");
+    game.control("continue");
+    for _ in 4..30 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(30));
+}
+
+#[test]
+fn what_waited_before_the_debugger_came_stops_too() {
+    let mut game = Game::new();
+    for _ in 0..9 {
+        game.tick();
+    }
+    game.attach();
+    game.breakpoints(json!([{"line":line("log = (log * 17")}]));
+    game.tick();
+    assert_eq!(game.stop(), ("breakpoint".into(), line("log = (log * 17")));
+    let trace = game.ask("stackTrace", json!({"threadId":1}));
+    assert_eq!(trace["stackFrames"][0]["name"], "patrol");
+    let told = |m: &Json| {
+        m["body"]["output"]
+            .as_str()
+            .is_some_and(|s| s.contains("began before"))
+    };
+    assert!(game.said.iter().any(told));
+    // The globals are the same in both, its own variables have no names.
+    let log = game.value("log");
+    assert_ne!(log, "0");
+    assert_eq!(
+        game.answer("evaluate", json!({"expression":"round","frameId":1}))["success"],
+        false
+    );
+    game.control("next");
+    assert_eq!(game.stop().1, line("round += 1"));
+    // Breakpoints that come now are those of the program, not of this routine.
+    game.breakpoints(json!([{"line":line("let at = unit.move")}]));
+    game.control("continue");
+    assert_eq!(
+        game.stop(),
+        ("breakpoint".into(), line("let at = unit.move"))
+    );
+    assert_eq!(game.value("by"), "0");
+    game.breakpoints(json!([]));
+    game.control("continue");
+    for _ in 10..40 {
+        game.tick();
+    }
+    game.detach();
+    for _ in 40..45 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(45));
+}
+
+#[test]
+fn a_fault_stops_and_the_game_hears_of_it_later() {
+    let mut game = Game::new();
+    game.attach();
+    game.risky = true;
+    let mut faults = 0;
+    for _ in 0..30 {
+        game.tick();
+        if game.stopped() {
+            assert_eq!(game.stop(), ("exception".into(), line("let v = row[id]")));
+            assert_eq!(game.value("id"), if faults % 2 == 0 { "3" } else { "4" });
+            let info = game.ask("exceptionInfo", json!({"threadId":1}));
+            assert!(info["description"].is_string(), "{info}");
+            game.control(["continue", "next"][faults % 2]);
+            faults += 1;
+            assert!(!game.stopped());
+        }
+    }
+    assert_eq!(faults, 2);
+    assert_eq!(game.state(), without_debugger(30, true));
+}
+
+#[test]
+fn another_value_repairs_a_fault() {
+    let mut game = Game::new();
+    game.risky = true;
+    game.attach();
+    for _ in 0..15 {
+        game.tick();
+    }
+    assert_eq!(game.stop().0, "exception");
+    game.ask("hidl/patch", json!({"expression":"id * 7"}));
+    game.go_on();
+    assert!(!game.stopped());
+    assert_eq!(game.results.last().unwrap(), "Int(21)");
+}
+
+#[test]
+fn a_pause_stops_at_the_next_line_that_runs() {
+    let mut game = Game::new();
+    game.attach();
+    game.tick();
+    game.ask("pause", json!({"threadId":1}));
+    assert!(!game.stopped());
+    game.tick();
+    assert_eq!(game.stop().0, "pause");
+    game.control("next");
+    assert_eq!(game.stop().0, "step");
+    game.control("continue");
+    for _ in 2..20 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(20));
+}
+
+#[test]
+fn variables_change_and_data_is_watched() {
+    let mut game = Game::new();
+    game.attach();
+    game.breakpoints(json!([{"line":line("log = (log * 31"),"condition":"id == 0"}]));
+    game.tick();
+    let scopes = game.ask("scopes", json!({"frameId":1}));
+    let globals = scopes["scopes"][1]["variablesReference"].clone();
+    game.ask(
+        "setVariable",
+        json!({"variablesReference":globals,"name":"log","value":"100"}),
+    );
+    let info = game.ask(
+        "dataBreakpointInfo",
+        json!({"variablesReference":globals,"name":"log"}),
+    );
+    game.ask(
+        "setDataBreakpoints",
+        json!({"breakpoints":[{"dataId":info["dataId"]}]}),
+    );
+    game.breakpoints(json!([]));
+    game.control("continue");
+    assert_eq!(game.stop().0, "data breakpoint");
+    assert_eq!(game.value("log"), "3101");
+    // It outlives the call it was made in.
+    game.control("continue");
+    assert_eq!(game.stop().0, "data breakpoint");
+    game.control("continue");
+    game.control("continue");
+    assert!(!game.stopped());
+    game.tick();
+    assert_eq!(game.stop().0, "data breakpoint");
+    game.ask("setDataBreakpoints", json!({"breakpoints":[]}));
+    game.control("continue");
+    game.tick();
+    assert!(!game.stopped());
+}
+
+#[test]
+fn what_only_a_script_alone_can_do_is_refused() {
+    let mut game = Game::new();
+    game.attach();
+    game.breakpoints(json!([{"line":line("let by = gain")}]));
+    game.tick();
+    for command in [
+        "stepBack",
+        "reverseContinue",
+        "hidl/timeline",
+        "hidl/fixAndResume",
+    ] {
+        let answer = game.answer(command, json!({}));
+        assert_eq!(answer["success"], false);
+        assert!(answer["message"].as_str().unwrap().contains("running game"));
+    }
+    // Leaving lets it go on.
+    game.detach();
+    assert!(game.left.is_empty());
+    for _ in 1..20 {
+        game.tick();
+    }
+    assert_eq!(game.state(), undisturbed(20));
+}
+
+#[test]
+fn a_method_shows_its_object() {
+    let mut game = Game::new();
+    game.attach();
+    game.breakpoints(json!([{"line":line("this.turns += 1;"),"condition":"this.turns == 2"}]));
+    while !game.stopped() {
+        game.tick();
+    }
+    assert_eq!(game.value("this.turns"), "2");
+    assert_eq!(game.value("this.x == units[0].x"), "true");
+    let frame = game.vm.frames().len();
+    let scopes = game.ask("scopes", json!({"frameId":frame}));
+    let locals = scopes["scopes"][0]["variablesReference"].clone();
+    let shown = game.ask("variables", json!({"variablesReference":locals}));
+    let shown = shown["variables"].as_array().unwrap();
+    let names: Vec<_> = shown.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["by", "this"]);
+    let change = json!({"variablesReference":locals,"name":"this","value":"units[1]"});
+    assert_eq!(game.answer("setVariable", change)["success"], false);
+}

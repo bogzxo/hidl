@@ -18,6 +18,7 @@
 
 use crate::NativeError;
 use crate::clif::mangle_symbol;
+use crate::joins::Join;
 use crate::plan::{
     Dynamic, Exit, FnPlan, Intrinsic, Kind, ModulePlan, Operand, Recipe, RecordRecipe, Route, Ty,
     arithmetic, intrinsic, kept_in_words, lanes, math as math_of, moves, product,
@@ -25,7 +26,7 @@ use crate::plan::{
 };
 use crate::routes::{self, Path, Paths};
 use crate::rt::{
-    BOUND, Bound, FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature,
+    self, BOUND, Bound, FaultSite, GLOBAL, HANDLE, ITEM, NO_REGISTER, SLOT, SLOT_VALUE, Signature,
     Tables, Why, field, inline_layout, object_tag, pack_ty,
 };
 use cranelift_codegen::ir::{
@@ -268,7 +269,7 @@ pub fn compile_as<M: CraneliftModule>(
     let mir = program.mir();
     let mut ids = BTreeMap::new();
     for (&id, f) in &plan.functions {
-        let sym = mangle_symbol(id, &mir.functions[id].name);
+        let sym = mangle_symbol(id, &plan.body(mir, id).name);
         let sig = signature(module, f, &plan);
         let body = module
             .declare_function(&sym, Linkage::Local, &sig)
@@ -290,7 +291,7 @@ pub fn compile_as<M: CraneliftModule>(
     let mut bodies: BTreeMap<u32, ir::Function> = BTreeMap::new();
     let mut entries = BTreeMap::new();
     for id in order {
-        let f = &mir.functions[id];
+        let f = plan.body(mir, id);
         let mut ctx = module.make_context();
         ctx.func.signature = signature(module, &plan.functions[&id], &plan);
         ctx.func.name = ir::UserFuncName::user(0, ids[&id].as_u32());
@@ -346,11 +347,41 @@ pub fn compile_as<M: CraneliftModule>(
         module.clear_context(&mut ctx);
         entries.insert(id, entry);
     }
-    makes.sort_unstable();
+    // Counting code does not say who made something, so every way into a
+    // function has to agree with the others on that.
+    let mut made: BTreeMap<(FnId, u32), bool> = BTreeMap::new();
+    let mut apart = BTreeSet::new();
+    for (id, of) in makes {
+        let source = plan.source(id);
+        let known = |&(pc, own): &(u32, bool)| made.get(&(source, pc)).is_none_or(|&m| m == own);
+        if plan.joins.contains_key(&id) && !of.iter().all(known) {
+            apart.insert(id);
+            continue;
+        }
+        made.extend(of.into_iter().map(|(pc, own)| ((source, pc), own)));
+    }
+    let makes = made.into_iter().filter_map(|(at, own)| own.then_some(at)).collect();
+    let joins = plan.joins.iter().filter(|(id, _)| !apart.contains(id));
+    let joins = joins.map(|(&id, join)| {
+        let entry = program.entry(join.function).expect("a function of the program");
+        rt::JoinEntry {
+            function: join.function,
+            pc: join.pc,
+            id,
+            takes: join.takes.iter().map(|v| entry.homes[v.0 as usize]).collect(),
+            cells: join.body.captures.len(),
+        }
+    });
+    let joins = joins.collect();
     let signatures = plan.functions.iter().map(|(&id, f)| {
+        // The interpreter's registers hold the cells as well.
+        let (mut params, mut captured) = (f.params.clone(), f.captured.clone());
+        if plan.joins.contains_key(&id) {
+            params.append(&mut captured);
+        }
         let signature = Signature {
-            params: f.params.clone(),
-            captured: f.captured.clone(),
+            params,
+            captured,
             result: f.result,
             steps: plan.bounds.get(&id).copied().unwrap_or(0),
             math: f.math,
@@ -372,9 +403,15 @@ pub fn compile_as<M: CraneliftModule>(
             uses_core: plan.uses_core,
             counts: plan.blocks.is_some(),
             makes,
+            joins,
         },
         eligibility: Eligibility {
-            compiled: plan.functions.keys().copied().collect(),
+            compiled: plan
+                .functions
+                .keys()
+                .copied()
+                .filter(|id| !plan.joins.contains_key(id))
+                .collect(),
             simd,
             rejected: plan.rejected,
         },
@@ -530,6 +567,9 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     mir: &'a Module,
     f: &'a Function,
     id: FnId,
+    /// The function of the program this is, or a way into the middle of.
+    source: FnId,
+    join: Option<&'a Join>,
     ids: &'a BTreeMap<FnId, FuncId>,
     helpers: &'a mut BTreeMap<&'static str, FuncId>,
     sites: &'a mut Vec<FaultSite>,
@@ -589,14 +629,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         calls: &mut Vec<Recipe>,
         literals: &mut Vec<RecordRecipe>,
         makings: &mut Vec<crate::making::Recipe>,
-        makes: &mut Vec<(FnId, u32)>,
+        makes: &mut Vec<(FnId, Vec<(u32, bool)>)>,
         dynamics: &mut Vec<Dynamic>,
         routes: &mut Vec<Route>,
         exit_table: &mut ExitTable,
     ) -> Lowered<bool> {
         let config = module.target_config();
         let mir = program.mir();
-        let f = &mir.functions[id];
+        let f = plan.body(mir, id);
         let me = &plan.functions[&id];
         let order = reverse_postorder(f);
         let preds = predecessors(f, &order);
@@ -614,6 +654,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             mir,
             f,
             id,
+            source: plan.source(id),
+            join: plan.joins.get(&id),
             ids,
             helpers,
             sites,
@@ -653,13 +695,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             _ => false,
         });
         if plan.blocks.is_some() {
-            makes.extend(low.makes().map(|pc| (id, pc)));
+            makes.push((id, low.makes().collect()));
         }
         low.prologue(rest, &order);
         for &block in &order {
             low.block(block)?;
         }
-        low.close_exits(&order);
+        low.close_exits();
         low.size_window();
         let Lower { mut b, simd, .. } = low;
         b.seal_all_blocks();
@@ -702,7 +744,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let Some(offsets) = &self.plan.blocks else {
             return;
         };
-        let at = (offsets[self.id.0 as usize] + block.0) as i32 * 8;
+        // The rest of a block counts as the whole of it.
+        let block = match self.join {
+            Some(_) if block == Block(0) => return,
+            Some(join) if block == join.start => join.rest.0,
+            _ => block,
+        };
+        let at = (offsets[self.source.0 as usize] + block.0) as i32 * 8;
         let times = times(self);
         let counts = self.constant(PTR, field::COUNTS);
         let flags = self.flags(Region::Counts);
@@ -1190,6 +1238,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         for (at, &i) in data.insts.iter().enumerate() {
             let inst = &self.f.insts[i];
             self.exits_before(at, i);
+            if inst.op == crate::leaves::END {
+                let to = self.exit().expect("bodies that end like this have exits");
+                self.b.ins().jump(to, &[]);
+                return Ok(());
+            }
             if self.paths.within.contains(&i) {
                 self.exits_after(i);
                 continue;
@@ -1353,6 +1406,15 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::F64(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
             Op::Null | Op::Function(_) | Op::Core | Op::Effect(_) | Op::Str(_) => Val::NONE,
             Op::Box | Op::Literal(..) | Op::Copy => self.raw(arg(0)),
+            Op::Yield => {
+                let val = self.val(arg(0));
+                if let Kind::Val(Ty::Any, _) = self.kind(arg(0)) {
+                    let params = [PTR, types::I64];
+                    let waits = self.helper("hidl_rt_waits", &params, types::I64, &[self.cx, val.reg()]);
+                    self.exit_if(waits);
+                }
+                val
+            }
             Op::Guard | Op::GuardType(_) => match *self.kind(inst.result) {
                 Kind::Val(ty, nullable) => self.coerce(arg(0), ty, nullable, span),
                 _ => self.val(arg(0)),
@@ -2901,6 +2963,10 @@ fn live_references(f: &Function, plan: &FnPlan, order: &[Block]) -> BTreeMap<Ins
                 ) || plan.dynamic.contains(&i)
                 {
                     out.insert(i, live.iter().copied().collect());
+                }
+                // An exit does not follow the references it hands over.
+                if inst.op == crate::leaves::END {
+                    continue;
                 }
                 for &a in &inst.args {
                     uses(a, &mut live);

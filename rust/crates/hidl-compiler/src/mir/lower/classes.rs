@@ -296,6 +296,7 @@ impl Body<'_, '_, '_> {
             Type::Cell(cell),
             span,
         )?);
+        self.record_receiver()?;
         let behaviour = is_behaviour(self.file, id);
         if behaviour {
             let empty = self.emit(Op::Null, &[], Type::Null, span)?;

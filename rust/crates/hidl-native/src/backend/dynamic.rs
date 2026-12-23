@@ -135,7 +135,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn route(&mut self, last: Inst, path: &Path) -> Val {
         let f = self.f;
         let mut at = 0;
-        let number = |i: Inst| i.0;
+        let join = self.join;
+        let number = |i: Inst| join.map_or(i, |join| join.insts[i.0 as usize]).0;
         let start = path.start.map(|v| self.given(v, &mut at));
         let reads = path.reads.iter().map(|&i| {
             let (name, slot) = match &f.insts[i].op {
@@ -213,7 +214,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             _ => self.iconst(0),
         };
         self.routes.push(Route {
-            function: self.id,
+            function: self.source,
             start,
             reads,
             act,
@@ -298,8 +299,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             operands.push(self.given(a, &mut at));
         }
         let recipe = Dynamic {
-            function: id.map_or(FnId(0), |_| self.id),
-            inst: id.map(|i| i.0),
+            function: id.map_or(FnId(0), |_| self.source),
+            inst: id.map(|i| self.join.map_or(i, |join| join.insts[i.0 as usize]).0),
             args: operands,
             result,
             moves: id.is_some_and(|i| moves(&self.f.insts[i].op)),

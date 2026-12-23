@@ -50,7 +50,8 @@ pub(super) enum Next {
     Raise(Reason),
     /// Raise one that no `try` takes.
     Fail(Reason),
-    Suspend(Handle<Coroutine>),
+    /// Wait for this, and for a task if there is one.
+    Suspend(Handle<Coroutine>, Option<crate::TaskId>),
     /// Wait for the debugger.
     #[cfg(feature = "debugger")]
     Stop,
@@ -80,6 +81,16 @@ pub trait NativeTier: Send + Sync {
     fn makes(&self) -> &[(FnId, u32)] {
         &[]
     }
+    /// The instructions this code can go on at in the middle of a function, for
+    /// frames that were left to the interpreter.
+    fn joins(&self) -> &[(FnId, u32)] {
+        &[]
+    }
+    /// Go on at one of [`Self::joins`], with the registers from `base` on. The
+    /// result is that of the function.
+    fn join(&self, _vm: &mut Vm, _join: usize, _base: usize) -> NativeOutcome {
+        NativeOutcome::Declined
+    }
 }
 
 /// Makes a [`NativeTier`] for [`Vm::compile_with`].
@@ -98,12 +109,30 @@ enum Pending {
     Wanted,
     Running(Receiver<Option<Arc<dyn NativeTier>>>),
 }
+/// A way into the middle of a function.
+struct Way {
+    pc: u32,
+    /// Its number in [`NativeTier::joins`].
+    join: usize,
+    /// How often in a row the code behind it handed the frame back before it
+    /// ran [`STEPS`] instructions.
+    short: u32,
+}
+/// What going there and back is worth at least.
+const STEPS: u64 = 20;
+/// A way that was short this often is left out, and tried again after `LATER`
+/// more times.
+const SHORT: u32 = 32;
+const LATER: u32 = 64;
+
 /// The compiled code of a program, or what is to become it.
 #[derive(Default)]
 struct Compiled {
     tier: Option<Arc<dyn NativeTier>>,
     /// The functions the tier has code for.
     runs: Box<[bool]>,
+    /// The ways into the middle of a function.
+    joins: BTreeMap<FnId, Vec<Way>>,
     pending: Option<Pending>,
     /// Whether the compiler was asked for it.
     asked: bool,
@@ -131,6 +160,7 @@ impl NativeSlot {
         let runs = self.now.runs.iter().enumerate();
         let able = !self.barred;
         self.ready = runs.map(|(i, &runs)| able && runs && !watched(i)).collect();
+        self.joins = able && !self.now.joins.is_empty();
     }
     /// Run code that counts, or code that does not. The other one stays for
     /// when it is wanted again.
@@ -166,6 +196,12 @@ pub(super) struct NativeSlot {
     /// Which functions to hand over, from what is above. Compiled code reads it.
     ready: Box<[bool]>,
     compiler: Option<Arc<dyn NativeCompiler>>,
+    /// Whether the code has ways into the middle of functions.
+    pub(super) joins: bool,
+    /// Whether the innermost frame goes on behind something it waited for.
+    pub(super) resumed: bool,
+    /// How often a frame went on in compiled code.
+    joined: u64,
     /// Site of the fault a compiled call just raised, until it is recorded.
     pub(super) site: Option<Site>,
     /// VM calls made by compiled code that are still running.
@@ -216,8 +252,14 @@ impl Vm {
                 && !self.program.is_thread_function(id)
                 && tier.runs(id)
         });
+        let mut joins: BTreeMap<FnId, Vec<Way>> = BTreeMap::new();
+        for (join, &(function, pc)) in tier.joins().iter().enumerate() {
+            let short = 0;
+            joins.entry(function).or_default().push(Way { pc, join, short });
+        }
         let made = Compiled {
             runs: runs.collect(),
+            joins,
             pending: None,
             asked: true,
             tier: Some(tier.clone()),
@@ -382,6 +424,68 @@ impl Vm {
         }
     }
 
+    /// How often a frame of the interpreter went on in compiled code.
+    #[doc(hidden)]
+    pub fn joined(&self) -> u64 {
+        self.native.joined
+    }
+
+    /// Go on with the innermost frame in compiled code, if there is a way in at
+    /// `pc`. Its frame is gone then.
+    #[cold]
+    pub(super) fn join_native(&mut self, pc: u32) -> Option<Entered> {
+        let frame = self.frames.last()?;
+        let (function, base) = (frame.function, frame.base);
+        let at = |way: &&mut Way| way.pc == pc;
+        let way = self.native.now.joins.get_mut(&function)?.iter_mut().find(at)?;
+        if way.short >= SHORT {
+            way.short += 1;
+            if way.short < SHORT + LATER {
+                return None;
+            }
+            way.short = SHORT - 1;
+        }
+        let join = way.join;
+        let watched = self.native.watched.as_ref();
+        let watched = watched.and_then(|w| w.get(function.0 as usize)) == Some(&true);
+        #[cfg(feature = "debugger")]
+        let looked_at = self.looks_here();
+        #[cfg(not(feature = "debugger"))]
+        let looked_at = false;
+        let depth = self.frames.len() as u32 - 1;
+        if watched
+            || self.current.is_some()
+            || looked_at
+            || self.handlers.last().is_some_and(|h| h.frame == depth)
+        {
+            return None;
+        }
+        let tier = self.native.now.tier.clone()?;
+        self.charged();
+        let frame = self.frames.pop()?;
+        let before = self.steps;
+        let outcome = tier.join(self, join, base);
+        if let Some(c) = &mut self.counters {
+            c.last = None;
+        }
+        if matches!(outcome, NativeOutcome::Declined) {
+            self.frames.push(frame);
+            return None;
+        }
+        self.native.joined += 1;
+        let far = self.steps.saturating_sub(before) >= STEPS || !matches!(outcome, NativeOutcome::Left);
+        let ways = self.native.now.joins.get_mut(&function);
+        if let Some(way) = ways.into_iter().flatten().find(|way| way.pc == pc) {
+            way.short = if far { 0 } else { way.short + 1 };
+        }
+        self.join_block(function, pc);
+        self.regs.truncate(base);
+        Some(match outcome {
+            NativeOutcome::Value(v) => Entered::Value(v),
+            _ => Entered::Left,
+        })
+    }
+
     /// Hand a frame over, the innermost one first. `pc` is the instruction the
     /// frame is at, and `values` go to the registers they name.
     #[doc(hidden)]
@@ -504,7 +608,15 @@ impl Vm {
                 Some(self.fail(reason))
             }
             Next::Fail(reason) => Some(self.fail(reason)),
-            Next::Suspend(waiting) => Some(self.suspend(waiting)),
+            Next::Suspend(waiting, task) => {
+                // Putting the frames aside is part of the `await`.
+                if let Some(top) = self.frames.last() {
+                    self.charge_place(top.function, top.pc);
+                }
+                let end = self.suspend(waiting, task);
+                self.charged();
+                Some(end)
+            }
             #[cfg(feature = "debugger")]
             Next::Stop => Some(self.pause()),
         }

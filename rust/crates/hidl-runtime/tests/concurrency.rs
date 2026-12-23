@@ -644,6 +644,23 @@ fn waits_that_finish_in_one_tick_are_each_reported_with_their_owner() {
 }
 
 #[test]
+fn a_host_can_resume_the_finished_waits_itself() {
+    let mut vm = build_vm(THREE_WAITS);
+    let waits = three_waits(&mut vm, "good");
+    assert_eq!(vm.due_task(), None);
+    assert_eq!(vm.deliver_completed_tasks(1).len(), 3);
+    let mut seen = Vec::new();
+    while let Some(wait) = vm.due_task() {
+        assert_eq!(vm.due_task(), Some(wait), "asking takes nothing");
+        assert!(matches!(vm.resume_task(wait), Err(Trap::Suspended(new)) if vm.awaits_task(new)));
+        assert_eq!(vm.resume_task(wait), Err(Trap::StaleHandle));
+        seen.push(wait);
+    }
+    let all: Vec<_> = waits.iter().map(|(h, _)| *h).collect();
+    assert_eq!(seen, all, "in the order of their tasks");
+}
+
+#[test]
 fn a_cancelled_wait_is_not_resumed() {
     let mut vm = build_vm(THREE_WAITS);
     let waits = three_waits(&mut vm, "good");

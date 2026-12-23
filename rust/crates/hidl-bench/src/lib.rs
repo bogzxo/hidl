@@ -33,7 +33,7 @@ use std::{
 };
 
 mod games;
-pub use games::{bench_battle, bench_enemies, bench_particles, bench_paths, bench_tiles};
+pub use games::{bench_battle, bench_enemies, bench_particles, bench_paths, bench_patrol, bench_tiles, bench_watch};
 
 /// Canonical positive quiet NaN bit patterns matching HIDL VM & Cranelift (H1).
 pub const CANONICAL_NAN_F32_BITS: u32 = 0x7fc0_0000;
@@ -1693,4 +1693,6 @@ pub const SUITES: &[(&str, Suite)] = &[
     ("game_enemies", bench_enemies),
     ("game_tiles", bench_tiles),
     ("game_battle", bench_battle),
+    ("game_watch", bench_watch),
+    ("game_patrol", bench_patrol),
 ];

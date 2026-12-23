@@ -1,5 +1,5 @@
-//! Which calls may suspend. Compiled code cannot be put aside halfway, so a
-//! function that may reach an `await` stays with the interpreter.
+//! Which calls may suspend. In Release compiled code cannot be put aside
+//! halfway, so a function that may reach an `await` stays with the interpreter.
 //!
 //! A behaviour calls most things by name on objects the compiler knows nothing
 //! about: `me.body.on_floor()`, `enemy.ai.squash()`. This analysis follows the
@@ -36,7 +36,7 @@ enum Reached {
 }
 
 /// Where a value comes from, behind the operations that pass it on.
-fn origin(f: &Function, mut v: Value) -> Option<&InstData> {
+pub(crate) fn origin(f: &Function, mut v: Value) -> Option<&InstData> {
     loop {
         let Def::Inst(def) = f.values[v].def else {
             return None;
@@ -128,7 +128,8 @@ impl Awaits {
                     Term::Return(v) => *v,
                     _ => None,
                 };
-                out.loose.extend(passed.chain(returned).filter_map(|v| function(f, v)));
+                out.loose
+                    .extend(passed.chain(returned).filter_map(|v| function(f, v)));
             }
         }
         loop {
@@ -236,12 +237,19 @@ fn reached(program: &Program, f: &Function, callee: Value) -> Reached {
     match &inst.op {
         Op::Function(t) | Op::Closure(t) => Reached::One(*t),
         Op::Core | Op::Effect(_) => Reached::Nothing,
-        Op::LoadSlot { class_id, slot } => {
-            Reached::Name(classes[*class_id as usize].fields[usize::from(*slot)].0.clone())
-        }
+        Op::LoadSlot { class_id, slot } => Reached::Name(
+            classes[*class_id as usize].fields[usize::from(*slot)]
+                .0
+                .clone(),
+        ),
         Op::Member(name) => {
             let mut root = origin(f, inst.args[0]);
-            while let Some(InstData { op: Op::Member(_), args, .. }) = root {
+            while let Some(InstData {
+                op: Op::Member(_),
+                args,
+                ..
+            }) = root
+            {
                 root = origin(f, args[0]);
             }
             if root.is_some_and(|i| i.op == Op::Core) {
@@ -249,7 +257,10 @@ fn reached(program: &Program, f: &Function, callee: Value) -> Reached {
             }
             let receiver = origin(f, inst.args[0]).map_or(inst.args[0], |i| i.result);
             if let Type::Class(class) = f.values[receiver].ty
-                && let Some((_, t)) = classes[class as usize].methods.iter().find(|(n, _)| n == name)
+                && let Some((_, t)) = classes[class as usize]
+                    .methods
+                    .iter()
+                    .find(|(n, _)| n == name)
             {
                 return Reached::One(*t);
             }

@@ -341,8 +341,16 @@ impl Walk<'_, '_> {
     fn bind(&mut self, node: NodeId, span: Span, pending: bool) {
         let name = span.text(self.file.source).unwrap();
         let site = self.site(span);
+        // Only the engine calls a hook. `destroy(x)` next to an `on destroy`
+        // is the function of that name.
+        let on = &self.file.ast.nodes[node];
+        let on = on.operator.and_then(|s| s.text(self.file.source)) == Some("on");
+        let owner = self.frames[self.current].owner;
+        let in_class = self.file.ast.nodes[owner].kind == N::Class;
+        let hook = in_class.then(|| format!("on {name}"));
         let scope = self.scopes.last_mut().unwrap();
-        if let Some(prev) = scope.get(name) {
+        let other = || hook.as_ref().and_then(|hook| scope.get(hook));
+        if let Some(prev) = scope.get(name).or_else(other) {
             self.errors.push(names::duplicate(
                 site,
                 &self.frames[prev.frame].slots[prev.index],
@@ -354,7 +362,8 @@ impl Walk<'_, '_> {
             frame: self.current,
             index: frame.slots.len(),
         };
-        scope.insert(name.to_owned(), slot);
+        let key = hook.filter(|_| on).unwrap_or_else(|| name.to_owned());
+        scope.insert(key, slot);
         frame.slots.push(Binding {
             name: name.to_owned(),
             site,
@@ -495,6 +504,7 @@ impl Walk<'_, '_> {
                 .scopes
                 .iter()
                 .flat_map(|s| s.keys().map(String::as_str))
+                .filter(|name| !name.starts_with("on "))
                 .chain(TYPES.iter().copied());
             self.errors.push(names::unknown(site, name, candidates));
             return;

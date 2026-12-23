@@ -6,7 +6,7 @@
 //! happened since the last look, and works out what matters of it.
 use super::*;
 use hidl_runtime::vm::debug::Observer;
-use std::sync::{Arc, Mutex};
+use std::sync::{Mutex, atomic::AtomicU64};
 
 /// Where the events of a running session go right away.
 pub(super) struct Port {
@@ -71,6 +71,10 @@ pub(super) struct Stops {
     pub(super) capture_output: bool,
     /// What the entry did, step by step, if this follows all of it.
     pub(super) record: Option<record::Record>,
+    /// What the machine had counted when the game called it, inside a game.
+    pub(super) began: Option<Arc<AtomicU64>>,
+    /// Files nobody wants to step through.
+    pub(super) hidden: Vec<String>,
     /// Why an observed run paused.
     pub(super) found: Option<Stop>,
 }
@@ -147,9 +151,13 @@ impl Stops {
     /// frame only what this one called, and before the first instruction of a
     /// function only what called it.
     fn came_from(&self, here: Point, steps: u64) -> Option<Point> {
+        let began = self.began.as_ref().map(|n| n.load(Ordering::Relaxed));
+        if began == Some(steps) && here.pc == 0 {
+            return None;
+        }
         match (self.previous, self.seen) {
-            (Some(p), Some(seen)) if steps == seen + 1 => Some(p),
-            _ if steps == self.clock.base => None,
+            (Some(p), Some(seen)) if steps == seen + 1 && began != Some(steps) => Some(p),
+            _ if steps == self.clock.base && began.is_none() => None,
             _ => Some(Point {
                 depth: match here.pc {
                     0 => here.depth - 1,
@@ -290,6 +298,13 @@ impl Stops {
                 reason: "breakpoint",
                 detail,
             });
+        }
+        if !self.hidden.is_empty() {
+            let files = &vm.program().mir().files;
+            let path = &files[hidl_compiler::mir::Source(here.file as u32)].path;
+            if self.hidden.contains(path) {
+                return None;
+            }
         }
         match self.running {
             Some(Run::Entry) if self.entry.is_none() || self.entry == Some(function) => {

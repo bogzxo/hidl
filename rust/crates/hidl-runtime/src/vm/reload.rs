@@ -33,7 +33,8 @@ type Checked<T> = std::result::Result<T, Error>;
 pub struct Prepared {
     base: Arc<Program>,
     next: Arc<Program>,
-    file: usize,
+    /// The file that changed.
+    file: Option<usize>,
 }
 #[derive(Debug, Default)]
 pub struct Report {
@@ -64,7 +65,28 @@ impl Vm {
         Ok(Prepared {
             base: base.clone(),
             next: Arc::new(next),
-            file,
+            file: Some(file),
+        })
+    }
+
+    /// The same program with or without what a debugger needs, for
+    /// [`Self::apply_reload`]. `res` is of the sources it was made from. Nothing
+    /// moves and no `on_reload` runs. A coroutine that waits goes on in the old
+    /// one until it returns.
+    pub fn prepare_symbols(&self, res: &Resolution<'_>, symbols: bool) -> Checked<Prepared> {
+        let base = &self.program;
+        let files = &base.mir().files;
+        let same = |(a, b): (&hidl_compiler::mir::SourceData, &hidl_compiler::File<'_>)| {
+            a.path == b.path && a.text == b.source
+        };
+        if files.len() != res.files.len() || !files.values().zip(&res.files).all(same) {
+            return Err(Error::Module);
+        }
+        let next = base.replacement_with(res, symbols).map_err(Error::Compile)?;
+        Ok(Prepared {
+            base: base.clone(),
+            next: Arc::new(next),
+            file: None,
         })
     }
 
@@ -95,12 +117,13 @@ impl Vm {
         vm.contracts = self.contracts.clone();
         vm.functions[..self.functions.len()].clone_from_slice(&self.functions);
         vm.globals[..self.globals.len()].clone_from_slice(&self.globals);
-        let path = &self.program.mir().files[Source(change.file as u32)].path;
-        let hook = vm.program.lookup(path, "on_reload");
-        let old = if hook.is_some() {
-            Some(self.old_globals(&mut vm.heap, change.file)?)
-        } else {
-            None
+        let hook = change.file.and_then(|file| {
+            let path = &self.program.mir().files[Source(file as u32)].path;
+            Some((vm.program.lookup(path, "on_reload")?, file))
+        });
+        let old = match hook {
+            Some((_, file)) => Some(self.old_globals(&mut vm.heap, file)?),
+            None => None,
         };
         let mut report = Report::default();
         let mut keep = BTreeSet::new();
@@ -157,7 +180,7 @@ impl Vm {
             let Some(before) = self.program.shapes().iter().find(|s| s.identity() == name) else {
                 continue;
             };
-            if before.site.file != change.file {
+            if Some(before.site.file) != change.file {
                 continue;
             }
             let after = change
@@ -169,7 +192,7 @@ impl Vm {
             vm.migrate_row(index, &row.data, before, after)?;
             report.migrated += 1;
         }
-        if let (Some(id), Some(old)) = (hook, old) {
+        if let (Some((id, _)), Some(old)) = (hook, old) {
             if vm.call(id, &[old]).is_err() || vm.fault.is_some() {
                 return Err(Error::Hook(vm.fault));
             }
