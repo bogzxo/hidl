@@ -934,14 +934,13 @@ await |
   Walker  [Class]  behaviour Walker for prefabs.player
 
 math.|
-  abs  [Function]  func abs(x: float): float
+  abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: float): float
   asin  [Function]  func asin(x: float): float
   atan  [Function]  func atan(x: float): float
   atan2  [Function]  func atan2(y: float, x: float): float
   cbrt  [Function]  func cbrt(x: float): float
   ceil  [Function]  func ceil(x: float): float
-  clamp  [Function]  func clamp(x: float, lo: float, hi: float): float
   cos  [Function]  func cos(x: float): float
   exp  [Function]  func exp(x: float): float
   exp2  [Function]  func exp2(x: float): float
@@ -950,8 +949,6 @@ math.|
   log  [Function]  func log(x: float): float
   log10  [Function]  func log10(x: float): float
   log2  [Function]  func log2(x: float): float
-  max  [Function]  func max(a: float, b: float): float
-  min  [Function]  func min(a: float, b: float): float
   pick  [Function]  func pick(items: list): dynamic
   pow  [Function]  func pow(x: float, y: float): float
   round  [Function]  func round(x: float): float

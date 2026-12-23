@@ -5,7 +5,7 @@
 //! linked editing ranges, call hierarchy, and layout tree inspection.
 use super::{
     Analysis, Applicability, Location, Position, Range, Result,
-    knowledge::{HostBindingKind, builtin_host_bindings, default_component_kinds},
+    knowledge::{HostBindingKind, default_component_kinds},
     queries,
 };
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind as K};
@@ -335,8 +335,9 @@ impl Analysis {
             .strip_prefix("std.")
             .map(|rest| format!("core.{rest}"));
         let called = library.as_deref().unwrap_or(&callee);
-        for b in builtin_host_bindings()
-            .into_iter()
+        for b in super::std_library::bindings()
+            .iter()
+            .cloned()
             .chain(self.knowledge.host_bindings.iter().cloned())
         {
             if b.name == called || b.name.ends_with(&format!(".{called}")) {
@@ -510,8 +511,9 @@ impl Analysis {
         let ast = &queries::parse(&self.db, file).ast;
         let src = ast.source();
         let index = queries::types(&self.db, file);
-        let hosts: BTreeMap<_, _> = builtin_host_bindings()
-            .into_iter()
+        let hosts: BTreeMap<_, _> = super::std_library::bindings()
+            .iter()
+            .cloned()
             .chain(self.knowledge.host_bindings.iter().cloned())
             .map(|binding| (binding.name, binding.kind))
             .collect();
@@ -630,7 +632,10 @@ impl Analysis {
                 if let Some(span) = node.name
                     && index.starting_at(span.start).is_none()
                     && let Some(name) = qualified_name(ast, node, index)
-                    && let Some(kind) = hosts.get(&name)
+                    && let Some(kind) = hosts.get(&name).or_else(|| {
+                        let name = super::std_library::canonical(&name)?;
+                        hosts.get(&name)
+                    })
                 {
                     let modifier = match kind {
                         HostBindingKind::Effect => EFFECT,

@@ -3,7 +3,7 @@ use super::{
     Analysis, Candidate, CompletionKind, Context, Knowledge, Position, Range,
     knowledge::{
         BUILTIN_ANNOTATIONS, BUILTIN_CAPABILITIES, BUILTIN_UNITS, MoveInfo, STANDARD_MOTIONS,
-        builtin_host_bindings, default_component_kinds, render_motion_arrows,
+        default_component_kinds, render_motion_arrows,
     },
     queries,
     semantic::Model,
@@ -955,7 +955,7 @@ impl Analysis {
 }
 
 fn merged_host_bindings(knowledge: &Knowledge) -> Vec<super::knowledge::HostBindingMeta> {
-    let mut out = builtin_host_bindings();
+    let mut out = super::std_library::bindings().to_vec();
     out.extend(knowledge.host_bindings.iter().cloned());
     out
 }

@@ -169,7 +169,9 @@ behaviour Hero(
   front of it turns that to where the camera looks.
 - A `CharacterBody3D` goes up steps and slopes by itself, but it falls only as
   fast as the script says. That is why gravity stands here.
-- `nodes.Pivot` is an entity below `me`, by its name.
+- `nodes.Pivot` is an entity somewhere below `me`, by its name. If two have the
+  same name, such as a sword in each hand, write the way to one instead:
+  `me.Left.Sword`.
 
 ## Lamps to collect
 

@@ -404,7 +404,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
         "conditional requires values" => ("Both sides of a choice need a value", true),
         "only dynamic guard casts supported" => (
             "`as` converts between numbers, and gives a value of unknown type the one it has. \
-             $\"{value}\" makes a text, and core.format.int reads a number from one",
+             $\"{value}\" makes a text, and core.text.int reads a number from one",
             false,
         ),
         "call needs a result annotation before inference" => (

@@ -18,14 +18,20 @@ impl Parser<'_> {
     pub(super) fn ty(&mut self) {
         self.nested(|p| {
             let m = p.mark();
-            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func" | "ref" | "%")
+            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func")
                 || (p.at("frozen") && p.token(1).kind == K::Word)
             {
                 Some(p.bump())
             } else {
                 None
             };
-            let _is_ref = p.eat("ref");
+            if p.at("ref") {
+                p.error(
+                    "P007",
+                    "`ref` is not needed. A class, a list and a map are handed on as themselves",
+                );
+                p.bump();
+            }
             let function = p.eat("func");
             if p.at("(") {
                 let mut arity = 0;
@@ -49,8 +55,6 @@ impl Parser<'_> {
                 if p.at("<") {
                     p.type_args(false);
                 }
-            } else if p.at("%") {
-                p.bump();
             } else {
                 p.error("P003", "Expected a type");
             }

@@ -61,7 +61,7 @@ The entity this behaviour is on.
 
 ### `nodes`
 
-The entities below `me`, by name.
+The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one.
 
 ### `scene`
 
@@ -493,7 +493,7 @@ The entity this behaviour is on.
 
 ### `nodes`
 
-The entities below `me`, by name.
+The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one.
 
 ### `scene`
 

@@ -203,7 +203,10 @@ const ROOTS: &[(&str, &str)] = &[
         "me",
         "The entity this behaviour is on, with its components.",
     ),
-    ("nodes", "The entities below this one, by their names."),
+    (
+        "nodes",
+        "The entities below this one, by names that are there once. `me.Hand.Hat` is the way to one.",
+    ),
     (
         "input",
         "What the player holds and presses, as in `input.pressed(\"jump\")`.",
