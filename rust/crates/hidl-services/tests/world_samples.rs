@@ -6,7 +6,9 @@ use std::{collections::BTreeSet, path::Path};
 const PROBE: &str = "scripts/Probe.hor";
 
 fn sample(name: &str) -> Option<Analysis> {
-    let root = Path::new(r"D:\Dev\rust\hex\samples").join(name);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../hex/samples")
+        .join(name);
     if !root.join("project.hor").is_file() {
         return None;
     }

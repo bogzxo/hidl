@@ -1508,6 +1508,23 @@ fn world_hits(
 
 #[salsa::tracked(returns(ref))]
 fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
+    find_occurrences(db, file, &|byte| {
+        queries::types(db, file).starting_at(byte).is_some()
+    })
+}
+
+/// [`occurrences`] for looking through many files.
+#[salsa::tracked(returns(ref))]
+fn occurrences_of_many(db: &dyn Db, file: Source) -> Vec<Occurrence> {
+    find_occurrences(db, file, &|byte| queries::links(db, file).starts_at(byte))
+}
+
+/// `shadowed` says whether the word at a place means something that is declared.
+fn find_occurrences(
+    db: &dyn Db,
+    file: Source,
+    shadowed: &dyn Fn(usize) -> bool,
+) -> Vec<Occurrence> {
     let workspace = *file.workspace(db);
     let project = project_world(db, workspace);
     let ast = &queries::parse(db, file).ast;
@@ -1538,7 +1555,6 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
     for b in &local.behaviours {
         path_hits(&mut result, &project.namespaces, &b.target);
     }
-    let mut shadowed = None;
     for (id, node) in ast.nodes.iter().enumerate() {
         if !matches!(node.kind, N::Name | N::Member) {
             continue;
@@ -1551,12 +1567,7 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
         let Some(mut members) = roots(project, binding, &root.name) else {
             continue;
         };
-        if local.tree.is_none()
-            && shadowed
-                .get_or_insert_with(|| queries::types(db, file))
-                .starting_at(root.span.start)
-                .is_some()
-        {
+        if local.tree.is_none() && shadowed(root.span.start) {
             continue;
         }
         if chain.len() == 1 {
@@ -1706,6 +1717,18 @@ impl Analysis {
             assets.remove(path)
         };
         if changed {
+            self.bump()?;
+            self.workspace.set_assets(&mut self.db).to(assets);
+        }
+        Ok(())
+    }
+
+    /// [`Self::set_asset_file`] for many that are there.
+    pub fn add_asset_files(&mut self, new: Vec<String>) -> Result<()> {
+        let mut assets = self.workspace.assets(&self.db).clone();
+        let before = assets.len();
+        assets.extend(new.into_iter().filter(|path| valid(path)));
+        if assets.len() != before {
             self.bump()?;
             self.workspace.set_assets(&mut self.db).to(assets);
         }
@@ -1934,7 +1957,7 @@ impl Analysis {
             .files(&self.db)
             .values()
             .flat_map(|&file| {
-                occurrences(&self.db, file)
+                occurrences_of_many(&self.db, file)
                     .iter()
                     .filter(|candidate| candidate.member.origin.as_ref() == Some(identity))
                     .map(move |candidate| queries::location(&self.db, file, candidate.span))
@@ -1969,7 +1992,7 @@ impl Analysis {
         let files = self.workspace.files(&self.db).values();
         files
             .flat_map(|&file| {
-                occurrences(&self.db, file)
+                occurrences_of_many(&self.db, file)
                     .iter()
                     .filter(|hit| hit.member.origin.as_ref() == Some(&declared))
                     .map(move |hit| queries::location(&self.db, file, hit.span))

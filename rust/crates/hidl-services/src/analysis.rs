@@ -246,6 +246,27 @@ impl Analysis {
         self.versions.insert(path.to_owned(), self.rev);
         Ok(self.rev)
     }
+    /// [`Self::set_file`] for many. Returns the paths of those that can have such a path.
+    pub fn add_files(&mut self, new: Vec<(String, String)>) -> Vec<String> {
+        let mut files = self.workspace.files(&self.db).clone();
+        let mut added = Vec::with_capacity(new.len());
+        for (path, text) in new {
+            if files.contains_key(&path) {
+                if self.set_file(&path, text).is_ok() {
+                    added.push(path);
+                }
+            } else if valid(&path) && self.bump().is_ok() {
+                let file = Source::new(&self.db, self.workspace, path.clone(), text);
+                files.insert(path.clone(), file);
+                self.versions.insert(path.clone(), self.rev);
+                added.push(path);
+            }
+        }
+        if files.len() != self.workspace.files(&self.db).len() {
+            self.workspace.set_files(&mut self.db).to(files);
+        }
+        added
+    }
     pub fn remove_file(&mut self, path: &str) -> Result<()> {
         self.source(path)?;
         self.bump()?;
@@ -357,9 +378,13 @@ impl Analysis {
         };
         result.extend(self.world_references_of(symbol.file.path(&self.db), symbol.span));
         for &source in self.workspace.files(&self.db).values() {
-            let index = queries::types(&self.db, source);
-            result.extend(index.references(&self.db, source, &symbol));
-            self.member_references(source, &symbol, index, &mut result);
+            // Whoever uses it names it somewhere.
+            if !source.text(&self.db).contains(&symbol.name) {
+                continue;
+            }
+            let links = queries::links(&self.db, source);
+            result.extend(links.references(&self.db, source, &symbol));
+            self.member_references(source, &symbol, links, &mut result);
         }
         result.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
         result.dedup();

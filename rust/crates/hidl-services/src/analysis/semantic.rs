@@ -177,15 +177,7 @@ pub(super) fn extract(
     let Some(index) = res.files.iter().position(|f| paths[&f.path] == file) else {
         return model;
     };
-    let symbol = |slot: Slot| {
-        let b = res.binding(slot);
-        Symbol::new(
-            source(b.site.file),
-            &res.files[b.site.file].ast,
-            b.node,
-            b.site.span,
-        )
-    };
+    let symbol = |slot: Slot| symbol_at(res, slot, &source);
     let ast = &res.files[index].ast;
     for (name, &s) in &res.file_scopes[index] {
         model.globals.insert(name.clone(), symbol(s));
@@ -320,62 +312,231 @@ pub(super) fn extract(
         }
     }
     for (name, &slot) in &owners {
-        let b = res.binding(slot);
-        let f = &res.files[b.site.file];
-        if !matches!(
-            f.ast.nodes[b.node].kind,
-            N::Shape | N::Class | N::Interface | N::Enum | N::Union
-        ) {
-            continue;
-        }
-        let members = model.fields.entry(name.clone()).or_default();
-        if let Some(p) = &res.project
-            && let Some(fields) = p.members.get(&slot)
-        {
-            for (key, m) in fields {
-                if m.visibility == Visibility::Private
-                    || (m.visibility == Visibility::Internal
-                        && p.packages[m.site.file] != p.packages[index])
-                {
-                    continue;
-                }
-                let ast = &res.files[m.site.file].ast;
-                members.insert(
-                    key.clone(),
-                    Symbol::new(source(m.site.file), ast, m.node, m.site.span),
-                );
-            }
-        } else {
-            let mut public = f.ast.nodes[b.node].kind != N::Class;
-            for &c in &f.ast.nodes[b.node].children {
-                let n = &f.ast.nodes[c];
-                if n.kind == N::Access {
-                    public = n.span.text(f.source).unwrap().trim().starts_with("public");
-                }
-                if public
-                    && matches!(
-                        n.kind,
-                        N::Field
-                            | N::Computed
-                            | N::Function
-                            | N::Event
-                            | N::Variant
-                            | N::Let
-                            | N::Var
-                            | N::Const
-                    )
-                    && let Some(span) = n.name
-                {
-                    let s = Symbol::new(source(b.site.file), &f.ast, c, span);
-                    members.insert(s.name.clone(), s);
-                }
-            }
+        if let Some(fields) = fields_of(res, slot, Some(index), &source) {
+            model.fields.insert(name.clone(), fields);
         }
     }
     model
 }
 
-pub(super) type Members = BTreeMap<String, BTreeMap<String, Symbol>>;
+/// What a script of the package of `viewer`, or of another one, can use of the type at `slot`.
+/// `None` when that is no type.
+fn fields_of(
+    res: &Resolution<'_>,
+    slot: Slot,
+    viewer: Option<usize>,
+    source: &impl Fn(usize) -> Source,
+) -> Option<Fields> {
+    let b = res.binding(slot);
+    let f = &res.files[b.site.file];
+    if !matches!(
+        f.ast.nodes[b.node].kind,
+        N::Shape | N::Class | N::Interface | N::Enum | N::Union
+    ) {
+        return None;
+    }
+    let mut members = Fields::new();
+    if let Some(p) = &res.project
+        && let Some(fields) = p.members.get(&slot)
+    {
+        for (key, m) in fields {
+            if m.visibility == Visibility::Private
+                || (m.visibility == Visibility::Internal
+                    && viewer.is_none_or(|index| p.packages[m.site.file] != p.packages[index]))
+            {
+                continue;
+            }
+            let ast = &res.files[m.site.file].ast;
+            members.insert(
+                key.clone(),
+                Symbol::new(source(m.site.file), ast, m.node, m.site.span),
+            );
+        }
+        return Some(members);
+    }
+    let mut public = f.ast.nodes[b.node].kind != N::Class;
+    for &c in &f.ast.nodes[b.node].children {
+        let n = &f.ast.nodes[c];
+        if n.kind == N::Access {
+            public = n.span.text(f.source).unwrap().trim().starts_with("public");
+        }
+        if public
+            && matches!(
+                n.kind,
+                N::Field
+                    | N::Computed
+                    | N::Function
+                    | N::Event
+                    | N::Variant
+                    | N::Let
+                    | N::Var
+                    | N::Const
+            )
+            && let Some(span) = n.name
+        {
+            let s = Symbol::new(source(b.site.file), &f.ast, c, span);
+            members.insert(s.name.clone(), s);
+        }
+    }
+    Some(members)
+}
+
+type Fields = BTreeMap<String, Symbol>;
+pub(super) type Members = BTreeMap<String, Fields>;
+
+/// What the names of types in one script have.
+pub(super) trait Owners {
+    fn fields(&self, name: &str) -> Option<&Fields>;
+}
+impl Owners for Members {
+    fn fields(&self, name: &str) -> Option<&Fields> {
+        self.get(name)
+    }
+}
+
+/// The declarations the words of a script mean, without anything about these declarations.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub(super) struct Links(Vec<Link>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Link {
+    word: Span,
+    file: Source,
+    declared: Span,
+}
+impl Links {
+    pub fn of(index: &Index) -> Self {
+        let link = |(&start, (end, symbol)): (&usize, &(usize, Symbol))| Link {
+            word: Span { start, end: *end },
+            file: symbol.file,
+            declared: symbol.span,
+        };
+        Self(index.links.iter().map(link).collect())
+    }
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn starts_at(&self, byte: usize) -> bool {
+        self.0
+            .binary_search_by_key(&byte, |link| link.word.start)
+            .is_ok()
+    }
+    pub fn references<'a>(
+        &'a self,
+        db: &'a dyn Db,
+        file: Source,
+        symbol: &'a Symbol,
+    ) -> impl Iterator<Item = Location> + 'a {
+        self.0
+            .iter()
+            .filter(|link| link.file == symbol.file && link.declared == symbol.span)
+            .map(move |link| location(db, file, link.word))
+    }
+}
+
+/// The types a script of a whole project knows by name.
+struct Known<'a> {
+    /// The objects it makes itself and the types it names with their namespace.
+    own: Members,
+    scope: &'a BTreeMap<String, Slot>,
+    types: &'a BTreeMap<(Slot, bool), Fields>,
+    same_package: &'a dyn Fn(Slot) -> bool,
+}
+impl Owners for Known<'_> {
+    fn fields(&self, name: &str) -> Option<&Fields> {
+        self.own.get(name).or_else(|| {
+            let &slot = self.scope.get(name)?;
+            self.types.get(&(slot, (self.same_package)(slot)))
+        })
+    }
+}
+
+/// The [`Links`] of all scripts of a project from one look at it. Asking for the [`Index`] of each
+/// looks at the whole project every time.
+pub(super) fn links(
+    db: &dyn Db,
+    res: &Resolution<'_>,
+    paths: &BTreeMap<String, Source>,
+) -> BTreeMap<String, Links> {
+    let files: Vec<Source> = res.files.iter().map(|f| paths[&f.path]).collect();
+    let source = |i: usize| files[i];
+    let package = |i: usize| res.project.as_ref().map(|p| &p.packages[i]);
+    let several = (1..files.len()).any(|i| package(i) != package(0));
+    let mut types = BTreeMap::new();
+    for (frame, slots) in res
+        .frames
+        .iter()
+        .map(|f| &f.slots)
+        .enumerate()
+        .take(files.len())
+    {
+        for index in 0..slots.len() {
+            let slot = Slot { frame, index };
+            let Some(fields) = fields_of(res, slot, Some(slot.frame), &source) else {
+                continue;
+            };
+            if several && let Some(fields) = fields_of(res, slot, None, &source) {
+                types.insert((slot, false), fields);
+            }
+            types.insert((slot, true), fields);
+        }
+    }
+    let mut frames = vec![vec![]; files.len()];
+    for frame in &res.frames {
+        frames[frame.file].push(frame);
+    }
+    let mut references = vec![vec![]; files.len()];
+    for reference in &res.references {
+        references[reference.site.file].push(reference);
+    }
+    let mut imports = vec![vec![]; files.len()];
+    for import in &res.imports {
+        imports[import.site.file].push(import);
+    }
+    let of = |index: usize| {
+        let file = files[index];
+        let ast = &res.files[index].ast;
+        let mut model = Model::default();
+        for binding in frames[index].iter().flat_map(|frame| &frame.slots) {
+            let symbol = Symbol::new(file, ast, binding.node, binding.site.span);
+            model.links.insert(symbol.span.start, symbol);
+        }
+        let symbol = |slot| symbol_at(res, slot, &source);
+        let same_package = |slot| package(res.binding(slot).site.file) == package(index);
+        for r in &references[index] {
+            let Some(target) = res.target(r) else {
+                continue;
+            };
+            model.links.insert(r.site.span.start, symbol(target));
+            if let Some(path) = ast.nodes[r.node].span.text(ast.source())
+                && path.contains('.')
+                && let Some(fields) = types.get(&(target, same_package(target)))
+            {
+                let path = path.split_whitespace().collect();
+                model.fields.insert(path, fields.clone());
+            }
+        }
+        for &(span, slot) in imports[index].iter().flat_map(|import| &import.selections) {
+            model.links.insert(span.start, symbol(slot));
+        }
+        let known = Known {
+            own: shapes(db, file, &model),
+            scope: &res.file_scopes[index],
+            types: &types,
+            same_package: &same_package,
+        };
+        Links::of(&infer(db, file, &model, &known))
+    };
+    (0..files.len())
+        .map(|index| (files[index].path(db).to_owned(), of(index)))
+        .collect()
+}
+
+fn symbol_at(res: &Resolution<'_>, slot: Slot, source: &impl Fn(usize) -> Source) -> Symbol {
+    let b = res.binding(slot);
+    let file = b.site.file;
+    Symbol::new(source(file), &res.files[file].ast, b.node, b.site.span)
+}
 
 pub(super) fn shapes(db: &dyn Db, file: Source, model: &Model) -> Members {
     let mut members = model.fields.clone();
@@ -414,13 +575,6 @@ impl Index {
     pub fn receiver(&self, offset: usize) -> Option<&str> {
         self.receivers.get(&offset).map(String::as_str)
     }
-    pub fn references(&self, db: &dyn Db, file: Source, symbol: &Symbol) -> Vec<Location> {
-        self.links
-            .iter()
-            .filter(|(_, (_, s))| s.file == symbol.file && s.span == symbol.span)
-            .map(|(&start, (end, _))| location(db, file, Span { start, end: *end }))
-            .collect()
-    }
     pub fn starting_at(&self, byte: usize) -> Option<&Symbol> {
         self.links.get(&byte).map(|(_, symbol)| symbol)
     }
@@ -431,7 +585,7 @@ impl Index {
             .and_then(|(_, (end, s))| (byte <= *end).then_some(s))
     }
 }
-pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &Members) -> Index {
+pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &dyn Owners) -> Index {
     let mut index = Index::default();
     let ast = &parse(db, file).ast;
     let mut types = vec![None::<String>; ast.nodes.len()];
@@ -451,7 +605,7 @@ pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &Members)
         {
             let loose = object_key(s.node, s.span);
             types[id] = s.ty.clone().or_else(|| {
-                if s.file == file && members.contains_key(&loose) {
+                if s.file == file && members.fields(&loose).is_some() {
                     return Some(loose);
                 }
                 if s.file == file
@@ -468,7 +622,7 @@ pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &Members)
                         .text(ast.source())?
                         .split_whitespace()
                         .collect::<String>();
-                    return Some(if members.contains_key(&name) {
+                    return Some(if members.fields(&name).is_some() {
                         name
                     } else {
                         s.name.clone()
@@ -482,7 +636,7 @@ pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &Members)
                 if let Some(owner) = base.and_then(|c| types[c].as_deref())
                     && let Some(span) = n.name
                     && let Some(s) = members
-                        .get(owner.trim_end_matches('?'))
+                        .fields(owner.trim_end_matches('?'))
                         .and_then(|fields| fields.get(span.text(ast.source()).unwrap()))
                 {
                     types[id] = s.ty.clone();
@@ -521,7 +675,7 @@ pub(super) fn infer(db: &dyn Db, file: Source, model: &Model, members: &Members)
             };
             if let Some(body) = body
                 && ast.nodes[body].kind == N::Body
-                && let Some(fields) = members.get(ty)
+                && let Some(fields) = members.fields(ty)
             {
                 index.bodies.insert(body, ty.clone());
                 for &prop in &ast.nodes[body].children {

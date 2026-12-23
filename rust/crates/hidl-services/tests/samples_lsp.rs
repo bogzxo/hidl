@@ -72,7 +72,10 @@ fn pos_of(analysis: &Analysis, path: &str, needle: &str, offset: usize) -> Posit
 
 #[test]
 fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
-    let sample = Path::new(r"D:\Dev\rust\hex\samples\rad_horizon_racer");
+    let sample = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../hex/samples/rad_horizon_racer"
+    ));
     if !sample.join("project.hor").is_file() {
         return;
     }
@@ -155,7 +158,11 @@ fn rad_horizon_racer_has_zero_lsp_errors_and_links_thread_func_cross_file() {
 #[test]
 fn all_bundled_samples_have_zero_lsp_diagnostics() {
     for slug in ["super_solstice", "rad_horizon_racer", "solstice_dungeon"] {
-        let sample = Path::new(r"D:\Dev\rust\hex\samples").join(slug);
+        let sample = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../hex/samples"
+        ))
+        .join(slug);
         if !sample.join("project.hor").is_file() {
             continue;
         }
