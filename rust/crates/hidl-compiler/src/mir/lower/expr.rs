@@ -1234,6 +1234,10 @@ impl Body<'_, '_, '_> {
                 .and_then(|s| s.text(self.file.source))
                 .ok_or("missing member")?;
             v = self.emit(Op::Member(name.into()), &[v], Type::Dynamic, n.span)?;
+            if let Some(ty) = self.struct_field(recv_ty, name) {
+                v = self.emit(Op::Guard, &[v], ty, n.span)?;
+                continue;
+            }
             if join.is_none() {
                 v = self.host_value(step, v)?;
             }
@@ -1266,6 +1270,22 @@ impl Body<'_, '_, '_> {
             v = param;
         }
         Ok(v)
+    }
+    /// The type of what a field of a struct holds, if its declaration says so.
+    /// It was checked when the struct was made, and a struct doesn't change.
+    fn struct_field(&self, receiver: Type, name: &str) -> Option<Type> {
+        let Type::Record(id) = receiver else {
+            return None;
+        };
+        let shape = &self.cx.shapes.shapes[id as usize];
+        let field = shape.field(name)?;
+        let ty = self
+            .cx
+            .shapes
+            .nominal(shape.site.file, &field.ty)
+            .or_else(|| Element::parse(&field.ty).map(Element::ty))?;
+        let plain = ty.number() || ty.is_vec() || ty.spatial();
+        (plain || matches!(ty, Type::Bool | Type::Str | Type::Record(_))).then_some(ty)
     }
     /// Go on with a chain only if what it has got to is there. All the tests
     /// of a chain leave it for the same block.
