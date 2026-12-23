@@ -129,6 +129,12 @@ pub static D3: EngineSchema = EngineSchema {
                 field("visible", "bool", "true", "Whether it is drawn."),
                 field("lod_bias", "float", "0", "In powers of two: 1 allows twice the error, -1 half of it."),
                 field("tint", "color", "0xffffff", "Multiplied into the color of its materials."),
+                choice(
+                    "wind",
+                    &["none", "grass", "bush", "tree"],
+                    "none",
+                    "How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up.",
+                ),
             ],
         },
         Component {

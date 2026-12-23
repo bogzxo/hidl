@@ -245,6 +245,7 @@ NaniteMesh3D
   visible  [Field]  bool
   lod_bias  [Field]  float
   tint  [Field]  color
+  wind  [Field]  text
   enabled  [Field]  bool
 
 PrototypeBlock3D
