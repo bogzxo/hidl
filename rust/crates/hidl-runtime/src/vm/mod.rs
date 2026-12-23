@@ -615,6 +615,11 @@ impl Vm {
         self.regs.clear();
         self.status = Status::Ready;
     }
+    /// Go on after a call that failed and does not matter.
+    pub fn forget_fault(&mut self) {
+        self.clear_entry();
+        self.fault = None;
+    }
     fn ready(&mut self) -> Host<()> {
         if self.status != Status::Ready {
             return Err(Trap::Busy);

@@ -69,6 +69,8 @@ pub struct Guest {
     began: Arc<AtomicU64>,
     /// The globals of the program it knows.
     names: BTreeMap<Global, (usize, String)>,
+    /// The scripts of the program, as the numbers of files mean them.
+    paths: Vec<String>,
     over: bool,
 }
 
@@ -109,6 +111,7 @@ impl Guest {
             parked: None,
             began,
             names: BTreeMap::new(),
+            paths: vec![],
             over: false,
         };
         guest.relink(vm, before);
@@ -428,7 +431,23 @@ impl Guest {
     pub fn relink(&mut self, vm: &mut Vm, before: Option<Arc<Program>>) {
         self.look_away(vm);
         let next = vm.program().global_names().clone();
-        let names = std::mem::replace(&mut self.names, next);
+        let mut names = std::mem::replace(&mut self.names, next);
+        let files = vm.program().mir().files.values();
+        let paths: Vec<String> = files.map(|file| file.path.clone()).collect();
+        let before_that = std::mem::replace(&mut self.paths, paths);
+        if before_that != self.paths {
+            // A new script moved the others.
+            let now = |file: &usize| {
+                let path = before_that.get(*file)?;
+                self.paths.iter().position(|p| p == path)
+            };
+            names.retain(|_, (file, _)| now(file).map(|now| *file = now).is_some());
+            let breaks = std::mem::take(&mut self.adapter.stops.breaks);
+            let moved = breaks
+                .into_iter()
+                .filter_map(|(file, list)| Some((now(&file)?, list)));
+            self.adapter.stops.breaks = moved.collect();
+        }
         self.with(vm, |a| a.relink(&names));
         self.adapter.before = before;
     }

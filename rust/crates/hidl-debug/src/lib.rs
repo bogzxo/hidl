@@ -153,7 +153,7 @@ pub fn describe_reload_error(e: &reload::Error) -> String {
         E::Busy => "the VM is busy; stop at a tick boundary first".into(),
         E::Stale => "the change was prepared for an older program".into(),
         E::Module => "the edited file is not part of the program".into(),
-        E::Compile(c) => format!("the edited file does not compile: {c:?}"),
+        E::Compile(c) => format!("the edited file does not compile: {c}"),
         E::Trap(t) => format!("runtime error while applying the change: {t}"),
         E::Global(g) => format!("global '{g}' cannot be migrated"),
         E::Field(f) => format!("field '{f}' changed type and cannot be migrated"),

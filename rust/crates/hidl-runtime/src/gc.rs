@@ -177,13 +177,18 @@ impl Heap {
     /// tri-color marking invariants when an old-space mark is active.
     #[inline]
     pub fn write_barrier(&mut self, container_slot: u32, stored: &Value) {
-        let Some((_kind, target_key)) = stored.reference() else {
-            return;
-        };
+        if let Some((_kind, target_key)) = stored.reference() {
+            self.stored_in(container_slot, target_key.slot);
+        }
+    }
+
+    /// The write barrier by the slot of what was stored.
+    #[inline]
+    pub(crate) fn stored_in(&mut self, container_slot: u32, target_slot: u32) {
         let Some(container) = self.state.table.slots.get(container_slot as usize) else {
             return;
         };
-        let Some(target) = self.state.table.slots.get(target_key.slot as usize) else {
+        let Some(target) = self.state.table.slots.get(target_slot as usize) else {
             return;
         };
         if container.gen_age == OLD_GEN && target.gen_age == YOUNG_GEN {
@@ -198,11 +203,11 @@ impl Heap {
         }
         // Incremental marking insertion barrier: shade white target gray.
         if self.state.gc_phase == GcPhase::Marking
-            && (target_key.slot as usize) < self.state.gc_marks.len()
-            && !self.state.gc_marks[target_key.slot as usize]
+            && (target_slot as usize) < self.state.gc_marks.len()
+            && !self.state.gc_marks[target_slot as usize]
             && let Location::Occupied(tkind, trow) = target.location
         {
-            self.state.gc_marks[target_key.slot as usize] = true;
+            self.state.gc_marks[target_slot as usize] = true;
             self.state.gc_worklist.push((tkind, trow as usize));
         }
     }

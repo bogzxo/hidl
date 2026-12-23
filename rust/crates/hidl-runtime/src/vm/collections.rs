@@ -467,7 +467,7 @@ impl Vm {
 
 /// The bits of a number as [`fitting`] wants them.
 #[cfg(feature = "debugger")]
-fn written(value: &Value) -> Option<(u32, u64)> {
+pub(super) fn written(value: &Value) -> Option<(u32, u64)> {
     let long = match *value {
         Value::Int(n) => n as f64,
         Value::F64(n) => n,
@@ -478,7 +478,7 @@ fn written(value: &Value) -> Option<(u32, u64)> {
 
 /// A number written out in the source as what could not take it wants it. Gives
 /// `why` back if that is no float.
-fn fitting(why: Reason, (short, long): (u32, u64)) -> Result<Value> {
+pub(super) fn fitting(why: Reason, (short, long): (u32, u64)) -> Result<Value> {
     let (Reason::Boundary { expected, .. } | Reason::Field { expected, .. }) = why else {
         return Err(why);
     };

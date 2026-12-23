@@ -35,8 +35,37 @@ pub enum RelinkError {
     Compile(CompileError),
     Unsupported,
     Ambiguous(String),
-    Captures(String),
+    /// The file and the name of a function that uses other variables of what
+    /// surrounds it than before.
+    Captures(String, String),
     Exhausted,
+}
+
+impl RelinkError {
+    /// What is wrong, as `path:line: message` where a line is known.
+    pub fn lines(&self, res: &Resolution<'_>) -> Vec<String> {
+        match self {
+            Self::Compile(e) => e.lines(res),
+            other => vec![other.to_string()],
+        }
+    }
+}
+impl std::fmt::Display for RelinkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Compile(e) => {
+                let all: Vec<String> = e.problems().into_iter().map(|(_, why)| why).collect();
+                f.write_str(&all.join("; "))
+            }
+            Self::Unsupported => f.write_str("a program built for release can't change while it runs"),
+            Self::Ambiguous(name) => write!(f, "two functions are called {name}"),
+            Self::Captures(path, name) => write!(
+                f,
+                "{path}: a function inside '{name}' or that function itself uses other variables around it than before, which works after a restart"
+            ),
+            Self::Exhausted => f.write_str("too many changes, restart"),
+        }
+    }
 }
 
 /// Whether a type of one program is what `b` is in another one.
@@ -163,12 +192,23 @@ impl Program {
             .map_err(RelinkError::Compile)?;
         let old = self.identities()?;
         next.identities()?;
+        // The host gives an instance of a behaviour what it lacks, so its
+        // methods and hooks may come to use more than they did.
+        let of_a_behaviour = |f: &mir::Function| {
+            let frame = f.parent.and_then(|parent| res.frames.get(parent.0 as usize));
+            frame.is_some_and(|frame| {
+                let file = &res.files[frame.file];
+                let word = file.ast.nodes[frame.owner].operator;
+                word.and_then(|word| word.text(file.source)) == Some("behaviour")
+            })
+        };
         let mut dispatch = vec![None; self.function_count()];
         for (i, key) in next.links.qualified.iter().enumerate() {
             let id = FnId(i as u32);
             let entry = &mut next.table[i];
-            let slot = if let Some(&was) = old.get(&(entry.path.as_str(), key.as_str())) {
-                let before = &self.table[was.0 as usize];
+            let was = old.get(&(entry.path.as_str(), key.as_str())).copied();
+            let mut kept = None;
+            if let Some(was) = was {
                 let a = &self.mir.functions[was];
                 let b = &next.mir.functions[id];
                 // By name, because a new class changes the numbers of the others.
@@ -177,9 +217,14 @@ impl Program {
                         self.links.names.cells.get(a) == next.links.names.cells.get(b)
                             && same_type(&self.mir, self.mir.cells[*a].ty, &next.mir, next.mir.cells[*b].ty)
                     });
-                if !same {
-                    return Err(RelinkError::Captures(key.clone()));
+                if !same && !of_a_behaviour(b) {
+                    let name = b.name.clone();
+                    return Err(RelinkError::Captures(entry.path.clone(), name));
                 }
+                kept = same.then_some(was);
+            }
+            let slot = if let Some(was) = kept {
+                let before = &self.table[was.0 as usize];
                 let changed = before.code != entry.code
                     || before.params != entry.params
                     || before.result != entry.result

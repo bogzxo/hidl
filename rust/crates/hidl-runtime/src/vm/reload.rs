@@ -1,6 +1,6 @@
 //! Checked VM transaction for the debugger's prepared module replacement.
 use super::*;
-use crate::{arena::Entry as Row, value::Kind};
+use crate::{Object, arena::Entry as Row, value::Kind};
 use hidl_compiler::{
     Resolution,
     bytecode::RelinkError,
@@ -38,8 +38,14 @@ type Checked<T> = std::result::Result<T, Error>;
 pub struct Prepared {
     base: Arc<Program>,
     next: Arc<Program>,
-    /// The file that changed.
-    file: Option<usize>,
+    /// The files that changed, by their numbers in `base`.
+    files: Vec<usize>,
+}
+impl Prepared {
+    /// The program that is to run.
+    pub fn program(&self) -> &Program {
+        &self.next
+    }
 }
 #[derive(Debug, Default)]
 pub struct Report {
@@ -79,26 +85,43 @@ impl Vm {
     /// The caller may compile while execution is paused, but publication is a
     /// separate operation. File order is also the debugger's source index.
     pub fn prepare_reload(&self, path: &str, res: &Resolution<'_>) -> Checked<Prepared> {
+        let mut prepared = self.changed(res, Some(path))?;
+        if prepared.files.is_empty() {
+            let mut files = prepared.base.mir().files.values();
+            prepared.files.extend(files.position(|f| f.path == path));
+        }
+        Ok(prepared)
+    }
+
+    /// Like [`Self::prepare_reload`] for any number of changed files, and `res`
+    /// may have new ones.
+    pub fn prepare_changes(&self, res: &Resolution<'_>) -> Checked<Prepared> {
+        self.changed(res, None)
+    }
+
+    fn changed(&self, res: &Resolution<'_>, only: Option<&str>) -> Checked<Prepared> {
         let base = self.current.as_ref().unwrap_or(&self.program);
         let files = &base.mir().files;
-        let file = files
-            .values()
-            .position(|f| f.path == path)
-            .ok_or(Error::Module)?;
-        if files.len() != res.files.len()
-            || files
-                .values()
-                .zip(&res.files)
-                .enumerate()
-                .any(|(i, (a, b))| a.path != b.path || (i != file && a.text != b.source))
-        {
+        let mut changed = vec![];
+        for (file, old) in files.values().enumerate() {
+            let now = res.files.iter().find(|f| f.path == old.path);
+            if now.ok_or(Error::Module)?.source != old.text {
+                changed.push(file);
+            }
+        }
+        let path = |file: usize| &files[Source(file as u32)].path;
+        if only.is_some_and(|only| {
+            files.len() != res.files.len()
+                || !files.values().any(|f| f.path == only)
+                || changed.iter().any(|&file| path(file) != only)
+        }) {
             return Err(Error::Module);
         }
         let next = base.replacement(res).map_err(Error::Compile)?;
         Ok(Prepared {
             base: base.clone(),
             next: Arc::new(next),
-            file: Some(file),
+            files: changed,
         })
     }
 
@@ -119,7 +142,7 @@ impl Vm {
         Ok(Prepared {
             base: base.clone(),
             next: Arc::new(next),
-            file: None,
+            files: vec![],
         })
     }
 
@@ -129,7 +152,7 @@ impl Vm {
     #[cfg(feature = "debugger")]
     pub fn prepare_question(&self, path: &str, res: &Resolution<'_>) -> Checked<Prepared> {
         let mut prepared = self.prepare_reload(path, res)?;
-        prepared.file = None;
+        prepared.files.clear();
         Ok(prepared)
     }
 
@@ -170,14 +193,13 @@ impl Vm {
             now.is_some()
         });
         vm.heap.state.cases.clear();
-        let hook = change.file.and_then(|file| {
+        let mut hooks = vec![];
+        for &file in &change.files {
             let path = &self.program.mir().files[Source(file as u32)].path;
-            Some((vm.program.lookup(path, "on_reload")?, file))
-        });
-        let old = match hook {
-            Some((_, file)) => Some(self.old_globals(&mut vm.heap, file)?),
-            None => None,
-        };
+            if let Some(hook) = vm.program.lookup(path, "on_reload") {
+                hooks.push((hook, self.old_globals(&mut vm.heap, file)?));
+            }
+        }
         let mut report = Report::default();
         let mut keep = BTreeSet::new();
         for (&id, (_, name)) in vm.program.global_names() {
@@ -232,7 +254,7 @@ impl Vm {
             let Some(before) = self.program.shapes().iter().find(|s| s.identity() == name) else {
                 continue;
             };
-            if Some(before.site.file) != change.file {
+            if !change.files.contains(&before.site.file) {
                 continue;
             }
             let after = change
@@ -244,7 +266,7 @@ impl Vm {
             vm.migrate_row(index, &row.data, before, after)?;
             report.migrated += 1;
         }
-        if let (Some((id, _)), Some(old)) = (hook, old) {
+        for (id, old) in hooks {
             if vm.call(id, &[old]).is_err() || vm.fault.is_some() {
                 return Err(Error::Hook(vm.fault));
             }
@@ -335,6 +357,132 @@ impl Vm {
             self.heap.state.slabs.objects[index].data.3 = Some(CLASS_TAG | next.id);
         }
         Ok(())
+    }
+
+    /// Whether an object that `make` of the program `before` made lacks
+    /// something that the one of today gives it, as `type_name` has a new field,
+    /// method or hook, or a field of another type.
+    pub fn outgrown(&self, before: &Program, type_name: &str, make: FnId) -> bool {
+        let class = |program: &Program| {
+            let mut classes = program.classes().iter();
+            classes.find(|c| c.name == type_name).cloned()
+        };
+        let (Some(old), Some(new)) = (class(before), class(&self.program)) else {
+            return true;
+        };
+        let known = |(name, ty): &(String, Type)| {
+            let was = old.fields.iter().find(|(old, _)| old == name);
+            was.is_some_and(|(_, was)| {
+                before.mir().spelled(*was) == self.program.mir().spelled(*ty)
+            })
+        };
+        let slots = before.function_count() as u32;
+        let mut functions = self.program.mir().functions.iter();
+        !new.fields.iter().all(known)
+            || functions
+                .any(|(id, f)| f.parent == Some(make) && self.program.function_slot(id) >= slots)
+    }
+
+    /// Take from `object`, made by the program `before`, the fields its class has
+    /// no longer.
+    pub fn drop_fields(
+        &mut self,
+        before: &Program,
+        type_name: &str,
+        object: Handle<Object>,
+    ) -> std::result::Result<(), Trap> {
+        let fields = |program: &Program| {
+            let mut classes = program.classes().iter();
+            let class = classes.find(|c| c.name == type_name);
+            class.map_or(vec![], |c| c.fields.clone())
+        };
+        let now = fields(&self.program);
+        for (name, _) in fields(before) {
+            if !now.iter().any(|(kept, _)| *kept == name) {
+                self.heap.remove_field(object, &name)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Give `object`, made by an older program, what `fresh` of the same class
+    /// has and it lacks: new fields and those whose value no longer fits,
+    /// methods and hooks. What `fresh` takes along sees `object` as `this`.
+    /// `fresh` is of no use afterwards.
+    pub fn catch_up(
+        &mut self,
+        before: &Program,
+        object: Handle<Object>,
+        fresh: Handle<Object>,
+    ) -> std::result::Result<(), Trap> {
+        const HOOKS: &str = "$hidl.lifecycle";
+        let class = |program: &Program, h| {
+            let tag = self.heap.object(h).ok()?.variant_tag()?;
+            let class = program.classes().get((tag & !CLASS_TAG) as usize);
+            class.filter(|_| tag & CLASS_TAG != 0).cloned()
+        };
+        let fields = class(&self.program, fresh).map_or(vec![], |class| {
+            let had = before.classes().iter().find(|c| c.name == class.name);
+            let had = had.map_or(vec![], |c| c.fields.clone());
+            let new = |name: &str| !had.iter().any(|(old, _)| old == name);
+            class.fields.iter().map(|(name, ty)| (name.clone(), *ty, new(name))).collect()
+        });
+        let given: Vec<(Text, Value)> = self.heap.object(fresh)?.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut cells = vec![];
+        for (key, value) in given {
+            let name = key.as_str();
+            if let Value::Closure(method) = &value {
+                cells.extend_from_slice(&self.heap.closure(*method)?.captures);
+            }
+            let held = self.heap.object(object)?.get(name).cloned();
+            if name == HOOKS {
+                let (Some(Value::List(old)), Value::List(new)) = (held, value) else {
+                    return Err(Trap::ExpectedReference);
+                };
+                for hook in 0..self.heap.list(new)?.len() {
+                    let new = self.heap.list(new)?[hook].clone();
+                    let has = self.heap.list(old)?.get(hook).cloned();
+                    if !self.goes_on(has.as_ref(), &new)? {
+                        self.heap.list_set(old, hook, new)?;
+                    }
+                }
+                continue;
+            }
+            let declared = fields.iter().find(|(field, ..)| field == name);
+            let kept = match (held, declared) {
+                (None, _) | (_, Some((_, _, true))) => None,
+                (Some(held), Some(&(_, ty, _))) => match self.guard(&held, ty) {
+                    Ok(()) => continue,
+                    Err(why) => super::collections::written(&held).and_then(|bits| super::collections::fitting(why, bits).ok()),
+                },
+                (Some(held), None) if self.goes_on(Some(&held), &value)? => continue,
+                (Some(_), None) => None,
+            };
+            self.heap.set_field(object, name, kept.unwrap_or(value))?;
+        }
+        // One cell holds `this` for all methods of an object.
+        for cell in cells {
+            if *self.heap.cell(cell)? == Value::Object(fresh) {
+                self.heap.set_cell(cell, Value::Object(object))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an object can keep the function `held`. One the program has no
+    /// longer becomes `now`, wherever it was handed to in the meantime.
+    fn goes_on(&mut self, held: Option<&Value>, now: &Value) -> std::result::Result<bool, Trap> {
+        let (Some(&Value::Closure(held)), &Value::Closure(now)) = (held, now) else {
+            return Ok(held == Some(now));
+        };
+        let slot = self.heap.closure(held)?.function;
+        let program = &self.program;
+        if slot as usize >= program.function_count() || program.dispatch(slot).is_some() {
+            return Ok(true);
+        }
+        let now = self.heap.closure(now)?.clone();
+        self.heap.set_closure(held, now)?;
+        Ok(true)
     }
 
     fn migrate_row(

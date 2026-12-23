@@ -1291,6 +1291,19 @@ impl Heap {
         let extra = size_of_val(data.captures.as_slice());
         self.allocate(Kind::Closure, |s| &mut s.closures, data, extra)
     }
+    /// Make a function another one. Whoever has it calls that from now on.
+    #[cfg(feature = "vm")]
+    pub(crate) fn set_closure(&mut self, handle: Handle<Closure>, data: ClosureData) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::Closure, handle.key)?;
+        let extra = |data: &ClosureData| size_of_val(data.captures.as_slice());
+        self.state.used = self.adjust(extra(&self.state.slabs.closures[row].data), extra(&data))?;
+        for &cell in &data.captures {
+            self.stored_in(handle.key.slot, cell.key.slot);
+        }
+        self.state.slabs.closures[row].data = data;
+        self.cells_set += 1;
+        Ok(())
+    }
     /// The value a function has when the script names it, one of the host too. The machine makes it
     /// when it first needs it, and compiled code often does not, so no
     /// instruction of the script counts as having allocated it.
