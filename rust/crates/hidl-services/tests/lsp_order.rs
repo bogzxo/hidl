@@ -52,32 +52,35 @@ fn a_question_after_a_key_is_answered_before_the_file_is_checked() {
 }
 
 #[test]
-fn a_space_asks_for_a_value_and_nothing_else() {
+fn a_space_asks_for_a_value_or_an_event_and_nothing_else() {
     let mut editor = server();
     let mut answers = BufReader::new(editor.try_clone().unwrap());
-    let ask = |id: usize, line: usize, character: usize| {
+    let ask = |id: usize, file: &str, line: usize, character: usize| {
         format!(
-            r#"{{"jsonrpc":"2.0","id":{id},"method":"textDocument/completion","params":{{"textDocument":{{"uri":"file:///a/m.scene.hor"}},"position":{{"line":{line},"character":{character}}},"context":{{"triggerKind":2,"triggerCharacter":" "}}}}}}"#
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"textDocument/completion","params":{{"textDocument":{{"uri":"file:///a/{file}"}},"position":{{"line":{line},"character":{character}}},"context":{{"triggerKind":2,"triggerCharacter":" "}}}}}}"#
         )
     };
     let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.scene.hor","languageId":"hidl","version":1,"text":"scene 2d\nentity A {\n  enabled: \n  \n}\n"}}}"#;
+    let script = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a/m.hor","languageId":"hidl","version":1,"text":"behaviour A {\n    on \n}\n"}}}"#;
     let mut together = Vec::new();
     for text in [
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#.to_owned(),
         r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_owned(),
         open.to_owned(),
-        ask(2, 2, 11),
-        ask(3, 3, 2),
+        script.to_owned(),
+        ask(2, "m.scene.hor", 2, 11),
+        ask(3, "m.scene.hor", 3, 2),
+        ask(4, "m.hor", 1, 7),
     ] {
         write_message(&mut together, &message(&text)).unwrap();
     }
     editor.write_all(&together).unwrap();
     let mut found = Vec::new();
-    while found.len() < 2 {
+    while found.len() < 3 {
         let answer = read_message(&mut answers)
             .unwrap()
             .expect("the server stays");
-        if matches!(answer.get("id").and_then(Json::as_i64), Some(2 | 3)) {
+        if matches!(answer.get("id").and_then(Json::as_i64), Some(2..=4)) {
             let items = answer.get("result").and_then(|result| result.get("items"));
             found.push(
                 items
@@ -86,5 +89,5 @@ fn a_space_asks_for_a_value_and_nothing_else() {
             );
         }
     }
-    assert_eq!(found, [2, 0]);
+    assert_eq!(found, [2, 0, 7]);
 }
