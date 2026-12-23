@@ -98,7 +98,7 @@ fn old_names_say_the_new_one() {
 fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     for line in [
         "let jump = \"fire\"; this.seen = input.pressed(jump);",
-        "let sign: text = this.wanted; for one in world.query(sign) { one.enabled = false; }",
+        "let sign: text = me.name; for one in world.query(sign) { one.enabled = false; }",
         "let front = 2; me.layer = front;",
         "let jump = true; this.seen = input.pressed(actions.jump);",
     ] {

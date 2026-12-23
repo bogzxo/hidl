@@ -11,7 +11,7 @@ class Door(width: f32) {
 extend Door { func close(): f32 => 0.0; }
 class Lift : Door { var floor: int = 0; }
 open class Vehicle { var speed: f32 = 0.0; }
-behaviour Walker() { var steps: int = 0; }
+behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
 struct Hit { at: vec3, force: f32 = 1.0, half => this.force * 0.5 }
 thread func work(): int => 1;
@@ -38,9 +38,11 @@ fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
     };
     assert_eq!(error.code, "T010", "{body} {}", error.message);
     assert_eq!(error.site.span.text(&source), Some(name), "{body}");
-    // The same text is a dynamic member access anywhere else.
+    // The same text is a dynamic member access anywhere else, but a class or a
+    // behaviour has what it declares.
     let loose = errors(&body, TypingMode::Loose).1;
-    assert!(loose.is_empty(), "{body} {loose:?}");
+    let declared = matches!(ty, "Door" | "Walker");
+    assert_eq!(loose.len(), usize::from(declared), "{body} {loose:?}");
     let dynamic = body.replace(&format!("it_is: {ty}"), "it_is: dynamic");
     let dynamic = errors(&dynamic, TypingMode::Checked).1;
     assert!(dynamic.is_empty(), "{body} {dynamic:?}");
@@ -70,6 +72,10 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
         ("Door", "angel", "it_is.angel = 4.0", Some("angle")),
         ("Door", "width", "it_is.width", None),
         ("Gear", "speed", "it_is.speed", None),
+        ("Walker", "stesp", "it_is.stesp += 1", Some("steps")),
+        ("Walker", "stesp", "it_is.stesp = 1", Some("steps")),
+        ("Walker", "spede", "it_is.spede", Some("speed")),
+        ("Walker", "entity", "it_is.entity", None),
     ];
     for (ty, name, expression, suggestion) in cases {
         let (message, found) = reject(ty, name, expression);
@@ -90,6 +96,7 @@ fn the_message_says_what_there_is_instead() {
         ("list<int>", "contains", "It has length, len, push, pop, remove, map and filter."),
         ("vec2", "z", "It has x and y."),
         ("Door", "zz", "It has angle, opened, open and close."),
+        ("Walker", "zz", "It has speed, steps, stepped and walk."),
         ("Gear", "speed", "'match' reads what a case holds."),
         // Declared, but it would fault all the same
         ("text", "shout", "'extend' adds members to classes only."),
@@ -116,7 +123,9 @@ fn an_inferred_type_counts() {
             panic!("{body}\n{found:?}")
         };
         assert_eq!(error.site.span.text(&source), Some("remove_at"), "{body}");
-        assert!(errors(body, TypingMode::Loose).1.is_empty(), "{body}");
+        let declared = body.contains("this.remove_at");
+        let loose = errors(body, TypingMode::Loose).1;
+        assert_eq!(loose.len(), usize::from(declared), "{body}");
         let strict = errors(body, TypingMode::Strict).1;
         assert!(strict.iter().any(|e| e.message == error.message), "{body}");
     }
@@ -135,10 +144,10 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         ("Hit", "it_is.at.x + it_is.force"),
         ("Door", "it_is.open() + it_is.angle + it_is.close(); it_is.opened += (n: int) => {}"),
         ("Door", "it_is.angle = 1.0; it_is.angle += 2.0"),
+        ("Walker", "it_is.steps += 1; it_is.walk(); it_is.speed; it_is.stepped += (n: int) => {}"),
         // The base, a subclass or the host may add members
         ("Lift", "it_is.anything"),
         ("Vehicle", "it_is.anything()"),
-        ("Walker", "it_is.entity"),
         // Any key may be in a map or an object
         ("map<text, int>", "it_is.anything"),
         ("dynamic", "it_is.anything.remove_at(1)"),

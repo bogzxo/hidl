@@ -1,5 +1,7 @@
 //! Members of values whose type is known. Under checked typing a name that no
 //! value of the type has is an error here, and not a fault once the line runs.
+//! For what a class or a behaviour declares that is so in every typing, because
+//! writing to a misspelled field would quietly make a new one.
 use super::*;
 use hidl_syntax::Node;
 
@@ -24,7 +26,7 @@ impl Body<'_, '_, '_> {
         let Some((at, name)) = n.name.and_then(|at| Some((at, at.text(source)?))) else {
             return Ok(());
         };
-        if !self.typed() {
+        if !self.typed() && !matches!(receiver, Type::Class(_)) {
             return Ok(());
         }
         let owned = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
@@ -105,7 +107,9 @@ impl Body<'_, '_, '_> {
     /// Everything an instance of the class has, or `None` if a subclass, a base
     /// or the host can add to what its declaration lists.
     fn class_members(&self, id: u32) -> Option<Vec<String>> {
-        if !self.cx.items.classes.contains(&id) {
+        // The parameters of a behaviour are fields.
+        let behaviour = self.cx.behaviours.contains(&id);
+        if !behaviour && !self.cx.items.classes.contains(&id) {
             return None;
         }
         let &(file, node) = self.cx.class_ids.iter().find(|(_, class)| **class == id)?.0;
@@ -114,8 +118,13 @@ impl Body<'_, '_, '_> {
         let mut members = Vec::new();
         for &child in &nodes[node].children {
             match nodes[child].kind {
-                N::Type => return None,
-                N::Parameter | N::TypeParameter | N::Annotation | N::Computed => {}
+                N::Type if !behaviour => return None,
+                N::Parameter if behaviour => {
+                    members.extend(nodes[child].name.and_then(|s| s.text(source.source)));
+                }
+                N::Type | N::Parameter | N::TypeParameter | N::Annotation | N::Computed => {}
+                // A hook is for the host.
+                N::Function if nodes[child].operator.and_then(|s| s.text(source.source)) == Some("on") => {}
                 _ => members.extend(nodes[child].name.and_then(|s| s.text(source.source))),
             }
         }
