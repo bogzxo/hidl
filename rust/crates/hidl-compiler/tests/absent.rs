@@ -121,3 +121,16 @@ fn what_was_dropped_says_what_to_write() {
     says("let a = `hello`;", "`", "A text stands in double quotes");
     says("func main() { println!(1); }", "!", "A function is called without '!'");
 }
+
+#[test]
+fn what_people_try_first_gets_a_sentence() {
+    says("func f() { var v = vec2(1.0, 2.0); v.x += 5.0; }", "v.x += 5.0;", "`v = vec2(v.x + 5.0, v.y)`");
+    says("let a: dynamic = 1; let b = 3 as text;", "3", "makes a text");
+    says("let r = 1..4;", "1..4", "A range stands behind `in`");
+    says("func slow(): int => 1; func f() { let a = await slow() within 1s; }", "slow()", "is for tasks");
+    says("func slow(): int => 1; func f() { let a = await race(slow(), slow()); }", "slow()", "is for tasks");
+    says("let c = \"a\" + 1;", "\"a\" + 1", "A text is only added to a text.");
+    let map = "func f() { let m: map<text, int> = { \"b\": 1 }; let n = m.length; }";
+    let found = errors(map, TypingMode::Checked);
+    assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has no members.")), "{found:?}");
+}

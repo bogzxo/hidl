@@ -73,6 +73,14 @@ impl Body<'_, '_, '_> {
                 None => return Ok(()),
             },
             Type::Enum(_) => vec![],
+            Type::Map(..) => {
+                let map = self.file.ast.nodes[n.children[0]].span;
+                let map = map.text(self.file.source).unwrap_or("map");
+                let message = format!(
+                    "A map has no members. {map}[\"{name}\"] reads what stands at a key, and core.map.keys({map}).length counts them."
+                );
+                return self.refuse(at, message);
+            }
             _ => return Ok(()),
         };
         if members.iter().any(|member| member == name) {

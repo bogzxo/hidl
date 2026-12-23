@@ -845,7 +845,7 @@ impl Body<'_, '_, '_> {
             let mut args = Args::new();
             for &a in &call.children[1..] {
                 let arg = &ast.nodes[a];
-                args.push(self.expr(*arg.children.last().ok_or("missing task arg")?, Some(Type::Dynamic))?);
+                args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "all")?);
             }
             self.emit(Op::TaskAll, &args, Type::Dynamic, call.span)?
         } else if self.cx.builtins.get(&(self.index, id)) == Some(&"race") {
@@ -854,7 +854,7 @@ impl Body<'_, '_, '_> {
             let mut args = Args::new();
             for &a in &call.children[1..] {
                 let arg = &ast.nodes[a];
-                args.push(self.expr(*arg.children.last().ok_or("missing task arg")?, Some(Type::Dynamic))?);
+                args.push(self.task(*arg.children.last().ok_or("missing task arg")?, "race")?);
             }
             self.emit(Op::TaskRace, &args, Type::Dynamic, call.span)?
         } else if self.cx.builtins.get(&(self.index, id)) == Some(&"wait") {
@@ -1337,10 +1337,28 @@ impl Body<'_, '_, '_> {
     /// The operand of `await`. A frame count or duration is waited for, as if
     /// it was written `wait(…)`. What a call or a host value gives back is that
     /// expression's result, which `await` passes on, also when it is a duration.
-    fn awaitable(&mut self, id: NodeId) -> Result<Value> {
+    /// The task that `word` needs. A function that waits gives no task, its caller waits with it.
+    fn task(&mut self, id: NodeId, word: &str) -> Result<Value> {
+        let value = self.contextual(id, Some(Type::Dynamic))?;
+        self.is_task(value, id, word)?;
+        self.coerce(value, Type::Dynamic, self.file.ast.nodes[id].span)
+    }
+    fn is_task(&mut self, value: Value, id: NodeId, word: &str) -> Result<()> {
+        let span = self.file.ast.nodes[id].span;
+        if matches!(self.builder.ty(value)?, Type::Dynamic | Type::Task) {
+            return Ok(());
+        }
+        let text = span.text(self.file.source).unwrap_or("");
+        let message = format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not.");
+        self.refuse(span, message)
+    }
+    fn awaitable(&mut self, id: NodeId, limited: bool) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let value = self.contextual(id, Some(Type::Dynamic))?;
+        if limited {
+            self.is_task(value, id, "within")?;
+        }
         let ty = self.builder.ty(value)?;
         let value = self.coerce(value, Type::Dynamic, span)?;
         let mut inner = id;
@@ -1792,7 +1810,7 @@ impl Body<'_, '_, '_> {
                     return Err("suspending initializer");
                 }
                 let protected = &ast.nodes[c[0]];
-                let mut arg = self.awaitable(protected.children[0])?;
+                let mut arg = self.awaitable(protected.children[0], protected.children.len() == 2)?;
                 if protected.children.len() == 2 {
                     let deadline = self.expr(protected.children[1], Some(Type::Dynamic))?;
                     arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, protected.span)?;
@@ -1873,7 +1891,7 @@ impl Body<'_, '_, '_> {
                 if self.cx.module.initializers.contains(&self.id) {
                     return Err("suspending initializer");
                 }
-                let mut arg = self.awaitable(c[0])?;
+                let mut arg = self.awaitable(c[0], c.len() == 2)?;
                 if c.len() == 2 {
                     let deadline = self.expr(c[1], Some(Type::Dynamic))?;
                     arg = self.emit(Op::WaitWithin, &[arg, deadline], Type::Dynamic, s)?;

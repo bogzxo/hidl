@@ -401,7 +401,6 @@ fn is_reserved(s: &str) -> bool {
             | "with"
             | "when"
             | "as"
-            | "at"
             | "new"
             | "import"
             | "using"

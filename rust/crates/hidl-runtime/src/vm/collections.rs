@@ -388,6 +388,10 @@ impl Vm {
                 .enumerate()
                 .flat_map(|(i, v)| [Value::Int(i as i64), v.clone()])
                 .collect()
+        } else if let Value::Text(text) = &source {
+            let letters = text.as_str().chars().enumerate();
+            let entry = |(i, c): (usize, char)| [Value::Int(i as i64), Value::Text(c.to_string().into())];
+            letters.flat_map(entry).collect()
         } else {
             self.fields(&source)?
                 .iter()

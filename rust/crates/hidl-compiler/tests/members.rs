@@ -145,8 +145,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         // The base, a subclass or the host may add members
         ("Lift", "it_is.anything"),
         ("Vehicle", "it_is.anything()"),
-        // Any key may be in a map or an object
-        ("map<text, int>", "it_is.anything"),
+        // Any key may be in an object
         ("dynamic", "it_is.anything.remove_at(1)"),
         ("list", "it_is.remove_at(1)"),
         ("frozen list<int>", "it_is.anything"),

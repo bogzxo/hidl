@@ -1882,8 +1882,6 @@ fn is_keyword(s: &str) -> bool {
             | "expects"
             | "version"
             | "on"
-            | "at"
-            | "nameof"
     )
 }
 

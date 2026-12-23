@@ -132,7 +132,7 @@
         },
         {
           "name": "keyword.operator.word.hidl",
-          "match": "\\b(new|with|as|nameof|where|at|it)\\b"
+          "match": "\\b(new|with|as|where|it)\\b"
         },
         {
           "name": "constant.language.hidl",

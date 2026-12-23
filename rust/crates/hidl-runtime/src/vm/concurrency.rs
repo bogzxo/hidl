@@ -583,7 +583,7 @@ impl Vm {
         deadline_val: &Value,
     ) -> Result<Value> {
         let Value::Task(h) = *task_val else {
-            return Ok(task_val.clone());
+            return Err(Reason::Invalid);
         };
         let task_id = self.heap.task(h)?.id;
         let current_tick = self.concurrency.current_tick;

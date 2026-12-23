@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 const TYPES: &[&str] = &[
     "bool", "int", "float", "f32", "f64", "i64", "u8", "byte", "number", "text", "dynamic", "list",
     "map", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4", "frames", "fr", "motion", "duration", "ms", "s",
-    "angle", "deg", "length", "px", "pt", "em", "percent", "color", "gradient", "curve", "size",
+    "angle", "deg", "length", "px", "pt", "em", "percent", "color", "size",
     "stack", "row", "column", "panel", "scroll", "label", "button", "textbox", "checkbox", "slider",
-    "image", "Syntax", "path", "ident", "Task", "Buffer", "frozen",
+    "image", "path", "Task", "Buffer", "frozen",
     // Horizon 2D engine node/component prelude types.
     "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
     "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
@@ -107,10 +107,7 @@ const BUILTINS: &[&str] = &[
     "move_toward",
     "atan2",
     "plural",
-    "at",
-    "nameof",
     "compile_error",
-    "ident",
 ];
 
 /// Rotations, matrices and the vector functions that go with them (see
