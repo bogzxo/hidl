@@ -1,0 +1,27 @@
+|
+  project  [Snippet]
+
+project {
+    |
+  name  [Field]
+  namespace  [Field]
+  version  [Field]  0.1.0
+  entry  [Field]
+  entry_scene  [Field]
+  typing  [Field]  checked
+  allow_loose  [Field]
+  tick_rate  [Field]  60
+  workers  [Field]  4
+  layers  [Field]
+  tags  [Field]
+  actions  [Field]
+  dependencies  [Field]
+  options  [Field]
+  keep  [Field]
+  uses  [Field]
+  rust_plugins  [Field]
+
+project {
+    entry: |
+  nothing
+

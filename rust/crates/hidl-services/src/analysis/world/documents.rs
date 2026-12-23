@@ -221,6 +221,40 @@ const ACTIONS: &[&str] = &[
     "toggle_view",
 ];
 
+/// The actions of the project, and those the engine has keys for, for a text that names one.
+pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
+    let project = project_world(&analysis.db, analysis.workspace);
+    let own = project.namespaces.get("actions");
+    let mut own: Vec<_> = own.iter().flat_map(|own| own.children().iter()).collect();
+    // Every project has this one, for its menus.
+    own.sort_by_key(|(name, _)| *name == "accept");
+    let mut rows: Vec<_> = own
+        .iter()
+        .map(|(name, action)| {
+            let mut row = row(
+                name.as_str(),
+                CompletionKind::Constant,
+                "",
+                "An action of `project.hor`.",
+            );
+            row.definition = action.location(&analysis.db, analysis.workspace);
+            row
+        })
+        .collect();
+    let more = ACTIONS
+        .iter()
+        .filter(|name| !own.iter().any(|(there, _)| there == *name));
+    rows.extend(more.map(|&name| {
+        row(
+            name,
+            CompletionKind::Constant,
+            "",
+            "The engine has keys for it.",
+        )
+    }));
+    rows
+}
+
 const SCENE_2D: &str = "scene 2d\nsettings {\n  gravity: (0, -980)\n  clear: 0x5c94fc\n}\n\nentity Camera {\n  \
                         Camera2D view {\n    viewport: (480, 270)\n  }\n}\n\n$0";
 const SCENE_3D: &str = "scene 3d\nsettings {\n  gravity: (0, -9.81, 0)\n}\n\nentity Camera {\n  at: (0, 2, 6)\n  \
@@ -298,7 +332,7 @@ pub(super) struct Frame {
     /// The tokens in front of the bracket, `entity Hero : prefabs . player`.
     pub header: std::ops::Range<usize>,
     /// Where the line or the entry starts that is being written.
-    entry: usize,
+    pub entry: usize,
 }
 
 /// The place of the caret, as the tokens in front of it tell it.
@@ -1160,7 +1194,7 @@ impl<'a> Desk<'a> {
     }
 }
 
-fn has_word(ast: &Ast, word: &str) -> bool {
+pub(super) fn has_word(ast: &Ast, word: &str) -> bool {
     ast.tokens
         .iter()
         .any(|token| token.span.text(ast.source()) == Some(word))

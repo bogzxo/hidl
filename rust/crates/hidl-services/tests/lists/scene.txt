@@ -1,0 +1,153 @@
+|
+  scene 2d  [Snippet]
+  scene 3d  [Snippet]
+
+after the kind of the scene
+  entity  [Snippet]
+  entity from a prefab  [Snippet]
+  settings  [Snippet]
+
+settings {
+  |
+  gravity  [Field]  (0, -980)
+  clear  [Field]  0x000000
+  tick_rate  [Field]  60
+
+entity Hero: |
+  player  [File]  prefabs/player.prefab.hor
+
+entity Hero: prefabs.player {
+  |
+  body  [Struct]  CharacterBody2D
+  sprite  [Struct]  Sprite2D
+  Hat  [Reference]  Entity
+  at  [Field]  (0, 0)
+  size  [Field]  (1, 1)
+  rotation  [Field]  0
+  scale  [Field]  (1, 1)
+  origin  [Field]  center
+  z_offset  [Field]  0
+  layer  [Field]  default
+  tag  [Field]  untagged
+  enabled  [Field]  true
+  spatial  [Field]  none
+  Animator2D  [Struct]  component
+  AudioListener2D  [Struct]  component
+  AudioSource2D  [Struct]  component
+  Camera2D  [Struct]  component
+  CanvasLayer  [Struct]  component
+  CharacterBody2D  [Struct]  component
+  Collider2D  [Struct]  component
+  Hitbox2D  [Struct]  component
+  Hurtbox2D  [Struct]  component
+  Light2D  [Struct]  component
+  ParticleEmitter2D  [Struct]  component
+  RenderPipeline2D  [Struct]  component
+  RigidBody2D  [Struct]  component
+  SpawnPoint2D  [Struct]  component
+  Sprite2D  [Struct]  component
+  Text2D  [Struct]  component
+  Tilemap2D  [Struct]  component
+  Transform2D  [Struct]  component
+  Walker ?  [Struct]  script
+  entity  [Snippet]
+  entity from a prefab  [Snippet]
+  remove  [Keyword]
+
+an entity in 2d
+  at  [Field]  (0, 0)
+  size  [Field]  (1, 1)
+  rotation  [Field]  0
+  scale  [Field]  (1, 1)
+  origin  [Field]  center
+  z_offset  [Field]  0
+  layer  [Field]  default
+  tag  [Field]  untagged
+  enabled  [Field]  true
+  spatial  [Field]  none
+  Animator2D  [Struct]  component
+  AudioListener2D  [Struct]  component
+  AudioSource2D  [Struct]  component
+  Camera2D  [Struct]  component
+  CanvasLayer  [Struct]  component
+  CharacterBody2D  [Struct]  component
+  Collider2D  [Struct]  component
+  Hitbox2D  [Struct]  component
+  Hurtbox2D  [Struct]  component
+  Light2D  [Struct]  component
+  ParticleEmitter2D  [Struct]  component
+  RenderPipeline2D  [Struct]  component
+  RigidBody2D  [Struct]  component
+  SpawnPoint2D  [Struct]  component
+  Sprite2D  [Struct]  component
+  Text2D  [Struct]  component
+  Tilemap2D  [Struct]  component
+  Transform2D  [Struct]  component
+  Walker ?  [Struct]  script
+  entity  [Snippet]
+  entity from a prefab  [Snippet]
+
+an entity in 3d
+  at  [Field]  (0, 0, 0)
+  rotation  [Field]  (0, 0, 0)
+  scale  [Field]  (1, 1, 1)
+  layer  [Field]  default
+  tag  [Field]  untagged
+  enabled  [Field]  true
+  spatial  [Field]  none
+  AudioListener3D  [Struct]  component
+  AudioSource3D  [Struct]  component
+  Camera3D  [Struct]  component
+  CanvasLayer  [Struct]  component
+  CharacterBody3D  [Struct]  component
+  Collider3D  [Struct]  component
+  DirectionalLight3D  [Struct]  component
+  LightProbeVolume3D  [Struct]  component
+  Material3D  [Struct]  component
+  NaniteMesh3D  [Struct]  component
+  OmniLight3D  [Struct]  component
+  PrototypeBlock3D  [Struct]  component
+  ReflectionProbe3D  [Struct]  component
+  RigidBody3D  [Struct]  component
+  SpotLight3D  [Struct]  component
+  SpringArm3D  [Struct]  component
+  Walker ?  [Struct]  script
+  WorldEnvironment3D  [Struct]  component
+  entity  [Snippet]
+  entity from a prefab  [Snippet]
+
+layer: |
+  actors ?  [Constant]  layer
+  ground ?  [Constant]  layer
+  sky ?  [Constant]  layer
+  default ?  [Constant]  layer
+
+tag: |
+  enemy ?  [Constant]  tag
+  player ?  [Constant]  tag
+  untagged ?  [Constant]  tag
+
+enabled: |
+  false ?  [Constant]
+  true ?  [Constant]  default
+
+origin: |
+  center ?  [EnumMember]
+  bottom ?  [EnumMember]
+  top ?  [EnumMember]
+  left ?  [EnumMember]
+  right ?  [EnumMember]
+  bottom_left ?  [EnumMember]
+  bottom_right ?  [EnumMember]
+  top_left ?  [EnumMember]
+  top_right ?  [EnumMember]
+
+at: |
+  (0, 0) ?  [Value]
+
+remove |
+  nothing
+
+Sprite2D asset_path
+  assets/sprites/coin.png ?  [File]
+

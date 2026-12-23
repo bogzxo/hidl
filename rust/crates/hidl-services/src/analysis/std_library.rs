@@ -6,6 +6,221 @@
 use super::{Hover, Location, Range, knowledge::HostBindingKind, knowledge::HostBindingMeta};
 use std::sync::OnceLock;
 
+/// What functions do that the library itself says nothing about.
+const TEXTS: &[(&str, &str)] = &[
+    ("math.sin", "The sine of an angle in radians."),
+    ("math.cos", "The cosine of an angle in radians."),
+    ("math.tan", "The tangent of an angle in radians."),
+    (
+        "math.asin",
+        "The angle in radians that has this sine. Takes -1 to 1.",
+    ),
+    (
+        "math.acos",
+        "The angle in radians that has this cosine. Takes -1 to 1.",
+    ),
+    ("math.atan", "The angle in radians that has this tangent."),
+    ("math.exp", "e to the power of the number."),
+    ("math.exp2", "2 to the power of the number."),
+    ("math.log", "The natural logarithm."),
+    ("math.log2", "The logarithm to the base 2."),
+    ("math.log10", "The logarithm to the base 10."),
+    ("math.sqrt", "The square root."),
+    ("math.cbrt", "The cube root."),
+    ("math.floor", "The whole number below."),
+    ("math.ceil", "The whole number above."),
+    (
+        "math.round",
+        "The nearest whole number. A half goes away from zero.",
+    ),
+    ("math.trunc", "The number without what is behind its point."),
+    (
+        "math.abs",
+        "The number without its sign. An `int` stays an `int`.",
+    ),
+    (
+        "math.pick",
+        "One item of the list by chance. An empty list is an error.",
+    ),
+    (
+        "math.atan2",
+        "The angle in radians of the direction `(x, y)`. The first argument is Y.",
+    ),
+    ("math.pow", "The first number to the power of the second."),
+    (
+        "math.hypot",
+        "How long the line from `(0, 0)` to `(x, y)` is.",
+    ),
+    (
+        "random.bits",
+        "A number that looks like chance, 64 bits of it. The same `seed` and `index` always give the same one.",
+    ),
+    (
+        "random.unit",
+        "A number from 0 up to 1 that looks like chance. The same `seed` and `index` always give the same one.",
+    ),
+    (
+        "value.len",
+        "How many letters a text has, items a list or fields an object.",
+    ),
+    (
+        "value.typeof",
+        "The name of the type a value has now, such as `\"int\"` or `\"list\"`.",
+    ),
+    (
+        "format.render",
+        "Puts the values into the `{}` of the template, in their order.",
+    ),
+    ("text.length", "How many letters the text has."),
+    (
+        "text.trim",
+        "The text without the blanks at its start and end.",
+    ),
+    ("text.upper", "The text in capital letters."),
+    ("text.lower", "The text in small letters."),
+    (
+        "text.contains",
+        "Whether the other text is somewhere in this one.",
+    ),
+    (
+        "text.slice",
+        "The letters from `start` up to `end`, the first being 0. `end` isn't in it.",
+    ),
+    (
+        "text.split",
+        "The parts of the text between the separators.",
+    ),
+    (
+        "text.join",
+        "One text from the texts of a list, with the separator between them.",
+    ),
+    (
+        "list.slice",
+        "The items from `start` up to `end`, the first being 0. `end` isn't in it.",
+    ),
+    ("list.concat", "A new list with the items of both."),
+    (
+        "list.reverse",
+        "A new list with the items from the last to the first.",
+    ),
+    ("map.keys", "The keys of the map as a list."),
+    ("map.values", "The values of the map as a list."),
+    ("map.contains", "Whether the map has the key."),
+    (
+        "map.with",
+        "A copy of the map in which the key has this value.",
+    ),
+    (
+        "map.without",
+        "A copy of the map that doesn't have the key.",
+    ),
+    (
+        "color.from_hex",
+        "The color of a number like `0xRRGGBB`, or `0xRRGGBBAA` with its opacity.",
+    ),
+    (
+        "color.oklch",
+        "A color from its lightness (0 to 1), its strength (from 0) and its hue in degrees.",
+    ),
+    (
+        "color.to_oklch",
+        "The lightness, the strength and the hue of a color, and its opacity.",
+    ),
+    (
+        "color.lighter",
+        "The color with this much more lightness, 0 to 1.",
+    ),
+    (
+        "color.darker",
+        "The color with this much less lightness, 0 to 1.",
+    ),
+    (
+        "color.gradient",
+        "A list of `steps` colors that go evenly from one to the other. At least 2.",
+    ),
+    (
+        "hidl.parse",
+        "The value that a text in the way of HIDL stands for.",
+    ),
+    (
+        "hidl.stringify",
+        "The value as a text in the way of HIDL, for `hidl.parse`.",
+    ),
+    (
+        "print",
+        "Writes to the output, without going to the next line.",
+    ),
+    ("println", "Writes a line to the output."),
+    ("log.info", "Writes a line with `[info]` in front."),
+    ("log.warn", "Writes a line with `[warn]` in front."),
+    ("log.error", "Writes a line with `[error]` in front."),
+    (
+        "ui.app",
+        "A program with this title, its windows and its theme.",
+    ),
+    (
+        "ui.window",
+        "A window. Takes `title`, `width`, `height`, `resizable`, `theme` and `root`, what it shows.",
+    ),
+    ("ui.run", "Shows the window and goes on when it is closed."),
+    ("ui.stack", "Holds its `children` below each other."),
+    ("ui.row", "Holds its `children` beside each other."),
+    ("ui.column", "Holds its `children` below each other."),
+    ("ui.panel", "A box with a background around its `children`."),
+    (
+        "ui.scroll",
+        "Holds its `children` below each other and can be scrolled.",
+    ),
+    (
+        "ui.label",
+        "Shows a text. Takes the text, or an object with `text`.",
+    ),
+    (
+        "ui.button",
+        "Can be pressed. Takes its text, or an object with `label`.",
+    ),
+    (
+        "ui.textbox",
+        "A line to type in. Takes its text, or an object with `value`.",
+    ),
+    (
+        "ui.image",
+        "Shows a picture. Takes its file, or an object with `src`.",
+    ),
+    (
+        "ui.style",
+        "Sets fields of a part that is there already, and gives it back.",
+    ),
+    (
+        "ui.theme",
+        "The colors of a window, by a name such as `\"dark\"`, or an object with the ones to change.",
+    ),
+    (
+        "ui.state",
+        "A value that parts of a window can show and change.",
+    ),
+    (
+        "ui.bind",
+        "Connects a part with the field `key` of a state.",
+    ),
+    (
+        "ui.dispatch",
+        "Notes an event for a part. Gives how many are waiting.",
+    ),
+    (
+        "ui.layout_tree",
+        "Where each part is and how big, as an object.",
+    ),
+    (
+        "ui.checkbox",
+        "A box to tick. Takes whether it is ticked, or an object.",
+    ),
+    (
+        "ui.slider",
+        "A value to drag. Takes the value, or an object.",
+    ),
+];
+
 /// Every function of the library as editor metadata, built once.
 pub(super) fn bindings() -> &'static [HostBindingMeta] {
     static BINDINGS: OnceLock<Vec<HostBindingMeta>> = OnceLock::new();
@@ -21,7 +236,13 @@ pub(super) fn bindings() -> &'static [HostBindingMeta] {
                     .map(|&(name, ty)| (name.into(), ty.into()))
                     .collect(),
                 result: entry.result.into(),
-                doc: (!entry.doc.is_empty()).then(|| entry.doc.into()),
+                doc: Some(entry.doc)
+                    .filter(|doc| !doc.is_empty())
+                    .or_else(|| {
+                        let name = entry.name.strip_prefix("core.")?;
+                        TEXTS.iter().find(|text| text.0 == name).map(|text| text.1)
+                    })
+                    .map(Into::into),
                 owner: entry.name.rsplit_once('.').map(|(owner, _)| owner.into()),
             })
             .collect()
@@ -126,6 +347,20 @@ pub(super) fn hover(written: &str, path: &str, range: Range) -> Option<Hover> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_function_says_what_it_does() {
+        let silent = bindings().iter().filter(|binding| binding.doc.is_none());
+        let silent: Vec<_> = silent.map(|binding| binding.name.as_str()).collect();
+        assert!(silent.is_empty(), "{silent:?}");
+        for (name, _) in TEXTS {
+            let name = format!("core.{name}");
+            assert!(
+                bindings().iter().any(|binding| binding.name == name),
+                "{name} is gone"
+            );
+        }
+    }
 
     #[test]
     fn spellings_of_a_library_path_are_one() {

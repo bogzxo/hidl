@@ -799,10 +799,15 @@ impl Analysis {
         if let Some(exp) = expected.map(|t| t.trim_end_matches('?'))
             && let Some(variants) = ws_index.enums.get(exp)
         {
+            let known = self
+                .source(path)
+                .map_or(Vec::new(), |file| self.enum_values(file, exp));
             for v in variants {
                 let mut c = Candidate::new(v.clone());
                 c.kind = CompletionKind::EnumMember;
                 c.ty = Some(exp.to_owned());
+                let doc = known.iter().find(|(name, _)| name == v);
+                c.documentation = doc.and_then(|(_, doc)| doc.clone());
                 c.detail = Some(format!("{exp}.{v}"));
                 c.catalogue_id = Some("IS2");
                 out.push(c);

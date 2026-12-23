@@ -1,0 +1,627 @@
+|
+  let  [Keyword]
+  var  [Keyword]
+  func  [Keyword]
+  const  [Keyword]
+  behaviour  [Keyword]
+  component  [Keyword]
+  class  [Keyword]
+  shape  [Keyword]
+  enum  [Keyword]
+  interface  [Keyword]
+  union  [Keyword]
+  extend  [Keyword]
+  import  [Keyword]
+  using  [Keyword]
+  namespace  [Keyword]
+  thread  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  compositor  [Module]  the layout
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  a  [Variable]  let a = compositor.stack({});
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+compositor.|
+  label  [Function]
+  button  [Function]
+  toggle  [Function]
+  progress_bar  [Function]
+  slider  [Function]
+  textbox  [Function]
+  panel  [Function]  holds others
+  group  [Function]  holds others
+  stack  [Function]  holds others
+  grid  [Function]  holds others
+  scroll  [Function]  holds others
+  divider  [Function]
+  spacer  [Function]
+  list  [Function]
+  dropdown  [Function]
+  selector  [Function]
+  number_box  [Function]
+  tabs  [Function]  holds others
+  collapsible  [Function]  holds others
+  readout  [Function]
+  meter  [Function]
+  graph  [Function]
+  segments  [Function]
+  badge  [Function]
+  symbol  [Function]
+  notifications  [Function]
+  sparks  [Function]
+  tab_strip  [Function]
+  image  [Function]
+  window  [Function]  holds others
+  tree_view  [Function]
+  code_editor  [Function]
+  breadcrumbs  [Function]
+  drawing  [Function]
+  dock_workspace  [Function]  holds others
+  code  [Function]
+  color_picker  [Function]
+  menu_bar  [Function]
+  status_bar  [Function]
+  title_bar  [Function]
+  table  [Function]
+  form  [Function]  holds others
+  include  [Function]
+
+stack
+  parent  [Field]  widget
+  color  [Field]
+  background  [Field]  text
+  clip  [Field]  bool
+  direction  [Field]
+  inset  [Field]  number
+  outline  [Field]  color
+  preview_count  [Field]  number
+  radius  [Field]  number
+  spacing  [Field]  number
+  stagger  [Field]  number
+  stretch  [Field]  bool
+  surface_role  [Field]
+  template  [Field]  text
+  anchor  [Field]
+  pivot  [Field]
+  pos  [Field]  vec2
+  size  [Field]  vec2
+  fill  [Field]
+  padding  [Field]  insets
+  visible  [Field]  bool
+  enabled  [Field]  bool
+  glass  [Field]  bool
+  grip_reach  [Field]  number
+  grip_size  [Field]  number
+  hover  [Field]
+  hover_amount  [Field]  number
+  hover_time  [Field]  number
+  intro  [Field]
+  intro_delay  [Field]  number
+  intro_easing  [Field]
+  intro_offset  [Field]  vec2
+  intro_time  [Field]  number
+  layer  [Field]  text
+  lift  [Field]  number
+  max_size  [Field]  vec2
+  min_size  [Field]  vec2
+  preserve_focus  [Field]  bool
+  resizable  [Field]
+  resize  [Field]
+  scale  [Field]  vec2
+  shown  [Field]  bool
+  slide  [Field]
+  slide_as_unit  [Field]  bool
+  slide_time  [Field]  number
+  tooltip  [Field]  text
+  z  [Field]  number
+  on_click  [Field]  func
+  on_clicked  [Field]  func
+  on_press  [Field]  func
+  on_pressed  [Field]  func
+  on_button  [Field]  func
+  on_changed  [Field]  func
+  on_toggled  [Field]  func
+  on_value_changed  [Field]  func
+  on_state_changed  [Field]  func
+  on_text_changed  [Field]  func
+  on_change  [Field]  func
+  on_selected  [Field]  func
+  on_select  [Field]  func
+  on_selection_changed  [Field]  func
+  on_index_changed  [Field]  func
+  on_submit  [Field]  func
+  on_submitted  [Field]  func
+  on_enter  [Field]  func
+  on_activated  [Field]  func
+  on_command  [Field]  func
+  on_layout_changed  [Field]  func
+  on_header_pressed  [Field]  func
+  on_tree_key  [Field]  func
+  on_active_changed  [Field]  func
+  on_visibility_changed  [Field]  func
+  on_cleared  [Field]  func
+  on_pointer  [Field]  func
+  on_key  [Field]  func
+  on_close  [Field]  func
+  on_minimize  [Field]  func
+  on_maximize  [Field]  func
+  on_restore  [Field]  func
+
+button
+  parent  [Field]  widget
+  label  [Field]  text
+  align  [Field]
+  animated  [Field]  bool
+  danger  [Field]  bool
+  flat  [Field]  bool
+  icon  [Field]  text
+  indicator  [Field]
+  lbl_scale  [Field]  number
+  primary  [Field]  bool
+  selected  [Field]  bool
+  spr_scale  [Field]  vec2
+  style  [Field]  text
+  suppress_selected_fill  [Field]  bool
+  tinted  [Field]  bool
+  tone  [Field]
+  anchor  [Field]
+  pivot  [Field]
+  pos  [Field]  vec2
+  size  [Field]  vec2
+  fill  [Field]
+  padding  [Field]  insets
+  visible  [Field]  bool
+  enabled  [Field]  bool
+  glass  [Field]  bool
+  grip_reach  [Field]  number
+  grip_size  [Field]  number
+  hover  [Field]
+  hover_amount  [Field]  number
+  hover_time  [Field]  number
+  intro  [Field]
+  intro_delay  [Field]  number
+  intro_easing  [Field]
+  intro_offset  [Field]  vec2
+  intro_time  [Field]  number
+  layer  [Field]  text
+  lift  [Field]  number
+  max_size  [Field]  vec2
+  min_size  [Field]  vec2
+  preserve_focus  [Field]  bool
+  resizable  [Field]
+  resize  [Field]
+  scale  [Field]  vec2
+  shown  [Field]  bool
+  slide  [Field]
+  slide_as_unit  [Field]  bool
+  slide_time  [Field]  number
+  tooltip  [Field]  text
+  z  [Field]  number
+  on_click  [Field]  func
+  on_clicked  [Field]  func
+  on_press  [Field]  func
+  on_pressed  [Field]  func
+  on_button  [Field]  func
+  on_changed  [Field]  func
+  on_toggled  [Field]  func
+  on_value_changed  [Field]  func
+  on_state_changed  [Field]  func
+  on_text_changed  [Field]  func
+  on_change  [Field]  func
+  on_selected  [Field]  func
+  on_select  [Field]  func
+  on_selection_changed  [Field]  func
+  on_index_changed  [Field]  func
+  on_submit  [Field]  func
+  on_submitted  [Field]  func
+  on_enter  [Field]  func
+  on_activated  [Field]  func
+  on_command  [Field]  func
+  on_layout_changed  [Field]  func
+  on_header_pressed  [Field]  func
+  on_tree_key  [Field]  func
+  on_active_changed  [Field]  func
+  on_visibility_changed  [Field]  func
+  on_cleared  [Field]  func
+  on_pointer  [Field]  func
+  on_key  [Field]  func
+  on_close  [Field]  func
+  on_minimize  [Field]  func
+  on_maximize  [Field]  func
+  on_restore  [Field]  func
+
+label
+  parent  [Field]  widget
+  text  [Field]
+  color  [Field]
+  align  [Field]
+  bold  [Field]  bool
+  code_language  [Field]  text
+  dim  [Field]  bool
+  ink_role  [Field]
+  markdown  [Field]  bool
+  selectable  [Field]  bool
+  text_scale  [Field]  number
+  wrap  [Field]  bool
+  wrap_around  [Field]  list
+  anchor  [Field]
+  pivot  [Field]
+  pos  [Field]  vec2
+  size  [Field]  vec2
+  fill  [Field]
+  padding  [Field]  insets
+  visible  [Field]  bool
+  enabled  [Field]  bool
+  glass  [Field]  bool
+  grip_reach  [Field]  number
+  grip_size  [Field]  number
+  hover  [Field]
+  hover_amount  [Field]  number
+  hover_time  [Field]  number
+  intro  [Field]
+  intro_delay  [Field]  number
+  intro_easing  [Field]
+  intro_offset  [Field]  vec2
+  intro_time  [Field]  number
+  layer  [Field]  text
+  lift  [Field]  number
+  max_size  [Field]  vec2
+  min_size  [Field]  vec2
+  preserve_focus  [Field]  bool
+  resizable  [Field]
+  resize  [Field]
+  scale  [Field]  vec2
+  shown  [Field]  bool
+  slide  [Field]
+  slide_as_unit  [Field]  bool
+  slide_time  [Field]  number
+  tooltip  [Field]  text
+  z  [Field]  number
+  on_click  [Field]  func
+  on_clicked  [Field]  func
+  on_press  [Field]  func
+  on_pressed  [Field]  func
+  on_button  [Field]  func
+  on_changed  [Field]  func
+  on_toggled  [Field]  func
+  on_value_changed  [Field]  func
+  on_state_changed  [Field]  func
+  on_text_changed  [Field]  func
+  on_change  [Field]  func
+  on_selected  [Field]  func
+  on_select  [Field]  func
+  on_selection_changed  [Field]  func
+  on_index_changed  [Field]  func
+  on_submit  [Field]  func
+  on_submitted  [Field]  func
+  on_enter  [Field]  func
+  on_activated  [Field]  func
+  on_command  [Field]  func
+  on_layout_changed  [Field]  func
+  on_header_pressed  [Field]  func
+  on_tree_key  [Field]  func
+  on_active_changed  [Field]  func
+  on_visibility_changed  [Field]  func
+  on_cleared  [Field]  func
+  on_pointer  [Field]  func
+  on_key  [Field]  func
+  on_close  [Field]  func
+  on_minimize  [Field]  func
+  on_maximize  [Field]  func
+  on_restore  [Field]  func
+
+text_box
+  compositor  [Module]  the layout
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+grid
+  parent  [Field]  widget
+  color  [Field]
+  background  [Field]  text
+  clip  [Field]  bool
+  columns  [Field]  number
+  inset  [Field]  number
+  outline  [Field]  color
+  preview_count  [Field]  number
+  radius  [Field]  number
+  spacing  [Field]  number
+  stagger  [Field]  number
+  surface_role  [Field]
+  template  [Field]  text
+  anchor  [Field]
+  pivot  [Field]
+  pos  [Field]  vec2
+  size  [Field]  vec2
+  fill  [Field]
+  padding  [Field]  insets
+  visible  [Field]  bool
+  enabled  [Field]  bool
+  glass  [Field]  bool
+  grip_reach  [Field]  number
+  grip_size  [Field]  number
+  hover  [Field]
+  hover_amount  [Field]  number
+  hover_time  [Field]  number
+  intro  [Field]
+  intro_delay  [Field]  number
+  intro_easing  [Field]
+  intro_offset  [Field]  vec2
+  intro_time  [Field]  number
+  layer  [Field]  text
+  lift  [Field]  number
+  max_size  [Field]  vec2
+  min_size  [Field]  vec2
+  preserve_focus  [Field]  bool
+  resizable  [Field]
+  resize  [Field]
+  scale  [Field]  vec2
+  shown  [Field]  bool
+  slide  [Field]
+  slide_as_unit  [Field]  bool
+  slide_time  [Field]  number
+  tooltip  [Field]  text
+  z  [Field]  number
+  on_click  [Field]  func
+  on_clicked  [Field]  func
+  on_press  [Field]  func
+  on_pressed  [Field]  func
+  on_button  [Field]  func
+  on_changed  [Field]  func
+  on_toggled  [Field]  func
+  on_value_changed  [Field]  func
+  on_state_changed  [Field]  func
+  on_text_changed  [Field]  func
+  on_change  [Field]  func
+  on_selected  [Field]  func
+  on_select  [Field]  func
+  on_selection_changed  [Field]  func
+  on_index_changed  [Field]  func
+  on_submit  [Field]  func
+  on_submitted  [Field]  func
+  on_enter  [Field]  func
+  on_activated  [Field]  func
+  on_command  [Field]  func
+  on_layout_changed  [Field]  func
+  on_header_pressed  [Field]  func
+  on_tree_key  [Field]  func
+  on_active_changed  [Field]  func
+  on_visibility_changed  [Field]  func
+  on_cleared  [Field]  func
+  on_pointer  [Field]  func
+  on_key  [Field]  func
+  on_close  [Field]  func
+  on_minimize  [Field]  func
+  on_maximize  [Field]  func
+  on_restore  [Field]  func
+
+image
+  parent  [Field]  widget
+  animated  [Field]  bool
+  file  [Field]  text
+  region  [Field]  text
+  tint  [Field]  color
+  anchor  [Field]
+  pivot  [Field]
+  pos  [Field]  vec2
+  size  [Field]  vec2
+  fill  [Field]
+  padding  [Field]  insets
+  visible  [Field]  bool
+  enabled  [Field]  bool
+  glass  [Field]  bool
+  grip_reach  [Field]  number
+  grip_size  [Field]  number
+  hover  [Field]
+  hover_amount  [Field]  number
+  hover_time  [Field]  number
+  intro  [Field]
+  intro_delay  [Field]  number
+  intro_easing  [Field]
+  intro_offset  [Field]  vec2
+  intro_time  [Field]  number
+  layer  [Field]  text
+  lift  [Field]  number
+  max_size  [Field]  vec2
+  min_size  [Field]  vec2
+  preserve_focus  [Field]  bool
+  resizable  [Field]
+  resize  [Field]
+  scale  [Field]  vec2
+  shown  [Field]  bool
+  slide  [Field]
+  slide_as_unit  [Field]  bool
+  slide_time  [Field]  number
+  tooltip  [Field]  text
+  z  [Field]  number
+  on_click  [Field]  func
+  on_clicked  [Field]  func
+  on_press  [Field]  func
+  on_pressed  [Field]  func
+  on_button  [Field]  func
+  on_changed  [Field]  func
+  on_toggled  [Field]  func
+  on_value_changed  [Field]  func
+  on_state_changed  [Field]  func
+  on_text_changed  [Field]  func
+  on_change  [Field]  func
+  on_selected  [Field]  func
+  on_select  [Field]  func
+  on_selection_changed  [Field]  func
+  on_index_changed  [Field]  func
+  on_submit  [Field]  func
+  on_submitted  [Field]  func
+  on_enter  [Field]  func
+  on_activated  [Field]  func
+  on_command  [Field]  func
+  on_layout_changed  [Field]  func
+  on_header_pressed  [Field]  func
+  on_tree_key  [Field]  func
+  on_active_changed  [Field]  func
+  on_visibility_changed  [Field]  func
+  on_cleared  [Field]  func
+  on_pointer  [Field]  func
+  on_key  [Field]  func
+  on_close  [Field]  func
+  on_minimize  [Field]  func
+  on_maximize  [Field]  func
+  on_restore  [Field]  func
+
+fill: |
+  none  [EnumMember]
+  horizontal  [EnumMember]
+  vertical  [EnumMember]
+  both  [EnumMember]
+
+direction: |
+  vertical  [EnumMember]
+  horizontal  [EnumMember]
+
+align: |
+  top ?  [Variable]  let top = compositor.stack({});
+  compositor  [Module]  the layout
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+visible: |
+  true  [Constant]
+  false  [Constant]
+
+parent: |
+  top ?  [Variable]  stack
+

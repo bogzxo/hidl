@@ -727,8 +727,9 @@ impl LspServer {
         Ok(report)
     }
 
-    /// Whether nothing but a colon and spaces is in front of the caret.
-    fn after_colon(&self, path: &str, pos: Position) -> bool {
+    /// Whether only certain things can follow the spaces in front of the caret: after a colon, and after the `on`
+    /// of an event.
+    fn waits_for_one(&self, path: &str, pos: Position) -> bool {
         let line = self
             .analysis
             .text(path)
@@ -738,7 +739,7 @@ impl LspServer {
         let before: String = char::decode_utf16(units)
             .map(|letter| letter.unwrap_or(' '))
             .collect();
-        before.trim_end().ends_with(':')
+        before.trim_end().ends_with(':') || before.trim() == "on"
     }
 
     fn req_completion(&mut self, params: &Json) -> Result<Json, (i64, String)> {
@@ -746,8 +747,8 @@ impl LspServer {
         let typed = params
             .get("context")
             .and_then(|context| context.get("triggerCharacter"));
-        if typed.and_then(Json::as_str) == Some(" ") && !self.after_colon(&path, pos) {
-            // A space asks for the value behind `layer: `. Anywhere else nobody waits for a list.
+        if typed.and_then(Json::as_str) == Some(" ") && !self.waits_for_one(&path, pos) {
+            // A space asks for the value behind `layer: ` and the event behind `on `. Anywhere else nobody waits for a list.
             self.last_completions.clear();
             let mut list = Json::object();
             list.insert("isIncomplete", Json::Bool(false));

@@ -260,7 +260,9 @@ fn an_argument_can_be_anything_that_is_there() {
             .position(|item| item.candidate.label == label)
             .unwrap()
     };
-    assert!(at("strength") < at("title") && at("title") < at("while"));
+    assert!(at("strength") < at("title") && at("title") < at("true"));
+    let has = |label: &str| items.iter().any(|item| item.candidate.label == label);
+    assert!(!has("while") && !has("var"), "a value and no statement");
     // What the language has, unless something here has its name.
     assert!(at("clamp") < at("title"), "it gives a number");
     assert!(list(HERO, "this.hurt(\"a|\");").1.is_empty());

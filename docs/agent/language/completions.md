@@ -53,14 +53,27 @@ whole list, also an empty one, and nothing of the catalogue above is added.
 - `analysis/layouts.txt` is written by a test of Hex from the code that reads a layout. The test fails when they
   differ. `HEX_WRITE_TABLES=1 cargo test --lib layout_table` in Hex writes it again.
 - A test of the engine compares `D2` with what its components read, their types and their defaults.
-- The space is a trigger character for the value behind `layer: `. Without a colon before it the answer is empty.
+- The space is a trigger character for the value behind `layer: ` and the event behind `on `. After anything else
+  the answer is empty.
 - Values bring the text of their field, and fields of scripts bring their `///` comment and their default.
 
 (IS25 runtime-observed member ranking uses `Analysis::set_runtime_evidence` and completes in WP-5.6.)
+
+## Places of a script
+
+`analysis/world/places.rs` tells from the brackets and words around the caret whether a declaration, a statement or a
+value can stand there, or only a word that goes on with a value. The words of the language, with what they do, are in
+one table with their places. Some places have a list of their own: the events behind `on`, the members of a class and
+a behaviour, the parts of `expects`, the actions in `input.pressed("")` and the values left in a `switch` or `match`.
+Where a new name is written nothing is offered.
+
+## Whole lists
+
+`tests/lists.rs` compares the list of each kind of place with the one in `tests/lists`, with its order and what
+explains each entry. `HIDL_WRITE_LISTS=1 cargo test -p hidl-services --test lists` writes them again.
 
 ## Remaining gaps
 
 - Live preview rendering (`hidl/preview`, `hidl/assetThumbnail`) and Hex designer write-back belong to WP-3.9 (Hex integration).
 - Macro-expanded members in completion belong to WP-3.11 (depends on WP-6.7).
 - Blame per value (`SC2`) and Git repo auto-indexing through `gix` belong to `hidl-git`.
-- Golden completion tests per IS item are deferred while core porting is in progress.

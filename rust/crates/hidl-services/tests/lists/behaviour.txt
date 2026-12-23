@@ -1,0 +1,444 @@
+|
+  this  [Keyword]
+  me  [Module]
+  speed ?  [Variable]  speed: f32 = 290
+  dt ?  [Variable]
+  facing  [Variable]  var facing: f32 = 1.0;
+  let  [Keyword]
+  var  [Keyword]
+  nodes  [Module]
+  input  [Module]
+  prefabs  [Module]
+  if  [Keyword]
+  for  [Keyword]
+  spawn  [Function]  func spawn(prefab, at: vec2)
+  while  [Keyword]
+  destroy  [Function]  func destroy(target)
+  return  [Keyword]
+  break  [Keyword]
+  println  [Function]  func println(value)
+  continue  [Keyword]
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  world  [Module]
+  await  [Keyword]
+  freeze  [Function]  func freeze(value)
+  match  [Keyword]
+  try  [Keyword]
+  par  [Keyword]
+  assets  [Module]
+  comptime  [Keyword]
+  layers  [Module]
+  tags  [Module]
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  actions  [Module]
+  pipeline  [Module]
+  a  [Variable]  let a = compositor.stack({});
+  physics3d ?  [Module]
+  pipeline3d ?  [Module]
+  Stats ?  [Struct]  component Stats
+  Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+this.|
+  facing  [Field]  var facing: f32 = 1.0;
+  speed ?  [Field]  speed: f32 = 290
+
+me.|
+  Hat  [Reference]  Entity
+  at  [Field]  at: vec2
+  body  [Struct]  CharacterBody2D
+  enabled  [Field]  enabled: bool
+  id  [Field]  id: int
+  layer  [Field]  layer: Layer
+  name  [Field]  name: text
+  pose  [Field]  pose: Pose
+  position  [Field]  position: vec2
+  rotation  [Field]  rotation: angle
+  scale  [Field]  scale: vec2
+  sprite  [Struct]  Sprite2D
+  stats ?  [Struct]  Stats
+  tag  [Field]  tag: Tag
+  world_position  [Field]  world_position: vec2
+
+me.sprite.|
+  asset_path  [Field]  asset_path: text
+  blend_mode  [Field]  blend_mode: text
+  casts_shadows  [Field]  casts_shadows: bool
+  emissive  [Field]  emissive: float
+  emissive_path  [Field]  emissive_path: text
+  emissive_strength  [Field]  emissive_strength: float
+  enabled  [Field]  enabled: bool
+  flash_lights  [Field]  flash_lights: bool
+  flip_x  [Field]  flip_x: bool
+  flip_y  [Field]  flip_y: bool
+  metallic  [Field]  metallic: float
+  nine_slice_border  [Field]  nine_slice_border: vec4
+  normal_path  [Field]  normal_path: text
+  normal_strength  [Field]  normal_strength: float
+  order_in_layer  [Field]  order_in_layer: int
+  orm_path  [Field]  orm_path: text
+  roughness  [Field]  roughness: float
+  shadow_footprint  [Field]  shadow_footprint: float
+  smooth  [Field]  smooth: bool
+  sorting_layer  [Field]  sorting_layer: int
+  sprite_name  [Field]  sprite_name: text
+  tiled  [Field]  tiled: bool
+  tint  [Field]  tint: Color
+  visible  [Field]  visible: bool
+  y_sort  [Field]  y_sort: bool
+
+me.body.|
+  acceleration  [Field]  acceleration: float
+  deceleration  [Field]  deceleration: float
+  enabled  [Field]  enabled: bool
+  gravity_scale  [Field]  gravity_scale: float
+  jump_speed  [Field]  jump_speed: float
+  mass  [Field]  mass: float
+  max_speed  [Field]  max_speed: float
+  on_floor  [Function]  func on_floor(): bool
+  on_wall  [Function]  func on_wall(): bool
+  size  [Field]  size: vec2
+  top_down  [Field]  top_down: bool
+  velocity  [Field]  velocity: vec2
+
+nodes.|
+  Hat  [Reference]  Entity
+
+nodes.Hat.|
+  at  [Field]  at: vec2
+  enabled  [Field]  enabled: bool
+  id  [Field]  id: int
+  layer  [Field]  layer: Layer
+  name  [Field]  name: text
+  pose  [Field]  pose: Pose
+  position  [Field]  position: vec2
+  rotation  [Field]  rotation: angle
+  scale  [Field]  scale: vec2
+  tag  [Field]  tag: Tag
+  world_position  [Field]  world_position: vec2
+
+input.pressed("|")
+  jump  [Constant]
+  left  [Constant]
+  accept  [Constant]
+  move_x  [Constant]
+  move_y  [Constant]
+  run  [Constant]
+  fire  [Constant]
+  shoot  [Constant]
+  attack  [Constant]
+  dash  [Constant]
+  interact  [Constant]
+  steer  [Constant]
+  throttle  [Constant]
+  accelerate  [Constant]
+  brake  [Constant]
+  turbo  [Constant]
+  sunset_toggle  [Constant]
+  render_toggle  [Constant]
+  look_x  [Constant]
+  look_y  [Constant]
+  sprint  [Constant]
+  crouch  [Constant]
+  toggle_view  [Constant]
+
+prefabs.|
+  player  [File]  Prefab
+  car  [File]  Prefab
+
+spawn(|)
+  prefabs  [Module]
+  this  [Keyword]
+  me  [Module]
+  speed ?  [Variable]  speed: f32 = 290
+  dt ?  [Variable]
+  facing  [Variable]  var facing: f32 = 1.0;
+  nodes  [Module]
+  input  [Module]
+  world  [Module]
+  assets  [Module]
+  layers  [Module]
+  tags  [Module]
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  spawn  [Function]  func spawn(prefab, at: vec2)
+  actions  [Module]
+  destroy  [Function]  func destroy(target)
+  println  [Function]  func println(value)
+  Stats ?  [Struct]  component Stats
+  print  [Function]  func print(value)
+  Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  true  [Keyword]
+  false  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  null  [Keyword]
+  pipeline  [Module]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  physics3d ?  [Module]
+  pipeline3d ?  [Module]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+destroy(|)
+  me  [Module]
+  this  [Keyword]
+  speed ?  [Variable]  speed: f32 = 290
+  dt ?  [Variable]
+  facing  [Variable]  var facing: f32 = 1.0;
+  nodes  [Module]
+  input  [Module]
+  prefabs  [Module]
+  world  [Module]
+  assets  [Module]
+  layers  [Module]
+  tags  [Module]
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  actions  [Module]
+  destroy  [Function]  func destroy(target)
+  spawn  [Function]  func spawn(prefab, at: vec2)
+  println  [Function]  func println(value)
+  Stats ?  [Struct]  component Stats
+  print  [Function]  func print(value)
+  Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  true  [Keyword]
+  false  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  null  [Keyword]
+  pipeline  [Module]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  physics3d ?  [Module]
+  pipeline3d ?  [Module]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+await |
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  this  [Keyword]
+  me  [Module]
+  speed ?  [Variable]  speed: f32 = 290
+  dt ?  [Variable]
+  facing  [Variable]  var facing: f32 = 1.0;
+  nodes  [Module]
+  input  [Module]
+  prefabs  [Module]
+  world  [Module]
+  assets  [Module]
+  layers  [Module]
+  tags  [Module]
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): float
+  ceil  [Function]  func ceil(x: number): float
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): float
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): float
+  dot  [Function]  func dot(a, b): float
+  floor  [Function]  func floor(x: number): float
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): float
+  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): float
+  sin  [Function]  func sin(x: number): float
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): float
+  tan  [Function]  func tan(x: number): float
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  actions  [Module]
+  spawn  [Function]  func spawn(prefab, at: vec2)
+  destroy  [Function]  func destroy(target)
+  println  [Function]  func println(value)
+  Stats ?  [Struct]  component Stats
+  print  [Function]  func print(value)
+  Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  true  [Keyword]
+  false  [Keyword]
+  freeze  [Function]  func freeze(value)
+  null  [Keyword]
+  pipeline  [Module]
+  await  [Keyword]
+  a  [Variable]  let a = compositor.stack({});
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  comptime  [Keyword]
+  physics3d ?  [Module]
+  pipeline3d ?  [Module]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+let a = await wait(1fr) |
+  switch  [Keyword]
+  as  [Keyword]
+  with  [Keyword]
+  within  [Keyword]
+
+on | with one further down
+  fixed_tick  [Event]
+  tick  [Event]
+  enable  [Event]
+  disable  [Event]
+  destroy  [Event]
+  reload  [Event]
+
+on |
+  ready  [Event]
+  tick  [Event]
+  enable  [Event]
+  disable  [Event]
+  destroy  [Event]
+  reload  [Event]
+
+in the body of it
+  on ready  [Event]
+  on tick  [Event]
+  on enable  [Event]
+  on disable  [Event]
+  on destroy  [Event]
+  on reload  [Event]
+  var  [Keyword]
+  func  [Keyword]
+  const  [Keyword]
+  event  [Keyword]
+  func on_hit  [Snippet]
+
+expects { | }
+  body  [Struct]  CharacterBody2D
+  sprite  [Struct]  Sprite2D
+
