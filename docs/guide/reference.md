@@ -632,6 +632,15 @@ Plays the animations of the model in the mesh beside it.
 | `play(clip: text, fade?: float)` |  | | Starts an animation from its beginning. It takes over from the one before within `fade` seconds, or at once without it. |
 | `stop()` |  | | Holds the pose it has. `playing = true` goes on from there. |
 
+### `BoneAttachment3D`
+
+Lets its entity follow a bone of the model on an entity above it, as a hat follows the head.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `bone` | text | `""` | The bone, by its name in the file of the model. Without one of that name the entity stays where it is. |
+
 ### `PrototypeBlock3D`
 
 A block of the prototype kit. A shape ignores the fields it has no use for.

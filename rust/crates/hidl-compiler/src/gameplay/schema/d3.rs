@@ -163,6 +163,20 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "BoneAttachment3D",
+            doc: "Lets its entity follow a bone of the model on an entity above it, as a hat follows the head.",
+            members: &[
+                ENABLED,
+                field(
+                    "bone",
+                    "text",
+                    "\"\"",
+                    "The bone, by its name in the file of the model. Without one of that name the entity stays where it \
+                     is.",
+                ),
+            ],
+        },
+        Component {
             name: "PrototypeBlock3D",
             doc: "A block of the prototype kit. A shape ignores the fields it has no use for.",
             members: &[
