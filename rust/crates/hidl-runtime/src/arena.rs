@@ -74,7 +74,7 @@ pub(crate) enum Entry<T> {
 }
 #[derive(Clone)]
 pub(crate) struct Slab<T> {
-    pages: Vec<Rc<[Entry<T>]>>,
+    pages: Vec<Rc<[Entry<T>; PAGE]>>,
     pub free: Option<u32>,
     pub len: usize,
 }
@@ -99,7 +99,7 @@ impl<T> Slab<T> {
         for page in &self.pages {
             visit(
                 Rc::as_ptr(page).cast::<()>() as usize,
-                size_of_val::<[Entry<T>]>(page),
+                size_of::<[Entry<T>; PAGE]>(),
             );
         }
     }
@@ -129,7 +129,9 @@ impl<T: Clone> Slab<T> {
             let mut page = Vec::new();
             page.try_reserve_exact(PAGE)?;
             page.resize_with(PAGE, || Entry::Free(None));
-            self.pages.push(Rc::from(page));
+            let page: Rc<[Entry<T>]> = Rc::from(page);
+            self.pages
+                .push(page.try_into().ok().expect("it is as long as a page"));
         }
         Ok(row)
     }
