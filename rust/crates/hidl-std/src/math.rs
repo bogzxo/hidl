@@ -83,7 +83,7 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let index=((sample(seed,position) as u64 as u128*len as u128)>>64) as usize;
         Ok(heap.list(h)?[index].clone())
     },
-    "math.atan2"(x:"float",y:"float")->"float"=>binary!(atan2,atan2f),
+    "math.atan2"(y:"float",x:"float")->"float"=>binary!(atan2,atan2f),
     "math.pow"(x:"float",y:"float")->"float"=>binary!(pow,powf),
     "math.hypot"(x:"float",y:"float")->"float"=>binary!(hypot,hypotf),
     "random.bits"(seed:"int",index:"int")->"int"=>|_,a|Ok(V::Int(sample(int(a,0)?,int(a,1)?))),
