@@ -273,12 +273,15 @@ PrototypeBlock3D
   material  [Field]  text
   collide  [Field]  bool
   steps  [Field]  int
+  open_below  [Field]  bool
   sides  [Field]  int
   thickness  [Field]  float
   opening  [Field]  vec4
   opening_back  [Field]  vec4
   opening_left  [Field]  vec4
   opening_right  [Field]  vec4
+  opening_floor  [Field]  vec4
+  opening_ceiling  [Field]  vec4
   angle  [Field]  float
   radius  [Field]  float
   csg  [Field]  choice

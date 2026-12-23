@@ -653,12 +653,15 @@ A block of the prototype kit. A shape ignores the fields it has no use for.
 | `material` | text | `"putty"` | `slate`, `putty`, `orange`, `red`, `blue` or `glass`. |
 | `collide` | bool | `true` | Whether it gets a static collider. |
 | `steps` | int | `8` | Of stairs. |
+| `open_below` | bool | `false` | Stairs with room below, so a flight can stand over another. Without it they are solid to the ground. |
 | `sides` | int | `32` | Of everything round. |
 | `thickness` | float | `0.3` | Of the walls of an archway, room or corridor, and the height of a pillar's base and capital. |
 | `opening` | vec4 | `(0, 0, 1, 2)` | x, y, width and height of a hole, from the middle of the wall's bottom edge. |
 | `opening_back` | vec4 | `(0, 0, 0, 0)` | The same in the back wall of a room. None without a width. |
 | `opening_left` | vec4 | `(0, 0, 0, 0)` | In its left wall. |
 | `opening_right` | vec4 | `(0, 0, 0, 0)` | In its right wall. |
+| `opening_floor` | vec4 | `(0, 0, 0, 0)` | In its floor. x counts from the middle, and y from the front wall to the back. |
+| `opening_ceiling` | vec4 | `(0, 0, 0, 0)` | In its ceiling, measured as in the floor. |
 | `angle` | float | `90` | How far curved stairs turn, in degrees. |
 | `radius` | float | `1` | Inner radius of curved stairs. |
 | `csg` | none, subtract, union | `none` | What it does to the blocks it overlaps. |

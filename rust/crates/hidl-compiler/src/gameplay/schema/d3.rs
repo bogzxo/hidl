@@ -243,6 +243,12 @@ pub static D3: EngineSchema = EngineSchema {
                 field("material", "text", "\"putty\"", "`slate`, `putty`, `orange`, `red`, `blue` or `glass`."),
                 field("collide", "bool", "true", "Whether it gets a static collider."),
                 field("steps", "int", "8", "Of stairs."),
+                field(
+                    "open_below",
+                    "bool",
+                    "false",
+                    "Stairs with room below, so a flight can stand over another. Without it they are solid to the ground.",
+                ),
                 field("sides", "int", "32", "Of everything round."),
                 field(
                     "thickness",
@@ -259,6 +265,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("opening_back", "vec4", "(0, 0, 0, 0)", "The same in the back wall of a room. None without a width."),
                 field("opening_left", "vec4", "(0, 0, 0, 0)", "In its left wall."),
                 field("opening_right", "vec4", "(0, 0, 0, 0)", "In its right wall."),
+                field(
+                    "opening_floor",
+                    "vec4",
+                    "(0, 0, 0, 0)",
+                    "In its floor. x counts from the middle, and y from the front wall to the back.",
+                ),
+                field("opening_ceiling", "vec4", "(0, 0, 0, 0)", "In its ceiling, measured as in the floor."),
                 field("angle", "float", "90", "How far curved stairs turn, in degrees."),
                 field("radius", "float", "1", "Inner radius of curved stairs."),
                 choice(
