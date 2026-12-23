@@ -278,6 +278,7 @@ pub(crate) fn resolve_file(
         captures: BTreeMap::new(),
         jobs: vec![Job::Visit(file.ast.root)],
         words: None,
+        layout: is_layout(file),
     };
     walk.run();
     out.file_scopes[i] = std::mem::take(&mut walk.top);
@@ -320,6 +321,15 @@ struct Walk<'a, 's> {
     pending: &'a mut BTreeSet<Slot>,
     jobs: Vec<Job>,
     words: Option<BTreeMap<NodeId, crate::gameplay::words::Kind>>,
+    /// Whether the file is a layout.
+    layout: bool,
+}
+
+fn is_layout(file: &File<'_>) -> bool {
+    let nodes = &file.ast.nodes;
+    let headers = nodes[file.ast.root].children.iter().map(|&id| &nodes[id]);
+    let mut headers = headers.filter(|node| node.kind == N::Header);
+    headers.any(|node| node.span.text(file.source).is_some_and(|text| text.starts_with("layout")))
 }
 
 impl Walk<'_, '_> {
@@ -343,18 +353,6 @@ impl Walk<'_, '_> {
         false
     }
 
-    fn is_layout_file(&self) -> bool {
-        self.file.ast.nodes[self.file.ast.root]
-            .children
-            .iter()
-            .any(|&id| {
-                let n = &self.file.ast.nodes[id];
-                n.kind == N::Header
-                    && n.span
-                        .text(self.file.source)
-                        .is_some_and(|t| t.starts_with("layout"))
-            })
-    }
     fn site(&self, span: Span) -> Site {
         Site {
             file: self.index,
@@ -504,7 +502,7 @@ impl Walk<'_, '_> {
         {
             Access::Builtin(t)
         } else if self.file.ast.nodes[node].kind == N::Name
-            && self.is_layout_file()
+            && self.layout
             && let Some(t) = LAYOUT_BUILTINS.iter().copied().find(|&t| t == name)
         {
             Access::Builtin(t)

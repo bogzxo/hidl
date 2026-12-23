@@ -1109,17 +1109,21 @@ impl Body<'_, '_, '_> {
         let scope = if slot.frame != self.id.0 as usize {
             f.span
         } else {
-            self.file
-                .ast
-                .nodes
-                .iter()
-                .filter(|n| {
-                    matches!(n.kind, N::Block | N::For | N::Arm)
-                        && n.span.start <= b.site.span.start
-                        && n.span.end >= b.site.span.end
-                })
-                .min_by_key(|n| n.span.end - n.span.start)
-                .map_or(f.span, |n| n.span)
+            // Down from the function to the innermost block around it.
+            let nodes = &self.file.ast.nodes;
+            let around = |id: &NodeId| {
+                let span = nodes[*id].span;
+                span.start <= b.site.span.start && span.end >= b.site.span.end
+            };
+            let mut at = self.cx.res.frames.get(slot.frame).map(|frame| frame.owner);
+            let mut scope = f.span;
+            while let Some(id) = at {
+                if matches!(nodes[id].kind, N::Block | N::For | N::Arm) {
+                    scope = nodes[id].span;
+                }
+                at = nodes[id].children.iter().copied().find(around);
+            }
+            scope
         };
         self.cx
             .symbols
