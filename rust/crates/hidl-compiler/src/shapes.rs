@@ -1,7 +1,7 @@
 //! Static shape layouts and construction plans. Expressions are lowered by
 //! the ordinary SSA builder. This pass never evaluates source code.
 use crate::{Diagnostic, File, Resolution, Site, names};
-use hidl_syntax::{NodeId, NodeKind as N, ParseOptions, Span, TokenKind as K, parse};
+use hidl_syntax::{NodeId, NodeKind as N, Span, TokenKind as K};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -125,20 +125,14 @@ fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
     }
     deps
 }
-fn declare(
-    f: &File<'_>,
-    file: usize,
-    id: NodeId,
-    full: &hidl_syntax::Ast,
-    errors: &mut Vec<Diagnostic>,
-) -> Shape {
+fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) -> Shape {
     let n = &f.ast.nodes[id];
     let span = n.name.unwrap();
     let mut shape = Shape {
         name: span.text(f.source).unwrap().into(),
         module: f.path.clone(),
         site: Site { file, span },
-        documentation: full.documentation(id, f.source),
+        documentation: f.ast.documentation(id, f.source),
         fields: vec![],
         open: false,
         complex: false,
@@ -172,7 +166,7 @@ fn declare(
             name,
             site,
             ty: String::new(),
-            documentation: full.documentation(child, f.source),
+            documentation: f.ast.documentation(child, f.source),
             primary: false,
             range: None,
             default: None,
@@ -537,21 +531,11 @@ pub fn analyze(res: &Resolution<'_>) -> Analysis {
     let mut names = BTreeMap::new();
     for (file, f) in res.files.iter().enumerate() {
         let ast = &f.ast;
-        let mut full = None;
         for &id in &ast.nodes[ast.root].children {
             if ast.nodes[id].kind != N::Shape || ast.nodes[id].name.is_none() {
                 continue;
             }
-            let docs = full.get_or_insert_with(|| {
-                parse(
-                    f.source,
-                    ParseOptions {
-                        retain_trivia: true,
-                    },
-                )
-                .ast
-            });
-            let shape = declare(f, file, id, docs, &mut a.errors);
+            let shape = declare(f, file, id, &mut a.errors);
             for field in &shape.fields {
                 if let Some(default) = field.default {
                     a.errors.extend(literal_check(f, file, field, default));

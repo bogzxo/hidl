@@ -291,3 +291,72 @@ fn no_crash_on_recovered_sources() {
         let _ = pair(&[file("m", &source[..i])], &[]);
     }
 }
+
+/// What an editor asks for after each letter, in a made game with thousands of scripts.
+#[test]
+#[ignore = "a measurement"]
+fn what_a_letter_costs() {
+    use std::{collections::BTreeMap, time::Instant};
+    let count: usize = std::env::var("FILES").map_or(3000, |n| n.parse().unwrap());
+    let paths: Vec<_> = (0..count)
+        .map(|i| format!("scripts/area_{}/thing_{i}.hor", i / 50))
+        .collect();
+    let texts: Vec<_> = (0..count)
+        .map(|i| {
+            let ways: String = (0..12)
+                .map(|w| format!("    func way{w}(by: int): int {{\n        let a = by * {w};\n        if (a > 3) {{ return a; }}\n        return this.health;\n    }}\n"))
+                .collect();
+            let next = (i + 1) % count;
+            format!("namespace Speed;\n\nclass Thing{i} {{\npublic:\n    /// Left.\n    var health: int = 3;\n    func meet(other: Thing{next}): int {{\n        return other.health + this.health;\n    }}\n{ways}}}\n\n/// What it is given.\nshape Gift{i} {{\n    /// How many.\n    count: int = {i},\n    next: Gift{next}? = null,\n}}\n")
+        })
+        .collect();
+    let modules: Vec<_> = paths
+        .iter()
+        .zip(&texts)
+        .map(|(path, source)| Module { path, source })
+        .collect();
+    let manifest = Module {
+        path: "project.hor",
+        source: "project {\n    name: \"Speed\",\n    namespace: Speed,\n    version: 0.1.0,\n}\n",
+    };
+    let parsed: BTreeMap<_, _> = modules
+        .iter()
+        .map(|m| {
+            (
+                format!("Speed/{}", m.path),
+                hidl_syntax::parse(m.source, Default::default()),
+            )
+        })
+        .collect();
+    let mut times = [const { Vec::new() }; 4];
+    for _ in 0..std::env::var("TIMES").map_or(7, |n| n.parse().unwrap()) {
+        let start = Instant::now();
+        let res = resolve_packages_cached(
+            &[Package {
+                manifest,
+                modules: &modules,
+            }],
+            |p| parsed.get(p),
+        )
+        .unwrap();
+        times[0].push(start.elapsed());
+        assert!(res.errors.is_empty(), "{:?}", res.errors[0]);
+        let start = Instant::now();
+        let checked = hidl_compiler::shapes::analyze(&res);
+        times[1].push(start.elapsed());
+        assert!(checked.errors.is_empty());
+        let start = Instant::now();
+        assert!(hidl_compiler::isolation::check(&res).is_empty());
+        times[2].push(start.elapsed());
+        let start = Instant::now();
+        drop((checked, res));
+        times[3].push(start.elapsed());
+    }
+    for (name, times) in ["resolve", "shapes", "isolation", "drop"]
+        .into_iter()
+        .zip(&mut times)
+    {
+        times.sort();
+        println!("{name:10} {:?}", times[times.len() / 2]);
+    }
+}

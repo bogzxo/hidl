@@ -13,6 +13,8 @@ mod graph;
 pub mod isolation;
 pub mod mir;
 mod names;
+mod scopes;
+pub use scopes::FileScope;
 pub mod oop;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
 pub mod packages;
@@ -40,7 +42,7 @@ pub struct Module<'a> {
 pub struct File<'a> {
     pub path: String,
     pub source: &'a str,
-    pub ast: Ast,
+    pub ast: std::sync::Arc<Ast>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +165,7 @@ pub struct Import {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Resolution<'a> {
     /// Complete file-level lookup after precedence, visibility and ambiguity checks.
-    pub file_scopes: Vec<BTreeMap<String, Slot>>,
+    pub file_scopes: Vec<FileScope>,
     /// Present only for manifest-driven package resolution.
     pub project: Option<packages::Project>,
     pub files: Vec<File<'a>>,
@@ -366,7 +368,7 @@ fn prepare<'a, 'p>(
         globals.push(names::globals(i, f, &mut frames[i], &mut errors));
     }
     let out = Resolution {
-        file_scopes: vec![Scope::new(); files.len()],
+        file_scopes: vec![FileScope::default(); files.len()],
         files,
         frames,
         errors,

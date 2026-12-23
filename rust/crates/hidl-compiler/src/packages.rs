@@ -1,6 +1,8 @@
 use super::*;
+use crate::scopes::Names;
 use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 pub(crate) mod manifest;
 mod visibility;
@@ -31,7 +33,6 @@ pub struct Project {
 #[derive(Default)]
 pub(crate) struct Lookups {
     pub partial: BTreeMap<NodeId, Scope>,
-    pub inaccessible: BTreeMap<String, Diagnostic>,
     pub qualified: BTreeMap<NodeId, Qualified>,
 }
 
@@ -143,8 +144,9 @@ fn resolve_packages_inner<'a, 'p>(
     }
     visibility::register(&mut out, &mut project, &mut tree, &globals);
     let mut scopes = vec![];
+    let mut shared = Shared::default();
     for (file, local) in globals.iter().enumerate() {
-        scopes.push(link(&mut out, &project, &tree, file, local));
+        scopes.push(link(&mut out, &project, &tree, &mut shared, file, local));
     }
     // A separate member scope keeps bare references valid across partial files.
     // These slots are never added to the namespace's exports.
@@ -187,8 +189,7 @@ fn resolve_packages_inner<'a, 'p>(
     Ok(finish(out))
 }
 
-fn denied(out: &Resolution<'_>, site: Site, slot: Slot) -> Diagnostic {
-    let b = out.binding(slot);
+pub(crate) fn denied(site: Site, b: &Binding) -> Diagnostic {
     let mut err = site.error("R002", format!("Inaccessible declaration '{}'", b.name));
     err.related.push(b.site);
     err
@@ -202,36 +203,67 @@ fn accessible(p: &Project, file: usize, slot: Slot) -> bool {
     }
 }
 
-type Choices = BTreeMap<String, BTreeSet<Slot>>;
+/// What the files of one package have in common.
+#[derive(Default)]
+struct Shared<'t> {
+    /// By namespace and package.
+    names: BTreeMap<(&'t str, &'t str), Arc<Names>>,
+    /// By package, the paths of all namespaces it sees, and of what is around them.
+    prefixes: BTreeMap<&'t str, BTreeSet<&'t str>>,
+}
 
-fn link(
+impl<'t> Shared<'t> {
+    fn names(
+        &mut self,
+        p: &Project,
+        package: &'t str,
+        path: &'t str,
+        ns: &Namespace,
+    ) -> Arc<Names> {
+        let sees = |slot: &Slot| match p.visibility[slot] {
+            Visibility::Private => false,
+            Visibility::Internal => p.packages[slot.frame] == package,
+            Visibility::Public => true,
+        };
+        let names = self.names.entry((path, package)).or_insert_with(|| {
+            let (visible, hidden) = ns
+                .names
+                .iter()
+                .map(|(name, &slot)| (name.clone(), slot))
+                .partition(|(_, s)| sees(s));
+            Arc::new(Names { visible, hidden })
+        });
+        names.clone()
+    }
+}
+
+fn link<'t>(
     out: &mut Resolution<'_>,
-    p: &Project,
-    tree: &Tree,
+    p: &'t Project,
+    tree: &'t Tree,
+    shared: &mut Shared<'t>,
     file: usize,
     local: &Scope,
 ) -> graph::LinkedScope {
     let f = &out.files[file];
-    let manifest = &p.manifests[&p.packages[file]];
+    let package = p.packages[file].as_str();
+    let manifest = &p.manifests[package];
     let visible = |ns: &&Namespace| {
         ns.files.first().is_some_and(|&i| {
-            p.packages[file] == p.packages[i] || manifest.dependencies.contains_key(&p.packages[i])
+            p.packages[i] == package || manifest.dependencies.contains_key(&p.packages[i])
         })
     };
-    let mut pkg = Lookups::default();
-    let mut scope = Scope::new();
+    let own = &tree[&p.namespaces[file]];
+    let mut scope = FileScope {
+        // Partial declarations use a single canonical identity in every part.
+        own: local
+            .iter()
+            .map(|(name, &slot)| (name.clone(), own.names.get(name).copied().unwrap_or(slot)))
+            .collect(),
+        namespace: Some(shared.names(p, package, &p.namespaces[file], own)),
+        ..FileScope::default()
+    };
     let mut invalid = BTreeSet::new();
-    let mut explicit = Choices::new();
-    let mut wildcard = Choices::new();
-    let mut current = Choices::new();
-    let mut hidden = Scope::new();
-    for (name, &slot) in &tree[&p.namespaces[file]].names {
-        if accessible(p, file, slot) {
-            current.entry(name.clone()).or_default().insert(slot);
-        } else {
-            hidden.insert(name.clone(), slot);
-        }
-    }
     for &id in &f.ast.nodes[f.ast.root].children {
         let n = &f.ast.nodes[id];
         if n.kind != N::Using {
@@ -243,7 +275,7 @@ fn link(
         let span = f.ast.nodes[child].span;
         let path = shapes::spelling(f, span);
         let site = Site { file, span };
-        let Some(ns) = tree.get(&path).filter(visible) else {
+        let Some((path, ns)) = tree.get_key_value(&path).filter(|(_, ns)| visible(ns)) else {
             out.errors.push(names::unknown(
                 site,
                 &path,
@@ -254,13 +286,7 @@ fn link(
             continue;
         };
         if n.children.len() == 1 {
-            for (name, &slot) in &ns.names {
-                if accessible(p, file, slot) {
-                    wildcard.entry(name.clone()).or_default().insert(slot);
-                } else {
-                    hidden.insert(name.clone(), slot);
-                }
-            }
+            scope.used.push(shared.names(p, package, path, ns));
             for &target in &ns.files {
                 if target != file {
                     out.imports.push(Import {
@@ -277,7 +303,7 @@ fn link(
                 let at = Site { file, span };
                 match ns.names.get(name) {
                     Some(&slot) if accessible(p, file, slot) => {
-                        explicit.entry(name.into()).or_default().insert(slot);
+                        scope.selected.entry(name.into()).or_default().insert(slot);
                         if slot.frame != file {
                             out.imports.push(Import {
                                 site: at,
@@ -289,7 +315,7 @@ fn link(
                     other => {
                         invalid.insert(name.to_owned());
                         out.errors.push(if let Some(&s) = other {
-                            denied(out, at, s)
+                            denied(at, out.binding(s))
                         } else {
                             names::unknown(at, name, ns.names.keys().map(String::as_str))
                         });
@@ -298,44 +324,14 @@ fn link(
             }
         }
     }
-    for (key, target) in hidden {
-        if !invalid.contains(&key) {
-            pkg.inaccessible
-                .insert(key, denied(out, out.binding(target).site, target));
-        }
-    }
-    for level in [wildcard, explicit, current] {
-        for (name, slots) in level {
-            if slots.len() == 1 {
-                pkg.inaccessible.remove(&name);
-                scope.insert(name, *slots.first().unwrap());
-            } else {
-                scope.remove(&name);
-                let related: Vec<_> = slots.iter().map(|&s| out.binding(s).site).collect();
-                let mut e = related[0].error("R001", format!("Ambiguous name '{name}'"));
-                e.related = related;
-                pkg.inaccessible.insert(name, e);
-            }
-        }
-    }
-    for (name, &slot) in local {
-        // Partial declarations use a single canonical identity in every part.
-        scope.insert(
-            name.clone(),
-            tree[&p.namespaces[file]]
-                .names
-                .get(name)
-                .copied()
-                .unwrap_or(slot),
-        );
-    }
-    let mut prefixes = BTreeSet::new();
-    for (path, ns) in tree {
-        if visible(&ns) {
-            prefixes.extend(ancestors(path));
-        }
-    }
-    qualify(out, p, file, tree, &prefixes, &mut pkg);
+    let prefixes = shared.prefixes.entry(package).or_insert_with(|| {
+        tree.iter()
+            .filter(|(_, ns)| visible(ns))
+            .flat_map(|(path, _)| ancestors(path))
+            .collect()
+    });
+    let mut pkg = Lookups::default();
+    qualify(out, p, file, tree, prefixes, &mut pkg);
     graph::LinkedScope {
         names: scope,
         invalid,
@@ -381,7 +377,7 @@ fn qualify(
                     let at = Site { file, span: part };
                     let result = match ns.and_then(|s| s.names.get(key)) {
                         Some(&slot) if accessible(p, file, slot) => Ok(slot),
-                        Some(&slot) => Err(denied(out, at, slot)),
+                        Some(&slot) => Err(denied(at, out.binding(slot))),
                         None => Err(names::unknown(
                             at,
                             key,

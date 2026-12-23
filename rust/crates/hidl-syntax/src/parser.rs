@@ -76,13 +76,13 @@ pub fn parse(src: &str, lexed: Lexed, trivia: bool) -> ParseResult {
     p.errors.sort_by_key(|d| (d.span.start, d.code));
     let Parser { errors, nodes, .. } = p;
     ParseResult {
-        ast: Ast {
+        ast: std::sync::Arc::new(Ast {
             root,
             nodes,
             tokens: lexed.tokens,
             source: src.into(),
             clean: errors.is_empty(),
-        },
+        }),
         errors,
     }
 }

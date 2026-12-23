@@ -7,7 +7,7 @@ const FULL: ParseOptions = ParseOptions {
 fn clean(src: &str) -> Ast {
     let result = parse(src, FULL);
     assert!(result.errors.is_empty(), "{src:?} {:?}", result.errors);
-    result.ast
+    std::sync::Arc::unwrap_or_clone(result.ast)
 }
 
 #[test]

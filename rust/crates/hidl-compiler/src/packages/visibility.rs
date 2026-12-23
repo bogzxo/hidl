@@ -129,7 +129,56 @@ pub(super) fn register(
     }
 }
 
-type Targets = BTreeMap<(usize, NodeId), Slot>;
+/// What each node of each file refers to.
+struct Targets(Vec<Vec<(NodeId, Slot)>>);
+
+impl Targets {
+    fn new(out: &Resolution<'_>) -> Self {
+        let mut files = vec![vec![]; out.files.len()];
+        for r in &out.references {
+            if let Some(slot) = out.target(r) {
+                files[r.site.file].push((r.node, slot));
+            }
+        }
+        for file in &mut files {
+            // Of two for the same node the later one counts.
+            file.reverse();
+            file.sort_by_key(|&(node, _)| node);
+            file.dedup_by_key(|&mut (node, _)| node);
+        }
+        Self(files)
+    }
+    fn get(&self, file: usize, node: NodeId) -> Option<Slot> {
+        let file = &self.0[file];
+        file.binary_search_by_key(&node, |&(node, _)| node)
+            .ok()
+            .map(|i| file[i].1)
+    }
+}
+
+/// A value for some of the slots of all frames.
+struct BySlot {
+    first: Vec<usize>,
+    values: Vec<Option<Slot>>,
+}
+
+impl BySlot {
+    fn new(frames: &[Frame]) -> Self {
+        let mut count = 0;
+        let mut first = Vec::with_capacity(frames.len());
+        for frame in frames {
+            first.push(count);
+            count += frame.slots.len();
+        }
+        Self {
+            first,
+            values: vec![None; count],
+        }
+    }
+    fn at(&mut self, slot: Slot) -> &mut Option<Slot> {
+        &mut self.values[self.first[slot.frame] + slot.index]
+    }
+}
 
 fn signature(
     out: &Resolution<'_>,
@@ -146,7 +195,7 @@ fn signature(
             match nodes[c].kind {
                 N::Type | N::Parameter | N::TypeParameter => todo.push(c),
                 N::Path if nodes[i].kind == N::Type => {
-                    if let Some(&slot) = targets.get(&(file, c))
+                    if let Some(slot) = targets.get(file, c)
                         && p.visibility
                             .get(&slot)
                             .is_some_and(|&v| v != Visibility::Public)
@@ -191,18 +240,14 @@ fn check_access(
 }
 
 pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
-    let targets: Targets = out
-        .references
-        .iter()
-        .filter_map(|r| out.target(r).map(|s| ((r.site.file, r.node), s)))
-        .collect();
+    let targets = Targets::new(out);
     let mut errors = vec![];
-    let mut owners = BTreeMap::new();
+    let mut owners = vec![vec![]; out.files.len()];
     for (&owner, parts) in &p.parts {
         for &slot in parts {
             let id = out.binding(slot).node;
             if p.members.contains_key(&owner) {
-                owners.insert((slot.frame, id), owner);
+                owners[slot.frame].push((id, owner));
             }
             if p.visibility[&slot] == Visibility::Public {
                 signature(out, p, &targets, slot.frame, id, &mut errors);
@@ -219,14 +264,15 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
             }
         }
     }
-    let mut declared = BTreeMap::new();
-    let mut aliases = BTreeMap::new();
+    let mut declared = BySlot::new(&out.frames);
+    let mut aliases = BySlot::new(&out.frames);
+    let mut aliased = vec![];
     for (frame, scope) in out.frames.iter().enumerate() {
         let nodes = &out.files[scope.file].ast.nodes;
         for (index, b) in scope.slots.iter().enumerate() {
             let slot = Slot { frame, index };
-            if p.members.contains_key(&slot) {
-                declared.insert(slot, slot);
+            if frame < out.files.len() && p.members.contains_key(&slot) {
+                *declared.at(slot) = Some(slot);
                 continue;
             }
             let n = &nodes[b.node];
@@ -236,9 +282,9 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
                 .map(|&i| &nodes[i])
                 .find(|n| n.kind == N::Type)
                 && let Some(&path) = ty.children.first()
-                && let Some(&s) = targets.get(&(scope.file, path))
+                && let Some(s) = targets.get(scope.file, path)
             {
-                declared.insert(slot, s);
+                *declared.at(slot) = Some(s);
             } else if names::variable(n.kind)
                 && let Some(&expr) = n.children.last()
             {
@@ -248,41 +294,49 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
                 {
                     value = nodes[value].children[0];
                 }
-                if let Some(&s) = targets.get(&(scope.file, value)) {
-                    aliases.insert(slot, s);
+                if let Some(s) = targets.get(scope.file, value) {
+                    *aliases.at(slot) = Some(s);
+                    aliased.push(slot);
                 }
             }
         }
     }
     // Follow aliases once per binding. Cycles have no inferred receiver.
-    while let Some((slot, target)) = aliases.pop_first() {
+    for slot in aliased {
+        let Some(mut end) = aliases.at(slot).take() else {
+            continue;
+        };
         let mut path = vec![slot];
-        let mut end = target;
-        while let Some(s) = aliases.remove(&end) {
+        while let Some(s) = aliases.at(end).take() {
             path.push(end);
             end = s;
         }
-        if let Some(&ty) = declared.get(&end) {
+        if let ty @ Some(_) = *declared.at(end) {
             for s in path {
-                declared.insert(s, ty);
+                *declared.at(s) = ty;
             }
         }
     }
     for (file, f) in out.files.iter().enumerate() {
         let nodes = &f.ast.nodes;
         let mut enclosing = vec![None; nodes.len()];
+        owners[file].sort_unstable();
         for (id, n) in nodes.iter().enumerate().rev() {
-            let owner = owners.get(&(file, id)).copied().or(enclosing[id]);
+            let own = owners[file]
+                .pop_if(|&mut (node, _)| node == id)
+                .map(|(_, owner)| owner);
+            let owner = own.or(enclosing[id]);
             for &c in &n.children {
                 enclosing[c] = owner;
             }
         }
         let mut types = vec![None; nodes.len()];
+        let mut known = targets.0[file].iter().peekable();
         for (id, n) in nodes.iter().enumerate() {
-            types[id] = targets
-                .get(&(file, id))
-                .and_then(|s| declared.get(s))
-                .copied();
+            let target = known
+                .next_if(|&&(node, _)| node == id)
+                .map(|&(_, slot)| slot);
+            types[id] = target.and_then(|slot| *declared.at(slot));
             if n.kind == N::Name && n.span.text(f.source) == Some("this") {
                 types[id] = enclosing[id];
             }
@@ -330,7 +384,7 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
                     }
                 }
             }
-            if n.kind != N::Member || targets.contains_key(&(file, id)) {
+            if n.kind != N::Member || target.is_some() {
                 continue;
             }
             let Some(owner) = types[n.children[0]] else {
@@ -358,7 +412,7 @@ pub(super) fn check(out: &mut Resolution<'_>, p: &Project) {
                 .find(|n| n.kind == N::Type)
                 && let Some(&path) = ty.children.first()
             {
-                types[id] = targets.get(&(member.site.file, path)).copied();
+                types[id] = targets.get(member.site.file, path);
             }
         }
     }

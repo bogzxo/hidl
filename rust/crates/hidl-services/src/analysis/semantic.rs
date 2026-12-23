@@ -15,13 +15,10 @@ pub(super) struct Symbol {
 }
 #[salsa::tracked(returns(ref))]
 fn with_docs(db: &dyn Db, file: Source) -> Ast {
-    hidl_syntax::parse(
-        file.text(db),
-        hidl_syntax::ParseOptions {
-            retain_trivia: true,
-        },
-    )
-    .ast
+    let options = hidl_syntax::ParseOptions {
+        retain_trivia: true,
+    };
+    std::sync::Arc::unwrap_or_clone(hidl_syntax::parse(file.text(db), options).ast)
 }
 
 /// The comment in front of the declaration whose name is at `name`, and what it is set to there.
@@ -187,8 +184,8 @@ pub(super) fn extract(
         )
     };
     let ast = &res.files[index].ast;
-    for (name, &s) in &res.file_scopes[index] {
-        model.globals.insert(name.clone(), symbol(s));
+    for (name, s) in res.file_scopes[index].iter() {
+        model.globals.insert(name.to_owned(), symbol(s));
     }
     let mut scopes = vec![ast.nodes[ast.root].span; ast.nodes.len()];
     for (id, n) in ast.nodes.iter().enumerate().rev() {
@@ -310,7 +307,10 @@ pub(super) fn extract(
     }
     // Consult C2's declaration identities before assembling member lists. A
     // private declaration in a different file must never leak by simple name.
-    let mut owners = res.file_scopes[index].clone();
+    let mut owners: BTreeMap<_, _> = res.file_scopes[index]
+        .iter()
+        .map(|(name, slot)| (name.to_owned(), slot))
+        .collect();
     for r in res.references.iter().filter(|r| r.site.file == index) {
         if let Some(slot) = res.target(r)
             && let Some(path) = ast.nodes[r.node].span.text(ast.source())
