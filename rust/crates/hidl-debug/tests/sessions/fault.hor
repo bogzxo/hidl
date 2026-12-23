@@ -1,0 +1,22 @@
+var seen = 0;
+func pick(list: list<int>, at: int): int {
+  seen += 1;
+  return list[at];
+}
+func deep(list: list<int>, n: int): int {
+  if (n == 0) {
+    return pick(list, 5);
+  }
+  let r = deep(list, n - 1);
+  return r + 1;
+}
+func main(): int {
+  let row: list<int> = [1, 2, 3];
+  var s = 0;
+  for (i in 0..3) {
+    s += pick(row, i);
+  }
+  println("before");
+  s += deep(row, 4);
+  return s;
+}

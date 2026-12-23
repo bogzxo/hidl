@@ -4,7 +4,7 @@ mod concurrency;
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
-pub use counters::LineCount;
+pub use counters::{LineCount, block_offsets};
 #[cfg(feature = "bindings")]
 pub mod checkpoint;
 #[cfg(feature = "bindings")]
@@ -465,17 +465,18 @@ impl Vm {
     }
     /// Replaces the value of a module global slot (used by DAP `setVariable`).
     pub fn set_global(&mut self, id: Global, value: Value) -> Host<()> {
-        self.program
-            .mir()
-            .globals
-            .get(id)
-            .ok_or(Trap::OutOfBounds)?;
+        let globals = &self.program.mir().globals;
+        let mutable = globals.get(id).ok_or(Trap::OutOfBounds)?.mutable;
         self.heap.validate(&value)?;
         let slot = self
             .globals
             .get_mut(self.program.global_slot(id))
             .ok_or(Trap::OutOfBounds)?;
         *slot = Some(value);
+        if !mutable {
+            // Compiled code took its first value for the only one.
+            self.remove_native();
+        }
         Ok(())
     }
     #[inline]
@@ -1035,10 +1036,7 @@ impl Vm {
         if let Some(h) = self.functions[slot as usize] {
             return Ok(Value::Closure(h));
         }
-        let h = self.heap.alloc_closure(ClosureData {
-            function: slot,
-            captures: vec![],
-        })?;
+        let h = self.heap.name_function(slot)?;
         self.functions[slot as usize] = Some(h);
         Ok(Value::Closure(h))
     }

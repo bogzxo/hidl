@@ -69,7 +69,16 @@ impl<'a> ModuleCtx<'a> {
 /// Return the canonical pass list for `profile`.
 pub fn pipeline(profile: Profile) -> &'static [Pass] {
     match profile {
-        Profile::Debug => &[Pass::LiteralFold, Pass::DeadCode],
+        // Nothing that moves or removes what the script does, or that relies on
+        // a variable keeping its value. The three in the middle write down what
+        // the compiler knows about one instruction, which compiled code needs.
+        Profile::Debug => &[
+            Pass::LiteralFold,
+            Pass::ShapeLowering,
+            Pass::Guards,
+            Pass::DirectHostCalls,
+            Pass::DeadCode,
+        ],
         Profile::Dev | Profile::Release => &[
             Pass::LiteralFold,
             Pass::TypeAndConstInference,

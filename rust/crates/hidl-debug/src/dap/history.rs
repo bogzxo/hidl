@@ -41,6 +41,8 @@ pub(crate) struct Mark {
     pub(crate) reason: String,
     /// Frame depth at the boundary, so a reverse step over skips callees.
     pub(crate) depth: usize,
+    /// The file and line there.
+    pub(crate) line: Option<(usize, usize)>,
 }
 
 /// A time-travel request the host performs at a safe point, because the
@@ -90,23 +92,25 @@ impl Adapter {
     /// for this entry and says why.
     pub(super) fn begin_entry(&mut self, call: Call) {
         self.waiting = None;
+        self.pending = None;
         self.worker_lines.clear();
+        self.worker_costs.clear();
         self.target.vm.set_worker_hit_counting(true);
         self.step = 0;
+        self.furthest = 0;
         self.forked = false;
-        self.trace.clear();
-        self.allocs.clear();
-        self.marks.clear();
+        self.scratch = None;
+        self.last = None;
+        self.stops.begin();
         self.completed = None;
         self.fault_step = None;
         self.end_step = None;
-        self.alloc_mark = self.vm().heap().allocations();
-        self.costs.begin(match &call {
-            Call::Function(id, _) => Some(*id),
+        self.called = match &call {
+            Call::Function(id, _) => Some(id.0),
             _ => None,
-        });
+        };
         let hits = self
-            .breaks
+            .stops.breaks
             .values()
             .flatten()
             .map(|bp| (bp.id, bp.hits))
@@ -135,11 +139,15 @@ impl Adapter {
                 None
             }
         };
+        if self.origin.is_none() {
+            self.stops.record = Some(record::Record::new(&self.target.vm));
+        }
     }
 
     /// A VM at the start of the current entry, and the call that starts it.
-    fn restore_origin(&mut self) -> Result<(Vm, Call)> {
-        let origin = self.origin.as_ref().ok_or("no entry snapshot")?;
+    pub(super) fn restore_origin(&mut self) -> Result<(Vm, Call)> {
+        let origin = self.origin.as_ref().or(self.last.as_ref());
+        let origin = origin.ok_or("no entry snapshot")?;
         match &origin.snapshot {
             Snapshot::Checkpoint(c) => Ok((c.restore().map_err(|e| e.to_string())?, origin.call.clone())),
             Snapshot::Fresh => {
@@ -155,25 +163,6 @@ impl Adapter {
                 };
                 Ok((t.vm, call))
             }
-        }
-    }
-
-    pub(super) fn record_mark(&mut self, reason: &str) -> bool {
-        let step = self.step;
-        let depth = self.previous.map_or(usize::MAX, |p| p.depth);
-        match &mut self.scan {
-            Some(marks) => {
-                marks.push(Mark {
-                    step,
-                    reason: reason.to_owned(),
-                    depth,
-                });
-                if matches!(reason, "end" | "exception") {
-                    self.running = None;
-                }
-                true
-            }
-            None => false,
         }
     }
 
@@ -194,44 +183,57 @@ impl Adapter {
         None
     }
 
-    /// Restore the origin and re-execute until boundary `until`, with
-    /// events suppressed. Returns the stop marks seen on the way.
-    pub(super) fn replay_to(&mut self, until: u64) -> Result<Vec<Mark>> {
-        self.replay_probe(until, &mut |_| {})
+    /// The entry is over, or the machine is another one. What it did can
+    /// still be told until the next one starts.
+    pub(super) fn leave_entry(&mut self) {
+        self.last = self.origin.take();
+        self.pending = None;
+        self.step = 0;
     }
 
-    /// [`Adapter::replay_to`], calling `probe` after every boundary.
-    fn replay_probe(&mut self, until: u64, probe: &mut dyn FnMut(&Adapter)) -> Result<Vec<Mark>> {
+    /// Restore the origin and re-execute until boundary `until`, with
+    /// events suppressed, and be there as the forward run was.
+    pub(super) fn replay_to(&mut self, until: u64) -> Result<()> {
+        self.replay(until - 1, until, None).map(|_| ())
+    }
+
+    /// Re-execute until boundary `until`. Up to boundary `lead` this runs like a
+    /// session that is not stopping anywhere, and tells the last breakpoint it
+    /// came by. Behind that it goes line by line and tells every one. `probe`
+    /// looks at each boundary, from the first on.
+    fn replay(
+        &mut self,
+        lead: u64,
+        until: u64,
+        probe: Option<&mut dyn FnMut(&Adapter)>,
+    ) -> Result<Vec<Mark>> {
         // Show what the forward run printed; a replay's reprints are dropped.
         self.drain_output();
         self.harvest_workers();
-        let (vm, call) = self.restore_origin()?;
+        let (mut vm, call) = self.restore_origin()?;
         let hits = self.origin.as_ref().map(|o| o.hits.clone()).unwrap_or_default();
+        vm.take_native(&mut self.target.vm);
         self.target.vm = vm;
         self.target.vm.set_worker_hit_counting(true);
         // The replay runs the workers again; keeping the counts would double them.
         self.target.vm.reset_worker_telemetry();
         self.waiting = None;
-        self.alloc_mark = self.vm().heap().allocations();
+        self.pending = None;
         self.refs.clear();
-        self.previous = None;
-        self.literals.get_mut().clear();
-        for bp in self.breaks.values_mut().flatten() {
+        self.stops.literals.get_mut().clear();
+        // It can run again, so there is no need to follow it.
+        self.stops.record = None;
+        for bp in self.stops.breaks.values_mut().flatten() {
             bp.hits = hits.get(&bp.id).copied().unwrap_or(0);
         }
-        for i in 0..self.watches.len() {
-            let value = self.fetch(&self.watches[i].target);
-            self.watches[i].previous = value;
-        }
-        let events = self.events.len();
         self.step = 0;
-        self.scan = Some(vec![]);
-        self.running = Some(Run::In);
-        let outcome = self.drive(call, until, probe);
+        self.stops.quiet = true;
+        self.stops.passed.clear();
+        let outcome = self.drive(&call, lead, until, probe);
         let _ = self.target.vm.take_output();
-        self.running = None;
-        self.events.truncate(events);
-        let marks = self.scan.take().unwrap_or_default();
+        self.stops.running = None;
+        self.stops.quiet = false;
+        let marks = std::mem::take(&mut self.stops.passed);
         outcome?;
         if self.step != until {
             return Err(format!(
@@ -242,30 +244,57 @@ impl Adapter {
         Ok(marks)
     }
 
-    fn drive(&mut self, call: Call, until: u64, probe: &mut dyn FnMut(&Adapter)) -> Result<()> {
+    /// Data breakpoints compare with what is there now.
+    pub(super) fn refresh_watches(&mut self) {
+        for w in &mut self.stops.watches {
+            w.previous = inspect::fetch(&self.target.vm, &w.target);
+        }
+    }
+
+    fn drive(
+        &mut self,
+        call: &Call,
+        lead: u64,
+        until: u64,
+        probe: Option<&mut dyn FnMut(&Adapter)>,
+    ) -> Result<()> {
         self.target.vm.debug_arm().map_err(|e| e.to_string())?;
-        let vm = &mut self.target.vm;
-        let result = match &call {
-            Call::Initialize => vm.initialize(),
-            Call::Function(id, args) => vm.call(*id, args),
-            Call::Closure(h, args) => vm.call_closure(*h, args),
-        };
-        self.boundary(result);
-        probe(self);
-        while self.step < until {
-            let done = self
-                .scan
-                .as_ref()
-                .and_then(|m| m.last())
-                .is_some_and(|m| matches!(m.reason.as_str(), "end" | "exception"));
-            if done || self.running.is_none() || self.step >= REPLAY_LIMIT {
-                break;
+        if lead == 0 {
+            self.refresh_watches();
+            self.stops.running = Some(Run::In);
+            self.enter(call, Some(0));
+        } else {
+            // What they watch is compared again where it matters.
+            let watches = std::mem::take(&mut self.stops.watches);
+            self.stops.running = Some(Run::Continue);
+            self.enter(call, Some(lead - 1));
+            let reached = self.reach(lead, None);
+            self.stops.watches = watches;
+            reached?;
+            self.refresh_watches();
+            if self.stops.running.is_some() {
+                self.stops.running = Some(Run::In);
             }
-            self.advance();
+        }
+        self.reach(until, probe)
+    }
+    /// Run on to boundary `until`, or the end.
+    fn reach(&mut self, until: u64, mut probe: Option<&mut dyn FnMut(&Adapter)>) -> Result<()> {
+        if let Some(probe) = &mut probe {
+            probe(self);
+        }
+        while self.step < until && self.stops.running.is_some() {
+            match &mut probe {
+                None => self.go(Some(until - self.step)),
+                Some(_) if self.step >= REPLAY_LIMIT => break,
+                Some(probe) => {
+                    self.go(Some(1));
+                    probe(self);
+                }
+            }
             if self.waiting.is_some() && !self.wait_briefly() {
                 return Err("re-execution is still waiting on a thread func task".into());
             }
-            probe(self);
         }
         Ok(())
     }
@@ -285,37 +314,15 @@ impl Adapter {
             return Err(format!("reverse execution unavailable: {why}"));
         }
         let current = self.step;
-        let marks = self.replay_to(current)?;
-        let mut earlier = marks.iter().filter(|m| m.step < current);
-        // Step back by source line: skip boundaries on the line (and
-        // frame depth) already shown, which would look like a no-op.
-        let here = (self.step as usize)
-            .checked_sub(1)
-            .and_then(|i| self.trace.get(i))
-            .and_then(|&p| unpack(p))
-            .map(|(f, l, _)| (f, l));
-        let line_of = |step: u64| {
-            (step as usize)
-                .checked_sub(1)
-                .and_then(|i| self.trace.get(i))
-                .and_then(|&p| unpack(p))
-                .map(|(f, l, _)| (f, l))
-        };
-        // Reverse `next`: land in this frame or a caller, never in a
-        // callee that returned before the current line.
-        let depth = self.previous.map_or(usize::MAX, |p| p.depth);
         let target = if cmd == "stepBack" {
-            let steps: Vec<u64> = earlier
-                .filter(|m| m.reason != "data breakpoint" && m.depth <= depth)
-                .map(|m| m.step)
-                .collect();
-            steps
-                .iter()
-                .rev()
-                .find(|&&s| here.is_none() || line_of(s) != here)
-                .or(steps.last())
-                .map(|&s| (s, "step".to_owned()))
+            self.line_before(current)?
         } else {
+            let lead = match self.stops.watches.is_empty() {
+                true => current - 1,
+                false => 0,
+            };
+            let marks = self.replay(lead, current, None)?;
+            let mut earlier = marks.iter().filter(|m| m.step < current);
             earlier
                 .rfind(|m| matches!(m.reason.as_str(), "breakpoint" | "data breakpoint"))
                 .map(|m| (m.step, m.reason.clone()))
@@ -329,11 +336,42 @@ impl Adapter {
         Ok(json!({}))
     }
 
+    /// Where a step back from boundary `current` goes: to the line before in
+    /// this frame or a caller. It is looked for further and further back.
+    fn line_before(&mut self, current: u64) -> Result<Option<(u64, String)>> {
+        // Step back by source line: skip boundaries on the line (and
+        // frame depth) already shown, which would look like a no-op.
+        let here = self.position();
+        // Reverse `next`: land in this frame or a caller, never in a
+        // callee that returned before the current line.
+        let depth = here.map_or(usize::MAX, |p| p.depth);
+        let here = here.map(|p| (p.file, p.line));
+        let mut window = 4096;
+        loop {
+            let lead = current.saturating_sub(window);
+            let marks = self.replay(lead, current, None)?;
+            let earlier = marks.iter().filter(|m| {
+                m.step < current
+                    && m.step > lead
+                    && m.reason != "data breakpoint"
+                    && m.depth <= depth
+            });
+            let mut earlier = earlier.rev();
+            let last = earlier.clone().next();
+            let other = earlier.find(|m| here.is_none() || m.line != here);
+            if other.is_some() || lead == 0 {
+                return Ok(other.or(last).map(|m| (m.step, "step".to_owned())));
+            }
+            window = window.saturating_mul(8);
+        }
+    }
+
     /// Refresh line tables and caches after the VM's program changed, and
     /// follow global data watches through a declaration reorder by name.
     pub(super) fn relink(&mut self, names: &BTreeMap<hidl_compiler::mir::Global, (usize, String)>) {
-        self.lines = Adapter::lines(&self.target.vm);
-        self.literals.get_mut().clear();
+        self.stops.lines = Adapter::lines(&self.target.vm);
+        self.watched = None;
+        self.stops.literals.get_mut().clear();
         let ids = self
             .target
             .vm
@@ -353,7 +391,7 @@ impl Adapter {
             true
         };
         self.data.retain(|_, loc| update(loc));
-        self.watches.retain_mut(|w| update(&mut w.target));
+        self.stops.watches.retain_mut(|w| update(&mut w.target));
     }
 
     /// Fix-and-resume inside the current entry (WP-5.5) for sessions
@@ -378,6 +416,7 @@ impl Adapter {
         let prepared = crate::reload::prepare(self.vm(), path, source)
             .map_err(|e| format!("{path} does not compile: {}", crate::describe_reload_error(&e)))?;
         let mut vm = checkpoint.restore().map_err(|e| e.to_string())?;
+        vm.take_native(&mut self.target.vm);
         let call = origin.call.clone();
         let hits = origin.hits.clone();
         vm.initialize().map_err(|e| e.to_string())?;
@@ -392,15 +431,11 @@ impl Adapter {
         self.cancel_wait();
         self.target.vm = vm;
         self.relink(&names);
-        for bp in self.breaks.values_mut().flatten() {
+        for bp in self.stops.breaks.values_mut().flatten() {
             bp.hits = hits.get(&bp.id).copied().unwrap_or(0);
         }
         self.refs.clear();
-        self.previous = None;
-        for i in 0..self.watches.len() {
-            let value = self.fetch(&self.watches[i].target);
-            self.watches[i].previous = value;
-        }
+        self.refresh_watches();
         self.begin_entry(call.clone());
         self.target.vm.debug_arm().map_err(|e| e.to_string())?;
         self.event(
@@ -411,14 +446,8 @@ impl Adapter {
             "continued",
             json!({"threadId":1,"allThreadsContinued":true}),
         );
-        self.running = Some(Run::Continue);
-        let vm = &mut self.target.vm;
-        let result = match &call {
-            Call::Initialize => vm.initialize(),
-            Call::Function(id, args) => vm.call(*id, args),
-            Call::Closure(h, args) => vm.call_closure(*h, args),
-        };
-        self.boundary(result);
+        self.stops.running = Some(Run::Continue);
+        self.start(call);
         Ok(
             json!({"path":path,"migrated":report.migrated,"retained":report.retained,"pending":false}),
         )
@@ -442,17 +471,13 @@ impl Adapter {
         self.target.vm.abandon();
         self.target = target;
         self.relink(&names);
-        for bp in self.breaks.values_mut().flatten() {
+        for bp in self.stops.breaks.values_mut().flatten() {
             bp.hits = hits.get(&bp.id).copied().unwrap_or(0);
         }
         self.refs.clear();
-        self.previous = None;
-        for i in 0..self.watches.len() {
-            let value = self.fetch(&self.watches[i].target);
-            self.watches[i].previous = value;
-        }
+        self.refresh_watches();
         self.begin_entry(call.clone());
-        self.marks.insert((0, "fix".into()), format!("{path} recompiled at step {at}"));
+        self.stops.marks.insert((0, "fix".into()), format!("{path} recompiled at step {at}"));
         self.target.vm.debug_arm().map_err(|e| e.to_string())?;
         self.event(
             "output",
@@ -462,14 +487,8 @@ impl Adapter {
             "continued",
             json!({"threadId":1,"allThreadsContinued":true}),
         );
-        self.running = Some(Run::Continue);
-        let vm = &mut self.target.vm;
-        let result = match &call {
-            Call::Initialize => vm.initialize(),
-            Call::Function(id, args) => vm.call(*id, args),
-            Call::Closure(h, args) => vm.call_closure(*h, args),
-        };
-        self.boundary(result);
+        self.stops.running = Some(Run::Continue);
+        self.start(call);
         Ok(json!({"path":path,"recompiled":true,"pending":false}))
     }
 
@@ -481,13 +500,13 @@ impl Adapter {
 
     /// Re-execute to boundary `step` of the current entry and stop there.
     fn jump_to_step(&mut self, step: u64) -> Result<Json> {
-        if self.running.is_some() || !matches!(self.tick, Tick::Once | Tick::Active) {
+        if self.stops.running.is_some() || !matches!(self.tick, Tick::Once | Tick::Active) {
             return Err("debuggee is not stopped".into());
         }
         if let Some(why) = self.reverse_unavailable() {
             return Err(format!("time travel unavailable: {why}"));
         }
-        let last = (self.trace.len() as u64).max(self.step).max(1);
+        let last = self.furthest.max(self.step).max(1);
         let target = step.clamp(1, last);
         self.replay_to(target)?;
         self.stop(
@@ -532,7 +551,7 @@ impl Adapter {
             .visible(frame)
             .remove(root)
             .or_else(|| self.globals(file).remove(root))
-            .ok_or_else(|| format!("unknown variable {root}"))?;
+            .ok_or_else(|| inspect::missing(self.vm(), frame, root))?;
         let local = matches!(location, Location::Local(..));
         let current = self.step;
         let before = a["beforeStep"].as_u64().unwrap_or(u64::MAX);
@@ -574,7 +593,7 @@ impl Adapter {
                 writer = (here.depth == frame).then_some((ad.step, here));
             }
         };
-        self.replay_probe(current, &mut probe)?;
+        self.replay(0, current, Some(&mut probe))?;
         self.refs = saved;
         let render = |v: &Option<V>| v.as_ref().map(|v| eval::render(self.vm(), v).0);
         let Some((step, at, old, new, after)) = last else {
@@ -625,7 +644,8 @@ impl Adapter {
         }
         let mut rows: BTreeMap<(usize, usize), Row> = BTreeMap::new();
         let active = self.step as usize;
-        for (i, &packed) in self.trace.iter().enumerate() {
+        let record = self.record();
+        for (i, &packed) in record.trace.iter().enumerate() {
             let Some((file, line, crossed)) = unpack(packed) else { continue };
             if !crossed || only.is_some_and(|f| f != file) {
                 continue;
@@ -636,9 +656,9 @@ impl Adapter {
                 row.current += 1;
             }
         }
-        for (&step, &n) in &self.allocs {
+        for (&step, &n) in &record.allocs {
             // Made by the statement at the previous boundary.
-            let Some(&packed) = step.checked_sub(2).and_then(|i| self.trace.get(i as usize)) else { continue };
+            let Some(&packed) = step.checked_sub(2).and_then(|i| record.trace.get(i as usize)) else { continue };
             let Some((file, line, _)) = unpack(packed) else { continue };
             if only.is_some_and(|f| f != file) {
                 continue;
@@ -690,6 +710,7 @@ impl Adapter {
             None => None,
         };
         let map = self.heatmap(only);
+        let trace = &self.record().trace;
         if a["format"] == "lineHits" {
             let mut hits = serde_json::Map::new();
             if let Json::Object(files) = &map {
@@ -724,8 +745,8 @@ impl Adapter {
             "workerLines":worker_lines,
             "tick":self.ticks,
             "step":self.step,
-            "steps":self.trace.len(),
-            "truncated":self.trace.len() >= TRACE_LIMIT,
+            "steps":trace.len(),
+            "truncated":trace.len() >= TRACE_LIMIT,
         }))
     }
 
@@ -755,6 +776,12 @@ impl Adapter {
             }
             Err(_) => timeline.ring.note_gap(),
         }
+    }
+
+    /// Whether an answer to `hidl/timeline` tells what single steps did. Without
+    /// that it needs nothing but what the session knows.
+    pub(super) fn timeline_in_detail(a: &Json) -> bool {
+        a["heatmap"].as_bool().unwrap_or(true) || a["stepCount"].as_u64() != Some(0)
     }
 
     /// `hidl/timeline`: position, reverse availability and, when a ring
@@ -797,8 +824,8 @@ impl Adapter {
         let mut lines = vec![];
         let mut files = vec![];
         let mut entries = vec![];
-        for &packed in self
-            .trace
+        let trace = &self.record().trace;
+        for &packed in trace
             .iter()
             .skip(first as usize - 1)
             .take(count as usize)
@@ -817,11 +844,13 @@ impl Adapter {
             .map(|(id, f)| (id.0.to_string(), f.path.clone()))
             .collect();
         let marks: Vec<Json> = self
+            .stops
             .marks
             .iter()
             .map(|((step, kind), detail)| json!({"tick":self.ticks,"step":step,"kind":kind,"detail":detail}))
             .collect();
-        let total_steps = self.trace.len().max(self.step as usize);
+        let last = (self.furthest as usize).min(TRACE_LIMIT);
+        let total_steps = last.max(self.step as usize);
         body["totalSteps"] = json!(total_steps);
         body["currentStep"] = json!(self.step);
         body["totalTicks"] = json!(self.ticks + 1);
@@ -830,11 +859,11 @@ impl Adapter {
         body["unit"] = json!(if self.steps_only() { "step" } else { "tick" });
         body["steps"] = json!({
             "first": 1,
-            "last": self.trace.len(),
+            "last": last,
             "active": self.step,
             "fault": self.fault_step,
             "end": self.end_step,
-            "truncated": self.trace.len() >= TRACE_LIMIT,
+            "truncated": last >= TRACE_LIMIT,
             "start": first,
             "lines": lines,
             "files": files,
@@ -842,7 +871,7 @@ impl Adapter {
             "paths": paths,
         });
         if self.steps_only() {
-            body["range"] = json!({"first":1,"last":self.trace.len().max(self.step as usize)});
+            body["range"] = json!({"first":1,"last":total_steps});
             body["active"] = json!(self.step);
             body["faultAt"] = json!(self.fault_step);
         } else {
@@ -926,7 +955,7 @@ impl Adapter {
             return Err("unknown or ambiguous source".into());
         };
         if self.host_travel.is_none() {
-            if self.running.is_some() || !matches!(self.tick, Tick::Active | Tick::Once) {
+            if self.stops.running.is_some() || !matches!(self.tick, Tick::Active | Tick::Once) {
                 return Err("stop the entry before fix-and-resume".into());
             }
             let path = path.clone();

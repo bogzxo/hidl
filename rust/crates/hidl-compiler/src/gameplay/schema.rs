@@ -242,9 +242,11 @@ mod tests {
             for members in members {
                 unique(members.iter().flat_map(|m| m.aliases.iter().copied().chain([m.name])).collect());
                 for member in members {
-                    assert_eq!(member.ty == "choice", !member.values.is_empty(), "{member:?}");
-                    if member.ty == "choice" && !member.default.is_empty() {
-                        assert!(member.values.contains(&member.default), "{member:?}");
+                    // A text of the 2D world can have names it has to be one of, and is written in quotes.
+                    assert!(member.values.is_empty() || matches!(member.ty, "choice" | "text"), "{member:?}");
+                    assert!(member.ty != "choice" || !member.values.is_empty(), "{member:?}");
+                    if !member.values.is_empty() && !member.default.is_empty() {
+                        assert!(member.values.contains(&member.default.trim_matches('"')), "{member:?}");
                     }
                     // Only the last parameters can be left out.
                     assert!(member.params.is_sorted_by_key(|p| p.optional), "{member:?}");

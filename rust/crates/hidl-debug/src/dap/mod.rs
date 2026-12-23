@@ -5,6 +5,9 @@ mod history;
 mod inspect;
 mod launch;
 mod pump;
+mod record;
+mod run;
+mod stops;
 mod tasks;
 mod wire;
 use hidl_compiler::{
@@ -12,10 +15,12 @@ use hidl_compiler::{
     mir::{FnId, Global},
 };
 use hidl_runtime::{Trap, Value as V, Vm};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub(crate) use history::Mark;
 pub use history::Travel;
 pub use launch::{Launch, LaunchRequest, program_path};
 use pump::Tick;
+use stops::Stops;
 pub use pump::{Pump, PumpCheckpoint, State};
 use tasks::Wait;
 use serde_json::{Value as Json, json};
@@ -158,29 +163,40 @@ struct Watch {
 }
 struct Adapter {
     tick: Tick,
-    literals: std::cell::RefCell<BTreeMap<String, V>>,
     target: Target,
-    running: Option<Run>,
+    stops: Stops,
     started: bool,
     ended: bool,
     early: bool,
-    previous: Option<Point>,
-    events: Vec<Json>,
     refs: BTreeMap<usize, Scope>,
     data: BTreeMap<String, Location>,
-    watches: Vec<Watch>,
-    lines: Vec<Vec<usize>>,
-    breaks: BTreeMap<usize, Vec<Breakpoint>>,
     next: usize,
     /// Debugger boundaries since the current entry started: the step half
     /// of a (tick, step) position.
     step: u64,
+    /// The furthest boundary of the entry this session was at.
+    furthest: u64,
     /// Tick boundaries finished by a host-driven session.
     ticks: u64,
     origin: Option<history::Origin>,
+    /// The entry before, once it is over.
+    last: Option<history::Origin>,
     origin_error: Option<String>,
     forked: bool,
-    scan: Option<Vec<history::Mark>>,
+    /// The function the current entry called.
+    called: Option<u32>,
+    /// An entry that has yet to run its first instruction.
+    pending: Option<history::Call>,
+    /// Another machine that ran the entry again, to tell what it did.
+    scratch: Option<Box<Adapter>>,
+    /// Whether this is such a machine, and may take its time.
+    follower: bool,
+    /// Whether requests come in while others are answered (`wire.rs`).
+    yields: bool,
+    /// Which functions have breakpoints, until those change.
+    watched: Option<Arc<[bool]>>,
+    /// Pauses a run where it can, from any thread.
+    attention: Arc<AtomicBool>,
     timeline: Option<history::Timeline>,
     travel: Option<history::Travel>,
     /// Set when a host time-travel controller drives reverse execution
@@ -188,14 +204,6 @@ struct Adapter {
     host_travel: Option<std::rc::Rc<dyn history::Describe>>,
     /// Rebuilds or recompiles the debuggee for zero-config sessions.
     launcher: Option<Box<dyn Launch>>,
-    /// Position at each boundary of the current entry: `trace[step - 1]`.
-    /// Re-execution is deterministic, so a replay rewrites equal values.
-    trace: Vec<u32>,
-    /// Heap allocations made between boundary `step - 1` and `step`, for
-    /// the steps that allocated.
-    allocs: BTreeMap<u64, u64>,
-    /// Heap allocation counter at the previous boundary.
-    alloc_mark: u64,
     /// Boundary where the current entry faulted or ended, if seen.
     fault_step: Option<u64>,
     end_step: Option<u64>,
@@ -206,19 +214,14 @@ struct Adapter {
     /// rewindable. `completed` holds the result once that happened.
     keep_alive: bool,
     completed: Option<i64>,
-    /// Timeline events of the current entry by (step, kind): breakpoint,
-    /// data breakpoint, fault, log, patch, fix, end.
-    marks: BTreeMap<(u64, String), String>,
-    /// Forward script `print` output as `output` events (stdio sessions;
-    /// embedding hosts drain `Vm::take_output` themselves).
-    capture_output: bool,
     /// The suspension the current entry is blocked on (`await`). It has no
-    /// frames until [`Adapter::advance`] can resume it.
+    /// frames until [`Adapter::go`] can resume it.
     waiting: Option<Wait>,
     /// Lines `thread func` tasks ran, by (file, line): the largest count any
     /// run of the current entry reported.
     worker_lines: BTreeMap<(usize, usize), u64>,
-    costs: costs::Costs,
+    /// Calls and steps of `thread func` work by function, likewise.
+    worker_costs: BTreeMap<u32, (u64, u64)>,
 }
 impl Adapter {
     fn lines(vm: &Vm) -> Vec<Vec<usize>> {
@@ -234,46 +237,46 @@ impl Adapter {
             .collect()
     }
     fn new(target: Target) -> Self {
-        let lines = Self::lines(&target.vm);
+        let stops = Stops {
+            lines: Self::lines(&target.vm),
+            ..Stops::default()
+        };
         Self {
             tick: Tick::Once,
-            literals: Default::default(),
+            attention: target.vm.attention(),
             target,
-            lines,
+            stops,
             started: false,
             early: false,
             ended: false,
-            running: None,
-            previous: None,
-            events: vec![],
             refs: BTreeMap::new(),
             data: BTreeMap::new(),
-            watches: vec![],
-            breaks: BTreeMap::new(),
             next: 1,
             step: 0,
+            furthest: 0,
             ticks: 0,
             origin: None,
+            last: None,
             origin_error: None,
             forked: false,
-            scan: None,
+            scratch: None,
+            called: None,
+            pending: None,
+            follower: false,
+            yields: false,
+            watched: None,
             timeline: None,
             travel: None,
             host_travel: None,
             launcher: None,
-            trace: vec![],
-            allocs: BTreeMap::new(),
-            alloc_mark: 0,
             fault_step: None,
             end_step: None,
             heatmap_on_stop: false,
             keep_alive: false,
             completed: None,
-            marks: BTreeMap::new(),
-            capture_output: false,
             waiting: None,
             worker_lines: BTreeMap::new(),
-            costs: Default::default(),
+            worker_costs: BTreeMap::new(),
         }
     }
     fn vm(&self) -> &Vm {
@@ -284,11 +287,7 @@ impl Adapter {
         self.next
     }
     fn event(&mut self, name: &str, body: Json) {
-        if self.scan.is_some() {
-            return;
-        }
-        self.events
-            .push(json!({"type":"event","event":name,"body":body}))
+        self.stops.event(name, body)
     }
     /// Program path of `file`, made absolute by the launcher when it can,
     /// so editors open the right tab.
@@ -309,7 +308,7 @@ impl Adapter {
     }
     /// 1-based line and character column of a byte offset in `file`.
     pub(super) fn line_column(&self, file: usize, offset: usize) -> (usize, usize) {
-        let Some(starts) = self.lines.get(file) else { return (0, 0) };
+        let Some(starts) = self.stops.lines.get(file) else { return (0, 0) };
         let line = starts.partition_point(|&b| b <= offset);
         let text = &self.vm().program().mir().files[hidl_compiler::mir::Source(file as u32)].text;
         let start = starts[line.saturating_sub(1)];
@@ -320,28 +319,19 @@ impl Adapter {
     }
     /// Record a timeline event at the current step (forward runs only).
     pub(super) fn mark(&mut self, kind: &str, detail: String) {
-        if self.scan.is_some() || self.marks.len() >= 4096 {
-            return;
-        }
-        self.marks.insert((self.step, kind.to_owned()), detail);
+        self.stops.mark(self.step, kind, detail)
     }
-    /// Forward script output (`print`, `println`, `log.*`) as `output`
-    /// events. Never writes to stdout, where the protocol runs.
+    /// Forward what the script wrote where no run could.
     pub(super) fn drain_output(&mut self) {
-        if !self.capture_output || self.scan.is_some() {
-            return;
+        if self.stops.capture_output && !self.stops.quiet {
+            let out = self.target.vm.take_output();
+            self.stops.say(self.step, out);
         }
-        let out = self.target.vm.take_output();
-        if out.is_empty() {
-            return;
-        }
-        self.mark("print", out.chars().take(120).collect());
-        self.event("output", json!({"category":"stdout","output":out}));
     }
     /// Forward VM log lines (abandoned faults, host messages) as output.
     fn drain_logs(&mut self) {
         self.drain_output();
-        if self.scan.is_some() || self.vm().logs().is_empty() {
+        if self.stops.quiet || self.vm().logs().is_empty() {
             return;
         }
         for line in self.target.vm.take_logs() {
@@ -349,7 +339,11 @@ impl Adapter {
         }
     }
     fn stop(&mut self, reason: &str, detail: Json) {
-        if self.record_mark(reason) {
+        if self.stops.quiet {
+            self.stops.pass(self.step, reason);
+            if reason == "exception" {
+                self.stops.running = None;
+            }
             return;
         }
         if matches!(reason, "breakpoint" | "data breakpoint") {
@@ -358,7 +352,7 @@ impl Adapter {
         }
         self.drain_logs();
         self.harvest_workers();
-        self.running = None;
+        self.stops.running = None;
         self.refs.clear();
         let mut body = json!({"reason":reason,"threadId":1,"allThreadsStopped":true});
         if let Some(o) = detail.as_object() {
@@ -369,6 +363,7 @@ impl Adapter {
         let here = self.position();
         body["hidl"] = json!({"tick":self.ticks,"step":self.step,"line":here.map(|p| p.line)});
         if self.heatmap_on_stop {
+            self.catch_up();
             body["hidl"]["heatmap"] = self.heatmap(here.map(|p| p.file));
         }
         self.event("stopped", body);
@@ -376,14 +371,14 @@ impl Adapter {
     /// The entry returned `code`. With `keepAliveOnExit`, pause on its
     /// last statement first.
     fn complete(&mut self, code: i64) {
-        if self.scan.is_none() {
+        if !self.stops.quiet {
             // Tasks the script never awaited may still be running.
             self.target
                 .vm
                 .settle_worker_telemetry(std::time::Duration::from_millis(250));
             self.harvest_workers();
         }
-        if self.scan.is_none()
+        if !self.stops.quiet
             && self.keep_alive
             && self.completed.is_none()
             && self.step > 1
@@ -408,7 +403,9 @@ impl Adapter {
         self.finish(code)
     }
     fn finish(&mut self, code: i64) {
-        if self.record_mark("end") {
+        if self.stops.quiet {
+            self.stops.pass(self.step, "end");
+            self.stops.running = None;
             return;
         }
         self.drain_logs();
@@ -421,248 +418,13 @@ impl Adapter {
                 );
             }
         }
-        self.running = None;
+        self.stops.running = None;
         self.ended = true;
         self.event("exited", json!({"exitCode":code}));
         self.event("terminated", json!({}));
     }
     fn position(&self) -> Option<Point> {
-        let vm = self.vm();
-        let frame = vm.frames().last()?;
-        let site = vm
-            .program()
-            .entry(frame.function)?
-            .debug_info
-            .get(frame.pc as usize)?;
-        Some(Point {
-            file: site.file,
-            line: self.lines[site.file].partition_point(|&b| b <= site.span.start),
-            depth: vm.frames().len(),
-            pc: frame.pc,
-            start: site.span.start,
-            end: site.span.end,
-        })
-    }
-    fn boundary(&mut self, result: std::result::Result<V, Trap>) {
-        // A suspension is not a boundary: the step is counted when the entry
-        // resumes, so it does not depend on how long the wait took.
-        if let Err(Trap::Suspended(handle)) = result
-            && self.suspend_on(handle)
-        {
-            return;
-        }
-        self.step += 1;
-        let allocations = self.vm().heap().allocations();
-        let made = allocations.saturating_sub(self.alloc_mark);
-        self.alloc_mark = allocations;
-        if made > 0 {
-            self.allocs.insert(self.step, made);
-        }
-        match result {
-            Ok(v) => {
-                self.end_step = Some(self.step);
-                if matches!(self.tick, Tick::Active) {
-                    self.tick = Tick::Returned(v);
-                    self.running = None;
-                } else {
-                    self.complete(if let V::Int(code) = v { code } else { 0 });
-                }
-                return;
-            }
-            Err(Trap::DebugStop) => {}
-            Err(Trap::Fault) => {
-                if self.vm().fault().is_none() {
-                    self.finish(1);
-                    return;
-                }
-                self.fault_step = Some(self.step);
-                if let Some(here) = self.position() {
-                    self.record_trace(pack(here.file, here.line, false));
-                }
-                let f = self.vm().fault().expect("fault checked");
-                let path = self.display_path(f.site.file);
-                let (_, column) = self.line_column(f.site.file, f.site.span.start);
-                let message = crate::describe_reason(&f.reason);
-                let detail = json!({
-                    "description":format!("{} {message}", f.reason.code()),
-                    "text":message,
-                    "exceptionId":f.reason.code(),
-                    "line":f.line,
-                    "column":column,
-                    "path":path,
-                    "step":self.step,
-                    "tick":self.ticks,
-                });
-                self.mark("fault", format!("{} {message}", f.reason.code()));
-                self.stop("exception", detail);
-                return;
-            }
-            Err(e) => {
-                self.event(
-                    "output",
-                    json!({"category":"stderr","output":format!("{e}\n")}),
-                );
-                self.finish(1);
-                return;
-            }
-        }
-        let Some(here) = self.position() else {
-            self.finish(1);
-            return;
-        };
-        let function = self.vm().frames()[here.depth - 1].function;
-        let old = self.previous.replace(here);
-        self.costs.record(
-            self.step,
-            old.map_or(1, |p| p.depth),
-            self.target.vm.frames().iter().map(|f| f.function),
-        );
-        let returned = old.is_some_and(|p| p.depth > here.depth);
-        // Where this frame last was: for a return, its call instruction.
-        let call_site = if returned && here.pc > 0 {
-            self.vm()
-                .program()
-                .entry(function)
-                .and_then(|e| e.debug_info.get(here.pc as usize - 1).copied())
-        } else {
-            None
-        };
-        let anchor = match old {
-            Some(p) if p.depth == here.depth => Some((p.file, p.start)),
-            _ => call_site.map(|s| (s.file, s.span.start)),
-        };
-        // A multi-line site that encloses that position is the join of an
-        // `if` or a loop's jump back to its header: it does not run the
-        // line again, so it neither counts nor stops.
-        let structural = anchor.is_some_and(|(file, at)| {
-            file == here.file
-                && here.start <= at
-                && at < here.end
-                && self.lines[here.file].partition_point(|&b| b < here.end) > here.line
-        });
-        let crossed = !structural
-            && old.is_none_or(|p| {
-                p.file != here.file
-                    || p.line != here.line
-                    || p.depth != here.depth
-                    || p.pc >= here.pc
-            });
-        // A call can end the line. Returning onto the call's own line does
-        // not run it again.
-        let same_caller_line = call_site.is_some_and(|call| {
-            call.file == here.file
-                && self.lines[here.file].partition_point(|&b| b <= call.span.start) == here.line
-        });
-        self.record_trace(pack(here.file, here.line, crossed && !same_caller_line));
-        let mut hits = vec![];
-        for i in 0..self.watches.len() {
-            let value = self.fetch(&self.watches[i].target);
-            let w = &mut self.watches[i];
-            if !same(&w.previous, &value) {
-                if value.is_some() {
-                    hits.push(w.id)
-                }
-                w.previous = value;
-            }
-        }
-        if !hits.is_empty() {
-            self.stop("data breakpoint", json!({"hitBreakpointIds":hits}));
-            return;
-        }
-        if !crossed {
-            return;
-        }
-        // Suppress a second breakpoint on the call's line, but preserve the
-        // first stop on its successor.
-        if same_caller_line && matches!(self.running, Some(Run::Over(_))) {
-            return;
-        }
-        let armed = self
-            .breaks
-            .get(&here.file)
-            .is_some_and(|list| list.iter().any(|bp| bp.line == here.line));
-        if armed && !same_caller_line && let Some(mut list) = self.breaks.remove(&here.file) {
-            for bp in list.iter_mut().filter(|bp| bp.line == here.line) {
-                bp.hits += 1;
-                if bp.count.is_some_and(|h| !h.matches(bp.hits)) {
-                    continue;
-                }
-                if let Some(cond) = &bp.condition {
-                    match self.evaluate(cond, here.depth - 1) {
-                        Ok(V::Bool(true)) => {}
-                        Ok(V::Bool(false)) => continue,
-                        _ => {
-                            self.event("output",json!({"category":"stderr","output":format!("Invalid breakpoint condition: {cond}\n")}));
-                            hits.push(bp.id);
-                            continue;
-                        }
-                    }
-                }
-                if let Some(log) = &bp.log {
-                    let line = self.interpolate(log, here.depth - 1);
-                    if self.scan.is_none() && self.marks.len() < 4096 {
-                        self.marks.insert((self.step, "log".into()), line.clone());
-                    }
-                    self.event(
-                        "output",
-                        json!({"category":"console","output":format!("{line}\n")}),
-                    );
-                } else {
-                    hits.push(bp.id)
-                }
-            }
-            self.breaks.insert(here.file, list);
-        }
-        if !hits.is_empty() {
-            self.stop("breakpoint", json!({"hitBreakpointIds":hits}));
-            return;
-        }
-        match self.running {
-            Some(Run::Entry)
-                if self.target.entry.is_none() || self.target.entry == Some(function) =>
-            {
-                self.stop("entry", json!({}))
-            }
-            Some(Run::In) => self.stop("step", json!({})),
-            Some(Run::Over(depth)) if here.depth <= depth => self.stop("step", json!({})),
-            Some(Run::Out(depth)) if here.depth < depth => self.stop("step", json!({})),
-            _ => {}
-        }
-    }
-    fn advance(&mut self) {
-        if self.waiting.is_some() {
-            self.poll_wait();
-            return;
-        }
-        let result = self.target.vm.debug_step();
-        self.boundary(result)
-    }
-    fn record_trace(&mut self, packed: u32) {
-        let Some(i) = (self.step as usize).checked_sub(1) else {
-            return;
-        };
-        if i < self.trace.len() {
-            self.trace[i] = packed;
-        } else if i == self.trace.len() && i < TRACE_LIMIT {
-            self.trace.push(packed);
-        }
-    }
-    fn interpolate(&self, input: &str, frame: usize) -> String {
-        let mut rest = input;
-        let mut out = String::new();
-        while let Some((prefix, r)) = rest.split_once('{') {
-            let Some((expr, suffix)) = r.split_once('}') else {
-                break;
-            };
-            out.push_str(prefix);
-            match self.evaluate(expr, frame) {
-                Ok(v) => out.push_str(&eval::render(self.vm(), &v).0),
-                Err(_) => out.push_str("<error>"),
-            }
-            rest = suffix;
-        }
-        out.push_str(rest);
-        out
+        stops::position(self.vm(), &self.stops.lines)
     }
     /// Program files a DAP source names: by path (`D:\\x\\a.hor`,
     /// `file:///d%3A/x/a.hor`, `src/a.hor`) or, failing that, by name.
@@ -697,7 +459,7 @@ impl Adapter {
                 .debug_info
                 .iter()
                 .filter(|site| site.file == file)
-                .map(|site| self.lines[file].partition_point(|&b| b <= site.span.start))
+                .map(|site| self.stops.lines[file].partition_point(|&b| b <= site.span.start))
                 .collect();
             if !lines.is_empty() {
                 all.extend(lines.iter().copied());
@@ -813,7 +575,8 @@ impl Adapter {
             }
             reported.push(body);
         }
-        self.breaks.insert(file, list);
+        self.stops.breaks.insert(file, list);
+        self.watched = None;
         Ok(json!({"breakpoints":reported}))
     }
     /// `breakpointLocations`: the executable lines in `line..=endLine`.
@@ -843,22 +606,19 @@ impl Adapter {
                     self.started = true;
                     return Ok(json!({}));
                 }
-                self.begin_entry(match self.target.entry {
+                let call = match self.target.entry {
                     Some(id) => history::Call::Function(id, self.target.args.clone()),
                     None => history::Call::Initialize,
-                });
+                };
+                self.begin_entry(call.clone());
                 self.target.vm.debug_arm().map_err(|e| e.to_string())?;
                 self.started = true;
-                self.running = Some(if self.early {
+                self.stops.running = Some(if self.early {
                     Run::Entry
                 } else {
                     Run::Continue
                 });
-                let result = match self.target.entry {
-                    Some(id) => self.target.vm.call(id, &self.target.args),
-                    None => self.target.vm.initialize(),
-                };
-                self.boundary(result);
+                self.start(call);
                 Ok(json!({}))
             }
             "disconnect" => Ok(json!({})),
@@ -880,20 +640,28 @@ impl Adapter {
             "breakpointLocations" => self.breakpoint_locations(a),
             "setExceptionBreakpoints" => Ok(json!({})),
             "setFunctionBreakpoints" => Ok(json!({"breakpoints":a["breakpoints"].as_array().map_or(vec![], |l| l.iter().map(|_| json!({"verified":false,"message":"function breakpoints are not supported; use a line breakpoint"})).collect::<Vec<_>>())})),
-            "pause" if self.running.is_some() => {
-                self.stop("pause", json!({}));
+            "pause" if self.stops.running.is_some() => {
+                self.begin_pending();
+                if self.stops.running.is_some() {
+                    self.stop("pause", json!({}));
+                }
                 Ok(json!({}))
             }
             "hidl/timeline" if self.started && !self.ended => {
                 self.harvest_workers();
+                if Self::timeline_in_detail(a) {
+                    self.catch_up_or_yield()?;
+                }
                 self.timeline_request(a)
             }
             "hidl/heatmap" | "hidl/executionCounts" if self.started => {
                 self.harvest_workers();
+                self.catch_up_or_yield()?;
                 self.heatmap_request(a)
             }
             "hidl/functionCosts" if self.started => {
                 self.harvest_workers();
+                self.catch_up_or_yield()?;
                 self.function_costs_request(a)
             }
             "hidl/jumpToTick" | "hidl/jumpToStep" | "hidl/jumpTo" if self.started && !self.ended => {
@@ -905,7 +673,7 @@ impl Adapter {
             }
             _ if !self.started
                 || self.ended
-                || self.running.is_some()
+                || self.stops.running.is_some()
                 || matches!(self.tick, Tick::Idle | Tick::Returned(_)) =>
             {
                 Err("debuggee is not stopped".into())
@@ -917,7 +685,7 @@ impl Adapter {
                 let depth = self
                     .waiting
                     .map_or_else(|| self.vm().frames().len(), |w| w.depth);
-                self.running = Some(match cmd {
+                self.stops.running = Some(match cmd {
                     "next" => Run::Over(depth),
                     "stepIn" => Run::In,
                     "stepOut" => Run::Out(depth),
@@ -948,15 +716,18 @@ impl Adapter {
                     .checked_sub(1)
                     .ok_or("missing frame")?;
                 let v = self.evaluate(a["expression"].as_str().ok_or("expression")?, frame)?;
+                // Re-executing from the origin would not apply the patch.
+                self.follow();
                 let result = match self.target.vm.patch_value(v) {
                     Ok(v) => Ok(v),
                     Err(crate::ActionError::Execution(e)) => Err(e),
                     Err(e) => return Err(format!("the value cannot replace the faulting result: {e:?}")),
                 };
-                // Re-executing from the origin would not apply the patch.
                 self.mark("patch", a["expression"].as_str().unwrap_or_default().to_owned());
                 self.forked = true;
-                self.running = Some(Run::Continue);
+                self.stops.running = Some(Run::Continue);
+                // The fault had a boundary of its own.
+                self.stops.clock.extra += 1;
                 self.boundary(result);
                 Ok(json!({}))
             }

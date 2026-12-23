@@ -5,71 +5,6 @@
 //! isolates run outside the trace and are counted by the VM.
 use super::*;
 
-/// What the current entry executed, by function.
-#[derive(Default)]
-pub(super) struct Costs {
-    /// The function the entry called.
-    entry: Option<u32>,
-    /// The function that runs after boundary `step`: `next[step - 1]`.
-    next: Vec<Option<u32>>,
-    /// Functions whose frame appeared at a boundary.
-    calls: BTreeMap<u64, Vec<u32>>,
-    /// Calls and steps of `thread func` work: the largest any run reported.
-    workers: BTreeMap<u32, (u64, u64)>,
-}
-
-impl Costs {
-    /// Forget the previous entry and remember which function starts the next.
-    pub(super) fn begin(&mut self, entry: Option<FnId>) {
-        *self = Self {
-            entry: entry.map(|f| f.0),
-            ..Self::default()
-        };
-    }
-
-    /// Record the frames at boundary `step`. `depth` is the frame count at
-    /// the previous boundary.
-    pub(super) fn record(&mut self, step: u64, depth: usize, frames: impl Iterator<Item = FnId>) {
-        let Some(index) = (step as usize).checked_sub(1).filter(|&i| i < TRACE_LIMIT) else {
-            return;
-        };
-        // The entry's own frame is counted through `entry`.
-        let known = if step == 1 { 1 } else { depth };
-        let mut pushed = vec![];
-        let mut top = None;
-        for (i, function) in frames.enumerate() {
-            top = Some(function.0);
-            if i >= known {
-                pushed.push(function.0);
-            }
-        }
-        if self.next.len() <= index {
-            self.next.resize(index + 1, None);
-        }
-        self.next[index] = top;
-        if pushed.is_empty() {
-            self.calls.remove(&step);
-        } else {
-            self.calls.insert(step, pushed);
-        }
-    }
-
-    /// The function whose instruction ran to reach boundary `step`.
-    fn ran(&self, step: u64) -> Option<u32> {
-        match step {
-            0 => None,
-            1 => self.entry,
-            _ => self.next.get(step as usize - 2).copied().flatten(),
-        }
-    }
-
-    pub(super) fn workers(&mut self, function: u32, calls: u64, steps: u64) {
-        let row = self.workers.entry(function).or_default();
-        row.0 = row.0.max(calls);
-        row.1 = row.1.max(steps);
-    }
-}
-
 impl Adapter {
     /// One row per function the current entry ran, up to the furthest
     /// boundary recorded: `{ name, path, line, calls, steps, allocations,
@@ -85,27 +20,27 @@ impl Adapter {
             worker_steps: u64,
         }
         let mut rows: BTreeMap<u32, Row> = BTreeMap::new();
-        let costs = &self.costs;
+        let record = self.record();
         if self.step > 0
-            && let Some(entry) = costs.entry
+            && let Some(entry) = self.called
         {
             rows.entry(entry).or_default().calls += 1;
         }
-        for function in costs.calls.values().flatten() {
+        for function in record.calls.values().flatten() {
             rows.entry(*function).or_default().calls += 1;
         }
-        let furthest = (self.trace.len() as u64).max(self.step);
+        let furthest = (record.trace.len() as u64).max(self.step);
         for step in 1..=furthest {
-            if let Some(function) = costs.ran(step) {
+            if let Some(function) = record.ran(self.called, step) {
                 rows.entry(function).or_default().steps += 1;
             }
         }
-        for (&step, &n) in &self.allocs {
-            if let Some(function) = costs.ran(step) {
+        for (&step, &n) in &record.allocs {
+            if let Some(function) = record.ran(self.called, step) {
                 rows.entry(function).or_default().allocations += n;
             }
         }
-        for (&function, &(calls, steps)) in &costs.workers {
+        for (&function, &(calls, steps)) in &self.worker_costs {
             let row = rows.entry(function).or_default();
             row.worker_calls = calls;
             row.worker_steps = steps;
@@ -154,7 +89,7 @@ impl Adapter {
             "functions": self.function_costs(only),
             "tick": self.ticks,
             "step": self.step,
-            "truncated": self.trace.len() >= TRACE_LIMIT,
+            "truncated": self.record().trace.len() >= TRACE_LIMIT,
         }))
     }
 }

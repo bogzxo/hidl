@@ -1,7 +1,10 @@
 use super::*;
 use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Write};
+use std::collections::VecDeque;
 use std::net::{SocketAddr, TcpListener};
+use std::sync::Mutex;
 use std::sync::mpsc::{TryRecvError, sync_channel};
+use stops::Port;
 const MAX: usize = 1 << 20;
 
 pub(super) fn read_packet(input: &mut impl BufRead) -> io::Result<Option<Json>> {
@@ -47,7 +50,7 @@ pub(super) fn read_packet(input: &mut impl BufRead) -> io::Result<Option<Json>> 
     }
     Ok(Some(packet))
 }
-fn send(output: &mut impl Write, seq: &mut u64, mut message: Json) -> io::Result<()> {
+pub(super) fn send(output: &mut impl Write, seq: &mut u64, mut message: Json) -> io::Result<()> {
     *seq += 1;
     message["seq"] = json!(*seq);
     let bytes = serde_json::to_vec(&message)?;
@@ -59,35 +62,39 @@ fn send(output: &mut impl Write, seq: &mut u64, mut message: Json) -> io::Result
     output.flush()
 }
 
-impl Adapter {
-    pub(super) fn process(
-        &mut self,
-        req: Json,
-        output: &mut impl Write,
-        seq: &mut u64,
-    ) -> io::Result<bool> {
-        let cmd = req["command"].as_str().ok_or(ErrorKind::InvalidData)?;
-        let mut res =
-            json!({"type":"response","request_seq":req["seq"],"command":cmd,"success":true});
-        match self.request(cmd, &req["arguments"]) {
-            Ok(body) => res["body"] = body,
-            Err(e) => {
-                res["success"] = json!(false);
-                res["message"] = json!(e)
-            }
+impl Port {
+    /// Send one message. After an error nothing more goes out, and the session
+    /// ends with it.
+    pub(super) fn send(&mut self, message: Json) {
+        if self.failed.is_none() {
+            self.failed = send(&mut self.output, &mut self.seq, message).err();
         }
-        send(output, seq, res)?;
-        Ok(cmd == "disconnect")
     }
-    pub(super) fn flush_events(
-        &mut self,
-        output: &mut impl Write,
-        seq: &mut u64,
-    ) -> io::Result<()> {
-        for event in self.events.drain(..) {
-            send(output, seq, event)?
+    fn respond(&mut self, req: &Json, body: Result<Json>) {
+        self.send(response(req, body));
+    }
+    fn event(&mut self, name: &str, body: Json) {
+        self.send(json!({"type":"event","event":name,"body":body}));
+    }
+}
+fn response(req: &Json, body: Result<Json>) -> Json {
+    let mut res = json!({"type":"response","request_seq":req["seq"],"command":req["command"],"success":true});
+    match body {
+        Ok(body) => res["body"] = body,
+        Err(e) => {
+            res["success"] = json!(false);
+            res["message"] = json!(e)
         }
-        Ok(())
+    }
+    res
+}
+
+impl Adapter {
+    /// Answer a request. The second value says that the session is over.
+    pub(super) fn process(&mut self, req: &Json) -> (Json, bool) {
+        let cmd = req["command"].as_str().unwrap_or_default();
+        let res = response(req, self.request(cmd, &req["arguments"]));
+        (res, cmd == "disconnect")
     }
 }
 
@@ -96,7 +103,7 @@ impl Adapter {
 /// launch request is ignored.
 pub fn serve_dap_io(
     input: impl Read + Send + 'static,
-    output: impl Write,
+    output: impl Write + Send + 'static,
     target: Target,
 ) -> io::Result<()> {
     serve_dap_launch(input, output, Box::new(super::launch::Fixed(Some(target))))
@@ -111,21 +118,6 @@ struct Pending {
     next: usize,
 }
 
-fn respond(output: &mut impl Write, seq: &mut u64, req: &Json, body: Result<Json>) -> io::Result<()> {
-    let mut res = json!({"type":"response","request_seq":req["seq"],"command":req["command"],"success":true});
-    match body {
-        Ok(body) => res["body"] = body,
-        Err(e) => {
-            res["success"] = json!(false);
-            res["message"] = json!(e)
-        }
-    }
-    send(output, seq, res)
-}
-fn event(output: &mut impl Write, seq: &mut u64, name: &str, body: Json) -> io::Result<()> {
-    send(output, seq, json!({"type":"event","event":name,"body":body}))
-}
-
 /// Serve one DAP session on a stream, building the debuggee with
 /// `launcher` when `launch` (or `attach`) arrives. Breakpoints and
 /// `configurationDone` sent earlier are kept and applied after the
@@ -135,41 +127,56 @@ fn event(output: &mut impl Write, seq: &mut u64, name: &str, body: Json) -> io::
 /// the session stays open for another `launch` or `disconnect`.
 pub fn serve_dap_launch(
     input: impl Read + Send + 'static,
-    mut output: impl Write,
+    output: impl Write + Send + 'static,
     launcher: Box<dyn Launch>,
 ) -> io::Result<()> {
     if cfg!(target_arch = "wasm32") {
         return Err(ErrorKind::Unsupported.into());
     }
     let (tx, rx) = sync_channel(8);
+    // A request interrupts a run wherever that is, also in compiled code.
+    let attention = Arc::new(AtomicBool::new(false));
+    let interrupt = attention.clone();
     std::thread::spawn(move || {
         let mut input = BufReader::new(input);
         loop {
-            match read_packet(&mut input) {
-                Ok(Some(req)) => {
-                    if tx.send(Ok(req)).is_err() {
-                        break;
-                    }
-                }
+            let (message, more) = match read_packet(&mut input) {
+                Ok(Some(req)) => (Ok(req), true),
                 Ok(None) => break,
-                Err(e) => {
-                    let _ = tx.send(Err(e));
-                    break;
-                }
+                Err(e) => (Err(e), false),
+            };
+            let received = tx.send(message).is_ok();
+            interrupt.store(true, Ordering::Release);
+            if !received || !more {
+                break;
             }
         }
+        drop(tx);
+        interrupt.store(true, Ordering::Release);
     });
+    let port = Arc::new(Mutex::new(Port {
+        output: Box::new(output),
+        seq: 0,
+        failed: None,
+    }));
+    let locked = || port.lock().unwrap_or_else(|e| e.into_inner());
     let mut launcher = Some(launcher);
     let mut pending = Pending::default();
-    let mut seq = 0;
     let mut session: Option<Adapter> = None;
+    // Requests that take long and let others go first.
+    let mut later = VecDeque::new();
     loop {
-        let running = session.as_ref().is_some_and(|s| s.running.is_some());
-        let next = if running {
+        let running = session.as_ref().is_some_and(|s| s.stops.running.is_some());
+        let next = if running || !later.is_empty() {
+            // Whatever comes after this interrupts what follows.
+            attention.store(false, Ordering::Release);
             match rx.try_recv() {
                 Ok(req) => Some(req?),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => return Ok(()),
+                Err(TryRecvError::Empty) => later.pop_front(),
+                Err(TryRecvError::Disconnected) => match later.pop_front() {
+                    Some(req) if !running => Some(req),
+                    _ => return Ok(()),
+                },
             }
         } else {
             match rx.recv() {
@@ -179,39 +186,56 @@ pub fn serve_dap_launch(
         };
         match (&mut session, next) {
             (Some(s), Some(req)) => {
-                if s.process(req, &mut output, &mut seq)? {
-                    return Ok(());
+                let before = (s.step, s.ticks);
+                let (res, over) = s.process(&req);
+                if res["message"] == record::OVERTAKEN {
+                    later.push_back(req);
+                } else {
+                    locked().send(res);
+                }
+                if over {
+                    return locked().failed.take().map_or(Ok(()), Err);
+                }
+                // They asked about a place the session is no longer at.
+                if s.stops.running.is_some() || s.ended || before != (s.step, s.ticks) {
+                    for req in later.drain(..) {
+                        locked().respond(&req, Err(record::OVERTAKEN.into()));
+                    }
                 }
             }
             (Some(s), None) => {
-                // Check for requests (pause) every few hundred boundaries.
-                for _ in 0..256 {
-                    s.advance();
-                    if s.running.is_none() || s.ended || !s.events.is_empty() {
-                        break;
-                    }
-                    // A task is still running: yield, then look for requests.
-                    if s.waiting.is_some() {
-                        std::thread::sleep(std::time::Duration::from_millis(1));
-                        break;
-                    }
-                }
+                // What it prints shows at once, however long it runs.
+                s.stops.port = Some(port.clone());
+                s.go(None);
                 s.drain_output();
+                s.stops.port = None;
+                // A task is still running: yield, then look for requests.
+                if s.waiting.is_some() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
             }
             (None, Some(req)) => {
-                if let Some(adapter) =
-                    prelaunch(req, &mut pending, &mut launcher, &mut output, &mut seq)?
+                if let Some(mut adapter) =
+                    prelaunch(req, &mut pending, &mut launcher, &mut locked())
                 {
+                    adapter.attention = attention.clone();
+                    adapter.yields = true;
                     session = Some(adapter);
-                } else if launcher.is_none() && session.is_none() {
+                } else if launcher.is_none() {
                     // `disconnect` before a launch.
-                    return Ok(());
+                    return locked().failed.take().map_or(Ok(()), Err);
                 }
             }
             (None, None) => {}
         }
+        let mut port = locked();
         if let Some(s) = &mut session {
-            s.flush_events(&mut output, &mut seq)?;
+            for event in s.stops.events.drain(..) {
+                port.send(event);
+            }
+        }
+        if let Some(error) = port.failed.take() {
+            return Err(error);
         }
     }
 }
@@ -222,15 +246,14 @@ fn prelaunch(
     req: Json,
     pending: &mut Pending,
     launcher: &mut Option<Box<dyn Launch>>,
-    output: &mut impl Write,
-    seq: &mut u64,
-) -> io::Result<Option<Adapter>> {
+    port: &mut Port,
+) -> Option<Adapter> {
     let cmd = req["command"].as_str().unwrap_or_default().to_owned();
     let a = &req["arguments"];
     match cmd.as_str() {
         "initialize" => {
-            respond(output, seq, &req, Ok(capabilities()))?;
-            event(output, seq, "initialized", json!({}))?;
+            port.respond(&req, Ok(capabilities()));
+            port.event("initialized", json!({}));
         }
         "setBreakpoints" => {
             let key = a["source"]["path"]
@@ -248,7 +271,8 @@ fn prelaunch(
                 })
                 .unwrap_or_default();
             if requested.len() > 256 {
-                return respond(output, seq, &req, Err("breakpoint limit".into())).map(|_| None);
+                port.respond(&req, Err("breakpoint limit".into()));
+                return None;
             }
             let ids: Vec<usize> = requested
                 .iter()
@@ -264,36 +288,37 @@ fn prelaunch(
                 .collect();
             pending.breakpoints.retain(|(k, _, _)| k != &key);
             pending.breakpoints.push((key, a.clone(), ids));
-            respond(output, seq, &req, Ok(json!({"breakpoints":reported})))?;
+            port.respond(&req, Ok(json!({"breakpoints":reported})));
         }
-        "setExceptionBreakpoints" => respond(output, seq, &req, Ok(json!({})))?,
+        "setExceptionBreakpoints" => port.respond(&req, Ok(json!({}))),
         "setFunctionBreakpoints" | "setDataBreakpoints" => {
             let n = a["breakpoints"].as_array().map_or(0, Vec::len);
             let list: Vec<Json> = (0..n).map(|_| json!({"verified":false})).collect();
-            respond(output, seq, &req, Ok(json!({"breakpoints":list})))?
+            port.respond(&req, Ok(json!({"breakpoints":list})))
         }
         "configurationDone" => {
             pending.configured = true;
-            respond(output, seq, &req, Ok(json!({})))?;
+            port.respond(&req, Ok(json!({})));
         }
-        "threads" => respond(output, seq, &req, Ok(json!({"threads":[{"id":1,"name":"HIDL VM"}]})))?,
+        "threads" => port.respond(&req, Ok(json!({"threads":[{"id":1,"name":"HIDL VM"}]}))),
         "disconnect" | "terminate" => {
-            respond(output, seq, &req, Ok(json!({})))?;
+            port.respond(&req, Ok(json!({})));
             if cmd == "terminate" {
-                event(output, seq, "terminated", json!({}))?;
+                port.event("terminated", json!({}));
             }
             *launcher = None;
         }
         "launch" | "attach" => {
             let Some(l) = launcher.as_mut() else {
-                return respond(output, seq, &req, Err("the session ended".into())).map(|_| None);
+                port.respond(&req, Err("the session ended".into()));
+                return None;
             };
             let request = LaunchRequest::from_json(a);
             match l.launch(&request) {
                 Err(message) => {
                     // Emit a single failed launch response (avoid duplicating the same diagnostic
                     // as both an `output` stderr event and a response error message).
-                    respond(output, seq, &req, Err(message))?;
+                    port.respond(&req, Err(message));
                 }
                 Ok(target) => {
                     let mut adapter = Adapter::new(target);
@@ -304,15 +329,14 @@ fn prelaunch(
                     adapter.next = adapter.next.max(pending.next);
                     adapter.heatmap_on_stop = a["heatmapOnStop"].as_bool().unwrap_or(false);
                     adapter.keep_alive = a["keepAliveOnExit"].as_bool().unwrap_or(false);
-                    adapter.capture_output = true;
+                    adapter.stops.capture_output = true;
                     if a["enableTimeTravel"].as_bool() != Some(false) {
                         // Snapshot ring for `hidl/timeline`, `hidl/jumpToTick`
                         // and `stepBack` from step 0.
                         let _ = adapter.enable_timeline(crate::ring::Retention::default(), None);
                     }
-                    if adapter.process(req, output, seq)? {
-                        return Ok(None);
-                    }
+                    let (res, _) = adapter.process(&req);
+                    port.send(res);
                     for (_, args, ids) in std::mem::take(&mut pending.breakpoints) {
                         match adapter.set_breakpoints_with(&args, Some(&ids)) {
                             Ok(body) => {
@@ -334,18 +358,16 @@ fn prelaunch(
                             json!({"category":"stderr","output":format!("{e}\n")}),
                         );
                     }
-                    return Ok(Some(adapter));
+                    return Some(adapter);
                 }
             }
         }
-        _ => respond(
-            output,
-            seq,
+        _ => port.respond(
             &req,
             Err(format!("{cmd}: the program has not been launched yet")),
-        )?,
+        ),
     }
-    Ok(None)
+    None
 }
 /// Bind a single local DAP connection. For editor subprocesses use stdio.
 pub fn serve_dap(addr: SocketAddr) -> io::Result<Listener> {
@@ -364,7 +386,7 @@ impl Listener {
     }
     pub fn serve(self, target: Target) -> io::Result<()> {
         let (stream, _) = self.0.accept()?;
-        let result = serve_dap_io(stream.try_clone()?, &stream, target);
+        let result = serve_dap_io(stream.try_clone()?, stream.try_clone()?, target);
         let _ = stream.shutdown(std::net::Shutdown::Both);
         result
     }

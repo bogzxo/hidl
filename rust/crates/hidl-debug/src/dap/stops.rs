@@ -1,0 +1,363 @@
+//! What decides where the script stops, apart from the machine it runs on.
+//!
+//! It looks at a boundary the same way whether the machine runs one
+//! instruction at a time or calls it as an [`Observer`], only for the functions
+//! that have breakpoints. In the second case it did not see everything that
+//! happened since the last look, and works out what matters of it.
+use super::*;
+use hidl_runtime::vm::debug::Observer;
+use std::sync::{Arc, Mutex};
+
+/// Where the events of a running session go right away.
+pub(super) struct Port {
+    pub(super) output: Box<dyn io::Write + Send>,
+    pub(super) seq: u64,
+    pub(super) failed: Option<io::Error>,
+}
+/// Positions of the entry that runs: what the machine counted before it, and
+/// boundaries that no instruction stands for.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Clock {
+    pub(super) base: u64,
+    pub(super) extra: u64,
+}
+impl Clock {
+    /// The boundary behind this many instructions.
+    pub(super) fn step(self, steps: u64) -> u64 {
+        steps - self.base + 1 + self.extra
+    }
+}
+pub(super) struct Stop {
+    pub(super) reason: &'static str,
+    pub(super) detail: Json,
+}
+/// Prints within this many steps share a mark in the timeline.
+const PRINTS: u64 = 256;
+const MARKS: usize = 4096;
+
+#[derive(Default)]
+pub(super) struct Stops {
+    /// Where the lines of every file start.
+    pub(super) lines: Vec<Vec<usize>>,
+    pub(super) breaks: BTreeMap<usize, Vec<Breakpoint>>,
+    pub(super) watches: Vec<Watch>,
+    pub(super) literals: std::cell::RefCell<BTreeMap<String, V>>,
+    pub(super) running: Option<Run>,
+    /// The function the current entry called.
+    pub(super) entry: Option<FnId>,
+    pub(super) clock: Clock,
+    /// Where the last look was, and how many instructions had run.
+    pub(super) previous: Option<Point>,
+    pub(super) seen: Option<u64>,
+    /// Re-executing what happened before: nothing is said and nothing stops.
+    pub(super) quiet: bool,
+    /// What a quiet run came by: every stop of one that steps, otherwise the
+    /// last breakpoint.
+    pub(super) passed: Vec<history::Mark>,
+    pub(super) events: Vec<Json>,
+    /// Also stop as soon as there is something to say.
+    pub(super) chatty: bool,
+    pub(super) port: Option<Arc<Mutex<Port>>>,
+    /// Timeline events of the current entry by (step, kind): breakpoint,
+    /// data breakpoint, fault, log, patch, fix, end.
+    pub(super) marks: BTreeMap<(u64, String), String>,
+    /// Step of the last print that has a mark.
+    pub(super) print: u64,
+    /// Step of the last print there is, so that going back and on again does
+    /// not write them down twice.
+    pub(super) printed: u64,
+    /// Forward script `print` output as `output` events (stdio sessions;
+    /// embedding hosts drain `Vm::take_output` themselves).
+    pub(super) capture_output: bool,
+    /// What the entry did, step by step, if this follows all of it.
+    pub(super) record: Option<record::Record>,
+    /// Why an observed run paused.
+    pub(super) found: Option<Stop>,
+}
+
+/// The innermost frame of a machine.
+pub(super) fn position(vm: &Vm, lines: &[Vec<usize>]) -> Option<Point> {
+    let frame = vm.frames().last()?;
+    let entry = vm.program().entry(frame.function)?;
+    let site = entry.debug_info.get(frame.pc as usize)?;
+    Some(Point {
+        file: site.file,
+        line: lines[site.file].partition_point(|&b| b <= site.span.start),
+        depth: vm.depth(),
+        pc: frame.pc,
+        start: site.span.start,
+        end: site.span.end,
+    })
+}
+
+impl Stops {
+    /// Forget the entry before.
+    pub(super) fn begin(&mut self) {
+        self.marks.clear();
+        (self.print, self.printed) = (0, 0);
+        self.record = None;
+        self.found = None;
+        self.passed.clear();
+    }
+    pub(super) fn event(&mut self, name: &str, body: Json) {
+        if self.quiet {
+            return;
+        }
+        self.events
+            .push(json!({"type":"event","event":name,"body":body}));
+        if let Some(port) = &self.port
+            && let Ok(mut port) = port.lock()
+        {
+            for event in self.events.drain(..) {
+                port.send(event);
+            }
+        }
+    }
+    /// Record a timeline event (forward runs only).
+    pub(super) fn mark(&mut self, step: u64, kind: &str, detail: String) {
+        if !self.quiet && self.marks.len() < MARKS {
+            self.marks.insert((step, kind.to_owned()), detail);
+        }
+    }
+    /// Script output (`print`, `println`, `log.*`) as an `output` event. Never
+    /// writes to stdout, where the protocol runs. `step` is the statement.
+    pub(super) fn say(&mut self, step: u64, out: String) {
+        if self.quiet || out.is_empty() {
+            return;
+        }
+        if step > self.printed {
+            self.printed = step;
+            let near = step - self.print < PRINTS;
+            match self.marks.get_mut(&(self.print, "print".to_owned())) {
+                Some(mark) if near => {
+                    let room = 120usize.saturating_sub(mark.chars().count());
+                    mark.extend(out.chars().take(room));
+                }
+                _ => {
+                    self.print = step;
+                    self.mark(step, "print", out.chars().take(120).collect());
+                }
+            }
+        }
+        self.event("output", json!({"category":"stdout","output":out}));
+    }
+
+    /// The boundary before this one. An observer did not see what ran in
+    /// between, but it knows where that was: behind an instruction of its own
+    /// frame only what this one called, and before the first instruction of a
+    /// function only what called it.
+    fn came_from(&self, here: Point, steps: u64) -> Option<Point> {
+        match (self.previous, self.seen) {
+            (Some(p), Some(seen)) if steps == seen + 1 => Some(p),
+            _ if steps == self.clock.base => None,
+            _ => Some(Point {
+                depth: match here.pc {
+                    0 => here.depth - 1,
+                    _ => here.depth + 1,
+                },
+                ..here
+            }),
+        }
+    }
+
+    /// Look at the boundary the machine is at. Returns why it stops there.
+    pub(super) fn look(&mut self, vm: &Vm) -> Option<Stop> {
+        let steps = vm.steps();
+        let here = position(vm, &self.lines)?;
+        let old = self.came_from(here, steps);
+        self.previous = Some(here);
+        self.seen = Some(steps);
+        let step = self.clock.step(steps);
+        let frame = vm.frames().len() - 1;
+        let function = vm.frames()[frame].function;
+        let returned = old.is_some_and(|p| p.depth > here.depth);
+        // Where this frame last was: for a return, its call instruction.
+        let call_site = if returned && here.pc > 0 {
+            let entry = vm.program().entry(function);
+            entry.and_then(|e| e.debug_info.get(here.pc as usize - 1).copied())
+        } else {
+            None
+        };
+        let anchor = match old {
+            Some(p) if p.depth == here.depth => Some((p.file, p.start)),
+            _ => call_site.map(|s| (s.file, s.span.start)),
+        };
+        // A multi-line site that encloses that position is the join of an
+        // `if` or a loop's jump back to its header: it does not run the
+        // line again, so it neither counts nor stops.
+        let structural = anchor.is_some_and(|(file, at)| {
+            file == here.file
+                && here.start <= at
+                && at < here.end
+                && self.lines[here.file].partition_point(|&b| b < here.end) > here.line
+        });
+        let crossed = !structural
+            && old.is_none_or(|p| {
+                p.file != here.file
+                    || p.line != here.line
+                    || p.depth != here.depth
+                    || p.pc >= here.pc
+            });
+        // A call can end the line. Returning onto the call's own line does
+        // not run it again.
+        let same_caller_line = call_site.is_some_and(|call| {
+            call.file == here.file
+                && self.lines[here.file].partition_point(|&b| b <= call.span.start) == here.line
+        });
+        if let Some(record) = &mut self.record {
+            let known = old.map_or(1, |p| p.depth);
+            record.boundary(step, vm, known);
+            record.trace(
+                step,
+                pack(here.file, here.line, crossed && !same_caller_line),
+            );
+        }
+        let mut hits = vec![];
+        for w in &mut self.watches {
+            let value = inspect::fetch(vm, &w.target);
+            if !same(&w.previous, &value) {
+                if value.is_some() {
+                    hits.push(w.id)
+                }
+                w.previous = value;
+            }
+        }
+        if !hits.is_empty() {
+            let detail = json!({"hitBreakpointIds":hits});
+            return Some(Stop {
+                reason: "data breakpoint",
+                detail,
+            });
+        }
+        if !crossed {
+            return None;
+        }
+        // Suppress a second breakpoint on the call's line, but preserve the
+        // first stop on its successor.
+        if same_caller_line && matches!(self.running, Some(Run::Over(_))) {
+            return None;
+        }
+        let on_line = self.breaks.get(&here.file);
+        let armed = on_line.is_some_and(|list| list.iter().any(|bp| bp.line == here.line));
+        if armed
+            && !same_caller_line
+            && let Some(mut list) = self.breaks.remove(&here.file)
+        {
+            for bp in list.iter_mut().filter(|bp| bp.line == here.line) {
+                bp.hits += 1;
+                if bp.count.is_some_and(|h| !h.matches(bp.hits)) {
+                    continue;
+                }
+                if let Some(cond) = &bp.condition {
+                    match self.evaluate(vm, cond, frame) {
+                        Ok(V::Bool(true)) => {}
+                        Ok(V::Bool(false)) => continue,
+                        other => {
+                            let why = match other {
+                                Err(why) if why == inspect::UNSET => {
+                                    format!("Breakpoint condition uses a variable that is {why}: {cond}\n")
+                                }
+                                _ => format!("Invalid breakpoint condition: {cond}\n"),
+                            };
+                            self.event("output", json!({"category":"stderr","output":why}));
+                            hits.push(bp.id);
+                            continue;
+                        }
+                    }
+                }
+                if let Some(log) = &bp.log {
+                    let line = self.interpolate(vm, log, frame);
+                    self.mark(step, "log", line.clone());
+                    self.event(
+                        "output",
+                        json!({"category":"console","output":format!("{line}\n")}),
+                    );
+                } else {
+                    hits.push(bp.id)
+                }
+            }
+            self.breaks.insert(here.file, list);
+        }
+        let stop = |reason| {
+            Some(Stop {
+                reason,
+                detail: json!({}),
+            })
+        };
+        if !hits.is_empty() {
+            let detail = json!({"hitBreakpointIds":hits});
+            return Some(Stop {
+                reason: "breakpoint",
+                detail,
+            });
+        }
+        match self.running {
+            Some(Run::Entry) if self.entry.is_none() || self.entry == Some(function) => {
+                stop("entry")
+            }
+            Some(Run::In) => stop("step"),
+            Some(Run::Over(depth)) if here.depth <= depth => stop("step"),
+            Some(Run::Out(depth)) if here.depth < depth => stop("step"),
+            _ => None,
+        }
+    }
+    /// Remember a boundary where a quiet run would have stopped.
+    pub(super) fn pass(&mut self, step: u64, reason: &str) {
+        if !matches!(self.running, Some(Run::In)) {
+            self.passed.clear();
+        }
+        let here = self.previous;
+        self.passed.push(history::Mark {
+            step,
+            reason: reason.to_owned(),
+            depth: here.map_or(usize::MAX, |p| p.depth),
+            line: here.map(|p| (p.file, p.line)),
+        });
+    }
+
+    fn interpolate(&self, vm: &Vm, input: &str, frame: usize) -> String {
+        let mut rest = input;
+        let mut out = String::new();
+        while let Some((prefix, r)) = rest.split_once('{') {
+            let Some((expr, suffix)) = r.split_once('}') else {
+                break;
+            };
+            out.push_str(prefix);
+            match self.evaluate(vm, expr, frame) {
+                Ok(v) => out.push_str(&eval::render(vm, &v).0),
+                Err(why) if why == inspect::UNSET => out.push_str(&why),
+                Err(_) => out.push_str("<error>"),
+            }
+            rest = suffix;
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+impl Observer for Stops {
+    fn before(&mut self, vm: &Vm) -> bool {
+        // It goes on with the instruction it stopped at.
+        if self.seen == Some(vm.steps()) {
+            return false;
+        }
+        match self.look(vm) {
+            Some(stop) if self.quiet => {
+                self.pass(self.clock.step(vm.steps()), stop.reason);
+                false
+            }
+            None => self.chatty && !self.events.is_empty(),
+            stop => {
+                self.found = stop;
+                true
+            }
+        }
+    }
+    fn printed(&mut self, vm: &mut Vm) {
+        if self.capture_output {
+            let out = vm.take_output();
+            // The machine counted the statement already.
+            self.say(self.clock.step(vm.steps()) - 1, out);
+        }
+    }
+}

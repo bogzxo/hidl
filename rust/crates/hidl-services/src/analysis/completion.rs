@@ -112,45 +112,20 @@ impl Provider for Language {
 struct Compositor;
 impl Provider for Compositor {
     fn supports(&self, c: Context) -> bool {
-        matches!(c, Context::Expression | Context::Member)
+        c == Context::Expression
     }
     fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
         if !r.path.to_ascii_lowercase().ends_with(".layout.hor") {
             return;
         }
-        if r.context == Context::Expression {
-            let mut c = Candidate::new("compositor");
-            c.kind = CompletionKind::Module;
-            c.detail = Some("Horizon.UI layout host".into());
-            out.push(c);
-            return;
-        }
-        if r.receiver == Some("compositor") {
-            const MEMBERS: &[(&str, &str)] = &[
-                ("stack", "Vertical or horizontal stack container"),
-                ("panel", "Styled container panel"),
-                ("label", "Text label"),
-                ("button", "Interactive button"),
-                ("row", "Horizontal row container"),
-                ("column", "Vertical column container"),
-                ("grid", "Grid layout container"),
-                ("image", "Image widget"),
-                ("progress", "Progress bar"),
-                ("spacer", "Flexible layout spacer"),
-                ("slider", "Numeric slider"),
-                ("toggle", "Boolean toggle"),
-                ("textbox", "Editable text input"),
-                ("scroll", "Scrollable container"),
-                ("divider", "Visual divider line"),
-                ("tabs", "Tabbed panel container"),
-            ];
-            for &(name, doc) in MEMBERS {
-                let mut c = Candidate::new(name);
-                c.kind = CompletionKind::Function;
-                c.detail = Some(doc.into());
-                out.push(c);
-            }
-        }
+        let mut c = Candidate::new("compositor");
+        c.kind = CompletionKind::Module;
+        c.detail = Some("the layout".into());
+        c.documentation = Some(
+            "Makes the parts of the layout, such as `compositor.label({ text: \"Hello\" })`."
+                .into(),
+        );
+        out.push(c);
     }
 }
 pub(super) fn defaults() -> Vec<Box<dyn Provider>> {
@@ -290,7 +265,8 @@ fn fuzzy(prefix: &str, label: &str) -> Option<i64> {
         return Some(0);
     }
     if label.starts_with(prefix) {
-        return Some(300);
+        // What is written out already is what is meant, and not a longer name that starts the same.
+        return Some(if label == prefix { 340 } else { 300 });
     }
     let mut chars = label.bytes();
     let mut gaps = 0;
@@ -460,6 +436,54 @@ impl Analysis {
             });
             return Ok(items);
         }
+        let documents = self
+            .document_offers(path, byte, start)
+            .or_else(|| self.layout_offers(path, byte, start))
+            .or_else(|| self.staged_offers(path, byte, start));
+        if let Some(documents) = documents {
+            let prefix = &text[documents.start..byte];
+            let replacement = Range {
+                start: self.position(path, documents.start)?,
+                end: self.position(path, documents.end)?,
+            };
+            let usage = queries::usage(db, self.workspace);
+            let mut items = Vec::new();
+            for (at, offer) in documents.offers.into_iter().enumerate() {
+                let label = offer.candidate.label.as_str();
+                // Nobody types the folders of a file they look for.
+                let file = label
+                    .rsplit('/')
+                    .next()
+                    .and_then(|name| fuzzy(prefix, name));
+                let Some(mut score) = fuzzy(prefix, label).max(file) else {
+                    continue;
+                };
+                score += 40 - at.min(40) as i64;
+                // What a project writes often comes first, but the values of a field have an order of their own.
+                if matches!(
+                    offer.candidate.kind,
+                    CompletionKind::Field | CompletionKind::Struct
+                ) {
+                    score += i64::from(usage.get(label).copied().unwrap_or(0).min(20));
+                }
+                if let Some(&seq) = self.ranking.recent.get(label) {
+                    score += 80 - (self.ranking.sequence - seq).min(80) as i64;
+                }
+                items.push(Completion {
+                    candidate: offer.candidate,
+                    replacement,
+                    context: Context::Field,
+                    score,
+                    provider: usize::MAX,
+                    revision: self.rev,
+                    session: self.session.clone(),
+                    symbol: None,
+                    definition: offer.definition,
+                });
+            }
+            items.sort_by_key(|item| std::cmp::Reverse(item.score));
+            return Ok(items);
+        }
         if let Some(options) = self.world_completions(path, byte, start) {
             let prefix = &text[options.start..byte];
             let replacement = Range {
@@ -585,7 +609,7 @@ impl Analysis {
                         .and_then(|key| fields.get(key))
                         .and_then(|s| s.ty.as_deref());
                 }
-            } else if word == Some(":") {
+            } else if word == Some(":") && !world::documents::is_value_of_object(ast, start) {
                 context = Context::Type;
                 symbols.retain(|_, s| {
                     matches!(

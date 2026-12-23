@@ -9,6 +9,10 @@ use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
 use std::collections::btree_map::Entry;
 
+pub(super) mod documents;
+mod layouts;
+mod staged;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Anchor {
     path: String,
@@ -67,7 +71,7 @@ pub struct Member {
     pub ty: String,
     pub kind: WorldKind,
     pub partial: bool,
-    /// What the engine's table says about it, in a 3D project.
+    /// What the engine's table says about it.
     engine: Option<&'static EngineMember>,
     doc: &'static str,
     origin: Option<Anchor>,
@@ -335,9 +339,7 @@ fn engine_members(schema: &'static EngineSchema, members: &'static [EngineMember
             MemberKind::Event => WorldKind::Event,
         };
         let mut member = Member::new(engine.ty, kind, None);
-        if is_3d {
-            member.engine = Some(engine);
-        }
+        member.engine = Some(engine);
         if kind == WorldKind::Field {
             member.children = match engine.ty {
                 "vec2" if is_3d => lanes(&["x", "y"]),
@@ -1795,7 +1797,11 @@ impl Analysis {
                 Some(engine) if engine.kind == MemberKind::Method => format!("{name}{}", engine.signature()),
                 _ => format!("{name}: {}", member.ty),
             },
-            documentation: member.documentation(),
+            // A document can set what a script can only read.
+            documentation: match member.engine.filter(|_| queries::is_document(path)) {
+                Some(engine) => documents::field_documentation(engine),
+                None => member.documentation(),
+            },
             name,
             definition,
         })
@@ -1860,83 +1866,24 @@ impl Analysis {
             } else {
                 &lookup(members, chain)?.children
             };
+            let mut members = members.clone();
+            if tree.is_some() {
+                // A document can't call functions, or set what the engine works out.
+                members.retain(|_, member| {
+                    !matches!(member.kind, WorldKind::Method | WorldKind::Event)
+                        && member
+                            .engine
+                            .is_none_or(|engine| !engine.default.is_empty())
+                });
+            }
             return Some(Options {
                 context: Context::Member,
                 start,
-                members: members.clone(),
+                members,
                 insert_colon: effective.is_some() && !matches!(root, "prefabs" | "scenes"),
             });
         }
-        let entity = entity?;
-        let previous = ast
-            .tokens
-            .iter()
-            .rev()
-            .find(|token| token.span.end <= start && token.kind != TokenKind::Eof)
-            .and_then(|t| t.span.text(ast.source()));
-        if previous == Some(":")
-            && let Some(component) = entity.components.iter().find(|c| c.body.start < byte && byte <= c.body.end)
-            && let Some(key) = component.fields.iter().filter_map(|f| f.first()).rfind(|key| key.span.end < start)
-            && ast.source()[key.span.end..start].trim() == ":"
-        {
-            // The names a field of the 3D world can have as its value.
-            let field = project.types.get(&component.ty.name)?.children.get(&key.name)?;
-            let mut values: Vec<_> = field.engine.map_or(&[][..], |engine| engine.values).to_vec();
-            if let Some(cases) = project.declared.enums.get(&field.ty) {
-                values.extend(cases.iter().map(String::as_str));
-            }
-            let value = |name: &str| (name.to_owned(), Member::new(&field.ty, WorldKind::Field, None));
-            return (!values.is_empty()).then(|| Options {
-                context: Context::Expression,
-                start,
-                members: values.into_iter().map(value).collect(),
-                insert_colon: false,
-            });
-        }
-        if !matches!(previous, Some("{" | "," | "}" | ";"))
-            && !ast.source()[..start]
-                .trim_end_matches([' ', '\t'])
-                .ends_with('\n')
-        {
-            return None;
-        }
-        if let Some(component) = entity
-            .components
-            .iter()
-            .find(|component| component.body.start < byte && byte <= component.body.end)
-        {
-            let mut members = project.types.get(&component.ty.name)?.children.clone();
-            // A document can't call functions, or set what the engine works out.
-            members.retain(|_, member| member.engine.is_none_or(|engine| !engine.default.is_empty()));
-            for field in &component.fields {
-                if let Some(key) = field.first().filter(|key| key.span.start != start) {
-                    members.remove(&key.name);
-                }
-            }
-            return Some(Options {
-                context: Context::Field,
-                start,
-                members,
-                insert_colon: true,
-            });
-        }
-        let mut members = project.types.clone();
-        if let Some(effective) = effective {
-            members.extend(effective.members());
-            for runtime_only in ["pose", "id"] {
-                if !effective.components.contains_key(runtime_only)
-                    && !effective.children.contains_key(runtime_only)
-                {
-                    members.remove(runtime_only);
-                }
-            }
-        }
-        Some(Options {
-            context: Context::Field,
-            start,
-            members,
-            insert_colon: true,
-        })
+        None
     }
 
     pub(super) fn world_reference_locations(

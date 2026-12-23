@@ -9,6 +9,7 @@ pub(super) struct Development {
     pub(super) profile: Profile,
     pub(super) program: Rc<Program>,
     jit: JitModule,
+    counting: JitModule,
     /// None of a program for a debugger.
     image: Option<LoadedAotImage>,
     /// Whether the host has the math functions of the prelude.
@@ -23,18 +24,22 @@ impl Development {
         Self {
             profile: program.profile(),
             jit: JitModule::compile(program.clone()).unwrap(),
-            image: image.ok().map(|i| LoadedAotImage::from_bytes(&i.image_bytes).unwrap()),
+            counting: JitModule::compile_counting(program.clone()).unwrap(),
+            image: image
+                .ok()
+                .map(|i| LoadedAotImage::from_bytes(&i.image_bytes).unwrap()),
             math: false,
             program,
         }
     }
     /// The interpreter, and machines running compiled code and an image, or
-    /// compiled code again where there is none.
-    pub(super) fn vms(&self, limits: Limits) -> [Vm; 3] {
+    /// compiled code again where there is none. The last one runs compiled code
+    /// that counts, and the interpreter counts as well.
+    pub(super) fn vms(&self, limits: Limits) -> [Vm; 4] {
         let make = || Vm::from_shared(self.program.clone(), limits).unwrap();
         let shared = self.image.as_ref().map(|image| image.program().clone());
         let third = shared.map_or_else(make, |p| Vm::from_shared_arc(p, limits).unwrap());
-        let mut vms = [make(), make(), third];
+        let mut vms = [make(), make(), third, make()];
         for vm in &mut vms {
             prepare(vm, self.math);
         }
@@ -43,7 +48,25 @@ impl Development {
             Some(image) => image.install(&mut vms[2]),
             None => self.jit.install(&mut vms[2]),
         });
+        vms[0].enable_counters();
+        vms[3].enable_counters();
+        assert!(self.counting.install(&mut vms[3]));
         vms
+    }
+
+    /// The interpreter and compiled code counted the same.
+    pub(super) fn same_counts(&self, vms: [&Vm; 4], what: &str) {
+        for (id, f) in self.program.mir().functions.iter() {
+            let what = format!("{:?} {} in {what}", self.profile, f.name);
+            let [vm, native] = [vms[0], vms[3]].map(|vm| (vm.pc_hits(id), vm.pc_allocations(id)));
+            assert!(vm.0.is_some());
+            assert_eq!(native.0, vm.0, "executions of {what}");
+            assert_eq!(native.1, vm.1, "allocations of {what}");
+        }
+        assert_eq!(
+            vms[3].line_execution_counts(),
+            vms[0].line_execution_counts()
+        );
     }
 
     /// The same calls on the interpreter, the JIT and an image.
@@ -71,10 +94,10 @@ impl Development {
         }
     }
     /// Returns whether the budget ran out.
-    fn same(&self, vms: &mut [Vm; 3], name: &str, args: &[Arg], how: &str) -> bool {
+    fn same(&self, vms: &mut [Vm; 4], name: &str, args: &[Arg], how: &str) -> bool {
         let seen = vms.each_mut().map(|vm| Seen::of(vm, name, args));
-        let [expected, jit, image] = &seen;
-        for (tier, other) in [("T1", jit), ("T2-S", image)] {
+        let [expected, jit, image, counting] = &seen;
+        for (tier, other) in [("T1", jit), ("T2-S", image), ("T1 counting", counting)] {
             let what = format!("{:?} {tier} {name}{args:?} {how}", self.profile);
             assert_eq!(other.outcome, expected.outcome, "{what}");
             assert_eq!(other.steps, expected.steps, "steps of {what}");
@@ -96,6 +119,7 @@ impl Development {
                 }
             }
         }
+        self.same_counts(vms.each_ref(), &format!("{name}{args:?} {how}"));
         matches!(&expected.fault, Some(f) if matches!(f.reason, Reason::Steps(_)))
     }
 }

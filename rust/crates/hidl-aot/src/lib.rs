@@ -733,14 +733,13 @@ impl<'a> Reader<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
     use hidl_compiler::Module;
 
     /// The machine code of the only function in `source`, without its entry from
     /// the outside.
-    #[cfg(target_arch = "x86_64")]
     fn listing(source: &str) -> String {
         let module = Module {
             path: "listing.hor",
@@ -759,7 +758,6 @@ mod tests {
         body
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[test]
     fn quat_mul_is_at_most_40_instructions() {
         let listing = listing("func mul(a: quat, b: quat): quat => a * b;");

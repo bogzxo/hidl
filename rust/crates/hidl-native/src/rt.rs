@@ -79,6 +79,11 @@ pub struct JitContext {
     exit: *mut u64,
     /// The table of [`Bound`] methods.
     bound: *mut Bound,
+    /// How often each block was entered, for code that counts that.
+    counts: *mut u64,
+    /// The instruction that enters the interpreter, for the same code: the
+    /// function in the upper half and the number of the instruction.
+    at: u64,
     /// Words passed to and returned from helpers.
     words: [u64; WORDS],
     // Not read by compiled code.
@@ -100,6 +105,10 @@ impl JitContext {
         self.steps = vm.steps();
         self.exit = vm.exit_words(layouts.exit_words).as_mut_ptr();
         self.find_known();
+    }
+    /// The instruction named last pays for what the VM allocates next.
+    fn charge(&self, vm: &mut Vm) {
+        vm.charge(FnId((self.at >> 32) as u32), Inst(self.at as u32));
     }
     /// Note where the table of known slots is. The heap may have replaced it
     /// whenever anything but compiled code and its helpers ran.
@@ -128,6 +137,8 @@ pub(crate) mod field {
     pub const READY: i32 = offset_of!(JitContext, ready) as i32;
     pub const ATTENTION: i32 = offset_of!(JitContext, attention) as i32;
     pub const BOUND: i32 = offset_of!(JitContext, bound) as i32;
+    pub const COUNTS: i32 = offset_of!(JitContext, counts) as i32;
+    pub const AT: i32 = offset_of!(JitContext, at) as i32;
     pub const EXIT: i32 = offset_of!(JitContext, exit) as i32;
     pub const WORDS: i32 = offset_of!(JitContext, words) as i32;
 }
@@ -180,8 +191,8 @@ pub(crate) fn object_tag() -> u8 {
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
-/// version 9 the debugger.
-pub const ABI_VERSION: u32 = 9;
+/// version 9 the debugger, version 10 the counts.
+pub const ABI_VERSION: u32 = 10;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -429,6 +440,10 @@ pub struct Tables {
     pub exits: Vec<Exit>,
     pub exit_words: usize,
     pub uses_core: bool,
+    /// Whether the code counts the blocks it enters. An image never does.
+    pub counts: bool,
+    /// See [`NativeTier::makes`].
+    pub makes: Vec<(FnId, u32)>,
 }
 
 fn put_u32(out: &mut Vec<u8>, n: usize) {
@@ -946,6 +961,8 @@ pub struct NativeCode {
     getters: Vec<Option<Getter>>,
     sites: BTreeMap<FnId, Vec<FaultSite>>,
     uses_core: bool,
+    counts: bool,
+    makes: Vec<(FnId, u32)>,
     /// Whatever keeps the machine code mapped.
     _memory: Box<dyn Any + Send + Sync>,
 }
@@ -994,12 +1011,22 @@ impl NativeCode {
         layouts.exit_words = tables.exit_words;
         let getters = program.mir().functions.values().zip(&entries);
         let getters = getters.map(|(f, entry)| entry.as_ref().and_then(|_| getter(&layouts, f)));
+        // Their blocks, counted through the whole program.
+        let offsets = hidl_runtime::vm::block_offsets(program);
+        let getters = getters.zip(offsets).map(|(getter, offset)| {
+            let mut getter = getter?;
+            let blocks = getter.blocks.iter_mut().flatten();
+            blocks.for_each(|block| *block += offset);
+            Some(getter)
+        });
         Self {
             getters: getters.collect(),
             layouts,
             entries,
             sites: tables.sites,
             uses_core: tables.uses_core,
+            counts: tables.counts,
+            makes: tables.makes,
             _memory: memory,
         }
     }
@@ -1030,6 +1057,13 @@ impl NativeCode {
         if self.out_of_steps(vm, id) {
             return NativeOutcome::Declined;
         }
+        // Kept until the end, whatever becomes of the counters on the way.
+        let counts = self.counts.then(|| vm.block_counts());
+        let counts = match &counts {
+            Some(None) => return NativeOutcome::Declined,
+            Some(Some(counts)) => counts.as_ptr().cast_mut().cast(),
+            None => std::ptr::null_mut(),
+        };
         // Compiled code folds literal globals, so they must have been set.
         if args.len() != entry.params.len()
             || !vm.is_initialized()
@@ -1040,7 +1074,7 @@ impl NativeCode {
         }
         // Values without a type go into registers behind those in use.
         let registers = vm.open_registers();
-        let outcome = self.run(vm, *code, entry, args, closure);
+        let outcome = self.run(vm, *code, entry, args, closure, counts);
         vm.close_registers(registers);
         outcome
     }
@@ -1052,6 +1086,7 @@ impl NativeCode {
         entry: &Signature,
         args: &[Value],
         closure: Option<Handle<Closure>>,
+        counts: *mut u64,
     ) -> NativeOutcome {
         let mut words = [0u64; WORDS];
         let mut at = 0;
@@ -1112,6 +1147,8 @@ impl NativeCode {
             depth,
             exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
             bound: vm.method_words(BOUND * size_of::<Bound>() / 8).cast(),
+            counts,
+            at: 0,
             words: [0; WORDS],
             vm: std::ptr::from_mut(vm),
             code: self,
@@ -1570,6 +1607,10 @@ pub(crate) unsafe extern "C" fn hidl_rt_exit(cx: *mut JitContext, exit: u32, ste
             Value::Null
         });
         values.push((*register, if *loose { one_nan(v) } else { v }));
+    }
+    // SAFETY: the code of the running call.
+    if unsafe { &*cx.code }.counts {
+        vm.leave_block(exit.function, exit.pc);
     }
     vm.leave_frame(exit.function, exit.pc, values);
     1
@@ -2249,7 +2290,12 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
     cx.epoch = vm.next_epoch();
     cx.lend(vm);
     let outcome = match bound {
-        Some(c) => vm.call_bound(c, &args).map_err(Broken::Failed),
+        Some(c) => {
+            cx.charge(vm);
+            let done = vm.call_bound(c, &args).map_err(Broken::Failed);
+            vm.charged();
+            done
+        }
         None => vm.call_nested(id, &args, closure, cx.depth as usize),
     };
     cx.resume(vm, layouts);
@@ -2720,7 +2766,9 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
             }
             Act::Host { host, .. } => {
                 cx.lend(vm);
+                vm.charge(route.function, Inst(*inst));
                 let done = vm.call_host_with(*host, &args);
+                vm.charged();
                 if !matches!(done, Ok((_, false))) {
                     cx.resume(vm, layouts);
                 }
@@ -2872,7 +2920,7 @@ fn glance(
         return None;
     }
     let mut found = &fields.slots().get(getter.slot as usize)?.1;
-    let mut steps = getter.steps[0];
+    let mut way = 0;
     if let Some(ty) = getter.map {
         let &Value::Map(map) = found else {
             return None;
@@ -2885,7 +2933,7 @@ fn glance(
             _ => heap.entry_near(map, key, hint)?,
         };
         if matches!(found, Value::Null) {
-            steps = getter.steps[1];
+            way = 1;
         }
     }
     let mut words = [0; 16];
@@ -2907,7 +2955,14 @@ fn glance(
         }
         None => Some(code.layouts.read(vm, getter.ty, &words, &mut 0).ok()?),
     };
-    cx.steps += steps;
+    cx.steps += getter.steps[way];
+    if code.counts {
+        for &block in &getter.blocks[way] {
+            // SAFETY: the counts of all blocks of this program, which `call`
+            // keeps while this runs.
+            unsafe { *cx.counts.add(block as usize) += 1 };
+        }
+    }
     Some(v)
 }
 
@@ -3198,6 +3253,12 @@ impl NativeTier for Tier {
     }
     fn runs(&self, id: FnId) -> bool {
         self.code.compiled(id)
+    }
+    fn counts(&self) -> bool {
+        self.code.counts
+    }
+    fn makes(&self) -> &[(FnId, u32)] {
+        &self.code.makes
     }
     fn call(
         &self,

@@ -436,6 +436,9 @@ pub struct ModulePlan {
     /// Whether compiled code counts steps and hands frames over instead of
     /// reporting a fault, which every profile but Release needs.
     pub exits: bool,
+    /// The number of the first block of each function, if compiled code counts
+    /// how often it enters a block, see [`hidl_runtime::vm::block_offsets`].
+    pub blocks: Option<Vec<u32>>,
     /// Steps of the functions that run a bounded number of them. They leave
     /// looking at the budget to their callers.
     pub bounds: BTreeMap<FnId, u32>,
@@ -620,6 +623,7 @@ impl ModulePlan {
             rejected,
             uses_core,
             exits: program.profile() != Profile::Release,
+            blocks: None,
             bounds: BTreeMap::new(),
             constants: shared.constants,
         }

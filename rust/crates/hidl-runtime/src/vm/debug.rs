@@ -124,7 +124,11 @@ impl Vm {
     #[inline]
     pub(super) fn looks_above(&self) -> bool {
         self.debug_fuel.is_some()
-            || self.debug.sight.as_ref().is_some_and(|s| self.depth() < s.depth)
+            || self
+                .debug
+                .sight
+                .as_ref()
+                .is_some_and(|s| self.depth() < s.depth)
     }
     /// Look at the instruction the innermost frame is at. Returns how the run
     /// ends if it pauses there.

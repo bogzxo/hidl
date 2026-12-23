@@ -131,9 +131,13 @@ fn same(scenario: impl Fn(&mut Vm) -> Vec<String>) -> Vec<String> {
     assert!(t.image.install(&mut vm));
     assert_eq!(scenario(&mut vm), expected, "T2-S");
     for t in &t.development {
-        let [vm, jit, image] = t.vms(Default::default()).map(|mut vm| scenario(&mut vm));
+        let mut vms = t.vms(Default::default());
+        let [vm, jit, image, counting] = vms.each_mut().map(|vm| scenario(vm));
         assert_eq!(jit, vm, "T1 {:?}", t.profile);
         assert_eq!(image, vm, "T2-S {:?}", t.profile);
+        assert_eq!(counting, vm, "T1 counting {:?}", t.profile);
+        let [vm, .., counting] = vms.map(|vm| vm.line_execution_counts());
+        assert_eq!(counting, vm, "{:?}", t.profile);
     }
     expected
 }

@@ -1066,7 +1066,7 @@ fn node_to_completion_kind(kind: N) -> CompletionKind {
     }
 }
 
-fn extract_namespace(ast: &Ast) -> Option<String> {
+pub(super) fn extract_namespace(ast: &Ast) -> Option<String> {
     let src = ast.source();
     for &id in &ast.nodes[ast.root].children {
         let n = &ast.nodes[id];

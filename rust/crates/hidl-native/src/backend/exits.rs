@@ -160,7 +160,38 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         });
     }
 
+    /// The instructions that allocate something in the interpreter, which
+    /// compiled code does by itself.
+    pub(super) fn makes(&self) -> impl Iterator<Item = u32> {
+        let mut pc = 0;
+        let mut makes = Vec::new();
+        for data in self.f.blocks.values() {
+            for (&i, at) in data.insts.iter().zip(pc..) {
+                let op = &self.f.insts[i].op;
+                let one = matches!(
+                    op,
+                    Op::MakeVariantTag { .. }
+                        | Op::ListNew
+                        | Op::ListCopy
+                        | Op::BufferNew(_)
+                        | Op::Record(_)
+                        | Op::PartialRecord(..)
+                        | Op::Object
+                        | Op::NewCell(_)
+                        | Op::Closure(_)
+                );
+                if one && !self.me.dynamic.contains(&i) && !self.on_route(i) {
+                    makes.push(at);
+                }
+            }
+            pc += data.insts.len() as u32 + 1;
+        }
+        makes.into_iter()
+    }
+
     pub(super) fn exits_at_block(&mut self, block: Block) {
+        // First of all, so an exit from here knows that it was counted.
+        self.count_block(block, |low| low.iconst(1));
         let Some(exits) = &mut self.exits else {
             return;
         };
@@ -309,6 +340,18 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             self.set_context(steps, field::STEPS);
             let next = self.b.ins().iadd_imm_s(self.depth, 1);
             self.set_context(next, field::DEPTH);
+            self.lend_place();
+        }
+    }
+    /// Tell a helper which instruction this is, in code that counts.
+    pub(super) fn lend_place(&mut self) {
+        if self.plan.blocks.is_none() {
+            return;
+        }
+        let exits = self.exits.as_ref().expect("steps are counted");
+        if let Some(&i) = self.f.blocks[exits.block].insts.get(exits.at) {
+            let at = self.iconst((u64::from(self.id.0) << 32 | u64::from(i.0)) as i64);
+            self.set_context(at, field::AT);
         }
     }
     /// Catch up with the interpreter.

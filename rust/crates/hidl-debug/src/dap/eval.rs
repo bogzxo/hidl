@@ -56,7 +56,7 @@ fn literal(text: &str) -> Result<V> {
         .and_then(|mut v| v.call(id, &[]))
         .map_err(|_| "invalid literal".into())
 }
-impl Adapter {
+impl Stops {
     fn literal(&self, text: &str) -> Result<V> {
         if let Some(v) = self.literals.borrow().get(text) {
             return Ok(v.clone());
@@ -69,8 +69,8 @@ impl Adapter {
         cache.insert(text.to_owned(), value.clone());
         Ok(value)
     }
-    pub(super) fn evaluate(&self, expr: &str, frame: usize) -> Result<V> {
-        if expr.len() > 2048 || frame >= self.vm().frames().len() {
+    pub(super) fn evaluate(&self, vm: &Vm, expr: &str, frame: usize) -> Result<V> {
+        if expr.len() > 2048 || frame >= vm.frames().len() {
             return Err("invalid frame or expression limit".into());
         }
         let source = format!("let watch = {expr};");
@@ -87,25 +87,24 @@ impl Adapter {
             .children
             .last()
             .ok_or("missing expression")?;
-        self.eval_node(frame, ast, id, 0)
+        self.eval_node((vm, frame), ast, id, 0)
     }
-    fn eval_node(&self, frame: usize, ast: &Ast, id: NodeId, depth: usize) -> Result<V> {
+    fn eval_node(&self, at: (&Vm, usize), ast: &Ast, id: NodeId, depth: usize) -> Result<V> {
         if depth > 32 {
             return Err("expression depth".into());
         }
         let node = &ast.nodes[id];
         let src = ast.source();
-        let vm = self.vm();
+        let (vm, frame) = at;
         let children = &node.children;
         let eval =
-            |i: usize| self.eval_node(frame, ast, *children.get(i).ok_or("operand")?, depth + 1);
+            |i: usize| self.eval_node(at, ast, *children.get(i).ok_or("operand")?, depth + 1);
         let op = node.operator.and_then(|s| s.text(src)).unwrap_or("");
         let text = node.span.text(src).ok_or("span")?;
         match node.kind {
             N::Literal => self.literal(text),
-            N::Name => self
-                .variable(frame, text)
-                .ok_or_else(|| format!("unknown variable {text}")),
+            N::Name => inspect::variable(vm, frame, text)
+                .ok_or_else(|| inspect::missing(vm, frame, text)),
             N::Member => field(
                 vm,
                 &eval(0)?,

@@ -565,13 +565,16 @@ pub(crate) fn dispatch(
     match mode {
         "debug" => {
             let mut vm = machine(&program)?;
+            if !force_vm {
+                crate::debug::compile(&mut vm);
+            }
             let values = arguments(&mut vm, entry, args)?;
             let target = hidl_debug::Target {
                 vm,
                 entry,
                 args: values,
             };
-            hidl_debug::serve_dap_io(std::io::stdin(), std::io::stdout().lock(), target)
+            hidl_debug::serve_dap_io(std::io::stdin(), std::io::stdout(), target)
                 .map_err(|e| e.to_string())?;
             Ok(0)
         }
