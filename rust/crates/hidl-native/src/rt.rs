@@ -27,7 +27,9 @@ use crate::plan::{
 use hidl_compiler::mir::{
     BufferElem, Element, FnId, Global, Inst, SpatialOp, TrapKind, Type as MirType,
 };
-use hidl_compiler::{Program, Site, bytecode::Reg};
+use hidl_compiler::{
+    Program, Site, bytecode::Reg, gameplay::schema::may_be_read_only,
+};
 use hidl_runtime::{
     Cell, Closure, Handle, Known, Object, RECORD_TAG, SharedCase, Text, Value, Vm,
     vm::{
@@ -743,11 +745,15 @@ fn take_route(input: &mut &[u8]) -> Option<Route> {
                 take_operand(input, code)
             };
             let act = match kind {
-                1 => Act::Put {
-                    name: take_text(input)?,
-                    value: operand(input)?,
-                    hint: Hint::default(),
-                },
+                1 => {
+                    let name = take_text(input)?;
+                    Act::Put {
+                        value: operand(input)?,
+                        hint: Hint::default(),
+                        shown: may_be_read_only(&name),
+                        name,
+                    }
+                }
                 2 => Act::Index {
                     key: operand(input)?,
                     hint: Hint::default(),
@@ -2748,7 +2754,9 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
     let mut glanced = None;
     // The acts that are most often plain.
     match (&route.act, &v) {
-        (Some((inst, Act::Put { name, value, hint })), &Value::Object(h)) => {
+        (Some((inst, Act::Put { name, value, hint, shown })), &Value::Object(h))
+            if !(*shown && vm.read_only(h, name).is_some()) =>
+        {
             let from = at;
             match operand(vm, layouts, value, &cx.words, &mut at) {
                 Ok(value) => match vm.hinted_set(h, name, hint, value) {
@@ -2843,13 +2851,14 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                     }
                 }
             }
-            Act::Put { name, hint, .. } => {
+            Act::Put { name, hint, shown, .. } => {
                 let value = args.pop().expect("its one operand");
                 if matches!(value, Value::Closure(_)) {
                     // It may take the place of a method.
                     cx.epoch = vm.next_epoch();
                 }
                 let left = match v {
+                    Value::Object(h) if *shown && vm.read_only(h, name).is_some() => Some(value),
                     Value::Object(h) => vm.hinted_set(h, name, hint, value).err(),
                     _ => Some(value),
                 };

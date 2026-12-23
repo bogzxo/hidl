@@ -56,7 +56,7 @@ another mistake is left out.
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
-| V004 | A member of `null`, or one that doesn't exist |
+| V004 | A member of `null`, one that doesn't exist, or a change to one that can only be read |
 | V005 | Something that isn't there any more |
 | V006 | Too many steps, too deep, too much memory, or stopped from outside |
 | V007 | The computer said no, for example to a file, or a call of the engine failed |

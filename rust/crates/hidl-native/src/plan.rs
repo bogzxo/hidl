@@ -190,6 +190,8 @@ pub enum Act {
         name: String,
         value: Operand,
         hint: Hint,
+        /// Whether the name is one that some objects of the engine only show.
+        shown: bool,
     },
     /// Read an entry of the map it is.
     Index { key: Operand, hint: Hint },

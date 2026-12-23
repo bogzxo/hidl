@@ -134,7 +134,8 @@ write it. `me.Hand` takes only what is directly inside, so it always means one.
 Entities and components are no copies. `let hand = me.Hand; hand.at = …` moves it.
 A place is a value and is given as a whole, `me.at += vec2(1, 0)`.
 
-What the engine hands out has the names it has, and a script can't add any. Where
+What the engine hands out has the names it has, and a script can't add any or
+change what can only be read, such as `me.transform.forward`. Where
 the type is known, as for `me.transform`, a wrong name is an error before the
 game runs (T019, or P007 for one that is called something else here). Elsewhere,
 as for an entity from a query, the line fails when it runs (V004). Both name the

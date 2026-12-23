@@ -356,7 +356,7 @@ pub static D2: EngineSchema = EngineSchema {
                 value("name", "text", "What the document calls it."),
                 value("tag", "tag", "One of the `tags` of `project.hor`."),
                 value("layer", "layer", "One of the `layers` of `project.hor`."),
-                value("id", "int", "A number no other entity has."),
+                read_only("id", "int", "A number no other entity has."),
                 value("pose", "Pose", "Its place, rotation and scale in one."),
             ],
         },

@@ -126,7 +126,7 @@ pub enum Reason {
         length: usize,
     },
     Member(String),
-    /// The same for an object it is known of what it has.
+    /// The same for an object it is known of what it has, or a name of it that can only be read.
     Missing {
         name: String,
         message: String,

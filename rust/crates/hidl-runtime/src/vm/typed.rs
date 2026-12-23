@@ -76,6 +76,9 @@ impl Vm {
 
     /// Give an object something under a name.
     pub(super) fn set_member(&mut self, h: Handle<Object>, name: &str, value: Value) -> Result<()> {
+        if let Some(why) = self.read_only(h, name) {
+            return Err(why);
+        }
         if self.heap.object(h)?.get(name).is_none() && self.is_closed(h, name, &value) {
             return Err(self.missing(h, name));
         }

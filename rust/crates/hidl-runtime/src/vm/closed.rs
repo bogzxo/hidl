@@ -1,8 +1,11 @@
 //! Objects that the engine or a class made, and what a script hears that asks one of them for a name it does not have.
-//! Such an object takes no new names from a script. A misspelled field would be stored there and read by nobody.
+//! Such an object takes no new names from a script, and keeps what can only be read. A misspelled field would be stored there and read by nobody.
 use super::{Reason, Vm};
 use crate::{Handle, Heap, Object, Trap, Value};
-use hidl_compiler::gameplay::{Finding, schema::engine_types};
+use hidl_compiler::gameplay::{
+    Finding,
+    schema::{MemberKind, engine_types, may_be_read_only, members},
+};
 
 /// What [`close`] writes into an object that is of none of the engine's types, such as a component of a game's own in
 /// Rust.
@@ -30,6 +33,28 @@ impl Vm {
         !made && self.class_of(object).is_some()
     }
 
+    /// Why a script can't give `name` of this object another value, if the engine only shows it. Compiled code asks for
+    /// the names that [`may_be_read_only`] alone.
+    #[doc(hidden)]
+    pub fn read_only(&self, object: Handle<Object>, name: &str) -> Option<Reason> {
+        if !may_be_read_only(name) {
+            return None;
+        }
+        let kind = self.heap.object(object).ok()?.closed()?;
+        let member = members(engine_types().get(kind as usize)?)
+            .iter()
+            .find(|member| member.name == name)?;
+        let message = match member.kind {
+            _ if !member.is_shown() => return None,
+            MemberKind::Method => format!("'{name}' is a function and can't be set."),
+            _ => format!("'{name}' can only be read."),
+        };
+        Some(Reason::Missing {
+            name: name.into(),
+            message,
+        })
+    }
+
     /// Why `name` can't be read from or written to an object that does not have it.
     #[cold]
     #[doc(hidden)]
@@ -52,7 +77,7 @@ impl Vm {
             (None, None) => return plain(),
         };
         let own = match fields.get("name") {
-            Some(Value::Text(own)) if ty == "Entity" => format!("'{own}'"),
+            Some(Value::Text(own)) if matches!(ty, "Entity" | "me") => format!("'{own}'"),
             _ => ty.to_owned(),
         };
         // What begins like this is between the engine and its own scripts.
