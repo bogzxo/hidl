@@ -1,6 +1,6 @@
 //! How long it takes to read large texts. `cargo test --release -p hidl-syntax --test cost -- --ignored --nocapture`
 
-use hidl_syntax::{ParseOptions, lex, parse, parse_document};
+use hidl_syntax::{ParseOptions, format, lex, missing_commas, parse, parse_document};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -56,7 +56,17 @@ fn what_reading_costs() {
     let compact = ParseOptions::default();
     // `ONLY=document` for a profiler.
     let only = std::env::var("ONLY").is_ok();
-    for (name, text) in [("scene", scene(10_000)), ("script", script(700))] {
+    let old = scene(10_000);
+    let new = format(&parse(&old, compact).ast);
+    println!(
+        "fmt of the scene {:?}",
+        middle(|| drop(format(&parse(&old, compact).ast)))
+    );
+    for (name, text) in [
+        ("scene without commas", old),
+        ("scene with commas", new),
+        ("script", script(700)),
+    ] {
         assert!(parse(&text, compact).errors.is_empty());
         let nodes = parse(&text, compact).ast.nodes.len();
         println!("{name}: {} KB, {nodes} nodes", text.len() / 1000);
@@ -68,5 +78,10 @@ fn what_reading_costs() {
         println!("  parse {:?}", middle(|| drop(parse(&text, compact))));
         let document = middle(|| assert!(parse_document(&text).is_ok()));
         println!("  parse_document {document:?}");
+        let ast = parse(&text, compact).ast;
+        let hint = middle(|| {
+            std::hint::black_box(missing_commas(&ast).find(|(_, last)| !last));
+        });
+        println!("  whether to give the hint {hint:?}");
     }
 }

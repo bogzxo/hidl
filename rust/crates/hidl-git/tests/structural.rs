@@ -156,6 +156,18 @@ fn scene_merge_preserves_named_siblings_and_applies_structural_additions() {
 }
 
 #[test]
+fn what_is_added_to_a_scene_has_the_commas_of_its_neighbours() {
+    let base = "scene 2d\nentity Hero {\n    at: (0, 0),\n    Body body {},\n}\n";
+    let ours = base.replace("(0, 0)", "(1, 0)");
+    let theirs = base.replace("body {}", "body {\n        mass: 2,\n    },\n    tag: player");
+    let merged = merge_three_way(base, &ours, &theirs).merged;
+    assert!(merged.contains("(1, 0)") && merged.contains("tag: player"));
+    let parsed = hidl_syntax::parse(&merged, Default::default());
+    assert!(parsed.errors.is_empty());
+    assert_eq!(hidl_syntax::missing_commas(&parsed.ast).count(), 0, "{merged}");
+}
+
+#[test]
 fn quotes_do_not_make_another_entity() {
     let base = "scene 2d\nentity Hero { at: (0, 0) }\nentity \"My Thing\" { at: (0, 0), tag: a }";
     // Hex writes a name with quotes only if it needs them.

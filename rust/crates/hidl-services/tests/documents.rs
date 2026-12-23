@@ -180,11 +180,16 @@ fn an_entity_has_its_own_fields_and_the_components_of_its_dimension() {
         !some.iter().any(|label| label == "at" || label == "tag"),
         "{some:?}"
     );
+    let before_comma = "scene 2d\nentity Hero {\n  Spr|,\n}";
+    assert_eq!(
+        inserted("scenes/a.scene.hor", before_comma, "Sprite2D"),
+        "Sprite2D ${1:sprite} {\n  $0\n}"
+    );
     let sprite = "scene 2d\nentity Hero {\n  Spr|\n}";
     assert_eq!(scene(sprite)[0], "Sprite2D");
     assert_eq!(
         inserted("scenes/a.scene.hor", sprite, "Sprite2D"),
-        "Sprite2D ${1:sprite} {\n  $0\n}"
+        "Sprite2D ${1:sprite} {\n  $0\n},"
     );
 }
 

@@ -159,7 +159,7 @@ fn corpus() {
             }
         }
     }
-    assert_eq!(count, 103);
+    assert_eq!(count, 104);
     check(
         "library",
         &fs::read_to_string(harness.join("support/library.hor")).unwrap(),

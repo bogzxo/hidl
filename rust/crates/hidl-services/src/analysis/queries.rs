@@ -571,6 +571,7 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
         hot: false,
     }));
     result.extend(world::diagnostics(db, file));
+    result.extend(world::missing_comma(db, file, None));
     result
 }
 

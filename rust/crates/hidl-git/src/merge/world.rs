@@ -231,10 +231,16 @@ fn merge_item(
                 edits.push((end, end, ",".into()));
             }
             let separator = if o.braced { ",\n" } else { "\n" };
+            // As the entries do that are there.
+            let end = if o.braced && last.is_none_or(|last| last.comma.is_some()) {
+                ","
+            } else {
+                ""
+            };
             edits.push((
                 o.insert,
                 o.insert,
-                format!("\n{}\n", additions.join(separator)),
+                format!("\n{}{end}\n", additions.join(separator)),
             ));
         }
         edits.sort_by_key(|&(start, end, _)| (start, end));

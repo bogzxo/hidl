@@ -49,6 +49,8 @@ pub struct LspServer {
     shutting_down: bool,
     /// Client document versions from didOpen/didChange, for versioned `hidl/*` requests.
     client_versions: BTreeMap<String, i64>,
+    /// The file and the line where something was typed last.
+    written: Option<(String, usize)>,
     /// Asset folders from `initializationOptions.assetRoots`, searched first for thumbnails.
     asset_roots: Vec<PathBuf>,
     /// Typed `error.data` of the request being answered.
@@ -76,6 +78,7 @@ impl LspServer {
             initialized: false,
             shutting_down: false,
             client_versions: BTreeMap::new(),
+            written: None,
             asset_roots: Vec::new(),
             error_data: None,
             checks_later: false,
@@ -243,6 +246,8 @@ impl LspServer {
                             && let Some(range) = parse_range(range_json)
                             && let Ok(mut doc) = self.analysis.document(&vpath)
                         {
+                            let line = range.start.line + text.matches('\n').count();
+                            self.written = Some((vpath.clone(), line));
                             let version = doc.version();
                             let _ = doc.update(Edit {
                                 version,
@@ -271,6 +276,7 @@ impl LspServer {
                     .and_then(Json::as_str)
                 {
                     let vpath = self.paths.uri_to_virtual(uri);
+                    self.written = None;
                     if let Some(text) = params.get("text").and_then(Json::as_str) {
                         let _ = self.analysis.set_file(&vpath, text);
                     }
@@ -694,11 +700,16 @@ impl LspServer {
         Ok(())
     }
 
+    /// What to show about a file now.
+    fn diagnostics(&self, vpath: &str) -> crate::analysis::Result<Vec<crate::analysis::Diagnostic>> {
+        let written = self.written.as_ref().filter(|(path, _)| path == vpath);
+        self.analysis.diagnostics_while_writing(vpath, written.map(|(_, line)| *line))
+    }
+
     fn publish_diagnostics(&self, vpath: &str, output: &mut impl Write) -> io::Result<()> {
         let diags = self
-            .analysis
             .diagnostics(vpath)
-            .unwrap_or(&[])
+            .unwrap_or_default()
             .iter()
             .map(|d| self.diag_to_json(d))
             .collect();
@@ -715,7 +726,6 @@ impl LspServer {
     fn req_pull_diagnostics(&mut self, params: &Json) -> Result<Json, (i64, String)> {
         let path = self.doc_path(params)?;
         let items = self
-            .analysis
             .diagnostics(&path)
             .map_err(analysis_err)?
             .iter()
