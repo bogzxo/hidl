@@ -120,15 +120,16 @@ struct Layout {
     split: BTreeSet<usize>,
     access: BTreeSet<usize>,
     ternary: BTreeSet<usize>,
-    /// Whether this is a scene or a prefab.
-    document: bool,
     entries: BTreeSet<usize>,
     /// The ends of the entries that get a comma.
     ends: BTreeSet<usize>,
     /// The commas that are there, wherever they stand.
     commas: BTreeSet<usize>,
-    flat: BTreeSet<usize>,
+    /// The opening brackets that have their closing one on a line of its own.
+    wide: BTreeSet<usize>,
     interpolations: std::collections::BTreeMap<usize, usize>,
+    /// The ends of annotations, which may have a line of their own.
+    annotations: BTreeSet<usize>,
 }
 
 impl Layout {
@@ -153,6 +154,9 @@ impl Layout {
                 N::Interpolation => {
                     l.interpolations.insert(start, end);
                 }
+                N::Annotation => {
+                    l.annotations.insert(end);
+                }
                 N::Unary
                     if matches!(n.operator.and_then(|s| s.text(src)), Some("-" | "+" | "!")) =>
                 {
@@ -169,13 +173,6 @@ impl Layout {
                         l.split.insert(end);
                         if end != 0 && src.as_bytes().get(end - 1) == Some(&b'?') {
                             l.tight_left.insert(end - 1);
-                        }
-                    }
-                }
-                N::Import | N::Using | N::Pattern => {
-                    for t in ast.tokens_in(n.span) {
-                        if t.span.text(src) == Some("{") {
-                            l.flat.insert(t.span.start);
                         }
                     }
                 }
@@ -203,14 +200,106 @@ impl Layout {
                 generic -= 1;
             }
         }
+        l.brackets(ast, tokens);
         l
     }
 
-    /// Puts every entry of a scene or prefab on a line of its own, with a comma after it. Entities beside each
-    /// other in no brackets are declarations, which have none.
+    /// Finds out which brackets go over several lines: those that do so
+    /// already, and code with more than one statement or member in one line.
+    /// What is listed in them ends with a comma then.
+    fn brackets(&mut self, ast: &Ast, tokens: &[Token]) {
+        let src = ast.source();
+        // The braces of code, and of what else has no comma at its end.
+        let mut code = BTreeSet::new();
+        for node in &ast.nodes {
+            let kind = |id: &usize| ast.nodes[*id].kind;
+            let head = |id: &&usize| {
+                matches!(
+                    kind(id),
+                    N::Parameter
+                        | N::Type
+                        | N::TypeParameter
+                        | N::Reference
+                        | N::Argument
+                        | N::Annotation
+                )
+            };
+            let members = node.children.iter().filter(|id| !head(id));
+            let start = match node.kind {
+                N::Block => Some(node.span.start),
+                N::Table => {
+                    let mut tokens = ast.tokens_in(node.span).iter();
+                    let open = tokens.find(|t| t.span.text(src) == Some("{"));
+                    open.map(|t| t.span.start)
+                }
+                N::Class | N::Extend | N::Interface | N::Panel | N::Shape => {
+                    let last = node.children.last().map(kind);
+                    if node.kind == N::Shape && last == Some(N::Field) {
+                        continue;
+                    }
+                    let first = members.clone().next().map(|id| ast.nodes[*id].span.start);
+                    let before = Span::new(node.span.start, first.unwrap_or(node.span.start));
+                    let mut tokens = ast.tokens_in(before).iter().rev();
+                    let open = tokens.find(|t| t.span.text(src) == Some("{"));
+                    open.map(|t| t.span.start)
+                }
+                _ => None,
+            };
+            if let Some(start) = start {
+                code.insert(start);
+                if members.count() > 1 {
+                    self.wide.insert(start);
+                }
+            }
+        }
+        // The opening bracket, where what follows it starts, and whether
+        // braces in it go over several lines.
+        let mut open: Vec<(Token, Option<usize>, bool)> = Vec::new();
+        let mut last = 0;
+        for t in tokens.iter().filter(|t| !t.kind.is_trivia()) {
+            let word = t.span.text(src).unwrap_or_default();
+            if self.commas.contains(&t.span.start) {
+                continue;
+            }
+            if let Some((_, next @ None, _)) = open.last_mut() {
+                *next = Some(t.span.start);
+            }
+            if matches!(word, "}" | ")" | "]") && t.kind == K::Punctuation {
+                let Some((bracket, next, inner)) = open.pop() else {
+                    return;
+                };
+                let Span { start, end } = bracket.span;
+                let brace = bracket.span.text(src) == Some("{");
+                let next = if brace {
+                    t.span.start
+                } else {
+                    next.unwrap_or(end)
+                };
+                if last != end && (inner && brace || src[end..next].contains(['\n', '\r'])) {
+                    self.wide.insert(start);
+                }
+                if let Some((_, _, outer)) = open.last_mut() {
+                    *outer |= inner || self.wide.contains(&start);
+                }
+                let listed = word != ")" && !code.contains(&start);
+                if listed
+                    && last != end
+                    && self.wide.contains(&start)
+                    && !src[..last].ends_with(',')
+                {
+                    self.ends.insert(last);
+                }
+            } else if matches!(word, "{" | "(" | "[") && t.kind == K::Punctuation {
+                open.push((*t, None, false));
+            }
+            last = t.span.end;
+        }
+    }
+
+    /// Puts every entry of a scene or prefab on a line of its own, with a comma after it, but leaves a body with a
+    /// single value in one line. Entities beside each other in no brackets are declarations, which have no comma.
     fn entries(&mut self, ast: &Ast) {
         let mut todo: Vec<_> = document(ast).into_iter().collect();
-        self.document = !todo.is_empty();
         while let Some(id) = todo.pop() {
             let node = &ast.nodes[id];
             todo.extend(&node.children);
@@ -218,13 +307,26 @@ impl Layout {
             if !body && !matches!(node.kind, N::Scene | N::Prefab) {
                 continue;
             }
-            for &child in &node.children {
+            let bodies = |id: usize| {
+                let inner = &ast.nodes[id].children;
+                inner.iter().any(|&id| ast.nodes[id].kind == N::Body)
+            };
+            let several = match node.children[..] {
+                [only] => bodies(only) || ast.nodes[only].children.iter().any(|&id| bodies(id)),
+                _ => node.children.len() > 1,
+            };
+            if body && several {
+                self.wide.insert(node.span.start);
+            }
+            for (i, &child) in node.children.iter().enumerate() {
                 let Span { start, end } = ast.nodes[child].span;
                 if ast.nodes[child].kind == N::Body {
                     continue;
                 }
-                self.entries.insert(start);
-                if body {
+                if !body || several {
+                    self.entries.insert(start);
+                }
+                if body && i + 1 < node.children.len() {
                     self.ends.insert(end);
                 }
                 self.commas.extend(comma_after(ast, end));
@@ -267,11 +369,39 @@ pub fn missing_commas(ast: &Ast) -> impl Iterator<Item = (usize, bool)> {
     })
 }
 
+/// A bracket that is open.
+struct Bracket {
+    brace: bool,
+    wide: bool,
+    /// The indentation outside.
+    outside: usize,
+    /// The indentation of the line it is in.
+    line: usize,
+}
+
 #[derive(Default)]
 struct Writer {
     out: String,
     indent: usize,
-    delimiters: Vec<bool>, // true for an expanded brace pair
+    /// The indentation of the line that is written.
+    line: usize,
+    open: Vec<Bracket>,
+}
+
+/// Whether a line may start with this in the middle of an expression.
+fn goes_on(word: &str) -> bool {
+    matches!(
+        word,
+        "." | "?." | "&&" | "||" | "??" | "?" | "+" | "-" | "*" | "/" | "%" | "==" | "!="
+    )
+}
+
+/// Whether an expression goes on in the next line behind this.
+fn leaves_open(word: &str) -> bool {
+    matches!(
+        word,
+        "&&" | "||" | "??" | "?" | "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "=" | "=>"
+    )
 }
 
 impl Writer {
@@ -283,18 +413,41 @@ impl Writer {
         let gap = &src[prev_end..start];
         let breaks = gap.matches(['\r', '\n']).count() - gap.matches("\r\n").count();
         let line_comment = prev.is_some_and(|x| matches!(x.kind, K::Comment | K::DocComment));
-        let blank = breaks > 1
-            && (prev.is_some_and(|x| x.kind == K::DocComment)
-                || (l.document && p != "{" && word != "}"));
+        let closing = matches!(word, "}" | ")" | "]") && t.kind == K::Punctuation;
+        let opened = matches!(p, "{" | "(" | "[");
+        let blank = breaks > 1 && !opened && !closing;
         let entry = l.entries.contains(&start)
             && prev.is_some_and(|x| !x.kind.is_trivia() || breaks > 0 || gap.contains(','));
-        let closing = matches!(word, "}" | ")" | "]");
-        let expanded = self.delimiters.last().copied().unwrap_or(false);
-        if closing {
-            self.delimiters.pop();
-            if expanded {
-                self.indent = self.indent.saturating_sub(1);
-            }
+        let wide = self.open.last().is_some_and(|b| b.wide);
+        let brace = self.open.last().is_some_and(|b| b.brace);
+        let listed = !wide && !self.open.is_empty();
+        // A line that ended in the middle of an expression does so again.
+        let within = breaks > 0
+            && !t.kind.is_trivia()
+            && !closing
+            && !opened
+            && word != "{"
+            && match p {
+                ";" => false,
+                "," => listed,
+                "}" => goes_on(word) && !matches!(word, "+" | "-"),
+                "?" if l.tight_left.contains(&(prev_end - 1)) => goes_on(word),
+                _ if line_comment => goes_on(word) && !matches!(word, "+" | "-"),
+                _ => {
+                    goes_on(word)
+                        || leaves_open(p)
+                        || word == ":" && l.ternary.contains(&start)
+                        || p == ":" && l.ternary.contains(&(prev_end - 1))
+                }
+            };
+        let mut indent = self.indent;
+        if closing && let Some(bracket) = self.open.pop() {
+            self.indent = bracket.outside;
+            indent = if wide { bracket.line } else { self.indent };
+            // What opens behind it belongs to the line this began in.
+            self.line = bracket.line;
+        } else if within || listed {
+            indent += 1;
         }
         let newline = if t.kind.is_trivia() {
             line_comment || breaks > 0 || t.kind == K::DocComment
@@ -302,15 +455,18 @@ impl Writer {
             line_comment
                 || entry
                 || l.breaks.contains(&prev_end)
-                || p == ";"
-                || (expanded && (p == "{" || p == ",") && word != "}")
-                || (word == "}" && expanded && p != "{")
+                || breaks > 0 && l.annotations.contains(&prev_end)
+                || p == ";" && (!closing || wide)
+                || within
+                || wide && opened != closing
+                || wide && p == "," && (brace || breaks > 0)
                 || (p == "}"
                     && !matches!(
                         word,
                         ";" | ","
                             | ")"
                             | "]"
+                            | "}"
                             | "."
                             | "?."
                             | "else"
@@ -322,19 +478,17 @@ impl Writer {
                             | "?"
                             | "??"
                             | "with"
-                            | "switch"
                             | "as"
                     ))
         };
         if let Some(previous) = prev {
             if newline {
                 self.out.push('\n');
-                if blank {
+                if blank && !within {
                     self.out.push('\n');
                 }
-                let indent = self
-                    .indent
-                    .saturating_sub(usize::from(l.access.contains(&start)));
+                indent = indent.saturating_sub(usize::from(l.access.contains(&start)));
+                self.line = indent;
                 self.out.extend(std::iter::repeat_n(' ', 4 * indent));
             } else if t.kind.is_trivia()
                 || previous.kind.is_trivia()
@@ -347,10 +501,17 @@ impl Writer {
         if l.ends.contains(&t.span.end) && !t.kind.is_trivia() {
             self.out.push(',');
         }
-        if matches!(word, "{" | "(" | "[") {
-            let multiline = word == "{" && !l.flat.contains(&start);
-            self.delimiters.push(multiline);
-            self.indent += usize::from(multiline);
+        if matches!(word, "{" | "(" | "[") && t.kind == K::Punctuation {
+            let wide = l.wide.contains(&start);
+            self.open.push(Bracket {
+                brace: word == "{",
+                wide,
+                outside: self.indent,
+                line: self.line,
+            });
+            if wide {
+                self.indent = self.line + 1;
+            }
         }
     }
 }
