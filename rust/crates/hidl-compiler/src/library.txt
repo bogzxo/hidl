@@ -1,274 +1,274 @@
-archive.create_zip
-archive.list_tar
-archive.list_tar_gz
-archive.list_zip
-archive.read_zip
-archive.read_zip_entry
-archive.read_zip_text
-archive.tar_dir
-archive.tar_gz_dir
-archive.untar
-archive.untar_gz
-archive.unzip
-archive.zip_dir
-color.darker
-color.from_hex
-color.gradient
-color.lighter
-color.oklch
-color.to_oklch
-compress.deflate
-compress.gunzip
-compress.gzip
-compress.inflate
-compress.lz4
-compress.to_text
-compress.unlz4
-compress.unzlib
-compress.zlib
-crypto.base64_decode
-crypto.base64_encode
-crypto.base64url_decode
-crypto.base64url_encode
-crypto.blake3
-crypto.blake3_bytes
-crypto.constant_time_eq
-crypto.hex_decode
-crypto.hex_encode
-crypto.hmac_sha256
-crypto.random_bytes
-crypto.random_float
-crypto.random_int
-crypto.sha256
-crypto.sha256_bytes
-crypto.sha512
-crypto.uuid_v4
-csv.parse
-csv.stringify
-env.arch
-env.args
-env.cwd
-env.exe
-env.get
-env.os
-env.vars
-ffi.library_call
-ffi.library_close
-ffi.library_functions
-ffi.library_has
-ffi.load
-ffi.plugin
-format.render
-fs.append_text
-fs.copy
-fs.exists
-fs.glob
-fs.is_dir
-fs.is_file
-fs.list_dir
-fs.mkdir_all
-fs.read_bytes
-fs.read_lines
-fs.read_text
-fs.remove_dir
-fs.remove_file
-fs.rename
-fs.stat
-fs.temp_dir
-fs.temp_file
-fs.try_read_text
-fs.walk
-fs.write_bytes
-fs.write_text
-hidl.parse
-hidl.stringify
-hor.apply
-hor.decode
-hor.encode
-hor.encode_pretty
-hor.load
-hor.save
-hor.try_decode
-hor.try_load
-http.bytes_response
-http.delete
-http.download
-http.file_response
-http.get
-http.head
-http.hor_response
-http.html_response
-http.json_response
-http.listen
-http.patch
-http.post
-http.post_json
-http.put
-http.put_json
-http.redirect
-http.request
-http.request_respond
-http.response
-http.response_json
-http.serve
-http.server_close
-http.server_cors
-http.server_next_request
-http.server_pending
-http.server_respond
-http.server_route
-http.server_static_dir
-http.stop_all
-http.text_response
-json.encode
-json.get_path
-json.parse
-json.read_file
-json.stringify
-json.stringify_pretty
-json.try_parse
-json.write_file
-list.concat
-list.contains
-list.index_of
-list.reverse
-list.slice
-list.sort
-log.error
-log.info
-log.warn
-map.contains
-map.keys
-map.values
-map.with
-map.without
-math.abs
-math.acos
-math.asin
-math.atan
-math.atan2
-math.cbrt
-math.ceil
-math.cos
-math.exp
-math.exp2
-math.floor
-math.hypot
-math.log
-math.log10
-math.log2
-math.pick
-math.pow
-math.round
-math.sin
-math.sqrt
-math.tan
-math.trunc
-net.resolve
-net.tcp_close
-net.tcp_connect
-net.tcp_flush
-net.tcp_listen
-net.tcp_listener_accept
-net.tcp_listener_close
-net.tcp_listener_local_addr
-net.tcp_local_addr
-net.tcp_peer_addr
-net.tcp_read
-net.tcp_read_exact
-net.tcp_read_line
-net.tcp_read_text
-net.tcp_set_nodelay
-net.tcp_set_timeout
-net.tcp_shutdown
-net.tcp_write
-net.tcp_write_bytes
-net.udp_bind
-net.udp_close
-net.udp_local_addr
-net.udp_recv_from
-net.udp_send_to
-net.udp_set_broadcast
-path.absolute
-path.basename
-path.dirname
-path.ext
-path.is_absolute
-path.join
-path.join_all
-path.normalize
-path.relative
-path.separator
-path.stem
-path.with_ext
-print
-println
-process.id
-process.run
-random.bits
-random.float
-random.int
-random.pick
-random.seed
-random.unit
-regex.captures
-regex.captures_all
-regex.escape
-regex.find
-regex.find_all
-regex.is_match
-regex.replace
-regex.replace_all
-regex.split
-text.contains
-text.ends_with
-text.float
-text.index_of
-text.int
-text.join
-text.length
-text.lower
-text.replace
-text.slice
-text.split
-text.starts_with
-text.trim
-text.upper
-time.elapsed_ms
-time.format
-time.instant_ns
-time.now_iso
-time.now_ms
-time.parse_iso
-time.sleep_ms
-toml.parse
-toml.stringify
-toml.try_parse
-ui.app
-ui.bind
-ui.button
-ui.checkbox
-ui.column
-ui.dispatch
-ui.image
-ui.label
-ui.layout_tree
-ui.panel
-ui.row
-ui.run
-ui.scroll
-ui.slider
-ui.stack
-ui.state
-ui.style
-ui.textbox
-ui.theme
-ui.window
-value.len
-value.typeof
-ws.close
-ws.connect
-ws.ping
-ws.recv
-ws.send_bytes
-ws.send_text
+archive.create_zip(map) Buffer<u8>
+archive.list_tar(text) list
+archive.list_tar_gz(text) list
+archive.list_zip(text) list
+archive.read_zip(Buffer<u8>) map
+archive.read_zip_entry(text, text) Buffer<u8>
+archive.read_zip_text(text, text) text
+archive.tar_dir(text, text) int
+archive.tar_gz_dir(text, text) int
+archive.untar(text, text) list<text>
+archive.untar_gz(text, text) list<text>
+archive.unzip(text, text) list<text>
+archive.zip_dir(text, text) int
+color.darker(vec4, float) vec4
+color.from_hex(int) vec4
+color.gradient(vec4, vec4, int) list
+color.lighter(vec4, float) vec4
+color.oklch(float, float, float) vec4
+color.to_oklch(vec4) vec4
+compress.deflate(dynamic, int?, ..) Buffer<u8>
+compress.gunzip(Buffer<u8>) Buffer<u8>
+compress.gzip(dynamic, int?, ..) Buffer<u8>
+compress.inflate(Buffer<u8>) Buffer<u8>
+compress.lz4(dynamic) Buffer<u8>
+compress.to_text(Buffer<u8>) text
+compress.unlz4(Buffer<u8>) Buffer<u8>
+compress.unzlib(Buffer<u8>) Buffer<u8>
+compress.zlib(dynamic, int?, ..) Buffer<u8>
+crypto.base64_decode(text) Buffer<u8>
+crypto.base64_encode(dynamic) text
+crypto.base64url_decode(text) Buffer<u8>
+crypto.base64url_encode(dynamic) text
+crypto.blake3(dynamic) text
+crypto.blake3_bytes(dynamic) Buffer<u8>
+crypto.constant_time_eq(dynamic, dynamic) bool
+crypto.hex_decode(text) Buffer<u8>
+crypto.hex_encode(dynamic) text
+crypto.hmac_sha256(dynamic, dynamic) text
+crypto.random_bytes(int) Buffer<u8>
+crypto.random_float() float
+crypto.random_int(int, int) int
+crypto.sha256(dynamic) text
+crypto.sha256_bytes(dynamic) Buffer<u8>
+crypto.sha512(dynamic) text
+crypto.uuid_v4() text
+csv.parse(text, map?, ..) list
+csv.stringify(list, map?, ..) text
+env.arch() text
+env.args() list<text>
+env.cwd() text
+env.exe() text
+env.get(text) dynamic
+env.os() text
+env.vars() map
+ffi.library_call(Library, text, list?, ..) dynamic
+ffi.library_close(Library) unit
+ffi.library_functions(Library) list
+ffi.library_has(Library, text) bool
+ffi.load(text) Library
+ffi.plugin(text) Library
+format.render(text, list) text
+fs.append_text(text, text) unit
+fs.copy(text, text) unit
+fs.exists(text) bool
+fs.glob(text) list<text>
+fs.is_dir(text) bool
+fs.is_file(text) bool
+fs.list_dir(text) list<text>
+fs.mkdir_all(text) unit
+fs.read_bytes(text) Buffer<u8>
+fs.read_lines(text) list<text>
+fs.read_text(text) text
+fs.remove_dir(text, bool?, ..) unit
+fs.remove_file(text) unit
+fs.rename(text, text) unit
+fs.stat(text) dynamic
+fs.temp_dir() text
+fs.temp_file(text?, ..) text
+fs.try_read_text(text) dynamic
+fs.walk(text, int?, ..) list
+fs.write_bytes(text, dynamic, bool?, ..) unit
+fs.write_text(text, text, bool?, ..) unit
+hidl.parse(text) dynamic
+hidl.stringify(dynamic) text
+hor.apply(dynamic, dynamic) dynamic
+hor.decode(text) dynamic
+hor.encode(dynamic) text
+hor.encode_pretty(dynamic) text
+hor.load(text) dynamic
+hor.save(text, dynamic) unit
+hor.try_decode(text) dynamic
+hor.try_load(text) dynamic
+http.bytes_response(int, dynamic, text) dynamic
+http.delete(text, map?, ..) dynamic
+http.download(text, text) dynamic
+http.file_response(text) dynamic
+http.get(text, map?, ..) dynamic
+http.head(text, map?, ..) dynamic
+http.hor_response(int, dynamic) dynamic
+http.html_response(int, text) dynamic
+http.json_response(int, dynamic) dynamic
+http.listen(text) HttpServer
+http.patch(text, dynamic, map?, ..) dynamic
+http.post(text, dynamic, map?, ..) dynamic
+http.post_json(text, dynamic, map?, ..) dynamic
+http.put(text, dynamic, map?, ..) dynamic
+http.put_json(text, dynamic, map?, ..) dynamic
+http.redirect(text, int?, ..) dynamic
+http.request(map) dynamic
+http.request_respond(dynamic, dynamic) unit
+http.response(map) dynamic
+http.response_json(dynamic) dynamic
+http.serve(text, dynamic) HttpServer
+http.server_close(HttpServer) unit
+http.server_cors(HttpServer, text, map?, ..) unit
+http.server_next_request(HttpServer, int) dynamic
+http.server_pending(HttpServer) int
+http.server_respond(HttpServer, int, dynamic) unit
+http.server_route(HttpServer, text, text, text) unit
+http.server_static_dir(HttpServer, text, text) unit
+http.stop_all() unit
+http.text_response(int, text) dynamic
+json.encode(dynamic, map) text
+json.get_path(dynamic, text) dynamic
+json.parse(text) dynamic
+json.read_file(text) dynamic
+json.stringify(dynamic) text
+json.stringify_pretty(dynamic) text
+json.try_parse(text) dynamic
+json.write_file(text, dynamic, bool?, ..) unit
+list.concat(list, list) list
+list.contains(list, dynamic) bool
+list.index_of(list, dynamic) int
+list.reverse(list) list
+list.slice(list, int, int) list
+list.sort(list) list
+log.error(dynamic) unit
+log.info(dynamic) unit
+log.warn(dynamic) unit
+map.contains(map, text) bool
+map.keys(map) list
+map.values(map) list
+map.with(map, text, dynamic) map
+map.without(map, text) map
+math.abs(number) number
+math.acos(float) float
+math.asin(float) float
+math.atan(float) float
+math.atan2(float, float) float
+math.cbrt(float) float
+math.ceil(float) float
+math.cos(float) float
+math.exp(float) float
+math.exp2(float) float
+math.floor(float) float
+math.hypot(float, float) float
+math.log(float) float
+math.log10(float) float
+math.log2(float) float
+math.pick(list) dynamic
+math.pow(float, float) float
+math.round(float) float
+math.sin(float) float
+math.sqrt(float) float
+math.tan(float) float
+math.trunc(float) float
+net.resolve(text) list<text>
+net.tcp_close(TcpStream) unit
+net.tcp_connect(text, int?, ..) TcpStream
+net.tcp_flush(TcpStream) unit
+net.tcp_listen(text) TcpListener
+net.tcp_listener_accept(TcpListener, int?, ..) TcpStream
+net.tcp_listener_close(TcpListener) unit
+net.tcp_listener_local_addr(TcpListener) text
+net.tcp_local_addr(TcpStream) text
+net.tcp_peer_addr(TcpStream) text
+net.tcp_read(TcpStream, int) Buffer<u8>
+net.tcp_read_exact(TcpStream, int) Buffer<u8>
+net.tcp_read_line(TcpStream) text
+net.tcp_read_text(TcpStream, int) text
+net.tcp_set_nodelay(TcpStream, bool) unit
+net.tcp_set_timeout(TcpStream, int) unit
+net.tcp_shutdown(TcpStream) unit
+net.tcp_write(TcpStream, dynamic) int
+net.tcp_write_bytes(TcpStream, Buffer<u8>) int
+net.udp_bind(text) UdpSocket
+net.udp_close(UdpSocket) unit
+net.udp_local_addr(UdpSocket) text
+net.udp_recv_from(UdpSocket, int, int?, ..) dynamic
+net.udp_send_to(UdpSocket, dynamic, text) int
+net.udp_set_broadcast(UdpSocket, bool) unit
+path.absolute(text) text
+path.basename(text) text
+path.dirname(text) text
+path.ext(text) text
+path.is_absolute(text) bool
+path.join(text, text) text
+path.join_all(list<text>) text
+path.normalize(text) text
+path.relative(text, text) text
+path.separator() text
+path.stem(text) text
+path.with_ext(text, text) text
+print(dynamic) unit
+println(dynamic) unit
+process.id() int
+process.run(text, list<text>, map?, ..) dynamic
+random.bits(int, int) int
+random.float(float, float) float
+random.int(int, int) int
+random.pick(list) dynamic
+random.seed(int) unit
+random.unit(int, int) float
+regex.captures(text, text) dynamic
+regex.captures_all(text, text) list
+regex.escape(text) text
+regex.find(text, text) dynamic
+regex.find_all(text, text) list
+regex.is_match(text, text) bool
+regex.replace(text, text, text) text
+regex.replace_all(text, text, text) text
+regex.split(text, text) list<text>
+text.contains(text, text) bool
+text.ends_with(text, text) bool
+text.float(text) float
+text.index_of(text, text) int
+text.int(text) int
+text.join(list, text) text
+text.length(text) int
+text.lower(text) text
+text.replace(text, text, text) text
+text.slice(text, int, int) text
+text.split(text, text) list
+text.starts_with(text, text) bool
+text.trim(text) text
+text.upper(text) text
+time.elapsed_ms(int) float
+time.format(int, text) text
+time.instant_ns() int
+time.now_iso() text
+time.now_ms() int
+time.parse_iso(text) int
+time.sleep_ms(int) unit
+toml.parse(text) map
+toml.stringify(dynamic) text
+toml.try_parse(text) map
+ui.app(text) dynamic
+ui.bind(dynamic, text) dynamic
+ui.button(dynamic) dynamic
+ui.checkbox(dynamic, ..) dynamic
+ui.column(dynamic) dynamic
+ui.dispatch(int, text) int
+ui.image(dynamic) dynamic
+ui.label(dynamic) dynamic
+ui.layout_tree(dynamic) dynamic
+ui.panel(dynamic) dynamic
+ui.row(dynamic) dynamic
+ui.run(dynamic) int
+ui.scroll(dynamic) dynamic
+ui.slider(dynamic, ..) dynamic
+ui.stack(dynamic) dynamic
+ui.state(dynamic) dynamic
+ui.style(dynamic, dynamic) dynamic
+ui.textbox(dynamic) dynamic
+ui.theme(dynamic) dynamic
+ui.window(dynamic) dynamic
+value.len(dynamic) int
+value.typeof(dynamic) text
+ws.close(WebSocket) unit
+ws.connect(text, map?, ..) WebSocket
+ws.ping(WebSocket) unit
+ws.recv(WebSocket, int?, ..) dynamic
+ws.send_bytes(WebSocket, dynamic) unit
+ws.send_text(WebSocket, text) unit

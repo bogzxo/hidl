@@ -38,6 +38,8 @@ impl Body<'_, '_, '_> {
             (Type::Str, Type::Motion) => return Err("motion requires constant text"),
             (Type::Int | Type::F32, Type::F64) => Op::Widen,
             (Type::Dynamic, Type::Record(id)) => return self.materialize(v, id, s),
+            // A number that is dynamic becomes a `float` as one whose type is known.
+            (Type::Dynamic, Type::F64) => Op::CastNum,
             // `frozen` asks for a frozen value, so a mutable one is frozen here.
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
@@ -765,7 +767,12 @@ impl Body<'_, '_, '_> {
                 }
                 (Op::Call, f.result, f.params.clone())
             }
-            Type::Dynamic => (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()]),
+            Type::Dynamic => {
+                if let Some(of) = self.library_function(callee) {
+                    return self.call_library(callee, c, &of, s);
+                }
+                (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()])
+            }
             _ => return Err("non-callable value"),
         };
         // A host function takes the numbers it can.
@@ -838,6 +845,9 @@ impl Body<'_, '_, '_> {
         let mut args = Args::new();
         args.push(callee);
         args.extend(values.into_iter().flatten());
+        if effect {
+            self.math_values(&args, c)?;
+        }
         let given = self.emit(op, &args, result, s)?;
         if let Type::Func(target) = written
             && result == Type::Dynamic
@@ -1333,6 +1343,12 @@ impl Body<'_, '_, '_> {
                     continue;
                 }
                 let index = self.expr(n.children[1], Some(Type::Dynamic))?;
+                // No list has a place and no map a key like that.
+                if let Some((Op::Box, of)) = self.builder.made(index)
+                    && let of @ (Type::F32 | Type::F64) = self.builder.ty(of[0])?
+                {
+                    return self.not_a(Type::Int, of, ast.nodes[n.children[1]].span);
+                }
                 v = self.emit(Op::Index, &[v, index], Type::Dynamic, n.span)?;
                 if let Type::Map(el) | Type::List(el) = recv_ty
                     && el != Element::Any

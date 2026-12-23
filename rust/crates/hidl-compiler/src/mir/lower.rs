@@ -3,6 +3,7 @@ mod collections;
 mod expr;
 mod given;
 mod host;
+mod library;
 mod lists;
 mod locals;
 mod members;

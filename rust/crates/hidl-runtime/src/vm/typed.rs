@@ -35,6 +35,17 @@ pub(super) fn plainly(v: &Value, ty: Type) -> bool {
     ) || ty == Type::Dynamic
 }
 
+/// A whole number or an `f32` as a `float`, where that is what is needed. The rule of
+/// the compiler for types it knows, for a value whose type shows only now.
+#[inline]
+pub(super) fn widened(v: &Value, ty: Type) -> Option<Value> {
+    match (v, ty) {
+        (Value::Int(n), Type::F64) => Some(Value::F64(*n as f64)),
+        (Value::F32(n), Type::F64) => Some(Value::F64(crate::value::widen(*n))),
+        _ => None,
+    }
+}
+
 impl Vm {
     /// Allocate an instance with every declared slot of `class` present, null
     /// and in layout order, so a slot index never moves afterwards.
@@ -210,7 +221,7 @@ impl Vm {
         v: &Value,
         class: u32,
         slot: u16,
-        value: Value,
+        mut value: Value,
     ) -> Result<()> {
         let &Value::Object(h) = v else {
             return Err(Reason::Invalid);
@@ -222,7 +233,7 @@ impl Vm {
             .ok_or(Reason::Invalid)?;
         // The code comes from before a reload, which may have changed the type.
         if self.current.is_some() {
-            self.check_field(h, name, &value)?;
+            value = self.check_field(h, name, value)?;
         }
         let direct = self
             .heap

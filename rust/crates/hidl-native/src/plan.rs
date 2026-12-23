@@ -2103,10 +2103,11 @@ impl Shared<'_> {
             Some(Kind::Val(t, false)) => Some(*t),
             _ => None,
         };
-        let float = |t: Option<Ty>| t.filter(|t| matches!(t, Ty::F32 | Ty::F64));
+        // They calculate in 64 bits and take every number, as the library does.
+        let float = |t: Option<Ty>| t.filter(|t| t.number()).map(|_| Ty::F64);
         let result = match (intrinsic(path), args.len()) {
             (Some(Intrinsic::Abs), 1) => arg(0).filter(|t| t.number()),
-            (Some(Intrinsic::Binary(_)), 2) => float(arg(0)).filter(|_| arg(0) == arg(1)),
+            (Some(Intrinsic::Binary(_)), 2) => float(arg(0)).and(float(arg(1))),
             (Some(Intrinsic::RandomBits), 2) if [arg(0), arg(1)] == [Some(Ty::Int); 2] => {
                 Some(Ty::Int)
             }

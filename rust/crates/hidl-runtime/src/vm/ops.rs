@@ -348,8 +348,13 @@ impl Vm {
         {
             return Err(Reason::Invalid);
         }
+        let mut wider = false;
         for (&arg, &ty) in args[1..].iter().zip(&f.params) {
-            self.guard(&self.regs[base + arg as usize], ty)?;
+            let value = &self.regs[base + arg as usize];
+            match super::typed::widened(value, ty) {
+                Some(_) => wider = true,
+                None => self.guard(value, ty)?,
+            }
         }
         for (&cell, &expected) in closure.captures.iter().zip(&p.mir().functions[id].captures) {
             self.guard(self.heap.cell(cell)?, p.mir().cells[expected].ty)?;
@@ -364,6 +369,14 @@ impl Vm {
         self.push(id, f)?;
         for (&arg, &r) in args[1..].iter().zip(&f.inputs) {
             self.regs[dest + r as usize] = self.regs[base + arg as usize].clone();
+        }
+        if wider {
+            for (&ty, &r) in f.params.iter().zip(&f.inputs) {
+                let register = &mut self.regs[dest + r as usize];
+                if let Some(value) = super::typed::widened(register, ty) {
+                    *register = value;
+                }
+            }
         }
         // No second lookup needed for a closure with no captures.
         if !captures {
@@ -855,8 +868,8 @@ impl Vm {
                 let List(h) = get(0) else {
                     return Err(Reason::Invalid);
                 };
-                self.check_write(get(0), get(1))?;
-                self.heap.push(*h, get(1).clone())?;
+                let value = self.check_write(get(0), get(1).clone())?;
+                self.heap.push(*h, value)?;
                 Null
             }
             Op::Entries => self.entries(get(0).clone())?,

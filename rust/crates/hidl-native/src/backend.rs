@@ -2949,7 +2949,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn core(&mut self, path: &str, inst: &InstData) -> Val {
         let which = intrinsic(path).expect("planned intrinsic");
         if math::any_nan(self.mir, self.me, inst) {
-            let (_, x) = self.any_number(inst.args[1], inst.span);
+            let (ty, x) = self.any_number(inst.args[1], inst.span);
+            let x = self.convert_raw(x, ty, Ty::F64);
             let b = &mut self.b;
             return Val::one(match which {
                 Intrinsic::Sqrt => b.ins().sqrt(x),
@@ -2959,8 +2960,6 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             });
         }
         let (ty, x) = self.number(inst.args[1], inst.span);
-        let narrow = ty == Ty::F32;
-        let width = if narrow { types::F32 } else { types::F64 };
         let b = &mut self.b;
         Val::one(match which {
             Intrinsic::Abs if ty == Ty::Int => {
@@ -2971,13 +2970,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             Intrinsic::Abs => b.ins().fabs(x),
             Intrinsic::Unary(stem) => {
-                let name = symbol(stem, narrow);
-                self.helper(name, &[width], width, &[x])
+                let x = self.convert(x, ty, Ty::F64);
+                self.helper(symbol(stem, false), &[types::F64], types::F64, &[x])
             }
             Intrinsic::Binary(stem) => {
-                let (_, y) = self.number(inst.args[2], inst.span);
-                let name = symbol(stem, narrow);
-                self.helper(name, &[width, width], width, &[x, y])
+                let (other, y) = self.number(inst.args[2], inst.span);
+                let x = self.convert(x, ty, Ty::F64);
+                let y = self.convert(y, other, Ty::F64);
+                self.helper(symbol(stem, false), &[types::F64; 2], types::F64, &[x, y])
             }
             Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc => {
                 unreachable!("lowered above")

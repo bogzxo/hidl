@@ -114,7 +114,7 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     }
     func host_changes(): int {
         let before = this.own.number;
-        max(me);
+        destroy(me);
         this.hits += 1;
         let after: int = this.own.number;
         after - before

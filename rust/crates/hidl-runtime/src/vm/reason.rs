@@ -15,7 +15,7 @@ fn number(ty: Type) -> Option<&'static str> {
     match ty {
         Type::Int => Some("int"),
         Type::F32 => Some("f32"),
-        Type::F64 => Some("f64"),
+        Type::F64 => Some("float"),
         _ => None,
     }
 }
@@ -38,11 +38,32 @@ fn spelled(ty: Type) -> String {
     }
 }
 
+/// What a function of the host says about the values it was given.
+#[cfg(feature = "bindings")]
+fn refused(error: &crate::bindings::Error) -> Option<String> {
+    use crate::bindings::Error;
+    Some(match error {
+        Error::Argument(i) => {
+            let place = ["first", "second", "third", "fourth", "fifth"].get(*i);
+            let place = place.map_or_else(|| format!("value {}", i + 1), |place| format!("{place} value"));
+            format!("can't take what it is given as its {place}")
+        }
+        Error::Arity { expected: 1, actual } => format!("takes one value and is given {actual}"),
+        Error::Arity { expected, actual } => format!("takes {expected} values and is given {actual}"),
+        _ => return None,
+    })
+}
+
 /// Instead of the `Debug` form: `Zero(100, 0)` is `Division by zero: 100 / 0`.
 impl std::fmt::Display for Reason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&match self {
             Reason::Zero(a, b) => format!("Division by zero: {a} / {b}"),
+            // A number by itself would have become a `float`.
+            Reason::Boundary { expected: Type::F64, actual: actual @ (Type::Int | Type::F32) } => {
+                let given = spelled(*actual);
+                format!("Type check failed: expected a list or map of float, got one with {given}")
+            }
             Reason::Boundary { expected, actual } => {
                 let given = match actual {
                     // The machine only knows that it is something else.
@@ -90,6 +111,10 @@ impl std::fmt::Display for Reason {
                 error: crate::bindings::Error::Failed(message),
                 ..
             } => format!("host error: {message}"),
+            #[cfg(feature = "bindings")]
+            Reason::Host { name, error, .. } if let Some(why) = refused(error) => {
+                format!("{} {why}", name.strip_prefix("core.").unwrap_or(name))
+            }
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } => format!("Host function {name} failed: {error:?}"),
             Reason::Explicit(TrapKind::ZeroDivisor) => "Division by zero".into(),

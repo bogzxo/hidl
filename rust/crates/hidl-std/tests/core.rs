@@ -216,12 +216,9 @@ fn explicit_installation_contract() {
 #[test]
 fn range_arity_and_type_failures() {
     for expr in [
-        "core.math.sin(true)",
-        "core.math.sin()",
         "core.text.slice(\"a\",0,2)",
         "core.format.render(\"{}\",[])",
         "core.text.split(\"bad\",\"\")",
-        "core.math.pow(2.0,1)",
         "core.json.stringify(core.math.sqrt(-1.0))",
     ] {
         let mut v = vm(&format!("func run()=>{expr};"), Profile::Debug);

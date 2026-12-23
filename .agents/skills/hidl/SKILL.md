@@ -67,7 +67,8 @@ dear
 - A type stands behind the name, `func add(a: int, b: int): int`. Give each parameter one.
   `by: int = 1` is a default value for calls that leave it out, and `hurt(armor: 2)` gives one by its name.
 - A condition is a `bool`. `if count` is an error, `if count > 0` isn't.
-- `7 / 2` is 3. `x as float` makes another number of it.
+- `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library, `math.sin(n)`.
+  Every other way needs an `as`, `x as int`, `math.sin(x) as f32`.
 - Members of a class are private above `public:`. The label stands in a line of its own.
 - A class builds on an `open class` with `class Dog(name: text): Animal(name)`. An `open func` is replaced
   with `override func`, which calls the one before with `base.name()`.

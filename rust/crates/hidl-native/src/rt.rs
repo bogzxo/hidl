@@ -2380,12 +2380,12 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
         None => vm.program().called_with(id, args.len()),
     };
     if bound.is_none() {
-        let refused = args
-            .iter()
-            .enumerate()
-            .find_map(|(i, v)| vm.admit(id, i, v).err());
-        if let Some(reason) = refused {
-            return raise(cx, reason);
+        for (i, v) in args.iter_mut().enumerate() {
+            match vm.admit(id, i, v) {
+                Ok(None) => {}
+                Ok(Some(taken)) => *v = taken,
+                Err(reason) => return raise(cx, reason),
+            }
         }
     }
     cx.epoch = vm.next_epoch();
@@ -3191,7 +3191,8 @@ pub(crate) unsafe extern "C" fn hidl_rt_admit(
         at => vm.register(at as usize).clone(),
     };
     match vm.admit(FnId(target), i as usize, &v) {
-        Ok(()) => 0,
+        // One that would be taken as something else has a word of its own.
+        Ok(_) => 0,
         Err(reason) => raise(cx, reason),
     }
 }

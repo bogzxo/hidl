@@ -153,9 +153,17 @@ is printed with its name alone.
   the other side, so `x * 2` stays an `f32` if `x` is one.
 - **`as`** cuts a `float` off towards zero for an `int`, and takes the nearest
   number if it is too large.
-- **Handing one on.** An `int` or an `f32` doesn't turn into something else by
-  itself. Write `n as f32`. Only a number that is written out takes the type of
-  its place, if it fits (T009).
+- **Handing one on.** Where a `float` is wanted, an `int` or an `f32` becomes one
+  by itself: as a value for a function, a result, in a field, a list or a map. It
+  makes no difference whether its type is known beforehand or shows only while
+  the program runs. Every other way can lose something and needs an `as`, such as
+  `x as int` or `x as f32`. Without it that is T010, or V002 if the type shows
+  late. A number that is written out takes the type of its place, if it fits
+  (T009). A list stays what it is: one of `int` is none of `float`.
+- **The library** takes its values as any function does, so `math.sqrt(n)` works
+  with an `int` and `core.text.upper(n)` is T010. What it gives has the type its
+  table says. `sqrt`, `clamp` and the others without a module take every number,
+  and most of them give an `f32`.
 
 ```hor run
 func main() {
@@ -165,6 +173,11 @@ func main() {
     let half: f32 = 0.5;
     println(half * 3);
     println(3.9 as int);
+    let count = 16;
+    let roots: list<float> = [math.sqrt(count), sqrt(count), half, count];
+    println(roots);
+    let short = math.sqrt(count) as f32;
+    println(short * half);
 }
 ```
 ```text
@@ -173,6 +186,8 @@ func main() {
 Infinity
 1.5
 3
+[4, 4, 0.5, 16]
+2
 ```
 
 The functions for sines, roots and random numbers are in the

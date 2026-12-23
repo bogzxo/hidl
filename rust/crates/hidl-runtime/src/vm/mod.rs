@@ -733,10 +733,13 @@ impl Vm {
             return self.record(Reason::Invalid, entry.debug_info[0]);
         }
         for ((value, &ty), &r) in args.iter().zip(&entry.params).zip(&entry.inputs) {
-            if let Err(e) = self.guard(value, ty) {
+            let wider = typed::widened(value, ty);
+            if wider.is_none()
+                && let Err(e) = self.guard(value, ty)
+            {
                 return self.record(e, entry.debug_info[0]);
             }
-            self.regs[r as usize] = value.clone();
+            self.regs[r as usize] = wider.unwrap_or_else(|| value.clone());
         }
         if let Some(h) = closure {
             let cells = &self.heap.closure(h)?.captures;

@@ -122,13 +122,13 @@ fn to_text(h: &mut Heap, a: &[V]) -> Result<V> {
 }
 
 const PURE: &[Export] = &[
-    export_opt!("compress.gzip"(data: "Buffer<u8>", level: "int?") -> "Buffer<u8>" => gzip),
+    export_opt!("compress.gzip"(data: "dynamic", level: "int?") -> "Buffer<u8>" => gzip),
     export!("compress.gunzip"(data: "Buffer<u8>") -> "Buffer<u8>" => gunzip),
-    export_opt!("compress.deflate"(data: "Buffer<u8>", level: "int?") -> "Buffer<u8>" => deflate),
+    export_opt!("compress.deflate"(data: "dynamic", level: "int?") -> "Buffer<u8>" => deflate),
     export!("compress.inflate"(data: "Buffer<u8>") -> "Buffer<u8>" => inflate),
-    export_opt!("compress.zlib"(data: "Buffer<u8>", level: "int?") -> "Buffer<u8>" => zlib),
+    export_opt!("compress.zlib"(data: "dynamic", level: "int?") -> "Buffer<u8>" => zlib),
     export!("compress.unzlib"(data: "Buffer<u8>") -> "Buffer<u8>" => unzlib),
-    export!("compress.lz4"(data: "Buffer<u8>") -> "Buffer<u8>" => lz4),
+    export!("compress.lz4"(data: "dynamic") -> "Buffer<u8>" => lz4),
     export!("compress.unlz4"(data: "Buffer<u8>") -> "Buffer<u8>" => unlz4),
     export!("compress.to_text"(data: "Buffer<u8>") -> "text" => to_text),
 ];

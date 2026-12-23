@@ -78,8 +78,8 @@ func main() {
 1024
 ```
 
-Two whole numbers divide to a whole number, as in C. Between number types you
-convert with `as`. `min`, `max`, `clamp`, `abs`, `sqrt`, `sin` and their
+Two whole numbers divide to a whole number, as in C. An `int` or an `f32` goes
+wherever a `float` is wanted. Every other way between number types needs an `as`. `min`, `max`, `clamp`, `abs`, `sqrt`, `sin` and their
 relatives are always there. The [library](../spec/v1/library.md) lists them and
 many more.
 

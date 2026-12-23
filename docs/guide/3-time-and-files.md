@@ -55,8 +55,7 @@ library as everywhere, `math` and `random` too:
 thread func hills(width: int): list<float> {
     var heights: list<float> = [];
     for x in 0..width {
-        let height: float = math.sin(x as float);
-        heights.push(math.round(height * 10));
+        heights.push(math.round(math.sin(x) * 10));
     }
     heights
 }

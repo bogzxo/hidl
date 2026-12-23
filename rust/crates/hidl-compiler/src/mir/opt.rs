@@ -913,6 +913,17 @@ fn specialise_hot_functions(module: &mut Module, ctx: &ModuleCtx<'_>) -> bool {
                     replace_inst(&mut spec, id, Op::Copy, args);
                     continue;
                 }
+                // A number that is known now needs no look at what it is.
+                if op == Op::CastNum
+                    && let Some(&new_ty) = changed_params.get(&spec.insts[id].args[0])
+                    && new_ty.number()
+                {
+                    if new_ty == res_ty {
+                        let args = spec.insts[id].args.clone();
+                        replace_inst(&mut spec, id, Op::Copy, args);
+                    }
+                    continue;
+                }
                 let args_snapshot = spec.insts[id].args.clone();
                 for (arg_pos, &arg_v) in args_snapshot.iter().enumerate() {
                     if changed_params.contains_key(&arg_v) {

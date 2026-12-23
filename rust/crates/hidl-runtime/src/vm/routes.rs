@@ -201,13 +201,17 @@ impl Vm {
     pub fn is_signed(&self, v: &Value, ty: Type) -> bool {
         self.has_contract(v, ty)
     }
-    /// Whether a function takes `v` as its parameter `i`, and why not.
+    /// Whether a function takes `v` as its parameter `i`, and why not. Gives what it
+    /// takes in the place of `v`, if that is something else.
     #[doc(hidden)]
     #[inline]
-    pub fn admit(&self, id: FnId, i: usize, v: &Value) -> std::result::Result<(), Reason> {
+    pub fn admit(&self, id: FnId, i: usize, v: &Value) -> std::result::Result<Option<Value>, Reason> {
         match (self.program.mir().functions[id].params.get(i), v) {
-            (None | Some(Type::Dynamic), _) | (Some(Type::Str), Value::Text(_)) => Ok(()),
-            (Some(&ty), v) => self.guard(v, ty),
+            (None | Some(Type::Dynamic), _) | (Some(Type::Str), Value::Text(_)) => Ok(None),
+            (Some(&ty), v) => match super::typed::widened(v, ty) {
+                Some(wider) => Ok(Some(wider)),
+                None => self.guard(v, ty).map(|()| None),
+            },
         }
     }
     /// The text of a literal.

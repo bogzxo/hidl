@@ -846,7 +846,11 @@ impl Vm {
     pub fn core_member(&mut self, path: &str) -> std::result::Result<Value, Reason> {
         let mut at = self.eval(&Op::Core, Type::Dynamic, 0, &[])?;
         for name in path.split('.').filter(|name| !name.is_empty()) {
-            at = self.member(&at, name)?;
+            let Value::Object(h) = at else {
+                return Err(Reason::Member(name.into()));
+            };
+            let found = self.heap.object(h)?.get(name).cloned();
+            at = found.ok_or_else(|| Reason::Member(name.into()))?;
         }
         Ok(at)
     }
@@ -1011,7 +1015,10 @@ impl Vm {
             {
                 *value = float;
             }
-            self.guard(value, ty).map_err(here)?;
+            match super::typed::widened(value, ty) {
+                Some(wider) => *value = wider,
+                None => self.guard(value, ty).map_err(here)?,
+            }
         }
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
             return self.spawn_task_fn(id, values).map_err(here);
