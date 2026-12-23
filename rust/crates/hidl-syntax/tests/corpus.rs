@@ -1,4 +1,3 @@
-#[path = "../../../../docs/spec/v1/recovery.rs"]
 mod recovery;
 
 use hidl_syntax::{
