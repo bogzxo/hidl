@@ -125,9 +125,33 @@ impl Symbol {
         Hover {
             name: self.name.clone(),
             declaration,
-            documentation: ast.documentation(self.node, ast.source()),
+            documentation: ast
+                .documentation(self.node, ast.source())
+                .or_else(|| self.called(&ast)),
             definition: self.location(db),
         }
+    }
+    /// When the engine calls this function of a behaviour, if it is one of those.
+    fn called(&self, ast: &Ast) -> Option<String> {
+        let schemas = [
+            &hidl_compiler::gameplay::schema::D2,
+            &hidl_compiler::gameplay::schema::D3,
+        ];
+        let mut calls = schemas.iter().flat_map(|schema| schema.calls);
+        let call = calls.find(|call| self.kind == N::Function && call.name == self.name)?;
+        let of_behaviour = |node: &hidl_syntax::Node| {
+            let word = ast
+                .tokens_in(node.span)
+                .iter()
+                .find(|t| !t.kind.is_trivia());
+            node.kind == N::Class
+                && node.children.contains(&self.node)
+                && word.and_then(|t| t.span.text(ast.source())) == Some("behaviour")
+        };
+        ast.nodes
+            .iter()
+            .any(of_behaviour)
+            .then(|| call.doc.to_owned())
     }
 }
 

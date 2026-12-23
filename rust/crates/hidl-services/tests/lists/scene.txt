@@ -98,6 +98,7 @@ an entity in 3d
   enabled  [Field]  true
   locked  [Field]  false
   spatial  [Field]  none
+  Animator3D  [Struct]  component
   AudioListener3D  [Struct]  component
   AudioSource3D  [Struct]  component
   Camera3D  [Struct]  component

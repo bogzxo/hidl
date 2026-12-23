@@ -182,11 +182,20 @@ What `me`, `nodes` and `scene` mean depends on the document a behaviour is writt
 | `me.body` | The component of that name on the entity, or what `expects` says |
 | `nodes.Pivot.arm.length` | The entity below `me`, its component, the type of the field |
 | `physics3d.raycast(...)` | `Hit3D?`, so check it for `null` first |
+| `me.animator.time`, `.play("Run", 0.2)`, `.stop()` | `float`, nothing, nothing |
 | `pipeline3d.gi` | One of the names in the table |
 
 An unknown member is an error, and so is a write to one that can only be read. A behaviour without a
 target, or with one that isn't found, keeps dynamic nodes. If a behaviour is in several documents that
 differ in a component, that component stays dynamic.
+
+The engine calls these functions of a behaviour when something happens, if it has them:
+
+| Function | When |
+| --- | --- |
+| `func on_hit(hit)` | In 2D, for each hit the entity took. `hit` has `damage`, `knockback` and `source` |
+| `func on_contact(contact)` | In 3D, when something touches the entity and when it lets go. `contact` has `entity`, `began`, `sensor`, `point` and `normal` |
+| `func on_finished(clip: text)` | In 3D, once in the tick in which an animation with `loop` off reaches its end. The `Animator3D` is on the entity. If it is on one below, the nearest entity above it whose behaviours have the function is told |
 
 Two annotations tell more about a parameter or a field of a component:
 

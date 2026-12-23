@@ -437,7 +437,8 @@ in the body of it
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
-  func on_hit  [Snippet]
+  func on_contact  [Snippet]
+  func on_finished  [Snippet]
 
 expects { | }
   body  [Struct]  CharacterBody2D
