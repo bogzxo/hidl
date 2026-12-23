@@ -133,7 +133,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "wind",
                     &["none", "grass", "bush", "tree"],
                     "none",
-                    "How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up.",
+                    "How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the `wind_strength` of WorldEnvironment3D is 0.",
                 ),
                 field("sway", "float", "1", "How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far."),
             ],
