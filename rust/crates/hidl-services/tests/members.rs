@@ -6,7 +6,7 @@ use hidl_services::{
 use std::{fs, path::Path};
 
 /// A class with everything `this` can reach, and what a base and an `extend` add.
-const HERO: &str = "shape Named { title: text }
+const HERO: &str = "struct Named { title: text }
 class Being {
 public:
     var age: int = 1;
@@ -100,7 +100,7 @@ fn this_has_the_members_of_a_behaviour() {
 
 #[test]
 fn this_has_the_fields_before_it_in_a_default() {
-    let shape = "shape Phase { start: int, end: int = this.| }§";
+    let shape = "struct Phase { start: int, end: int = this.| }§";
     assert!(labels(shape, "").contains(&"start".to_owned()));
     let object = "let style = { accent: 1, wide: this.| };§";
     assert_eq!(labels(object, ""), ["accent"]);
@@ -120,7 +120,7 @@ fn values_have_the_members_of_their_type() {
         ("for (friend in this.friends) { friend.| }", &hero),
         ("this.friends.filter(it.|);", &hero),
         ("let other = Hero(); other.|", &hero),
-        ("let v = vec(1, 2); v.|", &LANES[..2]),
+        ("let v = vec2(1, 2); v.|", &LANES[..2]),
         ("(this.place * 2.0).|", &LANES),
         ("this.name.|", &["len", "length"]),
         ("\"abc\".|", &["len", "length"]),
@@ -465,11 +465,11 @@ behaviour Walker(speed: f32 = 290) for prefabs.player {
     on fixed_tick(dt) { me.stats.coins += 1; let far = this.speed; }
 }
 ";
-    let prefab = "prefab
+    let prefab = "prefab 2d
 entity Player {
   Stats stats {
     coins: 2
-  }
+  },
   Walker walker {
     speed: 100
   }

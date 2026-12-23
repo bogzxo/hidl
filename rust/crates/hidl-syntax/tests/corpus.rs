@@ -125,7 +125,11 @@ fn original_files() {
         let src = fs::read_to_string(dir.join(format!("examples/{id}.hor"))).unwrap();
         let result = both(src.as_bytes(), id);
         if matches!(phase, "lex" | "parse") {
-            let start = src.find(anchor).unwrap();
+            let mut start = src.find(anchor).unwrap();
+            if code == "P002" {
+                // Behind what the separator ends.
+                start = src[..start].trim_end().len();
+            }
             let end = if matches!(code, "P001" | "P002") {
                 start
             } else {

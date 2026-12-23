@@ -230,23 +230,23 @@ The runtime's 17 Miri checks passed separately during WP-2.1.
 The [editor measurements](../docs/agent/language/syntax.md#editor-measurements)
 include full parse cost. Relexing remains incremental while parsing rebuilds
 the AST. The resolver supports standalone file imports. Package visibility,
-shape checking, typed member resolution, generated symbols and execution
+struct checking, typed member resolution, generated symbols and execution
 remain outside WP-1.4. That local gate authorized WP-2.2 on the critical
-path. WP-1.5 shapes and WP-1.8 packages also depend on WP-1.4.
+path. WP-1.5 structs and WP-1.8 packages also depend on WP-1.4.
 
-## Shape checks
+## Struct checks
 
 WP-1.5 covers data record declaration and checking. See [the supported subset](../docs/agent/language/shapes.md)
-and run `cargo test --locked --test shapes`. The [shape report](tests/conformance/results/stages-shapes-windows-x64.tsv)
-had 35 cases pending. Two of those now match the precise shape diagnostics
+and run `cargo test --locked --test shapes`. The [struct report](tests/conformance/results/stages-shapes-windows-x64.tsv)
+had 35 cases pending. Two of those now match the precise struct diagnostics
 and await acceptance. Existing fixtures and the historical reports remain
 unchanged. Tables now execute through nominal list guards. Record conversion and shallow copies use checked MIR.
 
 The earlier partial build on Windows x64 on 20 December 2026 passed 115 workspace
-tests in each native build, including the shapes example. Both builds
+tests in each native build, including the structs example. Both builds
 reproduced the 87 VM observations and the corresponding 76-row stage report.
 The strict command still returned 2. The four compiler and five runtime
-shape tests passed under nightly Miri. Formatting, Clippy, rustdoc,
+struct tests passed under nightly Miri. Formatting, Clippy, rustdoc,
 all-target checks, Wasm checks, the release Wasm runtime build, the
 interpreter-free support check and the spec structure checker passed.
 These results leave remote CI and formal review open.
@@ -258,10 +258,10 @@ fresh collections, typed table rows, alias writes across GC, dynamic
 conversions and nominal identity across files. Each native build passed
 123 tests. Both repeated all 87 VM observations and strict conformance
 still exited 2. Nightly Miri passed the four compiler and twelve runtime
-shape tests. Clippy with all features, rustdoc, the 250,000-case release
+struct tests. Clippy with all features, rustdoc, the 250,000-case release
 fuzz setting, Wasm workspace check and release runtime build, standalone
 collector tests and grammar checks passed. This is a local sequencing
-result. The [shape guide](../docs/agent/language/shapes.md) lists
+result. The [struct guide](../docs/agent/language/shapes.md) lists
 unsupported combinations and later work.
 
 ## Binding macros
@@ -397,7 +397,7 @@ Compared against the 18 December Markdown plan with SHA-256
   exposes no executable code and fails to load in every profile. The
   [embedding example](../docs/agent/runtime/vm.md#embedding) runs as a
   doctest. Debug sites are indexed by function and PC. WP-1.5 now
-  supplies shape metadata. Optimized local-variable tracking remains open.
+  supplies struct metadata. Optimized local-variable tracking remains open.
 - **D1–D3, D9 and D12.** The engine-free Rust VM consumes register code
   emitted from the verified shared MIR. Native tiers, other hosts and
   their equivalence checks are outside this gate. Only the isolated
@@ -477,7 +477,7 @@ runs, so consistent speed superiority is still open after adding GC.
   allocation interval, last sweep count, per-kind free chains and record identity.
   Closures store shared cells and coroutines store suspended data. WP-2.5 executes
   the supported subset. Maps currently cover text keys. Field lookup scans the
-  ordered entries until later shape and cache work. The runtime preserves
+  ordered entries until later struct and cache work. The runtime preserves
   i64, f32 and f64 distinctly. See the [Q6 literal decision](../docs/spec/v2/evaluation.md#numeric-core-and-q6).
 
 ## Storage regression checks

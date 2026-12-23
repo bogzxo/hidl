@@ -21,7 +21,7 @@ class Craft(turned: f32) {
         places.push(mat4.trs(at, orientation, vec3(1.0, 1.0, 1.0)));
     }
 }
-shape Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
+struct Pose { at: vec3, facing: quat, view: mat4 = mat4.identity }
 enum Order { wait, turn(to: quat), go(by: mat4) }
 
 var home: quat = quat.identity;

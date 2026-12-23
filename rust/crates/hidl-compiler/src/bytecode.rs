@@ -369,7 +369,10 @@ pub fn compile_report_resolved(
                 ),
             };
             let mut diagnostic = site.error("T010", msg);
-            diagnostic.suggestion = suggestion;
+            match suggestion {
+                Some(new) if new.contains(' ') => diagnostic = diagnostic.instead(new),
+                suggestion => diagnostic.suggestion = suggestion,
+            }
             CompileOutput {
                 program: None,
                 diagnostics: vec![diagnostic],
@@ -576,7 +579,7 @@ fn emit_table(
             function: None,
             block: None,
             inst: None,
-            message: "shape identity does not match source",
+            message: "struct identity does not match source",
         }));
     }
     let mut table: Vec<Entry> = Vec::with_capacity(module.functions.len());

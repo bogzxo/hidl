@@ -22,6 +22,10 @@ impl Body<'_, '_, '_> {
         let op = match (from, ty) {
             (Type::Measure(a), Type::Measure(b)) if a.compatible(b) => Op::ConvertUnit,
             (Type::Measure(_), Type::Measure(_)) => return Err("incompatible units"),
+            (Type::Tuple, _) if ty.is_vec() && self.tuples.contains_key(&v) => {
+                let lanes = self.tuples[&v].clone();
+                return self.vector(lanes, ty, s);
+            }
             (Type::Tuple, Type::Product(_)) => {
                 let boxed = self.emit(Op::Box, &[v], Type::Dynamic, s)?;
                 return self.emit(Op::Guard, &[boxed], ty, s);
@@ -42,6 +46,39 @@ impl Body<'_, '_, '_> {
             _ => return Err("incompatible types"),
         };
         self.emit(op, &[v], ty, s)
+    }
+    /// A vector of these numbers.
+    fn vector(&mut self, mut lanes: Args, ty: Type, s: Span) -> Result<Value> {
+        let (op, count, wrong) = match ty {
+            Type::Vec2 => (Op::Vec2, 2, "a vec2 has two numbers"),
+            Type::Vec3 => (Op::Vec3, 3, "a vec3 has three numbers"),
+            _ => (Op::Vec4, 4, "a vec4 has four numbers"),
+        };
+        if lanes.len() != count {
+            return Err(wrong);
+        }
+        for lane in &mut lanes {
+            let of = self.builder.ty(*lane)?;
+            if of != Type::F32 {
+                if !of.number() && of != Type::Dynamic {
+                    return Err("expected a numeric lane");
+                }
+                *lane = self.emit(Op::CastNum, &[*lane], Type::F32, s)?;
+            }
+        }
+        self.emit(op, &lanes, ty, s)
+    }
+    /// `(1, 2)` beside a vector is a vector.
+    fn beside_vector(&mut self, v: Value, other: Value, s: Span) -> Result<Value> {
+        let ty = match self.builder.ty(other)? {
+            // What a rotation turns.
+            Type::Quat => Type::Vec3,
+            ty => ty,
+        };
+        if ty.is_vec() && self.builder.ty(v)? == Type::Tuple {
+            return self.coerce(v, ty, s);
+        }
+        Ok(v)
     }
     pub(super) fn literal(
         &mut self,
@@ -240,6 +277,8 @@ impl Body<'_, '_, '_> {
             ">=" => Binary::Ge,
             _ => return Err("unsupported binary operator"),
         };
+        a = self.beside_vector(a, b, s)?;
+        b = self.beside_vector(b, a, s)?;
         let (l, r) = (self.builder.ty(a)?, self.builder.ty(b)?);
         if (matches!(l, Type::Measure(_)) || matches!(r, Type::Measure(_)))
             && !matches!(l, Type::Dynamic | Type::Null)
@@ -863,20 +902,19 @@ impl Body<'_, '_, '_> {
             self.emit(Op::Tuple, &lanes, Type::Tuple, call.span)?
         } else if matches!(
             ast.nodes[id].span.text(self.file.source),
-            Some("vec" | "vec2" | "vec3" | "vec4")
+            Some("vec2" | "vec3" | "vec4")
         ) && self.target(id).is_err()
         {
             let ctor = ast.nodes[id].span.text(self.file.source).unwrap();
             let call = &ast.nodes[*chain.peek().ok_or("expected vector call")?];
             let arity = call.children.len().saturating_sub(1);
-            let valid_arity = match ctor {
-                "vec2" => arity == 2,
-                "vec3" => arity == 3,
-                "vec4" => arity == 4,
-                _ => (2..=4).contains(&arity),
+            let (lanes, wrong) = match ctor {
+                "vec2" => (2, "vec2 takes two numbers"),
+                "vec3" => (3, "vec3 takes three numbers"),
+                _ => (4, "vec4 takes four numbers"),
             };
-            if call.kind != N::Call || !valid_arity {
-                return Err("vec requires two to four lanes");
+            if call.kind != N::Call || arity != lanes {
+                return Err(wrong);
             }
             chain.next();
             let mut lanes = Args::new();
@@ -899,8 +937,7 @@ impl Body<'_, '_, '_> {
             let (op, ty) = match lanes.len() {
                 2 => (Op::Vec2, Type::Vec2),
                 3 => (Op::Vec3, Type::Vec3),
-                4 => (Op::Vec4, Type::Vec4),
-                _ => return Err("vec requires two to four lanes"),
+                _ => (Op::Vec4, Type::Vec4),
             };
             self.emit(op, &lanes, ty, call.span)?
         } else if let Some(name) = self.spatial_name(id) {
@@ -1372,6 +1409,12 @@ impl Body<'_, '_, '_> {
                 self.list(&c[1..], Some(el.ty()), s)?
             }
             N::Literal => self.literal(s, expected, false)?,
+            N::Tuple if expected.is_some_and(Type::is_vec) => {
+                let lanes = (c.iter())
+                    .map(|&lane| self.expr(lane, Some(Type::F32)))
+                    .collect::<Result<Args>>()?;
+                self.vector(lanes, expected.unwrap_or(Type::Dynamic), s)?
+            }
             N::Tuple => {
                 let mut values = Args::new();
                 let target = if let Some(Type::Product(p)) = expected {
@@ -1386,14 +1429,16 @@ impl Body<'_, '_, '_> {
                 for (i, &item) in c.iter().enumerate() {
                     values.push(self.expr(item, target.as_ref().map(|f| f[i]))?);
                 }
-                self.emit(
+                let tuple = self.emit(
                     Op::Tuple,
                     &values,
                     expected
                         .filter(|t| matches!(t, Type::Product(_)))
                         .unwrap_or(Type::Tuple),
                     s,
-                )?
+                )?;
+                self.tuples.insert(tuple, values);
+                tuple
             }
             N::Group => self.expr(c[0], expected)?,
             N::Call if let Some(value) = self.lower_variant(c[0], &c[1..], s)? => value,

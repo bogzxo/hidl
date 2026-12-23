@@ -16,11 +16,12 @@ provenance where applicable. Never emit an address as the identity of a value.
 | L002 | Malformed numeric token | Full token. Identify the first invalid digit, separator or suffix. |
 | L003 | Malformed text or unterminated token | Escape or unmatched delimiter. Relate its opener. |
 | P001 | Missing closing delimiter | Insertion point before next token. Name opener and expected closer. |
-| P002 | Missing separator | Insertion point. Suggest the required comma or semicolon. A hint, once for the file, in a scene or prefab without commas. |
+| P002 | Missing separator | End of the last token before it, or the other separator that stands there. Write the required comma or semicolon. |
 | P003 | Expected expression, type or declaration | Unexpected token or EOF. Report the expected category. |
 | P004 | Invalid header, member or statement form | First incompatible token. Explain the enclosing context. |
 | P005 | Invalid assignment target or misplaced control flow | Target or keyword. Name the missing enclosing construct. |
 | P006 | Splice outside a quote | Backtick. Explain the required quote scope. |
+| P007 | Old form | The word. Name the new form and write it if one text replaces the other: `shape` is `struct`, `x switch { }` is `match x { }`, `vec(1, 2)` is `(1, 2)`, `prefab` says `2d` or `3d`. |
 | R001 | Unknown or ambiguous name | Failing segment. Suggest the nearest visible name or qualify a tie. |
 | R002 | Inaccessible declaration | Use site. Relate the declaration and its visibility. |
 | R003 | Duplicate binding, conflicting namespace or inconsistent partial | Second declaration. Relate the first. |
@@ -31,7 +32,7 @@ provenance where applicable. Never emit an address as the identity of a value.
 | T003 | Unknown, duplicate or missing field | Key or whole literal for absence. Suggest a close name and list required fields. |
 | T004 | Incompatible units | Operation. Show both dimensions and the conversion context needed. |
 | T005 | Invalid target-specific literal | Literal. Show expected grammar and offending segment. |
-| T006 | Non-exhaustive or unreachable arm | Switch keyword or hidden pattern. List uncovered cases. |
+| T006 | Non-exhaustive or unreachable arm | Match keyword or hidden pattern. List uncovered cases. |
 | T007 | Wrong checked reference kind | Operand. Show required target kind and available path. |
 | T008 | Invalid table header or row | Column or whole row. Report expected names and width. |
 | T009 | Numeric literal out of range or invalid conversion | Literal including unary sign when applicable. Show destination type. |

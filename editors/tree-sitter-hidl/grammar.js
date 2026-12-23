@@ -37,7 +37,7 @@ module.exports = grammar({
         $.expects_block,
         $.comptime_block,
         $.annotated_item,
-        $.shape_decl,
+        $.struct_decl,
         $.class_decl,
         $.interface_decl,
         $.union_decl,
@@ -96,10 +96,10 @@ module.exports = grammar({
     visibility: ($) => choice("public", "internal", "private"),
     class_modifier: ($) => choice("open", "abstract", "override", "static"),
 
-    shape_decl: ($) =>
+    struct_decl: ($) =>
       seq(
         optional($.visibility),
-        "shape",
+        "struct",
         field("name", $.identifier),
         optional($.type_params),
         optional(seq(":", commaSep1($.type_ref))),
@@ -303,21 +303,26 @@ module.exports = grammar({
 
     return_statement: ($) => seq("return", optional($.expression), ";"),
     for_statement: ($) =>
-      seq("for", "(", $.identifier, "in", $.expression, ")", choice($.block, $.statement)),
-    while_statement: ($) => seq("while", "(", $.expression, ")", $.block),
+      seq(
+        "for",
+        choice(
+          seq("(", $.identifier, "in", $.expression, ")"),
+          seq($.identifier, "in", $.expression)
+        ),
+        choice($.block, $.statement)
+      ),
+    while_statement: ($) => seq("while", $.expression, $.block),
     if_statement: ($) =>
       seq(
         "if",
-        "(",
         $.expression,
-        ")",
         choice($.block, $.statement),
         optional(seq("else", choice($.block, $.statement)))
       ),
 
     expression: ($) =>
       choice(
-        $.switch_expression,
+        $.match_expression,
         $.try_expression,
         $.await_expression,
         $.quote_expression,
@@ -327,18 +332,18 @@ module.exports = grammar({
         $.primary_expression
       ),
 
-    switch_expression: ($) =>
+    match_expression: ($) =>
       prec.left(
         1,
         seq(
+          "match",
           $.primary_expression,
-          "switch",
           "{",
-          commaSep($.switch_arm),
+          commaSep($.match_arm),
           "}"
         )
       ),
-    switch_arm: ($) =>
+    match_arm: ($) =>
       seq(
         $.expression,
         optional(seq("when", $.expression)),

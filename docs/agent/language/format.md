@@ -31,7 +31,7 @@ anything else.
 
 ```rust
 use hidl_syntax::{format, parse, ParseOptions};
-let file = parse("scene 2d\nentity A { at: (0, 1)\n B b {} }", ParseOptions::default());
+let file = parse("scene 2d\nentity A { at: (0, 1),\n B b {} }", ParseOptions::default());
 assert_eq!(format(&file.ast), "scene 2d\nentity A {\n    at: (0, 1),\n    B b {},\n}\n");
 ```
 

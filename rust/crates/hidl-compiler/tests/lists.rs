@@ -46,8 +46,8 @@ class Body(sx: f32) { var x: f32 = sx; }
 class Rock(sx: f32) { var x: f32 = sx; }
 enum Gear { idle, drive }
 enum Side { left, right }
-shape Hit { at: vec2, force: f32 = 1.0 }
-shape Miss { at: vec2 }
+struct Hit { at: vec2, force: f32 = 1.0 }
+struct Miss { at: vec2 }
 "#;
 
 #[test]
@@ -141,7 +141,7 @@ fn an_empty_literal_fits_every_list() {
         "func g(xs: list<T>): int => xs.len(); func f(): int => g([]);",
         "class Bag(xs: list<T> = []) { var held: list<T> = xs; } func f(): Bag => Bag();",
         "class Bag { var xs: list<T> = []; func clear() { this.xs = []; } }",
-        "shape Bag { xs: list<T> = [] } func f(): Bag => Bag {};",
+        "struct Bag { xs: list<T> = [] } func f(): Bag => Bag {};",
         "let XS: list<T> = [];",
         "thread func g(): list<T> => []; func f() { var xs: list<T> = try await g() else []; }",
         "func f(xs: list<T>?) { let ys: list<T> = xs ?? []; }",

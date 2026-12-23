@@ -38,8 +38,8 @@ counts the resulting bytes. The invalid byte in bad_bytes is intentional.
   indicates no required survivor.
 - Start and end are zero-based half-open offsets. Decode the anchor and
   compare at start, even when the same text occurs elsewhere. A nonempty
-  primary span covers exactly the anchor. P001 and P002 insert immediately
-  before the anchor. The reserved anchor EOF means a zero-width range at
+  primary span covers exactly the anchor. P001 inserts immediately
+  before the anchor, P002 immediately behind the last token before it. The reserved anchor EOF means a zero-width range at
   byte length, including for P003 when no expression follows. The opener
   column gives a related opening byte or a dash. For P001/P002 detail is
   the missing punctuation. Other detail values classify the expected

@@ -223,7 +223,7 @@ mod tests {
         assert!(is_3d(["scene 3d"]));
         assert!(is_3d(["namespace A;", "// a prefab\nprefab 3d\nentity A {}"]));
         assert!(!is_3d([]));
-        assert!(!is_3d(["scene 2d", "prefab Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
+        assert!(!is_3d(["scene 2d", "prefab 2d Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
         assert_eq!(host_names(false), [""; 0]);
     }
 

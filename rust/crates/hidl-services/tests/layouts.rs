@@ -114,7 +114,7 @@ fn a_property_offers_what_it_can_be() {
     assert_eq!(inside("direction: \"|\""), ["vertical", "horizontal"]);
     assert_eq!(inside("anchor: \"top|\"")[0], "top");
     assert_eq!(inside("visible: |"), ["true", "false"]);
-    assert_eq!(inside("pos: |"), ["vec(0, 0)"]);
+    assert_eq!(inside("pos: |"), ["(0, 0)"]);
     assert!(inside("tooltip: \"|\"").is_empty());
     let quoted = at("let a = compositor.stack({\n    direction: |\n});");
     assert_eq!(

@@ -10,7 +10,7 @@ generator animations(sheet: path): list<Syntax.Decl> {
 }
 @inspect
 @reflect
-shape Move {
+struct Move {
     /// Hit points.
     @range(0, 100) damage: int,
 }

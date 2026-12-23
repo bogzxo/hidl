@@ -80,9 +80,9 @@ func twice(x: int): int => x * 2;
 | `bool`, `text` | `text.length` counts Unicode scalar values. |
 | `vec2`, `vec3`, `vec4` | `f32` lanes `x y z w`, swizzles such as `v.xy`. |
 | `px pt em % deg fr ms s` | Units. Mixing incompatible ones (`4fr + 2ms`) is error `T004`. |
-| `shape` | Validated, immutable record. Copy with changes using `with`. |
+| `struct` | Validated, immutable record. Copy with changes using `with`. |
 | `class` | Mutable object. Sealed unless declared `open` or `abstract`. Members are private until a `public:` label. A subclass is not accepted where its base class is expected (`T010`); type such parameters with an `interface`. |
-| `enum`, `union` | Closed set of cases, optionally with fields. `switch` covers them. |
+| `enum`, `union` | Closed set of cases, optionally with fields. `match` covers them. |
 | `list<T>` | Homogeneous. `[]` takes the type the target asks for. |
 | `map<text, V>` | Keyed by text. |
 | `Buffer<T>(n)` | Fixed-length packed array of `u8`, `int` (`i64`), `f32` or `f64`. There is no `i32`. |
@@ -94,7 +94,7 @@ func twice(x: int): int => x * 2;
 - Strings interpolate with `$"total={n}"`.
 
 ```hor
-shape Item { name: text, price: int = 0 }
+struct Item { name: text, price: int = 0 }
 enum Order { wait, hit(power: int) }
 union Shot { circle(radius: float), blank }
 
@@ -105,12 +105,12 @@ public:
     func get(): int => total;
 }
 
-func power_of(o: Order): int => o switch {
+func power_of(o: Order): int => match o {
     wait => 0,
     hit(p) => p,
 };
 
-func area(s: Shot): float => s switch {
+func area(s: Shot): float => match s {
     circle(r) => 3.14 * r * r,
     blank => 0.0,
 };

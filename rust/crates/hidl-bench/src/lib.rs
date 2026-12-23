@@ -786,8 +786,8 @@ pub fn bench_mandel_f64(cfg: &BenchConfig) -> PairedComparison {
 pub fn bench_vec2_integrate(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
         func run(n: int): dynamic {
-            var p = vec(0.0, 0.0);
-            let v = vec(1.25, -0.5);
+            var p = vec2(0.0, 0.0);
+            let v = vec2(1.25, -0.5);
             let dt: f32 = 0.015625;
             for (i in 0..n) {
                 p = p + v * dt;
@@ -906,7 +906,7 @@ pub fn bench_class_fields(cfg: &BenchConfig) -> PairedComparison {
 /// Suite (b): `shape_alloc` — small sealed shape record construct & consume (all tiers).
 pub fn bench_shape_alloc(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        shape Point { x: int = 0, y: int = 0 }
+        struct Point { x: int = 0, y: int = 0 }
         func run(n: int): int {
             var acc: int = 0;
             for (i in 0..n) {

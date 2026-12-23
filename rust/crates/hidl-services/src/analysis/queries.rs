@@ -400,7 +400,13 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
                 related_messages: vec![],
                 suggestion: None,
                 help: None,
-                fixes: vec![],
+                fixes: (e.fix().into_iter())
+                    .map(|(title, text)| DiagnosticFix {
+                        title,
+                        edits: vec![(location(db, file, e.span), text.into())],
+                        applicability: Applicability::MachineApplicable,
+                    })
+                    .collect(),
                 cost: None,
                 hot: false,
             })
@@ -571,7 +577,6 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
         hot: false,
     }));
     result.extend(world::diagnostics(db, file));
-    result.extend(world::missing_comma(db, file, None));
     result
 }
 

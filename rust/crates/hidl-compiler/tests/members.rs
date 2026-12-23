@@ -13,7 +13,7 @@ class Lift : Door { var floor: int = 0; }
 open class Vehicle { var speed: f32 = 0.0; }
 behaviour Walker() { var steps: int = 0; }
 enum Gear { idle, drive(speed: f32) }
-shape Hit { at: vec3, force: f32 = 1.0, half => this.force * 0.5 }
+struct Hit { at: vec3, force: f32 = 1.0, half => this.force * 0.5 }
 thread func work(): int => 1;
 extend text { func shout(): text => "!"; }
 "#;

@@ -321,14 +321,6 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
     findings
 }
 
-/// A place where a scene or prefab has no comma between two entries, and what to say about it. It is a hint, as the
-/// document is read all the same. Nothing in `but` counts, for the line that is being written.
-pub fn missing_comma(ast: &Ast, but: std::ops::RangeInclusive<usize>) -> Option<(Span, &'static str)> {
-    let (at, _) = hidl_syntax::missing_commas(ast).find(|(at, last)| !last && !but.contains(at))?;
-    let message = "Entries have a comma after them. `hidl fmt` puts in every one that is missing in this file.";
-    Some((Span { start: at, end: at }, message))
-}
-
 struct Checker<'a> {
     ast: &'a Ast,
     around: &'a Surroundings<'a>,
@@ -423,7 +415,6 @@ impl Checker<'_> {
                 N::Name | N::Literal => true,
                 N::Tuple | N::List | N::Group | N::Member | N::Argument => all(&node.children),
                 N::Unary => kind(ast, node.children[0]) == "a number" && text(id).starts_with('-'),
-                N::Call => text(node.children[0]) == "vec" && all(&node.children[1..]),
                 N::Object | N::Body => all(&node.children),
                 N::Property => node.children.last().is_some_and(|&value| plain(ast, value)),
                 _ => false,
@@ -639,8 +630,8 @@ mod tests {
     #[test]
     fn a_namespace_hides_no_entity() {
         for text in [
-            "prefab\nnamespace player;\nentity Player { entity Muzzle {} }",
-            "prefab;\nnamespace player;\n{ entity Player { entity Muzzle {} } }",
+            "prefab 2d\nnamespace player;\nentity Player { entity Muzzle {} }",
+            "prefab 2d\nnamespace player;\n{ entity Player { entity Muzzle {} } }",
         ] {
             let parsed = hidl_syntax::parse(text, Default::default());
             assert!(parsed.errors.is_empty(), "{text} {:?}", parsed.errors);

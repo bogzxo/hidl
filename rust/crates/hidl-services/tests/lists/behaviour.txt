@@ -60,7 +60,6 @@
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -222,7 +221,6 @@ spawn(|)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -296,7 +294,6 @@ destroy(|)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -373,7 +370,6 @@ await |
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -404,7 +400,6 @@ await |
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a = await wait(1fr) |
-  switch  [Keyword]
   as  [Keyword]
   with  [Keyword]
   within  [Keyword]

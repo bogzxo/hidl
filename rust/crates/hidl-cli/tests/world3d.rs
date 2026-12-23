@@ -157,7 +157,7 @@ fn documents_are_checked() {
     check("length: 4", "length => 4", &["P004", "name: value"]);
     check("length: 4", "length: 4, length: 5", &["T003", "twice"]);
     check("AudioListener3D ears", "AudioListener3D", &["P004", "needs a name"]);
-    project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: vec(0, 1.65, 0)");
+    project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: (0, 1.65, 0)");
     let check = |old, new, parts: &[&str]| project.refuses(HALL, old, new, parts);
     check("controller.sprint_speed", "controller.sprint_sped", &["T003", "suggestion sprint_speed"]);
     check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "suggestion length"]);

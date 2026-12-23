@@ -25,7 +25,7 @@ scope and exports public declarations by file path.
 3. Top-level visibility defaults to public (SD12). Private means defining
    file at top level or declaring type as a member. Internal means package.
    A public signature cannot expose a less visible type. Class members begin
-   private. Shape and interface members begin public. A visibility label
+   private. Struct and interface members begin public. A visibility label
    affects subsequent members of that part until another label. No implicit
    public access to primary constructor parameters.
 4. Resolve type signatures across cycles. Evaluate modules once in import
@@ -52,10 +52,10 @@ Compiler-generated declarations inherit the destination mode.
 | Unconstrained binding, field, parameter or result | dynamic | W001 per implicit site | T001 per implicit site |
 | Explicit dynamic | allowed | allowed | allowed |
 | Possibly null receiver | runtime check | runtime check | prove non-null or use safe access |
-| Anonymous record literal | structural loose object | inferred fields | require a known shape target |
+| Anonymous record literal | structural loose object | inferred fields | require a known struct target |
 
 Use expected types from annotations, return sites, members, parameter slots,
-collection elements and switch results. Infer locals from initializers.
+collection elements and match results. Infer locals from initializers.
 Infer an unannotated function result from all reachable returns and its tail.
 A missing result on one continuing path is incompatible with a required value.
 Use an expected function type to infer lambda parameters. No inference from
@@ -76,7 +76,7 @@ or string-to-number conversion.
 
 Every dynamic-to-typed parameter, return, store, host result, collection
 mutation and reload migration checks the target before publishing the value.
-If a dynamic object enters a shape, validate it and materialize a complete
+If a dynamic object enters a struct, validate it and materialize a complete
 record. Retain an element contract on aliased collections so an untyped alias
 cannot insert an invalid element. A guard may be omitted only with proof.
 Strict Release still checks explicit dynamic boundaries when needed. See
@@ -84,7 +84,7 @@ Strict Release still checks explicit dynamic boundaries when needed. See
 
 ## Nominal types
 
-- A shape declares ordered data fields, methods and computed fields. Shape
+- A struct declares ordered data fields, methods and computed fields. Struct
   values compare by stored value. A `with` expression copies stored fields
   shallowly, applies explicit changes and rechecks constraints. Existing
   fields are already supplied, so a default depending on an overridden field
@@ -110,7 +110,7 @@ Strict Release still checks explicit dynamic boundaries when needed. See
   result with the signature. Check each interface constraint after substitution.
   Reject unresolved or conflicting substitutions. Value calls have no explicit
   angle argument list (SD21). A target literal can supply an instantiated
-  generic shape. See [types](examples/types.hor).
+  generic struct. See [types](examples/types.hor).
 - Enums have distinct nominal cases. A bare case needs an expected enum
   (SD22). A qualified case works independently. A union is a tag and exactly
   one case payload. Cases with parameters require typed, distinct names.
@@ -123,7 +123,7 @@ Strict Release still checks explicit dynamic boundaries when needed. See
   of replayable state. Exported host types are sealed classes and may
   implement declared interfaces. See [behavior](examples/behavior.hor).
 
-Shapes and classes have fixed declared field offsets. Loose objects may use
+Structs and classes have fixed declared field offsets. Loose objects may use
 hidden classes. Sealed dispatch is direct, virtual dispatch follows the actual
 class and interface caches must preserve the same resolution. Union storage
 reserves the largest payload. Reload migrates fields by name and validates
@@ -131,7 +131,7 @@ types and defaults. A changed class hierarchy rejects the swap.
 
 ## Construction algorithm
 
-1. Resolve an explicit type or contextual target. A shape construction may
+1. Resolve an explicit type or contextual target. A struct construction may
    bind an instance name in its enclosing scope. A targetless braced literal
    fails. An anonymous object uses SD18. Map literals take their key and
    value types from context. Lists use bracket literals. Proposed initial map
@@ -153,13 +153,13 @@ types and defaults. A changed class hierarchy rejects the swap.
    Missing required fields are errors on the whole literal.
 4. Validate types and inclusive range constraints. Reject unknown fields at
    their keys with a nearest visible suggestion. A final ellipsis opens a
-   shape to additional dynamic fields after the fixed prefix. Preserve extras
+   struct to additional dynamic fields after the fixed prefix. Preserve extras
    in insertion order. Iterate supplied fields in insertion order, then
    missing defaults in declaration order, independently of physical offsets.
    A failed construction never publishes a partially initialized result.
 5. A table needs a list-of-shape target. Resolve header names to unique stored
    fields. Check row widths, evaluate cells left to right in row order and
-   construct one shape per row using the same defaults and checks (SD19,
+   construct one struct per row using the same defaults and checks (SD19,
    F34). A missing column can use a default. Empty cells are invalid.
 6. The ordinary function layer (SD20) combines compatible records left to
    right. Proposed semantics preserve explicitly supplied fields over

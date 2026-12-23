@@ -1731,7 +1731,7 @@ fn active_call(prefix: &str) -> Option<(String, usize)> {
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
         .map_or(0, |i| i + 1);
     let callee = &before[start..];
-    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "switch") {
+    if callee.is_empty() || matches!(callee, "if" | "for" | "while" | "func" | "match") {
         return None;
     }
     Some((callee.to_owned(), commas))
@@ -1839,7 +1839,7 @@ fn is_keyword(s: &str) -> bool {
             | "var"
             | "const"
             | "func"
-            | "shape"
+            | "struct"
             | "class"
             | "interface"
             | "enum"
@@ -1866,7 +1866,7 @@ fn is_keyword(s: &str) -> bool {
             | "return"
             | "break"
             | "continue"
-            | "switch"
+            | "match"
             | "when"
             | "try"
             | "await"

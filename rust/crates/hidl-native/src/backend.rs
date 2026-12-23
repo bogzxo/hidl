@@ -1705,6 +1705,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             return Val::many(out);
         }
+        if let Ty::Vec(_) = rt {
+            let x = self.convert_raw(a.reg(), lt, Ty::F32);
+            let lanes = b.all().to_vec();
+            let out = (lanes.into_iter())
+                .map(|y| self.float_op(op, Ty::F32, x, y))
+                .collect();
+            return Val::many(out);
+        }
         let (x, y) = (a.reg(), b.reg());
         if op.comparison() {
             return Val::one(self.compare(op, lt, rt, x, y));

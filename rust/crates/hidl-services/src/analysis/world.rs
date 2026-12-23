@@ -1624,75 +1624,15 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
     Some(names)
 }
 
-/// The hint that a scene or prefab was written before its entries had commas, once for the file. Not for a comma that
-/// is missing on the line `but`.
-pub(super) fn missing_comma(db: &dyn Db, file: Source, but: Option<usize>) -> Option<Diagnostic> {
-    if !queries::is_document(file.path(db)) {
-        return None;
-    }
-    let (text, lines) = (file.text(db), queries::lines(db, file));
-    let but = but.and_then(|line| {
-        let start = lines.offset(text, Position::new(line, 0)).ok()?;
-        Some(start..=text[start..].find('\n').map_or(text.len(), |end| start + end))
-    });
-    #[expect(clippy::reversed_empty_ranges)]
-    let (span, message) = world::missing_comma(&queries::parse(db, file).ast, but.unwrap_or(1..=0))?;
-    Some(Diagnostic {
-        code: "P002",
-        severity: Severity::Hint,
-        location: queries::location(db, file, span),
-        message: message.into(),
-        related: vec![],
-        related_messages: vec![],
-        suggestion: None,
-        help: None,
-        fixes: vec![],
-        cost: None,
-        hot: false,
-    })
-}
-
-/// Whether this is what [`missing_comma`] says.
-fn is_comma_hint(diagnostic: &Diagnostic) -> bool {
-    diagnostic.code == "P002" && diagnostic.severity == Severity::Hint
-}
-
 impl Analysis {
-    /// What is wrong in a file while the line `written` is being written. A comma that is missing there is still to
-    /// come, and a hint about it would come and go.
+    /// What is wrong in a file while the line `written` is being written. In a scene a comma that is missing there is
+    /// still to come, and an error about it would come and go.
     pub(crate) fn diagnostics_while_writing(&self, path: &str, written: Option<usize>) -> Result<Vec<Diagnostic>> {
         let mut result = self.diagnostics(path)?.to_vec();
-        if let Some(line) = written
-            && let Some(at) = result.iter().position(is_comma_hint)
-            && result[at].location.range.start.line == line
-        {
-            result.remove(at);
-            result.extend(missing_comma(&self.db, self.source(path)?, written));
+        if let Some(line) = written.filter(|_| queries::is_document(path)) {
+            result.retain(|d| d.code != "P002" || d.location.range.start.line != line);
         }
         Ok(result)
-    }
-
-    /// Puts in every comma that is missing in a scene or prefab.
-    fn add_commas(&self, path: &str, range: Range) -> Option<CodeAction> {
-        let file = self.source(path).ok()?;
-        let hint = self.diagnostics(path).ok()?.iter().find(|d| is_comma_hint(d))?;
-        let line = hint.location.range.start.line;
-        if !(range.start.line..=range.end.line).contains(&line) {
-            return None;
-        }
-        let mut places: Vec<_> =
-            hidl_syntax::missing_commas(&queries::parse(&self.db, file).ast).map(|(at, _)| at).collect();
-        places.sort_unstable();
-        let edits = places.into_iter().map(|at| TextEdit {
-            range: queries::location(&self.db, file, Span { start: at, end: at }).range,
-            new_text: ",".into(),
-        });
-        Some(CodeAction {
-            title: "Put a comma after every entry of this file".into(),
-            kind: "quickfix",
-            edit: WorkspaceEdit { changes: BTreeMap::from([(path.to_owned(), edits.collect())]) },
-            is_preferred: true,
-        })
     }
 
     /// Whether this is a 3D project, by the documents it has.
@@ -1705,9 +1645,6 @@ impl Analysis {
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
         let db = &self.db;
         let file = self.source(path)?;
-        if !self.is_3d() {
-            return Ok(findings(db, file, strict).clone());
-        }
         let mut result = vec![];
         if queries::is_document(path) {
             let finding = |e: &hidl_syntax::Diagnostic| Finding {
@@ -1719,6 +1656,9 @@ impl Analysis {
             result.extend(queries::parse(db, file).errors.iter().map(finding));
         }
         result.extend(findings(db, file, strict).iter().cloned());
+        if !self.is_3d() {
+            return Ok(result);
+        }
         let issues = &project_world(db, self.workspace).issues;
         result.extend(issues.iter().filter(|issue| issue.is_3d && issue.at.path == path).map(|issue| Finding {
             span: issue.at.span,
@@ -2178,7 +2118,6 @@ impl Analysis {
                     is_preferred: true,
                 })
             })
-            .chain(self.add_commas(path, range))
             .collect()
     }
 }

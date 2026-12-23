@@ -249,12 +249,6 @@ const GLOBALS: &[Builtin] = &[
         "The angle in radians of the direction `(x, y)`. `y` comes first.",
     ),
     method(
-        "vec",
-        "(x: float, y: float, z: float, w: float)",
-        "vec4",
-        "A vector of two, three or four numbers, by how many are given.",
-    ),
-    method(
         "vec2",
         "(x: float, y: float)",
         "vec2",
@@ -748,9 +742,6 @@ impl<'a> Reader<'a> {
                 }
                 let name = self.spelled(callee);
                 match name {
-                    "vec" => {
-                        value(["vec2", "vec3", "vec4"].get(node.children.len().checked_sub(3)?)?)
-                    }
                     "vec2" | "vec3" | "vec4" | "ivec2" | "quat" | "mat4" | "text" | "int"
                     | "f32" | "Buffer" => value(name),
                     _ if let Some(global) = global(name) => value(&global.ty?),

@@ -1837,10 +1837,10 @@ impl Shared<'_> {
                 Val(Ty::Record(r), _) if r == shape => {
                     match &self.layouts.records[*r as usize].fields[*offset as usize] {
                         (_, Some(t)) => of(*t),
-                        (name, None) => Err(format!("field `{name}` of a shape")),
+                        (name, None) => Err(format!("field `{name}` of a struct")),
                     }
                 }
-                k => Err(format!("shape field of {}", describe(k))),
+                k => Err(format!("struct field of {}", describe(k))),
             },
             Op::Record(shape) | Op::PartialRecord(shape, _) => {
                 let mut total = 0;
@@ -1848,11 +1848,11 @@ impl Shared<'_> {
                     total += match (kind(i), kind(i + 1)) {
                         (Text(_), Val(t, nullable)) => words(*t) + usize::from(*nullable),
                         (Text(_), Null) => 0,
-                        (_, k) => return Err(format!("a shape holding {}", describe(k))),
+                        (_, k) => return Err(format!("a struct holding {}", describe(k))),
                     };
                 }
                 if total > WORDS {
-                    return Err("a shape with too many fields".into());
+                    return Err("a struct with too many fields".into());
                 }
                 of(Ty::Record(*shape))
             }
@@ -2000,12 +2000,13 @@ impl Shared<'_> {
         let equality = matches!(op, Binary::Eq | Binary::Ne);
         let t = match (a, b) {
             (Val(Ty::Vec(n), _), Val(Ty::Vec(m), _))
-                if n == m && matches!(op, Binary::Add | Binary::Sub) =>
+                if n == m
+                    && matches!(op, Binary::Add | Binary::Sub | Binary::Mul | Binary::Div) =>
             {
                 Ty::Vec(*n)
             }
             (Val(Ty::Vec(n), false), Val(Ty::Vec(m), false)) if n == m && equality => Ty::Bool,
-            (Val(Ty::Vec(n), _), Val(t, _))
+            (Val(Ty::Vec(n), _), Val(t, _)) | (Val(t, _), Val(Ty::Vec(n), _))
                 if t.number() && matches!(op, Binary::Mul | Binary::Div) =>
             {
                 Ty::Vec(*n)

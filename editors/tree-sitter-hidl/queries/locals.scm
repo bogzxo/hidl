@@ -4,7 +4,7 @@
 (class_decl) @local.scope
 
 (function_decl name: (identifier) @local.definition)
-(shape_decl name: (identifier) @local.definition)
+(struct_decl name: (identifier) @local.definition)
 (class_decl name: (identifier) @local.definition)
 (interface_decl name: (identifier) @local.definition)
 (union_decl name: (identifier) @local.definition)

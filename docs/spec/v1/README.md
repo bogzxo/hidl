@@ -15,7 +15,7 @@ of this specification's approval.
 2. [Evaluation](evaluation.md) covers calls, order, values, I8 arithmetic,
    Q6, suspension, replay and faults.
 3. [Types and construction](types.md) covers declarations, scopes, packages,
-   modes, nominal typing, inference, shape validation and ordered construction.
+   modes, nominal typing, inference, struct validation and ordered construction.
 4. [Authoring](authoring.md) covers checked literals, layouts, localization,
    schema migration and their validation rules.
 5. [Build and metaprogramming](build.md) covers D13, D15 and D16.
@@ -38,7 +38,7 @@ or newlines in cells. A dash marks a field that does not apply.
 | context | Environment for later semantic checks. Parsing always uses the file alone. |
 | phase | Earliest expected diagnostic or pass. See below. |
 | code | Required diagnostic identifier, independent of wording. |
-| anchor | Unique exact source substring. Its byte range must overlap the primary range, or begin at the insertion point for P001/P002. |
+| anchor | Unique exact source substring. Its byte range must overlap the primary range, or begin at the insertion point for P001. For P002 the insertion point is the end of the last token before it. |
 | decisions | Space-separated plan keys. A case may witness several requirements. |
 | expectation | Human-readable later behavior, including recovery checks. |
 
@@ -66,7 +66,7 @@ authority Q6, I8 or draft. Numeric rows are later evaluation checks.
 | checked | Same with checked inference. |
 | standalone | Resolve a file import beside the fixture. |
 | package | Include moves.hor and Fighter.Support exporting moves.jab_2 of type Move and a private secret helper. |
-| ui | Provide built-in component shapes, primary text, style fields, hover state, window extent, debug bool, mutable state.filter text, actions.save procedure and rows of text. Treat layout and panel as the paired welcome layout, with title.focus and keys welcome.title, welcome.hint and toolbar.save. |
+| ui | Provide built-in component structs, primary text, style fields, hover state, window extent, debug bool, mutable state.filter text, actions.save procedure and rows of text. Treat layout and panel as the paired welcome layout, with title.focus and keys welcome.title, welcome.hint and toolbar.save. |
 | locales | Register english as the en catalog. Use one for count 1 and other otherwise. |
 | effects | Grant recorded wait, fetch_text and clock. In the await case invoke later, advance 40 frames and fail the fetch. |
 | project | Combine project and staged files with Arena.Data, Arena.DebugTools, an int trace_level option, and hidl_std 1.0.0. |

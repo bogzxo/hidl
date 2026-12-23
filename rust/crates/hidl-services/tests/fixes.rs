@@ -53,35 +53,33 @@ fn only_a_file_of_the_old_language_is_offered_the_migration() {
     assert!(is_offered(
         "func go() { for (let a in [1]) { println(a); } }"
     ));
-    assert!(is_offered("shape Item { value: number }"));
+    assert!(is_offered("struct Item { value: number }"));
 }
 
 #[test]
-fn all_commas_of_a_scene_are_put_in_at_once() {
-    let source = "scene 2d\nentity A {\n  at: (0, 1) // here\n  Body body { a: 1 }\n}\nentity B { tag: b }\n";
-    let expected = "scene 2d\nentity A {\n  at: (0, 1), // here\n  Body body { a: 1, },\n}\nentity B { tag: b, }\n";
-    let mut app = Analysis::default();
-    app.set_file("a.scene.hor", source).unwrap();
-    let range = |app: &Analysis| {
-        let all = app.diagnostics("a.scene.hor").unwrap();
-        let mut hints = all.iter().filter(|d| d.code == "P002");
-        let hint = hints.next()?;
-        assert_eq!(hint.severity, hidl_services::analysis::Severity::Hint);
-        assert!(hints.next().is_none(), "one for the whole file");
-        Some(hint.location.range)
-    };
-    let actions = app
-        .code_actions("a.scene.hor", range(&app).unwrap())
-        .unwrap();
-    let action = actions.iter().find(|a| a.title.contains("comma")).unwrap();
-    let mut lines: Vec<_> = source.lines().map(str::to_owned).collect();
-    for edit in action.edit.changes["a.scene.hor"].iter().rev() {
-        assert_eq!(edit.range.start, edit.range.end);
-        let at = edit.range.start;
-        lines[at.line].insert_str(at.character, &edit.new_text);
+fn what_the_parser_can_put_right_is_a_fix() {
+    for (path, source, expected) in [
+        (
+            "a.scene.hor",
+            "scene 2d\nentity A {\n  at: (0, 1)\n  tag: b\n}\n",
+            "scene 2d\nentity A {\n  at: (0, 1),\n  tag: b\n}\n",
+        ),
+        ("a.hor", "shape A { a: int }\n", "struct A { a: int }\n"),
+        (
+            "b.hor",
+            "let a = 1\n\nlet b = 2;\n",
+            "let a = 1;\n\nlet b = 2;\n",
+        ),
+    ] {
+        let mut app = Analysis::default();
+        app.set_file(path, source).unwrap();
+        let found = app.diagnostics(path).unwrap();
+        let actions = app.code_actions(path, found[0].location.range).unwrap();
+        let edit = &actions[0].edit.changes[path][0];
+        let mut lines: Vec<_> = source.lines().map(str::to_owned).collect();
+        let (start, end) = (edit.range.start, edit.range.end);
+        assert_eq!(start.line, end.line);
+        lines[start.line].replace_range(start.character..end.character, &edit.new_text);
+        assert_eq!(lines.join("\n") + "\n", expected);
     }
-    let text = lines.join("\n") + "\n";
-    assert_eq!(text, expected);
-    app.set_file("a.scene.hor", text).unwrap();
-    assert_eq!(range(&app), None);
 }

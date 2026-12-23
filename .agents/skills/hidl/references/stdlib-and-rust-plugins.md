@@ -57,10 +57,10 @@ func main(args: list<text>): int {
 
 ## Data formats
 
-`hor` writes HIDL data text and reads it back without running code. It handles shapes, class data fields, enum values, vectors, `Buffer<u8>` and unit numbers.
+`hor` writes HIDL data text and reads it back without running code. It handles structs, class data fields, enum values, vectors, `Buffer<u8>` and unit numbers.
 
 ```hor
-shape Save { name: text, level: int = 1 }
+struct Save { name: text, level: int = 1 }
 
 class Player {
     var hp: int = 10;

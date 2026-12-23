@@ -27,11 +27,11 @@ behaviour Walker for prefabs.player {
     func wake() { }
 }
 ";
-const PLAYER: &str = "prefab
+const PLAYER: &str = "prefab 2d
 entity Player {
-  size: (16, 16)
-  Sprite2D sprite { }
-  CharacterBody2D body { max_speed: 90 }
+  size: (16, 16),
+  Sprite2D sprite { },
+  CharacterBody2D body { max_speed: 90 },
   entity Hat { }
 }
 ";
@@ -44,7 +44,7 @@ enum Mood {
     Angry
 }
 /// A thing to carry.
-shape Item {
+struct Item {
     /// What it is called.
     title: text,
     worth: int = 1,
@@ -178,7 +178,7 @@ fn lists_in_a_script() {
     let body = |typed: &str| (typed.to_owned(), put(GAME, "$", typed));
     let mut places = vec![
         ("a class".to_owned(), "class A {\n    |\n}\n".to_owned()),
-        ("a shape".to_owned(), "shape A {\n    |\n}\n".to_owned()),
+        ("a struct".to_owned(), "struct A {\n    |\n}\n".to_owned()),
         ("func f(|".to_owned(), "func f(|) { }\n".to_owned()),
         ("a new file".to_owned(), "|".to_owned()),
         ("between declarations".to_owned(), put(GAME, "$top", "|")),
@@ -203,14 +203,14 @@ fn lists_in_a_script() {
             "let a = Mood.|;",
             "if (hero.health == 1 && |) { }",
             "for (item in |) { }",
-            "items[0].mood switch { | }",
+            "match items[0].mood { | }",
             "match items[0].mood { | }",
             "let a = count |",
             "let |",
             "for (|",
             "if (count == 1) { } |",
             "return |",
-            "items[0].mood switch { Calm => 1, | }",
+            "match items[0].mood { Calm => 1, | }",
             "for (item |",
             "await |",
             "math.|",
@@ -237,7 +237,7 @@ fn lists_after_a_dot() {
         "items[0].|",
         "\"abc\".|",
         "count.|",
-        "vec(1, 2).|",
+        "vec2(1, 2).|",
         "quat.|",
     ]
     .map(|typed| (typed, put(GAME, "$", typed)))

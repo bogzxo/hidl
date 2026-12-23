@@ -69,7 +69,7 @@ fn incremental_recovery_across_package_prefixes() {
     .unwrap();
     a.set_file(
         "app/types",
-        "namespace Game.Data; shape Item { name: text }",
+        "namespace Game.Data; struct Item { name: text }",
     )
     .unwrap();
     let source = "namespace Game.Client; using Game.Data.{Item}; let a = Item { name: \"x\" }; let b = a.name;";
@@ -168,7 +168,7 @@ fn symbols_recover_while_typing() {
 }
 
 const LIB: &str =
-    "/// A point.\nshape Point {\n    /// Horizontal axis.\n    x: int, y: int = 4, tag: text?\n}";
+    "/// A point.\nstruct Point {\n    /// Horizontal axis.\n    x: int, y: int = 4, tag: text?\n}";
 #[test]
 fn shapes_defaults_fields_docs_and_navigation() {
     let mut a = Analysis::new();
@@ -302,7 +302,7 @@ fn packages_follow_manifest_changes_and_recovery() {
     a.set_file("game/main", "using Library; let p = Point { ")
         .unwrap();
     assert_eq!(labels(&a, "game/main", "Point { ").len(), 3);
-    a.set_file("vendor/data", "internal shape Point { hidden: bool }")
+    a.set_file("vendor/data", "internal struct Point { hidden: bool }")
         .unwrap();
     assert!(!labels(&a, "game/main", "Point { ").contains(&"hidden".into()));
     assert!(

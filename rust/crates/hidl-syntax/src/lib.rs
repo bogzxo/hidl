@@ -2,7 +2,7 @@
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
 pub mod formatter;
 mod lexer;
-pub use formatter::{format, missing_commas};
+pub use formatter::format;
 mod parser;
 mod tree;
 pub use lexer::{Document, EditError, RelexStats, lex};
@@ -111,11 +111,23 @@ pub struct Diagnostic {
     pub opener: Option<Span>,
     /// First malformed part of an L002 literal, or a missing digit's insertion point.
     pub offending: Option<Span>,
+    /// The text that belongs in the place of `span`.
     pub insert: Option<&'static str>,
 }
 impl Diagnostic {
     pub fn related(&self) -> impl Iterator<Item = Span> {
         self.opener.into_iter().chain(self.offending)
+    }
+
+    /// What puts it right, and the text that goes in the place of `span`.
+    pub fn fix(&self) -> Option<(String, &'static str)> {
+        let text = self.insert?;
+        let title = match (text, self.span.start == self.span.end) {
+            ("", _) => "Remove it".into(),
+            (_, true) => format!("Insert '{text}'"),
+            _ => format!("Change to '{text}'"),
+        };
+        Some((title, text))
     }
 
     pub(crate) fn new(code: &'static str, span: Span, message: impl Into<String>) -> Self {

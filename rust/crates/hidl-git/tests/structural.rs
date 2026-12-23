@@ -4,13 +4,13 @@ use hidl_git::{
     merge_three_way,
 };
 
-const BASE: &str = "shape Jab {\n    damage: Int = 10\n    range: Int = 2\n}\n\nshape Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 + 4;\n";
+const BASE: &str = "struct Jab {\n    damage: Int = 10,\n    range: Int = 2\n}\n\nstruct Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 + 4;\n";
 
 #[test]
 fn reformatting_and_comments_are_not_changes() {
-    let reformatted = "shape Jab {\n    damage: Int = 10 // tuned\n    range: Int =   2\n}\n\nshape Kick { damage: Int = 20 }\n\nlet speed = 3+4;\n";
+    let reformatted = "struct Jab {\n    damage: Int = 10, // tuned\n    range: Int =   2\n}\n\nstruct Kick { damage: Int = 20 }\n\nlet speed = 3+4;\n";
     assert_eq!(diff_sources(BASE, reformatted), Vec::new());
-    let split = "shape Jab {\n    damage: Int = 10\n    range: Int = 2\n}\n\nshape Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 +\n    // still seven\n    4;\n";
+    let split = "struct Jab {\n    damage: Int = 10,\n    range: Int = 2\n}\n\nstruct Kick {\n    damage: Int = 20\n}\n\nlet speed = 3 +\n    // still seven\n    4;\n";
     assert_eq!(diff_sources(BASE, split), Vec::new());
 }
 
@@ -163,8 +163,7 @@ fn what_is_added_to_a_scene_has_the_commas_of_its_neighbours() {
     let merged = merge_three_way(base, &ours, &theirs).merged;
     assert!(merged.contains("(1, 0)") && merged.contains("tag: player"));
     let parsed = hidl_syntax::parse(&merged, Default::default());
-    assert!(parsed.errors.is_empty());
-    assert_eq!(hidl_syntax::missing_commas(&parsed.ast).count(), 0, "{merged}");
+    assert!(parsed.errors.is_empty(), "{merged}");
 }
 
 #[test]

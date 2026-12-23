@@ -2,7 +2,7 @@ use hidl_compiler::{Module, Profile, mir, resolve, shapes, try_compile};
 
 #[test]
 fn row_plans_preserve_nominal_collection_contracts() {
-    let source = "shape P{x:int,y:int=this.x+1} let rows:list<P> = table{|x| |1| |5|};";
+    let source = "struct P{x:int,y:int=this.x+1} let rows:list<P> = table{|x| |1| |5|};";
     let a = analyze(source);
     assert!(a.errors.is_empty());
     assert_eq!(a.constructions.len(), 2);
@@ -25,7 +25,7 @@ fn row_plans_preserve_nominal_collection_contracts() {
     assert_eq!(mir::parse(&text).unwrap(), *p.mir());
     assert!(mir::parse(&text.replace("list.r0", "list.r9")).is_err());
     assert!(mir::parse(&text.replace("record:0", "record:9")).is_err());
-    let recursive = "shape P{x:dynamic=P{}} let p=P{};";
+    let recursive = "struct P{x:dynamic=P{}} let p=P{};";
     assert!(
         try_compile(
             &[Module {
@@ -49,7 +49,7 @@ fn analyze(source: &str) -> shapes::Analysis {
 
 #[test]
 fn documentation_layout_and_default_order() {
-    let src = "/// A move\nshape Move {\n/// Frames\n@range(0, 100) cancel: int = this.commit, commit:int = 2, @primary name:text, ... } let p=Move { \"jab\", bonus:1 };";
+    let src = "/// A move\nstruct Move {\n/// Frames\n@range(0, 100) cancel: int = this.commit, commit:int = 2, @primary name:text, ... } let p=Move { \"jab\", bonus:1 };";
     let a = analyze(src);
     assert!(a.errors.is_empty(), "{:?}", a.errors);
     let shape = &a.shapes[0];
@@ -82,18 +82,18 @@ fn documentation_layout_and_default_order() {
 #[test]
 fn diagnostics_keep_source_keys_and_constraints() {
     for (src, code) in [
-        ("shape P{x:int} let p=P{};", "T003"),
-        ("shape P{x:int,x:int}", "T003"),
-        ("shape P{x:int} let p=P{x:1,x:2};", "T003"),
-        ("shape P{@primary x:int,@primary y:int}", "T003"),
-        ("shape P{x:int} let p=P{x:true};", "T010"),
-        ("shape P{x:int=\"wrong\"}", "T010"),
-        ("shape P{@range(0,2) x:int} let p=P{x:3};", "T010"),
-        ("shape P{@range(2,0) x:int}", "T010"),
-        ("shape P{x:int} let p:int=P{x:1};", "T010"),
-        ("shape P{x:int} shape Q{x:int} let p:Q=P{x:1};", "T010"),
+        ("struct P{x:int} let p=P{};", "T003"),
+        ("struct P{x:int,x:int}", "T003"),
+        ("struct P{x:int} let p=P{x:1,x:2};", "T003"),
+        ("struct P{@primary x:int,@primary y:int}", "T003"),
+        ("struct P{x:int} let p=P{x:true};", "T010"),
+        ("struct P{x:int=\"wrong\"}", "T010"),
+        ("struct P{@range(0,2) x:int} let p=P{x:3};", "T010"),
+        ("struct P{@range(2,0) x:int}", "T010"),
+        ("struct P{x:int} let p:int=P{x:1};", "T010"),
+        ("struct P{x:int} struct Q{x:int} let p:Q=P{x:1};", "T010"),
         (
-            "shape P{x:int} let p:list<P> = table { | x | x | | 1 | 2 | };",
+            "struct P{x:int} let p:list<P> = table { | x | x | | 1 | 2 | };",
             "T008",
         ),
     ] {
@@ -114,7 +114,7 @@ fn diagnostics_keep_source_keys_and_constraints() {
             .is_err()
         );
     }
-    let src = "shape Phase{cancel:int=0} let jab=Phase{cancle:1};";
+    let src = "struct Phase{cancel:int=0} let jab=Phase{cancle:1};";
     let a = analyze(src);
     let e = &a.errors[0];
     assert_eq!(
@@ -125,7 +125,7 @@ fn diagnostics_keep_source_keys_and_constraints() {
 
 #[test]
 fn dependencies_are_per_instance_and_overrides_can_break_cycles() {
-    let decl = "shape P{x:int=this.y,y:int=this.z,z:int=this.x}";
+    let decl = "struct P{x:int=this.y,y:int=this.z,z:int=this.x}";
     let a = analyze(&format!("{decl} let p=P{{}};"));
     assert_eq!(a.errors.len(), 1);
     assert_eq!(a.errors[0].code, "R004");
@@ -136,6 +136,6 @@ fn dependencies_are_per_instance_and_overrides_can_break_cycles() {
         a.constructions.values().next().unwrap().evaluation,
         [0, 2, 1]
     );
-    let a = analyze("shape P{x:int,y:int} let p=P{x:this.y,y:2};");
+    let a = analyze("struct P{x:int,y:int} let p=P{x:this.y,y:2};");
     assert!(!a.errors.is_empty());
 }

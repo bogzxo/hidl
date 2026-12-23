@@ -100,7 +100,7 @@ fn direct_dependency_only() {
 fn fixture_imports_and_visibility() {
     let moves = file(
         "moves.hor",
-        "namespace Fighter.Moves; shape Move { loop_while: Loop } enum Loop { always, never }",
+        "namespace Fighter.Moves; struct Move { loop_while: Loop } enum Loop { always, never }",
     );
     let support = file(
         "support.hor",
@@ -209,7 +209,7 @@ fn access_control() {
     let bad = pair(
         &[file(
             "m",
-            "internal shape Secret { id: int } func expose(arg: list<Secret>): Secret => arg[0];",
+            "internal struct Secret { id: int } func expose(arg: list<Secret>): Secret => arg[0];",
         )],
         &[],
     );
@@ -246,7 +246,7 @@ fn partial_and_cycles() {
 fn receiver_writes_and_aliases() {
     let lib = [file(
         "actor",
-        "shape Actor { private: hp: int = 0, public: score: int = 1 }",
+        "struct Actor { private: hp: int = 0, public: score: int = 1 }",
     )];
     let app = [file(
         "m",
@@ -443,9 +443,9 @@ fn a_file_alone_is_what_the_project_says_about_it() {
             "a.hor",
             "func make() { let x: Outer = { mid: { inner: { count: \"no\" } } }; }",
         ),
-        file("b.hor", "shape Outer { mid: Mid }"),
-        file("c.hor", "shape Mid { inner: Inner }"),
-        file("d.hor", "shape Inner { count: int }"),
+        file("b.hor", "struct Outer { mid: Mid }"),
+        file("c.hor", "struct Mid { inner: Inner }"),
+        file("d.hor", "struct Inner { count: int }"),
     ];
     assert_eq!(alone_as_together(&shapes), ["T010"]);
 

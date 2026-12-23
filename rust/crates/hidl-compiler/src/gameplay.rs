@@ -865,19 +865,13 @@ impl<'a> Checker<'a> {
                 }
                 return None;
             }
-            if (self.shadowed)(target.span.start) && !matches!(name, "vec" | "vec2" | "vec3" | "vec4" | "quat" | "mat4") {
+            if (self.shadowed)(target.span.start) && !matches!(name, "vec2" | "vec3" | "vec4" | "quat" | "mat4") {
                 return None;
             }
         }
         let first = given.first().and_then(|(_, _, ty)| ty.as_ref()).map(|ty| ty.name().to_owned());
         let ty = match name {
             "vec2" | "vec3" | "vec4" | "quat" | "mat4" => name,
-            "vec" => match given.len() {
-                2 => "vec2",
-                3 => "vec3",
-                4 => "vec4",
-                _ => return None,
-            },
             "quat.from_euler" | "quat.axis_angle" | "quat.look_at" | "quat.rotate_toward" => "quat",
             "mat4.trs" | "mat4.perspective" => "mat4",
             "rotate_vec3" | "transform_point" | "transform_vector" | "cross" => "vec3",

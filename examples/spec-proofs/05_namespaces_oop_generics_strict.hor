@@ -6,7 +6,7 @@
 
 namespace Proofs.Oop;
 
-using Proofs.Data.{Move, Loop};
+using Proofs.Data.{ Move, Loop };
 
 // Interface with a default method body (WP-6.5)
 interface IScored {
@@ -18,7 +18,7 @@ interface IHittable {
     func hit(damage: int);
 }
 
-// Tagged union — `switch` must be exhaustive (WP-6.5)
+// Tagged union — `match` must be exhaustive (WP-6.5)
 union HitResult {
     blocked(chip: int),
     landed(damage: int),
@@ -26,7 +26,7 @@ union HitResult {
 }
 
 func describe_hit(h: HitResult): text {
-    h switch {
+    match h {
         blocked(chip) => $"blocked for {chip} chip",
         landed(damage) => $"hit for {damage}",
         whiffed => "whiffed",
@@ -41,7 +41,7 @@ public:
 }
 
 // Sealed class with primary constructor, C++-style access labels & events (WP-6.5)
-class Fighter(name: text, max_health: int = 100) : IHittable, IScored {
+class Fighter(name: text, max_health: int = 100): IHittable, IScored {
     // Private by default in a class
     var hp: int = max_health;
 public:
@@ -67,7 +67,7 @@ private:
 }
 
 // Open subclass & override
-open class Zoner(me: Fighter) : Brain(me) {
+open class Zoner(me: Fighter): Brain(me) {
 public:
     override func decide(): text => "fireball";
 }
@@ -77,8 +77,8 @@ extend Move {
     func is_safe(): bool => this.on_block >= 0fr;
 }
 
-// Generic shape and generic function with interface constraint (WP-6.5)
-shape Pair<A, B> {
+// Generic struct and generic function with interface constraint (WP-6.5)
+struct Pair<A, B> {
     first: A,
     second: B,
 }

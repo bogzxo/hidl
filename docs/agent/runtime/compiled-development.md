@@ -233,7 +233,7 @@ Open, in the order of what they would bring:
 
 - `push` and `pop` go through a helper, which is most of the path search.
 - Writing a case with fields makes a new object, which is a third of the battle.
-- A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
+- A class with a parameter of a struct type, `Fighter(strength: Stats)`, is made
   by the interpreter.
 
 A case of an enum without fields exists once per heap (`SharedCase`,

@@ -166,7 +166,7 @@ fn malformed_files_and_long_chains_terminate() {
         "let f = $\"{",
         "let (,) = x;",
         "class X { func f( }",
-        "let a = x switch { => };",
+        "let a = match x { => };",
     ] {
         let result = single(src);
         assert!(!result.errors.is_empty(), "{src}");

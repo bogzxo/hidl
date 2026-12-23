@@ -188,7 +188,7 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
     (
         "primary",
         "primary",
-        "Mark the unnamed primary field of a shape (SD32)",
+        "Mark the unnamed primary field of a struct (SD32)",
     ),
     (
         "budget",

@@ -4,7 +4,7 @@ a class
   const  [Keyword]
   event  [Keyword]
 
-a shape
+a struct
   nothing
 
 func f(|
@@ -18,7 +18,7 @@ a new file
   behaviour  [Keyword]
   component  [Keyword]
   class  [Keyword]
-  shape  [Keyword]
+  struct  [Keyword]
   enum  [Keyword]
   interface  [Keyword]
   union  [Keyword]
@@ -61,7 +61,6 @@ a new file
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
@@ -77,7 +76,7 @@ between declarations
   behaviour  [Keyword]
   component  [Keyword]
   class  [Keyword]
-  shape  [Keyword]
+  struct  [Keyword]
   enum  [Keyword]
   interface  [Keyword]
   union  [Keyword]
@@ -123,12 +122,11 @@ between declarations
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   Being  [Class]  class Being
   a  [Variable]  let a = compositor.stack({});
   Walker  [Class]  behaviour Walker for prefabs.player
@@ -199,13 +197,12 @@ between declarations
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   a  [Variable]  let a = compositor.stack({});
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   Being  [Class]  class Being
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -244,7 +241,6 @@ let a = |;
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -253,7 +249,7 @@ let a = |;
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -284,7 +280,7 @@ let a: |
   Buffer  [Keyword]
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   Being  [Class]  class Being
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -325,7 +321,6 @@ let a: Mood = |;
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -334,7 +329,7 @@ let a: Mood = |;
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -402,7 +397,6 @@ total(|)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -411,7 +405,7 @@ total(|)
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -466,7 +460,6 @@ total(items, |)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -475,7 +468,7 @@ total(items, |)
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -528,7 +521,6 @@ hero.hurt(|)
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -537,7 +529,7 @@ hero.hurt(|)
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -597,14 +589,13 @@ let a = Item { mood: | };
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
   thread  [Keyword]
   if  [Keyword]
   println  [Function]  func println(value)
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
   wait  [Function]  func wait(time): Task
@@ -662,7 +653,6 @@ if (hero.health == 1 && |) { }
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -671,7 +661,7 @@ if (hero.health == 1 && |) { }
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -724,7 +714,6 @@ for (item in |) { }
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -733,7 +722,7 @@ for (item in |) { }
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -751,7 +740,7 @@ for (item in |) { }
   comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
-items[0].mood switch { | }
+match items[0].mood { | }
   all 2 that are left  [Snippet]
   Calm  [EnumMember]  Mood.Calm
   Angry ?  [EnumMember]  Mood.Angry
@@ -764,7 +753,6 @@ match items[0].mood { | }
   _  [Keyword]
 
 let a = count |
-  switch  [Keyword]
   as  [Keyword]
   with  [Keyword]
 
@@ -829,13 +817,12 @@ if (count == 1) { } |
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   a  [Variable]  let a = compositor.stack({});
   Mood  [Enum]  enum Mood
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   Being  [Class]  class Being
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -874,7 +861,6 @@ return |
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -883,7 +869,7 @@ return |
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
@@ -901,7 +887,7 @@ return |
   comptime  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
-items[0].mood switch { Calm => 1, | }
+match items[0].mood { Calm => 1, | }
   all 1 that are left  [Snippet]
   Angry ?  [EnumMember]  Mood.Angry
   _  [Keyword]
@@ -947,7 +933,6 @@ await |
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
-  vec  [Function]  func vec(x: float, y: float, z: float, w: float): vec4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
@@ -956,7 +941,7 @@ await |
   println  [Function]  func println(value)
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
-  Item  [Struct]  shape Item
+  Item  [Struct]  struct Item
   Being  [Class]  class Being
   freeze  [Function]  func freeze(value)
   true  [Keyword]

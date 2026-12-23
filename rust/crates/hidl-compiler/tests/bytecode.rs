@@ -109,7 +109,7 @@ fn expanded_ops_survive_mir_text() {
 /// An image keeps a program as the text of its MIR, which doesn't say what names the host had.
 #[test]
 fn a_program_with_shapes_and_host_names_is_emitted_again() {
-    let source = "shape Push { by: vec3 }
+    let source = "struct Push { by: vec3 }
 func f() { let hit = physics3d.raycast(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), 2.0); Push { by: hit.point } }";
     let input = Module { path: "main.hor", source };
     let resolved = hidl_compiler::resolve_with_effects(&[input], &["physics3d", "physics3d.raycast"]);

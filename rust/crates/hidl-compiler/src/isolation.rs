@@ -746,7 +746,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                     ),
                                 )
                                 .with_related_msg(res.binding(target).site, "class instance declared here")
-                                .with_help("Copy the needed fields into a shape or `freeze(...)` snapshot."),
+                                .with_help("Copy the needed fields into a struct or `freeze(...)` snapshot."),
                         );
                         continue;
                     }
@@ -793,7 +793,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                                     "Live `{cname}` instance cannot be sent to a `thread func`."
                                 ),
                             )
-                            .with_help("Pass a plain shape or `freeze(...)` value instead."),
+                            .with_help("Pass a plain struct or `freeze(...)` value instead."),
                     );
                 }
             }

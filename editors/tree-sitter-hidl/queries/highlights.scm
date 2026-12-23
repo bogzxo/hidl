@@ -15,7 +15,7 @@
 (number) @number
 (boolean) @boolean
 
-(shape_decl name: (identifier) @type.definition)
+(struct_decl name: (identifier) @type.definition)
 (class_decl name: (identifier) @type.definition)
 (interface_decl name: (identifier) @type.definition)
 (union_decl name: (identifier) @type.definition)
@@ -37,7 +37,7 @@
   "using"
   "import"
   "from"
-  "shape"
+  "struct"
   "class"
   "interface"
   "union"
@@ -75,7 +75,7 @@
   "in"
   "while"
   "return"
-  "switch"
+  "match"
   "when"
   "await"
   "try"

@@ -7,7 +7,7 @@ SD13, SD15, SD17, SD24 and SD38. Release rejects replacement.
 Start with this module.
 
 ```hidl
-shape State { x: int, obsolete: int = 5 }
+struct State { x: int, obsolete: int = 5 }
 var score = 2;
 let data = State { x: 7 };
 let alias = data;
@@ -17,7 +17,7 @@ func tick() { score += 1; return score; }
 After two calls to tick, replace its contents with the following.
 
 ```hidl
-shape State { x: int, next: int = this.x + 3 }
+struct State { x: int, next: int = this.x + 3 }
 let data = State { x: 99 };
 let alias = data;
 var score = 0;

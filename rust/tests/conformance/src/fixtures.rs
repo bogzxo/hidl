@@ -199,6 +199,10 @@ pub(crate) fn cases(files: &Inputs) -> Vec<Case<'_>> {
             assert_eq!(phase == "pass", location == "-", "{id}");
             let span = (location != "-").then(|| {
                 let mut s = anchor(source, location);
+                if code == "P002" {
+                    // Behind what the separator ends.
+                    s.start = source[..s.start].trim_end().len();
+                }
                 if matches!(code, "P001" | "P002") {
                     s.end = s.start;
                 }

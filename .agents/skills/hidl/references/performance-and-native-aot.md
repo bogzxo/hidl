@@ -19,12 +19,12 @@ On a numeric loop over a `Buffer<f64>` plus integer arithmetic, `hidl bench --co
 
 ### Compiles to native code
 
-- Parameters and results of `int`, `bool`, `f32`, `float`, `vec2`, `vec3`, `vec4`, `list<T>`, `Buffer<T>`, shapes, enums and class instances.
-- `list<T>` where `T` is a number, `bool`, vector, shape, enum or class: index, assign, `len`, `for`, `push`, `pop`.
+- Parameters and results of `int`, `bool`, `f32`, `float`, `vec2`, `vec3`, `vec4`, `list<T>`, `Buffer<T>`, structs, enums and class instances.
+- `list<T>` where `T` is a number, `bool`, vector, struct, enum or class: index, assign, `len`, `for`, `push`, `pop`.
 - `Buffer<T>` creation, loads, stores and `len`. Simple buffer loops can also use SIMD (`[AOT+SIMD]`).
-- Reading shape fields and constructing shapes with scalar or vector fields.
+- Reading struct fields and constructing structs with scalar or vector fields.
 - Class methods that read and write typed fields.
-- Enum construction and `switch` over it, when payloads are scalar.
+- Enum construction and `match` over it, when payloads are scalar.
 - Vector addition, subtraction and scaling, lanes and swizzles.
 - Numeric casts, `if`, `while`, `for`, `break`, `continue`, early `return`.
 - Module-level `var` and `let` of typed scalars.
@@ -44,7 +44,7 @@ On a numeric loop over a `Buffer<f64>` plus integer arithmetic, `hidl bench --co
 | `main(args: list<text>)` | `parameter 1 of type List(Text)` |
 | Interpolation `$"..."` | `` `Format` needs the interpreter `` |
 | `new { }`, maps, class constructors | `` `Object` needs the interpreter `` |
-| `shape with { }` | `` `Object` needs the interpreter `` |
+| `struct with { }` | `` `Object` needs the interpreter `` |
 | Lambdas, including `filter` and `map` | `` `Closure` needs the interpreter `` |
 | Tuples | `` `Tuple` needs the interpreter `` |
 | `try ... else` | `` `TryEnter` needs the interpreter `` |
@@ -103,8 +103,8 @@ thread func widen(n: int, a: f32): float {
 | Type | Storage and behaviour | Use for |
 |---|---|---|
 | `Buffer<T>` | Packed, fixed length, `u8`/`int`/`f32`/`f64` only, eligible for SIMD | Numeric arrays, grids, signals, pixels |
-| `list<T>` | Growable. Each read checks the element's type. `push` and `pop` call the runtime | Collections that change length, lists of vectors or shapes |
-| `shape` | Immutable. Cheap field reads. `with` runs on the VM | Records passed around |
+| `list<T>` | Growable. Each read checks the element's type. `push` and `pop` call the runtime | Collections that change length, lists of vectors or structs |
+| `struct` | Immutable. Cheap field reads. `with` runs on the VM | Records passed around |
 | `class` | Mutable fields, native methods. Construction runs on the VM | Long-lived state updated in place |
 | `map`, `new { }` | Dynamic, VM only | Configuration, JSON, glue |
 
@@ -161,7 +161,7 @@ func clamp_f(x: float, lo: float, hi: float): float {
 Slow, because `with` runs on the VM:
 
 ```hor
-shape Body { x: f32 = 0.0, v: f32 = 0.0 }
+struct Body { x: f32 = 0.0, v: f32 = 0.0 }
 
 func step_slow(b: Body, dt: f32): Body => b with { x: b.x + b.v * dt };
 ```

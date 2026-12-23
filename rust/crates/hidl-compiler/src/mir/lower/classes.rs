@@ -243,14 +243,41 @@ impl Body<'_, '_, '_> {
         if actual.len() > params.len() {
             return Err("wrong constructor argument count");
         }
+        // `Foe(3)` gives the parameters in order and `Foe(hp: 3)` by name.
+        let mut given = vec![None; params.len()];
+        for (index, &id) in actual.iter().enumerate() {
+            let arg = &self.file.ast.nodes[id];
+            if arg.children.len() != 1 {
+                return Err("wrong constructor argument count");
+            }
+            let place = match arg.name.and_then(|name| name.text(self.file.source)) {
+                Some(name) => {
+                    let named = |&parameter: &NodeId| {
+                        file.ast.nodes[parameter].name.and_then(|n| n.text(file.source))
+                            == Some(name)
+                    };
+                    let Some(place) = params.iter().position(named) else {
+                        return self.refuse(arg.span, format!("There is no parameter '{name}'."));
+                    };
+                    place
+                }
+                None if actual[..index].iter().any(|&a| self.file.ast.nodes[a].name.is_some()) => {
+                    return self.refuse(
+                        arg.span,
+                        "Arguments without a name go before those with one.".into(),
+                    );
+                }
+                None => index,
+            };
+            if given[place].replace(id).is_some() {
+                return self.refuse(arg.span, "This parameter already has a value.".into());
+            }
+        }
         let mut args = Args::new();
         args.push(callee);
         for (index, &parameter) in params.iter().enumerate() {
-            let value = if let Some(&id) = actual.get(index) {
+            let value = if let Some(id) = given[index] {
                 let arg = &self.file.ast.nodes[id];
-                if arg.name.is_some() || arg.children.len() != 1 {
-                    return Err("constructor arguments must be positional");
-                }
                 let ty = annotation(
                     &mut self.cx.module,
                     self.cx.shapes,
@@ -271,7 +298,7 @@ impl Body<'_, '_, '_> {
         }
         for (index, &parameter) in params.iter().enumerate() {
             if default_value(file, parameter).is_some() {
-                args.push(self.emit(Op::Bool(index < actual.len()), &[], Type::Bool, span)?);
+                args.push(self.emit(Op::Bool(given[index].is_some()), &[], Type::Bool, span)?);
             }
         }
         if is_behaviour(file, frame.owner) {
@@ -463,6 +490,7 @@ impl Body<'_, '_, '_> {
             loops: vec![],
             result: Some(result),
             present: BTreeMap::new(),
+            tuples: BTreeMap::new(),
         };
         let receiver = dispatch.this_value(span)?;
         let receiver = dispatch.coerce(receiver, receiver_ty, span)?;
@@ -515,6 +543,7 @@ impl Body<'_, '_, '_> {
             loops: vec![],
             result: Some(Type::Unit),
             present: BTreeMap::new(),
+            tuples: BTreeMap::new(),
         };
         let params = dispatch.builder.function().blocks[Block(0)].params.clone();
         let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;
@@ -563,7 +592,25 @@ impl Body<'_, '_, '_> {
             .and_then(|span| span.text(self.file.source))
             .ok_or("missing member name")?;
         let receiver = self.expr(member.children[0], None)?;
-        self.known_member(self.builder.ty(receiver)?, member)?;
+        let ty = self.builder.ty(receiver)?;
+        self.known_member(ty, member)?;
+        if matches!(ty, Type::Record(_)) {
+            let text = |span: Span| span.text(self.file.source).unwrap_or("");
+            let (of, value) = (
+                text(self.file.ast.nodes[member.children[0]].span),
+                text(self.file.ast.nodes[rhs].span),
+            );
+            let value = match text(op) {
+                "=" => value.to_owned(),
+                op => format!("{of}.{name} {} {value}", &op[..1]),
+            };
+            let new = format!("{of} = {of} with {{ {name}: {value} }}");
+            let message = format!(
+                "The fields of a struct can't be changed. Make a new one with `{new}`."
+            );
+            self.cx.suggestion = Some(new);
+            return self.refuse(span, message);
+        }
         self.assign_object_field(receiver, name, rhs, op, span)
     }
 

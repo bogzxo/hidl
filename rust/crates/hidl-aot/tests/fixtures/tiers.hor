@@ -24,7 +24,7 @@ class Body(sx: f32, sy: f32) {
         this.pos += this.vel * dt;
         this.hits += 1;
     }
-    func shift(): Gear => this.gear switch { idle => Gear.drive, drive => Gear.brake, brake => Gear.idle };
+    func shift(): Gear => match this.gear { idle => Gear.drive, drive => Gear.brake, brake => Gear.idle };
     func energy(): f64 => this.mass * (this.vel.x as f64) * (this.vel.x as f64);
     func ahead(): vec2 => this.next.pos;
 }
@@ -97,7 +97,7 @@ func pick(n: int): Order {
     if (n == 2) { return Order.hit(n * 21); }
     Order.stop(true)
 }
-func obey(o: Order): f32 => o switch {
+func obey(o: Order): f32 => match o {
     wait => 0.0 as f32,
     move(x, y) => x * 10.0 + y,
     hit(p) => (p as f32) + 0.5,

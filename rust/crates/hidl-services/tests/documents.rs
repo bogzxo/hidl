@@ -11,7 +11,7 @@ const PROJECT: &str = "project {\n    name: \"Try\",\n    namespace: Try,\n    l
 const SCRIPT: &str = "namespace Try.Game;\nenum Mood { Calm, Angry }\nbehaviour Walker for prefabs.player {\n    \
                       /// How fast it walks.\n    var speed: float = 2;\n    var mood: Mood = Mood.Calm;\n    var home: vec2 = (0, 0);\n    \
                       var asleep: bool = false;\n    func wake() { asleep = false; }\n}\nfunc main() { }\n";
-const PLAYER: &str = "prefab\nentity Player {\n  size: (16, 16)\n  CharacterBody2D body {\n    max_speed: 90\n  }\n  \
+const PLAYER: &str = "prefab 2d\nentity Player {\n  size: (16, 16),\n  CharacterBody2D body {\n    max_speed: 90\n  },\n  \
                       entity Hat {\n  }\n}\n";
 const CAR: &str = "prefab 3d\nentity Car {\n  RigidBody3D body {\n  }\n}\n";
 
@@ -403,9 +403,9 @@ fn a_project_file_offers_its_keys_and_their_values() {
 /// Nothing of the language itself can stand in a document.
 #[test]
 fn no_place_of_a_document_offers_the_language() {
-    let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  at: (1, 2)\n  \
-                 layer: actors\n  Sprite2D sprite {\n    asset_path: \"assets/sprites/coin.png\"\n    tint: 0xffffff\n  \
-                 }\n  body.max_speed: 3\n}\n";
+    let whole = "scene 2d\nsettings {\n  gravity: (0, -980)\n}\nentity Hero: prefabs.player {\n  at: (1, 2),\n  \
+                 layer: actors,\n  Sprite2D sprite {\n    asset_path: \"assets/sprites/coin.png\",\n    tint: 0xffffff\n  \
+                 },\n  body.max_speed: 3\n}\n";
     for caret in 0..=whole.len() {
         let mut text = whole.to_owned();
         text.insert(caret, '|');

@@ -4,7 +4,7 @@ use hidl_runtime::{Trap, Value as V, Vm};
 use hidl_std::{Capabilities, install};
 
 const SOURCE: &str = r#"
-shape Move { name: text, damage: int, reach: float }
+struct Move { name: text, damage: int, reach: float }
 enum Mode { held, once }
 union Figure { circle(radius: float), blank }
 class Fighter {

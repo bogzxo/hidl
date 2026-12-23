@@ -33,8 +33,8 @@ fn get(vm: &Vm, name: &str) -> Value {
         .unwrap();
     vm.global(id).unwrap().clone()
 }
-const BEFORE: &str = "shape State{x:int,obsolete:int=5} var score=2; let data=State{x:7}; let alias=data; func tick(){ score+=1;return score; }";
-const AFTER: &str = "shape State{x:int,newValue:int=this.x+3} let data=State{x:99}; let alias=data; var score=0; func on_reload(old:dynamic){score+=old.data.obsolete;} func tick(){score+=data.newValue;return score;}";
+const BEFORE: &str = "struct State{x:int,obsolete:int=5} var score=2; let data=State{x:7}; let alias=data; func tick(){ score+=1;return score; }";
+const AFTER: &str = "struct State{x:int,newValue:int=this.x+3} let data=State{x:99}; let alias=data; var score=0; func on_reload(old:dynamic){score+=old.data.obsolete;} func tick(){score+=data.newValue;return score;}";
 #[test]
 fn migration_is_atomic_preserves_aliases_and_runs_hook_once() {
     for profile in [Profile::Debug, Profile::Dev] {
@@ -46,7 +46,7 @@ fn migration_is_atomic_preserves_aliases_and_runs_hook_once() {
         let bad = prepare(
             &vm,
             "match.hor",
-            r#"shape State{x:text} let data=State{x:"bad"}; var score=5;"#,
+            r#"struct State{x:text} let data=State{x:"bad"}; var score=5;"#,
         )
         .unwrap();
         assert!(matches!(vm.apply_reload(bad),Err(Error::Field(n)) if n.ends_with("State.x")));

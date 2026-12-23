@@ -2,8 +2,8 @@
 use std::{fs, path::Path, process::Command};
 
 const SCENE: &str = "scene 2d
-entity Sign { at: (0, 0) Sprite2D look { tint: 0xffffff } Sign sign {} entity Lamp { Light2D glow {} } }
-entity Player { CharacterBody2D body {} RenderPipeline2D pipeline {} }";
+entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, Sign sign {}, entity Lamp { Light2D glow {} } }
+entity Player { CharacterBody2D body {}, RenderPipeline2D pipeline {} }";
 
 /// The exit code and the output of `hidl check` for this line in a behaviour on `Sign`.
 fn check(name: &str, line: &str) -> (i32, String) {
@@ -54,12 +54,8 @@ fn everything_else_in_2d_is_left_alone() {
 }
 
 #[test]
-fn a_scene_without_commas_is_read_with_one_hint_about_all_of_it() {
-    let old = "scene 2d\nsettings {\n  gravity: (0, -980)\n  clear: 0x101018\n}\nentity Sign {\n  at: (0, 0)\n  Sprite2D look { tint: 0xffffff order_in_layer: 2 }\n  Sign sign {}\n  entity Lamp { Light2D glow {} }\n}";
-    let (code, text) = check_scene("commas_old", "", old);
-    assert_eq!((code, text.matches("hint[P002]").count()), (0, 1), "{text}");
-    assert!(text.contains("hidl fmt"), "{text}");
-    let scene = hidl_syntax::format(&hidl_syntax::parse(old, Default::default()).ast);
-    let (code, text) = check_scene("commas_new", "", &scene);
-    assert_eq!((code, text.contains("P002")), (0, false), "{text}");
+fn a_scene_without_commas_is_refused() {
+    let old = "scene 2d\nentity Sign {\n  at: (0, 0)\n  Sprite2D look { tint: 0xffffff }\n}";
+    let (code, text) = check_scene("commas", "", old);
+    assert_eq!((code, text.matches("error[P002]").count()), (1, 1), "{text}");
 }

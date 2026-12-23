@@ -872,6 +872,7 @@ impl Context<'_, '_> {
             loops: vec![],
             result,
             present: BTreeMap::new(),
+            tuples: BTreeMap::new(),
         };
         let params = body.builder.function().blocks[Block(0)].params.clone();
         if node.kind != N::Class {
@@ -1002,6 +1003,8 @@ struct Body<'a, 'r, 's> {
     result: Option<Type>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
+    /// What is in the tuples this body writes, which are vectors where one is expected.
+    tuples: BTreeMap<Value, Args>,
 }
 impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
@@ -1614,6 +1617,7 @@ impl Body<'_, '_, '_> {
             loops: vec![],
             result: Some(Type::Dynamic),
             present: BTreeMap::new(),
+            tuples: BTreeMap::new(),
         };
         let var = child_body.builder.var(Type::Dynamic);
         child_body.builder.write(entry, var, param_v)?;

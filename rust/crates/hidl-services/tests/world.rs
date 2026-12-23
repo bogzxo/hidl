@@ -11,18 +11,18 @@ const PREFAB: &str = "prefabs/player.prefab.hor";
 const SCENE: &str = "scenes/arena.scene.hor";
 const SCRIPT: &str = "PlayerController.hor";
 
-const PLAYER: &str = "prefab Player {
+const PLAYER: &str = "prefab 2d Player {
     entity Player {
-        Sprite2D sprite { tint: 0xa99bff }
-        CharacterBody2D body {}
-        PlayerController controller {}
-        entity Muzzle { Transform2D pose {} }
+        Sprite2D sprite { tint: 0xa99bff },
+        CharacterBody2D body {},
+        PlayerController controller {},
+        entity Muzzle { Transform2D pose {} },
         entity HealthBar { Sprite2D art {} }
     }
 }";
 const ARENA: &str = "scene 2d
 entity Hero: prefabs.player {
-    Muzzle.pose.at: vec(3, 5),
+    Muzzle.pose.at: (3, 5),
     sprite.tint: 0xff00ff,
 }";
 const CONTROLLER: &str = "behaviour PlayerController for prefabs.player {
@@ -163,7 +163,7 @@ fn unannotated_behaviour_marks_partial_fields_and_nodes() {
         .unwrap();
     app.set_file(
         SCENE,
-        "scene 2d { entity Hero: prefabs.player { remove body remove Muzzle } }",
+        "scene 2d { entity Hero: prefabs.player { remove body, remove Muzzle } }",
     )
     .unwrap();
 
@@ -280,10 +280,10 @@ fn cached_completion_p95_is_under_fifty_milliseconds() {
 #[test]
 fn project_ignores_cyclic_bases_and_resolves_nested_variant_removals() {
     let mut app = project();
-    app.set_file("prefabs/variant.prefab.hor", "prefab { entity Variant: prefabs.player { remove body entity Muzzle { Sprite2D flash {} } } }").unwrap();
+    app.set_file("prefabs/variant.prefab.hor", "prefab 2d { entity Variant: prefabs.player { remove body, entity Muzzle { Sprite2D flash {} } } }").unwrap();
     app.set_file(
         "prefabs/loop.prefab.hor",
-        "prefab { entity A: prefabs.loop {} }",
+        "prefab 2d { entity A: prefabs.loop {} }",
     )
     .unwrap();
     let variant = &app
@@ -352,7 +352,7 @@ fn a_prefab_named_by_its_file_is_the_same_prefab() {
         assert_eq!(found.len(), issues, "{file} {found:?}");
     }
     // Beside the document comes first.
-    app.set_file("scenes/player.prefab.hor", "prefab\nentity Player { Light2D glow {} }").unwrap();
+    app.set_file("scenes/player.prefab.hor", "prefab 2d\nentity Player { Light2D glow {} }").unwrap();
     app.set_file("scenes/other.scene.hor", "scene 2d\nentity A : \"player.prefab.hor\" {}").unwrap();
     assert!(app.prefab_schema("scenes/other.scene.hor").unwrap().unwrap()["A"].components.contains_key("glow"));
 }

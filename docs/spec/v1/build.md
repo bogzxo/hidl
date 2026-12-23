@@ -6,7 +6,7 @@ Use [project.hor](examples/project.hor) with [staged.hor](examples/staged.hor).
 The following processing order avoids making an entry point depend on its own
 execution.
 
-1. Read the project block as the builtin Project shape without invoking
+1. Read the project block as the builtin Project struct without invoking
    project code. Require a unique package name, root namespace, three-part
    version and a typed entry for executables. Read typing, allow_loose,
    dependencies and option declarations. Index symbolic paths now and

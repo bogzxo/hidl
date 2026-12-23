@@ -18,9 +18,8 @@ impl Parser<'_> {
     pub(super) fn ty(&mut self) {
         self.nested(|p| {
             let m = p.mark();
-            let frozen = if p.at("frozen")
-                && matches!(p.look(1), "(" | "func" | "ref" | "%" | "`")
-                    || (p.at("frozen") && p.token(1).kind == K::Word)
+            let frozen = if p.at("frozen") && matches!(p.look(1), "(" | "func" | "ref" | "%" | "`")
+                || (p.at("frozen") && p.token(1).kind == K::Word)
             {
                 Some(p.bump())
             } else {
@@ -100,6 +99,7 @@ impl Parser<'_> {
         });
     }
     fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
+        let of_struct = std::mem::take(&mut self.in_struct);
         let name = self.declaration_name();
         let staged = matches!(kind, N::Macro | N::Generator);
         if !staged && self.at("<") {
@@ -115,7 +115,7 @@ impl Parser<'_> {
             self.in_function(|p| {
                 if !staged && p.eat("=>") {
                     p.result();
-                    if !p.eof() && !p.at("}") {
+                    if !p.eof() && !p.at("}") && !(of_struct && p.at(",")) {
                         p.semi();
                     } else {
                         p.eat(";");
@@ -221,7 +221,7 @@ impl Parser<'_> {
         let partial = self.at("partial")
             && matches!(
                 self.look(1),
-                "class" | "shape" | "panel" | "open" | "abstract"
+                "class" | "struct" | "shape" | "panel" | "open" | "abstract"
             );
         if partial {
             self.bump();
@@ -234,7 +234,11 @@ impl Parser<'_> {
             "project" if self.look(1) == "{" => N::Project,
             "expects" if self.look(1) == "{" => N::Contract,
             "migrate" if self.token(1).kind == K::Decimal => N::Migration,
-            "shape" | "component" => N::Shape,
+            "struct" | "component" => N::Shape,
+            "shape" if partial || self.token(1).kind == K::Word => {
+                self.old_word(Some("struct"), "'shape' is called 'struct'");
+                N::Shape
+            }
             "class" | "behaviour" => N::Class,
             "interface" => N::Interface,
             "extend" => N::Extend,
@@ -421,9 +425,17 @@ impl Parser<'_> {
             } else if self.at("thread") && self.look(1) == "func" {
                 let thread_op = self.bump();
                 self.bump();
+                self.in_struct = shape;
                 self.function(m, true, N::Function, Some(thread_op));
+                if shape {
+                    self.eat(",");
+                }
             } else if self.eat("func") {
+                self.in_struct = shape;
                 self.function(m, true, N::Function, None);
+                if shape {
+                    self.eat(",");
+                }
             } else if !shape && matches!(self.word(), "let" | "var" | "const") {
                 self.binding(m);
             } else if !shape && self.eat("event") {
@@ -458,7 +470,7 @@ impl Parser<'_> {
                 }
                 self.named(m, if computed { N::Computed } else { N::Field }, name);
                 if shape {
-                    if !self.eat(",") && !self.at("}") && !self.eof() {
+                    if !self.at("}") && !self.comma("}") && !self.eof() {
                         self.missing(",", None);
                     }
                 } else {

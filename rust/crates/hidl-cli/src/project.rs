@@ -287,8 +287,6 @@ pub fn check_world(
         let strict = typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(file.source);
         let findings = analysis.findings_3d(&file.path, strict).map_err(|e| failed(&file.path, e))?;
         found.extend(findings.into_iter().map(|finding| finding.diagnostic(index)));
-        let comma = hidl_compiler::world::missing_comma(&file.ast, 1..=0);
-        found.extend(comma.map(|(span, message)| hidl_compiler::Site { file: index, span }.hint("P002", message)));
     }
     emit_diagnostics(&printed, &found, flags, true)
 }

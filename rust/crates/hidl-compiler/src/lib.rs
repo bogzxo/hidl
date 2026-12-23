@@ -89,6 +89,16 @@ impl Diagnostic {
         self
     }
 
+    /// The whole source this is about is to be written as `new`.
+    pub(crate) fn instead(self, new: String) -> Self {
+        let site = self.site;
+        self.with_fix(Fix {
+            title: format!("Write `{new}`"),
+            edits: vec![(site, new)],
+            applicability: Applicability::MachineApplicable,
+        })
+    }
+
     pub fn with_cost(mut self, cost: impl Into<String>) -> Self {
         self.cost = Some(cost.into());
         self
@@ -351,18 +361,26 @@ fn prepare<'a, 'p>(
             })
             .cloned()
             .unwrap_or_else(|| parse(source, ParseOptions::default()));
-        errors.extend(parsed.errors.into_iter().map(|d| Diagnostic {
-            code: d.code,
-            site: Site { file, span: d.span },
-            related: d.related().map(|span| Site { file, span }).collect(),
-            message: d.message,
-            suggestion: d.insert.map(str::to_owned),
-            severity: d.severity,
-            related_messages: vec![],
-            help: None,
-            fixes: vec![],
-            cost: None,
-            hot: false,
+        errors.extend(parsed.errors.into_iter().map(|d| {
+            Diagnostic {
+                code: d.code,
+                fixes: (d.fix().into_iter())
+                    .map(|(title, text)| Fix {
+                        title,
+                        edits: vec![(Site { file, span: d.span }, text.into())],
+                        applicability: Applicability::MachineApplicable,
+                    })
+                    .collect(),
+                site: Site { file, span: d.span },
+                related: d.related().map(|span| Site { file, span }).collect(),
+                message: d.message,
+                suggestion: d.insert.filter(|text| !text.is_empty()).map(str::to_owned),
+                severity: d.severity,
+                related_messages: vec![],
+                help: None,
+                cost: None,
+                hot: false,
+            }
         }));
         files.push(File {
             path,

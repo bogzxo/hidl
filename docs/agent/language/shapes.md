@@ -1,6 +1,6 @@
-# Data shapes · WP-1.5
+# Data structs · WP-1.5
 
-Use a shape for an ordered record with required fields, constraints or
+Use a struct for an ordered record with required fields, constraints or
 defaults. Use a loose object for unstructured input. The C2 checker
 describes fields and builds construction plans. Defaults run as ordinary
 verified instructions in the VM (D1, D2, D10, D14, I7, I9, I12).
@@ -9,7 +9,7 @@ verified instructions in the VM (D1, D2, D10, D14, I7, I9, I12).
 use hidl_compiler::{Module, Profile, try_compile};
 let source = r#"
 /// A movable item
-shape Panel {
+struct Panel {
     /// Copy the final anchor unless supplied.
     pivot: int = this.anchor,
     @range(0, 10) anchor: int = 4,
@@ -39,7 +39,7 @@ a default. Lists are fresh per construction. Iteration follows supplied
 keys, then omitted fields in declaration order. The layout index is
 independent of iteration. Stored fields are read-only in this subset.
 
-Call `shapes::analyze(&resolve(modules))` for all available diagnostics,
+Call `structs::analyze(&resolve(modules))` for all available diagnostics,
 or `try_compile` for a program. Unknown, repeated or missing keys give
 T003. For example, `cancle` suggests `cancel`. An invalid range or a
 known bad scalar literal gives T010. A cycle gives R004 with the field
@@ -53,8 +53,8 @@ null with a log in Release.
 ```rust
 use hidl_compiler::{Module, Profile, try_compile, mir};
 let source = r#"
-shape Phase { start: int, end: int = this.start + 1 }
-shape Move { phases: map<text, Phase>, cancel: int = 0 }
+struct Phase { start: int, end: int = this.start + 1 }
+struct Move { phases: map<text, Phase>, cancel: int = 0 }
 let jab = Move { phases: { active: { start: 3 } } };
 let other = jab with { cancel: 4 };
 let rows: list<Phase> = table { | start | | 1 | | 5 | };
@@ -68,7 +68,7 @@ assert_eq!(mir::parse(&text).unwrap(), *p.mir());
 ```
 
 SD19 tables check names and widths, then apply the same field plans as
-ordinary literals. Named shapes can reference later declarations. MIR
+ordinary literals. Named structs can reference later declarations. MIR
 records carry module-qualified identities. Distinct declarations with
 identical fields remain distinct types. A script conversion from dynamic
 uses checked MIR functions to materialize loose objects. Existing records
@@ -86,10 +86,10 @@ Use `let effective = layer(defaults, user);` for two or more statically
 compatible records (SD20). The [settings fixture](../../spec/v1/examples/settings.hor)
 runs in all three profiles. Each operand contributes its supplied fields
 in insertion order. Later explicit values replace in place, including
-null and entire lists. The shape converter then runs omitted defaults
+null and entire lists. The struct converter then runs omitted defaults
 against the merged input. A copy made with `with` supplies the copied
 fields. The snapshot preserves the supplied field count. A lexical
-declaration named layer shadows the builtin. Incompatible shapes fail
+declaration named layer shadows the builtin. Incompatible structs fail
 lowering. The builtin currently requires a direct call.
 
 ## Limits and checks
@@ -105,7 +105,7 @@ mutators remain trusted. The VM validates script alias writes and typed
 entry points. Dynamic collections must already hold checked elements.
 General nested collection types, inference, methods, live computed
 members, styles, dotted properties, enum and unit checking and direct
-offset loads remain outside this data-record pass. The legacy C# shape
+offset loads remain outside this data-record pass. The legacy C# struct
 APIs and old union syntax are outside v1 (SD21, SD22, SD28, SD37).
 The moves and theme fixtures still need enum cases and visual builtins.
 
@@ -113,5 +113,5 @@ Run `cargo test --locked --test shapes` and
 `cargo test --locked -p hidl-compiler --doc` from rust. The
 [checker tests](../../../rust/crates/hidl-compiler/tests/shapes.rs) and
 [VM tests](../../../rust/crates/hidl-runtime/tests/shapes.rs) adapt
-[the shape examples](../../shapes.md) to the pinned v1 grammar.
+[the struct examples](../../shapes.md) to the pinned v1 grammar.
 Formal acceptance, agent context review and remote CI are pending.

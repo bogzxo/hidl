@@ -1081,6 +1081,18 @@ impl Vm {
         }
         self.heap.validate(a)?;
         self.heap.validate(b)?;
+        if let (Value::Tuple(tuple), vector) | (vector, Value::Tuple(tuple)) = (a, b)
+            && let Some(lanes) = vector.lanes()
+        {
+            // `(1, 2)` beside a vector is a vector.
+            let items = self.heap.list(*tuple)?;
+            if items.len() == lanes.len() {
+                let items = items.iter().map(math::lane).collect::<Result<Vec<_>>>()?;
+                let items = math::vector(&items)?;
+                let left = matches!(a, Value::Tuple(_));
+                return self.binary(op, if left { &items } else { a }, if left { b } else { &items });
+            }
+        }
         self.binary(op, a, b)
     }
     // The emitter orders the copies (see `bytecode::Edge`), so no staging.

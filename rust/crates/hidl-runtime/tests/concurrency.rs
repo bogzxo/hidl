@@ -23,7 +23,7 @@ fn build_vm(src: &str) -> Vm {
 fn a_typed_list_parameter_is_the_workers_own_list() {
     use hidl_compiler::{compile_report, types::TypingMode};
     let source = r#"
-        shape Hit { at: vec3, tags: list<int> = [] }
+        struct Hit { at: vec3, tags: list<int> = [] }
         thread func sum(xs: list<int>): int { var s: int = 0; for (x in xs) { s += x; } s }
         thread func first(xs: list<int>): int => xs[0] + xs.length;
         thread func reach(hits: list<Hit>): f32 { var s: f32 = 0.0; for (h in hits) { s += h.at.x; } s }

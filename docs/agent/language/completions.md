@@ -8,7 +8,7 @@ and host-supplied `Knowledge` metadata.
 
 | ID | Context | Backing source |
 | --- | --- | --- |
-| IS1 | Unset shape fields inside `Type { \| }`, required first | C2 shapes + `///` docs |
+| IS1 | Unset struct fields inside `Type { \| }`, required first | C2 structs + `///` docs |
 | IS2 | Bare enum members where target type is an enum (`loop_while: \|`) | Workspace enums |
 | IS3 | Valid measurement units after numeric literals (`width: 50\|`) | `BUILTIN_UNITS` + field type |
 | IS4 | Localisation keys `$...` and relative `$.` with text & width warning | `Knowledge.locales` + workspace locale files |
@@ -22,7 +22,7 @@ and host-supplied `Knowledge` metadata.
 | IS12 | Unimported workspace symbols with auto-import `additional_edits` | Workspace top-level declarations |
 | IS13 | Named call arguments with types and defaults | Workspace functions + host bindings |
 | IS14 | Implicit `it.` members inside `.filter`/`.map` | Inferred collection element type |
-| IS15 | Missing enum `switch` arms as one snippet or individual arms | Workspace enums |
+| IS15 | Missing enum `match` arms as one snippet or individual arms | Workspace enums |
 | IS17 | Annotations after `@` with parameter snippets | `BUILTIN_ANNOTATIONS` |
 | IS18 | Component event handlers after `on ` | Component metadata |
 | IS19 | State fields after `<=>` two-way binding | Visible variables & fields |
@@ -64,7 +64,7 @@ whole list, also an empty one, and nothing of the catalogue above is added.
 `analysis/world/places.rs` tells from the brackets and words around the caret whether a declaration, a statement or a
 value can stand there, or only a word that goes on with a value. The words of the language, with what they do, are in
 one table with their places. Some places have a list of their own: the events behind `on`, the members of a class and
-a behaviour, the parts of `expects`, the actions in `input.pressed("")` and the values left in a `switch` or `match`.
+a behaviour, the parts of `expects`, the actions in `input.pressed("")` and the values left in a `match`.
 Where a new name is written nothing is offered.
 
 ## Whole lists

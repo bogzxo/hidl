@@ -145,7 +145,7 @@ pub fn check_with_mode(
                             severity: TypeSeverity::Error,
                             diagnostic: site.error(
                                 "T015",
-                                "Object literal requires a target shape annotation in strict mode",
+                                "Object literal requires a target struct annotation in strict mode",
                             ),
                         });
                     }
@@ -325,7 +325,10 @@ pub enum CheckError {
 pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&str]) -> CheckError {
     if let mir::LowerError::Element(site, message, suggestion) = err {
         let mut diagnostic = site.error("T010", message);
-        diagnostic.suggestion = suggestion;
+        match suggestion {
+            Some(new) if new.contains(' ') => diagnostic = diagnostic.instead(new),
+            suggestion => diagnostic.suggestion = suggestion,
+        }
         return CheckError::Diagnostics(vec![diagnostic]);
     }
     let mir::LowerError::Unsupported(site, reason) = err else {

@@ -109,7 +109,7 @@ behaviour PlayerControl(
 `prefabs/player.prefab.hor`:
 
 ```hor
-prefab
+prefab 2d
 entity Player {
   at: (0, 0),
   size: (16, 16),
@@ -173,7 +173,7 @@ let hud = compositor.stack({
     direction: "horizontal",
     padding: 10,
     spacing: 22,
-    color: vec(0.06, 0.09, 0.16, 0.72),
+    color: (0.06, 0.09, 0.16, 0.72),
     radius: 0,
 });
 
@@ -181,7 +181,7 @@ let hud_title = compositor.label({
     parent: hud,
     text: "DOT CHASE",
     bold: true,
-    color: vec(1.0, 0.92, 0.62, 1.0),
+    color: (1.0, 0.92, 0.62, 1.0),
 });
 ```
 

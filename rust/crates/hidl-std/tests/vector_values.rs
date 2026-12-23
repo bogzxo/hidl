@@ -21,7 +21,7 @@ fn call(vm: &mut Vm, name: &str) -> Result<Value, Trap> {
 #[test]
 fn lanes_arithmetic_swizzles_and_bad_access() {
     let mut vm = machine(
-        "func calc()=>((vec(1,2,3)+vec(4,3,2))*2-vec(0,2,4))/2;func x()=>vec(1,-0.0).y;func swap()=>vec(1,2,3).zyxz;func bad()=>vec(1,2).z;",
+        "func calc()=>((vec3(1,2,3)+vec3(4,3,2))*2-vec3(0,2,4))/2;func x()=>vec2(1,-0.0).y;func swap()=>vec3(1,2,3).zyxz;func bad()=>vec2(1,2).z;",
     );
     assert_eq!(call(&mut vm, "calc"), Ok(Value::Vec3([5., 4., 3.])));
     assert_eq!(
@@ -38,7 +38,7 @@ fn lanes_arithmetic_swizzles_and_bad_access() {
 fn aliases_and_rollback() {
     let mut vm = machine(
         r#"func size()=>len("🦀a")+len([1,2])+len(new {a:1});
-    func kind()=>typeof(vec(0,2));func abs()=>math.abs(-5);
+    func kind()=>typeof(vec2(0,2));func abs()=>math.abs(-5);
     func pick()=>math.pick([1,2,3,4,5]);"#,
     );
     assert_eq!(call(&mut vm, "size"), Ok(Value::Int(5)));

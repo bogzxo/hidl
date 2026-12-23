@@ -13,14 +13,17 @@ impl<'a> Parser<'a> {
             self.bump(); // The caller already recognized 2d or 3d.
             N::Scene
         } else {
-            self.bump();
-            if matches!(self.word(), "2d" | "3d") {
+            let word = self.bump();
+            if !matches!(self.word(), "2d" | "3d") {
+                self.old(word, None, "Write 'prefab 2d' or 'prefab 3d'");
+            } else {
                 self.bump();
             }
             N::Prefab
         };
-        // As Horizon reads it, whether entities or a `{` follow.
-        self.eat(";");
+        if self.at(";") {
+            self.no_separator("No ';' belongs behind the header of a scene or prefab");
+        }
         // Horizon writes the namespace here when it converts an old document.
         if self.at("namespace") && self.look(1) != "{" {
             let header = self.mark();
@@ -42,17 +45,16 @@ impl<'a> Parser<'a> {
         if self.at("{") {
             self.body_entries(true);
         } else {
-            self.eat(";");
             while !self.eof() {
                 let pos = self.pos;
                 if self.at("entity") {
                     let entity = self.mark();
                     self.entity(entity);
                     self.unique_world_child(m.start);
-                    self.eat(",");
                 } else if self.at("settings") && self.look(1) == "{" {
                     self.entry(true);
-                    self.eat(",");
+                } else if self.at(",") {
+                    self.no_separator("Entities at the top of the file have no ',' between them");
                 } else {
                     self.error("P004", "Expected an entity or a world body");
                     self.bump();
@@ -115,20 +117,7 @@ impl<'a> Parser<'a> {
                 if world {
                     p.unique_world_child(open.start);
                 }
-                let last_is_block = p.latest().is_some_and(|node| {
-                    matches!(
-                        node.kind,
-                        N::Construction | N::For | N::If | N::When | N::Entity | N::Remove
-                    )
-                });
-                let newline_sep = (world || p.in_world)
-                    && p.last <= p.span().start
-                    && p.src[p.last..p.span().start].contains(['\n', '\r']);
-                // `{ shape: box size: (1, 2, 1) }`, as Horizon reads it.
-                let next_field = (world || p.in_world) && p.kind() == K::Word && p.look(1) == ":";
-                if last_is_block || newline_sep || next_field {
-                    p.eat(",");
-                } else if !p.at("}") && !p.comma("}") {
+                if !p.at("}") && !p.comma("}") && !p.eof() {
                     p.missing(",", None);
                 }
                 p.progress(pos);

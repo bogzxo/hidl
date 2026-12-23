@@ -43,7 +43,7 @@ null_read	strict	check	T002	value.n	D14	A nullable path requires refinement.
 misspelled	script	check	T003	cancle	D10 SD37	Suggest cancel at the key.
 unit_mix	script	check	T004	12fr + 1s	SD2 F8	Frames require an explicit frame rate.
 bad_motion	script	check	T005	"0P"	SD5 F32	Zero is outside the direction alphabet.
-missing_case	strict	check	T006	switch	SD25 D14	Report missing held.
+missing_case	strict	check	T006	match	SD25 D14	Report missing held.
 bad_ref	references	check	T007	"release"	D16 SD29	The first argument requires a Git tag reference.
 table_width	script	check	T008	| 1 |	SD19 F34	The row is short by one cell.
 denied	effects	comptime	C001	clock()	D11 D15	Ambient clock reads are forbidden even when granted to runtime.

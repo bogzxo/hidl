@@ -125,6 +125,35 @@ fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
     }
     deps
 }
+/// `A(a: 1)`, which is written `A { a: 1 }` for a struct.
+fn called(f: &File<'_>, file: usize, id: NodeId, shape: &Shape) -> Diagnostic {
+    let node = &f.ast.nodes[id];
+    let fields = (node.children[1..].iter().enumerate())
+        .map(|(index, &arg)| {
+            let arg = &f.ast.nodes[arg];
+            let value = f.ast.nodes[*arg.children.last()?].span.text(f.source)?;
+            let name = match arg.name {
+                Some(name) => name.text(f.source)?,
+                None => &shape.fields.get(index)?.name,
+            };
+            Some(format!("{name}: {value}"))
+        })
+        .collect::<Option<Vec<_>>>();
+    let new = match fields.as_deref() {
+        Some([]) => format!("{} {{ }}", shape.name),
+        Some(fields) => format!("{} {{ {} }}", shape.name, fields.join(", ")),
+        None => format!("{} {{ … }}", shape.name),
+    };
+    let site = Site {
+        file,
+        span: node.span,
+    };
+    let error = site.error("P007", format!("A struct is written `{new}`."));
+    if fields.is_some() {
+        return error.instead(new);
+    }
+    error
+}
 fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) -> Shape {
     let n = &f.ast.nodes[id];
     let span = n.name.unwrap();
@@ -629,6 +658,15 @@ pub(crate) fn examine(res: &Resolution<'_>) -> (Analysis, BTreeSet<usize>) {
                         }
                         a.object(f, file, id, s);
                     }
+                }
+                (N::Call, _)
+                    if ast.nodes[n.children[0]].kind == N::Name
+                        && let Some(&s) = a
+                            .names
+                            .get(&(file, spelling(f, ast.nodes[n.children[0]].span))) =>
+                {
+                    let error = called(f, file, id, &a.shapes[s]);
+                    a.errors.push(error);
                 }
                 (N::Object, Some(Type::Record(s))) => a.object(f, file, id, s as usize),
                 (N::List, Some(Type::List(el))) => {

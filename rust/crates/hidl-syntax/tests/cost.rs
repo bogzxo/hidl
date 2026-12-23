@@ -1,19 +1,19 @@
 //! How long it takes to read large texts. `cargo test --release -p hidl-syntax --test cost -- --ignored --nocapture`
 
-use hidl_syntax::{ParseOptions, format, lex, missing_commas, parse, parse_document};
+use hidl_syntax::{ParseOptions, format, lex, parse, parse_document};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
 /// A scene of this many entities, as Horizon writes them. With 10,000 it is 1.8 MB of text.
 fn scene(entities: usize) -> String {
-    let mut text = String::from("scene 3d\nsettings {\n  gravity: (0, -9.81, 0)\n}\n");
+    let mut text = String::from("scene 3d\nsettings {\n  gravity: (0, -9.81, 0),\n}\n");
     for i in 0..entities {
         let (x, z) = (i % 100, i / 100);
         write!(
             text,
-            "\nentity \"Block {i}\" {{\n  at: ({x}.25, 0, -{z}.5)\n  rotation: (0, {}, 0)\n  \
-             PrototypeBlock3D block {{\n    shape: box\n    size: (2, 0.5, 1.25)\n    \
-             material: \"slate\"\n    cast_shadows: true\n  }}\n}}\n",
+            "\nentity \"Block {i}\" {{\n  at: ({x}.25, 0, -{z}.5),\n  rotation: (0, {}, 0),\n  \
+             PrototypeBlock3D block {{\n    shape: box,\n    size: (2, 0.5, 1.25),\n    \
+             material: \"slate\",\n    cast_shadows: true,\n  }},\n}}\n",
             i % 360,
         )
         .unwrap();
@@ -78,10 +78,5 @@ fn what_reading_costs() {
         println!("  parse {:?}", middle(|| drop(parse(&text, compact))));
         let document = middle(|| assert!(parse_document(&text).is_ok()));
         println!("  parse_document {document:?}");
-        let ast = parse(&text, compact).ast;
-        let hint = middle(|| {
-            std::hint::black_box(missing_commas(&ast).find(|(_, last)| !last));
-        });
-        println!("  whether to give the hint {hint:?}");
     }
 }

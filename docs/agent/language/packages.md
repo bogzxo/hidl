@@ -63,7 +63,7 @@ assert!(program.lookup("game/a.hor", "main").is_some());
   identifiable member reads and construction keys. Full generic, inherited,
   dynamically typed and inferred member dispatch needs the later type system.
   Merged partial execution is explicitly unsupported.
-- `compile_resolved` carries the original project resolution and shape names
+- `compile_resolved` carries the original project resolution and struct names
   into lowering. The standalone `resolve` and `compile` APIs still accept
   path-based imports. Project execution tests exercise the existing VM
   subset in Debug, Dev and Release.

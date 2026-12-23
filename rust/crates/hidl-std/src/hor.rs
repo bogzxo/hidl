@@ -44,7 +44,7 @@ const ROOT_LEVEL: usize = 3;
 const RESERVED: &[&str] = &[
     "Buffer", "as", "await", "break", "comptime", "const", "continue", "curve", "else", "false",
     "for", "func", "if", "in", "let", "match", "new", "null", "par", "quote", "ref", "return",
-    "switch", "table", "this", "thread", "true", "try", "var", "while", "with",
+    "table", "this", "thread", "true", "try", "var", "while", "with",
 ];
 
 fn identifier(s: &str) -> bool {

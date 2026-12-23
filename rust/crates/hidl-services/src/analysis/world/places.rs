@@ -63,7 +63,7 @@ const WORDS: &[Word] = &[
         FILE,
         "A type with functions. Its values are shared, not copied.",
     ),
-    ("shape", FILE, "A type with fields and nothing else."),
+    ("struct", FILE, "A type with fields and nothing else."),
     ("enum", FILE, "A type with a fixed set of names for values."),
     ("interface", FILE, "What a class has to have."),
     ("union", FILE, "A type that is one of several."),
@@ -140,11 +140,6 @@ const WORDS: &[Word] = &[
         "`par for` and `par map` spread the work over the cores of the processor.",
     ),
     ("comptime", VALUE, "Worked out while the project is built."),
-    (
-        "switch",
-        &[Place::After],
-        "Picks by what the value before it is, as in `mood switch { Calm => 0, _ => 1 }`.",
-    ),
     (
         "as",
         &[Place::After],
@@ -276,7 +271,7 @@ const NAMES: &[&str] = &[
     "const",
     "func",
     "class",
-    "shape",
+    "struct",
     "enum",
     "interface",
     "component",
@@ -295,11 +290,10 @@ fn starts_block(words: &[&str], opener: u8) -> Place {
         () if has("func") || words.first() == Some(&"on") => Place::Statement,
         () if has("behaviour") => Place::Behaviour,
         () if has("class") || has("extend") || has("interface") => Place::Class,
-        () if words.last() == Some(&"switch") => Place::Value,
         () if matches!(words.last(), Some(&("=>" | ")" | "else")))
             || words
                 .first()
-                .is_some_and(|word| ["for", "par"].contains(word)) =>
+                .is_some_and(|word| ["for", "par", "if", "while", "else"].contains(word)) =>
         {
             Place::Statement
         }
@@ -349,7 +343,6 @@ impl Spot<'_> {
         let header = self.frame().header.clone();
         let words = self.words(header.clone());
         let last = match words.as_slice() {
-            [.., _, "switch"] => header.end.checked_sub(2)?,
             _ if words.contains(&"match") => header.end.checked_sub(1)?,
             _ => return None,
         };
@@ -650,7 +643,7 @@ impl Analysis {
             }
             _ => false,
         };
-        let fields = ["component", "shape", "enum", "union"];
+        let fields = ["component", "struct", "enum", "union"];
         let header = spot.header(frame);
         let fields = frame.opener == b'{'
             && header.iter().any(|word| fields.contains(word))

@@ -137,7 +137,8 @@ fn emit(nodes: &[Component], i: usize, depth: usize, out: &mut String) -> Option
 
 pub(super) fn convert(source: &str, notes: &mut Vec<Note>) -> Option<String> {
     let parsed = parse(source, ParseOptions::default());
-    if !parsed.errors.is_empty() {
+    // The old forms are what is converted here.
+    if parsed.errors.iter().any(|e| e.code != "P007") {
         return None;
     }
     let ast = &parsed.ast;

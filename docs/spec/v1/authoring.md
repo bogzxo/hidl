@@ -54,7 +54,7 @@ Detailed validation below is proposed where SD decisions leave gaps.
 ## Layout construction and localization
 
 A layout uses the same construction checks as a data record. Resolve the
-registered component kind as its shape. Build the tree in lexical child order
+registered component kind as its struct. Build the tree in lexical child order
 (F1, SD15, SD39). A root name is visible in the layout scope. Child names
 are visible to the enclosing layout and its paired partial panel. Require
 unique names for statically addressed elements. Repeated anonymous children
@@ -63,7 +63,7 @@ Only unconditionally present, unique static names satisfy an expects contract.
 The host and layout must agree on kind and name (F2).
 
 A style declaration defines an immutable property bundle (SD36). On
-application, validate its entries against the receiver's shape. Apply the
+application, validate its entries against the receiver's struct. Apply the
 bundle before explicit properties. An active state clause (F12) overrides
 base entries. Resolve multiple true clauses in declaration order with the
 last write winning. Re-evaluate when a dependency changes. A state changes

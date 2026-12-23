@@ -351,24 +351,6 @@ fn comma_after(ast: &Ast, end: usize) -> Option<usize> {
     (next.span.text(ast.source()) == Some(",")).then_some(next.span.start)
 }
 
-/// Where a comma belongs in a scene or prefab and is missing, in no order, and whether it is only the one behind the
-/// last entry in its brackets. These documents are read without commas too.
-pub fn missing_commas(ast: &Ast) -> impl Iterator<Item = (usize, bool)> {
-    let nodes = document(ast)
-        .filter(|_| ast.clean)
-        .map_or(&[][..], |_| &ast.nodes);
-    let bodies = nodes.iter().filter(|node| node.kind == N::Body);
-    bodies.flat_map(move |body| {
-        let last = body.children.last();
-        body.children.iter().filter_map(move |child| {
-            let end = ast.nodes[*child].span.end;
-            comma_after(ast, end)
-                .is_none()
-                .then_some((end, last == Some(child)))
-        })
-    })
-}
-
 /// A bracket that is open.
 struct Bracket {
     brace: bool,

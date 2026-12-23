@@ -1,7 +1,7 @@
 enum Gear { idle, drive, brake }
 enum Order { wait, move(dx: f32, dy: f32), hit(power: int) }
-shape Hit { pos: vec2, force: f32 = 1.5, tag: int = 0, loud: bool = false }
-shape Pair { a: int, b: f64 }
+struct Hit { pos: vec2, force: f32 = 1.5, tag: int = 0, loud: bool = false }
+struct Pair { a: int, b: f64 }
 
 class Body(sx: f32, n: int) {
     var pos: vec2 = vec2(sx, 0.0);
@@ -127,7 +127,7 @@ func through_null(): int { let xs: list<Body> = [null]; xs[0].hits }
 func gears(n: int): int {
     let xs: list<Gear> = [Gear.idle, Gear.drive, Gear.brake];
     var s: int = 0;
-    for (g in xs) { s = s * 3 + (g switch { idle => 0, drive => 1, brake => 2 }); }
+    for (g in xs) { s = s * 3 + (match g { idle => 0, drive => 1, brake => 2 }); }
     xs[n] = Gear.brake;
     if (xs[n] == Gear.brake) { s += 1000; }
     s
@@ -138,7 +138,7 @@ func orders(n: int): f32 {
         xs.push(if (i % 3 == 0) { Order.wait } else if (i % 3 == 1) { Order.move(i as f32, 0.5) } else { Order.hit(i) });
     }
     var s: f32 = 0.0;
-    for (o in xs) { s += o switch { wait => 0.25 as f32, move(dx, dy) => dx * dy, hit(power) => power as f32 }; }
+    for (o in xs) { s += match o { wait => 0.25 as f32, move(dx, dy) => dx * dy, hit(power) => power as f32 }; }
     s
 }
 

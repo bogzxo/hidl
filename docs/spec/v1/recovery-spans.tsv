@@ -8,8 +8,8 @@ bad_number	L002	13	15	0x	missing_digits	-
 bad_number	L002	43	50	12ticks	unknown_suffix	-
 escape_eof	L003	18	20	/*	unterminated_comment	-
 separators	P001	16	16	;	)	11
-separators	P002	51	51	var	;	-
-nested_body	P002	54	54	y	,	-
+separators	P002	50	50	var	;	-
+nested_body	P002	53	53	y	,	-
 nested_body	P003	117	118	,	expression	-
 bad_header	P004	17	26	namespace	duplicate_namespace	-
 bad_target	P005	20	22	42	assignment_target	-
@@ -17,7 +17,7 @@ control_scope	P005	57	62	break	loop	-
 control_scope	P005	125	131	return	function	-
 splice_scope	P006	8	9	`	quote	-
 splice_scope	P006	45	46	`	quote	-
-missing_type	P003	19	20	,	type	-
+missing_type	P003	20	21	,	type	-
 close_eof	P001	53	53	EOF	}	33
 terminator_eof	P002	31	31	EOF	;	-
 initializer_eof	P003	36	36	EOF	expression	-

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 // Reserved language and standard prelude types.
 const TYPES: &[&str] = &[
     "bool", "int", "float", "f32", "f64", "i64", "u8", "byte", "number", "text", "dynamic", "list",
-    "map", "vec", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4", "frames", "fr", "motion", "duration", "ms", "s",
+    "map", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4", "frames", "fr", "motion", "duration", "ms", "s",
     "angle", "deg", "length", "px", "pt", "em", "percent", "color", "gradient", "curve", "size",
     "stack", "row", "column", "panel", "scroll", "label", "button", "textbox", "checkbox", "slider",
     "image", "Syntax", "path", "ident", "Task", "Buffer", "frozen",
@@ -27,7 +27,6 @@ fn type_name(name: &str, effects: &[&'static str]) -> Option<&'static str> {
 const BUILTINS: &[&str] = &[
     "layer",
     "core",
-    "vec",
     "math",
     "len",
     "typeof",

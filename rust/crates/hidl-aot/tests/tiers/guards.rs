@@ -20,8 +20,8 @@ fn a_scene_is_read_into_a_few_lists() {
     for i in 0..2660 {
         write!(
             text,
-            "entity \"Block {i}\" {{\n  at: ({i}, 0, 3)\n  PrototypeBlock3D block {{\n    \
-             size: (2, 0.5, 1)\n    material: \"slate\"\n  }}\n}}\n"
+            "entity \"Block {i}\" {{\n  at: ({i}, 0, 3),\n  PrototypeBlock3D block {{\n    \
+             size: (2, 0.5, 1),\n    material: \"slate\"\n  }}\n}}\n"
         )
         .unwrap();
     }
@@ -43,7 +43,7 @@ fn letters(count: usize) -> [u64; 3] {
         let next = (i + 1) % count;
         format!(
             "class Thing{i} {{\npublic:\n    var health: int = 3;\n    func meet(other: Thing{next}): int {{\n        \
-             return other.health + this.health;\n    }}\n}}\nshape Gift{i} {{\n    count: int = {i},\n    \
+             return other.health + this.health;\n    }}\n}}\nstruct Gift{i} {{\n    count: int = {i},\n    \
              next: Gift{next}? = null,\n}}\nfunc give{i}() {{ let gift: Gift{next} = {{ count: 3 }}; }}\n"
         )
     };

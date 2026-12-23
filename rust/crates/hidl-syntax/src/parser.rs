@@ -78,6 +78,7 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
         loops: 0,
         quotes: 0,
         in_world: false,
+        in_struct: false,
         siblings: HashSet::new(),
     };
     p.word = p.text(p.now);
@@ -116,6 +117,8 @@ struct Parser<'a> {
     loops: usize,
     quotes: usize,
     in_world: bool,
+    /// The function that comes is one of a `struct`, where a `,` can end it.
+    in_struct: bool,
     /// The names of entities and components, with where the body they are in starts.
     siblings: HashSet<(usize, Cow<'a, str>)>,
 }
@@ -275,7 +278,6 @@ impl<'a> Parser<'a> {
                 | "try"
                 | "await"
                 | "comptime"
-                | "switch"
                 | "as"
                 | "with"
                 | "ref"
@@ -319,7 +321,13 @@ impl<'a> Parser<'a> {
         name
     }
     fn missing(&mut self, s: &'static str, opener: Option<Span>) {
-        let pos = self.span().start;
+        // A separator belongs behind what it ends, which can be lines before
+        // the next token.
+        let pos = if opener.is_some() {
+            self.span().start
+        } else {
+            self.last
+        };
         let mut d = Diagnostic::new(
             if opener.is_some() { "P001" } else { "P002" },
             Span::new(pos, pos),
@@ -334,14 +342,36 @@ impl<'a> Parser<'a> {
             self.missing(s, Some(open));
         }
     }
+    /// A form HIDL had before. `new` replaces `span`, if that is all there is to it.
+    fn old(&mut self, span: Span, new: Option<&'static str>, msg: impl Into<String>) {
+        let mut d = Diagnostic::new("P007", span, msg);
+        d.insert = new;
+        self.errors.push(d);
+    }
+    fn old_word(&mut self, new: Option<&'static str>, msg: &str) {
+        self.old(self.span(), new, msg);
+    }
     fn semi(&mut self) {
-        if !self.eat(";")
-            && !self.errors.last().is_some_and(|d| {
-                d.span == self.span() && (self.eof() || d.code == "P003" && self.boundary())
-            })
-        {
+        if self.eat(";") {
+            return;
+        }
+        if self.at(",") {
+            self.wrong(";", "Code ends with ';' and not with ','");
+        } else if !self.errors.last().is_some_and(|d| {
+            d.span == self.span() && (self.eof() || d.code == "P003" && self.boundary())
+        }) {
             self.missing(";", None);
         }
+    }
+    /// The other separator stands where `s` belongs.
+    fn wrong(&mut self, s: &'static str, msg: &str) {
+        let mut d = Diagnostic::new("P002", self.span(), msg);
+        d.insert = Some(s);
+        self.errors.push(d);
+        self.bump();
+    }
+    fn no_separator(&mut self, msg: &str) {
+        self.wrong("", msg);
     }
     fn progress(&mut self, start: usize) {
         if self.pos == start && !self.eof() {
@@ -358,6 +388,10 @@ impl<'a> Parser<'a> {
     }
     fn comma(&mut self, close: &str) -> bool {
         if self.eat(",") {
+            return true;
+        }
+        if self.at(";") && close == "}" {
+            self.wrong(",", "Entries are separated with ',' and not with ';'");
             return true;
         }
         if self.at(close) || self.boundary() {
@@ -469,7 +503,7 @@ impl<'a> Parser<'a> {
             self.end(m, if using { N::Using } else { N::Import });
         }
         let world = (self.at("scene") || self.at("prefab")) && matches!(self.look(1), "2d" | "3d")
-            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | "namespace" | ";" | "")
+            || self.at("prefab") && matches!(self.look(1), "{" | "entity" | "namespace" | "")
             || self.at("prefab") && self.look(2) == "{";
         if world {
             self.world_document();
@@ -589,9 +623,8 @@ impl<'a> Parser<'a> {
             "par" if self.look(1) == "for" => {
                 let par_op = self.bump();
                 self.bump();
-                self.condition(true);
                 self.loops += 1;
-                self.statement(false, false);
+                self.conditional(true);
                 self.loops -= 1;
                 self.finish(m, N::For, None, Some(par_op));
                 return;
@@ -599,11 +632,10 @@ impl<'a> Parser<'a> {
             "if" | "while" | "for" => {
                 let kw = self.word();
                 self.bump();
-                self.condition(kw == "for");
                 if kw != "if" {
                     self.loops += 1;
                 }
-                self.statement(false, false);
+                self.conditional(kw == "for");
                 if kw != "if" {
                     self.loops -= 1;
                 }
@@ -653,20 +685,21 @@ impl<'a> Parser<'a> {
         };
         self.end(m, kind);
     }
-    fn condition(&mut self, iteration: bool) {
-        if iteration && !self.at("(") {
-            let m = self.mark();
-            let name = self.ident();
-            if self.eat(",") {
-                self.ident();
-            }
-            self.named(m, N::Pattern, name);
-            self.require("in");
-            self.before_body();
-            return;
+    /// The condition of an `if` or a loop and what it governs.
+    fn conditional(&mut self, iteration: bool) {
+        if self.condition(iteration) || self.at("{") {
+            self.statement(false, false);
+        } else if !self.errors.last().is_some_and(|d| d.span == self.span()) {
+            self.error("P003", "Expected '{' after a condition without brackets");
         }
+    }
+    /// Says whether the condition is in brackets. Without them only a block can follow.
+    fn condition(&mut self, iteration: bool) -> bool {
+        let brackets = self.at("(") && (iteration || self.condition_in_brackets());
         let open = self.span();
-        self.require("(");
+        if brackets {
+            self.bump();
+        }
         if iteration {
             let m = self.mark();
             let name = self.ident();
@@ -676,7 +709,45 @@ impl<'a> Parser<'a> {
             self.named(m, N::Pattern, name);
             self.require("in");
         }
-        self.expr();
-        self.close(")", open);
+        if brackets {
+            self.expr();
+            self.close(")", open);
+        } else {
+            self.before_body();
+        }
+        brackets
+    }
+    /// Whether the brackets that open here hold the whole condition. In
+    /// `(a || b) && c { }` they don't.
+    fn condition_in_brackets(&self) -> bool {
+        let Some(end) = self.closing(self.pos) else {
+            return true;
+        };
+        let next = self.token(end + 1 - self.pos);
+        !matches!(
+            self.text(next),
+            "." | "?."
+                | "["
+                | "?"
+                | "??"
+                | "||"
+                | "&&"
+                | "=="
+                | "!="
+                | "<"
+                | "<="
+                | ">"
+                | ">="
+                | "in"
+                | "matches"
+                | "as"
+                | "with"
+                | ".."
+                | "+"
+                | "-"
+                | "*"
+                | "/"
+                | "%"
+        )
     }
 }

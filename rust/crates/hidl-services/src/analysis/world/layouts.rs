@@ -404,24 +404,20 @@ fn values(property: &Property, quoted: bool) -> Vec<Offer> {
             .iter()
             .map(|&word| row(word, CompletionKind::Constant, "", &sentence(property.doc)))
             .collect(),
-        "vec2" => vec![shape("vec(0, 0)", "x and y", "vec(${1:0}, ${2:0})")],
+        "vec2" => vec![shape("(0, 0)", "x and y", "(${1:0}, ${2:0})")],
         "insets" => vec![
             shape("8", "all four sides", "${1:8}"),
+            shape("(8, 4)", "beside, above and below", "(${1:8}, ${2:4})"),
             shape(
-                "vec(8, 4)",
-                "beside, above and below",
-                "vec(${1:8}, ${2:4})",
-            ),
-            shape(
-                "vec(8, 4, 8, 4)",
+                "(8, 4, 8, 4)",
                 "left, top, right, bottom",
-                "vec(${1:8}, ${2:4}, ${3:8}, ${4:4})",
+                "(${1:8}, ${2:4}, ${3:8}, ${4:4})",
             ),
         ],
         "color" => vec![shape(
-            "vec(1, 1, 1, 1)",
+            "(1, 1, 1, 1)",
             "red, green, blue and how solid",
-            "vec(${1:1}, ${2:1}, ${3:1}, ${4:1})",
+            "(${1:1}, ${2:1}, ${3:1}, ${4:1})",
         )],
         "func" => vec![shape(
             "func() { }",

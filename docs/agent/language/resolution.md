@@ -45,7 +45,7 @@ assert_eq!(high.site.file, 1);
 - Slots follow declaration order within each scope and are never recycled
   within a frame. A block predeclares its named bindings before initializers.
   Parameters become visible after their defaults. Iteration variables enter
-  scope after the iterable. Destructuring, unbraced branches and switch arms
+  scope after the iterable. Destructuring, unbraced branches and match arms
   keep separate bindings. Property keys, labels and quoted text do not read
   variables. Splices resolve in the quoting environment.
 - Follow `Reference.access` for code generation or use `Resolution::target`

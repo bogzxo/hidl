@@ -100,11 +100,11 @@ impl Body<'_, '_, '_> {
         let plan = &self.cx.shapes.constructions[&(self.index, id)];
         let shape = &self.cx.shapes.shapes[plan.shape];
         if self.receivers.len() >= 16 {
-            return Err("shape nesting limit");
+            return Err("struct nesting limit");
         }
         self.cx.expanded_fields += plan.fields.len();
         if self.cx.expanded_fields > 65536 {
-            return Err("shape expansion limit");
+            return Err("struct expansion limit");
         }
         self.receivers.push(BTreeMap::new());
         let s = self.file.ast.nodes[id].span;
@@ -141,7 +141,7 @@ impl Body<'_, '_, '_> {
                         && (self.cx.active_defaults.len() >= 8
                             || !self.cx.active_defaults.insert((field.site.file, expr)))
                     {
-                        return Err("cyclic or deeply nested shape default");
+                        return Err("cyclic or deeply nested struct default");
                     }
                     let ty = if field.ty.ends_with('?') {
                         if input.ast.nodes[expr].span.text(input.source) == Some("null") {
@@ -286,6 +286,7 @@ impl Body<'_, '_, '_> {
             loops: vec![],
             result: Some(ty),
             present: BTreeMap::new(),
+            tuples: BTreeMap::new(),
             receivers: vec![receiver],
         };
         let value = helper.expr(expr, Some(ty))?;
@@ -481,6 +482,7 @@ impl Context<'_, '_> {
                 loops: vec![],
                 result: Some(Type::Record(record)),
                 present: BTreeMap::new(),
+                tuples: BTreeMap::new(),
                 receivers: vec![BTreeMap::new()],
             };
             body.conversion(record)?;

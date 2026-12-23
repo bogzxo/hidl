@@ -397,7 +397,7 @@ fn is_reserved(s: &str) -> bool {
             | "false"
             | "null"
             | "this"
-            | "switch"
+            | "match"
             | "with"
             | "when"
             | "as"

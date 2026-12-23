@@ -1,4 +1,4 @@
-shape Settings {
+struct Settings {
     contrast: int = 1,
     title: text?,
     ...

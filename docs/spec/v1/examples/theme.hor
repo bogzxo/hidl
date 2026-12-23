@@ -1,4 +1,4 @@
-shape Swatch {
+struct Swatch {
     @primary accent: color,
     highlight => this.accent.lighter(8%),
 }
@@ -8,7 +8,7 @@ let tone = oklch(0.18, 0.02, 290);
 let fill = gradient(0x1a1030 at 0%, 0xa99bff at 100%);
 let ease = curve(0: 0, 0.4: 1.1, 1: 1);
 let padding = (56px, 0px, 32px, 0px);
-let pos = vec(1, 2, 3);
+let pos = (1, 2, 3);
 let xy = pos.xy;
 let rgb = ink.accent.rgb;
 let extent = 764x28;

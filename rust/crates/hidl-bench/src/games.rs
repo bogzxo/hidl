@@ -536,7 +536,7 @@ pub fn bench_tiles(cfg: &BenchConfig) -> PairedComparison {
 /// which is counted by its name.
 pub fn bench_battle(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        shape Stats { attack: int, armor: int, luck: int }
+        struct Stats { attack: int, armor: int, luck: int }
         union Effect { none, burn(turns: int, damage: int), stun(turns: int) }
         class Fighter(strength: Stats) {
             var stats: Stats = strength;
