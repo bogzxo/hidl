@@ -120,6 +120,19 @@ impl Context<'_, '_> {
             .and_then(|(idx, (_, ty))| Some((u16::try_from(idx).ok()?, *ty)))
     }
 
+    /// Whether a class of the program has a function of this name.
+    pub(super) fn named_function(&self, name: &str) -> bool {
+        self.res.files.iter().any(|file| {
+            let nodes = &file.ast.nodes;
+            let classes = nodes.iter().filter(|node| node.kind == N::Class);
+            let mut functions = classes.flat_map(|class| &class.children);
+            functions.any(|&id| {
+                nodes[id].kind == N::Function
+                    && nodes[id].name.and_then(|s| s.text(file.source)) == Some(name)
+            })
+        })
+    }
+
     pub(super) fn class_has_event(&self, class_id: u32, name: &str) -> bool {
         self.class_events
             .get(&class_id)
@@ -1273,12 +1286,15 @@ impl Body<'_, '_, '_> {
     }
     fn statements(&mut self, list: &[NodeId], result_context: bool) -> Result<Option<Value>> {
         let mut tail = None;
-        for &id in list {
+        for (at, &id) in list.iter().enumerate() {
             if self.current.is_none() {
                 return Err("unreachable statement");
             }
             let node = &self.file.ast.nodes[id];
-            if node.kind == N::Tail {
+            if result_context && at + 1 == list.len() && self.gives(id) {
+                let value = self.given_back(id);
+                tail = self.arrived(value)?;
+            } else if node.kind == N::Tail {
                 let value = match result_context {
                     true => self.given_back(node.children[0]),
                     false => self.expr(node.children[0], None),
@@ -1319,6 +1335,25 @@ impl Body<'_, '_, '_> {
             }
             _ => false,
         }
+    }
+    /// Whether this is an `if … else …` whose blocks end with a value. At the end
+    /// of a function it is what the function gives back.
+    fn gives(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        let &[_, yes, no] = node.children.as_slice() else {
+            return false;
+        };
+        let value = |id: NodeId| {
+            let node = &self.file.ast.nodes[id];
+            let last = node.children.last().filter(|_| node.kind == N::Block);
+            last.is_some_and(|&last| self.file.ast.nodes[last].kind == N::Tail || self.gives(last))
+        };
+        let way = |id| self.gives(id) || value(id) || self.leaves(id);
+        node.kind == N::If
+            && self.result != Some(Type::Unit)
+            && way(yes)
+            && way(no)
+            && !self.leaves(id)
     }
     /// Whether this is an arm `_ => …` without a condition.
     fn takes_all(&self, arm: Option<NodeId>) -> bool {
@@ -1661,8 +1696,10 @@ impl Body<'_, '_, '_> {
         let n = &ast.nodes[id];
         let lhs = n.children[0];
         let rhs = n.children[1];
-        let plain = n.operator.unwrap().text(self.file.source) == Some("=");
-        if ast.nodes[lhs].kind == N::Index && (plain || self.typed()) {
+        let sign = n.operator.unwrap().text(self.file.source).unwrap_or("=");
+        // `xs[i] += 1` reads the item first.
+        let step = Some(&sign[..1]).filter(|sign| *sign != "=");
+        if ast.nodes[lhs].kind == N::Index {
             let receiver = &ast.nodes[lhs];
             let target = self.expr(receiver.children[0], None)?;
             if self.typed()
@@ -1670,14 +1707,19 @@ impl Body<'_, '_, '_> {
             {
                 return self.set_element(target, el, receiver.children[1], id);
             }
-            if !plain {
-                return Err("nonlocal assignment target");
-            }
             if let Type::Buffer(el) = self.builder.ty(target)?
                 && let Some(elem) = el.to_buffer_elem()
             {
                 let index = self.expr(receiver.children[1], Some(Type::Int))?;
-                let value = self.expr(rhs, Some(elem.value_ty()))?;
+                let value = if let Some(step) = step {
+                    let load = Op::BufLoad { elem, unchecked: false };
+                    let old = self.emit(load, &[target, index], elem.value_ty(), n.span)?;
+                    let by = self.operand(rhs, elem.value_ty())?;
+                    let value = self.binary(step, old, by, n.span)?;
+                    self.coerce(value, elem.value_ty(), n.span)?
+                } else {
+                    self.expr(rhs, Some(elem.value_ty()))?
+                };
                 self.emit(
                     Op::BufStore {
                         elem,
@@ -1697,7 +1739,16 @@ impl Body<'_, '_, '_> {
             let target =
                 self.coerce(target, Type::Dynamic, ast.nodes[receiver.children[0]].span)?;
             let index = self.expr(receiver.children[1], Some(Type::Dynamic))?;
-            let value = self.collection_item(rhs, expected)?;
+            let value = if let Some(step) = step {
+                let old = self.emit(Op::Index, &[target, index], Type::Dynamic, n.span)?;
+                let old = self.coerce(old, expected, n.span)?;
+                let by = self.operand(rhs, expected)?;
+                let value = self.binary(step, old, by, n.span)?;
+                let value = self.coerce(value, expected, n.span)?;
+                self.coerce(value, Type::Dynamic, n.span)?
+            } else {
+                self.collection_item(rhs, expected)?
+            };
             self.emit(Op::Put, &[target, index, value], Type::Unit, n.span)?;
             return Ok(());
         }

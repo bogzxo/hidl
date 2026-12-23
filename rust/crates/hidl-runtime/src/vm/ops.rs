@@ -631,7 +631,7 @@ impl Vm {
             }
             #[cfg(not(feature = "bindings"))]
             Op::CallHost(_) => return Err(Reason::Invalid),
-            Op::Format => math::format(get(0))?,
+            Op::Format => math::format(&self.heap, get(0))?,
             Op::Init(g) | Op::Store(g) => {
                 let slot = &mut self.globals[self.program.global_slot(*g)];
                 if self.migrating && matches!(op, Op::Init(_)) && slot.is_some() {

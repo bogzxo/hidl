@@ -15,11 +15,11 @@ const PURE: &[(&str, &str)] = &[
         "sin cos tan asin acos atan exp exp2 log log2 log10 sqrt cbrt floor ceil round \
          trunc abs pick atan2 pow hypot",
     ),
-    ("random", "bits unit"),
+    ("random", "int float pick seed bits unit"),
     ("value", "len typeof"),
     ("format", "render"),
-    ("text", "length trim upper lower contains slice split join"),
-    ("list", "slice concat reverse"),
+    ("text", "length trim upper lower contains slice starts_with ends_with replace index_of split join"),
+    ("list", "slice concat reverse contains index_of sort"),
     ("map", "keys values contains with without"),
     ("color", "from_hex oklch to_oklch lighter darker gradient"),
     ("hidl", "parse stringify"),
@@ -61,7 +61,7 @@ fn the_pure_library_has_exactly_these_exports() {
         .collect();
     let exports: Vec<_> = hidl_std::exports().map(|export| export.name()).collect();
     assert_eq!(exports, expected);
-    assert_eq!(exports.len(), 116);
+    assert_eq!(exports.len(), 127);
 }
 
 /// The catalogue is what editors show. It lists the rest only where it exists.

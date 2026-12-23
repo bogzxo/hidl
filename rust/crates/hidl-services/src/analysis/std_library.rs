@@ -52,6 +52,22 @@ const TEXTS: &[(&str, &str)] = &[
         "How long the line from `(0, 0)` to `(x, y)` is.",
     ),
     (
+        "random.int",
+        "A whole number by chance, from the first up to the second, with both. `random.int(1, 6)` throws a die.",
+    ),
+    (
+        "random.float",
+        "A number by chance, from the first up to the second.",
+    ),
+    (
+        "random.pick",
+        "One item of the list by chance. An empty list is an error.",
+    ),
+    (
+        "random.seed",
+        "Where chance starts. The same number gives the same row of numbers again.",
+    ),
+    (
         "random.bits",
         "A number that looks like chance, 64 bits of it. The same `seed` and `index` always give the same one.",
     ),
@@ -87,6 +103,19 @@ const TEXTS: &[(&str, &str)] = &[
         "The letters from `start` up to `end`, the first being 0. `end` isn't in it.",
     ),
     (
+        "text.starts_with",
+        "Whether the text starts with the other one.",
+    ),
+    (
+        "text.ends_with",
+        "Whether the text ends with the other one.",
+    ),
+    ("text.replace", "The text with `new` wherever `old` was."),
+    (
+        "text.index_of",
+        "How many letters are before the other text, or -1 if it is not in there.",
+    ),
+    (
         "text.split",
         "The parts of the text between the separators.",
     ),
@@ -102,6 +131,15 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "list.reverse",
         "A new list with the items from the last to the first.",
+    ),
+    ("list.contains", "Whether an item is in the list."),
+    (
+        "list.index_of",
+        "The place of an item in the list, or -1 if it is not in there.",
+    ),
+    (
+        "list.sort",
+        "A new list with the smallest first. It holds numbers alone or texts alone.",
     ),
     ("map.keys", "The keys of the map as a list."),
     ("map.values", "The values of the map as a list."),
@@ -360,6 +398,67 @@ mod tests {
                 "{name} is gone"
             );
         }
+    }
+
+    /// The list of functions in the specification comes from the same table as
+    /// the help. `HIDL_WRITE_LISTS=1` writes it anew.
+    #[test]
+    fn the_specification_lists_every_function() {
+        let place = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../docs/spec/v1/library.md"
+        );
+        let mut page = String::from(
+            "# The standard library\n\n\
+             Written by a test from the table the editor shows its help from. Change it in\n\
+             `hidl-services/src/analysis/std_library.rs` and run\n\
+             `HIDL_WRITE_LISTS=1 cargo test -p hidl-services the_specification_lists`.\n\n\
+             A module that has a short name can be written without `core.`, unless a script\n\
+             declares that name itself. `needs` is what a project or a host has to allow.\n",
+        );
+        let mut module = None;
+        for entry in hidl_std::catalog() {
+            let name = entry.name.strip_prefix("core.").unwrap_or(entry.name);
+            let (of, _) = name.rsplit_once('.').unwrap_or(("", name));
+            if module != Some(of) {
+                module = Some(of);
+                let title = if of.is_empty() {
+                    "Without a module"
+                } else {
+                    of
+                };
+                page += &format!(
+                    "\n## {title}\n\n| Call | Gives | What it does |\n| --- | --- | --- |\n"
+                );
+            }
+            let short = of.is_empty() || hidl_compiler::STD_MODULES.contains(&of);
+            let core = if short { "" } else { "core." };
+            let params = entry
+                .params
+                .iter()
+                .map(|(name, ty)| format!("{name}: {ty}"));
+            let params = params.collect::<Vec<_>>().join(", ");
+            let binding = bindings().iter().find(|binding| binding.name == entry.name);
+            let doc = binding
+                .and_then(|binding| binding.doc.clone())
+                .unwrap_or_default();
+            let mut doc = doc.replace('\n', " ").replace('|', "\\|");
+            if !entry.requires.is_empty() {
+                let needs = entry
+                    .requires
+                    .iter()
+                    .map(|need| format!("{need:?}").to_lowercase());
+                doc += &format!(" Needs {}.", needs.collect::<Vec<_>>().join(", "));
+            }
+            page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
+        }
+        if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
+            std::fs::write(place, &page).expect("the list");
+        }
+        let written = std::fs::read_to_string(place)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert!(written == page, "library.md is out of date, see its head");
     }
 
     #[test]

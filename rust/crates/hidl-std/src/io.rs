@@ -4,26 +4,9 @@
 //! host drains [`hidl_runtime::Vm::take_output`] to wherever it shows output.
 use super::*;
 
-fn render(h: &Heap, v: &V) -> Result<String> {
-    Ok(match v {
-        V::Text(s) | V::Motion(s) => s.as_str().to_owned(),
-        V::Int(n) => n.to_string(),
-        V::Bool(b) => b.to_string(),
-        V::Null => "null".to_owned(),
-        V::F64(x) if x.is_infinite() => if *x < 0.0 { "-Infinity" } else { "Infinity" }.to_owned(),
-        V::F32(x) if x.is_infinite() => if *x < 0.0 { "-Infinity" } else { "Infinity" }.to_owned(),
-        V::F64(x) => x.to_string(),
-        V::F32(x) => x.to_string(),
-        other => match data::encode(h, other, true)? {
-            V::Text(s) => s.as_str().to_owned(),
-            _ => return Err(Error::Argument(0)),
-        },
-    })
-}
-
 fn emit(h: &mut Heap, prefix: &str, v: &V, newline: bool) -> Result<V> {
     let mut line = String::from(prefix);
-    append(&mut line, &render(h, v)?)?;
+    append(&mut line, &h.show(v))?;
     if newline {
         line.push('\n');
     }

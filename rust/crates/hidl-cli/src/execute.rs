@@ -375,6 +375,7 @@ pub(crate) fn invoke_loaded_aot(
         eprintln!("Running interpreted: {why}");
     }
     let mut vm = machine(loaded.program())?;
+    vm.heap_mut().seed_random(hidl_std::math::any_seed());
     loaded.install(&mut vm);
     invoke_on(vm, entry, args, out)
 }
@@ -421,6 +422,7 @@ fn invoke_on(
     args: &[String],
     out: &mut dyn Write,
 ) -> Result<Value, String> {
+    vm.heap_mut().seed_random(hidl_std::math::any_seed());
     let value = call(&mut vm, id, args, out)?;
     serve(&mut vm, out)?;
     Ok(value)

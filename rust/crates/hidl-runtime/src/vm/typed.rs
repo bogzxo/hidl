@@ -5,9 +5,7 @@ use super::*;
 use crate::{Buffer, Object, SharedCase, buffer::BufferData};
 use hidl_compiler::mir::BufferElem;
 
-/// Set in [`crate::Fields::variant_tag`] for class instances. The low bits are
-/// the class ID. Enum tags number the variants of a module and never reach it.
-pub const CLASS_TAG: u32 = 1 << 31;
+pub use crate::show::CLASS_TAG;
 
 const fn elem(e: BufferElem) -> crate::buffer::BufferElem {
     match e {

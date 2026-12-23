@@ -51,6 +51,23 @@ pub fn sample(seed: i64, index: i64) -> i64 {
     (x ^ (x >> 31)) as i64
 }
 
+/// A seed that is another one each time, for hosts that begin something new. What
+/// follows from it can be repeated: the stream of a program is in its snapshots.
+pub fn any_seed() -> i64 {
+    use std::hash::BuildHasher;
+    std::hash::RandomState::new().hash_one(0) as i64
+}
+/// The same from zero up to one, without one.
+fn unit(seed: i64, index: i64) -> f64 {
+    ((sample(seed, index) as u64) >> 11) as f64 / 9007199254740992.0
+}
+/// The next number of the stream of the program, from zero up to `count`,
+/// without `count`, which is at most two to the power of 64.
+fn below(heap: &mut Heap, count: u128) -> u128 {
+    let (seed, position) = heap.next_random_position();
+    (u128::from(sample(seed, position) as u64) * count) >> 64
+}
+
 pub(super) const FUNCTIONS: &[Export] = exports! {
     "math.sin"(x:"float")->"float"=>unary!(sin,sinf),
     "math.cos"(x:"float")->"float"=>unary!(cos,cosf),
@@ -79,15 +96,36 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let V::List(h)=a[0] else{return Err(Error::Argument(0))};
         let len=heap.list(h)?.len();
         if len==0{return Err(Error::Data("empty pick"))}
-        let (seed,position)=heap.next_random_position();
-        let index=((sample(seed,position) as u64 as u128*len as u128)>>64) as usize;
+        let index=below(heap,len as u128) as usize;
         Ok(heap.list(h)?[index].clone())
     },
     "math.atan2"(y:"float",x:"float")->"float"=>binary!(atan2,atan2f),
     "math.pow"(x:"float",y:"float")->"float"=>binary!(pow,powf),
     "math.hypot"(x:"float",y:"float")->"float"=>binary!(hypot,hypotf),
+    "random.int"(from:"int",to:"int")->"int"=>|heap,a|{
+        let (from,to)=(int(a,0)?,int(a,1)?);
+        if from>to{return Err(Error::Data("random.int from above to"))}
+        let count=(to as i128-from as i128) as u128+1;
+        Ok(V::Int((from as i128+below(heap,count) as i128) as i64))
+    },
+    "random.float"(from:"float",to:"float")->"float"=>|heap,a|{
+        let (from,to)=(support::float(a,0)?,support::float(a,1)?);
+        let (seed,position)=heap.next_random_position();
+        Ok(f64_value(from+(to-from)*unit(seed,position)))
+    },
+    "random.pick"(items:"list")->"dynamic"=>|heap,a|{
+        let V::List(h)=a[0] else{return Err(Error::Argument(0))};
+        let len=heap.list(h)?.len();
+        if len==0{return Err(Error::Data("empty pick"))}
+        let index=below(heap,len as u128) as usize;
+        Ok(heap.list(h)?[index].clone())
+    },
+    "random.seed"(seed:"int")->"unit"=>|heap,a|{
+        heap.seed_random(int(a,0)?);
+        Ok(V::Null)
+    },
     "random.bits"(seed:"int",index:"int")->"int"=>|_,a|Ok(V::Int(sample(int(a,0)?,int(a,1)?))),
-    "random.unit"(seed:"int",index:"int")->"float"=>|_,a|Ok(V::F64(((sample(int(a,0)?,int(a,1)?) as u64)>>11) as f64 / 9007199254740992.0)),
+    "random.unit"(seed:"int",index:"int")->"float"=>|_,a|Ok(V::F64(unit(int(a,0)?,int(a,1)?))),
 };
 
 #[cfg(test)]
