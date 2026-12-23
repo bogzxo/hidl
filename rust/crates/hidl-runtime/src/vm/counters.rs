@@ -220,6 +220,22 @@ impl Counters {
             *n = n.saturating_add(1);
         }
     }
+    /// Take away what a block that compiled code entered at `pc` counts too much.
+    fn join(&mut self, f: FnId, pc: u32) {
+        let row = f.0 as usize;
+        let blocks = self.offsets[row] as usize..self.offsets[row + 1] as usize;
+        let starts = &self.starts[blocks];
+        let from = starts[starts.partition_point(|&s| s <= pc) - 1];
+        for n in &mut self.hits[row][from as usize..pc as usize] {
+            *n = n.saturating_sub(1);
+        }
+        let makes = self.makes.partition_point(|m| *m < (f, from))
+            ..self.makes.partition_point(|m| *m < (f, pc));
+        for &(_, pc) in &self.makes[makes] {
+            let n = &mut self.allocations[row][pc as usize];
+            *n = n.saturating_sub(1);
+        }
+    }
 }
 
 /// Execution and allocation totals of one source line.
@@ -351,6 +367,13 @@ impl Vm {
             c.leave(function, pc, pc + u32::from(done));
         }
     }
+    /// Compiled code went on at `pc`, and counted the whole block for that. The
+    /// interpreter had counted what is in front.
+    pub(super) fn join_block(&mut self, function: FnId, pc: u32) {
+        if let Some(c) = &mut self.counters {
+            c.join(function, pc);
+        }
+    }
     /// Compiled code has the interpreter do an instruction. Allocations from
     /// here to [`Self::charged`] are those of that instruction.
     #[doc(hidden)]
@@ -362,11 +385,18 @@ impl Vm {
     }
     #[cold]
     fn charge_to(&mut self, function: FnId, inst: hidl_compiler::mir::Inst) {
+        let Some(c) = &self.counters else {
+            return;
+        };
+        let pc = c.places[function.0 as usize][inst.0 as usize];
+        self.charge_place(function, pc);
+    }
+    /// [`Self::charge`] with the place of the instruction.
+    pub(super) fn charge_place(&mut self, function: FnId, pc: u32) {
         let allocations = self.heap.allocations();
         let Some(c) = &mut self.counters else {
             return;
         };
-        let pc = c.places[function.0 as usize][inst.0 as usize];
         c.last = Some((function.0, pc));
         c.baseline = allocations;
     }

@@ -130,6 +130,11 @@ impl Vm {
                 .as_ref()
                 .is_some_and(|s| self.depth() < s.depth)
     }
+    /// Whether the innermost frame is looked at whatever it runs.
+    pub(super) fn looks_here(&self) -> bool {
+        let sight = self.debug.sight.as_ref();
+        self.debug_fuel.is_some() || sight.is_some_and(|s| self.depth() <= s.depth)
+    }
     /// Look at the instruction the innermost frame is at. Returns how the run
     /// ends if it pauses there.
     #[cold]

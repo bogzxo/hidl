@@ -186,7 +186,8 @@ pub fn serve_dap_launch(
         };
         match (&mut session, next) {
             (Some(s), Some(req)) => {
-                let before = (s.step, s.ticks);
+                let place = |s: &Adapter| (s.step, s.ticks, s.ended);
+                let before = place(s);
                 let (res, over) = s.process(&req);
                 if res["message"] == record::OVERTAKEN {
                     later.push_back(req);
@@ -197,7 +198,7 @@ pub fn serve_dap_launch(
                     return locked().failed.take().map_or(Ok(()), Err);
                 }
                 // They asked about a place the session is no longer at.
-                if s.stops.running.is_some() || s.ended || before != (s.step, s.ticks) {
+                if s.stops.running.is_some() || before != place(s) {
                     for req in later.drain(..) {
                         locked().respond(&req, Err(record::OVERTAKEN.into()));
                     }

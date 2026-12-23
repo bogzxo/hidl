@@ -694,3 +694,162 @@ pub fn bench_battle(cfg: &BenchConfig) -> PairedComparison {
     }
     game("game_battle", cfg, SRC, twin, twin)
 }
+
+/// Guards that walk between the corners of a square and look around on the way.
+/// `watch` waits when a guard gets to a corner, `patrol` after every step.
+const GUARDS: &str = r#"
+    class Guard(id: int) {
+        var at: vec2 = vec2((id % 40) as f32, (id / 40) as f32);
+        var goal: int = id % 4;
+        var seen: int = 0;
+        func target(): vec2 {
+            if (this.goal == 0) { return vec2(0.0, 0.0); }
+            if (this.goal == 1) { return vec2(40.0, 0.0); }
+            if (this.goal == 2) { return vec2(40.0, 40.0); }
+            vec2(0.0, 40.0)
+        }
+        func step(): bool {
+            let way = this.target() - this.at;
+            let far = way.x * way.x + way.y * way.y;
+            if (far < 0.25) { this.goal = (this.goal + 1) % 4; return true; }
+            let length = sqrt(far);
+            this.at += way * (0.2 / length);
+            for (i in 0..8) {
+                let x = this.at.x - (i * 5) as f32;
+                let y = this.at.y - (i * 4) as f32;
+                if (x * x + y * y < 30.0) { this.seen += i + 1; }
+            }
+            false
+        }
+    }
+    func make(id: int): Guard => Guard(id);
+    func seen(guard: Guard): int => guard.seen;
+    func watch(guard: Guard, ticks: int): int {
+        for (i in 0..ticks) {
+            if (guard.step()) { await 3fr; }
+        }
+        guard.seen
+    }
+    func patrol(guard: Guard, ticks: int): int {
+        for (i in 0..ticks) {
+            guard.step();
+            await 1fr;
+        }
+        guard.seen
+    }
+"#;
+
+struct Watch {
+    at: [f32; 2],
+    goal: usize,
+    seen: i64,
+}
+impl Watch {
+    fn new(id: usize) -> Self {
+        Self {
+            at: [(id % 40) as f32, (id / 40) as f32],
+            goal: id % 4,
+            seen: 0,
+        }
+    }
+    fn step(&mut self) -> bool {
+        const CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]];
+        let target = CORNERS[self.goal];
+        let way = [target[0] - self.at[0], target[1] - self.at[1]];
+        let far = way[0] * way[0] + way[1] * way[1];
+        if far < 0.25 {
+            self.goal = (self.goal + 1) % 4;
+            return true;
+        }
+        let by = 0.2 / far.sqrt();
+        self.at = [self.at[0] + way[0] * by, self.at[1] + way[1] * by];
+        for i in 0..8 {
+            let x = self.at[0] - (i * 5) as f32;
+            let y = self.at[1] - (i * 4) as f32;
+            if x * x + y * y < 30.0 {
+                self.seen += i + 1;
+            }
+        }
+        false
+    }
+}
+
+/// Guards of whom each has a routine of its own, resumed when its time is over.
+fn guards(
+    cfg: &BenchConfig,
+    name: &'static str,
+    routine: &'static str,
+    ticks: i64,
+) -> PairedComparison {
+    let program = compile_in(GUARDS, cfg.profile);
+    let program = Rc::new(program);
+    let jit = compiled(&program);
+    let count = cfg.timer_count;
+    let ids = ["make", routine].map(|f| program.lookup("bench.hor", f).expect("guards"));
+    let run = |vm: &mut Vm| {
+        let [make, routine] = ids;
+        let mut total = 0;
+        let mut open = 0;
+        let mut take = |vm: &Vm, result: Result<Value, Trap>| match result {
+            Err(Trap::Suspended(_)) => true,
+            Ok(Value::Int(seen)) => {
+                total += seen;
+                false
+            }
+            other => panic!("a guard ended with {other:?} {:?}", vm.fault()),
+        };
+        for id in 0..count {
+            let guard = vm.call(make, &[Value::Int(id as i64)]).expect("a guard");
+            let result = vm.call(routine, &[guard, Value::Int(ticks)]);
+            open += usize::from(take(vm, result));
+        }
+        while open > 0 {
+            vm.advance_timers(1, Duration::ZERO).expect("advance");
+            let ready: Vec<_> = vm.ready_timers().collect();
+            for h in ready {
+                let result = vm.resume(h, Value::Null);
+                open -= usize::from(!take(vm, result));
+            }
+        }
+        vm.finish_tick().expect("tick");
+        let mut d = Digest::default();
+        d.write_i64(total);
+        d.finish()
+    };
+    let [mut t0, mut t1] = [(); 2].map(|()| {
+        let mut vm = machine(program.clone());
+        vm.bindings_mut().install_math().expect("math");
+        vm
+    });
+    assert!(jit.install(&mut t1));
+    let rust = || {
+        let mut total = 0;
+        for id in 0..count {
+            let mut guard = Watch::new(black_box(id));
+            for _ in 0..ticks {
+                guard.step();
+            }
+            total += guard.seen;
+        }
+        let mut d = Digest::default();
+        d.write_i64(total);
+        d.finish()
+    };
+    measure_paired(
+        "e",
+        name,
+        cfg.samples,
+        || run(&mut t0),
+        Some(|| run(&mut t1)),
+        rust,
+        rust,
+    )
+}
+/// Suite (e): `game_watch`, routines that wait now and then.
+pub fn bench_watch(cfg: &BenchConfig) -> PairedComparison {
+    guards(cfg, "game_watch", "watch", 3 * cfg.game_ticks)
+}
+/// Suite (e): `game_patrol`, routines that wait after every step.
+pub fn bench_patrol(cfg: &BenchConfig) -> PairedComparison {
+    guards(cfg, "game_patrol", "patrol", cfg.game_ticks)
+}

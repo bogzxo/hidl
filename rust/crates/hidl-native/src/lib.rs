@@ -9,6 +9,8 @@ pub mod backend;
 pub mod clif;
 mod getters;
 pub mod jit;
+mod joins;
+mod leaves;
 mod making;
 pub mod plan;
 mod routes;

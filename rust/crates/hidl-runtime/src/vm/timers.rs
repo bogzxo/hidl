@@ -165,11 +165,7 @@ impl Vm {
 
     /// Discard a suspended stack. Its awaitable can still be shared with other waiters.
     pub fn cancel_suspension(&mut self, handle: Handle<Coroutine>) -> Host<()> {
-        let index = self
-            .suspended
-            .iter()
-            .position(|s| s.handle == handle)
-            .ok_or(Trap::StaleHandle)?;
+        let index = self.suspension(handle).ok_or(Trap::StaleHandle)?;
         self.heap.release(&Value::Coroutine(handle))?;
         self.suspended.remove(index);
         self.unregister_timer_waiter(handle);
