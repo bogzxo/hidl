@@ -253,9 +253,12 @@ impl Vm {
         for arg in &full {
             self.guard(arg, Type::Dynamic)?;
         }
-        self.bindings
-            .dispatch_by_id(&mut self.heap, Kind::Engine, export_id, &full, self.steps)
-            .map_err(|error| Reason::Host {
+        let result = self
+            .bindings
+            .dispatch_by_id(&mut self.heap, Kind::Engine, export_id, &full, self.steps);
+        #[cfg(feature = "debugger")]
+        self.show_output();
+        result.map_err(|error| Reason::Host {
                 name,
                 route: Kind::Engine,
                 error,
@@ -276,6 +279,20 @@ impl Vm {
     }
 
     pub(super) fn call_host_by_id(
+        &mut self,
+        base: usize,
+        call_args: &[Reg],
+        name: &'static str,
+        route: Kind,
+        export_id: u32,
+    ) -> Result<Value> {
+        let result = self.dispatch_host(base, call_args, name, route, export_id);
+        #[cfg(feature = "debugger")]
+        self.show_output();
+        result
+    }
+    #[inline(always)]
+    fn dispatch_host(
         &mut self,
         base: usize,
         call_args: &[Reg],

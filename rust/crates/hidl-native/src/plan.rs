@@ -1554,6 +1554,8 @@ impl Shared<'_> {
         };
         if direct && results.contains_key(&target) {
             plan.calls.insert(target);
+            // A debugger may have it interpreted.
+            plan.enters_vm |= self.program.symbols().is_some();
         } else {
             plan.enters_vm = true;
             plan.foreign = true;

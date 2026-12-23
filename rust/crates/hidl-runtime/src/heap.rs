@@ -415,6 +415,9 @@ impl Heap {
         Ok(Some(value))
     }
 
+    pub fn has_output(&self) -> bool {
+        !self.output.is_empty()
+    }
     /// Drain everything scripts wrote since the last call.
     pub fn take_output(&mut self) -> String {
         std::mem::take(&mut self.output)

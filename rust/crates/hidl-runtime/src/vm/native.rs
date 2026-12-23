@@ -51,6 +51,9 @@ pub(super) enum Next {
     /// Raise one that no `try` takes.
     Fail(Reason),
     Suspend(Handle<Coroutine>),
+    /// Wait for the debugger.
+    #[cfg(feature = "debugger")]
+    Stop,
 }
 
 /// Compiled code for one [`Program`]. Install it with [`Vm::install_native`].
@@ -90,10 +93,29 @@ impl NativeSlot {
     pub(super) fn ready(&self, id: FnId) -> bool {
         self.ready.get(id.0 as usize) == Some(&true)
     }
+    /// Leave these functions to the interpreter, by function.
+    #[cfg(feature = "debugger")]
+    pub(super) fn watch(&mut self, functions: &Arc<[bool]>) {
+        if !self.watched.as_ref().is_some_and(|w| Arc::ptr_eq(w, functions)) {
+            self.watched = Some(functions.clone());
+            self.settle();
+        }
+    }
+    /// Work out which functions to hand over.
+    fn settle(&mut self) {
+        let watched = |i: usize| self.watched.as_ref().and_then(|w| w.get(i)) == Some(&true);
+        let runs = self.runs.iter().enumerate();
+        self.ready = runs.map(|(i, &runs)| runs && !watched(i)).collect();
+    }
 }
 #[derive(Default)]
 pub(super) struct NativeSlot {
     tier: Option<Arc<dyn NativeTier>>,
+    /// The functions the tier has code for.
+    runs: Box<[bool]>,
+    /// The functions a debugger looks at.
+    watched: Option<Arc<[bool]>>,
+    /// Which functions to hand over, from the two above. Compiled code reads it.
     ready: Box<[bool]>,
     compiler: Option<Arc<dyn NativeCompiler>>,
     pending: Option<Pending>,
@@ -141,7 +163,7 @@ impl Vm {
             return false;
         }
         let mir = self.program.mir();
-        self.native.ready = mir
+        self.native.runs = mir
             .functions
             .iter()
             .map(|(id, f)| {
@@ -151,6 +173,7 @@ impl Vm {
                     && tier.runs(id)
             })
             .collect();
+        self.native.settle();
         self.native.tier = Some(tier);
         self.native.pending = None;
         self.heap.forget_known();
@@ -228,7 +251,8 @@ impl Vm {
         self.native.compiler = before.compiler;
         if Arc::ptr_eq(&self.program, &from.program) {
             self.native.tier = before.tier;
-            self.native.ready = before.ready;
+            self.native.runs = before.runs;
+            self.native.settle();
             self.native.pending = before.pending;
         } else {
             self.recompile();
@@ -252,11 +276,11 @@ impl Vm {
             && self.counters.is_none()
             && !self.stepping()
     }
-    /// Whether a debugger runs the script one instruction at a time.
+    /// Whether a debugger wants to see every instruction of the next frame.
     #[inline(always)]
     fn stepping(&self) -> bool {
         #[cfg(feature = "debugger")]
-        return self.debug_fuel.is_some();
+        return self.looks_above();
         #[cfg(not(feature = "debugger"))]
         false
     }
@@ -408,6 +432,8 @@ impl Vm {
             }
             Next::Fail(reason) => Some(self.fail(reason)),
             Next::Suspend(waiting) => Some(self.suspend(waiting)),
+            #[cfg(feature = "debugger")]
+            Next::Stop => Some(self.pause()),
         }
     }
     /// Finish a call that a tier answered with [`NativeOutcome::Left`], for a
@@ -733,6 +759,29 @@ impl Vm {
     #[inline]
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+    /// How many instructions may have run when compiled code hands over.
+    #[doc(hidden)]
+    #[inline]
+    pub fn step_limit(&self) -> u64 {
+        #[cfg(feature = "debugger")]
+        return self.limits.steps.min(self.sight_end());
+        #[cfg(not(feature = "debugger"))]
+        self.limits.steps
+    }
+    /// What makes a program for a debugger pause, see `Vm::attention`.
+    #[doc(hidden)]
+    pub fn pause_flag(&self) -> &AtomicBool {
+        #[cfg(feature = "debugger")]
+        return self.attention_flag();
+        #[cfg(not(feature = "debugger"))]
+        &self.cancel
+    }
+    /// By function, whether compiled code may call it directly.
+    #[doc(hidden)]
+    #[inline]
+    pub fn ready_flags(&self) -> &[bool] {
+        &self.native.ready
     }
     /// Whether every module initialiser has run.
     #[inline]

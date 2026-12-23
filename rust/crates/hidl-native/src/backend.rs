@@ -533,6 +533,9 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     too_deep: Option<V>,
     /// Address of the cancellation flag, in functions with a loop.
     cancel: Option<V>,
+    /// Address of the flag a debugger pauses with, in functions with a loop of
+    /// a program that has one.
+    attention: Option<V>,
     blocks: BTreeMap<Block, ClifBlock>,
     /// Position in reverse postorder; an edge to a smaller one goes back.
     order: BTreeMap<Block, usize>,
@@ -608,6 +611,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             depth: params[1],
             too_deep: None,
             cancel: None,
+            attention: None,
             blocks: BTreeMap::new(),
             order: order.iter().enumerate().map(|(i, &b)| (b, i)).collect(),
             vals: vec![None; f.values.len()],
@@ -1060,6 +1064,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         });
         if back {
             self.cancel = Some(self.constant(PTR, field::CANCEL));
+            if self.program.symbols().is_some() {
+                self.attention = Some(self.constant(PTR, field::ATTENTION));
+            }
         }
         self.open_window();
         let mut at = 0;
@@ -1263,8 +1270,13 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Some(&i) => self.f.insts[i].span,
             None => next.end.as_ref().expect("planned").span,
         };
-        let cancelled = self.cancelled();
-        self.fault_if(cancelled, Why::Cancelled, span);
+        let mut stop = self.cancelled();
+        if let Some(attention) = self.attention {
+            let flags = MemFlagsData::trusted().with_volatile(true);
+            let attention = self.b.ins().load(types::I8, flags, attention, 0);
+            stop = self.b.ins().bor(stop, attention);
+        }
+        self.fault_if(stop, Why::Cancelled, span);
     }
 
     fn cancelled(&mut self) -> V {
@@ -2464,12 +2476,37 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let Some(callee) = callee.filter(|_| self.plan.suits(self.me, target, args)) else {
             return self.around(id, true, |low| low.indirect(inst, target, args, None));
         };
-        let args: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
-        let enters = callee.enters_vm;
+        let typed: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
+        let watched = self.watched(target);
+        let enters = callee.enters_vm || watched.is_some();
         self.around(id, enters, |low| {
-            let val = low.direct(target, &args, &[], inst.span);
-            low.settle(val, inst)
+            let direct = |low: &mut Self| {
+                let val = low.direct(target, &typed, &[], inst.span);
+                low.settle(val, inst)
+            };
+            let Some(watched) = watched else {
+                return direct(low);
+            };
+            let [slow, fast, join] = [(); 3].map(|()| low.b.create_block());
+            low.b.set_cold_block(slow);
+            low.b.ins().brif(watched, slow, &[], fast, &[]);
+            low.b.switch_to_block(slow);
+            let val = low.indirect(inst, target, args, None);
+            low.join(&val, join);
+            low.b.switch_to_block(fast);
+            let val = direct(low);
+            low.join(&val, join);
+            low.joined(inst, join)
         })
+    }
+    /// Whether a debugger looks at a function, which leaves it to the
+    /// interpreter. `None` in a program without one.
+    fn watched(&mut self, target: FnId) -> Option<V> {
+        self.program.symbols()?;
+        let flags = MemFlagsData::trusted().with_readonly(true);
+        let ready = self.constant(PTR, field::READY);
+        let ready = self.b.ins().load(types::I8, flags, ready, target.0 as i32);
+        Some(self.b.ins().icmp_imm_s(IntCC::Equal, ready, 0))
     }
 
     fn method_call(
@@ -2497,7 +2534,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             // The slots are only addressable on an instance that still has
             // exactly the members its class declares.
             let absent = low.constant(PTR, field::ABSENT);
-            let odd = low.b.ins().icmp(IntCC::Equal, ptr, absent);
+            let mut odd = low.b.ins().icmp(IntCC::Equal, ptr, absent);
+            if let Some(watched) = low.watched(target) {
+                odd = low.b.ins().bor(odd, watched);
+            }
             let (fast, miss, join) = (
                 low.b.create_block(),
                 low.b.create_block(),
@@ -2506,10 +2546,6 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             low.b.set_cold_block(miss);
             low.b.ins().brif(odd, miss, &[], fast, &[]);
 
-            let result = match *low.kind(inst.result) {
-                Kind::Val(ty, nullable) => Some((ty, nullable)),
-                _ => None,
-            };
             low.b.switch_to_block(miss);
             let val = slow(low);
             low.join(&val, join);
@@ -2526,21 +2562,22 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let val = low.direct(target, &typed, &extra, inst.span);
             let val = low.settle(val, inst);
             low.join(&val, join);
-
-            low.b.switch_to_block(join);
-            match result {
-                Some((ty, nullable)) => {
-                    let mut regs = Vec::new();
-                    abi(ty, nullable, low.plan, &mut regs);
-                    for t in regs {
-                        low.b.append_block_param(join, t);
-                    }
-                    let regs = low.b.block_params(join).to_vec();
-                    low.build(ty, nullable, &regs)
-                }
-                None => Val::NONE,
-            }
+            low.joined(inst, join)
         })
+    }
+    /// Go on in `join` with the result two ways brought there.
+    fn joined(&mut self, inst: &InstData, join: ClifBlock) -> Val {
+        self.b.switch_to_block(join);
+        let Kind::Val(ty, nullable) = *self.kind(inst.result) else {
+            return Val::NONE;
+        };
+        let mut regs = Vec::new();
+        abi(ty, nullable, self.plan, &mut regs);
+        for t in regs {
+            self.b.append_block_param(join, t);
+        }
+        let regs = self.b.block_params(join).to_vec();
+        self.build(ty, nullable, &regs)
     }
     /// What a method captures besides its instance, most often parameters of the
     /// constructor. Goes to `miss` if there is something else in its place.

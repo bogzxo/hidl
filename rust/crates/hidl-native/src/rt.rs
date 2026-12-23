@@ -70,6 +70,11 @@ pub struct JitContext {
     step_limit: u64,
     /// Frames below the function an outgoing call leads to.
     depth: u64,
+    /// By function, whether compiled code may call it directly. What a debugger
+    /// looks at is interpreted.
+    ready: *const u8,
+    /// Not zero when a debugger wants the machine to pause.
+    attention: *const u8,
     /// Where an [`Exit`] writes its values.
     exit: *mut u64,
     /// The table of [`Bound`] methods.
@@ -120,6 +125,8 @@ pub(crate) mod field {
     pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
     pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
     pub const DEPTH: i32 = offset_of!(JitContext, depth) as i32;
+    pub const READY: i32 = offset_of!(JitContext, ready) as i32;
+    pub const ATTENTION: i32 = offset_of!(JitContext, attention) as i32;
     pub const BOUND: i32 = offset_of!(JitContext, bound) as i32;
     pub const EXIT: i32 = offset_of!(JitContext, exit) as i32;
     pub const WORDS: i32 = offset_of!(JitContext, words) as i32;
@@ -172,8 +179,9 @@ pub(crate) fn object_tag() -> u8 {
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
-/// the constructors, version 8 the math functions of the prelude.
-pub const ABI_VERSION: u32 = 8;
+/// the constructors, version 8 the math functions of the prelude,
+/// version 9 the debugger.
+pub const ABI_VERSION: u32 = 9;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -1000,7 +1008,7 @@ impl NativeCode {
     pub fn out_of_steps(&self, vm: &Vm, id: FnId) -> bool {
         let entry = self.entries.get(id.0 as usize).and_then(Option::as_ref);
         let steps = entry.map_or(0, |(_, entry)| u64::from(entry.steps));
-        steps != 0 && vm.steps().saturating_add(steps) > vm.limits().steps
+        steps != 0 && vm.steps().saturating_add(steps) > vm.step_limit()
     }
 
     pub fn compiled(&self, id: FnId) -> bool {
@@ -1098,7 +1106,9 @@ impl NativeCode {
             known: std::ptr::null(),
             known_mask: 0,
             steps: vm.steps(),
-            step_limit: vm.limits().steps,
+            step_limit: vm.step_limit(),
+            ready: vm.ready_flags().as_ptr().cast(),
+            attention: std::ptr::from_ref(vm.pause_flag()).cast(),
             depth,
             exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
             bound: vm.method_words(BOUND * size_of::<Bound>() / 8).cast(),

@@ -255,8 +255,12 @@ impl Vm {
         for arg in args {
             self.guard(arg, Type::Dynamic)?;
         }
-        self.bindings
-            .dispatch_by_id(&mut self.heap, route, export, args, self.steps)
+        let result = self
+            .bindings
+            .dispatch_by_id(&mut self.heap, route, export, args, self.steps);
+        #[cfg(feature = "debugger")]
+        self.show_output();
+        result
             .map(|v| (v, self.bindings.changes_heap(export)))
             .map_err(|error| Reason::Host { name, route, error })
     }
