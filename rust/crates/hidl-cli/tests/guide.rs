@@ -265,7 +265,11 @@ fn the_reference_is_the_table_of_the_engine() {
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
-    for (name, chapter) in [("2d", "4-game-2d.md"), ("3d", "5-game-3d.md")] {
+    for (name, chapter) in [
+        ("2d", "4-game-2d.md"),
+        ("3d", "5-game-3d.md"),
+        ("rules", "../spec/v1/games.md"),
+    ] {
         let folder = Folder::new(name);
         for fence in fences(chapter) {
             let kind = &fence.kind;

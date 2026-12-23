@@ -574,6 +574,13 @@ fn annotation(
                 {
                     return Ok(Some(Type::Map(kind)));
                 }
+                // Of whatever else, `{}` is a map there and no object.
+                let end = tokens.len().checked_sub(1).and_then(token);
+                if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
+                    && end.is_some_and(|end| end.ends_with('>'))
+                {
+                    return Ok(Some(Type::Map(Element::Any)));
+                }
                 // An instance or a case may be null anyway, so the type says
                 // as much with the mark as without.
                 let nullable = tokens.len() == 2 && token(1) == Some("?");

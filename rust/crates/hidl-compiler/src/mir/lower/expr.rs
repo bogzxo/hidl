@@ -1314,7 +1314,9 @@ impl Body<'_, '_, '_> {
                 }
                 let index = self.expr(n.children[1], Some(Type::Dynamic))?;
                 v = self.emit(Op::Index, &[v, index], Type::Dynamic, n.span)?;
-                if let Type::Map(el) | Type::List(el) = recv_ty {
+                if let Type::Map(el) | Type::List(el) = recv_ty
+                    && el != Element::Any
+                {
                     self.present.insert(v, el.ty());
                 }
                 continue;

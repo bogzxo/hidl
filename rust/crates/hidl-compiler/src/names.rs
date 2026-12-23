@@ -38,6 +38,13 @@ pub(crate) fn declaration(kind: N) -> bool {
     )
 }
 
+pub(crate) fn is_type(kind: N) -> bool {
+    matches!(
+        kind,
+        N::Class | N::Interface | N::Enum | N::Union | N::Shape | N::TypeParameter
+    )
+}
+
 pub(crate) fn variable(kind: N) -> bool {
     matches!(kind, N::Let | N::Var | N::Const)
 }
@@ -97,6 +104,7 @@ pub(crate) fn globals(
                 exported,
                 captured: false,
                 per_iteration: false,
+                is_type: is_type(node.kind),
             });
         }
     }

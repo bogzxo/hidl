@@ -384,6 +384,10 @@ impl Vm {
                 .cloned()
                 .unwrap_or(Value::Null));
         }
+        // `object["name"] = 1` can be written, so it can be read as well.
+        if !reverse && let (Value::Object(h), Value::Text(name)) = (v, key) {
+            return Ok(self.heap.object(*h)?.get(name.as_str()).cloned().unwrap_or(Value::Null));
+        }
         let Value::Int(i) = *key else {
             return Err(Reason::Invalid);
         };

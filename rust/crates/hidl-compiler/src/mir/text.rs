@@ -371,7 +371,8 @@ fn parse_type(s: &str) -> Option<Type> {
             .map(Type::List);
     }
     if let Some(name) = s.strip_prefix("map.") {
-        return element(name).map(Type::Map);
+        let any = || (name == "dynamic").then_some(Element::Any);
+        return element(name).or_else(any).map(Type::Map);
     }
     if let Some(name) = s.strip_prefix("buf.") {
         return element(name).map(Type::Buffer);

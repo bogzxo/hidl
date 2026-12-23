@@ -57,6 +57,10 @@ impl Vm {
         if self.has_contract(v, expected) {
             return Ok(());
         }
+        // Every map is one of anything, and keeps what else it promised.
+        if expected == Type::Map(Element::Any) && matches!(v, Value::Map(_)) {
+            return Ok(());
+        }
         match (v, expected) {
             (Value::Map(h), Type::Map(e)) => {
                 for (_, item) in self.heap.map(*h)?.iter() {
