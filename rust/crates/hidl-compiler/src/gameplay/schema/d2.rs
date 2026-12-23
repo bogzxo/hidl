@@ -183,7 +183,6 @@ pub static D2: EngineSchema = EngineSchema {
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
                 field("asset", "asset", "\"\"", "The `.tmx` file."),
-                read_only("path", "text", "The file of the map that is loaded."),
                 field("origin", "vec2", "(0, 0)", "Moves the map, seen from the entity."),
                 field("opacity", "float", "1", "`0` is clear."),
                 field("snap_parallax", "bool", "false", "Moves layers with parallax by whole units only."),

@@ -542,6 +542,9 @@ impl Walk<'_, '_> {
             && let Some(t) = SPATIAL.iter().find(|&&t| t == name)
         {
             Access::Builtin(t)
+        } else if name == "vec" && self.file.source[site.span.end..].starts_with('(') {
+            // The parser has said how that is written.
+            return;
         } else {
             let candidates = self
                 .scopes
