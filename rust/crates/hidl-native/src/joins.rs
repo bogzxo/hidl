@@ -47,9 +47,10 @@ impl Join {
 
 /// Most ways into one function.
 const MOST: usize = 8;
-/// Instructions between two waits that are worth a way in. A call counts for
+/// Instructions between two waits that are worth a way in. Going there and back
+/// costs about as much as these take in the interpreter. A call counts for
 /// several, because it is cheaper from compiled code.
-const WORTH: usize = 40;
+const WORTH: usize = 4;
 const CALL: usize = 12;
 
 /// Where a function that hands its frame over goes on. `waits` says of a call

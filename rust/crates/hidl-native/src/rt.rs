@@ -1681,26 +1681,27 @@ pub(crate) unsafe extern "C" fn hidl_rt_exit(cx: *mut JitContext, exit: u32, ste
         }
     }
     let passed = cx.passed.take();
-    let words = vm.exit_words(layouts.exit_words).to_vec();
-    let mut at = 0;
-    let mut values = Vec::with_capacity(exit.values.len());
-    for (register, kept, loose) in &exit.values {
-        if *kept == Kept::Passed {
-            values.extend(passed.clone().map(|v| (*register, v)));
-            continue;
-        }
-        let v = kept_value(vm, layouts, kept, &words, &mut at).unwrap_or_else(|reason| {
-            // Only a full heap gets here.
-            vm.leave_with(reason);
-            Value::Null
-        });
-        values.push((*register, if *loose { one_nan(v) } else { v }));
-    }
     // SAFETY: the code of the running call.
     if unsafe { &*cx.code }.counts {
         vm.leave_block(exit.function, exit.pc);
     }
-    vm.leave_frame(exit.function, exit.pc, values);
+    vm.leave_frame(exit.function, exit.pc, |vm, words, registers| {
+        let mut at = 0;
+        for (register, kept, loose) in &exit.values {
+            let v = if *kept == Kept::Passed {
+                let Some(v) = passed.clone() else { continue };
+                v
+            } else {
+                let v = kept_value(vm, layouts, kept, words, &mut at);
+                // Only a full heap gets there.
+                v.unwrap_or_else(|reason| {
+                    vm.leave_with(reason);
+                    Value::Null
+                })
+            };
+            registers[*register as usize] = if *loose { one_nan(v) } else { v };
+        }
+    });
     1
 }
 /// The value with every NaN as the interpreter has it.

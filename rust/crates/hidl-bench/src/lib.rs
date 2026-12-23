@@ -312,6 +312,12 @@ static COUNTING: AtomicBool = AtomicBool::new(false);
 pub fn count_lines() {
     COUNTING.store(true, Ordering::Relaxed);
 }
+static ONLY_COMPILED: AtomicBool = AtomicBool::new(false);
+/// Measure what the JIT makes and nothing else, for a profiler. The other
+/// machines run once, to compare what comes out.
+pub fn only_compiled() {
+    ONLY_COMPILED.store(true, Ordering::Relaxed);
+}
 fn compiled(program: &Rc<Program>) -> JitModule {
     let made = match COUNTING.load(Ordering::Relaxed) {
         true => JitModule::compile_counting(program.clone()),
@@ -473,6 +479,18 @@ where
         );
     }
 
+    if ONLY_COMPILED.load(Ordering::Relaxed)
+        && let (Some(f1), Some(v1)) = (&mut run_t1, &mut t1_ns)
+    {
+        for _ in 0..n {
+            sample(f1, v1);
+        }
+        t0_ns.push(0.0);
+        t2s_ns = None;
+        r1_ns.push(0.0);
+        sample(&mut run_r2, &mut r2_ns);
+    }
+    let n = if r2_ns.is_empty() { n } else { 0 };
     for _ in 0..n {
         let d0 = sample(&mut run_t0, &mut t0_ns);
 

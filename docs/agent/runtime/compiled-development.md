@@ -339,8 +339,9 @@ calls it.
   registers, and where a value may come from before the way in or from the last
   round, the block gets a parameter for it. Instructions, homes and counts are
   those of the original. The VM looks for a way when it goes on after a wait and
-  at every loop edge. There is none for less than about 40 instructions without
-  a loop, because going there and back costs about 300 ns. A way that keeps
+  at every loop edge. There is none for less than four instructions without a
+  loop and without a call, because the interpreter has done those before compiled
+  code is reached. Going there and back allocates nothing. A way that keeps
   handing the frame back at once is left out for a while. A frame with a
   breakpoint or one that is stepped through takes no way back.
 
