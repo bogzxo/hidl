@@ -29,7 +29,7 @@ use hidl_compiler::mir::{
 };
 use hidl_compiler::{Program, Site, bytecode::Reg};
 use hidl_runtime::{
-    Cell, Closure, Handle, Known, Object, RECORD_TAG, Text, Value, Vm,
+    Cell, Closure, Handle, Known, Object, RECORD_TAG, SharedCase, Text, Value, Vm,
     vm::{
         Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
         hooks::HookCalls, spatial::reference,
@@ -66,6 +66,8 @@ pub struct JitContext {
     /// The heap's table of [`Known`] slots and the mask of its byte offsets.
     known: *const Known,
     known_mask: u64,
+    /// The cases without payload by tag, see [`Vm::shared_cases`].
+    cases: *const SharedCase,
     /// Instructions run so far, counted like the VM does, and how many may.
     /// Release has no limit and counts little.
     steps: u64,
@@ -112,12 +114,15 @@ impl JitContext {
     fn charge(&self, vm: &mut Vm) {
         vm.charge(FnId((self.at >> 32) as u32), Inst(self.at as u32));
     }
-    /// Note where the table of known slots is. The heap may have replaced it
-    /// whenever anything but compiled code and its helpers ran.
+    /// Note where the table of known slots and that of the shared cases are.
+    /// Both may be other ones whenever anything but compiled code and its
+    /// helpers ran.
     fn find_known(&mut self) {
         // SAFETY: `vm` is the machine this call runs on, which nothing else
         // uses while compiled code or one of its helpers has control.
-        let (known, mask) = unsafe { &mut *self.vm }.heap_mut().known_slots();
+        let vm = unsafe { &mut *self.vm };
+        self.cases = vm.shared_cases();
+        let (known, mask) = vm.heap_mut().known_slots();
         self.known = known;
         self.known_mask = (mask * size_of::<Known>()) as u64;
     }
@@ -133,6 +138,7 @@ pub(crate) mod field {
     pub const EPOCH: i32 = offset_of!(JitContext, epoch) as i32;
     pub const KNOWN: i32 = offset_of!(JitContext, known) as i32;
     pub const KNOWN_MASK: i32 = offset_of!(JitContext, known_mask) as i32;
+    pub const CASES: i32 = offset_of!(JitContext, cases) as i32;
     pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
     pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
     pub const DEPTH: i32 = offset_of!(JitContext, depth) as i32;
@@ -193,8 +199,8 @@ pub(crate) fn object_tag() -> u8 {
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
-/// version 9 the debugger, version 10 the counts.
-pub const ABI_VERSION: u32 = 12;
+/// version 9 the debugger, version 10 the counts, version 13 the shared cases.
+pub const ABI_VERSION: u32 = 13;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -1250,6 +1256,7 @@ impl NativeCode {
             epoch: vm.next_epoch(),
             known: std::ptr::null(),
             known_mask: 0,
+            cases: std::ptr::null(),
             steps: vm.steps(),
             step_limit: vm.step_limit(),
             ready: vm.ready_flags().as_ptr().cast(),
@@ -1396,14 +1403,14 @@ impl Layouts {
     }
 
     /// Have compiled code find a value of this type itself the next time, if it
-    /// is a case without payload.
+    /// is a case of an enum. Its words were just read, so it holds what the
+    /// case declares.
     fn learn(&self, vm: &Vm, v: &Value, ty: Ty) {
         if let (Ty::Enum(_), &Value::Object(h)) = (ty, v)
             && let Ok(fields) = vm.heap().object(h)
-            && fields.slots().is_empty()
             && let Some(tag) = fields.variant_tag()
         {
-            vm.heap().learn_sealed(h, tag, std::ptr::null());
+            vm.heap().learn_sealed(h, tag, fields.slots().as_ptr());
         }
     }
 
@@ -2231,21 +2238,6 @@ pub(crate) unsafe extern "C" fn hidl_rt_store_slot(
     let Some(ty) = layouts.classes[class as usize].fields[slot as usize] else {
         return raise(cx, Reason::Invalid);
     };
-    // Cases are immutable and compare by content, so storing the payload-less
-    // case a slot already holds changes nothing a script can see.
-    if let (Ty::Enum(id), &Value::Object(h)) = (ty, &target)
-        && let Some(plan) = layouts.enums[id as usize].as_ref()
-        && plan
-            .variants
-            .iter()
-            .any(|v| u64::from(v.tag) == cx.words[0] && v.payload.is_empty())
-        && let Ok(fields) = vm.heap().object(h)
-        && let Some((_, Value::Object(old))) = fields.slots().get(slot as usize)
-        && fields.variant_tag() == Some(CLASS_TAG | class)
-        && vm.heap().variant_tag(*old).map(u64::from) == Some(cx.words[0])
-    {
-        return 0;
-    }
     if let &Value::Object(h) = &target
         && in_box(ty)
         && let Some(slots) =
@@ -2256,9 +2248,14 @@ pub(crate) unsafe extern "C" fn hidl_rt_store_slot(
         return 0;
     }
     let words = cx.words;
-    let stored = layouts
-        .read(vm, ty, &words, &mut 0)
-        .and_then(|v| vm.write_slot(&target, class, slot as u16, v));
+    let count = layouts.classes[class as usize].slots;
+    let stored = layouts.read(vm, ty, &words, &mut 0).and_then(|v| {
+        let put = match target {
+            Value::Object(h) => vm.replace_slot(h, CLASS_TAG | class, count, slot as u16, v),
+            _ => Err(v),
+        };
+        put.or_else(|v| vm.write_slot(&target, class, slot as u16, v))
+    });
     match stored {
         Ok(()) => 0,
         Err(reason) => raise(cx, reason),

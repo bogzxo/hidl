@@ -117,6 +117,10 @@ impl Vm {
         vm.contracts = self.contracts.clone();
         vm.functions[..self.functions.len()].clone_from_slice(&self.functions);
         vm.globals[..self.globals.len()].clone_from_slice(&self.globals);
+        // First of all, because what follows checks types and makes objects,
+        // both with the numbers of the new program.
+        vm.retag(&self.program)?;
+        vm.heap.state.cases.clear();
         let hook = change.file.and_then(|file| {
             let path = &self.program.mir().files[Source(file as u32)].path;
             Some((vm.program.lookup(path, "on_reload")?, file))
@@ -164,7 +168,6 @@ impl Vm {
                 .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
         );
         let live = self.heap.reload_marks(roots)?;
-        vm.retag(&self.program)?;
         vm.heap.known.forget_all();
         let slab = &self.heap.state.slabs.objects;
         for index in 0..slab.len {

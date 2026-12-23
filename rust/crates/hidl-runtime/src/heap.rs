@@ -116,6 +116,27 @@ pub(crate) struct Slabs {
     pub tasks: Slab<TaskHandleData>,
 }
 
+/// The object that stands for a case without payload wherever a script uses it.
+/// Compiled code reads this.
+#[doc(hidden)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SharedCase {
+    /// Slot and generation of its handle, or zero before the first use.
+    pub key: u64,
+    /// The branch of the handle.
+    pub branch: u64,
+}
+impl SharedCase {
+    #[inline]
+    pub(crate) fn handle(&self) -> Handle<Object> {
+        Handle::from_bits(self.key, self.branch as u32)
+    }
+    pub(crate) fn value(&self) -> Option<Value> {
+        (self.key != 0).then(|| Value::Object(self.handle()))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct State {
     pub table: Table,
@@ -137,6 +158,9 @@ pub(crate) struct State {
     pub gc_marks: Vec<bool>,
     pub gc_sweep_cursor: usize,
     pub compact_threshold: f32,
+    /// By tag, the one object of each case without payload. They are kept for as
+    /// long as the program runs, so compiled code may write one anywhere.
+    pub cases: Vec<SharedCase>,
 }
 
 /// Single-threaded script world. All reference stores pass through this API.
@@ -144,6 +168,9 @@ pub struct Heap {
     // Empty allocation only. No values, semantic state, or snapshot data.
     #[cfg(feature = "vm")]
     spare_lists: Vec<Vec<Value>>,
+    /// The same for a few longer ones, which loops over lists ask for.
+    #[cfg(feature = "vm")]
+    spare_long: Vec<Vec<Value>>,
     // Host-only addresses for compiled code, rebuilt on demand.
     pub(crate) known: KnownSlots,
     /// Names of literals in the script, by where the literal is, with the branch
@@ -183,6 +210,13 @@ pub struct Heap {
 
 /// Pending script output a host has not drained yet, at most.
 pub const OUTPUT_LIMIT: usize = 1 << 20;
+
+/// Up to this capacity the buffer of a list is kept for the next one.
+#[cfg(feature = "vm")]
+const SHORT_LIST: usize = 8;
+/// How many longer buffers are kept, and up to which capacity.
+#[cfg(feature = "vm")]
+const LONG_LISTS: (usize, usize) = (4, 4096);
 
 fn values_bytes(values: &[Value]) -> Result<usize, Trap> {
     values.iter().try_fold(size_of_val(values), |size, value| {
@@ -350,6 +384,8 @@ impl Heap {
             managed: false,
             #[cfg(feature = "vm")]
             spare_lists: vec![],
+            #[cfg(feature = "vm")]
+            spare_long: vec![],
             branch: world,
             cells_set: 0,
             state: State {
@@ -369,6 +405,7 @@ impl Heap {
                 gc_phase: crate::gc::GcPhase::Idle,
                 gc_step_budget: crate::gc::DEFAULT_OLD_GC_BUDGET,
                 gc_worklist: Vec::new(),
+                cases: Vec::new(),
                 gc_marks: Vec::new(),
                 gc_sweep_cursor: 0,
                 compact_threshold: 0.5,
@@ -944,6 +981,20 @@ impl Heap {
         self.known.table(self.state.table.slots.len())
     }
 
+    /// Use this object for its case from now on, and keep it.
+    #[cfg(feature = "vm")]
+    pub(crate) fn share_case(&mut self, tag: u32, case: Handle<Object>) {
+        let (key, branch) = case.to_bits();
+        self.state.cases[tag as usize] = SharedCase {
+            key,
+            branch: branch.into(),
+        };
+        // A collection that is on its way asked for the roots before.
+        if let Some(mark) = self.state.gc_marks.get_mut(case.key.slot as usize) {
+            *mark = true;
+        }
+    }
+
     /// Allocate a sealed record in one step.
     #[cfg(feature = "vm")]
     pub(crate) fn alloc_sealed(
@@ -1082,6 +1133,43 @@ impl Heap {
             bytes = bytes.checked_add(item.extra()).ok_or(Trap::HeapLimit)?;
             values.push(item);
         }
+        self.allocate(Kind::List, |s| &mut s.lists, values, bytes)
+    }
+
+    /// A list with the elements another one has now.
+    #[cfg(feature = "vm")]
+    pub(crate) fn list_copy(&mut self, handle: Handle<List>) -> Result<Handle<List>, Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        let items = &self.state.slabs.lists[row].data;
+        let spare = if items.len() > SHORT_LIST {
+            &mut self.spare_long
+        } else {
+            &mut self.spare_lists
+        };
+        let mut values = spare.pop().unwrap_or_default();
+        values.try_reserve_exact(items.len())?;
+        // One walk for all three, with a short way for what lists mostly hold.
+        let table = &self.state.table;
+        let (mut stale, mut extra) = (false, 0usize);
+        values.extend(items.iter().map(|item| match item {
+            Value::Object(h) => {
+                stale |= table.lookup(Kind::Object, h.key).is_err();
+                Value::Object(*h)
+            }
+            Value::Int(v) => Value::Int(*v),
+            Value::F32(v) => Value::F32(*v),
+            _ => {
+                stale |= self.validate(item).is_err();
+                extra = extra.saturating_add(item.extra());
+                item.clone()
+            }
+        }));
+        if stale {
+            return Err(Trap::StaleHandle);
+        }
+        let bytes = size_of_val(items.as_slice())
+            .checked_add(extra)
+            .ok_or(Trap::HeapLimit)?;
         self.allocate(Kind::List, |s| &mut s.lists, values, bytes)
     }
 
@@ -1322,13 +1410,17 @@ impl Heap {
         self.state.remembered_bits.clear();
         self.state.gc_phase = crate::gc::GcPhase::Idle;
         self.state.gc_worklist.clear();
+        self.state.cases.clear();
         self.state.gc_marks.clear();
         self.state.gc_sweep_cursor = 0;
         self.output.clear();
         self.output_dropped = 0;
         self.alloc_counts_by_line.clear();
         #[cfg(feature = "vm")]
-        self.spare_lists.clear();
+        {
+            self.spare_lists.clear();
+            self.spare_long.clear();
+        }
     }
 
     /// Reclaim a row without tracing. Only a host or collector may do this.
@@ -1373,17 +1465,30 @@ impl Heap {
             }
             Kind::Map => table.remove(&mut slabs.maps, row),
             Kind::List => {
-                #[cfg(feature = "vm")]
+                let values = &mut slabs.lists[row].data;
+                if bytes == size_of::<Row<Vec<Value>>>() + size_of_val(values.as_slice()) {
+                    // No element owns anything, so there is nothing to drop.
+                    values.drain(..).for_each(std::mem::forget);
+                }
                 // Reuse a bounded batch of short literal buffers between
                 // sweeps. The largest batch holds at most 1/16 of the cap
                 // in element storage, even right after a high-survival pass.
-                if (1..=8).contains(&slabs.lists[row].data.capacity())
-                    && self.spare_lists.len() < (self.state.limit / 2048).min(32768)
-                    && self.spare_lists.try_reserve(1).is_ok()
+                #[cfg(feature = "vm")]
                 {
-                    let values = &mut slabs.lists[row].data;
-                    values.clear();
-                    self.spare_lists.push(std::mem::take(values));
+                    let capacity = values.capacity();
+                    let (spare, most) = if capacity <= SHORT_LIST {
+                        let most = (self.state.limit / 2048).min(32768);
+                        (&mut self.spare_lists, most)
+                    } else {
+                        (&mut self.spare_long, LONG_LISTS.0)
+                    };
+                    if (1..=LONG_LISTS.1).contains(&capacity)
+                        && spare.len() < most
+                        && spare.try_reserve(1).is_ok()
+                    {
+                        values.clear();
+                        spare.push(std::mem::take(values));
+                    }
                 }
                 table.remove(&mut slabs.lists, row)
             }

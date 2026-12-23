@@ -127,8 +127,7 @@ impl Vm {
         let &Value::List(h) = list else {
             return Err(Reason::Invalid);
         };
-        let items = self.heap.list(h)?.to_vec();
-        let h = self.heap.list_from(items)?;
+        let h = self.heap.list_copy(h)?;
         Ok(self.sign(h, el))
     }
     pub(super) fn list_len(&self, list: &Value) -> Result<i64> {

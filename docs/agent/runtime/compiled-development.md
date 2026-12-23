@@ -232,9 +232,20 @@ and a battle of rounds. They showed what was missing:
 Open, in the order of what they would bring:
 
 - `push` and `pop` go through a helper, which is most of the path search.
-- A case with fields is copied through a helper at every read.
+- Writing a case with fields makes a new object, which is a third of the battle.
+- In development a `for` over a list walks a copy of it, because a reload may
+  replace what the loop calls. That is a sixth of the enemies.
 - A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
   by the interpreter.
+
+A case of an enum without fields exists once per heap (`SharedCase`,
+`Heap::share_case`), so compiled code stores its handle without a call. The
+handles belong to the heap's state: a rewind takes them along, a collection
+keeps them, and a reload that renumbers the cases makes new ones. No line is
+billed for the one allocation. A case with fields is read in place through the
+table of known objects, one branch per case, and compiled code may copy it where
+the interpreter shares it. So two cases are compared by what they hold, never by
+which object they are.
 
 The host only copies what somebody touched. `Heap::written` gives the number
 of the last write to an object. If it is still the one the host saw last, no

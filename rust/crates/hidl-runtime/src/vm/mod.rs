@@ -416,6 +416,7 @@ impl Vm {
         self.literals = Self::literals(&program);
         self.initializer_bits = Self::initializer_bits(&program);
         self.variant_names.clear();
+        self.heap.state.cases.clear();
         self.field_positions = vec![0; program.member_sites()].into_boxed_slice();
         self.field_ic = vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice();
         self.program = program;
