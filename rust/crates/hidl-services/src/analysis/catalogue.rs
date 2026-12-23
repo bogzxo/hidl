@@ -32,10 +32,6 @@ pub(super) enum CatalogueContext {
     },
     /// IS7: motion string inside `input: "23|"`.
     Motion,
-    /// IS8: typed reference after `ref `.
-    Reference {
-        qualifier: Option<String>,
-    },
     /// IS9: style reference after `:` on a layout component header.
     Style,
     /// IS17: annotation after `@`.
@@ -50,8 +46,6 @@ pub(super) enum CatalogueContext {
     },
     /// IS20: capability entry inside `uses: [...]`.
     Capability,
-    /// IS21: golden test name inside `matches golden "..."`.
-    Golden,
     /// IS22: Git tag or branch inside `at("...", ...)`.
     GitRef,
     /// IS23: binding contract entry inside `expects { ... }`.
@@ -249,7 +243,7 @@ impl Analysis {
         let before_caret = &text[..byte];
         let before_prefix = &text[..start];
 
-        // Inside string literal: IS5 (asset), IS7 (motion), IS21 (golden), IS22 (at/git ref).
+        // Inside string literal: IS5 (asset), IS7 (motion), IS22 (at/git ref).
         let tok_idx = ast.tokens.partition_point(|t| t.span.end < byte);
         if let Some(t) = ast.tokens.get(tok_idx)
             && t.span.start < byte
@@ -264,9 +258,6 @@ impl Analysis {
             }
             if before_str.ends_with("at(") {
                 return CatalogueContext::GitRef;
-            }
-            if before_str.ends_with("matches golden") || before_str.ends_with("golden") {
-                return CatalogueContext::Golden;
             }
             if expected == Some("motion") || field_key == Some("input") {
                 return CatalogueContext::Motion;
@@ -331,21 +322,6 @@ impl Analysis {
             return CatalogueContext::Event {
                 component_kind: field_owner.map(str::to_owned),
             };
-        }
-
-        // IS8: `ref |` or `ref moves.|`.
-        if trimmed.ends_with(" ref") || trimmed.ends_with(":ref") || trimmed == "ref" {
-            return CatalogueContext::Reference { qualifier: None };
-        }
-        if let Some(ref_pos) = trimmed.rfind("ref ") {
-            let tail = trimmed[ref_pos + 4..].trim();
-            if !tail.contains([';', ',', '}', ')', '\n'])
-                && let Some(qual) = tail.strip_suffix('.')
-            {
-                return CatalogueContext::Reference {
-                    qualifier: Some(qual.trim().to_owned()),
-                };
-            }
         }
 
         // IS20: `uses: [|]` capability list.
@@ -543,28 +519,6 @@ impl Analysis {
                 }
                 return;
             }
-            // IS8: Typed references (`ref ...`)
-            CatalogueContext::Reference { qualifier } => {
-                if let Some(qual) = qualifier {
-                    for mv in &ws_index.moves {
-                        if qual == "moves" || qual.ends_with(".moves") {
-                            let mut c = Candidate::new(mv.name.clone());
-                            c.kind = CompletionKind::Reference;
-                            c.detail = Some("Move".into());
-                            c.catalogue_id = Some("IS8");
-                            out.push(c);
-                        }
-                    }
-                }
-                for (name, (src_path, _, kind)) in &ws_index.unimported {
-                    let mut c = Candidate::new(name.clone());
-                    c.kind = CompletionKind::Reference;
-                    c.detail = Some(format!("{kind:?} in {src_path}"));
-                    c.catalogue_id = Some("IS8");
-                    out.push(c);
-                }
-                return;
-            }
             // IS9: Styles after `:`
             CatalogueContext::Style => {
                 for (name, props) in &ws_index.styles {
@@ -669,17 +623,6 @@ impl Analysis {
                     c.documentation = Some(doc.to_owned());
                     c.detail = Some("capability".into());
                     c.catalogue_id = Some("IS20");
-                    out.push(c);
-                }
-                return;
-            }
-            // IS21: Golden test names
-            CatalogueContext::Golden => {
-                for name in &knowledge.golden_tests {
-                    let mut c = Candidate::new(name.clone());
-                    c.kind = CompletionKind::Value;
-                    c.detail = Some("golden test".into());
-                    c.catalogue_id = Some("IS21");
                     out.push(c);
                 }
                 return;

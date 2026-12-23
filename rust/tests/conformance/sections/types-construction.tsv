@@ -1,6 +1,0 @@
-types.md	Construction algorithm
-id	phase	code	anchor	floor	needs	observations	source
-moves	pass	-	-	parse	1.5,1.8,2.5,6.1	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
-settings	pass	-	-	parse	1.5,2.5,2.6	effective.contrast=int:3|effective.owner=text:dev	@
-misspelled	check	T003	cancle	resolve	1.5	suggest=cancel	@
-table_width	check	T008	| 1 |	resolve	1.5	columns=2	@

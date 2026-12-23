@@ -1,7 +1,7 @@
 //! External and workspace-derived knowledge sources for HIDL completions and editor features (WP-3.8).
 //!
 //! Supplies C7 host binding metadata (`effect`/`engine`), localisation tables, asset indices,
-//! theme colours, move frame timings, golden test names, Git refs, and binding contracts.
+//! theme colours, move frame timings, Git refs, and binding contracts.
 use std::collections::BTreeMap;
 
 /// Whether a host binding is an effect (recorded on replay) or an engine call (I3).
@@ -82,7 +82,6 @@ pub struct Knowledge {
     pub locales: BTreeMap<String, LocaleEntry>,
     pub assets: Vec<AssetEntry>,
     pub theme_colors: Vec<ThemeColor>,
-    pub golden_tests: Vec<String>,
     pub git_refs: Vec<String>,
     pub component_kinds: Vec<ComponentKindMeta>,
     /// Runtime telemetry from a live debug session or recording (WP-5.6, IS25, F7).

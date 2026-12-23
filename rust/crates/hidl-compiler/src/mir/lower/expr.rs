@@ -42,8 +42,7 @@ impl Body<'_, '_, '_> {
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
             (t, Type::Dynamic) if t.public() => Op::Box,
-            (a, b) if a.spatial() || b.spatial() => return self.not_a(b, a, s),
-            _ => return Err("incompatible types"),
+            (from, want) => return self.not_a(want, from, s),
         };
         self.emit(op, &[v], ty, s)
     }
@@ -1392,12 +1391,6 @@ impl Body<'_, '_, '_> {
                     return Err("with requires a record");
                 };
                 self.overlay(shape, Some(original), c[1], s)?
-            }
-            N::Construction | N::Object
-                if self.cx.shapes.spreads.contains_key(&(self.index, id)) =>
-            {
-                let shape = self.cx.shapes.spreads[&(self.index, id)];
-                self.overlay(shape as u32, None, *c.last().ok_or("missing body")?, s)?
             }
             N::Construction | N::Object | N::Row
                 if self.cx.shapes.constructions.contains_key(&(self.index, id)) =>

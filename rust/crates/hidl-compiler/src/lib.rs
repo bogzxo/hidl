@@ -1,4 +1,5 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
+mod absent;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
 pub mod build;
 pub mod bytecode;
@@ -16,7 +17,6 @@ mod names;
 mod nulls;
 mod scopes;
 pub use scopes::FileScope;
-pub mod oop;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
 pub mod packages;
 pub mod perf;

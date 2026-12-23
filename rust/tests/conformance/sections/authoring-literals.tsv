@@ -1,6 +1,0 @@
-authoring.md	Literal contexts
-id	phase	code	anchor	floor	needs	observations	source
-theme	pass	-	-	parse	1.5,2.5,2.6,6.1	width=int:764|xy=sequence:1,2|rgb=sequence:169/255,155/255,1|fill.offsets=sequence:0%,100%	@
-units	pass	-	-	resolve	2.5,6.1	equal=bool:true|measures=sequence:12px,50%,2em,10pt,90deg,12fr,0.2ms,1s	@
-unit_mix	check	T004	12fr + 1s	resolve	6.1	-	@
-bad_motion	check	T005	"0P"	parse	6.1,F32	invalid=0	@

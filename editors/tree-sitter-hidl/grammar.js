@@ -94,7 +94,7 @@ module.exports = grammar({
       ),
 
     visibility: ($) => choice("public", "internal", "private"),
-    class_modifier: ($) => choice("open", "abstract", "override", "static"),
+    class_modifier: ($) => choice("open", "abstract", "override"),
 
     struct_decl: ($) =>
       seq(
@@ -212,7 +212,6 @@ module.exports = grammar({
     binding_decl: ($) =>
       seq(
         optional($.visibility),
-        optional("static"),
         choice("let", "var", "const"),
         field("name", $.identifier),
         optional(seq(":", $.type_ref)),
@@ -375,7 +374,7 @@ module.exports = grammar({
       ),
 
     unary_expression: ($) =>
-      prec.right(4, seq(choice("!", "-", "ref"), $.expression)),
+      prec.right(4, seq(choice("!", "-"), $.expression)),
 
     call_expression: ($) =>
       prec.left(

@@ -140,8 +140,6 @@ impl Context<'_, '_> {
     }
 
     fn register_classes_and_enums(&mut self) -> Result<()> {
-        let oop_meta = crate::oop::analyze(self.res);
-
         // Pass 1: register class and enum shells so cross-references resolve in `annotation`.
         for (file_idx, file) in self.res.files.iter().enumerate() {
             let nodes = &file.ast.nodes;
@@ -153,10 +151,8 @@ impl Context<'_, '_> {
                 match n.kind {
                     N::Class => {
                         let cid = self.module.classes.len() as u32;
-                        let sealed = oop_meta
-                            .classes
-                            .get(name)
-                            .is_none_or(|c| c.modifier == crate::oop::ClassModifier::Sealed);
+                        let can_be_built_on = ["open", "abstract"];
+                        let sealed = !can_be_built_on.iter().any(|w| crate::absent::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
@@ -865,7 +861,7 @@ impl Context<'_, '_> {
         let captures: Vec<_> = frame
             .captures
             .iter()
-            .filter(|c| self.class_member(c.origin).is_none())
+            .filter(|c| !self.needs_no_cell(c.origin))
             .collect();
         for capture in &captures {
             let cell = *self
@@ -1270,7 +1266,7 @@ impl Body<'_, '_, '_> {
         let target = self.cx.owners[&(self.index, id)];
         let mut args = Args::new();
         for c in &self.cx.res.frames[target.0 as usize].captures {
-            if self.cx.class_member(c.origin).is_some() {
+            if self.cx.needs_no_cell(c.origin) {
                 continue;
             }
             let Some(Place::Cell(v)) = self.locals.get(&c.origin) else {

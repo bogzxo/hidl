@@ -1,0 +1,116 @@
+//! What isn't in the language yet says so, once, where it stands, in every typing mode.
+use hidl_compiler::{Module, Profile, TypingMode, compile_report};
+
+fn errors(source: &str, mode: TypingMode) -> Vec<(&'static str, String, String)> {
+    let output = compile_report(&[Module { path: "t.hor", source }], Profile::Debug, mode);
+    let errors = output.diagnostics.into_iter().filter(|d| d.severity.is_error());
+    errors.map(|d| (d.code, d.site.span.text(source).unwrap().to_owned(), d.message)).collect()
+}
+
+/// The only error of `source` is at `place` and says `says`.
+fn says(source: &str, place: &str, says: &str) {
+    for mode in [TypingMode::Loose, TypingMode::Checked] {
+        let found = errors(source, mode);
+        let [(_, at, message)] = &found[..] else { panic!("{source}\n{found:?}") };
+        assert_eq!(at, place, "{source}");
+        assert!(message.contains(says), "{message}");
+    }
+}
+
+#[test]
+fn what_a_base_class_has_is_missed_where_the_class_begins() {
+    let base = "open class Enemy { public: var health: int = 3; func hurt(): int => 1; event died(); } class Bat: Enemy { public: ";
+    // Called, read without `this`, read by nobody, and through a value of unknown type.
+    for rest in [
+        "} func main() { println(Bat().hurt()); }",
+        "func left(): int => health; } func main() { println(Bat().left()); }",
+        "}",
+        "} func strike(it_is) { it_is.hurt(); }",
+    ] {
+        says(&format!("{base}{rest}"), "Enemy", "Bat doesn't get 'died', 'health' and 'hurt' from Enemy.");
+    }
+    let through = "open class A { func a(): int => 1; } abstract class B: A { func a(): int => 2; abstract func b(); } class C: B { func b() { } }";
+    says(through, "B", "C doesn't get 'a' from B");
+    let with_body = "interface Named { func name(): text => \"?\"; } class Bat: Named { }";
+    says(with_body, "Named", "Bat doesn't get 'name' from Named");
+}
+
+#[test]
+fn a_class_has_what_its_interface_asks_for() {
+    let source = "interface Named { func name(): text; } class Bat: Named { }";
+    says(source, "Named", "Named asks for 'name', which Bat doesn't have.");
+    let source = "interface Named { func name(): text; } abstract class Beast: Named { } class Bat: Beast { func name(): text => \"bat\"; }";
+    assert_eq!(errors(source, TypingMode::Strict), []);
+}
+
+#[test]
+fn a_class_in_the_place_of_the_one_it_builds_on() {
+    let source = "abstract class Shape { abstract func area(): float; } class Square: Shape { override func area(): float => 4.0; } func f(s: Shape): float => s.area(); func main() { f(Square()); }";
+    says(source, "Square()", "Expected Shape, found Square. One class in the place of another isn't there yet.");
+}
+
+#[test]
+fn default_values_methods_of_structs_computed_members_and_in() {
+    let default = "Default values for the parameters of a function aren't there yet.";
+    says("func f(a: int, b: int = 2): int => a - b;", "2", default);
+    says("class A { public: func f(b: int = 2): int => b; }", "2", default);
+    says("let f = (b: int = 2) => b;", "2", default);
+    says("struct A { x: int, func twice(): int => 1 }", "twice", "Methods on a struct aren't there yet.");
+    says("struct A { x: int, twice => this.x * 2 }", "twice", "Write a function that takes the struct.");
+    let class = "class A { var x: int = 1; public: twice => x * 2; func more(): int => twice + 1; }";
+    says(class, "twice", "Write a function, `func twice() => …`.");
+    for all in ["[1, 2]", "new { a: 1 }", "\"abc\"", "0..4"] {
+        says(&format!("let all = {all}; let found = 1 in all;"), "in", "isn't there yet");
+    }
+    let parameters_of_a_class = "class A(n: int = 4) { public: func f(): int => n; } let four = A().f();";
+    assert_eq!(errors(parameters_of_a_class, TypingMode::Strict), []);
+}
+
+#[test]
+fn extend_is_for_classes() {
+    for (of, name) in [("text", "text"), ("list<int>", "list"), ("Hit", "Hit"), ("Gear", "Gear")] {
+        let source = format!("struct Hit {{ n: int }} enum Gear {{ idle }} extend {of} {{ func shout() {{ }} }}");
+        says(&source, of, &format!("`extend` adds functions to a class. For {name}, write a function that takes it."));
+    }
+}
+
+#[test]
+fn styles_and_spreads_are_for_layouts() {
+    for source in [
+        "let a = new { x: 1 }; let b = new { ...a, y: 2 };",
+        "struct A { x: int } let a = A { x: 1 }; let b = A { ...a };",
+        "let a = [1]; let b = [...a, 2];",
+    ] {
+        let found = errors(source, TypingMode::Loose);
+        assert!(matches!(&found[..], [("P004", at, _)] if at == "..."), "{source} {found:?}");
+    }
+    says("style warning { color: 0xff0000 }", "warning", "A style stands in a file that starts with `layout`");
+}
+
+#[test]
+fn the_other_words_that_wait() {
+    says("macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "macro func twice(e: Syntax.Expr): Syntax.Expr { e }", "Macros");
+    says("migrate 2 -> 3 { new { a: 1 } }", "migrate 2 -> 3 { new { a: 1 } }", "`migrate` isn't there yet");
+    says("let title = $menu.title;", "$menu.title", "Texts in several languages aren't there yet.");
+    says("partial panel menu { func open() { } }", "menu", "A layout reads the scene by itself.");
+    says("class A { public: static func f(): int => 1; }", "f", "Members without an instance aren't there yet.");
+    says("let ease = curve(0: 0, 1: 1);", "curve(0: 0, 1: 1)", "Curves");
+    says("func f() { } let g = ref f;", "ref", "`ref` is not needed.");
+}
+
+#[test]
+fn a_match_has_an_arm_for_every_case() {
+    let gears = "enum Gear { idle, drive, back } func f(gear: Gear): int => match gear";
+    says(&format!("{gears} {{ idle => 0, drive => 1 }};"), "match", "There is no arm for 'back'.");
+    says(&format!("{gears} {{ idle => 0, back when 1 > 2 => 1 }};"), "match", "There is no arm for 'back' and 'drive'.");
+    says(&format!("{gears} {{ _ => 0, back => 1 }};"), "back => 1", "this one is never reached");
+    let fine = [
+        "{ idle => 0, drive => 1, back => 2 }",
+        "{ idle => 0, _ => 1 }",
+        "{ idle when 1 > 2 => 0, _ => 1 }",
+        "{ Gear.idle => 0, Gear.drive => 1, Gear.back => 2 }",
+    ];
+    for arms in fine {
+        assert_eq!(errors(&format!("{gears} {arms};"), TypingMode::Strict), [], "{arms}");
+    }
+}

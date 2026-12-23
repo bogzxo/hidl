@@ -68,7 +68,6 @@
   "public"
   "internal"
   "private"
-  "static"
   "if"
   "else"
   "for"
@@ -81,7 +80,6 @@
   "try"
   "new"
   "with"
-  "ref"
   "as"
   "on"
 ] @keyword

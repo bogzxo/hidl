@@ -256,7 +256,11 @@ fn rejected_sources_are_not_partially_lowered() {
         "func f(x: int) { while (x) break; }",
     ] {
         match lower_one(src) {
-            Err(LowerError::Resolution(site) | LowerError::Unsupported(site, _)) => {
+            Err(
+                LowerError::Resolution(site)
+                | LowerError::Unsupported(site, _)
+                | LowerError::Element(site, ..),
+            ) => {
                 assert!(site.span.text(src).is_some(), "{src}")
             }
             other => panic!("{src}: {other:?}"),

@@ -15,6 +15,6 @@ close_eof	recover	53	1	ready@4 unfinished@20 unfinished.held@43	let ready = 1;\n
 terminator_eof	recover	31	1	ready@4 last@20	let ready = 1;\r\nlet last = "λ"
 initializer_eof	recover	36	1	before@5	func before() { 1 }\nlet unfinished =
 percent	clean	72	0	width@4 rem@21 other@39 length@59	let width = 50%;\nlet rem = 50 % 7;\nlet other = (50)%7;\nlet length = 2em;
-dots	clean	78	0	span@4 scale@21 build@38 grouped@57	let span = 1..4;\nlet scale = 1.0;\nlet build = 1.2.3;\nlet grouped = [0, ...xs];
+dots	clean	80	0	span@4 scale@21 build@38 Open@60 Open.a@67	let span = 1..4;\nlet scale = 1.0;\nlet build = 1.2.3;\nstruct Open { a: int, ... }
 interpolation	clean	81	0	n@4 line@15 key@53	let n = 3;\nlet line = $"{{{n}}} {$"count {n}"}";\nlet key = $messages.count(n: n);
 size_hex	clean	84	0	window@4 tint@25 zero@46 small@66	let window = 764x28;\nlet tint = 0x123456;\nlet zero = (0, 48);\nlet small: f32 = 0.25;

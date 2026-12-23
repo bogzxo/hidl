@@ -180,7 +180,9 @@ fn layout_staging_and_syntactic_faults() {
     assert_eq!(root.kind, N::Layout);
     assert_eq!(ast.nodes[root.children[0]].kind, N::Annotation);
     assert_eq!(ast.nodes[root.children[1]].kind, N::Construction);
-    let staged = clean(include_str!("../../../../docs/spec/v1/examples/macros.hor"));
+    let staged = clean(
+        "macro func twice(e: Syntax.Expr): Syntax.Expr { quote { `e + `e } } generator kinds(sheet: path): list<Syntax.Decl> { [] } enum Kind = generate kinds(sheet); let four = twice!(2);",
+    );
     for kind in [N::Quote, N::Splice, N::MacroCall, N::Generator, N::Generate] {
         assert!(staged.nodes.iter().any(|n| n.kind == kind), "{kind:?}");
     }
@@ -214,7 +216,6 @@ fn required_elements_and_relation_boundaries() {
         "let x = curve();",
         "let x = match value {};",
         "let x = a in b in c;",
-        "let x = a < b matches C;",
         "macro func emit() {}",
         "generator items() {}",
     ] {

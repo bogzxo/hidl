@@ -60,10 +60,10 @@ const RESERVED: &[&str] = &[
     "component", "comptime", "const", "continue", "do", "else", "em", "entity", "enum", "event",
     "expects", "extend", "false", "ffi", "fixed_tick", "for", "from", "frozen", "func", "generate",
     "generator", "ident", "if", "import", "in", "interface", "internal", "it", "layout", "let",
-    "loose", "macro", "match", "matches", "me", "mut", "namespace", "new", "not", "null", "on",
+    "loose", "macro", "match", "me", "mut", "namespace", "new", "not", "null", "on",
     "open", "or", "out", "override", "panel", "par", "partial", "prefab", "preview", "print",
     "private", "public", "pure", "quote", "record", "ref", "reload", "return", "scene", "sealed",
-    "self", "signal", "state", "static", "struct", "style", "super", "task", "this",
+    "static", "struct", "style", "this",
     "thread", "tick", "true", "try", "type", "union", "using", "var", "version", "when", "while",
     "with", "within", "yield",
 ];

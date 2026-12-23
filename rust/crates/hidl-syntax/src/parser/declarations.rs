@@ -295,6 +295,9 @@ impl Parser<'_> {
                 return true;
             }
             N::Style => {
+                if !self.layout {
+                    self.error("P004", "A style stands in a file that starts with `layout`");
+                }
                 name = self.declaration_name();
                 self.body();
             }

@@ -5,14 +5,10 @@ use hidl_compiler::{
     stage::{Budget, Cache, Context, Data},
 };
 
-pub fn check(
-    c: &Case<'_>,
-    inputs: &Inputs,
-    plans: &mut Vec<vm::Plan>,
-) -> (&'static str, Option<String>) {
+pub fn check(c: &Case<'_>, inputs: &Inputs, plans: &mut Vec<vm::Plan>) {
     let manifest = Module {
         path: "project.hor",
-        source: &inputs["examples/project.hor"],
+        source: &inputs["project.hor"],
     };
     let mut cache = Cache::default();
     let mut r = Recipe::read(manifest).unwrap();
@@ -44,7 +40,7 @@ pub fn check(
     };
     let original = Module {
         path: "staged.hor",
-        source: &inputs["examples/staged.hor"],
+        source: &inputs["staged.hor"],
     };
     let index = resolve_packages(&[
         Package {
@@ -137,7 +133,7 @@ pub fn check(
             has_jit
         );
         let runtime = Case {
-            facts: vec![("main([])", c.fact("main([])").unwrap().into())],
+            facts: vec![("main([])", c.fact("main([])").unwrap())],
             ..*c
         };
         let plan = vm::plan(&runtime, module, &res, file);
@@ -147,5 +143,4 @@ pub fn check(
             plan.execute(vm::Profile::Debug);
         }
     }
-    (if c.id == "project" { "build" } else { "vm" }, None)
 }

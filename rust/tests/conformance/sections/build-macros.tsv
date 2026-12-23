@@ -1,3 +1,0 @@
-build.md	Macros and generators
-id	phase	code	anchor	floor	needs	observations	source
-macros	pass	-	-	parse	2.8,6.7	pose=ref:Animation.idle|total=int:8|doc=text:Hit points.|twice.argument_uses=int:1|unused.generator_runs=int:0|used.generator_runs=int:1	@

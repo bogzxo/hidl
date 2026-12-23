@@ -70,16 +70,6 @@ impl Body<'_, '_, '_> {
             }
             Type::Class(id) => match self.class_members(id) {
                 Some(members) => members,
-                None if self.is_inherited(id, name) => {
-                    let class = self.spelled(receiver);
-                    return self.refuse(
-                        at,
-                        format!(
-                            "{class} has no '{name}' of its own. What a class takes over from the class it builds on \
-                             does not run yet."
-                        ),
-                    );
-                }
                 None => return Ok(()),
             },
             Type::Enum(_) => vec![],
@@ -96,9 +86,7 @@ impl Body<'_, '_, '_> {
             .map(|(_, member)| (*member).to_owned())
             .or_else(|| crate::names::typo(name, candidates()));
         let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
-        if let Some(reason) = self.not_run(name) {
-            message.push_str(reason);
-        } else if matches!(receiver, Type::Enum(_)) {
+        if matches!(receiver, Type::Enum(_)) {
             message.push_str(" 'match' reads what a case holds.");
         } else if let Some(member) = &suggestion {
             message.push_str(&format!(" Did you mean '{member}'?"));
@@ -148,57 +136,31 @@ impl Body<'_, '_, '_> {
         Some(members)
     }
 
-    /// Whether only a class that `id` builds on has `name`.
-    fn is_inherited(&self, id: u32, name: &str) -> bool {
+    /// Whether class `id` builds on class `base`, also through others.
+    pub(super) fn builds_on(&self, id: u32, base: u32) -> bool {
         let files = &self.cx.res.files;
-        let Some((&start, _)) = self.cx.class_ids.iter().find(|(_, class)| **class == id) else { return false };
-        let has = |(file, node): (usize, usize)| {
-            let nodes = &files[file].ast.nodes;
-            let named = |c: &usize| nodes[*c].name.and_then(|s| s.text(files[file].source)) == Some(name);
-            nodes[node].children.iter().any(|c| nodes[*c].kind != N::Parameter && named(c))
-        };
-        // The class with the name of the first base that is one.
-        let base = |(file, node): (usize, usize)| {
-            let nodes = &files[file].ast.nodes;
-            let bases = nodes[node].children.iter().filter(|&&c| nodes[c].kind == N::Type);
-            let names: Vec<_> = bases.filter_map(|&c| nodes[c].span.text(files[file].source)).collect();
-            files.iter().enumerate().find_map(|(at, file)| {
-                let mut classes = file.ast.nodes.iter().enumerate().filter(|(_, n)| n.kind == N::Class);
-                classes.find_map(|(id, n)| {
-                    let own = n.name.and_then(|s| s.text(file.source))?;
-                    names.iter().any(|name| name.split(['<', '(']).next() == Some(own)).then_some((at, id))
-                })
-            })
-        };
-        let mut seen = vec![start];
-        while !has(seen[seen.len() - 1]) {
-            match base(seen[seen.len() - 1]) {
-                Some(next) if !seen.contains(&next) => seen.push(next),
-                _ => return false,
+        let name = |id: u32| self.cx.module.classes[id as usize].name.as_str();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut todo = vec![name(id)];
+        while let Some(class) = todo.pop() {
+            if !seen.insert(class) {
+                continue;
+            }
+            if class == name(base) {
+                return true;
+            }
+            for file in files {
+                let nodes = &file.ast.nodes;
+                let same = |n: &&hidl_syntax::Node| {
+                    n.kind == N::Class && n.name.and_then(|s| s.text(file.source)) == Some(class)
+                };
+                for class in nodes.iter().filter(same) {
+                    let bases = class.children.iter().filter(|&&c| nodes[c].kind == N::Type);
+                    let names = bases.filter_map(|&c| nodes[c].span.text(file.source)?.split('<').next());
+                    todo.extend(names.map(str::trim));
+                }
             }
         }
-        seen.len() > 1
-    }
-
-    /// Why `name` is not there although a declaration has it: what an `extend`
-    /// adds and computed members are parsed, but only classes run the former
-    /// and nothing runs the latter yet.
-    fn not_run(&self, name: &str) -> Option<&'static str> {
-        self.cx.res.files.iter().find_map(|file| {
-            let nodes = &file.ast.nodes;
-            nodes.iter().find_map(|node| {
-                node.children.iter().find_map(|&child| {
-                    let named = nodes[child].name.and_then(|s| s.text(file.source)) == Some(name);
-                    match (node.kind, nodes[child].kind) {
-                        _ if !named => None,
-                        (N::Shape | N::Class | N::Extend, N::Computed) => {
-                            Some(" Computed members do not run yet.")
-                        }
-                        (N::Extend, N::Function) => Some(" 'extend' adds members to classes only."),
-                        _ => None,
-                    }
-                })
-            })
-        })
+        false
     }
 }

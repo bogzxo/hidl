@@ -79,6 +79,7 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
         loops: 0,
         quotes: 0,
         in_world: false,
+        layout: false,
         in_struct: false,
         siblings: HashSet::new(),
     };
@@ -118,6 +119,8 @@ struct Parser<'a> {
     loops: usize,
     quotes: usize,
     in_world: bool,
+    /// Whether the file starts with `layout`. Only there are styles.
+    layout: bool,
     /// The function that comes is one of a `struct`, where a `,` can end it.
     in_struct: bool,
     /// The names of entities and components, with where the body they are in starts.
@@ -435,7 +438,6 @@ impl<'a> Parser<'a> {
         self.loops = loops;
     }
     fn file(&mut self) {
-        let mut layout = false;
         for header in ["version", "layout", "loose", "namespace"] {
             if !self.at(header) {
                 continue;
@@ -452,7 +454,7 @@ impl<'a> Parser<'a> {
                     self.eat(";");
                 }
                 "layout" => {
-                    layout = true;
+                    self.layout = true;
                     self.eat(";");
                 }
                 "loose" => self.semi(),
@@ -522,7 +524,7 @@ impl<'a> Parser<'a> {
                 let duplicate = match node.kind {
                     N::Layout => {
                         roots += 1;
-                        layout && roots > 1
+                        self.layout && roots > 1
                     }
                     N::Project => {
                         projects += 1;
@@ -544,7 +546,7 @@ impl<'a> Parser<'a> {
             }
             self.progress(pos);
         }
-        if layout && roots == 0 {
+        if self.layout && roots == 0 {
             self.error("P004", "Layout requires a root component");
         }
     }

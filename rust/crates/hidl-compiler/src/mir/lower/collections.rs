@@ -99,10 +99,6 @@ impl Body<'_, '_, '_> {
                     let value = self.coerce(v, Type::Dynamic, n.span)?;
                     self.emit(Op::Put, &[obj, key, value], Type::Unit, n.span)?;
                 }
-                N::Spread => {
-                    let value = self.expr(n.children[0], Some(Type::Dynamic))?;
-                    self.emit(Op::Spread, &[obj, value], Type::Unit, n.span)?;
-                }
                 _ => return Err("object property required"),
             }
         }

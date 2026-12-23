@@ -9,13 +9,13 @@ class Door(width: f32) {
     func open(): f32 { angle = 90.0; angle }
 }
 extend Door { func close(): f32 => 0.0; }
-class Lift : Door { var floor: int = 0; }
+abstract class Machine { }
+class Lift : Machine { var floor: int = 0; }
 open class Vehicle { var speed: f32 = 0.0; }
 behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
-struct Hit { at: vec3, force: f32 = 1.0, half => this.force * 0.5 }
+struct Hit { at: vec3, force: f32 = 1.0 }
 thread func work(): int => 1;
-extend text { func shout(): text => "!"; }
 "#;
 
 fn errors(body: &str, mode: TypingMode) -> (String, Vec<Diagnostic>) {
@@ -98,9 +98,6 @@ fn the_message_says_what_there_is_instead() {
         ("Door", "zz", "It has angle, opened, open and close."),
         ("Walker", "zz", "It has speed, steps, stepped and walk."),
         ("Gear", "speed", "'match' reads what a case holds."),
-        // Declared, but it would fault all the same
-        ("text", "shout", "'extend' adds members to classes only."),
-        ("Hit", "half", "Computed members do not run yet."),
     ] {
         let (message, _) = reject(ty, name, &format!("it_is.{name}"));
         assert_eq!(message, format!("{ty} has no member '{name}'. {says}"));

@@ -684,7 +684,6 @@ impl Analysis {
                 in_string: true, ..
             }
             | catalogue::CatalogueContext::Motion
-            | catalogue::CatalogueContext::Golden
             | catalogue::CatalogueContext::GitRef => ast
                 .tokens
                 .get(token)

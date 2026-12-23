@@ -278,7 +278,9 @@ pub(crate) fn resolve_file(
         layout: is_layout(file),
     };
     walk.run();
-    out.file_scopes[i] = std::mem::take(&mut walk.top);
+    let top = std::mem::take(&mut walk.top);
+    out.file_scopes[i] = top;
+    crate::absent::check(&out.files, i, &mut out.errors);
 }
 
 enum Job {

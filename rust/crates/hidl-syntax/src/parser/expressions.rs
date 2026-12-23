@@ -101,7 +101,7 @@ impl Parser<'_> {
                 "||" if !ctx.stop_bar => 3,
                 "&&" => 4,
                 "==" | "!=" => 5,
-                "<" | "<=" | ">" | ">=" | "in" | "matches" => 6,
+                "<" | "<=" | ">" | ">=" | "in" => 6,
                 ".." if !ctx.stop_range => 7,
                 "+" | "-" => 8,
                 "*" | "/" | "%" => 9,
@@ -279,13 +279,11 @@ impl Parser<'_> {
             }
             "[" => {
                 self.sequence("]", |p| {
-                    let e = p.mark();
-                    if p.eat("...") {
-                        p.expr();
-                        p.end(e, N::Spread);
-                    } else {
-                        p.expr();
+                    if p.at("...") {
+                        p.error("P004", "A list has its elements one by one. Add those of another one in a `for`");
+                        p.bump();
                     }
+                    p.expr();
                 });
                 self.end(m, N::List);
             }
@@ -331,6 +329,10 @@ impl Parser<'_> {
                 self.end(m, N::Location);
             }
             "ref" => {
+                self.error(
+                    "P007",
+                    "`ref` is not needed. A name stands for what it names",
+                );
                 self.bump();
                 self.path();
                 self.end(m, N::Reference);
@@ -370,20 +372,17 @@ impl Parser<'_> {
                         && (component_name
                             || !matches!(
                                 self.word(),
-                                "switch"
-                                    | "with"
-                                    | "when"
-                                    | "else"
-                                    | "as"
-                                    | "in"
-                                    | "at"
-                                    | "matches"
+                                "switch" | "with" | "when" | "else" | "as" | "in" | "at"
                             ))
                         && (self.look(1) == "{" || (self.look(1) == ":" && self.style_ahead(2)));
                     let styled = !ctx.stop_colon && self.at(":") && self.style_ahead(1);
                     if self.at("{") || named || styled {
                         let name = named.then(|| self.bump());
-                        if self.eat(":") {
+                        if self.at(":") {
+                            if !self.layout {
+                                self.error("P004", "Only a part of a layout has a style");
+                            }
+                            self.bump();
                             self.path();
                         }
                         self.body();

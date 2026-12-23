@@ -128,11 +128,11 @@
         },
         {
           "name": "storage.modifier.hidl",
-          "match": "\\b(open|abstract|override|public|internal|private|static)\\b"
+          "match": "\\b(open|abstract|override|public|internal|private)\\b"
         },
         {
           "name": "keyword.operator.word.hidl",
-          "match": "\\b(new|with|ref|as|nameof|where|at|it)\\b"
+          "match": "\\b(new|with|as|nameof|where|at|it)\\b"
         },
         {
           "name": "constant.language.hidl",

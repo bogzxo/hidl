@@ -1,53 +1,77 @@
-id	context	phase	code	anchor	decisions	expectation
-arithmetic	script	pass	-	-	SD11 SD13 SD42 SD43 I8	wrap() returns i64 minimum. ratio(-7, 3) truncates to -2. bounded(5) is true.
-numbers	script	pass	-	-	Q6 I8	whole int 1, fraction float 1.0, exponent float 1000, scaled float 0.25, small f32 0.25, narrow f32 0.5, whole_div int 2, real_div float 2.5, mixed and wide float 1.25.
-overflow	script	pass	-	-	Q6 I8	negated and divided wrap to i64 minimum. product is -2. rem is 0. floating is positive infinity.
-remainder_zero	script	trap	V001	x % y	Q6 I8 I4	Integer remainder by zero traps at the operator.
-integer_range	script	check	T009	9223372036854775808	Q6 I8	Positive literal exceeds i64 maximum. Arithmetic overflow alone wraps.
-fraction_int	script	check	T009	1.0	Q6	Explicit int target cannot silently truncate a float literal.
-moves	strict	pass	-	-	SD2 SD5 SD15 SD16 SD17 SD19 SD21 SD22 SD23 SD27 SD28 SD33 SD37 D10 F3 F8 F32 F34	jab.active is 3fr. Defaults read startup. Table builds two Moves in row order.
-layout	ui	pass	-	-	SD4 SD10 SD15 SD16 SD31 SD33 SD34 SD35 SD36 SD39 SD40 SD46 F1 F2 F5 F12	Named title uses welcome.title. Conditional and generated children preserve order. Binding targets state.filter.
-panel	ui	pass	-	-	F1 F2 D14 SD13	Code-behind resolves title through the paired layout contract.
-theme	ui	pass	-	-	SD1 SD2 SD7 SD8 SD9 SD14 SD17 SD27 SD32 SD34 SD44 F4 F8 F9	Swizzles retain lane order. Stops use increasing offsets. Width is 764.
-locales	locales	pass	-	-	SD3 SD4 SD30 F5	One selects singular. Three selects other. Braces around the output are literal.
-paths	script	pass	-	-	SD6 SD11 SD21 SD42 I12	sum returns 9 for [1, 4, 5, 8]. Entries iterate b then a.
-pipeline	script	pass	-	-	SD3 SD18 SD26 SD41 SD42	Implicit it binds to the current element. Rows contain only nonempty names.
-await	effects	pass	-	-	SD24 SD38 SD45 D6 I3 F24	The resumed callback sees the incremented counter. A failed read supplies offline.
-settings	script	pass	-	-	SD20 SD21 D10 D14	Layer applies the last explicit value. The new object retains the original extra entry.
-match	strict	pass	-	-	SD25 D14	damage distinguishes guarded and unguarded unions. Whiff returns 0.
-behavior	strict	pass	-	-	D14 SD12 SD13 SD14 SD38	Only take can raise on_hit. The subscriber observes 7. reset is package-visible.
-types	strict	pass	-	-	D14 SD21 SD23	Generic argument inferred from hero. Sealed override returns 2. Extension doubles it.
-imports	package	pass	-	-	D14 SD12 SD13 F10	Only the selected public type and names from Support enter scope. next is a checked reference.
-legacy_path	standalone	pass	-	-	SD12 D14	Standalone file import resolves a public declaration relative to this source.
-nullable	strict	pass	-	-	D10 I9 SD45	Typed read is dominated by the null check. An invalid dynamic cast returns zero.
-versioned	migration	pass	-	-	F19 SD10	The declared step constructs version 3 data. Current input skips migration.
-project	project	pass	-	-	D14 D15 D16 SD10 SD27 SD28	Read static manifest without build effects. DebugTools excluded only on iOS. Trace option defaults false.
-staged	project	pass	-	-	D13 D15 D16 SD10 SD11	With trace disabled, trace is absent. Native identifies the selected target. main returns 6.
-macros	meta	pass	-	-	D15 D16 SD27 SD28	Spliced identifier names the generated member. twice evaluates its argument once. Generation is lazy.
-references	references	pass	-	-	D16 F6 F10 SD29	All paths resolve against typed generated namespaces. Previous startup is read at the release tag.
-units	script	pass	-	-	SD2 F8	Half a second equals 500ms. Angles, frames, relative lengths and points retain dimensions.
-records	script	pass	-	-	SD11 SD18	Extract first and second, loop until first reaches second, carry remaining fields into result.
-bad_hex	script	lex	L002	0x	SD1 SD34	Hex prefix requires digits.
-bad_escape	script	lex	L003	\q	SD3	Unsupported escape.
-old_directive	script	lex	L001	#	SD10	Directive marker is invalid.
-comma	ui	parse	P002	0.02	SD9 F4	Insert a comma before 0.02. Preserve next.
-properties	script	parse	P002	width	SD16	Insert a comma before width.
-semicolon	script	parse	P002	var	SD16	Insert a semicolon before var.
-unclosed	script	parse	P001	;	SD13	Insert the closing parenthesis before the semicolon. Recover next.
-bad_splice	meta	parse	P006	`	D15	Splice outside quote.
-unknown	script	resolve	R001	movez	D16	Suggest moves.
-visibility	package	resolve	R002	secret	D14 SD12	The private helper is invisible to another file.
-unchecked	checked	warn	W001	x	D10 D14	Unconstrained parameter defaults to dynamic. Return is known.
-untyped	strict	check	T001	x	D10 D14	Constrain the parameter or spell dynamic.
-null_read	strict	check	T002	value.n	D14	A nullable path requires refinement.
-misspelled	script	check	T003	cancle	D10 SD37	Suggest cancel at the key.
-unit_mix	script	check	T004	12fr + 1s	SD2 F8	Frames require an explicit frame rate.
-bad_motion	script	check	T005	"0P"	SD5 F32	Zero is outside the direction alphabet.
-missing_case	strict	check	T006	match	SD25 D14	Report missing held.
-bad_ref	references	check	T007	"release"	D16 SD29	The first argument requires a Git tag reference.
-table_width	script	check	T008	| 1 |	SD19 F34	The row is short by one cell.
-denied	effects	comptime	C001	clock()	D11 D15	Ambient clock reads are forbidden even when granted to runtime.
-budget	script	comptime	C002	while	D15 I6	A compile-time step budget stops the loop. Include spin in the trace.
-div_zero	script	trap	V001	a / b	I4 I8	Calling divide through the initializer traps even in Release.
-cast	strict	trap	V002	raw as int	I4 I9	A host-supplied text value fails at the cast in every profile.
-bounds	script	trap	V003	xs[^0]	I4	End is not an element.
+chapter	section	id	context	phase	code	anchor	expected	source
+syntax.md	Where rules overlap	properties	script	parse	P002	width	insert=,	@
+syntax.md	Where rules overlap	comma	script	parse	P002	0.02	insert=,|keep=next	@
+syntax.md	Where rules overlap	binding_power	script	pass	-	-	product=int:7|relation=bool:true|choice=int:9	let product = 1 + 2 * 3; let relation = 0 < product <= 7; let choice = false || true && relation ? 9 : 4;
+syntax.md	Errors and going on after them	semicolon	script	parse	P002	var	insert=;|keep=y	@
+syntax.md	Errors and going on after them	unclosed	script	parse	P001	;	insert=)|keep=next	@
+syntax.md	Characters and words	bad_hex	script	lex	L002	0x	-	@
+syntax.md	Characters and words	bad_escape	script	lex	L003	\q	-	@
+syntax.md	Characters and words	old_directive	script	lex	L001	#	-	@
+types.md	Literals that depend on their place	units	script	pass	-	-	equal=bool:true|measures=sequence:12px,50%,2em,10pt,90deg,12fr,0.2ms,1s	@
+types.md	Literals that depend on their place	unit_mix	script	check	T004	12fr + 1s	-	@
+types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says=Invalid segment '0'	@
+types.md	Making values	moves	strict	pass	-	-	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
+types.md	Making values	settings	script	pass	-	-	effective.contrast=int:3|effective.owner=text:dev	@
+types.md	Making values	misspelled	script	check	T003	cancle	suggest=cancel	@
+types.md	Making values	table_width	script	check	T008	| 1 |	says=Expected 2 columns	@
+types.md	Typing modes	nullable	strict	pass	-	-	count(null)=int:0|supplied("bad")=int:0|maybe(null)=int:0	@
+types.md	Typing modes	unchecked	checked	warn	T014	x	-	@
+types.md	Typing modes	untyped	strict	check	T014	x	-	@
+types.md	Typing modes	null_read	strict	check	T016	value.n	-	@
+types.md	Typing modes	cast	strict	trap	V002	raw as int	entry=read("bad")|expected=int|actual=text	@
+types.md	Typing modes	guard_failure	script	trap	V002	raw@39	entry=init|expected=int|actual=text	func require_int(raw: dynamic): int => raw; let invalid = require_int("bad");
+types.md	Files and names	imports	package	pass	-	-	using=sequence:Move,Loop,Fighter.Support	@
+types.md	Files and names	legacy_path	standalone	pass	-	-	maximum=int:9223372036854775807	@
+types.md	Files and names	visibility	package	resolve	R002	secret	related=secret	@
+types.md	Files and names	duplicate	script	resolve	R003	name@18	related=name@4	let name = 1; let name = 2;
+types.md	Files and names	uninitialized	script	resolve	R004	later@13	related=later@24	let result = later; let later = 3;
+types.md	Files and names	private_import	script	resolve	R002	secret	related=secret@12	import { secret } from "library.hor";
+types.md	Files and names	file_call	script	pass	-	-	answer=int:42	import { offset } from "library.hor"; let answer = offset(40);
+types.md	Declarations	match	strict	pass	-	-	landed=int:100|light=int:5|blocked=int:3|whiffed=int:0	@
+types.md	Declarations	behavior	strict	pass	-	-	seen=int:7|left=int:93	@
+types.md	Declarations	types	strict	pass	-	-	pair.first=int:2|pair.second=int:4	@
+types.md	Declarations	missing_case	strict	check	T006	match	says=held	@
+evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
+evaluation.md	Names, control and calls	shared_capture	script	pass	-	-	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
+evaluation.md	Names, control and calls	nested_capture	script	pass	-	-	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);
+evaluation.md	Names, control and calls	loop_edges	script	pass	-	-	sum(9)=int:12|sum(0)=int:0	func sum(n: int): int { var i = 0; var total = 0; while (i < n) { i += 1; if (i == 3) continue; if (i > 5) break; total += i; } total }
+evaluation.md	Names, control and calls	call_order	script	pass	-	-	result=int:12|log=int:12	var log = 0; func mark(n: int): int { log = log * 10 + n; n } func pair(a: int, b: int): int => a * 10 + b; let result = pair(mark(1), mark(2));
+evaluation.md	Names, control and calls	shadow	script	pass	-	-	x=int:10|result=int:5	let x = 10; func probe(x: int): int { var y = x; { let x = 3; y += x; } y } let result = probe(2);
+evaluation.md	Names, control and calls	leaving_arms	script	pass	-	-	first=int:7|rest=int:20|sum=int:234	func pick(n: int): int { let x = match n { 1 => { return 7; }, _ => n * 5 }; x * 2 } func skip(n: int): int { var sum = 0; for (i in 0..n) { let x = match i { 1 => { continue; }, 5 => { break; }, _ => i }; sum = sum * 10 + x; } sum } let first = pick(1); let rest = pick(2); let sum = skip(9);
+evaluation.md	Numbers	numbers	script	pass	-	-	whole=int:1|fraction=float:1.0|exponent=float:1000.0|scaled=float:0.25|small=f32:0.25|narrow=f32:0.5|whole_div=int:2|real_div=float:2.5|mixed=float:1.25|wide=float:1.25|release=version:1.2.3	@
+evaluation.md	Numbers	overflow	script	pass	-	-	minimum=int:-9223372036854775808|negated=int:-9223372036854775808|divided=int:-9223372036854775808|product=int:-2|rem=int:0|floating=float:Infinity	@
+evaluation.md	Numbers	arithmetic	script	pass	-	-	wrap()=int:-9223372036854775808|ratio(-7,3)=int:-2|bounded(5)=bool:true	@
+evaluation.md	Numbers	integer_range	script	check	T009	9223372036854775808	-	@
+evaluation.md	Numbers	fraction_int	script	check	T009	1.0	-	@
+evaluation.md	Numbers	q6_forms	script	pass	-	-	whole=int:1|fraction=float:1.0|small=f32:0.25|narrow=f32:0.5|mixed=float:1.25|negative_zero=float:-0.0	let whole = 1; let fraction = 1.0; let small: f32 = 0.25; let narrow = small + 0.25; let mixed = small + whole; let negative_zero = -0.0;
+evaluation.md	Numbers	numeric_edges	script	pass	-	-	whole_div=int:2|real_div=float:2.5|remainder=int:-1|wrapped=int:-9223372036854775808|exact=bool:true|inf=float:-Infinity	let whole_div = 5 / 2; let real_div = 5 / 2.0; let remainder = -7 % 3; let wrapped = 9223372036854775807 + 1; let exact = 9007199254740993 > 9007199254740992.0; let inf = 1.0 / -0.0;
+evaluation.md	Numbers	ieee	script	pass	-	-	nan=float:NaN|different=bool:true|ordered=bool:false|tiny=float:5e-324|rounded=f32:16777216.0|unfused=float:0.0	let nan = 0.0 / 0.0; let different = nan != nan; let ordered = nan < 0.0; let tiny = 1e-323 / 2.0; let base: f32 = 16777216.0; let rounded = base + 1.0; let unfused = 1.0000000000000002 * 0.9999999999999998 - 1.0;
+evaluation.md	Numbers	late_literal	script	pass	-	-	short=f32:16777216.0|long=float:16777217.0|whole=int:3|negative=f32:-0.5	class Gauge { func small(x: f32): f32 => x; func wide(x: f64): f64 => x; func count(x: int): int => x; } let any: dynamic = Gauge(); let short = any.small(16777217); let long = any.wide(16777217); let whole = any.count(3); let negative = any.small(-(0.5));
+evaluation.md	Numbers	late_value	script	trap	V002	any.small(half)	entry=init|expected=f32|actual=float	class Gauge { func small(x: f32): f32 => x; } let any: dynamic = Gauge(); let half = 1.0 / 2.0; let short = any.small(half);
+evaluation.md	Numbers	late_field	script	pass	-	-	small=f32:16777216.0|wide=float:3.0|sum=f32:0.75	class Gauge { var small: f32 = 0.0; var wide: float = 0.0; var rows: list<f32> = [0.5]; } let gauge = Gauge(); let any: dynamic = gauge; func fill(): f32 { any.small = 16777217; any.wide = 3; let rows: dynamic = gauge.rows; rows.push(-1); rows[0] = 1.75; gauge.rows[0] + gauge.rows[1] } let sum = fill(); let small = gauge.small; let wide = gauge.wide;
+evaluation.md	Numbers	late_misfit	script	trap	V002	any.small = half;	entry=init|expected=f32|actual=float	class Gauge { var small: f32 = 0.0; } let any: dynamic = Gauge(); let half = 1.0 / 2.0; let done = true; func fill(): bool { any.small = half; true } let filled = fill();
+evaluation.md	Operators and values	paths	script	pass	-	-	sum([1,4,5,8])=int:9|keys=sequence:b,a	@
+evaluation.md	Operators and values	pipeline	script	pass	-	-	labels.length=int:2|labels[0].caption=text:[A]|labels[1].caption=text:[B]	@
+evaluation.md	Operators and values	range_edges	script	pass	-	-	total=int:9|calls=int:1	var calls = 0; func limit(): int { calls += 1; 5 } var total = 0; for (i in 2..limit()) { total += i; } for (k in 5..2) { total += 20; }
+evaluation.md	Operators and values	short	script	pass	-	-	a=bool:false|b=bool:true|c=int:6|d=bool:false|calls=int:1	var calls = 0; func tick(): int { calls += 1; 1 } let a = false && (1 / 0 > 0); let b = true || (1 % 0 > 0); let c = true ? 6 : 1 / 0; let d = 2 < tick() < tick();
+evaluation.md	Operators and values	nullable_chain	script	pass	-	-	fallback=int:9|calls=int:0	var calls = 0; func bump(): int { calls += 1; 1 } let missing: dynamic = null; let fallback: int = missing?.run(bump())[bump()] ?? 9;
+evaluation.md	Operators and values	text_order	script	pass	-	-	message=text:{雪} 1:2|n=int:2	var n = 0; func next(): int { n += 1; n } let message = $"{{雪}} {next()}:{next()}";
+evaluation.md	Operators and values	map_order	script	pass	-	-	seen=sequence:b,a,c	let m: map<text, int> = { b: 1, a: 2 }; m["b"] = 8; m["c"] = 3; let seen: list<text> = []; for (k, v in m) { seen.push(k); }
+evaluation.md	Operators and values	object_order	script	pass	-	-	seen=sequence:z,a,b	let item = new { z: 1, a: 2, b: 3 }; let seen: list<text> = []; for (k, v in item) { seen.push(k); }
+evaluation.md	Operators and values	text_scalars	script	pass	-	-	glyph=text:🦀|same=bool:false|ordered=bool:true|joined=text:雪🦀	let word: dynamic = "雪🦀"; let glyph: text = word[1]; let same = "é" == "é"; let ordered = "雪" < "🦀"; let joined = "雪" + glyph;
+evaluation.md	Waiting and faults	await	effects	pass	-	-	later()=sequence:1,offline|wait.frames=int:40|effects=sequence:wait,fetch_text	@
+evaluation.md	Waiting and faults	div_zero	script	trap	V001	a / b	entry=init|operands=8,0	@
+evaluation.md	Waiting and faults	remainder_zero	script	trap	V001	x % y	entry=init|operands=4,0	@
+evaluation.md	Waiting and faults	depth	script	trap	V006	dive(n + 1)	entry=init|depth=8	func dive(n: int): int => dive(n + 1); let result = dive(0);
+build.md	The project file	project	project	pass	-	-	options.trace=bool:false|static.effects=int:0|ios.excludes=ref:Arena.DebugTools|linux.excludes=sequence:	@
+build.md	The project file	staged	project	pass	-	-	trace.present=bool:false|jit.native=bool:true|aot.native=bool:false|main([])=int:6	@
+build.md	Work before the program runs	denied	effects	comptime	C001	clock()	effects=0	@
+build.md	Work before the program runs	budget	script	comptime	C002	while	trace=spin|steps=1024	@
+games.md	Scenes and prefabs	same_name	script	parse	P004	"Hero"	-	scene 2d entity Hero : "prefabs/hero.prefab.hor" { at: (0, 1) } entity "Hero" { }
+games.md	Scenes and prefabs	empty_name	script	parse	P003	""	-	prefab 3d entity "My Thing" { "Left Arm".at: (1, 0, 0), entity "" { } }
+games.md	Scenes and prefabs	one_line	script	parse	P002	Body	insert=,	scene 2d entity Hero : prefabs.hero { at: (0, 1) Body body { size: (1, 2), }, remove shadow, }
+games.md	The world in 3D	outside_3d	script	resolve	R001	physics3d	-	let hit = physics3d;
+diagnostics.md	Diagnostics	unknown	script	resolve	R001	movez	suggest=moves	@
+diagnostics.md	Diagnostics	bounds	script	trap	V003	xs[^0]	entry=init|index=1|length=1	@
+diagnostics.md	Diagnostics	missing_member	script	trap	V004	item.absent	entry=init|member=absent	let item: dynamic = null; let bad = item.absent;
+diagnostics.md	Diagnostics	text_bounds	script	trap	V003	word[2]	entry=init|index=2|length=2	let word: dynamic = "雪🦀"; let bad = word[2];

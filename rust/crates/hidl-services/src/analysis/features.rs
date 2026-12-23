@@ -1872,7 +1872,6 @@ fn is_keyword(s: &str) -> bool {
             | "await"
             | "new"
             | "this"
-            | "ref"
             | "with"
             | "as"
             | "true"
@@ -1888,8 +1887,6 @@ fn is_keyword(s: &str) -> bool {
             | "expects"
             | "version"
             | "on"
-            | "matches"
-            | "golden"
             | "at"
             | "nameof"
     )

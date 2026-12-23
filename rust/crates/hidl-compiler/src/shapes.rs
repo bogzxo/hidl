@@ -89,7 +89,6 @@ pub struct Construction {
 }
 #[derive(Clone, Default, Debug)]
 pub struct Analysis {
-    pub(crate) spreads: BTreeMap<(usize, NodeId), usize>,
     pub(crate) names: BTreeMap<(usize, String), usize>,
     pub shapes: Vec<Shape>,
     pub errors: Vec<Diagnostic>,
@@ -454,14 +453,6 @@ impl Analysis {
             return;
         };
         if f.ast.nodes[body].kind != N::Body {
-            return;
-        }
-        if f.ast.nodes[body]
-            .children
-            .iter()
-            .any(|&child| f.ast.nodes[child].kind == N::Spread)
-        {
-            self.spreads.insert((file, id), shape);
             return;
         }
         let mut fields = vec![];

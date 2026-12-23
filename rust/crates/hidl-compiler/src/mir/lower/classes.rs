@@ -66,6 +66,15 @@ impl Context<'_, '_> {
         .then(|| (binding.name.clone(), kind))
     }
 
+    /// Whether a function reads this without capturing it. Members come from the instance, and there are no type
+    /// parameters once the program runs.
+    pub(super) fn needs_no_cell(&self, slot: Slot) -> bool {
+        let frame = &self.res.frames[slot.frame];
+        let node = frame.slots[slot.index].node;
+        self.class_member(slot).is_some()
+            || self.res.files[frame.file].ast.nodes[node].kind == N::TypeParameter
+    }
+
     pub(super) fn link_class_extensions(&mut self) {
         for (file, source) in self.res.files.iter().enumerate() {
             let nodes = &source.ast.nodes;
