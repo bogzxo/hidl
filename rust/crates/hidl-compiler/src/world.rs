@@ -359,6 +359,64 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
     checker.findings
 }
 
+/// The name of `names` that differs from `name` only in capitals and in `_`.
+fn respelled<'a>(name: &str, mut names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let letters = |name: &str| name.chars().filter(|&c| c != '_').flat_map(char::to_lowercase).collect::<String>();
+    let wanted = letters(name);
+    names.find(|known| *known != name && letters(known) == wanted)
+}
+
+/// The fields the engine knows of a component or an entity in a document. What reads a document for a game asks here
+/// how names are written, so that no game takes what [`check_document`] refuses.
+#[derive(Clone, Copy)]
+pub struct EngineFields {
+    of: &'static str,
+    members: &'static [schema::Member],
+    keys: [&'static [(&'static str, &'static str, Values)]; 2],
+}
+
+impl EngineFields {
+    /// `None` for a component of the project.
+    pub fn of_component(is_3d: bool, name: &str) -> Result<Option<Self>, String> {
+        let schemas: &[&'static EngineSchema] = if is_3d { &[&D3, &D2] } else { &[&D2] };
+        if let Some(component) = schemas.iter().find_map(|schema| schema.component(name)) {
+            return Ok(Some(Self { of: component.name, members: component.members, keys: [&[], &[]] }));
+        }
+        let short = name.rsplit('.').next().unwrap_or(name);
+        let known = schemas.iter().flat_map(|schema| schema.components).map(|component| component.name);
+        respelled(short, known).map_or(Ok(None), |new| Err(is_called(short, new)))
+    }
+
+    pub fn of_entity(is_3d: bool) -> Self {
+        Self { of: "Entity", members: &[], keys: [if is_3d { POSE_3D } else { POSE_2D }, ENTITY_KEYS] }
+    }
+
+    /// Whether the value of the field `name` is one of the known names, which stand without quotes.
+    pub fn takes_names(&self, name: &str) -> Result<bool, String> {
+        let member = self.members.iter().find(|member| member.name == name && !member.default.is_empty());
+        let key = || self.keys.iter().copied().flatten().find(|key| key.0 == name);
+        if let Some(ty) = member.map(|member| member.ty).or_else(|| key().map(|key| key.1)) {
+            return Ok(matches!(ty.trim_end_matches('?'), "choice" | "tag" | "layer" | "layers"));
+        }
+        let known = || {
+            let members = self.members.iter().filter(|member| !member.default.is_empty());
+            members.map(|member| member.name).chain(self.keys.iter().copied().flatten().map(|key| key.0))
+        };
+        let new = schema::renamed(self.of, name).filter(|new| known().any(|field| field == *new));
+        let new = new.or_else(|| respelled(name, known()));
+        new.map_or(Ok(false), |new| Err(is_called(name, new)))
+    }
+}
+
+/// What is wrong with a known name in quotes, if it could stand without them.
+pub fn quoted_name(name: &str) -> Option<String> {
+    plain_name(name).then(|| quoted(Span::default(), name.to_owned()).message)
+}
+
+fn is_called(name: &str, new: &str) -> String {
+    format!("'{name}' is called '{new}'.")
+}
+
 /// The type of a field, and the values it can have if those have names.
 type Field = (String, &'static [&'static str]);
 
@@ -375,6 +433,13 @@ impl Checker<'_> {
 
     fn error(&mut self, span: Span, code: &'static str, message: String) {
         self.findings.push(Finding { span, code, message, suggestion: None });
+    }
+
+    /// Reports a name that is known in other capitals.
+    fn respelled<'a>(&mut self, span: Span, name: &str, known: impl Iterator<Item = &'a str>) -> bool {
+        let Some(new) = respelled(name, known) else { return false };
+        self.findings.push(Finding { span, code: "P007", message: is_called(name, new), suggestion: Some(new.into()) });
+        true
     }
 
     fn entity(&mut self, id: NodeId) {
@@ -477,6 +542,9 @@ impl Checker<'_> {
                 self.error(component.ty.span, "R001", message);
             } else {
                 let known = schema.components.iter().map(|c| c.name).chain(own.keys().map(String::as_str));
+                if self.respelled(component.ty.span, name, known.clone()) {
+                    return;
+                }
                 let message = format!("There is no component '{name}'.");
                 self.findings.push(Finding::unknown(component.ty.span, "R001", message, name, known));
             }
@@ -514,6 +582,9 @@ impl Checker<'_> {
             }
             known = fields().map(|m| m.name).collect();
         }
+        if self.respelled(key.span, &key.name, known.iter().copied()) {
+            return None;
+        }
         let message = format!("{component} has no field '{}'.", key.name);
         self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, known.iter().copied()));
         None
@@ -539,8 +610,11 @@ impl Checker<'_> {
                 self.error(key.span, "T003", message);
                 return None;
             }
-            let message = format!("An entity has no '{}'.", key.name);
             let known = keys().map(|(name, ..)| *name);
+            if self.respelled(key.span, &key.name, known.clone()) {
+                return None;
+            }
+            let message = format!("An entity has no '{}'.", key.name);
             self.findings.push(Finding::unknown(key.span, "T003", message, &key.name, known));
             return None;
         }

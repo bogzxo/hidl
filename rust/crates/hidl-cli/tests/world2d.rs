@@ -131,6 +131,9 @@ fn a_2d_document_is_checked() {
         ("origin: middle", "no 'middle'"),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
+        ("sprite2d look {}", "'sprite2d' is called 'Sprite2D'"),
+        ("Sprite2D look { SortingLayer: back }", "'SortingLayer' is called 'sorting_layer'"),
+        ("At: (0, 0)", "'At' is called 'at'"),
     ] {
         let (code, text) = check_scene("bad_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{field} {text}");
