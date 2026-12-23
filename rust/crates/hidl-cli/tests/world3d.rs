@@ -294,6 +294,56 @@ behaviour Guard for prefabs.guard {
 }
 "#;
 
+/// `me` has the way down to everything below an entity, `nodes` what is there once.
+#[test]
+fn a_name_that_several_entities_have_is_refused_with_the_ways_to_them() {
+    const PREFAB: &str = r#"prefab 3d
+
+entity Guard {
+    Guard guard {},
+    entity Left { entity Hat { Camera3D eye { fov: 40 } } },
+    entity Right { entity Hat {}, entity Belt { entity Gem {} } },
+}
+"#;
+    const GUARD_SCRIPT: &str = r#"namespace SolsticeCitadel;
+
+behaviour Guard for prefabs.guard {
+    on ready {
+        nodes.Gem.enabled = false;
+        me.Left.Hat.eye.fov = 50;
+        nodes.Right.Hat.enabled = false;
+    }
+}
+"#;
+    let project = Project::new("ways");
+    let script = "scripts/Guard.hor";
+    project.write(GUARD, PREFAB);
+    project.write(script, GUARD_SCRIPT);
+    project.accepts(script, "ready", "ready");
+    let ways = &["2 entities below this one are called 'Hat'. Write `me.Left.Hat` or `me.Right.Hat`."];
+    project.refuses(script, "nodes.Gem", "nodes.Hat", ways);
+    project.refuses(script, "me.Left.Hat.eye.fov", "me.Left.Hat.eye.fovv", &["fov"]);
+    project.refuses(script, "me.Left.Hat.eye", "me.Left.Cap.eye", &["Cap"]);
+    // What an entity has itself is what a script gets, so nothing below it may hide behind the same name.
+    let scene = "scenes/Guards.scene.hor";
+    let two = "scene 3d\n\nentity One : prefabs.guard { entity Boot {} }\nentity Two : prefabs.guard {}\n";
+    project.write(scene, two);
+    project.accepts(scene, "Boot", "Boot");
+    project.refuses(scene, "Boot", "guard", &["P004", "the component Guard", "finds that by `guard`"]);
+    project.refuses(scene, "Boot", "transform", &["P004", "a part of every entity"]);
+    project.refuses(GUARD, "entity Gem {}", "entity Gem {}, entity Gem {}", &["P004"]);
+    fs::remove_file(project.0.join(scene)).unwrap();
+
+    let mut analysis = editor();
+    analysis.set_file(GUARD, PREFAB).unwrap();
+    let text = GUARD_SCRIPT.replace("nodes.Gem.enabled = false;", "nodes.;");
+    analysis.set_file(script, &text).unwrap();
+    let at = analysis.position(script, text.find("nodes.").unwrap() + 6).unwrap();
+    let found = analysis.completions(script, at).unwrap();
+    let found: Vec<_> = found.iter().map(|item| item.candidate.label.as_str()).collect();
+    assert_eq!(found, ["Left", "Right", "Belt", "Gem"]);
+}
+
 #[test]
 fn an_animator_is_checked_and_has_help() {
     let project = Project::new("animator");

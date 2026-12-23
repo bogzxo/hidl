@@ -562,7 +562,7 @@ pub static D3: EngineSchema = EngineSchema {
     ],
     roots: &[
         Root { name: "me", members: ENTITY, doc: "The entity this behaviour is on." },
-        Root { name: "nodes", members: &[], doc: "The entities below `me`, by name." },
+        Root { name: "nodes", members: &[], doc: "The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one." },
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
         Root {
             name: "world",

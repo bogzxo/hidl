@@ -283,6 +283,23 @@ pub struct Place {
     pub open: bool,
     /// Whether a script can put another value there.
     pub writable: bool,
+    /// Why this name alone can't be used, if it can't.
+    pub refused: Option<String>,
+}
+
+/// What to say when `nodes` is asked for a `name` that several entities have. `ways` are the ways down to them.
+pub fn several(name: &str, ways: &[String]) -> String {
+    let mut distinct: Vec<_> = ways.iter().map(String::as_str).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let count = ways.len();
+    let all = format!("{count} entities below this one are called '{name}'");
+    match &distinct[..] {
+        [] => all,
+        [_] => format!("{count} entities in the same place are called '{name}'. Give each a name of its own"),
+        [first, second] => format!("{all}. Write `{first}` or `{second}`"),
+        [first, second, ..] => format!("{all}. Write the way to one of them, such as `{first}` or `{second}`"),
+    }
 }
 
 /// What a project declares, for the texts and calls that name it.
@@ -839,6 +856,10 @@ impl<'a> Checker<'a> {
         let (children, open) = match of {
             Ty::Place(place) => {
                 if let Some(child) = place.children.get(name) {
+                    if let Some(why) = &child.refused {
+                        self.error(span, "T019", format!("{why}."));
+                        return None;
+                    }
                     return Some(Found {
                         ty: Some(Ty::Place(child)),
                         method: None,
