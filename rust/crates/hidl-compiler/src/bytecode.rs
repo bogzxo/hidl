@@ -172,6 +172,18 @@ pub struct Entry {
     pub code: Vec<Code>,
     /// Parallel to code, indexed by the frame's instruction pointer.
     pub debug_info: Vec<Site>,
+    /// The numbers written out as arguments of calls that find out only when
+    /// they run what they call, in the order of their instructions.
+    pub literals: Box<[Literal]>,
+}
+/// A number that takes the type of the parameter it is given to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Literal {
+    pub pc: u32,
+    /// Its place behind the callee.
+    pub argument: u32,
+    pub f32: u32,
+    pub f64: u64,
 }
 /// Full compilation output carrying both the compiled program (when no error
 /// diagnostics occurred) and all diagnostics (errors, warnings, info, hints).
@@ -619,9 +631,25 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
         file: f.source.0 as usize,
         span,
     };
+    let mut literals = Vec::new();
     for data in f.blocks.values() {
         for &id in &data.insts {
             let i = &f.insts[id];
+            if i.op == Op::CallDyn {
+                for (argument, &v) in (0..).zip(&i.args[1..]) {
+                    if let mir::Def::Inst(def) = f.values[v].def
+                        && let Op::Literal(f32, f64) = f.insts[def].op
+                    {
+                        let pc = code.len() as u32;
+                        literals.push(Literal {
+                            pc,
+                            argument,
+                            f32,
+                            f64,
+                        });
+                    }
+                }
+            }
             let dst = reg(i.result);
             let ty = f.values[i.result].ty;
             let arg = |index: usize| reg(i.args[index]);
@@ -629,7 +657,7 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
                 Op::Int(x) => Code::Int(dst, *x),
                 Op::Bool(x) => Code::Bool(dst, *x),
                 Op::Str(s) => Code::Text(dst, s.clone()),
-                Op::Copy | Op::Box => Code::Copy(dst, arg(0)),
+                Op::Copy | Op::Box | Op::Literal(..) => Code::Copy(dst, arg(0)),
                 Op::LoadSlot { class_id, slot } => Code::LoadSlot(dst, arg(0), *class_id, *slot),
                 Op::StoreSlot { class_id, slot } => {
                     Code::StoreSlot(arg(0), arg(1), *class_id, *slot)
@@ -756,6 +784,7 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
         result: f.result,
         code,
         debug_info,
+        literals: literals.into(),
     })
 }
 

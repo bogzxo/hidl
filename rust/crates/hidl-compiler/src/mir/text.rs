@@ -115,6 +115,7 @@ fn opcode(op: &Op) -> String {
         Op::Motion(text) => format!("motion:{}", encode(text)),
         Op::Int(n) => format!("int:{n}"),
         Op::F32(n) => format!("f32:{n:08x}"),
+        Op::Literal(short, long) => format!("literal:{short:08x}{long:016x}"),
         Op::F64(n) => format!("f64:{n:016x}"),
         Op::Str(s) => format!("str:{}", encode(s)),
         Op::Version([a, b, c]) => format!("version:{a}.{b}.{c}"),
@@ -409,6 +410,10 @@ fn parse_op(s: &str) -> Option<Op> {
         "motion" => Op::Motion(decode(x)?),
         "int" => Op::Int(x.parse().ok()?),
         "f32" if x.len() == 8 => Op::F32(u32::from_str_radix(x, 16).ok()?),
+        "literal" if x.len() == 24 && x.is_ascii() => Op::Literal(
+            u32::from_str_radix(&x[..8], 16).ok()?,
+            u64::from_str_radix(&x[8..], 16).ok()?,
+        ),
         "f64" if x.len() == 16 => Op::F64(u64::from_str_radix(x, 16).ok()?),
         "str" => Op::Str(decode(x)?),
         "version" => Op::Version(

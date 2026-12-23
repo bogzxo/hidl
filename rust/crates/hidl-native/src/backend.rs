@@ -1305,7 +1305,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::F32(bits) => Val::one(self.b.ins().f32const(f32::from_bits(*bits))),
             Op::F64(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
             Op::Null | Op::Function(_) | Op::Core | Op::Effect(_) | Op::Str(_) => Val::NONE,
-            Op::Box | Op::Copy => self.raw(arg(0)),
+            Op::Box | Op::Literal(..) | Op::Copy => self.raw(arg(0)),
             Op::Guard | Op::GuardType(_) => match *self.kind(inst.result) {
                 Kind::Val(ty, nullable) => self.coerce(arg(0), ty, nullable, span),
                 _ => self.val(arg(0)),

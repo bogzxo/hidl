@@ -82,7 +82,7 @@ impl Finder<'_> {
             if self.place.get(&next)?.0 != self.place[&i].0 || inst.args[0] != result {
                 return None;
             }
-            if matches!(inst.op, Op::Box | Op::Copy) {
+            if matches!(inst.op, Op::Box | Op::Literal(..) | Op::Copy) {
                 passed.push(next);
                 at = next;
                 continue;

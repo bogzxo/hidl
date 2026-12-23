@@ -599,7 +599,7 @@ impl Vm {
     fn eval_dynamic(&mut self, p: &Program, op: &Op, ty: Type, args: &[Reg]) -> Result<Value> {
         let reg = |i: usize| &self.regs[args[i] as usize];
         Ok(match op {
-            Op::Box | Op::Copy => reg(0).clone(),
+            Op::Box | Op::Literal(..) | Op::Copy => reg(0).clone(),
             Op::Int(n) => Value::Int(*n),
             Op::Bool(v) => Value::Bool(*v),
             Op::Str(text) => Value::Text(self.heap.literal(text)?),
@@ -690,8 +690,15 @@ impl Vm {
         if entry.params.len() != values.len() || self.is_initializer(id) {
             return Err(here(Reason::Invalid));
         }
-        for ((value, &r), &ty) in values.iter_mut().zip(&args[1..]).zip(&entry.params) {
+        let given = args[1..].iter().zip(&inst.args[1..]);
+        for ((value, (&r, &v)), &ty) in values.iter_mut().zip(given).zip(&entry.params) {
             *value = scalar_clone(&self.regs[r as usize]);
+            if let hidl_compiler::mir::Def::Inst(def) = f.values[v].def
+                && let Op::Literal(short, long) = f.insts[def].op
+                && let Some(float) = super::ops::float(ty, short, long)
+            {
+                *value = float;
+            }
             self.guard(value, ty).map_err(here)?;
         }
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {

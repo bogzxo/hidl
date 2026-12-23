@@ -169,6 +169,7 @@ fn pure(op: &Op) -> bool {
             | Op::Function(_)
             | Op::Core
             | Op::Box
+            | Op::Literal(..)
             | Op::Copy
             | Op::Load(_)
             | Op::Guard

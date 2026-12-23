@@ -267,13 +267,16 @@ pub(crate) fn plan(
                 Detail::Operands(a.parse().unwrap(), b.parse().unwrap())
             }
             "V002" => {
-                assert_eq!(
-                    (case.fact("expected"), case.fact("actual")),
-                    (Some("int"), Some("text"))
-                );
+                let ty = |fact| match case.fact(fact) {
+                    Some("int") => Type::Int,
+                    Some("f32") => Type::F32,
+                    Some("float") => Type::F64,
+                    Some("text") => Type::Str,
+                    other => panic!("{}: unknown type {other:?}", case.id),
+                };
                 Detail::Boundary {
-                    expected: Type::Int,
-                    actual: Type::Str,
+                    expected: ty("expected"),
+                    actual: ty("actual"),
                 }
             }
             "V003" => Detail::Bounds {
@@ -298,7 +301,10 @@ pub(crate) fn plan(
                     && matches!(
                         (case.code, &i.op),
                         ("V001", Op::Binary(Binary::Div | Binary::Rem))
-                            | ("V002", Op::Guard | Op::GuardType(_) | Op::CastNum)
+                            | (
+                                "V002",
+                                Op::Guard | Op::GuardType(_) | Op::CastNum | Op::CallDyn
+                            )
                             | ("V003", Op::Index | Op::IndexFromEnd)
                             | ("V004", Op::Member(_))
                             | ("V006", Op::Call)

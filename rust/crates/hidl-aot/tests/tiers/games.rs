@@ -146,6 +146,23 @@ fn an_arm_can_leave() {
     }
 }
 
+/// A number written out in the source is the float a parameter wants, also if
+/// only the running call finds out which function it is. A calculated one is not.
+#[test]
+fn written_numbers_fit_a_call_of_anything() {
+    let names = ["computed", "too_large", "fraction"];
+    let mut calls = vec![("unknown", vec![int(3)]), ("known", vec![int(3)])];
+    calls.extend(names.map(|name| (name, vec![int(3)])));
+    let seen = tiers().check(&calls);
+    let texts = seen[0].0.clone().unwrap();
+    assert_eq!(texts, seen[1].0.clone().unwrap());
+    assert!(texts.contains("16777216 16777217 0 16777214"), "{texts}");
+    for (at, name) in names.iter().enumerate() {
+        let (why, ..) = seen[at + 2].0.clone().unwrap_err();
+        assert!(why.contains("Boundary"), "{name} {why}");
+    }
+}
+
 #[test]
 fn games_stop_where_the_interpreter_does() {
     let mut t = Development::new(checked(SOURCE, Profile::Dev));
@@ -160,6 +177,7 @@ fn games_stop_where_the_interpreter_does() {
         ("missing", 4, 1),
         ("literals", 2, 1),
         ("arms", 4, 1),
+        ("unknown", 2, 1),
     ] {
         t.sweep(name, &[int(n)], 1, by);
     }

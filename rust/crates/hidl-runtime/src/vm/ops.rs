@@ -231,7 +231,70 @@ impl Vm {
             Err(Reason::Boundary { expected, actual })
         }
     }
+    /// Call the closure in the first of `args` from the running frame.
     pub(super) fn invoke(
+        &mut self,
+        p: &Program,
+        base: usize,
+        args: &[Reg],
+    ) -> Result<native::Entered> {
+        match self.invoke_with(p, base, args) {
+            // Nothing happened yet, only the parameters were looked at.
+            Err(why @ Reason::Boundary { .. }) => self.invoke_literal(p, base, args, why),
+            done => done,
+        }
+    }
+    /// The call again, with every number written out in the source as the float
+    /// its parameter is. `why` is what stops the call if there is none.
+    #[cold]
+    fn invoke_literal(
+        &mut self,
+        p: &Program,
+        base: usize,
+        args: &[Reg],
+        why: Reason,
+    ) -> Result<native::Entered> {
+        let Value::Closure(h) = self.regs[base + args[0] as usize] else {
+            return Err(why);
+        };
+        let callee = p.dispatch(self.heap.closure(h)?.function);
+        let Some(params) = callee.and_then(|id| p.entry(id)).map(|f| &f.params) else {
+            return Err(why);
+        };
+        // The registers hold the numbers as they are again after the call has
+        // taken them, for whoever else reads them.
+        let mut before = Vec::new();
+        for literal in self.numbers_at(p) {
+            let at = literal.argument as usize;
+            let r = base + args[1 + at] as usize;
+            if let Some(&ty) = params.get(at)
+                && let Some(value) = float(ty, literal.f32, literal.f64)
+                && matches!(self.regs[r], Value::Int(_) | Value::F64(_))
+            {
+                before.push((r, std::mem::replace(&mut self.regs[r], value)));
+            }
+        }
+        if before.is_empty() {
+            return Err(why);
+        }
+        let done = self.invoke_with(p, base, args);
+        for (r, value) in before.into_iter().rev() {
+            self.regs[r] = value;
+        }
+        done
+    }
+    /// The numbers written out as arguments of the call the running frame is at.
+    pub(super) fn numbers_at<'p>(&self, p: &'p Program) -> &'p [hidl_compiler::bytecode::Literal] {
+        let frame = self.frames.last();
+        let Some((f, pc)) = frame.and_then(|frame| Some((p.entry(frame.function)?, frame.pc)))
+        else {
+            return &[];
+        };
+        let from = f.literals.partition_point(|l| l.pc < pc);
+        let of = f.literals[from..].iter().take_while(|l| l.pc == pc);
+        &f.literals[from..from + of.count()]
+    }
+    fn invoke_with(
         &mut self,
         p: &Program,
         base: usize,
@@ -811,6 +874,7 @@ impl Vm {
             | Op::Bool(_)
             | Op::Str(_)
             | Op::Box
+            | Op::Literal(..)
             | Op::Copy
             | Op::CallStatic { .. }
             | Op::LoadSlot { .. }
@@ -833,5 +897,15 @@ impl Vm {
             | Op::Call
             | Op::CallDyn => unreachable!(),
         })
+    }
+}
+
+/// A number written out in the source, for a parameter of the type `ty` if that
+/// is a float.
+pub(super) fn float(ty: Type, short: u32, long: u64) -> Option<Value> {
+    match ty {
+        Type::F32 => Some(Value::F32(f32::from_bits(short))),
+        Type::F64 => Some(Value::F64(f64::from_bits(long))),
+        _ => None,
     }
 }

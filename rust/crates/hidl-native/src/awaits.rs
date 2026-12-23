@@ -43,7 +43,7 @@ fn origin(f: &Function, mut v: Value) -> Option<&InstData> {
         };
         let inst = &f.insts[def];
         match inst.op {
-            Op::Box | Op::Copy | Op::Guard | Op::GuardType(_) => v = inst.args[0],
+            Op::Box | Op::Literal(..) | Op::Copy | Op::Guard | Op::GuardType(_) => v = inst.args[0],
             _ => return Some(inst),
         }
     }
@@ -80,7 +80,7 @@ fn opaque(f: &Function, v: Value) -> bool {
                 open.extend(edges.map(|edge| edge.args[index as usize]));
             }
             Def::Inst(def) => match &f.insts[def].op {
-                Op::Box | Op::Copy | Op::Guard | Op::GuardType(_) => {
+                Op::Box | Op::Literal(..) | Op::Copy | Op::Guard | Op::GuardType(_) => {
                     open.push(f.insts[def].args[0]);
                 }
                 Op::Object
@@ -177,7 +177,7 @@ impl Awaits {
         for (i, &v) in inst.args.iter().enumerate() {
             let own = function(f, v);
             match (&inst.op, &stored) {
-                (Op::Box | Op::Copy | Op::Guard | Op::GuardType(_), _) => {}
+                (Op::Box | Op::Literal(..) | Op::Copy | Op::Guard | Op::GuardType(_), _) => {}
                 (Op::Call | Op::CallDyn, _) if i == 0 => {}
                 (Op::List, _) if hooks.contains(&inst.result) => {}
                 (_, Some((value, Some(name)))) if i == *value => match own {

@@ -507,6 +507,24 @@ impl Body<'_, '_, '_> {
         }
         Ok(out)
     }
+    /// The number an argument is written out as, in both sizes. Nothing if it is
+    /// no number, or too large for an `f32`.
+    fn number(&self, id: NodeId) -> Option<(f32, f64)> {
+        let n = &self.file.ast.nodes[id];
+        match n.kind {
+            N::Literal if self.number_literal(id) => {
+                let digits = n.span.text(self.file.source)?.trim().replace('_', "");
+                let short = digits.parse::<f32>().ok().filter(|x| x.is_finite())?;
+                Some((short, digits.parse().ok()?))
+            }
+            N::Group if n.children.len() == 1 => self.number(n.children[0]),
+            N::Unary if n.operator?.text(self.file.source) == Some("-") => {
+                let (short, long) = self.number(n.children[0])?;
+                Some((-short, -long))
+            }
+            _ => None,
+        }
+    }
     /// Whether an argument is written out as a number.
     fn number_literal(&self, id: NodeId) -> bool {
         let n = &self.file.ast.nodes[id];
@@ -547,6 +565,9 @@ impl Body<'_, '_, '_> {
             Type::Dynamic => (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()]),
             _ => return Err("non-callable value"),
         };
+        // A host function takes the numbers it can.
+        let effect = matches!(self.builder.op(callee), Some(Op::Effect(_)));
+        let late = op == Op::CallDyn && !effect;
         let mut args = Args::new();
         args.push(callee);
         for (i, (&arg, ty)) in c.iter().zip(params).enumerate() {
@@ -562,7 +583,14 @@ impl Body<'_, '_, '_> {
                     let value = self.expr(a.children[0], Some(float))?;
                     self.coerce(value, ty, a.span)?
                 }
-                None => self.expr(a.children[0], Some(ty))?,
+                None => match self.number(a.children[0]).filter(|_| late) {
+                    Some((short, long)) => {
+                        let value = self.expr(a.children[0], None)?;
+                        let op = Op::Literal(short.to_bits(), long.to_bits());
+                        self.emit(op, &[value], Type::Dynamic, a.span)?
+                    }
+                    None => self.expr(a.children[0], Some(ty))?,
+                },
             });
         }
         self.emit(op, &args, result, s)

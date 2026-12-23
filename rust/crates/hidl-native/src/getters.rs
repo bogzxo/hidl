@@ -139,7 +139,7 @@ fn follow(layouts: &Layouts, f: &Function, missing: bool) -> Option<(Known, u64)
                     },
                     _ => return None,
                 },
-                Op::Box | Op::Copy | Op::GuardType(MirType::Dynamic) => arg(0)?,
+                Op::Box | Op::Literal(..) | Op::Copy | Op::GuardType(MirType::Dynamic) => arg(0)?,
                 Op::GuardType(ty) => match (arg(0)?, layouts.ty(*ty)?) {
                     (known @ (Known::Entry { ty, .. } | Known::Const(ty, _)), want)
                         if ty == want =>

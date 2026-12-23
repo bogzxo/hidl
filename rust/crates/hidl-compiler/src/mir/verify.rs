@@ -352,6 +352,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::Not => out == T::Bool && args == [out],
         Op::Widen => out == T::F64 && matches!(args, [T::Int | T::F32]),
         Op::Copy => out.public() && args == [out],
+        Op::Literal(..) => out == T::Dynamic && matches!(args, [T::Int | T::F64]),
         Op::Box => out == T::Dynamic && matches!(args,[t] if t.public() && *t!=T::Dynamic),
         Op::Guard => out.public() && out != T::Dynamic && args == [T::Dynamic],
         Op::CastNum => {

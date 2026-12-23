@@ -569,6 +569,10 @@ pub enum Op {
     Widen,
     Copy,
     Box,
+    /// A number written out in the source, given to a call that finds out only
+    /// when it runs what it calls. A parameter that is an `f32` or an `f64` gets
+    /// these bits, as from a call that knows it. For everything else it is `Box`.
+    Literal(u32, u64),
     Guard,
     /// Numeric cast (`int as f32`, `f64 as int`, `dynamic as f32`, etc.).
     CastNum,

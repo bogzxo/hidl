@@ -1302,10 +1302,19 @@ impl Vm {
                             && let Some(target) = p.dispatch(data.function)
                             && p.is_thread_function(target)
                         {
-                            let call_args: Vec<Value> = args[1..]
+                            let mut call_args: Vec<Value> = args[1..]
                                 .iter()
                                 .map(|&r| self.regs[base + r as usize].clone())
                                 .collect();
+                            let params = p.entry(target).map_or(&[][..], |f| &f.params);
+                            for l in self.numbers_at(&p) {
+                                let at = l.argument as usize;
+                                if let Some(&ty) = params.get(at)
+                                    && let Some(value) = ops::float(ty, l.f32, l.f64)
+                                {
+                                    call_args[at] = value;
+                                }
+                            }
                             let task = checked!(self.spawn_task_fn(target, &call_args));
                             self.regs[base + *_dst as usize] = task;
                             pc += 1;

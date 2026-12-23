@@ -64,6 +64,7 @@ pub(super) fn loose_values(
                     && match &inst.op {
                         Op::Binary(op) => *op != Binary::Rem,
                         Op::Box
+                        | Op::Literal(..)
                         | Op::Copy
                         | Op::VecLane(_)
                         | Op::Member(_)

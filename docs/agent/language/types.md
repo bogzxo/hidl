@@ -94,8 +94,9 @@ assignment, a declaration or a loop, it is worth null, as in the arm
   values. Here int is wrapping i64, float is f64 and f64 is also accepted
   by name. A direct f32 literal rounds once. A typed f32 peer can supply
   context for a real literal. A number written as an argument takes the float
-  type of the parameter, for a function and for a method of a value whose class
-  is known. Assignment does not retype division. I8
+  type of the parameter, also if only the running call finds out what it calls.
+  A calculated `float` never does. The call fails with V002, and `as f32` behind
+  the value converts it. Assignment does not retype division. I8
   requires zero integer divisors to trap and no implicit float fusion.
 - F8, SD2 and SD33 give a bare literal the unit of its target field.
   Length defaults to px, angle to deg, duration to ms and frames to fr.

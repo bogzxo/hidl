@@ -65,7 +65,7 @@ impl Changes {
 /// The value behind boxes and copies, which keep identity.
 fn origin(f: &Function, mut v: Value) -> Value {
     while let Def::Inst(id) = f.values[v].def
-        && matches!(f.insts[id].op, Op::Box | Op::Copy | Op::Guard)
+        && matches!(f.insts[id].op, Op::Box | Op::Literal(..) | Op::Copy | Op::Guard)
         && !f.insts[id].args.is_empty()
     {
         // A record or class guard does not change the object either.
@@ -81,7 +81,7 @@ fn known_type(f: &Function, mut v: Value) -> Type {
             return ty;
         }
         match f.values[v].def {
-            Def::Inst(id) if matches!(f.insts[id].op, Op::Box | Op::Copy) => {
+            Def::Inst(id) if matches!(f.insts[id].op, Op::Box | Op::Literal(..) | Op::Copy) => {
                 v = f.insts[id].args[0];
             }
             _ => return ty,

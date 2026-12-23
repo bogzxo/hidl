@@ -119,6 +119,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                     | Op::Null
                     | Op::Str(_)
                     | Op::Box
+                    | Op::Literal(..)
                     | Op::Copy
             );
         }

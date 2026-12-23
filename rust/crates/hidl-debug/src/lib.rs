@@ -77,6 +77,17 @@ impl<'a> Session<'a> {
     }
 }
 
+/// How a script writes a type of numbers.
+fn number(ty: hidl_compiler::mir::Type) -> Option<&'static str> {
+    use hidl_compiler::mir::Type;
+    match ty {
+        Type::Int => Some("int"),
+        Type::F32 => Some("f32"),
+        Type::F64 => Some("f64"),
+        _ => None,
+    }
+}
+
 /// A runtime fault as a sentence for people, instead of the `Debug` form
 /// (`Zero(100, 0)` becomes `Division by zero: 100 / 0`).
 pub fn describe_reason(reason: &Reason) -> String {
@@ -84,7 +95,12 @@ pub fn describe_reason(reason: &Reason) -> String {
     match reason {
         Reason::Zero(a, b) => format!("Division by zero: {a} / {b}"),
         Reason::Boundary { expected, actual } => {
-            format!("Type check failed: expected {expected:?}, got {actual:?}")
+            let mut text = format!("Type check failed: expected {expected:?}, got {actual:?}");
+            // Only a number written out in the source changes its type by itself.
+            if let (Some(name), true) = (number(*expected), number(*actual).is_some()) {
+                text.push_str(&format!(". Write `as {name}` behind the value to convert it"));
+            }
+            text
         }
         Reason::Invalid => "Invalid operation for these values".into(),
         Reason::Bounds { index, length } => {

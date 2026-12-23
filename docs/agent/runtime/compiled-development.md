@@ -240,8 +240,6 @@ Open, in the order of what they would bring:
 - A case with fields is copied through a helper at every read.
 - A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
   by the interpreter.
-- A number written for an `f32` parameter of a method is an `f64` if the class of
-  the value is not known, and the call fails with V002.
 
 The host only copies what somebody touched. `Heap::written` gives the number
 of the last write to an object. If it is still the one the host saw last, no

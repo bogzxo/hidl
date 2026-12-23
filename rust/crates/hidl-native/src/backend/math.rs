@@ -60,7 +60,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             };
             let inst = &self.f.insts[i];
             match inst.op {
-                Op::Box | Op::Copy => v = inst.args[0],
+                Op::Box | Op::Literal(..) | Op::Copy => v = inst.args[0],
                 Op::Int(n) => break n as f64,
                 Op::F64(bits) => break f64::from_bits(bits),
                 Op::F32(bits) => break f64::from(f32::from_bits(bits)),

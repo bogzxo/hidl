@@ -205,3 +205,41 @@ func arms(n: int): list<int> {
   all.push(leaving(n));
   all
 }
+
+class Gauge {
+  var level: f32 = 0.0;
+  func take(short: f32, long: f64, whole: int): text { level += short; $"{short} {long} {whole} {level}" }
+}
+func scaled(x: f32): f32 => x * 3.0;
+func unknown(n: int): list<text> {
+  let gauge: dynamic = Gauge();
+  let call: dynamic = scaled;
+  let out: list<text> = [];
+  for (i in 0..n) {
+    out.push(gauge.take(0.1, 0.1, 7));
+    out.push(gauge.take(-(2), -0, -1));
+    out.push(gauge.take(16777217, 16777217, i));
+    let tripled = call(0.7);
+    out.push($"{tripled}");
+  }
+  out
+}
+func known(n: int): list<text> {
+  let gauge = Gauge();
+  let out: list<text> = [];
+  for (i in 0..n) {
+    out.push(gauge.take(0.1, 0.1, 7));
+    out.push(gauge.take(-(2), -0, -1));
+    out.push(gauge.take(16777217, 16777217, i));
+    let tripled = scaled(0.7);
+    out.push($"{tripled}");
+  }
+  out
+}
+func computed(n: int): text {
+  let gauge: dynamic = Gauge();
+  let x = n * 0.5;
+  gauge.take(x, 1.0, 1)
+}
+func too_large(n: int): text { let gauge: dynamic = Gauge(); gauge.take(1e300, 1.0, n) }
+func fraction(n: int): text { let gauge: dynamic = Gauge(); gauge.take(1.0, 1.0, 2.0) }

@@ -279,7 +279,7 @@ fn lower_inst(
             "call rt_cast_num(ctx)".into(),
             "numeric cast (VM fallback)".into(),
         ),
-        Op::Box => ("call rt_push_root(ctx)".into(), "box dynamic value".into()),
+        Op::Box | Op::Literal(..) => ("call rt_push_root(ctx)".into(), "box dynamic value".into()),
         Op::Guard => {
             *guard_checks += 1;
             ("guard_tag".into(), "I9 annotation check".into())

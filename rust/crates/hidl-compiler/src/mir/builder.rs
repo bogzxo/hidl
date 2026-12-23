@@ -61,6 +61,13 @@ impl Builder {
             .map(|v| v.ty)
             .ok_or("unknown value")
     }
+    /// What gives a value, if it is an instruction.
+    pub fn op(&self, value: Value) -> Option<&Op> {
+        match self.function.values.get(value)?.def {
+            Def::Inst(id) => Some(&self.function.insts[id].op),
+            Def::Param(..) => None,
+        }
+    }
     pub fn param(&mut self, block: Block, ty: Type) -> Result<Value> {
         let s = self.states.get(block).ok_or("unknown block")?;
         if s.sealed || !s.preds.is_empty() || !s.incomplete.is_empty() {

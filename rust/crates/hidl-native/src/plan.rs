@@ -756,7 +756,7 @@ fn callee(mir: &Module, f: &Function, v: Value) -> Callee {
         match &inst.op {
             Op::Function(t) => return Callee::Known(*t),
             Op::Core => return Callee::Core,
-            Op::Box | Op::Copy => v = inst.args[0],
+            Op::Box | Op::Literal(..) | Op::Copy => v = inst.args[0],
             Op::Member(name) => {
                 through_member = Some(name);
                 v = inst.args[0];
@@ -978,6 +978,7 @@ pub(crate) fn moves(op: &Op) -> bool {
     !matches!(
         op,
         Op::Box
+            | Op::Literal(..)
             | Op::Copy
             | Op::Str(_)
             | Op::Function(_)
@@ -1065,7 +1066,7 @@ impl Shared<'_> {
                 };
                 if plan.dynamic.contains(&i) {
                     loss = loss.saturating_add(if slow { weight * LOSS } else { 0 });
-                } else if !matches!(op, Op::Box | Op::Copy | Op::Null | Op::Str(_)) {
+                } else if !matches!(op, Op::Box | Op::Literal(..) | Op::Copy | Op::Null | Op::Str(_)) {
                     gain = gain.saturating_add(weight);
                 }
             }
@@ -1389,7 +1390,7 @@ impl Shared<'_> {
         let kind = |v: &Value| &plan.kinds[v.0 as usize];
         // Operations that only pass a value on, and calls that may be direct.
         let passes = match &inst.op {
-            Op::Box | Op::Copy | Op::Call | Op::CallDyn | Op::CallStatic { .. } => true,
+            Op::Box | Op::Literal(..) | Op::Copy | Op::Call | Op::CallDyn | Op::CallStatic { .. } => true,
             Op::Guard => f.values[inst.result].ty == MirType::Dynamic,
             Op::GuardType(ty) => *ty == MirType::Dynamic,
             _ => false,
@@ -1481,7 +1482,7 @@ impl Shared<'_> {
                 return self.layouts.ty(el.ty()).filter(|ty| ty.plain());
             }
             match f.values[v].def {
-                Def::Inst(i) if matches!(f.insts[i].op, Op::Box | Op::Copy) => {
+                Def::Inst(i) if matches!(f.insts[i].op, Op::Box | Op::Literal(..) | Op::Copy) => {
                     v = f.insts[i].args[0];
                 }
                 _ => return None,
@@ -1597,7 +1598,7 @@ impl Shared<'_> {
             Op::Str(s) => Ok(Text(s.clone())),
             Op::Function(t) => Ok(Func(*t)),
             Op::Core => Ok(Core(String::new())),
-            Op::Box | Op::Copy => Ok(kind(0).clone()),
+            Op::Box | Op::Literal(..) | Op::Copy => Ok(kind(0).clone()),
             Op::Guard => self.guard(kind(0), declared),
             Op::GuardType(t) => self.guard(kind(0), *t),
             Op::Widen => number(0, "widening").and(of(Ty::F64)),
