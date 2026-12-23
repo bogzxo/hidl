@@ -225,8 +225,8 @@ tea
 **When something fails**, such as a place that isn't in a list, the function
 ends there, and so does the one that called it, up to a `try` or to the outside.
 What was done before stays done. `hidl run` prints the [code](diagnostics.md),
-the place and the reason, and ends. A game writes it to its console and goes on
-without that call.
+the place and the reason, and ends. What a game does then stands in
+[its chapter](games.md#when-a-script-fails).
 
 **`try a else b`** is `a`, or `b` if something in `a` fails. `try await task else
 b` does the same for a task. A `return`, a `break` or another `await` can't stand
