@@ -1,7 +1,7 @@
 //! What the loops of games cost, in things that can be counted, because a time
 //! differs from run to run. A script that got slower for one of these reasons
 //! still gives the right results, so no other test sees it.
-use hidl_compiler::{Module, Profile, compile};
+use hidl_compiler::{Module, Profile, compile_report, mir::Op, types::TypingMode};
 use hidl_native::JitModule;
 use hidl_runtime::{Trap, Value, Vm, vm::Limits};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -42,7 +42,7 @@ const SOURCE: &str = r#"
         var at: vec2 = vec2(id as f32, 0.0);
         var seen: int = 0;
         func step(): bool {
-            this.at += vec2(0.25, 0.5);
+            this.at += vec2(0.25, sqrt(this.at.x));
             for (i in 0..8) { if (this.at.x > (i * 5) as f32) { this.seen += i; } }
             this.seen > 1000000
         }
@@ -52,20 +52,34 @@ const SOURCE: &str = r#"
         for (i in 0..ticks) { guard.step(); await 1fr; }
         guard.seen
     }
+    func all(guards: list<Guard>, ticks: int): int {
+        var far: int = 0;
+        for (i in 0..ticks) { for (guard in guards) { if (guard.step()) { far += 1; } } }
+        far
+    }
+    func fewer(guards: list<Guard>): int {
+        var seen: int = 0;
+        for (guard in guards) { seen += guard.seen; if (guard.step()) { guards.pop(); } }
+        seen
+    }
+    func slowly(guards: list<Guard>): int {
+        var seen: int = 0;
+        for (guard in guards) { seen += guard.seen; await 1fr; }
+        seen
+    }
 "#;
 
 /// A machine with compiled code of the profile, and what it runs.
 fn compiled(profile: Profile) -> (Vm, Rc<hidl_compiler::Program>) {
-    let program = Rc::new(compile(
-        &[Module {
-            path: "main.hor",
-            source: SOURCE,
-        }],
-        profile,
-    ));
-    assert!(program.error().is_none(), "{:?}", program.error());
+    let sources = [Module {
+        path: "main.hor",
+        source: SOURCE,
+    }];
+    let output = compile_report(&sources, profile, TypingMode::Checked);
+    let program = Rc::new(output.program.expect("no errors"));
     let jit = JitModule::compile(program.clone()).unwrap();
     let mut vm = Vm::from_shared(program.clone(), Limits::default()).unwrap();
+    vm.bindings_mut().install_math().unwrap();
     assert!(jit.install(&mut vm));
     (vm, program)
 }
@@ -110,5 +124,21 @@ fn a_wait_goes_back_into_compiled_code_and_allocates_nothing() {
             allocated < waits / 5,
             "{profile:?}: {allocated} in {waits} waits"
         );
+    }
+}
+
+/// A `for` walks the list itself where nothing it calls can change it, also in
+/// development, and a copy where something can or where it waits.
+#[test]
+fn a_loop_copies_only_a_list_that_may_change() {
+    for profile in [Profile::Dev, Profile::Release] {
+        let (_, program) = compiled(profile);
+        let copies = |name| {
+            let f = &program.mir().functions[program.lookup("main.hor", name).unwrap()];
+            let insts = f.blocks.values().flat_map(|b| &b.insts);
+            insts.filter(|&&i| f.insts[i].op == Op::ListCopy).count()
+        };
+        let found = ["all", "fewer", "slowly"].map(copies);
+        assert_eq!(found, [0, 1, 1], "{profile:?}");
     }
 }

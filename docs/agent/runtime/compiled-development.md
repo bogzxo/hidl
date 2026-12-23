@@ -233,8 +233,6 @@ Open, in the order of what they would bring:
 
 - `push` and `pop` go through a helper, which is most of the path search.
 - Writing a case with fields makes a new object, which is a third of the battle.
-- In development a `for` over a list walks a copy of it, because a reload may
-  replace what the loop calls. That is a sixth of the enemies.
 - A class with a parameter of a shape type, `Fighter(strength: Stats)`, is made
   by the interpreter.
 
