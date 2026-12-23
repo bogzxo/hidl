@@ -169,7 +169,7 @@ fn what_the_functions_of_the_engine_give_has_a_type() {
         assert_eq!(found, 0, "{text}");
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_typed");
         let project = fs::read_to_string(root.join("project.hor")).unwrap();
-        fs::write(root.join("project.hor"), project.replace("name:", "typing: strict, name:")).unwrap();
+        fs::write(root.join("project.hor"), project.replace("name:", "typing: strict, lints: { P001: deny }, name:")).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
         let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         assert_eq!((output.status.code(), text.contains("error[P001]")), (Some(code), code == 1), "{line} {text}");

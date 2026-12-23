@@ -84,13 +84,13 @@ fn default_controller_checks_clean() {
     assert_eq!(hidl(Path::new(ROOT), &["check", "--message-format", "json", "."]), (0, String::new()));
 }
 
-/// A strict project refuses arithmetic on values whose type nobody knows, in code that runs every tick. The fields
+/// A project can refuse arithmetic on values whose type nobody knows, in code that runs every tick. The fields
 /// of a behaviour, its `dt` and the members of the engine all have a type.
 #[test]
-fn default_controller_is_fast_enough_for_a_strict_project() {
+fn default_controller_is_fast_enough_for_a_project_that_asks() {
     let project = Project::new("strict");
     let settings = fs::read_to_string(project.0.join("project.hor")).unwrap();
-    project.write("project.hor", &settings.replace("typing: checked", "typing: strict"));
+    project.write("project.hor", &settings.replace("typing: checked", "typing: strict, lints: { P001: deny }"));
     assert_eq!(hidl(&project.0, &["check", "."]), (0, "Checked 2 modules\n".into()));
     let (code, text) =
         project.with(SCRIPT, "let velocity = me.body.velocity;", "let velocity: dynamic = me.body.velocity;");
@@ -110,8 +110,6 @@ fn misspelled_3d_member_is_an_error() {
     check("me.transform.at", "me.transform.att", &["T019", "suggestion at"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "suggestion capture_mouse"]);
     // What may be `null`, if the project is strict about that.
-    // The option makes only the checks of types strict. `typing: strict` in the project also refuses slow
-    // arithmetic (P001), see `default_controller_is_fast_enough_for_a_strict_project`.
     let strict = |hit| {
         project.with_args(SCRIPT, "if (hit != null) wanted = true;", hit, &["check", "--typing", "strict", "."])
     };
