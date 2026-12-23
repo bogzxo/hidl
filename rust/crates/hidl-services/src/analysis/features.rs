@@ -1885,6 +1885,7 @@ fn is_keyword(s: &str) -> bool {
             | "base"
             | "with"
             | "as"
+            | "is"
             | "true"
             | "false"
             | "null"

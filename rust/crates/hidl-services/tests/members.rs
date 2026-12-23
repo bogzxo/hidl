@@ -546,6 +546,9 @@ fn a_class_has_the_members_of_the_one_below_it() {
         ["age", "bones", "greet", "speak"]
     );
     assert_eq!(labels(DOG, "base.|"), ["greet", "speak"]);
+    // Where `is` has said so, a name has the members of that class.
+    let asked = DOG.replace("dog.greet()", "(animal is Dog ? animal.| : 1)");
+    assert_eq!(labels(&asked, "\"\""), ["age", "bones", "greet", "speak"]);
     // Without anything in front they are there as well.
     let words = labels(DOG, "return |;");
     for word in ["age", "bones", "greet", "speak", "base"] {

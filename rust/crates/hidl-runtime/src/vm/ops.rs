@@ -482,6 +482,10 @@ impl Vm {
                     return Err(Reason::Invalid);
                 }
             },
+            Op::IsA(class) => match get(0) {
+                Object(h) => Bool(self.is_instance(*h, *class)?),
+                _ => Bool(false),
+            },
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,

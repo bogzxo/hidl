@@ -145,6 +145,11 @@ const WORDS: &[Word] = &[
         "Makes the value one of another type, as in `count as float`.",
     ),
     (
+        "is",
+        &[Place::After],
+        "Whether an object is one of a class. Inside of `if animal is Dog { }` the name is a `Dog`.",
+    ),
+    (
         "with",
         &[Place::After],
         "A copy with some fields changed, as in `item with { worth: 2 }`.",

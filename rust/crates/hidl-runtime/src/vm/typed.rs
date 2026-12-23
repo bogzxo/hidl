@@ -145,10 +145,7 @@ impl Vm {
         }
         let mir = self.program.mir();
         let own = self.class_of(h);
-        // Between classes that build on the same one, only that says what an object is.
-        if let Some(own) =
-            own.filter(|&own| own != class && mir.line(own).last() == mir.line(class).last())
-        {
+        if let Some(own) = own {
             return Ok(mir.is_a(own, class));
         }
         let layout = self

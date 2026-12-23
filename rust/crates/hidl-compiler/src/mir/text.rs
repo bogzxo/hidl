@@ -141,6 +141,7 @@ fn opcode(op: &Op) -> String {
         Op::VariantTagEq { tag } => format!("variant.eq:{tag}"),
         Op::VariantPayload { index } => format!("variant.payload:{index}"),
         Op::GuardType(t) => format!("guardtype:{}", ty(*t)),
+        Op::IsA(class) => format!("isa:{class}"),
         Op::CallHost(id) => format!("call.host:{id}"),
         Op::Effect(s) => format!("effect:{}", encode(s)),
         Op::Record(id) => format!("record:{id}"),
@@ -501,6 +502,7 @@ fn parse_op(s: &str) -> Option<Op> {
             index: x.parse().ok()?,
         },
         "guardtype" => Op::GuardType(parse_type(x)?),
+        "isa" => Op::IsA(x.parse().ok()?),
         "call.host" => Op::CallHost(x.parse().ok()?),
         "effect" => Op::Effect(decode(x)?),
         "record" => {

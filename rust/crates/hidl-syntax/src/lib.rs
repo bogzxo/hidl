@@ -259,6 +259,7 @@ pub enum NodeKind {
     Slice,
     FromEnd,
     Cast,
+    Is,
     With,
     Switch,
     Arm,

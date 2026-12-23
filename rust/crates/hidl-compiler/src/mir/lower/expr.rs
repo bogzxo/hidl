@@ -1816,7 +1816,8 @@ impl Body<'_, '_, '_> {
             }
             N::Name => {
                 if let Ok(slot) = self.target(id) {
-                    self.read(slot, s)?
+                    let value = self.read(slot, s)?;
+                    self.narrowed(id, value)?
                 } else {
                     let name = s.text(self.file.source).unwrap_or("").to_owned();
                     // Where an enum is expected, a bare name is one of its cases.
@@ -1852,6 +1853,38 @@ impl Body<'_, '_, '_> {
             )?,
             N::Object => self.object(c[0], expected, s)?,
             N::Slice => self.slice(c, s)?,
+            N::Is => {
+                let written = ast.nodes[c[1]].span.text(self.file.source).unwrap_or("").trim().to_owned();
+                if written == "null" {
+                    let at = ast.nodes[c[1]].span;
+                    return self.refuse(at, "`is` asks for a class. Write `== null`.".into());
+                }
+                let target = annotation(
+                    &mut self.cx.module,
+                    self.cx.shapes,
+                    &self.cx.items,
+                    self.index,
+                    self.file,
+                    id,
+                );
+                let Ok(Some(Type::Class(wanted))) = target else {
+                    let at = ast.nodes[c[1]].span;
+                    let message = format!("`is` asks for a class, and {written} is none. For the cases of an enum or a union there is `match`.");
+                    return self.refuse(at, message);
+                };
+                let value = self.expr(c[0], None)?;
+                let from = self.builder.ty(value)?;
+                match from {
+                    Type::Dynamic => {}
+                    Type::Class(own) if self.cx.module.is_a(own, wanted) || self.cx.module.is_a(wanted, own) => {}
+                    _ => {
+                        let from = self.spelled(from);
+                        return self.refuse(s, format!("{from} is never a {written}, so there is nothing to ask."));
+                    }
+                }
+                let value = self.coerce(value, Type::Dynamic, s)?;
+                self.emit(Op::IsA(wanted), &[value], Type::Bool, s)?
+            }
             N::Cast => {
                 let target = annotation(
                     &mut self.cx.module,

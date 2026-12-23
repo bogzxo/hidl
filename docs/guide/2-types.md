@@ -190,6 +190,8 @@ Rex says woof
 
 - `open` in front of a class lets others build on it. In front of a function it
   lets them replace it, and theirs says `override`.
+- `if one is Dog { … }` asks what it is, and in the braces `one` has everything a
+  `Dog` has.
 - `base.sound()` in a function of `Dog` is what `Animal` said.
 - `abstract` is `open` without a body. Every class that builds on it writes its
   own.

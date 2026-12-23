@@ -380,6 +380,39 @@ impl Body<'_, '_, '_> {
         Ok(())
     }
 
+    /// `value`, which the name `id` gave, as an object of the class that an `is` around it found.
+    pub(super) fn narrowed(&mut self, id: NodeId, value: Value) -> Result<Value> {
+        let own = match self.builder.ty(value)? {
+            Type::Class(own) => Some(own),
+            Type::Dynamic => None,
+            _ => return Ok(value),
+        };
+        let (index, file) = (self.index, self.file);
+        let known = self.cx.narrowings.entry(index).or_insert_with(|| crate::narrow::narrowings(&file.ast));
+        if known.is_empty() {
+            return Ok(value);
+        }
+        let slot = self.target(id)?;
+        let span = file.ast.nodes[id].span;
+        let around = |one: &&crate::narrow::Narrowing| one.within.start <= span.start && span.end <= one.within.end;
+        let known = self.cx.narrowings[&index].iter().filter(around);
+        let Some(one) = known.filter(|one| self.target(one.name) == Ok(slot)).last().copied() else {
+            return Ok(value);
+        };
+        let binding = self.cx.res.binding(slot);
+        // Something else can be in a variable by now.
+        if self.cx.res.files[binding.site.file].ast.nodes[binding.node].kind == N::Var {
+            return Ok(value);
+        }
+        let ty = annotation(&mut self.cx.module, self.cx.shapes, &self.cx.items, index, file, one.question)?;
+        let Some(ty @ Type::Class(class)) = ty else { return Ok(value) };
+        if own.is_some_and(|own| self.cx.module.is_a(own, class)) {
+            return Ok(value);
+        }
+        let value = self.coerce(value, Type::Dynamic, span)?;
+        self.emit(Op::Guard, &[value], ty, span)
+    }
+
     /// Whether `id` is the `base` in `base.name()`.
     pub(super) fn is_base(&self, id: NodeId) -> bool {
         let node = &self.file.ast.nodes[id];

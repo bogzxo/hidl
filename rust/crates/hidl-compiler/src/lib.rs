@@ -15,6 +15,7 @@ pub mod isolation;
 pub mod library;
 pub mod mir;
 mod names;
+pub mod narrow;
 mod nulls;
 mod scopes;
 pub use scopes::FileScope;

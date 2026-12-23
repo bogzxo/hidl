@@ -102,6 +102,7 @@ impl Parser<'_> {
                 "&&" => 4,
                 "==" | "!=" => 5,
                 "<" | "<=" | ">" | ">=" | "in" => 6,
+                "is" if self.token(1).kind == K::Word => 6,
                 ".." if !ctx.stop_range => 7,
                 "+" | "-" => 8,
                 "*" | "/" | "%" => 9,
@@ -122,6 +123,20 @@ impl Parser<'_> {
             }
             self.bump();
             let kind = match word {
+                "is" => {
+                    if self.at("not") && self.token(1).kind == K::Word {
+                        self.old_word(None, "Write '!(x is Dog)' in place of 'x is not Dog'");
+                        self.bump();
+                    }
+                    // A `?` behind it asks something and belongs to no type.
+                    let ty = self.mark();
+                    self.ident();
+                    while self.eat(".") {
+                        self.ident();
+                    }
+                    self.end(ty, N::Type);
+                    N::Is
+                }
                 "?" => {
                     self.expression(
                         0,

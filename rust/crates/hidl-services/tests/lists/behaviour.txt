@@ -403,6 +403,7 @@ await |
 
 let a = await wait(1fr) |
   as  [Keyword]
+  is  [Keyword]
   with  [Keyword]
   within  [Keyword]
 

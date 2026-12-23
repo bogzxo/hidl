@@ -656,6 +656,8 @@ pub enum Op {
     CastNum,
     /// Explicit checked type guard for dynamic-to-typed boundaries (I9).
     GuardType(Type),
+    /// Whether a value is an object of this class, or of one that builds on it.
+    IsA(u32),
     IsNull,
     Format,
     Function(FnId),
@@ -837,6 +839,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
+            Self::IsA(_) => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

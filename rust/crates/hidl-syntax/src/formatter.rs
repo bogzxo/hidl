@@ -461,6 +461,7 @@ impl Writer {
                             | "??"
                             | "with"
                             | "as"
+                            | "is"
                     ))
         };
         if let Some(previous) = prev {

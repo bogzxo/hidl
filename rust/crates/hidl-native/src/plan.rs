@@ -963,6 +963,7 @@ pub(crate) fn moves(op: &Op) -> bool {
             | Op::VariantPayload { .. }
             | Op::MakeVariantTag { .. }
             | Op::IsNull
+            | Op::IsA(_)
             | Op::Guard
             | Op::GuardType(_)
             | Op::CastNum

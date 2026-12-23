@@ -259,8 +259,13 @@ wanted.
   place come when it is done, so none of them meets a value that isn't there yet.
 - The parameters of the class below belong to that one. What it keeps
   `private` can't be used above it.
-- `animal as Dog` gives a `Dog` to go on with. If it is none, that is V002. A
-  `list<Dog>` is no `list<Animal>`, because somebody could put a cat in.
+- `animal is Dog` asks whether it is one, or one of a class above that. `null` is
+  none. Where the answer is yes, the name is a `Dog` from there on, in the body
+  of the `if`, behind `&&`, and below `if !(animal is Dog) { return; }`. That
+  holds for a `let`, a parameter and the item of a `for`. A `var` can have
+  changed by then, so give what is in it a name with `let` first.
+- `animal as Dog` gives a `Dog` to go on with. If it is none, that is V002.
+- A `list<Dog>` is no `list<Animal>`, because somebody could put a cat in.
 - A behaviour builds on nothing, and nothing on a behaviour. Put several of them
   on one entity.
 
@@ -291,7 +296,7 @@ public:
 func main() {
     let all: list<Animal> = [Dog("Rex"), Fish()];
     for one in all { println($"{one.text()}, {one.walk(3)}"); }
-    println((all[0] as Dog).bones);
+    for one in all { if one is Dog { println(one.bones); } }
 }
 ```
 ```text

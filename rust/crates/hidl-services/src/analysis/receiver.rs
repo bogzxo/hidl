@@ -677,6 +677,21 @@ impl<'a> Reader<'a> {
             .find(|&(file, id)| queries::parse(&self.app.db, file).ast.nodes[id].kind == N::Class)
     }
 
+    /// The class that an `is` around it found for a name that can't change in between.
+    fn narrowed(&self, declaration: NodeId, name: &str, byte: usize) -> Option<&'a str> {
+        if self.ast.nodes[declaration].kind == N::Var {
+            return None;
+        }
+        let mut known = hidl_compiler::narrow::narrowings(self.ast).into_iter();
+        let one = known.rfind(|one| {
+            let within = one.within.start <= byte && byte <= one.within.end;
+            within
+                && self.spelled(one.name) == name
+                && self.declaration(name, self.ast.nodes[one.name].span.start) == Some(declaration)
+        })?;
+        self.written_type(one.question)
+    }
+
     fn named(&mut self, name: &str, id: NodeId) -> Option<Ty> {
         let byte = self.ast.nodes[id].span.start;
         match name {
@@ -693,6 +708,9 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         if let Some(declaration) = self.declaration(name, byte) {
+            if let Some(ty) = self.narrowed(declaration, name, byte) {
+                return Some(Ty::Value(ty.to_owned()));
+            }
             return self.declared(declaration, name);
         }
         if let Some(member) = self
@@ -728,6 +746,7 @@ impl<'a> Reader<'a> {
             N::Construction => value(self.spelled(first?)),
             N::Object => Some(Ty::Object(*node.children.last()?)),
             N::Cast => value(self.written_type(id)?),
+            N::Is => value("bool"),
             N::Conditional | N::If => {
                 let [_, yes, rest @ ..] = &node.children[..] else {
                     return None;

@@ -733,6 +733,7 @@ impl<'a> Parser<'a> {
                 | ">"
                 | ">="
                 | "in"
+                | "is"
                 | "as"
                 | "with"
                 | ".."

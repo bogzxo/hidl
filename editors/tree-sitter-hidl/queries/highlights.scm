@@ -72,6 +72,7 @@
   "new"
   "with"
   "as"
+  "is"
   "on"
 ] @keyword
 

@@ -47,6 +47,7 @@ pub fn reads(op: &Op) -> bool {
             | Op::CastNum
             | Op::Widen
             | Op::IsNull
+            | Op::IsA(_)
             | Op::Not
             | Op::Neg
             | Op::Binary(_)

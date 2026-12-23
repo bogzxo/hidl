@@ -101,6 +101,8 @@ struct Context<'r, 's> {
     class_events: BTreeMap<u32, BTreeSet<String>>,
     /// What a declaration with a `?` holds when it is not null.
     present: BTreeMap<(usize, NodeId), Option<Type>>,
+    /// What the `is` of each file say about names.
+    narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -434,6 +436,7 @@ pub(crate) fn lower_symbols(
         class_fn_to_id: BTreeMap::new(),
         class_events: BTreeMap::new(),
         present: BTreeMap::new(),
+        narrowings: BTreeMap::new(),
         behaviours: BTreeSet::new(),
         enum_ids: BTreeMap::new(),
     };

@@ -150,3 +150,52 @@ func above(): int { let one = Above(); one.seen * 10 + one.count() }
         assert!(wrong.contains("Err((\"Boundary {"), "{wrong}");
     }
 }
+
+#[test]
+fn is_asks_what_an_object_is() {
+    let t = Tiers::in_profiles(|profile| {
+        lists::checked(
+            r#"
+open class Animal(name: text) { public: var next: Animal? = null; func title(): text => name; }
+open class Dog(name: text): Animal(name) { public: var bones: int = 2; }
+class Puppy: Dog("pup") { }
+class Cat: Animal("cat") { public: var lives: int = 9; }
+class Empty { }
+class Bone { public: var bones: int = 40; }
+func zoo(): list<Animal> => [Animal("thing"), Dog("rex"), Puppy(), Cat()];
+func score(animal: Animal): int {
+    if animal is Dog && animal.bones > 1 { return animal.bones * 10; }
+    if !(animal is Cat) { return 1; }
+    let lives = () => animal.lives;
+    animal.lives + lives()
+}
+func all(rounds: int): int {
+    var sum = 0;
+    for i in 0..rounds {
+        for animal in zoo() {
+            if animal is Dog { animal.bones += i; sum += animal.bones; } else { sum += 1; }
+            sum += score(animal);
+        }
+    }
+    sum
+}
+func kinds(which: int): text {
+    let any: dynamic = [1, "a", null, Bone(), Empty(), Puppy(), new { bones: 3 }][which];
+    $"{any is Dog} {any is Bone} {any is Empty}"
+}
+func last(): bool { let one = Animal("one"); one.next is Dog }
+"#,
+            profile,
+        )
+    });
+    let mut calls = vec![("all", vec![int(1)]), ("all", vec![int(30)]), ("last", vec![])];
+    calls.extend((0..7).map(|which| ("kinds", vec![int(which)])));
+    let said = t.check(&calls);
+    let texts: Vec<String> = said.iter().map(|outcome| format!("{outcome:?}")).collect();
+    // 1 and 1, 2 and 20 for each dog, 1 and 18.
+    assert!(texts[0].contains("Int(65)"), "{}", texts[0]);
+    assert!(texts[2].contains("false"), "{}", texts[2]);
+    for (which, is) in [(0, "false false false"), (2, "false false false"), (3, "false true false"), (4, "false false true"), (5, "true false false")] {
+        assert!(texts[3 + which].contains(is), "{which} {}", texts[3 + which]);
+    }
+}
