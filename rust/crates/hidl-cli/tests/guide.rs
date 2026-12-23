@@ -157,6 +157,11 @@ fn the_specification_of_running() {
     read("../spec/v1/evaluation.md", "running");
 }
 
+#[test]
+fn the_specification_of_projects() {
+    read("../spec/v1/build.md", "projects");
+}
+
 /// The tables of components, places and functions, as `reference.md` has them behind its first part.
 fn reference() -> String {
     use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};

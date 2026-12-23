@@ -470,7 +470,7 @@ fn a_bundle_of_a_3d_project_still_knows_the_names() {
     let game = "func f() { physics3d.overlap(vec3(0.0, 0.0, 0.0), 1.0); }\nfunc main(args: list<text>): int => 5;";
     project.write("scripts/Game.hor", &format!("namespace SolsticeCitadel.Game;\n{game}\n"));
     let exe = project.0.join(format!("game{}", std::env::consts::EXE_SUFFIX));
-    let (code, text) = hidl(&project.0, &["build", "--bundle", "-o", exe.to_str().unwrap(), "."]);
+    let (code, text) = hidl(&project.0, &["build", "-o", exe.to_str().unwrap(), "."]);
     assert_eq!(code, 0, "{text}");
     let output = Command::new(&exe).output().unwrap();
     assert_eq!(output.status.code(), Some(5), "{}", String::from_utf8_lossy(&output.stderr));

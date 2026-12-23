@@ -112,7 +112,7 @@ into machine code on the way.
 A program without a scene becomes one file:
 
 ```
-hidl build . --release -o shop
+hidl build . --aot -o shop
 ```
 
 ## Where to go from here

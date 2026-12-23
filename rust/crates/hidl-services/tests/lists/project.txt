@@ -15,6 +15,7 @@ project {
   actions  [Field]
   dependencies  [Field]
   options  [Field]
+  lints  [Field]
   keep  [Field]
   uses  [Field]
   rust_plugins  [Field]

@@ -33,7 +33,7 @@ initialization. Use `hidl check --packages tool library` for static
 resolution alone. Dependency roots are explicit. A directory or project.hor
 selects a package. Omitting the input selects the current directory.
 See [project builds](build.md) for staged hooks, options, target selection
-and the verified MIR emitted by `hidl build`.
+and `hidl build --emit-mir`, which prints the verified MIR.
 
 An executable project requires a qualified entry accepting one list of text
 and returning an int. An unknown reference is R001, a private entry is R002
