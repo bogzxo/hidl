@@ -40,7 +40,7 @@ interface = 'interface' name [ generics ] [ bases ] '{' { signature ';' | name '
 extension = 'extend' type members ;
 bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
-member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' ) ;
+member = { annotation } ( [ 'static' ] binding | 'static' [ 'thread' ] signature implementation | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' ) ;
 
 component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;

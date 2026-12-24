@@ -829,16 +829,13 @@ impl Context<'_, '_> {
                     if node.operator.and_then(|s| s.text(file.source)) == Some("thread") {
                         self.thread_functions.insert(id);
                     }
-                    if node.kind == N::Function
-                        && ast.nodes[ast.root]
-                            .children
-                            .binary_search(&frame.owner)
-                            .is_ok()
-                    {
+                    if node.kind == N::Function && ast.is_top(frame.owner) {
                         let slot = *self
                             .slots
                             .get(&(frame.file, frame.owner))
                             .ok_or("missing function slot")?;
+                        // A static one has the name of its class with it.
+                        f.name.clone_from(&self.res.binding(slot).name);
                         self.functions.insert(slot, id);
                     } else {
                         f.parent = frame.parent.map(|n| FnId(n as u32));
@@ -1082,7 +1079,7 @@ impl Context<'_, '_> {
             body.record_local(capture.origin, v)?;
         }
         let tail = if node.kind == N::File {
-            for &child in &node.children {
+            for child in file.ast.top() {
                 let start = body.position()?;
                 let first = body.cx.module.globals.len();
                 body.statements(&[child], false)?;
@@ -1344,12 +1341,7 @@ impl Body<'_, '_, '_> {
             ty,
             mutable,
         };
-        if self.index == slot.frame
-            && self.file.ast.nodes[self.file.ast.root]
-                .children
-                .binary_search(&binding.node)
-                .is_ok()
-        {
+        if self.index == slot.frame && self.file.ast.is_top(binding.node) {
             let g = self.cx.module.globals.push(storage);
             self.cx.globals.insert(slot, g);
             if let Some(symbols) = &mut self.cx.symbols {
@@ -1807,10 +1799,11 @@ impl Body<'_, '_, '_> {
             self.emit(Op::Put, &[target, index, value], Type::Unit, n.span)?;
             return Ok(());
         }
-        if ast.nodes[lhs].kind == N::Member {
+        let named = self.cx.refs.contains_key(&(self.index, lhs));
+        if ast.nodes[lhs].kind == N::Member && !named {
             return self.assign_member(lhs, rhs, n.operator.unwrap(), n.span);
         }
-        if ast.nodes[lhs].kind != N::Name {
+        if ast.nodes[lhs].kind != N::Name && !named {
             return Err("nonlocal assignment target");
         }
         let slot = self.target(lhs)?;

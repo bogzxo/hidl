@@ -198,6 +198,31 @@ Ann has 2 coins
 - Two names can mean the same instance. If one changes it, the other sees it. A
   struct behaves like a number instead: another name is another value.
 
+What belongs to the class itself and not to each object has `static` in front:
+
+```hor run
+class Purse(coins: int) {
+public:
+    static let most: int = 100;
+
+    static func full(): Purse => Purse(most);
+    func text(): text => $"{coins} of {most} coins";
+}
+
+func main() {
+    println(Purse.most);
+    println(Purse.full().text());
+}
+```
+```text
+100
+100 of 100 coins
+```
+
+From outside you write the name of the class in front of it, `Purse.full()`. A
+static function has no object, so it knows nothing of `coins`. A `static var` is
+there once for all objects, for example to count them.
+
 An interface says what several classes can do:
 
 ```hor run

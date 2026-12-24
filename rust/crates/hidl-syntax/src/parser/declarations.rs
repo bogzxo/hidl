@@ -390,11 +390,14 @@ impl Parser<'_> {
                 self.end(m, N::Spread);
                 break;
             }
+            let first = self.pos;
             while matches!(self.word(), "open" | "override" | "abstract" | "static")
                 && self.look(1) != ":"
             {
                 self.bump();
             }
+            let words = &self.tokens[first..self.pos];
+            let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
             } else if behaviour && self.at("on") && self.look(1) != ":" {
@@ -463,6 +466,7 @@ impl Parser<'_> {
                 }
                 if self.at("=>") {
                     self.computed(m, name, shape);
+                    self.own(m, is_static);
                     self.progress(pos);
                     continue;
                 }
@@ -495,8 +499,15 @@ impl Parser<'_> {
                 self.bump();
                 self.end(m, N::Error);
             }
+            self.own(m, is_static);
             self.progress(pos);
         }
         self.close("}", open);
+    }
+    /// Puts the member that was just read into a node of its own, if it belongs to the class itself.
+    fn own(&mut self, m: Mark, is_static: bool) {
+        if is_static && self.pending.len() > m.children {
+            self.end(m, N::Static);
+        }
     }
 }

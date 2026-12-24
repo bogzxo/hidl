@@ -1003,13 +1003,19 @@ impl<'a> Reader<'a> {
                 let (file, id) = self.type_declaration(name)?;
                 let mut there = Reader::new(self.app, file, self.steps);
                 let parts: Vec<_> = there.children(id).collect();
+                let of = there.ast.nodes[id].span;
+                let inside =
+                    file == self.file && (of.start <= byte && byte <= of.end || byte == usize::MAX);
+                let mut public = inside || parts.iter().all(|&(_, kind)| kind != N::Access);
                 for (id, kind) in parts {
-                    let words = there.ast.tokens_in(there.ast.nodes[id].span).iter().take(2);
-                    let is_static = words
-                        .into_iter()
-                        .any(|t| there.text(Some(t.span)) == Some("static"));
-                    if kind == N::Variant || is_static {
-                        out.extend(there.entry(id));
+                    match kind {
+                        N::Access => public = inside || !there.spelled(id).starts_with("private"),
+                        N::Variant => out.extend(there.entry(id)),
+                        N::Static if public => {
+                            let own = there.children(id).next();
+                            out.extend(own.and_then(|(own, _)| there.entry(own)));
+                        }
+                        _ => {}
                     }
                 }
             }

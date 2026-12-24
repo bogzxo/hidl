@@ -56,7 +56,16 @@ pub(crate) fn globals(
     errors: &mut Vec<Diagnostic>,
 ) -> Scope {
     let mut scope = Scope::new();
-    for &id in &f.ast.nodes[f.ast.root].children {
+    let mut classes = vec![];
+    for &class in &f.ast.nodes[f.ast.root].children {
+        let name = f.ast.nodes[class]
+            .name
+            .and_then(|name| name.text(f.source))
+            .unwrap_or_default();
+        classes.extend(f.ast.statics(class).map(|id| (id, name)));
+        classes.push((class, ""));
+    }
+    for (id, class) in classes {
         let node = &f.ast.nodes[id];
         if !declaration(node.kind) {
             continue;
@@ -77,7 +86,7 @@ pub(crate) fn globals(
             .first()
             .is_some_and(|t| matches!(t.span.text(f.source), Some("private" | "internal")));
         for span in bindings(f, id) {
-            let name = span.text(f.source).unwrap().to_owned();
+            let name = static_name(class, span.text(f.source).unwrap());
             let site = Site { file: i, span };
             if let Some(prev) = scope.get(&name) {
                 // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
@@ -101,7 +110,7 @@ pub(crate) fn globals(
                 name,
                 site,
                 node: id,
-                exported,
+                exported: exported && class.is_empty(),
                 captured: false,
                 per_iteration: false,
                 is_type: is_type(node.kind),
@@ -112,8 +121,22 @@ pub(crate) fn globals(
     scope
 }
 
+/// What a static member is called in the scope of its file. No other name has a dot in it.
+pub(crate) fn static_name(class: &str, member: &str) -> String {
+    match class {
+        "" => member.to_owned(),
+        _ => format!("{class}.{member}"),
+    }
+}
+
 pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
-    let mut e = site.error("R003", format!("Duplicate binding '{}'", prev.name));
+    let mut e = site.error(
+        "R003",
+        format!(
+            "Duplicate binding '{}'",
+            prev.name.rsplit('.').next().unwrap_or_default()
+        ),
+    );
     e.related.push(prev.site);
     e
 }

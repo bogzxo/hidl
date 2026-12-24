@@ -773,3 +773,77 @@ fn what_is_worked_out_looks_like_a_field() {
     let symbols = format!("{:?}", app.document_symbols("m.hor").unwrap());
     assert_eq!(symbols.matches("kind: Property").count(), 4, "{symbols}");
 }
+
+const HEROES: &str = "open class Hero {
+public:
+    /// How many there can be.
+    static let most: int = 3;
+    static func make(name: text): Hero => Hero();
+    var health: int = most;
+    func other(): text { let a = most; return \"\"; }
+private:
+    static var made: int = 0;
+}
+class Boss: Hero { static let size: int = 2; }
+func at(hero: Hero) { § }
+let all = Hero.most;
+";
+
+#[test]
+fn a_class_has_its_static_members_and_an_object_has_the_others() {
+    assert_eq!(labels(HEROES, "Hero.|"), ["make", "most"]);
+    assert_eq!(labels(HEROES, "Boss.|"), ["size"]);
+    assert_eq!(labels(HEROES, "hero.|"), ["health", "other"]);
+    assert_eq!(labels(HEROES, "Hero.make(\"\").|"), ["health", "other"]);
+    assert_eq!(labels(HEROES, "Hero.most.|"), [""; 0]);
+    let inside = HEROES.replace("let a = most", "let a = Hero.|");
+    assert_eq!(labels(&inside, ""), ["made", "make", "most"]);
+    let words = labels(&HEROES.replace("let a = most", "let a = m|"), "");
+    for word in ["most", "make", "made"] {
+        assert!(words.iter().any(|label| label == word), "{words:?}");
+    }
+    let words = labels(HEROES, "m|");
+    for word in ["most", "make", "made", "Hero.most"] {
+        assert!(words.iter().all(|label| label != word), "{words:?}");
+    }
+    let words = labels(
+        &HEROES.replace("    var health", "    st|\n    var health"),
+        "",
+    );
+    assert!(words.iter().any(|label| label == "static"), "{words:?}");
+
+    let source = HEROES.replace('§', "print(Hero.make(\"\").health + Hero.most);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    let at = |place: &str, behind: usize| {
+        app.position("m.hor", source.find(place).unwrap() + behind)
+            .unwrap()
+    };
+    for (place, behind) in [
+        ("Hero.most", 6),
+        ("let a = most", 9),
+        ("static let most", 12),
+    ] {
+        let hover = app.hover("m.hor", at(place, behind)).unwrap().unwrap();
+        assert_eq!(hover.declaration, "static let most: int = 3;", "{place}");
+        assert_eq!(
+            hover.documentation.as_deref(),
+            Some("How many there can be.")
+        );
+        let edit = app
+            .rename("m.hor", at(place, behind), "limit")
+            .unwrap()
+            .expect("an edit");
+        assert_eq!(edit.changes["m.hor"].len(), 5, "{place}");
+    }
+    let edit = app
+        .rename("m.hor", at("class Hero", 7), "Person")
+        .unwrap()
+        .expect("an edit");
+    assert_eq!(edit.changes["m.hor"].len(), 8);
+    let symbols = format!("{:?}", app.document_symbols("m.hor").unwrap());
+    for name in ["most", "make", "made", "size"] {
+        assert!(symbols.contains(&format!("name: \"{name}\"")), "{symbols}");
+    }
+}

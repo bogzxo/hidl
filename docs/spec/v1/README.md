@@ -18,7 +18,6 @@ exactly happens, you are right here.
 
 HIDL says so in one sentence (T010 or T020) if you write one of these.
 
-- `static` members of a class.
 - `$name` for texts in several languages.
 - One pattern in another, as in `let (a, (b, c)) = …`.
 

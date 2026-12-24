@@ -43,6 +43,29 @@ pub(crate) fn access(f: &File<'_>, id: NodeId) -> Visibility {
     }
 }
 
+/// Who sees a static member, which its class says as of every other member.
+fn of_static(f: &File<'_>, id: NodeId) -> Option<Visibility> {
+    let nodes = &f.ast.nodes;
+    let mut classes = nodes[f.ast.root].children.iter();
+    let class = classes.find(|&&class| f.ast.statics(class).any(|member| member == id))?;
+    let before = nodes[*class]
+        .children
+        .iter()
+        .take_while(|&&child| child < id);
+    let label = before
+        .filter(|&&child| nodes[child].kind == N::Access)
+        .last();
+    // Whoever has an entity reads what its behaviours have, and so everybody sees what a behaviour has itself.
+    let behaviour =
+        nodes[*class].operator.and_then(|word| word.text(f.source)) == Some("behaviour");
+    let unsaid = if behaviour {
+        Visibility::Public
+    } else {
+        Visibility::Private
+    };
+    Some(label.map_or(unsaid, |&label| access(f, label)))
+}
+
 fn compatible(out: &Resolution<'_>, a: Slot, b: Slot) -> bool {
     let header = |slot: Slot| {
         let f = &out.files[slot.frame];
@@ -71,7 +94,8 @@ pub(super) fn register(
             let id = b.node;
             let site = b.site;
             let n = &f.ast.nodes[id];
-            p.visibility.insert(slot, access(f, id));
+            p.visibility
+                .insert(slot, of_static(f, id).unwrap_or_else(|| access(f, id)));
             let owner = *ns.names.entry(key.clone()).or_insert(slot);
             if owner != slot {
                 let before = out.binding(owner);
@@ -450,6 +474,26 @@ pub(super) fn check(
             {
                 let site = Site { file, span: n.span };
                 check_access(p, owner, enclosing[id], site, found, &b.name, &mut errors);
+            }
+            if let Some(slot) = target
+                && let Some((class, name)) = out.binding(slot).name.split_once('.')
+                && let Some(&visibility) = p.visibility.get(&slot)
+            {
+                let place =
+                    |slot: Slot| (&p.namespaces[slot.frame], out.binding(slot).name.as_str());
+                let context =
+                    enclosing[id].filter(|&of| place(of) == (&p.namespaces[slot.frame], class));
+                let owner = context.unwrap_or(slot);
+                let site = Site {
+                    file,
+                    span: n.name.unwrap_or(n.span),
+                };
+                let member = Member {
+                    site: out.binding(slot).site,
+                    visibility,
+                    node: out.binding(slot).node,
+                };
+                check_access(p, owner, context, site, &member, name, &mut errors);
             }
             if n.kind != N::Member || target.is_some() {
                 continue;

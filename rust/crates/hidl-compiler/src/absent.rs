@@ -14,7 +14,9 @@ const COMPONENT_FUNCTION: &str =
 const STRUCT_WORD: &str = "Nothing builds on a struct, so its functions are written without this word.";
 const STRUCT_BASE: &str = "A struct can't build on another type. Write the fields in it.";
 const COMPUTED_WAITS: &str = "What is worked out when somebody reads it can't wait. Write a function, which is called with `await`.";
-const STATIC: &str = "Members without an instance aren't there yet. Write it outside.";
+const STATIC_PLACE: &str = "Only a class or a behaviour has static members. Write it outside.";
+const STATIC_WHAT: &str = "What belongs to a class itself is a function, a `let`, a `var` or a `const`.";
+const STATIC_WORD: &str = "Nothing builds on a static member, so it is written without this word.";
 const TRANSLATION: &str = "Texts in several languages aren't there yet. Write the text itself.";
 const BINDING: &str = "`<=>` ties a part of a layout to a value. In a script, write `name: value`.";
 
@@ -101,10 +103,18 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             }
             _ => {}
         }
-        if matches!(node.kind, N::Shape | N::Class | N::Interface | N::Extend) {
-            for (_, child) in children().filter(|(_, c)| has_word(ast, c, "static")) {
-                found.push(site(child.name.unwrap_or(child.span)).error("T020", STATIC));
-            }
+        for own in children().filter(|(_, child)| child.kind == N::Static).map(|(id, _)| id) {
+            let child = &ast.nodes[ast.nodes[own].children[0]];
+            let hook = text(ast, child.operator) == "on";
+            let message = match child.kind {
+                _ if node.kind != N::Class => STATIC_PLACE,
+                N::Function if ["open", "abstract", "override"].iter().any(|word| has_word(ast, child, word)) => STATIC_WORD,
+                N::Function if !hook && !child.is_computed(ast.source()) => continue,
+                N::Let | N::Var | N::Const => continue,
+                N::Error => continue,
+                _ => STATIC_WHAT,
+            };
+            found.push(site(child.name.unwrap_or(child.span)).error("T010", message));
         }
         if node.is_computed(ast.source())
             && let Some(span) = within(ast, id, |node| node.kind == N::Unary && text(ast, node.operator) == "await")

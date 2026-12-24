@@ -206,7 +206,7 @@ impl Body<'_, '_, '_> {
     fn hint(&self, id: NodeId) -> Option<Type> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
-            N::Name => {
+            N::Name | N::Member if self.target(id).is_ok() => {
                 let slot = self.target(id).ok()?;
                 match self.cx.class_member(slot) {
                     Some((name, _)) => self.own_field(&name),

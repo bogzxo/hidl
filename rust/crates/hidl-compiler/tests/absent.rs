@@ -46,7 +46,6 @@ fn styles_and_spreads_are_for_layouts() {
 #[test]
 fn the_other_words_that_wait() {
     says("let title = $menu.title;", "$menu.title", "Texts in several languages aren't there yet.");
-    says("class A { public: static func f(): int => 1; }", "f", "Members without an instance aren't there yet.");
 }
 
 #[test]

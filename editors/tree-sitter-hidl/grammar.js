@@ -80,7 +80,7 @@ module.exports = grammar({
     project_block: ($) => seq("project", $.object_body),
 
     visibility: ($) => choice("public", "internal", "private"),
-    class_modifier: ($) => choice("open", "abstract", "override"),
+    class_modifier: ($) => choice("open", "abstract", "override", "static"),
 
     struct_decl: ($) =>
       seq(
@@ -184,6 +184,7 @@ module.exports = grammar({
     binding_decl: ($) =>
       seq(
         optional($.visibility),
+        optional("static"),
         choice("let", "var", "const"),
         field("name", $.identifier),
         optional(seq(":", $.type_ref)),

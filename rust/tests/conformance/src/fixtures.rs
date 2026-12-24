@@ -111,7 +111,8 @@ pub(crate) fn cases(files: &Inputs) -> Vec<Case<'_>> {
             _ => panic!("unknown phase: {row}"),
         };
         assert!(
-            code.starts_with(letter) || matches!(code, "C003" | "C005") && phase == "check",
+            code.starts_with(letter)
+                || matches!(code, "C003" | "C004" | "C005") && phase == "check",
             "{id}"
         );
         assert_eq!(phase == "pass", location == "-", "{id}");

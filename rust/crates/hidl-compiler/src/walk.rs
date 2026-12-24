@@ -156,6 +156,10 @@ const LAYOUT_BUILTINS: &[&str] = &[
     "bottom",
 ];
 
+/// What a behaviour knows because it belongs to an entity.
+const OF_BEHAVIOURS: [&str; 10] =
+    ["me", "nodes", "scene", "world", "assets", "prefabs", "layers", "tags", "actions", "input"];
+
 pub(crate) fn resolve_files(
     out: &mut Resolution<'_>,
     mut scopes: Vec<graph::LinkedScope>,
@@ -248,7 +252,7 @@ pub(crate) fn resolve_file(
         files: &out.files,
         file,
         index: i,
-        private: BTreeMap::new(),
+        unseen: BTreeMap::new(),
         builds_on: false,
         current: i,
         globals,
@@ -281,6 +285,7 @@ pub(crate) fn resolve_file(
 
 enum Job {
     Visit(NodeId),
+    Class(NodeId),
     Branch(NodeId),
     Initialize(NodeId),
     Bind(NodeId, Span),
@@ -297,8 +302,8 @@ struct Walk<'a, 's> {
     files: &'a [File<'s>],
     file: &'a File<'s>,
     index: usize,
-    /// What the classes below the one around have for themselves, with their names.
-    private: BTreeMap<String, (Site, String)>,
+    /// What the class around has or builds on and doesn't see here, and why.
+    unseen: BTreeMap<String, (&'static str, Site, String)>,
     /// Whether the class around has a class that it builds on.
     builds_on: bool,
     current: usize,
@@ -528,19 +533,7 @@ impl Walk<'_, '_> {
             && let Some(t) = type_name(name, self.effects)
         {
             Access::Builtin(t)
-        } else if matches!(
-            name,
-            "me" | "nodes"
-                | "scene"
-                | "world"
-                | "assets"
-                | "prefabs"
-                | "layers"
-                | "tags"
-                | "actions"
-                | "input"
-        ) && self.scoped_behaviour()
-        {
+        } else if OF_BEHAVIOURS.contains(&name) && self.scoped_behaviour() {
             self.deferred.push(site);
             return;
         } else if (name == "this" && self.receivers > 0)
@@ -557,9 +550,8 @@ impl Walk<'_, '_> {
             && let Some(t) = SPATIAL.iter().find(|&&t| t == name)
         {
             Access::Builtin(t)
-        } else if let Some((declared, class)) = self.private.get(name) {
-            let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
-            let mut error = site.error("R002", message);
+        } else if let Some((code, declared, message)) = self.unseen.get(name) {
+            let mut error = site.error(code, message.clone());
             error.related.push(*declared);
             self.errors.push(error);
             return;
@@ -572,7 +564,7 @@ impl Walk<'_, '_> {
                 .iter()
                 .flat_map(|s| s.keys().map(String::as_str))
                 .chain(self.top.iter().map(|(name, _)| name))
-                .filter(|name| !name.starts_with("on "))
+                .filter(|name| !name.starts_with("on ") && !name.contains('.'))
                 .chain(TYPES.iter().copied());
             self.errors.push(names::unknown(site, name, candidates));
             return;
@@ -616,6 +608,15 @@ impl Walk<'_, '_> {
                 }
             }
             self.inherit(id);
+            for (name, slot) in self.own_statics(id) {
+                let own = self.scopes.last_mut().unwrap().entry(name).or_insert(slot);
+                if *own != slot && !self.frames[own.frame].slots[own.index].inherited {
+                    let member = &self.frames[own.frame].slots[own.index];
+                    let site = Site { file: slot.frame, span: self.frames[slot.frame].slots[slot.index].site.span };
+                    self.errors.push(names::duplicate(site, member));
+                }
+                *own = slot;
+            }
         }
         if node.kind == N::Lambda
             && let Some(span) = node.name
@@ -624,11 +625,125 @@ impl Walk<'_, '_> {
         }
         self.children(&node.children);
     }
+    /// The static members of a class, which its own functions name without the class.
+    fn own_statics(&self, class: NodeId) -> Scope {
+        let node = &self.file.ast.nodes[class];
+        let prefix = format!("{}.", bases::text(&self.file.ast, node.name));
+        let names = |&(name, slot): &(&str, Slot)| Some((name.strip_prefix(&prefix)?.to_owned(), slot));
+        // The other parts of it are in other files.
+        if bases::has_word(&self.file.ast, node, "partial") {
+            return self.top.iter().filter_map(|found| names(&found)).collect();
+        }
+        if self.file.ast.statics(class).next().is_none() {
+            return Scope::new();
+        }
+        let own = self.frames[self.index].slots.iter().take(self.globals[self.index]).enumerate();
+        own.filter_map(|(index, b)| names(&(&b.name, Slot { frame: self.index, index }))).collect()
+    }
+    /// The static functions and the first values of a class. They have no object.
+    fn without_object(&mut self, class: NodeId) {
+        let statics: Vec<_> = self.file.ast.statics(class).collect();
+        self.jobs.push(Job::Class(class));
+        if statics.is_empty() {
+            return;
+        }
+        let place = (self.index, class);
+        let name = bases::name(self.files, place);
+        let mut unseen = BTreeMap::new();
+        for member in bases::members(self.files, place).into_iter().chain(bases::inherited(self.files, place).into_values()) {
+            let node = &self.files[member.of.0].ast.nodes[member.node];
+            let site = Site { file: member.of.0, span: node.name.unwrap_or(node.span) };
+            let message = format!("'{}' belongs to an object of {name}, and a static member has none", member.name);
+            unseen.entry(member.name.to_owned()).or_insert(("R001", site, message));
+        }
+        let behaviour = bases::is_behaviour(self.files, place);
+        let known = OF_BEHAVIOURS.iter().take(if behaviour { OF_BEHAVIOURS.len() } else { 0 });
+        for word in ["this", "base"].iter().chain(known) {
+            let site = Site { file: self.index, span: self.file.ast.nodes[class].name.unwrap_or_default() };
+            unseen.insert((*word).to_owned(), ("R001", site, format!("A static member has no object, and so no `{word}`")));
+        }
+        let nodes = &self.file.ast.nodes;
+        for span in nodes[class].children.iter().filter(|&&c| nodes[c].kind == N::TypeParameter).filter_map(|&c| nodes[c].name) {
+            let ty = bases::text(&self.file.ast, Some(span));
+            let message = format!("Each object of {name} has a '{ty}' of its own, and a static member has no object. A function can have its own, as in `static func f<{ty}>()`");
+            unseen.insert(ty.to_owned(), ("R001", self.site(span), message));
+        }
+        self.unseen = unseen;
+        self.scopes.push(self.own_statics(class));
+        self.jobs.push(Job::EndScope);
+        self.children(&statics);
+    }
+    /// The static member of a class that `Hero.most` means. Says so itself if there is a class and no such member.
+    fn static_member(&mut self, id: NodeId) {
+        let node = &self.file.ast.nodes[id];
+        let (Some(&of), Some(span)) = (node.children.first(), node.name) else { return };
+        let below = &self.file.ast.nodes[of];
+        let slot = match below.kind {
+            N::Name => {
+                let name = bases::text(&self.file.ast, Some(below.span));
+                let inner = self.scopes.iter().rev().find_map(|scope| scope.get(name).copied());
+                inner.or_else(|| self.top.get(name))
+            }
+            N::Member => {
+                let path = self.package.and_then(|package| package.qualified.get(&of));
+                path.filter(|path| !self.binds(&path.root)).and_then(|path| path.result.as_ref().ok()).copied()
+            }
+            _ => None,
+        };
+        let Some(slot) = slot else { return };
+        let class = &self.frames[slot.frame].slots[slot.index];
+        let place = (class.site.file, class.node);
+        if self.files[place.0].ast.nodes[place.1].kind != N::Class {
+            return;
+        }
+        let member = bases::text(&self.file.ast, Some(span));
+        let site = self.site(span);
+        if let Some(found) = self.static_of(place, member) {
+            let access = Access::Global(found);
+            if self.current == self.index && self.pending.contains(&found) && self.package.is_none() {
+                let binding = &self.frames[found.frame].slots[found.index];
+                let mut error = site.error("R004", format!("Read of '{}' before initialization", binding.name));
+                error.related.push(binding.site);
+                self.errors.push(error);
+            }
+            self.references.push(Reference { site, node: id, frame: self.current, access });
+            return;
+        }
+        let name = bases::name(self.files, place);
+        let above = bases::chain(self.files, place);
+        let from = above.iter().find(|&&above| self.static_of(above, member).is_some());
+        let instance = bases::members(self.files, place).into_iter().find(|found| found.name == member);
+        let instance = instance.or_else(|| bases::inherited(self.files, place).remove(member));
+        let mut error = if let Some(&above) = from {
+            let above = bases::name(self.files, above);
+            site.error("R001", format!("'{member}' is a static member of {above}. Write `{above}.{member}`."))
+        } else if let Some(instance) = instance {
+            let message = format!("'{member}' belongs to an object of {name}. Name one, or write `static` in front of '{member}' in the class.");
+            let mut error = site.error("R001", message);
+            let node = &self.files[instance.of.0].ast.nodes[instance.node];
+            error.related.push(Site { file: instance.of.0, span: node.name.unwrap_or(node.span) });
+            error
+        } else {
+            let mut error = site.error("R001", format!("{name} has no static member '{member}'"));
+            let own = format!("{name}.");
+            let known = self.frames[place.0].slots.iter().filter_map(|slot| slot.name.strip_prefix(&own));
+            error.suggestion = names::typo(member, known);
+            error
+        };
+        error.related.push(self.frames[slot.frame].slots[slot.index].site);
+        self.errors.push(error);
+    }
+    fn static_of(&self, class: bases::Place, member: &str) -> Option<Slot> {
+        let name = names::static_name(bases::name(self.files, class), member);
+        let mut own = self.frames[class.0].slots.iter().take(self.globals[class.0]);
+        let index = own.position(|slot| slot.name == name);
+        index.map(|index| Slot { frame: class.0, index }).or_else(|| self.top.get(&name))
+    }
     /// The names that a class has from the ones it builds on.
     fn inherit(&mut self, class: NodeId) {
         let files = self.files;
         let place = (self.index, class);
-        self.private.clear();
+        self.unseen.clear();
         self.builds_on = bases::base(files, place).is_some();
         if !self.builds_on {
             return;
@@ -641,8 +756,9 @@ impl Walk<'_, '_> {
                 continue;
             }
             if self.package.is_some() && member.visibility == packages::Visibility::Private {
-                let class = bases::name(files, member.of).to_owned();
-                self.private.insert(name.to_owned(), (site, class));
+                let class = bases::name(files, member.of);
+                let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
+                self.unseen.insert(name.to_owned(), ("R002", site, message));
                 continue;
             }
             let slots = &mut self.frames[self.current].slots;
@@ -658,11 +774,21 @@ impl Walk<'_, '_> {
                 inherited: true,
             });
         }
+        for above in bases::chain(files, place) {
+            for id in files[above.0].ast.statics(above.1) {
+                for span in names::bindings(&files[above.0], id) {
+                    let (class, name) = (bases::name(files, above), span.text(files[above.0].source).unwrap());
+                    let message = format!("'{name}' is a static member of {class}. Write `{class}.{name}`.");
+                    self.unseen.entry(name.to_owned()).or_insert(("R001", Site { file: above.0, span }, message));
+                }
+            }
+        }
     }
     fn run(&mut self) {
         while let Some(job) = self.jobs.pop() {
             match job {
                 Job::Visit(id) => self.visit(id),
+                Job::Class(id) => self.function(id),
                 Job::Branch(id) => {
                     if names::declaration(self.file.ast.nodes[id].kind) {
                         self.open();
@@ -707,7 +833,7 @@ impl Walk<'_, '_> {
                 Job::EndFunction(loops, arguments) => {
                     let owner = self.frames[self.current].owner;
                     if self.file.ast.nodes[owner].kind == N::Class {
-                        self.private.clear();
+                        self.unseen.clear();
                         self.builds_on = false;
                     }
                     self.current = self.frames[self.current].parent.unwrap();
@@ -874,7 +1000,9 @@ impl Walk<'_, '_> {
                     }
                 }
             }
-            N::Class => self.function(id),
+            N::Class => self.without_object(id),
+            // The class has seen to it.
+            N::Static => {}
             N::Contract if self.scoped_behaviour() => self.deferred.push(self.site(n.span)),
             N::Shape | N::Interface | N::Extend | N::Union | N::Enum | N::Contract => {
                 self.deferred.push(self.site(n.span));
@@ -914,7 +1042,11 @@ impl Walk<'_, '_> {
                     });
                     return;
                 }
-                if let Some(s) = n.name {
+                let known = self.references.len();
+                self.static_member(id);
+                if let Some(s) = n.name
+                    && known == self.references.len()
+                {
                     self.deferred.push(self.site(s));
                 }
                 self.children(children);

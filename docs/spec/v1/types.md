@@ -438,6 +438,52 @@ Size { width: 2, height: 3 }
 36 big
 ```
 
+**`static` in front of a member** says that it belongs to the class itself and
+not to each object. A function, a `let`, a `var` and a `const` of a class or a
+behaviour can have it (T010).
+
+- The name of the class stands in front of it, `Hero.make()`. In the class
+  itself `make()` does it too. A class above writes the name of the class that
+  has it, and an object has no static members (T010).
+- It has no object. There is no `this` and no other member of one in a static
+  function or in the value of a static variable, and in a behaviour also no `me`
+  and no `world` (R001). Give the function what it needs.
+- There is one of each in the program. It gets its value when the program starts,
+  where the class stands in the file, like a `let` of the file. Reading it before
+  that is R004. A static `var` of a behaviour stays when the scene changes, and a
+  `thread func` can't use one (C004).
+- `private:`, `internal:` and `public:` count for it as for the others. Without
+  one it is private in a class and public in a behaviour.
+- Nothing can replace it, so it has no `open` and no `override` (T010). The
+  `T` of a class belongs to an object, so a static function has its own.
+
+```hor run
+class Hero(name: text) {
+    static var made: int = 0;
+public:
+    static let most: int = 2;
+
+    static func make(name: text): Hero? {
+        if made == most { return null; }
+        made += 1;
+        return Hero(name);
+    }
+    func greet(): text => $"{name}, one of {Hero.most}";
+}
+
+func main() {
+    let ann = Hero.make("Ann");
+    let bob = Hero.make("Bob");
+    let cleo = Hero.make("Cleo");
+    println(ann.greet());
+    println(cleo?.greet() ?? "no more");
+}
+```
+```text
+Ann, one of 2
+no more
+```
+
 **An enum** is one of a few names, **a union** one of a few forms that carry
 values. Where the type is known, the name alone is enough. `match` has to have
 an arm for each case or one with `_` (T006). A case with `when` counts only if

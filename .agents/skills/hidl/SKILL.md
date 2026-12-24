@@ -71,6 +71,8 @@ dear
 - `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library, `math.sin(n)`.
   Every other way needs an `as`, `x as int`, `math.sin(x) as f32`.
 - Members of a class are private above `public:`. The label stands in a line of its own.
+- `static func make(): Hero` and `static let most: int = 3;` belong to the class itself, `Hero.make()`, `Hero.most`.
+  They know nothing of an object. A `static var` is there once and outlives the scene.
 - A class builds on an `open class` with `class Dog(name: text): Animal(name)`. An `open func` is replaced
   with `override func`, which calls the one before with `base.name()`.
   `if animal is Dog { … }` asks for the class, and `animal` is a `Dog` in there.

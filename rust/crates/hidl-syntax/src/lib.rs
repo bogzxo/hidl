@@ -225,6 +225,8 @@ pub enum NodeKind {
     Access,
     Event,
     Field,
+    /// A member of a class itself and of no object of it. What it declares is its only child.
+    Static,
     Computed,
     Style,
     Project,
@@ -317,6 +319,41 @@ impl Node {
 impl Ast {
     pub fn source(&self) -> &str {
         &self.source
+    }
+    /// The declarations of a class that stand for themselves, `static let most = 3;`.
+    pub fn statics(&self, class: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let node = Some(&self.nodes[class]).filter(|node| node.kind == NodeKind::Class);
+        let children = node.into_iter().flat_map(|node| &node.children);
+        let own = children
+            .map(|&child| &self.nodes[child])
+            .filter(|child| child.kind == NodeKind::Static);
+        own.flat_map(|child| child.children.iter().copied())
+    }
+    /// The children of a node, with the static members of a class among the others.
+    pub fn members(&self, of: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.nodes[of].children.iter().flat_map(|&child| {
+            let is_static = self.nodes[child].kind == NodeKind::Static;
+            let inner = is_static.then(|| self.nodes[child].children.iter().copied());
+            inner
+                .into_iter()
+                .flatten()
+                .chain((!is_static).then_some(child))
+        })
+    }
+    /// What exists once in the program, in the order of the source, the static members of a class before the class.
+    pub fn top(&self) -> impl Iterator<Item = NodeId> + '_ {
+        let children = self.nodes[self.root].children.iter();
+        children.flat_map(|&child| self.statics(child).chain([child]))
+    }
+    pub fn is_top(&self, id: NodeId) -> bool {
+        let children = &self.nodes[self.root].children;
+        match children.binary_search(&id) {
+            Ok(_) => true,
+            // The nodes of a class come before the class.
+            Err(next) => children
+                .get(next)
+                .is_some_and(|&class| self.statics(class).any(|child| child == id)),
+        }
     }
     /// Tokens intersecting a byte interval, including any retained trivia.
     /// A token split by the grammar (e.g. >=) can straddle an interval edge.

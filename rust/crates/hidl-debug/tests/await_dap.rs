@@ -354,3 +354,27 @@ func main(): int { return look(Size { side: 5 }) + Box().more(); }
     s.stopped();
     assert_eq!(["area", "this.area", "twice(area)"].map(|asked| s.evaluate(asked)), ["9", "9", "18"]);
 }
+
+#[test]
+fn the_debugger_knows_what_belongs_to_a_class() {
+    let source = "class Hero { public: static let most: int = 3; static var made: int = 0; var hp: int = 5;
+  static func make(by: int): Hero {
+    made += by;
+    return Hero();
+  }
+  func all(): int {
+    let sum = hp + most;
+    return sum + made;
+  }
+}
+func main(): int { let hero = Hero.make(2); return hero.all(); }
+";
+    let mut s = Session::launch(source, &[4, 8]);
+    s.stopped();
+    assert_eq!(s.line(), 4);
+    let asked = ["made", "Hero.made", "Hero.most + by", "make(1).hp", "most"];
+    assert_eq!(asked.map(|asked| s.evaluate(asked)), ["2", "2", "5", "5", "3"]);
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(["made + sum", "most", "Hero.made", "hp"].map(|asked| s.evaluate(asked)), ["10", "3", "2", "5"]);
+}

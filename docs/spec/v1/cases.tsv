@@ -61,6 +61,17 @@ types.md	Declarations	computed_or_function	script	check	T010	x@80	says=func x	op
 types.md	Declarations	computed_waits	script	check	T010	await 1fr	says=can't wait	class A { x: int => { await 1fr; return 1; }; }
 types.md	Declarations	computed_type	script	check	T010	"a"	-	class A { x: int => "a"; }
 types.md	Declarations	interface_reads	script	check	T010	n@50	says=n => …	interface N { n: int; } class A: N { public: func n(): int => 1; }
+types.md	Declarations	static	strict	pass	-	-	a=int:3|b=int:2|c=int:7|d=int:9|e=int:2	class A { public: static let most: int = 3; static var made: int = 0; static func make(): A { made += 1; return A(); } static func more(n: int, by: int = most): int => n + by; func all(): int => most * 3; } let a = A.most; let one = A.make(); let two = A.make(); let b = A.made; let c = A.more(4); let d = two.all(); let e = A.more(1, by: 1);
+types.md	Declarations	static_object	script	check	T010	most@64	says=Write `A.most`	class A { public: static let most = 3; } func f(a: A): int => a.most;
+types.md	Declarations	static_no_object	script	resolve	R001	hp@54	-	class A { public: var hp = 3; static func f(): int => hp; }
+types.md	Declarations	static_no_this	script	resolve	R001	this	-	class A { public: var hp = 3; static func f(): int => this.hp; }
+types.md	Declarations	static_instance	script	resolve	R001	hp@42	-	class A { public: var hp = 3; } let n = A.hp;
+types.md	Declarations	static_above	script	resolve	R001	n@77	-	open class A { public: static let n = 3; } class B: A { } func f(): int => B.n;
+types.md	Declarations	static_early	script	resolve	R004	n@10	-	let a = A.n; class A { public: static let n = 3; }
+types.md	Declarations	static_twice	script	resolve	R003	n@40	-	class A { static let n = 3; static func n() { } }
+types.md	Declarations	static_place	script	check	T010	f@31	says=Only a class or a behaviour	struct P { x: int, static func f(): int => 1; }
+types.md	Declarations	static_what	script	check	T010	n@17	says=a function, a `let`	class A { static n: int = 1; }
+types.md	Declarations	static_worker	script	check	C004	n@69	-	class A { public: static var n: int = 1; } thread func f(): int => A.n;
 evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
 evaluation.md	Names, control and calls	shared_capture	script	pass	-	-	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
 evaluation.md	Names, control and calls	nested_capture	script	pass	-	-	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);

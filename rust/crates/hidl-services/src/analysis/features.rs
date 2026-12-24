@@ -1078,7 +1078,7 @@ impl Analysis {
         let sel_span = n.name.unwrap_or(n.span);
         let selection_range = self.span_to_range(path, sel_span)?;
         let mut children = Vec::new();
-        for &c in &n.children {
+        for c in ast.members(id) {
             let child = &ast.nodes[c];
             if child.kind == N::Body {
                 for &gc in &child.children {
@@ -1886,6 +1886,7 @@ fn is_keyword(s: &str) -> bool {
             | "open"
             | "abstract"
             | "override"
+            | "static"
             | "extend"
             | "partial"
             | "event"

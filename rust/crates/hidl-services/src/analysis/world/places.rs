@@ -175,6 +175,12 @@ const WORDS: &[Word] = &[
         "How long `await` waits at most, as in `await task within 30fr`.",
     ),
     (
+        "static",
+        MEMBERS,
+        "It belongs to the class itself and not to each object, as in `static func make(): Hero`, which others call as \
+         `Hero.make()`.",
+    ),
+    (
         "override",
         &[Place::Class],
         "A function that takes the place of one of the class below, as in `override func name(): text => \"cat\";`.",

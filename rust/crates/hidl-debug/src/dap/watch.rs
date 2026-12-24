@@ -69,6 +69,27 @@ fn has_member(vm: &Vm, object: &V, name: &str) -> bool {
         })
 }
 
+/// The class around a function, and what belongs to the class itself.
+fn statics_around(vm: &Vm, function: hidl_compiler::mir::FnId) -> Option<(String, Vec<String>)> {
+    let program = vm.program().mir();
+    let function = &program.functions[function];
+    let parsed = hidl_syntax::parse(&program.files[function.source].text, Default::default());
+    let ast = &parsed.ast;
+    let text = |span: Option<hidl_syntax::Span>| Some(span?.text(ast.source())?.to_owned());
+    let holds = |&&id: &&hidl_syntax::NodeId| {
+        let node = &ast.nodes[id];
+        node.kind == N::Class
+            && node.span.start <= function.span.start
+            && function.span.end <= node.span.end
+    };
+    let class = *ast.nodes[ast.root].children.iter().find(holds)?;
+    let names = ast
+        .statics(class)
+        .filter_map(|id| text(ast.nodes[id].name))
+        .collect();
+    Some((text(ast.nodes[class].name)?, names))
+}
+
 impl From<V> for Answer {
     fn from(value: V) -> Self {
         Self { value, of: None }
@@ -158,6 +179,7 @@ impl Stops {
         let own = vm.program().mir();
         let function = vm.frames().get(frame).ok_or("frame ID")?.function;
         let path = &own.files[own.functions[function].source].path;
+        let around = statics_around(vm, function);
         for id in used {
             let node = &ast.nodes[id];
             let at = node.span.start - prefix.len()..node.span.end - prefix.len();
@@ -171,6 +193,12 @@ impl Stops {
             let this = || inspect::variable_of_frame(vm, frame, "this").ok().flatten();
             let known = value.is_some() || inspect::variable(vm, frame, name).is_some();
             let has = |this: &V| !known && !words.contains(&id) && has_member(vm, this, name);
+            if let Some((class, names)) = around.as_ref().filter(|_| !known)
+                && names.iter().any(|own| own == name)
+            {
+                text.replace_range(at, &format!("{class}.{name}"));
+                continue;
+            }
             // Something of the object, such as what it works out.
             if let Some(this) = this().filter(has) {
                 text.replace_range(at, &format!("hidl_this.{name}"));

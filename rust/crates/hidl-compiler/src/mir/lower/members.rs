@@ -99,7 +99,9 @@ impl Body<'_, '_, '_> {
             .or_else(|| crate::names::typo(name, candidates()))
             .or_else(|| crate::names::longer(name, candidates()));
         let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
-        if matches!(receiver, Type::Enum(_)) {
+        if let Some(class) = self.has_static(receiver, name) {
+            message = format!("'{name}' is a static member. Write `{class}.{name}`.");
+        } else if matches!(receiver, Type::Enum(_)) {
             message.push_str(" 'match' reads what a case holds.");
         } else if let Some(member) = &suggestion {
             message.push_str(&format!(" Did you mean '{member}'?"));
@@ -113,6 +115,20 @@ impl Body<'_, '_, '_> {
         }
         self.cx.suggestion = suggestion;
         self.refuse(at, message)
+    }
+
+    /// The class with a static member of this name, of the one of an object and those that it builds on.
+    fn has_static(&self, receiver: Type, name: &str) -> Option<&str> {
+        let Type::Class(id) = receiver else { return None };
+        let files = &self.cx.res.files;
+        let place = *self.cx.class_ids.iter().find(|(_, of)| **of == id)?.0;
+        let above = crate::bases::chain(files, place);
+        let has = |&(file, class): &(usize, NodeId)| {
+            let file = &files[file];
+            let mut spans = file.ast.statics(class).flat_map(|id| crate::names::bindings(file, id));
+            spans.any(|span| span.text(file.source) == Some(name))
+        };
+        Some(crate::bases::name(files, [place].into_iter().chain(above).find(has)?))
     }
 
     /// Refuse the member `n` names if the engine has no such thing where it is known what it has, and a write to one

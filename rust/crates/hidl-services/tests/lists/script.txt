@@ -3,6 +3,7 @@ a class
   func  [Keyword]
   const  [Keyword]
   event  [Keyword]
+  static  [Keyword]
   override  [Keyword]
   open  [Keyword]
   abstract  [Keyword]

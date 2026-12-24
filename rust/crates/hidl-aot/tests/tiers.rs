@@ -44,6 +44,8 @@ mod reading;
 mod routes;
 #[path = "tiers/spatial.rs"]
 mod spatial;
+#[path = "tiers/static_members.rs"]
+mod static_members;
 #[path = "tiers/structs.rs"]
 mod structs;
 #[path = "tiers/waits.rs"]

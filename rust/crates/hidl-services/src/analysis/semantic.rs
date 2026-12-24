@@ -212,7 +212,11 @@ pub(super) fn extract(
     };
     let symbol = |slot: Slot| symbol_at(res, slot, &source);
     let ast = &res.files[index].ast;
-    for (name, s) in res.file_scopes[index].iter() {
+    // A class has its static members, and no file names them alone.
+    for (name, s) in res.file_scopes[index]
+        .iter()
+        .filter(|(name, _)| !name.contains('.'))
+    {
         model.globals.insert(name.to_owned(), symbol(s));
     }
     let mut scopes = vec![ast.nodes[ast.root].span; ast.nodes.len()];
