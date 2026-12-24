@@ -1259,6 +1259,8 @@ impl Project {
         for root in D3.roots {
             world.insert(root.name.into(), gameplay::root_place(root.name));
         }
+        // They are looked at in the whole file, see `check_scenes`.
+        world.remove("scenes");
         if !scope.is_3d {
             world.insert("pipeline".into(), gameplay::root_place("RenderPipeline2D"));
         }
@@ -1403,6 +1405,9 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     };
     let flat = worlds(false);
     let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
+    if project.declared.layers.is_some() {
+        findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
+    }
     if !in_3d {
         return findings;
     }

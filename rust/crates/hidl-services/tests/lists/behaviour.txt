@@ -17,21 +17,22 @@
   return  [Keyword]
   break  [Keyword]
   quit  [Function]  func quit()
+  change_scene  [Function]  func change_scene(scene, fade)
   continue  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
+  scenes  [Module]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  world  [Module]
   await  [Keyword]
+  match  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  match  [Keyword]
   try  [Keyword]
   par  [Keyword]
+  world  [Module]
   assets  [Module]
   layers  [Module]
-  tags  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
   ceil  [Function]  func ceil(x: number): f32
@@ -63,12 +64,13 @@
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  tags  [Module]
   actions  [Module]
   pipeline  [Module]
   physics3d ?  [Module]
-  pipeline3d ?  [Module]
   Stats ?  [Struct]  component Stats
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
@@ -199,10 +201,10 @@ spawn(|)
   facing  [Variable]  var facing: f32 = 1.0;
   nodes  [Module]
   input  [Module]
+  scenes  [Module]
   world  [Module]
   assets  [Module]
   layers  [Module]
-  tags  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
   ceil  [Function]  func ceil(x: number): f32
@@ -237,26 +239,28 @@ spawn(|)
   thread  [Keyword]
   if  [Keyword]
   spawn  [Function]  func spawn(prefab, at)
-  actions  [Module]
+  tags  [Module]
   destroy  [Function]  func destroy(target)
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  println  [Function]  func println(value)
+  change_scene  [Function]  func change_scene(scene, fade)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  println  [Function]  func println(value)
   print  [Function]  func print(value)
   true  [Keyword]
+  actions  [Module]
+  false  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  false  [Keyword]
   null  [Keyword]
-  pipeline  [Module]
-  race  [Function]  func race(tasks): Task
   await  [Keyword]
+  race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
+  pipeline  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -271,10 +275,10 @@ destroy(|)
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
+  scenes  [Module]
   world  [Module]
   assets  [Module]
   layers  [Module]
-  tags  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
   ceil  [Function]  func ceil(x: number): f32
@@ -308,27 +312,29 @@ destroy(|)
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   thread  [Keyword]
   if  [Keyword]
-  actions  [Module]
   destroy  [Function]  func destroy(target)
   spawn  [Function]  func spawn(prefab, at)
+  tags  [Module]
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  println  [Function]  func println(value)
+  change_scene  [Function]  func change_scene(scene, fade)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  println  [Function]  func println(value)
   print  [Function]  func print(value)
   true  [Keyword]
+  actions  [Module]
+  false  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  false  [Keyword]
   null  [Keyword]
-  pipeline  [Module]
-  race  [Function]  func race(tasks): Task
   await  [Keyword]
+  race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
+  pipeline  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -346,10 +352,10 @@ await |
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
+  scenes  [Module]
   world  [Module]
   assets  [Module]
   layers  [Module]
-  tags  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
   ceil  [Function]  func ceil(x: number): f32
@@ -383,24 +389,26 @@ await |
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   thread  [Keyword]
   if  [Keyword]
-  actions  [Module]
   spawn  [Function]  func spawn(prefab, at)
+  tags  [Module]
   destroy  [Function]  func destroy(target)
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  println  [Function]  func println(value)
+  change_scene  [Function]  func change_scene(scene, fade)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  println  [Function]  func println(value)
   print  [Function]  func print(value)
   true  [Keyword]
+  actions  [Module]
   false  [Keyword]
   null  [Keyword]
-  pipeline  [Module]
   await  [Keyword]
   freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
+  pipeline  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -419,6 +427,7 @@ on | with one further down
   disable  [Event]
   destroy  [Event]
   reload  [Event]
+  quit  [Event]
 
 on |
   ready  [Event]
@@ -427,6 +436,7 @@ on |
   disable  [Event]
   destroy  [Event]
   reload  [Event]
+  quit  [Event]
 
 in the body of it
   on ready  [Event]
@@ -435,6 +445,7 @@ in the body of it
   on disable  [Event]
   on destroy  [Event]
   on reload  [Event]
+  on quit  [Event]
   var  [Keyword]
   func  [Keyword]
   const  [Keyword]

@@ -21,10 +21,11 @@ pub enum Lifecycle {
     Disable,
     Destroy,
     Reload,
+    Quit,
 }
 
 impl Lifecycle {
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
 
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
@@ -35,6 +36,7 @@ impl Lifecycle {
             "disable" => Self::Disable,
             "destroy" => Self::Destroy,
             "reload" => Self::Reload,
+            "quit" => Self::Quit,
             _ => return None,
         })
     }
@@ -424,6 +426,26 @@ pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usiz
                 continue 'chains;
             }
             below = above;
+        }
+    }
+    findings
+}
+
+/// The `scenes.cave` of a script that aren't among the `scenes` of the project. They are the same wherever they stand,
+/// also in a function that belongs to no behaviour.
+pub fn check_scenes<'a>(
+    ast: &Ast,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
+    scenes: impl Iterator<Item = &'a String> + Clone,
+) -> Vec<Finding> {
+    let mut findings = vec![];
+    for node in ast.nodes.iter().filter(|node| node.kind == N::Member) {
+        let of = &ast.nodes[node.children[0]];
+        let (Some(span), Some(name)) = (node.name, text(ast, node.name)) else { continue };
+        let asked = of.kind == N::Name && text(ast, Some(of.span)) == Some("scenes") && shadowed(of.span.start).is_none();
+        if asked && !scenes.clone().any(|scene| scene == name) {
+            let message = format!("The project has no scene '{name}'.");
+            findings.push(Finding::unknown(span, "T019", message, name, scenes.clone().map(String::as_str)));
         }
     }
     findings
