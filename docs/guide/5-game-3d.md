@@ -510,4 +510,39 @@ animator sits on `Model` here and the script on the entity above. That works:
 if nothing beside the animator has an `on_finished`, the nearest entity above
 that has one is told.
 
+## Steps that sound like the ground
+
+A floor with a `Ground3D` can be stone, gravel and grass in one piece. Its
+`under` tells which layer lies at a place, by the name of the `GroundLayer3D`:
+
+```hor part=scripts/Steps.hor
+namespace Lamps;
+
+/// The sound of a step, each time the feet have gone far enough. It goes beside a body and a sound.
+behaviour Steps(stride: f32 = 1.6) {
+    expects { body: CharacterBody3D, step: AudioSource3D }
+
+    var gone: f32 = 0;
+
+    on fixed_tick(dt) {
+        if !me.body.on_floor() { return; }
+        let velocity = me.body.velocity;
+        this.gone += length(vec3(velocity.x, 0, velocity.z)) * dt;
+        if this.gone < this.stride { return; }
+        this.gone = 0;
+
+        let hit = physics3d.raycast(me.at + vec3(0, 0.3, 0), vec3(0, -1, 0), 1, world);
+        if hit == null { return; }
+        let layer = hit.entity.ground?.under(hit.point)?.name ?? "";
+        me.step.audio = layer == "gravel" ? "sounds/gravel.ogg" : "sounds/stone.ogg";
+        me.step.pitch = random.float(0.9, 1.1);
+        me.step.play();
+    }
+}
+```
+
+What was hit has a `ground` only if it is such a floor, and `under` gives `null`
+for a moment at the start, until the painted picture is read. `?.` and `??` take
+care of both, and the step sounds like stone then.
+
 Next: [finding mistakes, and giving the game away](6-debug-and-publish.md).
