@@ -15,13 +15,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// share a hint and write to it at the same time. So `proof` is `word` mixed with
 /// the era: halves of two different writes fit together only if both noted the
 /// same `word`, and then it is true for both.
+#[repr(C)]
 #[derive(Debug, Default)]
 pub struct Hint {
-    word: AtomicU64,
-    proof: AtomicU64,
+    /// The slot, from bit [`SLOT`] on, and the address of the name below that.
+    /// Compiled code reads both fields as well.
+    pub word: AtomicU64,
+    pub proof: AtomicU64,
 }
 /// An address needs the bits below. The slot is above.
-const SLOT: u32 = 48;
+pub const SLOT: u32 = 48;
 impl Hint {
     #[inline(always)]
     fn slot(&self) -> usize {

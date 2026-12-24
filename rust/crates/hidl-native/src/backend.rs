@@ -54,6 +54,7 @@ mod dynamic;
 mod exits;
 mod floats;
 mod lists;
+mod named;
 pub(crate) mod math;
 mod spatial;
 
@@ -772,8 +773,20 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Some(join) if block == join.start => join.rest.0,
             _ => block,
         };
-        let at = (offsets[self.source.0 as usize] + block.0) as i32 * 8;
+        let at = offsets[self.source.0 as usize] + block.0;
         let times = times(self);
+        self.count_at(at, times);
+    }
+    /// The same for a block of a function whose work is done in this one.
+    fn count_entry(&mut self, target: FnId, block: u32) {
+        if let Some(offsets) = &self.plan.blocks {
+            let at = offsets[target.0 as usize] + block;
+            let once = self.iconst(1);
+            self.count_at(at, once);
+        }
+    }
+    fn count_at(&mut self, at: u32, times: V) {
+        let at = at as i32 * 8;
         let counts = self.constant(PTR, field::COUNTS);
         let flags = self.flags(Region::Counts);
         let n = self.b.ins().load(types::I64, flags, counts, at);

@@ -1191,8 +1191,8 @@ impl Vm {
             let program = self.program.clone();
             return self.bare_case(&program, enum_id, tag);
         }
-        let (case, slots) = self.alloc_variant(None, enum_id, tag, payload)?;
-        self.heap.learn_sealed(case, tag, slots);
+        let case = self.alloc_variant(None, enum_id, tag, payload)?;
+        self.heap.learn_sealed(case, tag);
         Ok(case)
     }
     /// By tag, the cases without payload that exist already. The table is

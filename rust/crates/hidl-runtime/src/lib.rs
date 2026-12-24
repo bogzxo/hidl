@@ -34,9 +34,9 @@ pub use vm::{CLASS_TAG, Fault, Vm};
 pub use arena::Handle;
 pub use buffer::{BufferData, BufferSlot};
 pub use frozen::{FrozenNode, FrozenRef, FrozenSegment};
-pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT, SharedCase};
+pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT, OWN_TAG, SharedCase};
 #[doc(hidden)]
-pub use known::{Known, RECORD_TAG};
+pub use known::{Known, MAP_TAG, OPEN_TAG, RECORD_TAG, ROOM_COUNT};
 pub use portable::PortableValue;
 pub use snapshot::Snapshot;
 pub use task::{

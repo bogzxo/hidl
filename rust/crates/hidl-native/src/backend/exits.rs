@@ -212,6 +212,33 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
         }
     }
+    /// Lower something as if the current instruction was the one `behind` before
+    /// it, which has an effect.
+    pub(super) fn exits_at<T>(&mut self, behind: usize, lower: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.exits.as_mut().map(|exits| {
+            let before = (exits.at, exits.from, exits.to);
+            exits.at -= behind;
+            (exits.from, exits.to) = (exits.at, None);
+            before
+        });
+        let out = lower(self);
+        if let (Some(exits), Some(before)) = (&mut self.exits, before) {
+            (exits.at, exits.from, exits.to) = before;
+        }
+        out
+    }
+    /// Go to `miss` if the budget may end within a function that does not look
+    /// at it.
+    pub(super) fn affords(&mut self, target: FnId, miss: ClifBlock) {
+        let Some(&bound) = self.plan.bounds.get(&target) else {
+            return;
+        };
+        let Some(steps) = self.steps(1).filter(|_| self.plan.steps) else {
+            return;
+        };
+        let over = self.exhausted(steps, i64::from(bound));
+        self.or_miss(over, miss);
+    }
     /// Whether a route takes care of an instruction.
     fn on_route(&self, i: Inst) -> bool {
         self.paths.within.contains(&i)
@@ -381,6 +408,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if pending.is_empty() {
             return;
         }
+        // A call at the end of a route may have needed one before the route did.
+        let same = |a: &Pending, b: &Pending| a.block == b.block;
+        let blocks = pending.chunk_by_mut(same);
+        blocks.for_each(|exits| exits.sort_by_key(|exit| exit.at));
         let offsets = std::mem::take(&mut exits.offsets);
         let entry = self
             .program

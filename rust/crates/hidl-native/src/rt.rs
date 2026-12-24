@@ -31,7 +31,7 @@ use hidl_compiler::{
     Program, Site, bytecode::Reg, gameplay::schema::may_be_read_only,
 };
 use hidl_runtime::{
-    Cell, Closure, Handle, Known, Object, RECORD_TAG, SharedCase, Text, Value, Vm,
+    Cell, Closure, Handle, Known, MAP_TAG, OWN_TAG, Object, RECORD_TAG, SharedCase, Text, Value, Vm,
     vm::{
         Broken, CLASS_TAG, Fault, NativeOutcome, NativeTier, Reason, routes::Hint,
         hooks::HookCalls, spatial::reference,
@@ -68,6 +68,13 @@ pub struct JitContext {
     /// The heap's table of [`Known`] slots and the mask of its byte offsets.
     known: *const Known,
     known_mask: u64,
+    /// The heap's [`era`](hidl_runtime::Heap::era), or a number that fits no
+    /// [`Hint`] when that says nothing.
+    era: u64,
+    /// By number, see [`Layouts::hints`].
+    hints: *const Hint,
+    /// The number of the last write to a field of any object.
+    writes: *mut u64,
     /// The cases without payload by tag, see [`Vm::shared_cases`].
     cases: *const SharedCase,
     /// Instructions run so far, counted like the VM does, and how many may.
@@ -127,6 +134,10 @@ impl JitContext {
         let (known, mask) = vm.heap_mut().known_slots();
         self.known = known;
         self.known_mask = (mask * size_of::<Known>()) as u64;
+        self.era = match vm.heap().era() {
+            0 => u64::MAX,
+            era => u64::from(era),
+        };
     }
 }
 pub(crate) mod field {
@@ -140,6 +151,9 @@ pub(crate) mod field {
     pub const EPOCH: i32 = offset_of!(JitContext, epoch) as i32;
     pub const KNOWN: i32 = offset_of!(JitContext, known) as i32;
     pub const KNOWN_MASK: i32 = offset_of!(JitContext, known_mask) as i32;
+    pub const ERA: i32 = offset_of!(JitContext, era) as i32;
+    pub const HINTS: i32 = offset_of!(JitContext, hints) as i32;
+    pub const WRITES: i32 = offset_of!(JitContext, writes) as i32;
     pub const CASES: i32 = offset_of!(JitContext, cases) as i32;
     pub const STEPS: i32 = offset_of!(JitContext, steps) as i32;
     pub const STEP_LIMIT: i32 = offset_of!(JitContext, step_limit) as i32;
@@ -155,6 +169,8 @@ pub(crate) mod field {
 
 /// Bytes between two slots of an instance.
 pub(crate) const SLOT: usize = size_of::<(Text, Value)>();
+/// Where the name sits in a slot.
+pub(crate) const SLOT_NAME: usize = offset_of!((Text, Value), 0);
 /// Where the value sits in a slot.
 pub(crate) const SLOT_VALUE: usize = offset_of!((Text, Value), 1);
 /// Bytes between two elements of a list.
@@ -166,6 +182,8 @@ pub(crate) const GLOBAL: usize = size_of::<Option<Value>>();
 /// that is null, stale or of a changed shape takes the helper instead.
 const ABSENT_SLOTS: usize = 256;
 static ABSENT: [u64; ABSENT_SLOTS * SLOT / 8] = [u64::MAX; ABSENT_SLOTS * SLOT / 8];
+/// What such a slot has in place of the tag of a value.
+pub(crate) const ABSENT_TAG: u8 = u8::MAX;
 /// Classes with more fields than this are left to the interpreter.
 pub(crate) const MAX_SLOT: u16 = ABSENT_SLOTS as u16 - 1;
 
@@ -196,6 +214,31 @@ pub(crate) fn object_tag() -> u8 {
     tag_of(&Value::Object(Handle::from_bits(0, 0)))
 }
 
+/// The tag byte of a map.
+pub(crate) fn map_byte() -> u8 {
+    tag_of(&Value::Map(Handle::from_bits(0, 0)))
+}
+/// How the table of [`Known`] ones calls a map with entries of a type that
+/// compiled code reads in place.
+pub(crate) fn map_tag(ty: Ty) -> Option<u32> {
+    inline_layout(ty).map(|(tag, _)| MAP_TAG | u32::from(tag))
+}
+
+/// The tag byte of null.
+pub(crate) fn null_tag() -> u8 {
+    tag_of(&Value::Null)
+}
+/// How far the address a [`Hint`] has of a name is behind what a slot has in
+/// place of that name.
+pub(crate) fn name_offset() -> i64 {
+    const { assert!(size_of::<Text>() == size_of::<u64>()) };
+    let name = Text::from("");
+    // SAFETY: a `Text` is one reference counted pointer, as large as a `u64`,
+    // and has no byte that is not set. It is only looked at.
+    let held = unsafe { std::mem::transmute_copy::<Text, u64>(&name) };
+    name.address() as i64 - held as i64
+}
+
 /// Version of the native ABI between compiled code and the runtime helpers it
 /// calls. Change it when a helper changes its meaning without changing a layout.
 /// Version 2 passes `quat` and `mat4` in vector registers and knows them in
@@ -203,8 +246,8 @@ pub(crate) fn object_tag() -> u8 {
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
 /// version 9 the debugger, version 10 the counts, version 13 the shared cases,
-/// version 14 the angles.
-pub const ABI_VERSION: u32 = 14;
+/// version 14 the angles, version 15 fields found by their name.
+pub const ABI_VERSION: u32 = 15;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -227,8 +270,17 @@ pub fn fingerprint(version: u32) -> u64 {
         size_of::<Known>(),
         offset_of!(Known, kind),
         offset_of!(Known, slots),
+        offset_of!(Known, room),
+        OWN_TAG as usize,
+        size_of::<Hint>(),
+        offset_of!(Hint, word),
+        offset_of!(Hint, proof),
+        SLOT_NAME,
+        name_offset() as usize,
         HANDLE,
         usize::from(object_tag()),
+        usize::from(null_tag()),
+        usize::from(map_byte()),
     ];
     for ty in [Ty::Bool, Ty::Int, Ty::F32, Ty::F64, Ty::Angle, Ty::Vec(2), Ty::Vec(3)] {
         let (tag, offset) = inline_layout(ty).expect("inline type");
@@ -723,7 +775,8 @@ fn put_route(out: &mut Vec<u8>, route: &Route) {
     }
     put_ty(out, route.result);
 }
-fn take_route(input: &mut &[u8]) -> Option<Route> {
+/// The hints of all routes follow each other, `hints` were there before.
+fn take_route(input: &mut &[u8], hints: &mut u32) -> Option<Route> {
     let function = FnId(take_u32(input)? as u32);
     let start = take_operands(input)?.pop();
     let n = take_count(input)?;
@@ -736,7 +789,6 @@ fn take_route(input: &mut &[u8]) -> Option<Route> {
             inst,
             name,
             slot: class.map(|class| (class, slot)),
-            hint: Hint::default(),
         })
     });
     let reads = reads.collect::<Option<_>>()?;
@@ -753,18 +805,15 @@ fn take_route(input: &mut &[u8]) -> Option<Route> {
                     let name = take_text(input)?;
                     Act::Put {
                         value: operand(input)?,
-                        hint: Hint::default(),
                         shown: may_be_read_only(&name),
                         name,
                     }
                 }
                 2 => Act::Index {
                     key: operand(input)?,
-                    hint: Hint::default(),
                 },
                 3 => Act::Call {
                     args: take_operands(input)?,
-                    hint: Hint::default(),
                 },
                 4 => Act::Host {
                     host: take_u32(input)? as u32,
@@ -788,14 +837,17 @@ fn take_route(input: &mut &[u8]) -> Option<Route> {
             Some((inst, check))
         }
     };
-    Some(Route {
+    let route = Route {
         function,
         start,
         reads,
+        hints: *hints,
         act,
         check,
         result: take_ty(input)?,
-    })
+    };
+    *hints += route.hinted() as u32;
+    Some(route)
 }
 
 impl Tables {
@@ -959,8 +1011,9 @@ impl Tables {
                 moves: take(input, 1)?[0] != 0,
             });
         }
+        let mut hints = 0;
         for _ in 0..take_count(input)? {
-            out.routes.push(take_route(input)?);
+            out.routes.push(take_route(input, &mut hints)?);
         }
         for _ in 0..take_count(input)? {
             let function = FnId(take_u32(input)? as u32);
@@ -1068,6 +1121,8 @@ impl NativeCode {
         layouts.literals = tables.literals;
         layouts.dynamics = tables.dynamics;
         layouts.makings = tables.makings;
+        let hints = tables.routes.iter().map(Route::hinted).sum();
+        layouts.hints = std::iter::repeat_with(Hint::default).take(hints).collect();
         layouts.routes = tables.routes;
         layouts.exits = tables.exits;
         layouts.exit_words = tables.exit_words;
@@ -1266,6 +1321,9 @@ impl NativeCode {
             epoch: vm.next_epoch(),
             known: std::ptr::null(),
             known_mask: 0,
+            era: u64::MAX,
+            hints: self.layouts.hints.as_ptr(),
+            writes: vm.heap_mut().write_count(),
             cases: std::ptr::null(),
             steps: vm.steps(),
             step_limit: vm.step_limit(),
@@ -1420,7 +1478,7 @@ impl Layouts {
             && let Ok(fields) = vm.heap().object(h)
             && let Some(tag) = fields.variant_tag()
         {
-            vm.heap().learn_sealed(h, tag, fields.slots().as_ptr());
+            vm.heap().learn_sealed(h, tag);
         }
     }
 
@@ -1503,7 +1561,7 @@ impl Layouts {
     #[inline]
     fn slots(&self, vm: &mut Vm, h: Handle<Object>, class: u32) -> u64 {
         let count = self.classes[class as usize].slots;
-        if let Some(slots) = vm.heap_mut().learn_slots(h, CLASS_TAG | class, count) {
+        if let Some(slots) = vm.heap_mut().learn_slots(h, CLASS_TAG | class, count, CLASS_TAG | class) {
             return slots as u64;
         }
         self.slots_above(vm, h, class).unwrap_or(ABSENT.as_ptr() as u64)
@@ -1514,10 +1572,8 @@ impl Layouts {
         let tag = vm.heap().object(h).ok()?.variant_tag()?;
         let own = self.classes.get((tag ^ CLASS_TAG) as usize)?;
         let builds_on = own.line.iter().skip(1).any(|&below| below == class);
-        let slots = builds_on.then(|| vm.heap_mut().tagged_slots(h, tag, own.slots))??;
-        let slots = slots.as_ptr();
-        vm.heap().learn_sealed(h, CLASS_TAG | class, slots);
-        Some(slots as u64)
+        let learn = || vm.heap_mut().learn_slots(h, tag, own.slots, CLASS_TAG | class);
+        Some(builds_on.then(learn)?? as u64)
     }
 
     /// Address of the first field of a record that has them in declared order,
@@ -1533,8 +1589,7 @@ impl Layouts {
                         .zip(plan)
                         .all(|((key, _), (name, _))| key.as_str() == name) =>
             {
-                vm.heap()
-                    .learn_sealed(h, RECORD_TAG | shape, slots.as_ptr());
+                vm.heap().learn_sealed(h, RECORD_TAG | shape);
                 slots.as_ptr() as u64
             }
             _ => ABSENT.as_ptr() as u64,
@@ -2669,6 +2724,13 @@ pub(crate) unsafe extern "C" fn hidl_rt_route(cx: *mut JitContext, route: u32, t
     }
 }
 
+/// Compiled code writes to a field of an object that the host watches.
+pub(crate) unsafe extern "C" fn hidl_rt_touch(cx: *mut JitContext, key: u64) -> u64 {
+    let (vm, _, _) = unsafe { parts(cx) };
+    vm.heap_mut().touch_slot(key as u32);
+    0
+}
+
 /// The [`operand`] a route begins with, most often an object.
 #[inline(always)]
 fn begin(
@@ -2723,38 +2785,46 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         }
         _ => None,
     };
-    let mut reads = route.reads.as_slice();
+    let hints = &layouts.hints[route.hints as usize..][..route.hinted()];
+    let mut done = 0;
     if let Value::Object(mut h) = v {
         // From object to object by their handles.
-        let heap = vm.heap();
         v = loop {
-            let [read, rest @ ..] = reads else {
+            let Some(read) = route.reads.get(done).filter(|read| read.slot.is_none()) else {
                 break Value::Object(h);
             };
-            if read.slot.is_some() {
-                break Value::Object(h);
-            }
-            match heap.hinted_field(h, &read.name, &read.hint) {
+            vm.heap_mut().learn_open(h);
+            match vm.heap().hinted_field(h, &read.name, &hints[done]) {
                 None => break Value::Object(h),
                 Some(&Value::Object(next)) => h = next,
                 Some(next) => {
-                    if rest.is_empty()
+                    done += 1;
+                    if done == route.reads.len()
                         && let Some(ty) = end
                         && write_plain(next, ty, &mut cx.words, &mut 0)
                     {
                         return Ok(None);
                     }
-                    reads = rest;
                     break next.clone();
                 }
             }
-            reads = rest;
+            done += 1;
         };
     }
-    for read in reads {
+    for (read, hint) in route.reads.iter().zip(hints).skip(done) {
         let next = match (&v, read.slot) {
-            (&Value::Object(h), None) => vm.heap().hinted_field(h, &read.name, &read.hint).cloned(),
-            (_, Some((class, slot))) => vm.read_slot(&v, class, slot).ok(),
+            (&Value::Object(h), None) => {
+                vm.heap_mut().learn_open(h);
+                vm.heap().hinted_field(h, &read.name, hint).cloned()
+            }
+            (_, Some((class, slot))) => {
+                if let Value::Object(h) = v
+                    && !vm.heap().knows(h, CLASS_TAG | class)
+                {
+                    layouts.slots(vm, h, class);
+                }
+                vm.read_slot(&v, class, slot).ok()
+            }
             _ => None,
         };
         v = match next {
@@ -2771,12 +2841,13 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
     let mut glanced = None;
     // The acts that are most often plain.
     match (&route.act, &v) {
-        (Some((inst, Act::Put { name, value, hint, shown })), &Value::Object(h))
+        (Some((inst, Act::Put { name, value, shown })), &Value::Object(h))
             if !(*shown && vm.read_only(h, name).is_some()) =>
         {
+            vm.heap_mut().learn_open(h);
             let from = at;
             match operand(vm, layouts, value, &cx.words, &mut at) {
-                Ok(value) => match vm.hinted_set(h, name, hint, value) {
+                Ok(value) => match vm.hinted_set(h, name, &hints[route.reads.len()], value) {
                     Ok(()) => return Ok(None),
                     Err(_) => at = from,
                 },
@@ -2788,14 +2859,13 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                 _,
                 Act::Index {
                     key: Operand::Text(key),
-                    hint,
                 },
             )),
             &Value::Map(h),
         ) if route.check.is_none()
             && let Some((ty, true)) = route.result =>
         {
-            match vm.heap().hinted_entry(h, key, hint) {
+            match vm.heap().hinted_entry(h, key, &hints[route.reads.len()]) {
                 Some(Value::Null) => {
                     cx.words[0] = 1;
                     return Ok(None);
@@ -2807,10 +2877,10 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                 _ => {}
             }
         }
-        (Some((_, Act::Call { args, hint })), &Value::Closure(h)) => {
+        (Some((_, Act::Call { args })), &Value::Closure(h)) => {
             // SAFETY: the code of the running call.
             let code = unsafe { &*cx.code };
-            match glance(vm, code, cx, route, h, (args, at), hint) {
+            match glance(vm, code, cx, route, h, (args, at), &hints[route.reads.len()]) {
                 Some(None) => return Ok(None),
                 found => glanced = found.flatten(),
             }
@@ -2832,10 +2902,9 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
             (
                 Act::Index {
                     key: Operand::Text(key),
-                    hint,
                 },
                 &Value::Map(h),
-            ) => vm.heap().hinted_entry(h, key, hint).cloned(),
+            ) => vm.heap().hinted_entry(h, key, &hints[route.reads.len()]).cloned(),
             _ => None,
         };
         if entry.is_none() {
@@ -2847,7 +2916,8 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
             }
         }
         v = match act {
-            Act::Index { hint, .. } => {
+            Act::Index { .. } => {
+                let hint = &hints[route.reads.len()];
                 let entry = match (entry, &v, args.first()) {
                     (None, &Value::Map(h), Some(Value::Text(key))) => {
                         vm.heap().entry_near(h, key.as_str(), hint).cloned()
@@ -2868,7 +2938,8 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                     }
                 }
             }
-            Act::Put { name, hint, shown, .. } => {
+            Act::Put { name, shown, .. } => {
+                let hint = &hints[route.reads.len()];
                 let value = args.pop().expect("its one operand");
                 if matches!(value, Value::Closure(_)) {
                     // It may take the place of a method.
@@ -3058,6 +3129,10 @@ fn glance(
         if !vm.is_signed(found, ty) {
             return None;
         }
+        // What it promises holds for as long as it lives.
+        if let Some(tag) = map_tag(getter.ty) {
+            heap.learn_map(map, tag);
+        }
         found = match args {
             [Operand::Text(_)] => heap.hinted_entry(map, key, hint)?,
             _ => heap.entry_near(map, key, hint)?,
@@ -3117,7 +3192,10 @@ unsafe fn enter(
     let id = Some(id).filter(|&id| vm.runs_native(id))?;
     let (entry, signature) = code.entries.get(id.0 as usize)?.as_ref()?;
     vm.set_steps(cx.steps);
-    if signature.params.len() != args.len() || code.out_of_steps(vm, id) {
+    if signature.params.len() != args.len()
+        || code.out_of_steps(vm, id)
+        || signature.math && !vm.has_math()
+    {
         return None;
     }
     // Registers take any value, the function may not.
@@ -3355,7 +3433,7 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         hidl_rt_make
         hidl_rt_exit
         hidl_rt_window hidl_rt_release hidl_rt_move hidl_rt_waits hidl_rt_dynamic
-        hidl_rt_route hidl_rt_host hidl_rt_admit
+        hidl_rt_route hidl_rt_touch hidl_rt_host hidl_rt_admit
         hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
         hidl_rt_sin hidl_rt_sinf hidl_rt_cos hidl_rt_cosf hidl_rt_tan hidl_rt_tanf
         hidl_rt_asin hidl_rt_acos hidl_rt_atan

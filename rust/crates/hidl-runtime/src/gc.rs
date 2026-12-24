@@ -459,6 +459,8 @@ impl Heap {
     /// without invalidating any live handles (WP-2.7).
     pub fn compact_slabs(&mut self) -> Result<CompactionReport, Trap> {
         let mut report = CompactionReport::default();
+        // Rows move, and an entry has an address in one.
+        self.known.forget_all();
         let table = &mut self.state.table;
         let slabs = &mut self.state.slabs;
         report.objects_moved = slabs.objects.compact_with(|slot, row| {

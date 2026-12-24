@@ -16,14 +16,14 @@ fn number(v: &Value) -> f32 {
     }
 }
 
-struct Scene {
-    vm: Vm,
-    walker: Handle<Object>,
+pub(super) struct Scene {
+    pub(super) vm: Vm,
+    pub(super) walker: Handle<Object>,
     seen: Vec<Handle<Object>>,
 }
 
 impl Scene {
-    fn new(mut vm: Vm, constructor: FnId) -> Self {
+    pub(super) fn new(mut vm: Vm, constructor: FnId) -> Self {
         // The mathematics a host adds, which scripts call by a bare name.
         const NAMES: &[(&str, &str)] = &[("a", "f64"), ("b", "f64"), ("c", "f64")];
         macro_rules! math {
@@ -89,7 +89,7 @@ impl Scene {
         };
         Self { vm, walker, seen }
     }
-    fn call(&mut self, name: &str, args: &[Value]) -> String {
+    pub(super) fn call(&mut self, name: &str, args: &[Value]) -> String {
         match name {
             "ready" => self.hook(Lifecycle::Ready, args),
             "fixed_tick" => self.hook(Lifecycle::FixedTick, args),

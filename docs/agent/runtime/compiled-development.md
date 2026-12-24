@@ -178,15 +178,25 @@ controller was slower compiled than in the VM. Now:
   calculates with them stays in the VM.
 - Instructions that only pass a value along to the next one are one *route*
   (`routes.rs` in `hidl-native`): fields read one after the other, then a
-  write, a call or an entry of a map, then a check of the type. A route is one
+  write, a call or an entry of a map, then a check of the type. Compiled code
+  goes the plain ones itself (`backend/named.rs`): the table of known objects
+  has the slots of anything a script went through before, with or without a
+  class. Whatever is not as expected on the way starts the route again in one
   call of a helper, which writes a typed result straight into the words
-  compiled code reads.
+  compiled code reads, and notes what it found for the next time.
+- A write by name that puts a plain value over one of the same type needs no
+  helper either. The host still hears of it. The same bits again are no change.
 - Every read of a route remembers the slot and the address of the name it
   found there (`vm/routes.rs`, `Hint`). A heap keeps each name once and in
   place, so one comparison of addresses is enough, until the heap goes back to
   a snapshot. Then the text is compared again.
+- A method at the end of a route is called directly when at most six classes
+  have one of that name. Compiled code compares the class of the instance with
+  each of them. An instance with a method of its own has no class there.
 - A method that only returns a field, or an entry of a map with a default for
   a missing one, is read without calling it (`getters.rs`). Its steps count.
+  Maps of plain values are in the table as well, with the type that all their
+  entries have.
 
 Two things keep a check from being made twice. A value checked once keeps its
 type in every block behind that check. And a function that is only entered
@@ -352,7 +362,8 @@ calls it.
 `tiers/exits.rs` in `hidl-aot` compares the frames, registers, steps and
 faults of both, and runs each program with every budget from one step to
 enough. `tiers/routes.rs` does the same for routes, with hosts that fail, give
-other types or change what the script holds, and `tiers/making.rs` compares
+other types or change what the script holds. In `tiers/named.rs` the host changes
+everything on a way that compiled code knows already. `tiers/making.rs` compares
 the instances, with every budget and with heaps that are too full.
 `tiers/waits.rs` compares every wait of a call, the frames put aside and what
 runs after it, and checks that the ways back are taken. The other tests of the tiers run in Dev and Debug as well.

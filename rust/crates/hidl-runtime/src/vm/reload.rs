@@ -1,6 +1,6 @@
 //! Checked VM transaction for the debugger's prepared module replacement.
 use super::*;
-use crate::{Object, arena::Entry as Row, value::Kind};
+use crate::{Object, arena::Entry as Row, heap::OwnTag, value::Kind};
 use hidl_compiler::{
     Resolution,
     bytecode::RelinkError,
@@ -331,14 +331,14 @@ impl Vm {
             let Row::Live(row) = self.heap.state.slabs.objects.entry(index) else {
                 continue;
             };
-            let Some(tag) = row.data.3 else { continue };
+            let Some(tag) = row.data.3.get() else { continue };
             if tag & CLASS_TAG == 0 {
                 let next = row.data.shape().and_then(|shape| {
                     let mut variants = program.enums().iter().flat_map(|e| &e.variants);
                     variants.find(|v| v.identity == shape).map(|v| v.tag)
                 });
                 if next != Some(tag) {
-                    self.heap.state.slabs.objects[index].data.3 = next;
+                    self.heap.state.slabs.objects[index].data.3 = next.map_or(OwnTag::NONE, OwnTag::from);
                 }
                 continue;
             }
@@ -348,7 +348,7 @@ impl Vm {
                 same.next().filter(|_| same.next().is_none())
             });
             let Some(next) = next else {
-                self.heap.state.slabs.objects[index].data.3 = None;
+                self.heap.state.slabs.objects[index].data.3 = OwnTag::NONE;
                 continue;
             };
             let in_order = row.data.0.len() >= next.fields.len()
@@ -376,7 +376,7 @@ impl Vm {
                 self.heap.state.used += grown;
                 self.heap.state.slabs.objects[index].data.0 = slots;
             }
-            self.heap.state.slabs.objects[index].data.3 = Some(CLASS_TAG | next.id);
+            self.heap.state.slabs.objects[index].data.3 = (CLASS_TAG | next.id).into();
         }
         Ok(())
     }
@@ -479,7 +479,7 @@ impl Vm {
             let Row::Live(row) = slab.entry(index) else {
                 continue;
             };
-            let Some(tag) = row.data.3.filter(|tag| live[row.slot as usize] && tag & CLASS_TAG != 0) else {
+            let Some(tag) = row.data.3.get().filter(|tag| live[row.slot as usize] && tag & CLASS_TAG != 0) else {
                 continue;
             };
             // What a class builds on comes first, as when an object is made.

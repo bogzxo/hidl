@@ -17,11 +17,39 @@ pub struct Fields(
     /// Of a record how many of its fields were written, of another object what it is to its host, see
     /// [`Heap::close_object`].
     pub(crate) Option<u32>,
-    pub(crate) Option<u32>,
+    pub(crate) OwnTag,
     /// See [`Heap::written`]. Zero says nothing. With [`WATCHED`] the next write
     /// is noted. Not part of a snapshot's bytes.
     pub(crate) u64,
 );
+
+/// The tag of a class or a case, or none. Compiled code reads it, so it is one
+/// number.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OwnTag(u32);
+impl OwnTag {
+    pub const NONE: Self = Self(crate::OPEN_TAG);
+    pub fn get(self) -> Option<u32> {
+        Some(self.0).filter(|_| self != Self::NONE)
+    }
+}
+impl Default for OwnTag {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+impl From<u32> for OwnTag {
+    fn from(tag: u32) -> Self {
+        Self(tag)
+    }
+}
+/// How far the tag of an object is behind the number of the last write to it,
+/// which [`Known::room`] has the address of. The tag is
+/// [`OPEN_TAG`](crate::OPEN_TAG) without a class.
+#[doc(hidden)]
+pub const OWN_TAG: i32 =
+    std::mem::offset_of!(Fields, 3) as i32 - std::mem::offset_of!(Fields, 4) as i32;
 
 /// See [`Heap::watch`].
 const WATCHED: u64 = 1 << 63;
@@ -57,7 +85,7 @@ impl Fields {
     /// Integer discriminant tag for compiled enum/union variants (`O(1)` `u32 == u32`).
     #[inline]
     pub fn variant_tag(&self) -> Option<u32> {
-        self.3
+        self.3.get()
     }
     /// Direct slice of positional `(key, value)` slots.
     #[inline]
@@ -274,7 +302,7 @@ macro_rules! fields_api {
                 // A replaced method: calls through the class tag assume the
                 // declared ones, so this instance is looked up by name now.
                 if matches!(fields.0[index].1, Value::Closure(_)) {
-                    self.state.slabs.$slab[row].data.3 = None;
+                    self.state.slabs.$slab[row].data.3 = OwnTag::NONE;
                     self.known.forget(handle.key.slot);
                 }
                 self.state.slabs.$slab[row].data.0[index].1 = value.clone();
@@ -315,7 +343,7 @@ macro_rules! fields_api {
             };
             let (_, value) = fields.0.remove(index);
             // The slots moved.
-            fields.3 = None;
+            fields.3 = OwnTag::NONE;
             let before = std::mem::take(&mut fields.4);
             self.touch(before, handle.key);
             self.known.forget(handle.key.slot);
@@ -785,7 +813,7 @@ impl Heap {
     pub fn written(&mut self, obj: Handle<Object>) -> Option<u64> {
         let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
         let fields = &self.state.slabs.objects[row].data;
-        if fields.1.is_some() || fields.3.is_some() {
+        if fields.1.is_some() || fields.3 != OwnTag::NONE {
             return None;
         }
         if fields.4 == 0 {
@@ -953,7 +981,7 @@ impl Heap {
         self.allocate(
             Kind::Object,
             |s| &mut s.objects,
-            Fields(entries, None, None, None, 0),
+            Fields(entries, None, None, OwnTag::NONE, 0),
             extra,
         )
     }
@@ -976,7 +1004,7 @@ impl Heap {
         self.allocate(
             Kind::Object,
             |s| &mut s.objects,
-            Fields(entries, None, None, Some(tag), 0),
+            Fields(entries, None, None, tag.into(), 0),
             extra,
         )
     }
@@ -1013,7 +1041,7 @@ impl Heap {
     ) -> Option<&mut [(Text, Value)]> {
         let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
         let fields = &self.state.slabs.objects[row].data;
-        if fields.3 != Some(tag) || fields.0.len() < count || fields.1.is_some() {
+        if fields.3 != OwnTag::from(tag) || fields.0.len() < count || fields.1.is_some() {
             return None;
         }
         Some(&mut self.state.slabs.objects[row].data.0)
@@ -1025,18 +1053,55 @@ impl Heap {
         self.state.table.lookup(Kind::Object, handle.key).is_ok()
     }
 
-    /// [`Self::tagged_slots`], which compiled code finds in the table of
-    /// [`Self::known_slots`] from now on.
+    /// The slots of an instance whose tag is exactly `tag`, which compiled code
+    /// finds in the table of [`Self::known_slots`] from now on, as those of one
+    /// with the tag `shown`. At least `count` slots exist.
     #[doc(hidden)]
     pub fn learn_slots(
         &mut self,
         obj: Handle<Object>,
         tag: u32,
         count: usize,
+        shown: u32,
     ) -> Option<*mut (Text, Value)> {
-        let slots = self.tagged_slots(obj, tag, count)?.as_mut_ptr();
-        self.known.learn(obj, tag, slots);
-        Some(slots)
+        self.tagged_slots(obj, tag, count)?;
+        let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
+        Some(self.learn_row(obj, row, shown))
+    }
+    /// The page of the row belongs to this heap alone from here on, so nothing
+    /// but the heap itself moves what is noted.
+    fn learn_row(&mut self, obj: Handle<Object>, row: usize, tag: u32) -> *mut (Text, Value) {
+        let fields = &mut self.state.slabs.objects[row].data;
+        let written = match fields.1 {
+            Some(_) => std::ptr::null_mut(),
+            None => &raw mut fields.4,
+        };
+        let slots = fields.0.as_mut_ptr();
+        self.known.learn(obj, tag, (slots, fields.0.len()), written);
+        slots
+    }
+
+    /// Whether compiled code finds the slots of an object with this tag already.
+    #[doc(hidden)]
+    #[inline]
+    pub fn knows(&self, obj: Handle<Object>, tag: u32) -> bool {
+        self.known.tag(obj) == Some(tag)
+    }
+
+    /// Have compiled code find the slots of any object in that table, with
+    /// [`OPEN_TAG`](crate::OPEN_TAG) if nothing else was noted about it. As with
+    /// [`Self::learn_sealed`] not while a snapshot has the page as well.
+    #[doc(hidden)]
+    #[inline]
+    pub fn learn_open(&mut self, obj: Handle<Object>) {
+        if self.known.tag(obj).is_some() {
+            return;
+        }
+        if let Ok(row) = self.state.table.lookup(Kind::Object, obj.key)
+            && !self.state.slabs.objects.is_shared(row)
+        {
+            self.learn_row(obj, row, crate::OPEN_TAG);
+        }
     }
 
     /// Have compiled code find a case of an enum or a record in the table of
@@ -1045,11 +1110,48 @@ impl Heap {
     /// the page, and the slots noted would be gone with the snapshot.
     #[doc(hidden)]
     #[inline]
-    pub fn learn_sealed(&self, obj: Handle<Object>, tag: u32, slots: *const (Text, Value)) {
+    pub fn learn_sealed(&self, obj: Handle<Object>, tag: u32) {
         let row = self.state.table.lookup(Kind::Object, obj.key);
-        if row.is_ok_and(|row| !self.state.slabs.objects.is_shared(row)) {
-            self.known.learn(obj, tag, slots.cast_mut());
+        if let Ok(row) = row
+            && !self.state.slabs.objects.is_shared(row)
+        {
+            let slots = &self.state.slabs.objects[row].data.0;
+            let slots = (slots.as_ptr().cast_mut(), slots.len());
+            self.known.learn(obj, tag, slots, std::ptr::null_mut());
         }
+    }
+    /// Have compiled code find the entries of a map in that table, with a tag that
+    /// says what all of them are. Not while a snapshot has the page as well, as
+    /// with [`Self::learn_sealed`].
+    #[doc(hidden)]
+    #[inline]
+    pub fn learn_map(&self, map: Handle<Map>, tag: u32) {
+        if self.known.tag(map) != Some(tag)
+            && let Ok(row) = self.state.table.lookup(Kind::Map, map.key)
+            && !self.state.slabs.maps.is_shared(row)
+        {
+            let slots = &self.state.slabs.maps[row].data.0;
+            let slots = (slots.as_ptr().cast_mut(), slots.len());
+            self.known.learn(map, tag, slots, std::ptr::null_mut());
+        }
+    }
+    /// For how long a name stays where it is, see [`Hint`](crate::vm::routes::Hint).
+    /// Zero says nothing.
+    #[doc(hidden)]
+    pub fn era(&self) -> u32 {
+        self.era
+    }
+    /// The number of the last write to a field of any object. Compiled code
+    /// counts on when it writes one.
+    #[doc(hidden)]
+    pub fn write_count(&mut self) -> *mut u64 {
+        &raw mut self.writes
+    }
+    /// Compiled code changes a field of a watched object, see [`Self::watch`].
+    #[doc(hidden)]
+    pub fn touch_slot(&mut self, slot: u32) {
+        let key = self.state.table.handle::<Object>(slot).key;
+        self.touched.push(key);
     }
     /// Empty that table, because the program and with it all tags are others.
     #[cfg(feature = "vm")]
@@ -1096,7 +1198,7 @@ impl Heap {
         for (_, value) in &entries {
             self.validate(value)?;
         }
-        let fields = Fields(entries, Some(identity), None, Some(tag), 0);
+        let fields = Fields(entries, Some(identity), None, tag.into(), 0);
         let extra = fields.bytes();
         self.allocate(Kind::Object, |s| &mut s.objects, fields, extra)
     }
@@ -1122,7 +1224,7 @@ impl Heap {
     #[inline]
     pub fn variant_tag(&self, obj: Handle<Object>) -> Option<u32> {
         let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
-        self.state.slabs.objects[row].data.3
+        self.state.slabs.objects[row].data.3.get()
     }
 
     /// Stamp an integer variant discriminant tag onto an object.
@@ -1130,7 +1232,7 @@ impl Heap {
     pub fn set_variant_tag(&mut self, obj: Handle<Object>, tag: u32) -> Result<(), Trap> {
         let row = self.state.table.lookup(Kind::Object, obj.key)?;
         let fields = &mut self.state.slabs.objects[row].data;
-        fields.3 = Some(tag);
+        fields.3 = tag.into();
         let before = std::mem::take(&mut fields.4);
         self.touch(before, obj.key);
         self.known.forget(obj.key.slot);
@@ -1586,7 +1688,7 @@ impl Heap {
                     let plain = size_of::<Row<Fields>>() + size_of_val(held.as_slice());
                     if sealed.is_some()
                         && bytes == plain
-                        && tag.is_some_and(|tag| tag < crate::RECORD_TAG)
+                        && tag.get().is_some_and(|tag| tag < crate::RECORD_TAG)
                         && let Some(spare) = self.spare_cases.get_mut(held.len().wrapping_sub(1))
                         && spare.len() < (self.state.limit / 8192).min(32768)
                     {
@@ -1595,7 +1697,10 @@ impl Heap {
                 }
                 table.remove(&mut slabs.objects, row)
             }
-            Kind::Map => table.remove(&mut slabs.maps, row),
+            Kind::Map => {
+                self.known.forget(slabs.maps[row].slot);
+                table.remove(&mut slabs.maps, row)
+            }
             Kind::List => {
                 let values = &mut slabs.lists[row].data;
                 if bytes == size_of::<Row<Vec<Value>>>() + size_of_val(values.as_slice()) {

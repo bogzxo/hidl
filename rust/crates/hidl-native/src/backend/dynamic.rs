@@ -10,7 +10,6 @@ use super::*;
 use crate::plan::{Act, Check, Read};
 use crate::routes::Path;
 use hidl_compiler::gameplay::schema::may_be_read_only;
-use hidl_runtime::vm::routes::Hint;
 
 #[derive(Default)]
 pub(super) struct Window {
@@ -134,7 +133,34 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
     /// Run the instructions of a route, the last of which is `last`.
     pub(super) fn route(&mut self, last: Inst, path: &Path) -> Val {
+        let Some(join) = self.go_by_name(path, last, self.hints()) else {
+            return self.route_by_helper(last, path);
+        };
+        let regs = self.b.block_params(join).to_vec();
+        self.aside(|low| match low.route_by_helper(last, path) {
+            // Nothing reads it.
+            _ if regs.is_empty() => {
+                low.b.ins().jump(join, &[]);
+            }
+            val => low.join(&val, join),
+        });
+        self.b.switch_to_block(join);
+        if regs.is_empty() {
+            return Val::NONE;
+        }
+        match *self.kind(self.f.insts[last].result) {
+            Kind::Val(ty, nullable) => self.build(ty, nullable, &regs),
+            _ => Val::NONE,
+        }
+    }
+    /// How many hints the routes up to here have.
+    fn hints(&self) -> u32 {
+        let last = self.routes.last();
+        last.map_or(0, |route| route.hints + route.hinted() as u32)
+    }
+    fn route_by_helper(&mut self, last: Inst, path: &Path) -> Val {
         let f = self.f;
+        let hints = self.hints();
         let mut at = 0;
         let join = self.join;
         let number = |i: Inst| join.map_or(i, |join| join.insts[i.0 as usize]).0;
@@ -157,13 +183,11 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 inst: number(i),
                 name,
                 slot,
-                hint: Hint::default(),
             }
         });
         let reads = reads.collect();
         let act = path.act.map(|i| {
             let inst = &f.insts[i];
-            let hint = Hint::default();
             let act = match &inst.op {
                 Op::Put => {
                     let Kind::Text(name) = self.kind(inst.args[1]).clone() else {
@@ -174,19 +198,17 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                     Act::Put {
                         name,
                         value,
-                        hint,
                         shown,
                     }
                 }
                 Op::Index => {
                     let key = self.given(inst.args[1], &mut at);
-                    Act::Index { key, hint }
+                    Act::Index { key }
                 }
                 Op::Call | Op::CallDyn => {
                     let args = inst.args[1..].iter().map(|&v| self.given(v, &mut at));
                     Act::Call {
                         args: args.collect(),
-                        hint,
                     }
                 }
                 Op::CallHost(host) => {
@@ -224,6 +246,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             function: self.source,
             start,
             reads,
+            hints,
             act,
             check,
             result,

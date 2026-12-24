@@ -21,6 +21,8 @@ pub struct Path {
     pub reads: Vec<Inst>,
     pub act: Option<Inst>,
     pub check: Option<Inst>,
+    /// Whether nothing reads what it gives.
+    pub idle: bool,
     /// Those in between that only pass the value on.
     pub passed: Vec<Inst>,
 }
@@ -221,6 +223,7 @@ pub fn find(
             let all = path.reads.iter().chain(&path.passed);
             let all = all.chain(&path.act).chain(&path.check);
             out.within.extend(all.copied().filter(|&i| i != last));
+            path.idle = finder.uses[f.insts[last].result.0 as usize] == 0;
             out.paths.insert(last, path);
         }
     }
