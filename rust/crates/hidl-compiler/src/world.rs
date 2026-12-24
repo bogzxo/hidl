@@ -740,6 +740,17 @@ impl Checker<'_> {
                 _ => String::new(),
             }));
         }
+        // Horizon reads the numbers of a vector without units, also the three turns of `rotation` in 3D.
+        if matches!(ty, "vec2" | "vec3" | "vec4" | "color") && list {
+            for &part in &node.children {
+                let found = kind(ast, part);
+                if !matches!(found, "a number" | "a value") {
+                    let help = if found == "an angle" { " Write the degrees without `deg`." } else { "" };
+                    let message = format!("'{name}' is made of plain numbers, and this is {found}.{help}");
+                    return self.error(ast.nodes[part].span, "T010", message);
+                }
+            }
+        }
         let Some(text) = text else { return };
         // Without an ending it is a name of the engine's own, such as `cube`.
         if ty == "asset"

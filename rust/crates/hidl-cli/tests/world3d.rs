@@ -470,6 +470,15 @@ fn damaged_files_are_told() {
     fs::write(&scene, format!("{whole}\nentity Far {{\n    at: (1e39, 1.5, 0),\n}}\n")).unwrap();
     let (code, text) = hidl(&project.0, &["check", "."]);
     assert!(code == 1 && text.contains("1e39 is too large"), "{text}");
+    // The game reads the turns of an entity as plain numbers.
+    for (turn, good) in [("(0, -90, 0.5)", true), ("(0deg, -90deg, 0deg)", false)] {
+        fs::write(&scene, format!("{whole}\nentity Far {{\n    rotation: {turn},\n}}\n")).unwrap();
+        let (code, text) = hidl(&project.0, &["check", "."]);
+        assert!((code == 0) == good && text.contains("without `deg`") != good, "{text}");
+    }
+    fs::write(&scene, format!("{whole}\nentity Far {{\n    at: (8px, 0, 0),\n}}\n")).unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert!(code == 1 && text.contains("plain numbers, and this is a length"), "{text}");
 }
 
 /// A model with many meshes stands in a scene as one entity for each, which names its mesh behind a `#`.
