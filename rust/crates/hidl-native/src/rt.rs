@@ -2556,7 +2556,15 @@ fn dynamic_inst(
     scratch: usize,
 ) -> Result<Value, Broken> {
     let here = Broken::Refused;
-    let mut registers = [0; WORDS];
+    let count = recipe.args.len();
+    // The names of a struct's fields are operands without words, so it may have more of them than words.
+    let (mut few, mut many) = ([0; WORDS], vec![]);
+    let registers = if count <= WORDS {
+        &mut few[..count]
+    } else {
+        many.resize(count, 0);
+        &mut many[..]
+    };
     let mut at = 0;
     for (i, arg) in recipe.args.iter().enumerate() {
         let register = scratch + i;
@@ -2572,8 +2580,7 @@ fn dynamic_inst(
     }
     match recipe.inst {
         Some(inst) => {
-            let args = &registers[..recipe.args.len()];
-            vm.run_dynamic(recipe.function, Inst(inst), args, cx.depth as usize)
+            vm.run_dynamic(recipe.function, Inst(inst), registers, cx.depth as usize)
         }
         None => Ok(vm.register(registers[0] as usize).clone()),
     }
