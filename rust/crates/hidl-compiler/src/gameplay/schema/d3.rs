@@ -688,6 +688,8 @@ pub static D3: EngineSchema = EngineSchema {
                     "360deg",
                     "Whole angle of the cone along -Z it is heard in.",
                 ),
+                field("walls", "float", "1", "How much walls between it and whoever listens muffle it, from 0 to 1."),
+                field("echo", "float", "1", "How much the room around whoever listens sends it back, from 0 to 1."),
                 method("play", &[], "void", "Starts the sound."),
                 method("stop", &[], "void", "Stops the sound."),
             ],
