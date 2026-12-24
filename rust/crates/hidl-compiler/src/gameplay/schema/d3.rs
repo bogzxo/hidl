@@ -335,6 +335,20 @@ pub static D3: EngineSchema = EngineSchema {
                 field("normal_strength", "float", "1", "How deep the bumps of the normal map look."),
                 field("metres", "float", "2", "That one repeat of the pictures covers."),
                 field("height", "float", "1", "How much its height counts where it meets another layer. At 0 it is flat."),
+                field(
+                    "variation",
+                    "float",
+                    "1",
+                    "How much its brightness and hue change over many metres, so that nobody sees the pictures repeat. 0 for \
+                     not at all.",
+                ),
+                field(
+                    "scatter",
+                    "bool",
+                    "true",
+                    "Moves the pictures about in patches, so that nobody sees them repeat. Off for what lies in rows, such \
+                     as cobbles or planks.",
+                ),
                 field("base_color_map", "asset", "\"\"", "Its colour."),
                 field("normal_map", "asset", "\"\"", "Its bumps."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green and metallic in blue."),

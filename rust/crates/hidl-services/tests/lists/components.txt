@@ -321,6 +321,8 @@ GroundLayer3D
   normal_strength  [Field]  float
   metres  [Field]  float
   height  [Field]  float
+  variation  [Field]  float
+  scatter  [Field]  bool
   base_color_map  [Field]  asset
   normal_map  [Field]  asset
   orm_map  [Field]  asset
