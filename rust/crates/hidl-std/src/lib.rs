@@ -136,6 +136,7 @@ pub mod env;
 mod ffi;
 #[cfg(feature = "system")]
 mod fs;
+mod fit;
 mod hor;
 #[cfg(feature = "system")]
 mod http_client;
@@ -207,6 +208,7 @@ macro_rules! module {
 /// Every module is listed once; installation, `exports` and the catalogue follow.
 const MODULES: &[Module] = &[
     module!(json),
+    module!(fit),
     module!(hor),
     module!(toml_codec),
     module!(csv_codec),
@@ -340,7 +342,8 @@ pub fn catalog() -> Vec<CatalogEntry> {
     let modules = groups().flat_map(|&(requires, exports)| {
         exports.iter().map(move |&export| entry(export, requires))
     });
-    core.chain(modules).collect()
+    // What only the compiler calls has a `$`.
+    core.chain(modules).filter(|entry| !entry.name.contains('$')).collect()
 }
 
 /// Handle kinds and their `(method, export)` tables, for editor member completion.
@@ -410,6 +413,8 @@ mod tests {
         let exported: BTreeSet<&str> = groups()
             .flat_map(|&(_, exports)| exports)
             .map(|export| export.name())
+            // Only the compiler calls these.
+            .filter(|name| !name.contains('$'))
             .collect();
         let documented: BTreeSet<String> = MODULES
             .iter()

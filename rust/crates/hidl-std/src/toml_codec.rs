@@ -43,7 +43,7 @@ const PURE: &[Export] = &[
 pub(crate) const GROUPS: &[Group] = &[(&[], PURE)];
 
 pub(crate) const DOCS: &[Doc] = &[
-    ("toml.parse", "Parse TOML text into maps and lists."),
-    ("toml.try_parse", "Parse TOML text, or return null when it is invalid."),
+    ("toml.parse", "Make a value of TOML text. With a type, `let settings: Settings = toml.parse(text)`, it becomes a struct, otherwise maps and lists."),
+    ("toml.try_parse", "Like `toml.parse`, but `null` if the text or a value in it doesn't fit."),
     ("toml.stringify", "Encode a map or object as TOML text."),
 ];

@@ -776,7 +776,7 @@ impl Body<'_, '_, '_> {
                 (Op::Call, f.result, f.params.clone())
             }
             Type::Dynamic => {
-                if let Some(of) = self.library_function(callee) {
+                if let Some((_, of)) = self.library_function(callee) {
                     return self.call_library(callee, c, &of, s);
                 }
                 (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()])
@@ -1556,8 +1556,14 @@ impl Body<'_, '_, '_> {
         let value = match n.kind {
             N::With => {
                 let original = self.expr(c[0], None)?;
-                let Type::Record(shape) = self.builder.ty(original)? else {
-                    return Err("with requires a record");
+                let shape = match self.builder.ty(original)? {
+                    Type::Record(shape) => shape,
+                    Type::Dynamic => {
+                        let text = ast.nodes[c[0]].span.text(self.file.source).unwrap_or_default();
+                        let message = format!("Before `with` it has to be known which struct this is, as in `({text} as Item) with {{ … }}`.");
+                        return self.refuse(ast.nodes[c[0]].span, message);
+                    }
+                    _ => return Err("with requires a record"),
                 };
                 self.overlay(shape, Some(original), c[1], s)?
             }
@@ -2170,7 +2176,11 @@ impl Body<'_, '_, '_> {
             }
             N::CompareChain => self.comparisons(id)?,
             N::Conditional => self.choose(c, s, expected)?,
-            N::Call | N::Member | N::Index => self.chain(id)?,
+            N::Call => {
+                let value = self.chain(id)?;
+                self.read_into(id, value, expected)?
+            }
+            N::Member | N::Index => self.chain(id)?,
             _ => return Err("unsupported expression"),
         };
         Ok(value)

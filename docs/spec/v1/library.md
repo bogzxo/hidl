@@ -160,13 +160,13 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `json.parse(source: text)` | dynamic | Parse JSON text into HIDL values. |
-| `json.try_parse(source: text)` | dynamic | Parse JSON text, or return null when it is invalid. |
-| `json.stringify(value: dynamic)` | text | Encode a value as compact JSON text. |
-| `json.stringify_pretty(value: dynamic)` | text | Encode a value as JSON text with a two-space indent. |
+| `json.parse(source: text)` | dynamic | Make a value of JSON text. With a type, `let save: Save = json.parse(text)`, it becomes a struct, otherwise maps and lists. |
+| `json.try_parse(source: text)` | dynamic | Like `json.parse`, but `null` if the text or a value in it doesn't fit, `let save: Save? = json.try_parse(text)`. |
+| `json.stringify(value: dynamic)` | text | Make JSON text of a value, which `json.parse` reads again. |
+| `json.stringify_pretty(value: dynamic)` | text | Like `json.stringify`, with a line for each value. |
 | `json.encode(value: dynamic, options: map)` | text | Encode a value as JSON with `pretty`, `bytes` and `tagged` options. |
 | `json.get_path(value: dynamic, pointer: text)` | dynamic | The value at an RFC 6901 JSON Pointer, or null. |
-| `json.read_file(path: text)` | dynamic | Read and parse a JSON file. Needs fs. |
+| `json.read_file(path: text)` | dynamic | Read a JSON file, as `json.parse` does with a text, `let save: Save = json.read_file(path)`. Needs fs. |
 | `json.write_file(path: text, value: dynamic, pretty: bool?)` | unit | Write a value to a JSON file atomically. Needs fs. |
 
 ## hor
@@ -186,8 +186,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `toml.parse(source: text)` | map | Parse TOML text into maps and lists. |
-| `toml.try_parse(source: text)` | map | Parse TOML text, or return null when it is invalid. |
+| `toml.parse(source: text)` | map | Make a value of TOML text. With a type, `let settings: Settings = toml.parse(text)`, it becomes a struct, otherwise maps and lists. |
+| `toml.try_parse(source: text)` | map | Like `toml.parse`, but `null` if the text or a value in it doesn't fit. |
 | `toml.stringify(value: dynamic)` | text | Encode a map or object as TOML text. |
 
 ## csv

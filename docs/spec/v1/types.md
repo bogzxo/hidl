@@ -149,7 +149,7 @@ which type it has. If it has another one, that is V002.
 | `list<T>`, `map<text, T>` | They are shared, not copied, when you hand them on |
 | `(A, B)` | A tuple |
 | `vec2`, `vec3`, `vec4`, `quat`, `mat4` | Of `f32` |
-| `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `version`, `motion` | See [below](#literals-that-depend-on-their-place) |
+| `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `motion` | See [below](#literals-that-depend-on-their-place) |
 | `func(A, B): R` | A function |
 | `Task<T>` | Work that goes on, see [waiting](evaluation.md#waiting-and-faults) |
 | `Buffer<T>` | Numbers in a row that can be moved to another thread |
@@ -491,7 +491,68 @@ what it is around them, as in `Point { x: this.x }` in a function. A field with 
 each other are R004.
 
 `with` takes over all other fields as they are and doesn't work anything out
-again.
+again. It has to know the struct: what comes out of a list or a map in a `loose`
+file gets an `as` first, `(items[0] as Item) with { price: 5 }`.
+
+## Reading and writing data
+
+**`let save: Save = json.parse(text)`** makes a `Save` of the text. What counts is
+the type that is written: of the name, the field, the parameter or the result it
+goes to, or one behind `as`. The same do `json.try_parse`, `json.read_file`,
+`toml.parse`, `toml.try_parse` and `http.response_json`. Without a type they give
+maps, lists, texts and numbers.
+
+`json.stringify` writes the same way back:
+
+| In HIDL | In JSON |
+| --- | --- |
+| a struct | `{ "name": "a" }` |
+| a case | `"calm"`, and with values `{ "circle": [2.5] }` |
+| `list<T>`, a tuple, a vector | `[1, 2]` |
+| `map<text, T>` | `{ "a": 1 }` |
+| `null` in a type with `?` | `null` |
+| a duration, a length, an angle, frames | `"250ms"`, `"12px"`, `"90deg"`, `"6fr"` |
+
+- A field that isn't in the text gets its default value, one with a `?` is
+  `null`, and any other is a fault. A name the struct doesn't have is ignored, so
+  a file of a newer version can still be read. `@range` counts here too.
+- `2.0` is good for an `int`. Apart from that nothing is turned into something
+  else: `250` is no `duration`.
+- What doesn't fit is V007 with the place, `players[2].name is missing`. The
+  functions with `try_` give `null` then, so their type has a `?`.
+- A class, a function and a `map` with other names than texts can't be read
+  (T010). A value that was read without a type doesn't become a struct later on
+  (V002).
+
+```hor run
+enum Mood { calm, angry }
+struct Pet { name: text, mood: Mood = Mood.calm, nap: duration = 1s, friend: Pet? }
+
+func main() {
+    let pets: list<Pet> = json.parse("[{ \"name\": \"Bo\" }, { \"name\": \"Cy\", \"nap\": \"20ms\", \"age\": 3 }]");
+    println(pets[0]);
+    println(json.stringify((pets[1] as Pet) with { mood: angry, friend: pets[0] }));
+
+    let wrong: Pet? = json.try_parse("{ \"name\": 4 }");
+    println(wrong);
+}
+```
+```text
+Pet { name: "Bo", mood: Mood.calm, nap: 1000ms, friend: null }
+{"name":"Cy","nap":"20ms","mood":"angry","friend":{"name":"Bo","mood":"calm","nap":"1000ms","friend":null}}
+null
+```
+
+```hor fails
+struct Pet { name: text }
+
+func main() {
+    let pets: list<Pet> = json.parse("[{ \"name\": \"Bo\" }, { \"name\": 4 }]");
+}
+```
+```text
+V007 json.parse: [1].name should be a text and is 4
+```
 
 ## Literals that depend on their place
 

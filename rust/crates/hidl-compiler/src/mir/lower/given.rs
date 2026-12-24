@@ -147,13 +147,18 @@ impl Context<'_, '_> {
 
     /// Write the bodies. A default value can need further functions.
     pub(super) fn fill(&mut self) -> Result<()> {
+        let empty = |cx: &Self, id: FnId| cx.module.functions[id].blocks.is_empty();
         let (mut at, mut front) = (0, 0);
         loop {
             if let Some(&one) = self.fronts.get(front) {
-                self.fill_front(one)?;
+                if empty(self, one.id()) {
+                    self.fill_front(one)?;
+                }
                 front += 1;
             } else if let Some(one) = self.filled.get(at).cloned() {
-                self.fill_one(one)?;
+                if empty(self, one.id) {
+                    self.fill_one(one)?;
+                }
                 at += 1;
             } else {
                 break;

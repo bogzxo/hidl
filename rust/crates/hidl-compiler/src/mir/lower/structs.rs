@@ -21,6 +21,11 @@ pub(super) struct Front {
     /// Whether it has the struct in a cell and not behind the other values.
     bound: bool,
 }
+impl Front {
+    pub(super) fn id(&self) -> FnId {
+        self.id
+    }
+}
 
 impl Context<'_, '_> {
     /// Give the functions of all structs the struct.

@@ -35,8 +35,8 @@ fn plain(word: &str) -> Option<Type> {
 }
 
 impl Body<'_, '_, '_> {
-    /// The function of the library that `callee` is, under any of its names.
-    pub(super) fn library_function(&self, callee: Value) -> Option<Signature> {
+    /// The function of the library that `callee` is, under any of its names, and the one it has there.
+    pub(super) fn library_function(&self, callee: Value) -> Option<(String, Signature)> {
         let mut path = vec![];
         let mut at = callee;
         loop {
@@ -50,7 +50,9 @@ impl Body<'_, '_, '_> {
             }
         }
         path.reverse();
-        library::signature(&path.join("."))
+        let path = path.join(".");
+        let signature = library::signature(&path)?;
+        Some((path, signature))
     }
 
     pub(super) fn call_library(

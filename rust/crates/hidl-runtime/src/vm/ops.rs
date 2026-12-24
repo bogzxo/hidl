@@ -771,19 +771,34 @@ impl Vm {
                 Bool(self.heap.object(*h)?.get(name).is_some())
             }
             Op::RecordInput(id) => {
-                let Object(h) = get(0) else {
-                    return Err(Reason::Invalid);
+                let wanted = &self.program.mir().records[*id as usize];
+                let known = self.program.mir();
+                let spelled = |id: usize| known.spelled(Type::Record(id as u32));
+                let refuse = |why: String| Err(Reason::Struct { wanted: spelled(*id as usize), why });
+                let h = match get(0) {
+                    Object(h) => h,
+                    Map(_) => {
+                        let wanted = spelled(*id as usize);
+                        return refuse(format!(
+                            "got a map. Data becomes a {wanted} where it is read, as in `let one: {wanted} = json.parse(text)`"
+                        ));
+                    }
+                    Null => return refuse("got null".into()),
+                    _ => return refuse("got another value".into()),
                 };
                 let input = self.heap.object(*h)?;
                 let shape = &self.program.shapes()[*id as usize];
                 if let Some(name) = input.shape() {
-                    if self.program.mir().records[*id as usize] != name {
-                        return Err(Reason::Invalid);
+                    if wanted != name {
+                        let own = known.records.iter().position(|known| known == name);
+                        return refuse(format!("got {}", own.map_or("another struct".into(), spelled)));
                     }
                     Bool(true)
                 } else {
-                    if !shape.open && input.iter().any(|(k, _)| shape.field(k.as_str()).is_none()) {
-                        return Err(Reason::Invalid);
+                    if !shape.open
+                        && let Some((name, _)) = input.iter().find(|(k, _)| shape.field(k.as_str()).is_none())
+                    {
+                        return refuse(format!("which has no field '{}'", name.as_str()));
                     }
                     Bool(false)
                 }

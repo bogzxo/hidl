@@ -76,6 +76,8 @@ dear
 - A struct doesn't change. `with` makes another one. What changes is a class.
   A struct can have functions, `struct Rect { width: float, func half(): float => width / 2; }`,
   with nothing like `private:` in it.
+- Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
+  Without the type it is maps and lists. A duration in it is `"250ms"`, never a bare number.
 - `text?` may be null, `text` never. `?.` and `??` deal with it.
 - In a game names that are known have no quotes: tags, layers, actions, the values of a field.
 - An old or foreign form gets P007, and the message has the right one. Do what it says:

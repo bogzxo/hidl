@@ -111,6 +111,11 @@ pub enum Reason {
         wanted: String,
         given: String,
     },
+    /// A value that can't become a struct, and why.
+    Struct {
+        wanted: String,
+        why: String,
+    },
     /// A value a field of an instance can not have.
     Field {
         class: String,
@@ -157,6 +162,7 @@ impl Reason {
             Self::Invalid
             | Self::Boundary { .. }
             | Self::Object { .. }
+            | Self::Struct { .. }
             | Self::Field { .. }
             | Self::Explicit(TrapKind::TypeCheck) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",

@@ -94,6 +94,51 @@ func main() {
 0
 ```
 
+## Keep something
+
+`json.stringify` makes a text of a value. To get the value back, write its type in
+front of `json.parse`:
+
+```hor run
+struct Score { name: text, points: int = 0, best: duration? }
+struct Save { level: int, scores: list<Score> }
+
+func main() {
+    let save = Save { level: 3, scores: [Score { name: "Ann", points: 12, best: 90s }] };
+    let kept = json.stringify(save);
+    println(kept);
+
+    let again: Save = json.parse(kept);
+    println(again.scores[0].points);
+}
+```
+```text
+{"level":3,"scores":[{"name":"Ann","points":12,"best":"90000ms"}]}
+12
+```
+
+A field that isn't in the text gets its default value, so a file from before you
+added `points` still works. If something is wrong, the message says where, as in
+`scores[2].name is missing`. `json.try_parse` gives `null` instead.
+`json.write_file("save.json", save, true)` and `json.read_file` do the same with a
+file.
+
+A duration needs its unit. Files that other programs write often have a bare
+number there. Read it as the `int` it is, and give it the unit yourself:
+
+```hor run
+struct Song { title: text, length_ms: int }
+
+func main() {
+    let song: Song = json.parse("{ \"title\": \"Rain\", \"length_ms\": 1500 }");
+    let length = song.length_ms * 1ms;
+    println(length + 500ms);
+}
+```
+```text
+2000ms
+```
+
 ## A project
 
 A program of several files is a folder with a `project.hor`:

@@ -28,7 +28,7 @@ fn spelled(ty: Type) -> String {
     };
     match ty {
         Type::Class(_) => "an object of a class".into(),
-        Type::Record(_) => "a shape".into(),
+        Type::Record(_) => "a struct".into(),
         Type::Enum(_) => "a value of an enum".into(),
         Type::Product(_) => "tuple".into(),
         Type::List(el) => format!("list<{}>", of(el)),
@@ -76,6 +76,7 @@ impl std::fmt::Display for Reason {
             Reason::Object { wanted, given } => {
                 format!("Type check failed: expected an object of {wanted}, got one of {given}")
             }
+            Reason::Struct { wanted, why } => format!("Type check failed: expected {wanted}, {why}"),
             Reason::Field {
                 class,
                 field,
@@ -110,7 +111,7 @@ impl std::fmt::Display for Reason {
             Reason::Host {
                 error: crate::bindings::Error::Failed(message),
                 ..
-            } => format!("host error: {message}"),
+            } => message.clone(),
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } if let Some(why) = refused(error) => {
                 format!("{} {why}", name.strip_prefix("core.").unwrap_or(name))

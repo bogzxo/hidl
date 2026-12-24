@@ -99,7 +99,7 @@ fn malformed_and_bounded_data_fault_at_call() {
             matches!(
                 f.reason,
                 Reason::Host {
-                    error: Error::Data(_),
+                    error: Error::Data(_) | Error::Failed(_),
                     ..
                 }
             ),

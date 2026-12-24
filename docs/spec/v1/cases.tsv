@@ -117,3 +117,5 @@ diagnostics.md	Diagnostics	unknown	script	resolve	R001	movez	suggest=moves	@
 diagnostics.md	Diagnostics	bounds	script	trap	V003	xs[^0]	entry=init|index=1|length=1	@
 diagnostics.md	Diagnostics	missing_member	script	trap	V004	item.absent	entry=init|member=absent	let item: dynamic = null; let bad = item.absent;
 diagnostics.md	Diagnostics	text_bounds	script	trap	V003	word[2]	entry=init|index=2|length=2	let word: dynamic = "雪🦀"; let bad = word[2];
+types.md	Reading and writing data	read_class	script	check	T010	core.json.parse("{}")	says=only becomes a struct	class C { } func f() { let c: C = core.json.parse("{}"); }
+types.md	Reading and writing data	read_try	script	check	T010	core.json.try_parse("{}")	says=P?	struct P { n: int } func f() { let p: P = core.json.try_parse("{}"); }

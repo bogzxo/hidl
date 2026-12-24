@@ -7,6 +7,7 @@ mod library;
 mod lists;
 mod locals;
 mod members;
+mod reading;
 mod records;
 mod spatial;
 mod structs;
@@ -104,6 +105,7 @@ struct Context<'r, 's> {
     active_defaults: BTreeSet<(usize, NodeId)>,
     expanded_fields: usize,
     conversions: BTreeMap<u32, FnId>,
+    reading: reading::Reading,
     /// The functions that take only some of the values of another one.
     filled: Vec<given::Filled>,
     fronts: Vec<structs::Front>,
@@ -446,6 +448,7 @@ pub(crate) fn lower_symbols(
         active_defaults: BTreeSet::new(),
         expanded_fields: 0,
         conversions: BTreeMap::new(),
+        reading: reading::Reading::default(),
         filled: vec![],
         fronts: vec![],
         thread_functions: BTreeSet::new(),
@@ -870,8 +873,14 @@ impl Context<'_, '_> {
         for (_, id) in self.struct_functions.values().flatten().copied().collect::<Vec<_>>() {
             self.compile(id)?;
         }
-        self.fill()?;
-        self.compile_conversions()?;
+        // Each of them can ask for more of the others.
+        loop {
+            self.fill()?;
+            self.compile_conversions()?;
+            if !self.compile_readers()? {
+                break;
+            }
+        }
         // Ensure non-callable owner frames (handlers, panels, classes, etc.) have a valid entry block.
         for index in 0..self.module.functions.len() {
             let id = FnId(index as u32);

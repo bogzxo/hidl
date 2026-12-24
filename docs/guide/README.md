@@ -41,4 +41,5 @@ prints. If you find one that does something else, that is a fault of ours.
 | `Dictionary<string, int>` | `map<text, int>` |
 | `null` everywhere | Only in a type with `?`, as `text?` |
 | `(float) x` | `x as float` |
+| `JsonSerializer.Deserialize<Save>(text)`, `serde_json::from_str` | `let save: Save = json.parse(text);` |
 | Conditions such as `if (count)` | `if count > 0`, a condition is a `bool` |
