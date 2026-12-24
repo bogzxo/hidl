@@ -665,12 +665,15 @@ A block of the prototype kit. A shape ignores the fields it has no use for.
 | `material` | text | `"putty"` | `slate`, `putty`, `orange`, `red`, `blue` or `glass`. |
 | `collide` | bool | `true` | Whether it gets a static collider. |
 | `steps` | int | `8` | Of stairs. |
+| `open_below` | bool | `false` | Stairs with room below, so a flight can stand over another. Without it they are solid to the ground. |
 | `sides` | int | `32` | Of everything round. |
 | `thickness` | float | `0.3` | Of the walls of an archway, room or corridor, and the height of a pillar's base and capital. |
 | `opening` | vec4 | `(0, 0, 1, 2)` | x, y, width and height of a hole, from the middle of the wall's bottom edge. |
 | `opening_back` | vec4 | `(0, 0, 0, 0)` | The same in the back wall of a room. None without a width. |
 | `opening_left` | vec4 | `(0, 0, 0, 0)` | In its left wall. |
 | `opening_right` | vec4 | `(0, 0, 0, 0)` | In its right wall. |
+| `opening_floor` | vec4 | `(0, 0, 0, 0)` | In its floor. x counts from the middle, and y from the front wall to the back. |
+| `opening_ceiling` | vec4 | `(0, 0, 0, 0)` | In its ceiling, measured as in the floor. |
 | `angle` | float | `90` | How far curved stairs turn, in degrees. |
 | `radius` | float | `1` | Inner radius of curved stairs. |
 | `csg` | none, subtract, union | `none` | What it does to the blocks it overlaps. |
@@ -704,6 +707,40 @@ Replaces a material of the mesh beside it.
 | `normal_map` | asset | `""` | A picture with the bumps of the surface. |
 | `orm_map` | asset | `""` | Occlusion in red, roughness in green, metallic in blue. |
 | `emissive_map` | asset | `""` | A picture with the light it gives off, multiplied with `emissive`. |
+
+### `Ground3D`
+
+Lays up to four materials over the mesh beside it, each a `GroundLayer3D` of the same entity. Where two meet the higher one wins, so that sand and grass fill the joints between stones first.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `slot` | text | `""` | Name of the slot of the model that gets the ground. Empty for the first one. |
+| `mask` | asset | `""` | Picture that says where each layer lies: red, green and blue for the layers of these names, and black for the base. To the right is along x, and down is along z. |
+| `size` | vec2 | `(20, 20)` | Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow with its scale. |
+| `center` | vec2 | `(0, 0)` | Where the middle of the mask is, in metres from the entity along its x and z. So several pieces can share one mask. |
+| `sharpness` | float | `0.7` | How hard the edge between two layers is, from 0 for soft to 1. |
+| `vertex_colors` | bool | `false` | Takes the colours of the vertices in place of the mask, for a model that was painted in another program. A game can't ask then which layer lies under a foot. |
+
+### `GroundLayer3D`
+
+One layer of the `Ground3D` beside it. There can be several on an entity.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `paint` | base, red, green, blue | `base` | Where it lies: the base wherever nothing is painted, the others where the mask has their colour. Of two layers with the same one the first counts. |
+| `base_color` | color | `0xffffff` | Multiplied with its map. |
+| `roughness` | float | `1` | 0 mirrors, 1 is dull. |
+| `normal_strength` | float | `1` | How deep the bumps of the normal map look. |
+| `metres` | float | `2` | That one repeat of the pictures covers. |
+| `height` | float | `1` | How much its height counts where it meets another layer. At 0 it is flat. |
+| `variation` | float | `1` | How much its brightness and hue change over many metres, so that nobody sees the pictures repeat. 0 for not at all. |
+| `scatter` | bool | `true` | Moves the pictures about in patches, so that nobody sees them repeat. Off for what lies in rows, such as cobbles or planks. |
+| `base_color_map` | asset | `""` | Its colour. |
+| `normal_map` | asset | `""` | Its bumps. |
+| `orm_map` | asset | `""` | Occlusion in red, roughness in green and metallic in blue. |
+| `height_map` | asset | `""` | How high each spot is, white for the highest. Without one the layer is flat. |
 
 ### `DirectionalLight3D`
 

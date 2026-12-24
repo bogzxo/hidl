@@ -212,6 +212,12 @@ pub static D3: EngineSchema = EngineSchema {
                 field("material", "text", "\"putty\"", "`slate`, `putty`, `orange`, `red`, `blue` or `glass`."),
                 field("collide", "bool", "true", "Whether it gets a static collider."),
                 field("steps", "int", "8", "Of stairs."),
+                field(
+                    "open_below",
+                    "bool",
+                    "false",
+                    "Stairs with room below, so a flight can stand over another. Without it they are solid to the ground.",
+                ),
                 field("sides", "int", "32", "Of everything round."),
                 field(
                     "thickness",
@@ -228,6 +234,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("opening_back", "vec4", "(0, 0, 0, 0)", "The same in the back wall of a room. None without a width."),
                 field("opening_left", "vec4", "(0, 0, 0, 0)", "In its left wall."),
                 field("opening_right", "vec4", "(0, 0, 0, 0)", "In its right wall."),
+                field(
+                    "opening_floor",
+                    "vec4",
+                    "(0, 0, 0, 0)",
+                    "In its floor. x counts from the middle, and y from the front wall to the back.",
+                ),
+                field("opening_ceiling", "vec4", "(0, 0, 0, 0)", "In its ceiling, measured as in the floor."),
                 field("angle", "float", "90", "How far curved stairs turn, in degrees."),
                 field("radius", "float", "1", "Inner radius of curved stairs."),
                 choice(
@@ -265,6 +278,86 @@ pub static D3: EngineSchema = EngineSchema {
                 field("normal_map", "asset", "\"\"", "A picture with the bumps of the surface."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green, metallic in blue."),
                 field("emissive_map", "asset", "\"\"", "A picture with the light it gives off, multiplied with `emissive`."),
+            ],
+        },
+        Component {
+            name: "Ground3D",
+            doc: "Lays up to four materials over the mesh beside it, each a `GroundLayer3D` of the same entity. Where two \
+                  meet the higher one wins, so that sand and grass fill the joints between stones first.",
+            members: &[
+                ENABLED,
+                field("slot", "text", "\"\"", "Name of the slot of the model that gets the ground. Empty for the first one."),
+                field(
+                    "mask",
+                    "asset",
+                    "\"\"",
+                    "Picture that says where each layer lies: red, green and blue for the layers of these names, and black \
+                     for the base. To the right is along x, and down is along z.",
+                ),
+                field(
+                    "size",
+                    "vec2",
+                    "(20, 20)",
+                    "Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow \
+                     with its scale.",
+                ),
+                field(
+                    "center",
+                    "vec2",
+                    "(0, 0)",
+                    "Where the middle of the mask is, in metres from the entity along its x and z. So several pieces can \
+                     share one mask.",
+                ),
+                field("sharpness", "float", "0.7", "How hard the edge between two layers is, from 0 for soft to 1."),
+                field(
+                    "vertex_colors",
+                    "bool",
+                    "false",
+                    "Takes the colours of the vertices in place of the mask, for a model that was painted in another \
+                     program. A game can't ask then which layer lies under a foot.",
+                ),
+            ],
+        },
+        Component {
+            name: "GroundLayer3D",
+            doc: "One layer of the `Ground3D` beside it. There can be several on an entity.",
+            members: &[
+                ENABLED,
+                choice(
+                    "paint",
+                    &["base", "red", "green", "blue"],
+                    "base",
+                    "Where it lies: the base wherever nothing is painted, the others where the mask has their colour. Of \
+                     two layers with the same one the first counts.",
+                ),
+                field("base_color", "color", "0xffffff", "Multiplied with its map."),
+                field("roughness", "float", "1", "0 mirrors, 1 is dull."),
+                field("normal_strength", "float", "1", "How deep the bumps of the normal map look."),
+                field("metres", "float", "2", "That one repeat of the pictures covers."),
+                field("height", "float", "1", "How much its height counts where it meets another layer. At 0 it is flat."),
+                field(
+                    "variation",
+                    "float",
+                    "1",
+                    "How much its brightness and hue change over many metres, so that nobody sees the pictures repeat. 0 for \
+                     not at all.",
+                ),
+                field(
+                    "scatter",
+                    "bool",
+                    "true",
+                    "Moves the pictures about in patches, so that nobody sees them repeat. Off for what lies in rows, such \
+                     as cobbles or planks.",
+                ),
+                field("base_color_map", "asset", "\"\"", "Its colour."),
+                field("normal_map", "asset", "\"\"", "Its bumps."),
+                field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green and metallic in blue."),
+                field(
+                    "height_map",
+                    "asset",
+                    "\"\"",
+                    "How high each spot is, white for the highest. Without one the layer is flat.",
+                ),
             ],
         },
         Component {
