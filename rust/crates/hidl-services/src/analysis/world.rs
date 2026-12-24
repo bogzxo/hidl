@@ -1515,9 +1515,15 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
             .into_iter()
             .collect();
     }
+    let is_whole = queries::parse(db, file).errors.is_empty();
+    if is_whole && queries::is_document(path)
+        && let Some(finding) = world::missing_header(ast)
+    {
+        return vec![finding];
+    }
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
-        if !queries::parse(db, file).errors.is_empty() {
+        if !is_whole {
             return vec![];
         }
         let mut entities = vec![];
@@ -2025,6 +2031,8 @@ impl Analysis {
             suggestion: None,
         }));
         result.sort_by_key(|finding| finding.span.start);
+        // What stops the parser is found by whoever parses the document again.
+        result.dedup_by(|a, b| (a.span, a.code, &a.message) == (b.span, b.code, &b.message));
         Ok(result)
     }
 

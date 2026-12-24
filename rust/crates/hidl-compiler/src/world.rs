@@ -380,6 +380,18 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
     checker.findings
 }
 
+/// What to say about a scene or a prefab whose first words aren't the kind of document it is, such as an empty file.
+pub fn missing_header(ast: &Ast) -> Option<Finding> {
+    let words = || ast.tokens.iter().filter(|t| !t.kind.is_trivia() && t.span.start < t.span.end);
+    let mut texts = words().map(|t| t.span.text(ast.source()).unwrap_or(""));
+    if matches!(texts.next(), Some("scene" | "prefab")) && matches!(texts.next(), Some("2d" | "3d")) {
+        return None;
+    }
+    let span = words().next().map_or(Span::default(), |t| t.span);
+    let message = "A document starts with 'scene 2d', 'scene 3d', 'prefab 2d' or 'prefab 3d'.".into();
+    Some(Finding { span, code: "P001", message, suggestion: None })
+}
+
 /// The name of `names` that differs from `name` only in capitals and in `_`.
 fn respelled<'a>(name: &str, mut names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let letters = |name: &str| name.chars().filter(|&c| c != '_').flat_map(char::to_lowercase).collect::<String>();
@@ -672,6 +684,15 @@ impl Checker<'_> {
         let text = literal_text(ast, id).or_else(|| {
             matches!(node.kind, N::Name | N::Member).then(|| node.span.text(ast.source()).map(str::to_owned)).flatten()
         });
+        // The engine keeps numbers with 32 bits, and one that is larger would be no number there.
+        for token in ast.tokens_in(node.span) {
+            let number = token.span.text(ast.source()).unwrap_or("").replace('_', "");
+            if matches!(token.kind, TokenKind::Decimal | TokenKind::Real)
+                && number.parse::<f64>().is_ok_and(|number| number > f64::from(f32::MAX))
+            {
+                return self.error(token.span, "T010", format!("{number} is too large, a number goes up to about 3.4e38."));
+            }
+        }
         let entries = node.children.len();
         let list = matches!(found, "a vector" | "a list");
         let hex = ast.tokens_in(node.span).first().is_some_and(|t| t.kind == TokenKind::Hex);
@@ -783,12 +804,12 @@ impl Checker<'_> {
     }
 }
 
-/// What a value of a document is, in the words Horizon has for it.
 /// Whether a [`kind`] is written with digits.
 fn is_number(kind: &str) -> bool {
     matches!(kind, "a number" | "an angle" | "a duration" | "a number of frames" | "a length")
 }
 
+/// What a value of a document is, in the words Horizon has for it.
 fn kind(ast: &Ast, id: NodeId) -> &'static str {
     let node = &ast.nodes[id];
     match node.kind {

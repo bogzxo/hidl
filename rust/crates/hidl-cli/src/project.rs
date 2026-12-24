@@ -229,6 +229,7 @@ pub fn check_world(
     let mut analysis = hidl_services::Analysis::new();
     let mut sources = BTreeMap::new();
     let mut unreadable = vec![];
+    let mut damaged = vec![];
     for (tree, name) in trees.iter().zip(&names) {
         sources.insert(format!("{name}/project.hor"), tree.manifest.source.as_str());
         sources.extend(tree.modules.iter().map(|m| (format!("{name}/{}", m.path), m.source.as_str())));
@@ -244,6 +245,11 @@ pub fn check_world(
         for file in files(folder_of(Path::new(&tree.manifest.path)))? {
             // A name the editor has no use for can't be in a project's texts either.
             let _ = analysis.set_asset_file(&format!("{name}/{file}"), true);
+            if file.to_ascii_lowercase().ends_with(".glb")
+                && let Some(why) = damage_of_model(&folder_of(Path::new(&tree.manifest.path)).join(&file))
+            {
+                damaged.push(format!("{file}: {why}"));
+            }
         }
     }
     if is_3d(trees) && !unreadable.is_empty() {
@@ -264,5 +270,25 @@ pub fn check_world(
         let findings = analysis.findings_3d(&file.path, strict).map_err(|e| failed(&file.path, e))?;
         found.extend(findings.into_iter().map(|finding| finding.diagnostic(index)));
     }
-    emit_diagnostics(&printed, &found, flags, true)
+    let stops = emit_diagnostics(&printed, &found, flags, true)?;
+    match damaged.is_empty() {
+        true => Ok(stops),
+        false => Err(damaged.join("\n")),
+    }
+}
+
+/// What is wrong with a model, as far as its first bytes tell. The game would start without it and only say so in its log.
+fn damage_of_model(path: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let there = file.metadata().ok()?.len();
+    let mut start = [0; 20];
+    if file.read_exact(&mut start).is_err() {
+        return Some("this model is empty or cut off");
+    }
+    let number = |at: usize| u64::from(u32::from_le_bytes([start[at], start[at + 1], start[at + 2], start[at + 3]]));
+    if &start[..4] != b"glTF" || &start[16..20] != b"JSON" {
+        return Some("this is no glTF model");
+    }
+    (number(8) > there || number(12) + 20 > there).then_some("this model is cut off")
 }
