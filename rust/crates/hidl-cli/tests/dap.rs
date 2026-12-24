@@ -318,6 +318,23 @@ fn checked_fault_recovery() {
     c.ok("hidl/patch", json!({"expression":"n * 3"}));
     c.finish(7);
 }
+/// The program ends as without a debugger, and says why.
+#[test]
+fn a_fault_nobody_wants_to_stop_at_ends_the_program() {
+    let mut c = Client::start("crash.hor", true);
+    c.ok("setExceptionBreakpoints", json!({"filters":[]}));
+    c.get("configurationDone");
+    c.stop("entry");
+    c.get("continue");
+    let said = loop {
+        let body = c.event("output");
+        if body["category"] == "stderr" {
+            break body["output"].as_str().unwrap().to_owned();
+        }
+    };
+    assert!(said.contains("crash.hor:") && said.contains("  at "), "{said}");
+    c.finish(1);
+}
 #[test]
 fn pause_and_budget_are_independent() {
     // A small instruction budget so the infinite loop traps quickly.

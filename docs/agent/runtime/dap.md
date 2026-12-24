@@ -96,6 +96,7 @@ else. A game calls many functions in a tick, and any of them can stop.
 - `resumes`, `finish_tick` and `relink` tell the session of a routine that goes
   on, of the end of a tick, and of a program that changed or was put back.
 - A fault stops as an exception. Continue then hands the fault to the game.
+  A client that turned the filter `faults` off has the game hear of it at once.
 - Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
   refused with a reason. The game has a history of its own.
 
@@ -130,6 +131,8 @@ Horizon's `GameplayHost` keeps what is left of a stopped tick and does it later
    `hidl/abandon` to end the entry. A V006 budget fault cannot be patched.
    Neither stopping nor resuming refunds execution steps. Send `disconnect`
    after termination.
+   `setExceptionBreakpoints` has one filter, `faults`, which is on unless it is
+   sent without it. Then a fault ends the program as it does without a debugger.
 6. While stopped, send `stepBack` or `reverseContinue` for thread 1. The
    response is followed by a `stopped` event with reason `step`,
    `breakpoint`, `data breakpoint` or `entry`. Without a host controller they

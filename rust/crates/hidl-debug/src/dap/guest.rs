@@ -275,8 +275,10 @@ impl Guest {
             let asked = self.asked;
             let steps = vm.steps();
             // With the client gone nobody could let a fault go on.
-            let faulted =
-                !self.over && matches!(result, Ok(_) | Err(Trap::Fault)) && vm.fault().is_some();
+            let faulted = !self.over
+                && self.adapter.faults
+                && matches!(result, Ok(_) | Err(Trap::Fault))
+                && vm.fault().is_some();
             self.adapter.step = self.adapter.stops.clock.step(steps);
             if !faulted && !matches!(result, Err(Trap::DebugStop)) {
                 if let (Err(Trap::Suspended(at)), Run::In | Run::Over(_) | Run::Out(_), None) =

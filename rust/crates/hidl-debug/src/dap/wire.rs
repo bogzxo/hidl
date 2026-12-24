@@ -116,6 +116,8 @@ struct Pending {
     breakpoints: Vec<(String, Json, Vec<usize>)>,
     /// The same of `setFunctionBreakpoints`.
     functions: Option<(Json, Vec<usize>)>,
+    /// Whether a fault stops, if that was said already.
+    faults: Option<bool>,
     configured: bool,
     next: usize,
 }
@@ -293,7 +295,10 @@ fn prelaunch(
             pending.breakpoints.push((key, a.clone(), ids));
             port.respond(&req, Ok(json!({"breakpoints":reported})));
         }
-        "setExceptionBreakpoints" => port.respond(&req, Ok(json!({}))),
+        "setExceptionBreakpoints" => {
+            pending.faults = Some(wants_faults(a));
+            port.respond(&req, Ok(json!({})))
+        }
         "setFunctionBreakpoints" => {
             let asked = a["breakpoints"].as_array().map_or(0, Vec::len);
             let ids: Vec<usize> = (pending.next + 1..=pending.next + asked).collect();
@@ -342,6 +347,7 @@ fn prelaunch(
                     adapter.heatmap_on_stop = a["heatmapOnStop"].as_bool().unwrap_or(false);
                     adapter.keep_alive = a["keepAliveOnExit"].as_bool().unwrap_or(false);
                     adapter.stops.capture_output = true;
+                    adapter.faults = pending.faults.unwrap_or(true);
                     if a["enableTimeTravel"].as_bool() != Some(false) {
                         // Snapshot ring for `hidl/timeline`, `hidl/jumpToTick`
                         // and `stepBack` from step 0.

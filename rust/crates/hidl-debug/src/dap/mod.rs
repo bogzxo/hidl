@@ -248,6 +248,8 @@ struct Adapter {
     before: Option<Arc<Program>>,
     /// Whether requests come in while others are answered (`wire.rs`).
     yields: bool,
+    /// Whether a fault stops, as the client chose.
+    faults: bool,
     /// The breakpoints of files the program does not have yet, as they were
     /// asked for, and their numbers.
     unmet: Vec<(Json, Vec<usize>)>,
@@ -326,6 +328,7 @@ impl Adapter {
             guest: false,
             before: None,
             yields: false,
+            faults: true,
             unmet: vec![],
             functions: vec![],
             watched: None,
@@ -745,7 +748,10 @@ impl Adapter {
             },
             "setBreakpoints" => self.set_breakpoints(a),
             "breakpointLocations" => self.breakpoint_locations(a),
-            "setExceptionBreakpoints" => Ok(json!({})),
+            "setExceptionBreakpoints" => {
+                self.faults = wants_faults(a);
+                Ok(json!({}))
+            }
             "setFunctionBreakpoints" => self.set_function_breakpoints(a, None),
             "pause" if self.stops.running.is_some() => {
                 self.begin_pending();
@@ -866,8 +872,17 @@ pub(super) fn capabilities() -> Json {
         "supportsExceptionInfoRequest":true,"supportsTerminateRequest":true,
         "supportsStepBack":true,"supportsSetVariable":true,
         "supportsBreakpointLocationsRequest":true,"supportsFunctionBreakpoints":true,
-        "exceptionBreakpointFilters":[]
+        "exceptionBreakpointFilters":[{
+            "filter":FAULTS,"label":"Faults","default":true,
+            "description":"Stop where a script fails, before the program or the game hears of it",
+        }]
     })
+}
+/// The one filter of `setExceptionBreakpoints`.
+const FAULTS: &str = "faults";
+/// Whether the arguments of `setExceptionBreakpoints` have it.
+fn wants_faults(a: &Json) -> bool {
+    a["filters"].as_array().into_iter().flatten().any(|filter| filter == FAULTS)
 }
 fn number(a: &Json, key: &str) -> Result<usize> {
     a[key]

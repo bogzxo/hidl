@@ -471,6 +471,31 @@ fn a_fault_stops_and_the_game_hears_of_it_later() {
     assert_eq!(game.state(), without_debugger(30, true));
 }
 
+/// Who doesn't want to stop at faults has the game go on as without a debugger.
+#[test]
+fn a_fault_passes_a_client_that_did_not_choose_it() {
+    let mut game = Game::new();
+    game.attach();
+    let body = game.ask("initialize", json!({}));
+    assert_eq!(body["exceptionBreakpointFilters"][0]["filter"], "faults");
+    game.ask("setExceptionBreakpoints", json!({"filters":[]}));
+    game.risky = true;
+    let fails = line("let v = row[id]");
+    game.breakpoints(json!([{"line":fails,"condition":"id == 3"}]));
+    let mut stops = 0;
+    for _ in 0..30 {
+        game.tick();
+        while game.stopped() {
+            assert_eq!(game.stop(), ("breakpoint".into(), fails));
+            // One step further is the fault, and the call is over.
+            game.control("next");
+            stops += 1;
+        }
+    }
+    assert!(stops > 0);
+    assert_eq!(game.state(), without_debugger(30, true));
+}
+
 /// The client leaves at a line of the function that then fails. Nobody is there
 /// to let it go on, so it must not stop.
 #[test]

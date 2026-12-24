@@ -165,7 +165,8 @@ impl Adapter {
             }
             Err(Trap::Fault) => match self.vm().fault() {
                 None => self.finish(1),
-                Some(_) => self.fault_stop(),
+                Some(_) if self.faults || self.stops.quiet => self.fault_stop(),
+                Some(_) => self.end_with_fault(),
             },
             Err(e) => {
                 self.event(
@@ -185,6 +186,19 @@ impl Adapter {
             None => self.stops.look(&self.target.vm),
             found => found,
         }
+    }
+    /// The program fails as it does without a debugger, for a client that
+    /// doesn't want to stop there.
+    fn end_with_fault(&mut self) {
+        if let Ok(info) = self.exception_info() {
+            let (what, stack) = (&info["description"], &info["details"]["stackTrace"]);
+            let text = |part: &Json| part.as_str().unwrap_or_default().to_owned();
+            let said = format!("{}\n{}\n", text(what), text(stack));
+            self.event("output", json!({"category":"stderr","output":said}));
+        }
+        self.target.vm.abandon();
+        self.completed.get_or_insert(1);
+        self.finish(1);
     }
     /// Stop at the fault the machine holds.
     pub(super) fn fault_stop(&mut self) {
