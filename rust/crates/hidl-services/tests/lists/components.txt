@@ -415,6 +415,7 @@ GrassField3D
   reach  [Field]  float
   root  [Field]  color
   tip  [Field]  color
+  ground_color  [Field]  float
   painted  [Field]  text
   enabled  [Field]  bool
 

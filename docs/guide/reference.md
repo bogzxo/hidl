@@ -906,8 +906,9 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `blade_width` | float | `0.010` | Width of a blade in metres. |
 | `full` | float | `8` | Metres up to which every blade is there. |
 | `reach` | float | `80` | Metres to the last blade. |
-| `root` | color | `0x30421f` | The colour of a blade at the ground. |
-| `tip` | color | `0x597335` | The colour of a blade at its tip. |
+| `root` | color | `0x30421f` | The colour of a blade at the ground. Without it a blade has the colour of the ground there. |
+| `tip` | color | `0x597335` | The colour of a blade at its tip. Without it `ground_color` mixes that of the ground into it. |
+| `ground_color` | float | `0.7` | How much of the ground's colour goes up to the tips, from 0 to 1. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
 ### `Camera3D`
