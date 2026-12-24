@@ -1,5 +1,8 @@
 use super::*;
 
+const IN_BRACKETS: &str =
+    "'await' takes only what stands right behind it. Put the time in brackets, 'await (n * 1s)'.";
+
 impl Body<'_, '_, '_> {
     pub(super) fn slot_type(&self, slot: Slot) -> Option<Type> {
         if let Some(&f) = self.cx.functions.get(&slot) {
@@ -1568,6 +1571,18 @@ impl Body<'_, '_, '_> {
         let op = match ty {
             Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds) => Op::Wait,
             Type::Dynamic => Op::Awaitable,
+            // Nothing would wait, and a loop around it would never end.
+            _ if ty.number() => {
+                let text = span.text(self.file.source).unwrap_or("time");
+                if self.file.source[span.end..].trim_start().starts_with('*') {
+                    return self.refuse(span, IN_BRACKETS.into());
+                }
+                let new = match ast.nodes[inner].kind {
+                    N::Literal => format!("{text}s"),
+                    _ => format!("({text} * 1s)"),
+                };
+                return self.refuse(span, format!("A time has its unit. Write `await {new}`."));
+            }
             _ => return Ok(value),
         };
         self.emit(op, &[value], Type::Dynamic, span)
@@ -2215,8 +2230,7 @@ impl Body<'_, '_, '_> {
                 {
                     return self.refuse(
                         s,
-                        "'await' takes only what stands right behind it. Put the time in brackets, 'await (n * 1s)'."
-                            .into(),
+                        IN_BRACKETS.into(),
                     );
                 }
                 self.binary(op, lhs, rhs, s)?

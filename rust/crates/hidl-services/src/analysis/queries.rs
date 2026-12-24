@@ -301,6 +301,11 @@ pub(super) fn is_document(path: &str) -> bool {
     lower.ends_with(".scene.hor") || lower.ends_with(".prefab.hor")
 }
 
+/// Whether it is the file that makes a folder a project.
+pub(super) fn is_manifest(path: &str) -> bool {
+    path.rsplit('/').next() == Some("project.hor")
+}
+
 /// Whether it is a layout, what a game shows over its scene.
 pub(super) fn is_layout(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".layout.hor")

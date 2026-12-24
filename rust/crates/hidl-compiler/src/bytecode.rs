@@ -68,7 +68,7 @@ impl CompileError {
         match self {
             Self::Type(all) | Self::Shape(all) => {
                 let errors = all.iter().filter(|d| d.severity.is_error());
-                let said = |d: &crate::Diagnostic| (Some(d.site), format!("{} {}", d.code, d.message));
+                let said = |d: &crate::Diagnostic| (Some(d.site), format!("{} {}", d.code, d.told()));
                 errors.map(said).collect()
             }
             Self::Lower(L::Resolution(site)) => vec![(Some(*site), "nothing has this name".into())],

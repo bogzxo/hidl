@@ -106,6 +106,6 @@ fn what_is_worked_out_is_the_same_everywhere() {
     has(1, "box 0");
     has(2, "[\\\"Int(1)\\\", \\\"Int(5)\\\", \\\"Int(3)\\\"]");
     for at in [9, 10, 15] {
-        has(at, "Member(\\\"area\\\")");
+        has(at, "has no member 'area'");
     }
 }

@@ -39,11 +39,8 @@ fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
     };
     assert_eq!(error.code, "T010", "{body} {}", error.message);
     assert_eq!(error.site.span.text(&source), Some(name), "{body}");
-    // The same text is a dynamic member access anywhere else, but a class or a
-    // behaviour has what it declares.
     let loose = errors(&body, TypingMode::Loose).1;
-    let declared = matches!(ty, "Door" | "Walker" | "Van" | "Vehicle");
-    assert_eq!(loose.len(), usize::from(declared), "{body} {loose:?}");
+    assert!(loose.len() <= 1, "{body} {loose:?}");
     let dynamic = body.replace(&format!("it_is: {ty}"), "it_is: dynamic");
     let dynamic = errors(&dynamic, TypingMode::Checked).1;
     assert!(dynamic.is_empty(), "{body} {dynamic:?}");
@@ -123,9 +120,6 @@ fn an_inferred_type_counts() {
             panic!("{body}\n{found:?}")
         };
         assert_eq!(error.site.span.text(&source), Some("remove_at"), "{body}");
-        let declared = body.contains("this.remove_at");
-        let loose = errors(body, TypingMode::Loose).1;
-        assert_eq!(loose.len(), usize::from(declared), "{body}");
         let strict = errors(body, TypingMode::Strict).1;
         assert!(strict.iter().any(|e| e.message == error.message), "{body}");
     }

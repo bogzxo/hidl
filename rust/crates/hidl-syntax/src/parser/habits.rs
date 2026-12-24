@@ -144,6 +144,115 @@ impl Parser<'_> {
         }
         arrow
     }
+    /// `and` and `or` between two conditions. The parser reads them as `&&` and `||`.
+    pub(super) fn logic_from_habit(&self) -> Option<&'static str> {
+        let own = match self.word() {
+            "and" => "&&",
+            "or" => "||",
+            _ => return None,
+        };
+        let next = self.token(1).kind;
+        if next == K::Punctuation && !matches!(self.look(1), "(" | "!" | "-" | "[")
+            || next == K::Eof
+        {
+            return None;
+        }
+        Some(own)
+    }
+    /// `a ** b` and `a ^ b`, behind the `a`.
+    pub(super) fn power_from_habit(&mut self) -> bool {
+        let stars =
+            self.at("*") && self.look(1) == "*" && self.span().end == self.token(1).span().start;
+        let power = stars || self.at("^");
+        if power {
+            let sign = Span::new(self.span().start, self.token(usize::from(stars)).span().end);
+            self.old(sign, None, "A power is written 'math.pow(2.0, 3.0)'");
+            self.bump();
+            if stars {
+                self.bump();
+            }
+        }
+        power
+    }
+    /// `await 2 s`.
+    pub(super) fn unit_from_habit(&mut self) {
+        let before = self.tokens[self.pos - 1];
+        let number = matches!(before.kind, K::Decimal | K::Real);
+        let word = self.word();
+        let unit = match word {
+            "ms" | "s" | "fr" => word,
+            "sec" | "second" | "seconds" => "s",
+            "frame" | "frames" => "fr",
+            _ => return,
+        };
+        if number {
+            let form = format!(
+                "A unit stands at its number. Write '{}{unit}'",
+                before.span().text(self.src).unwrap_or_default()
+            );
+            self.old_word(None, &form);
+            self.bump();
+        }
+    }
+    /// `not ready`, `new Purse()`, in front of a value.
+    pub(super) fn front_from_habit(&mut self) {
+        if self.at("not") {
+            self.old_word(Some("!"), "'not' is written '!', as in '!ready'");
+        } else {
+            let form = format!("There is no 'new'. Write '{}(…)'", self.look(1));
+            self.old_word(Some(""), &form);
+        }
+        self.bump();
+    }
+    /// Statements that other languages have.
+    pub(super) fn statement_from_habit(&mut self, m: Mark) -> bool {
+        let next = self.look(1);
+        if next == ":" && self.kind() == K::Word && self.token(2).kind == K::Word {
+            let word = self.word();
+            let form = format!("Write 'let {word}: …', or 'var {word}: …' for one that changes");
+            self.old_word(None, &form);
+            self.named_value(m, N::Var);
+            return true;
+        }
+        let (form, blocks) = match self.word() {
+            "elif" | "elseif" | "elsif" if next != "=" && next != "." => ("Write 'else if'", 1),
+            "do" if next == "{" => (
+                "There is no 'do'. Write 'while true { … if done { break; } }'",
+                1,
+            ),
+            "try" if next == "{" => (
+                "'try' takes another value if something fails, as in 'let n = try core.text.int(word) else 0;'",
+                1,
+            ),
+            "catch" | "finally" if matches!(next, "{" | "(") => ("", 1),
+            "throw" | "raise" if self.token(1).kind != K::Punctuation => (
+                "There is no 'throw'. A function that may have no result gives 'null', and its type has a '?'",
+                0,
+            ),
+            _ => return false,
+        };
+        if !form.is_empty() {
+            self.old_word(None, form);
+        }
+        // What stands in the way up to its block, and through that.
+        self.bump();
+        while !self.eof() && !matches!(self.word(), ";" | "{" | "}") {
+            self.bump();
+        }
+        if blocks == 0 {
+            self.eat(";");
+        } else if self.at("{") {
+            self.block(false, true);
+            if self.at("while") && self.src[m.start..].starts_with("do") {
+                while !self.eof() && !matches!(self.word(), ";" | "}") {
+                    self.bump();
+                }
+                self.eat(";");
+            }
+        }
+        self.end(m, N::Error);
+        true
+    }
     /// `x++` and `x--`, behind the `x`.
     pub(super) fn step_from_habit(&mut self) -> bool {
         let sign = self.word();

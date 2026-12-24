@@ -18,6 +18,38 @@ pub fn close(heap: &mut Heap, object: Handle<Object>, ty: &str) -> Result<(), Tr
     heap.close_object(object, kind.map_or(OTHER, |kind| kind as u32))
 }
 
+/// Why `name` is no member of a value that is no object. `V004 No member 'count' on this value` would not say what to
+/// write in its place.
+#[cold]
+pub(super) fn without(value: &Value, name: &str) -> Reason {
+    let (what, module, own): (_, _, &[&str]) = match value {
+        Value::Text(_) => ("A text", "text", &["length"]),
+        Value::List(_) => (
+            "A list",
+            "list",
+            &["length", "push", "pop", "remove", "map", "filter"],
+        ),
+        Value::Int(_) | Value::F32(_) | Value::F64(_) => ("A number", "", &[]),
+        Value::Bool(_) => ("A bool", "", &[]),
+        Value::Null => ("`null`", "", &[]),
+        _ => return Reason::Member(name.into()),
+    };
+    let mut message = format!("{what} has no member '{name}'.");
+    if let Some(own) = hidl_compiler::habit(name).filter(|new| own.contains(new)) {
+        message.push_str(&format!(" It is called '{own}'."));
+    } else if let Some(path) = hidl_compiler::library::beside(module, name) {
+        message.push_str(&format!(
+            " Write `{path}(…)`, with the {module} as its first value."
+        ));
+    } else if !own.is_empty() {
+        message.push_str(&format!(" It has {}.", own.join(", ")));
+    }
+    Reason::Missing {
+        name: name.into(),
+        message,
+    }
+}
+
 impl Vm {
     /// Whether a script can't put `value` into this object as `name`, which it does not have.
     pub(super) fn is_closed(&self, object: Handle<Object>, name: &str, value: &Value) -> bool {

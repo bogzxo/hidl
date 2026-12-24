@@ -134,7 +134,7 @@ fn expects_validate_attachments_and_offer_contract_members() {
     assert_eq!(completes(&app, SCRIPT, "me.")["body"], "CharacterBody2D");
     let issues = app.diagnostics(SCENE).unwrap();
     let issue = issues.iter().find(|d| d.code == "W002").unwrap();
-    assert!(issue.message.contains("body: CharacterBody2D"));
+    assert!(issue.message.contains("CharacterBody2D body"));
     assert_eq!(issue.related[0].path, SCRIPT);
 
     app.set_file(

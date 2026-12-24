@@ -173,6 +173,38 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
     Ok([next()?, next()?, next()?])
 }
 
+/// What can stand in the braces of a `project`.
+const FIELDS: [&str; 27] = [
+    "name",
+    "namespace",
+    "version",
+    "entry",
+    "typing",
+    "allow_loose",
+    "dependencies",
+    "options",
+    "entry_scene",
+    "lints",
+    "layers",
+    "tags",
+    "actions",
+    "keep",
+    "uses",
+    "rust_plugins",
+    "save_folder",
+    // What an editor keeps with the project, for its own windows.
+    "authors",
+    "icon",
+    "profile",
+    "timeline_ticks",
+    "digest_every",
+    "theme",
+    "assets",
+    "locales",
+    "capabilities",
+    "window",
+];
+
 /// Read static metadata. Build functions never run during resolution.
 pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     let parsed = parse(input.source, ParseOptions::default());
@@ -197,13 +229,21 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         return Err(error(input.path, n.span, "R003", "Duplicate project block"));
     }
     let props = fields(&f, *block.children.last().unwrap())?;
+    if let Some((key, &id)) = props.iter().find(|(key, _)| !FIELDS.contains(&key.as_str())) {
+        let hint = hidl_syntax::layouts::hint(key, FIELDS.iter().copied());
+        return Err(error(input.path, nodes[id].span, "C005", format!("A project has no field '{key}'{hint}")));
+    }
     let get = |key: &str| {
         props.get(key).copied().ok_or_else(|| {
             error(
                 input.path,
                 block.span,
                 "R001",
-                format!("Missing project property '{key}'"),
+                match key {
+                    "version" => "The project has no version. Write `version: 0.1.0,`".into(),
+                    "namespace" => "The project has no namespace. Write `namespace: Shop,`, the word its files begin with".into(),
+                    _ => format!("The project has no {key}"),
+                },
             )
         })
     };
@@ -291,7 +331,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
                 input.path,
                 span,
                 "R001",
-                format!("Expected typing mode 'loose', 'checked', or 'strict', got '{word}'"),
+                format!("'typing' is loose, checked or strict, and not '{word}'"),
             )
         })?;
         Some(parsed)

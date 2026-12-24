@@ -236,7 +236,12 @@ impl Vm {
             .map_err(|error| Reason::Host {
                 name: "<effect>",
                 route: Kind::Effect,
-                error,
+                error: match error {
+                    bindings::Error::Denied => {
+                        bindings::Error::Failed(format!("There is no '{name}' here. It comes from a running game"))
+                    }
+                    error => error,
+                },
             })
     }
     /// The export [`Op::CallHost`] calls.

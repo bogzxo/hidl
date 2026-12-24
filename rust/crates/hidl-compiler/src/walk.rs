@@ -14,7 +14,7 @@ const TYPES: &[&str] = &[
     // Horizon 2D engine node/component prelude types.
     "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
     "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
-    "AudioPlayer2D", "TileMap2D",
+    "AudioPlayer2D", "TileMap2D", "Hit2D",
 ];
 
 /// The types a script can name: those in [`TYPES`], and in a 3D project those of the 3D engine.
@@ -198,15 +198,7 @@ pub(crate) fn resolve_file(
                     implicit.insert(s.to_owned());
                 }
             }
-            // `expects { ... }` contract fields, `@preview { ... }` keys, and `event` names.
-            N::Contract => {
-                for &c in &n.children {
-                    if let Some(s) = file.ast.nodes[c].name.and_then(|sp| sp.text(file.source))
-                    {
-                        implicit.insert(s.to_owned());
-                    }
-                }
-            }
+            // The keys of `@preview { ... }` and the names of events.
             N::Annotation if n.name.and_then(|sp| sp.text(file.source)) == Some("preview") => {
                 for &body in &n.children {
                     if file.ast.nodes[body].kind == N::Body {
@@ -565,8 +557,19 @@ impl Walk<'_, '_> {
                 .flat_map(|s| s.keys().map(String::as_str))
                 .chain(self.top.iter().map(|(name, _)| name))
                 .filter(|name| !name.starts_with("on ") && !name.contains('.'))
-                .chain(TYPES.iter().copied());
-            self.errors.push(names::unknown(site, name, candidates));
+                .chain(TYPES.iter().copied())
+                .chain(BUILTINS.iter().copied());
+            let mut error = names::unknown(site, name, candidates);
+            let (before, after) = (&self.file.source[..span.start], &self.file.source[span.end..]);
+            let set = after.trim_start().strip_prefix('=').is_some_and(|rest| !rest.starts_with(['=', '>']));
+            let parts = self.file.ast.nodes.iter().filter(|n| n.kind == N::Contract).flat_map(|n| &n.children);
+            let mut parts = parts.filter_map(|&part| self.file.ast.nodes[part].name?.text(self.file.source));
+            if parts.any(|part| part == name) && self.scoped_behaviour() {
+                error.suggestion = Some(format!("me.{name}"));
+            } else if error.suggestion.is_none() && set && before.trim_end().ends_with([';', '{', '}']) {
+                error.message.push_str(&format!(". Write 'let {name} = …', or 'var {name} = …' for one that changes"));
+            }
+            self.errors.push(error);
             return;
         };
         self.references.push(Reference {

@@ -206,6 +206,8 @@ pub struct Surroundings<'a> {
     pub types: &'a BTreeMap<String, Place>,
     /// An entity with everything it has from its prefab, by where its name stands.
     pub entity: &'a dyn Fn(Span) -> Option<&'a Place>,
+    /// What to say about a file the project does not have.
+    pub missing: &'a dyn Fn(&str) -> Option<String>,
 }
 
 type Values = &'static [&'static str];
@@ -678,6 +680,13 @@ impl Checker<'_> {
             }));
         }
         let Some(text) = text else { return };
+        // Without an ending it is a name of the engine's own, such as `cube`.
+        if ty == "asset"
+            && text.rsplit('/').next().is_some_and(|name| name.contains('.'))
+            && let Some(message) = (self.around.missing)(&text)
+        {
+            self.error(span, "T019", message);
+        }
         let count = self.findings.len();
         if let Some(cases) = self.around.declared.enums.get(ty) {
             if !cases.contains(&text) {

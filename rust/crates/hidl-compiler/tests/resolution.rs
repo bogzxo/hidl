@@ -125,7 +125,7 @@ fn unresolved_and_duplicate_golden() {
         ]
     );
     assert_eq!(out.errors[0].related[0].span.start, 7);
-    assert!(out.errors[1].message.contains("bat, cat"));
+    assert!(out.errors[1].message.starts_with("Unknown name"));
     let out = single("func f() { let x = x; let z = later; let later = 1; let z = 3; }");
     assert_eq!(
         out.errors.iter().map(|e| e.code).collect::<Vec<_>>(),

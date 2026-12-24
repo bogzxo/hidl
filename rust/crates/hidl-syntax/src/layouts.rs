@@ -149,7 +149,18 @@ impl Property {
 
 /// The part with this name, or what to say about a name that is none.
 pub fn find(name: &str) -> Result<&'static Part, String> {
-    let near = || hint(name, parts().map(|part| part.name));
+    // What the web and other engines call them.
+    let own = match name {
+        "text" | "span" | "h1" | "p" => "label",
+        "div" | "box" | "vbox" | "hbox" | "container" | "group" => "stack",
+        "img" | "picture" | "sprite" => "image",
+        "input" | "field" => "textbox",
+        _ => "",
+    };
+    let near = || match own {
+        "" => hint(name, parts().map(|part| part.name)),
+        own => format!(". It is called '{own}'"),
+    };
     part(name).ok_or_else(|| format!("A layout has no part '{name}'{}", near()))
 }
 
@@ -158,31 +169,59 @@ pub fn hint<'n>(name: &str, known: impl Iterator<Item = &'n str>) -> String {
     nearest(name, known).map_or(String::new(), |near| format!(". Did you mean '{near}'?"))
 }
 
-/// The one name of `known` that `name` was most likely meant to be.
+/// The one name of `known` that `name` was most likely meant to be. A short name has to be closer than a long one, or
+/// any two letters would be a slip of the rest. Of two equally close ones it is the one of the same length, and of two
+/// that are alike in that too it is none.
 pub fn nearest<'n>(name: &str, known: impl Iterator<Item = &'n str>) -> Option<&'n str> {
-    let name: Vec<char> = name.chars().collect();
-    // How many letters have to be changed, added, left out or swapped with the next.
-    let distance = |other: &str| {
-        let other: Vec<char> = other.chars().collect();
-        let mut rows = vec![(0..=other.len()).collect::<Vec<usize>>()];
-        for i in 1..=name.len() {
-            let mut row = vec![i];
-            for j in 1..=other.len() {
-                let same = name[i - 1] == other[j - 1];
-                let mut best = (rows[i - 1][j - 1] + usize::from(!same))
-                    .min(rows[i - 1][j] + 1)
-                    .min(row[j - 1] + 1);
-                if i > 1 && j > 1 && name[i - 1] == other[j - 2] && name[i - 2] == other[j - 1] {
-                    best = best.min(rows[i - 2][j - 2] + 1);
-                }
-                row.push(best);
-            }
-            rows.push(row);
-        }
-        rows[name.len()][other.len()]
+    let mut near: Vec<_> = known
+        .map(|other| {
+            (
+                (distance(name, other), name.len().abs_diff(other.len())),
+                other,
+            )
+        })
+        .filter(|&((d, _), other)| d <= 2 && d * 2 < name.len().min(other.len()))
+        .collect();
+    near.sort_unstable();
+    near.dedup();
+    match near[..] {
+        [(_, only)] => Some(only),
+        [(first, best), (second, _), ..] if first < second => Some(best),
+        _ => None,
+    }
+}
+
+/// How many letters have to be changed, added, left out or swapped with the next. Nothing if only capitals differ,
+/// and 3 for whatever is further away than 2.
+fn distance(name: &str, other: &str) -> usize {
+    if name.len().abs_diff(other.len()) > 2 {
+        return 3;
+    }
+    let letters = |text: &str| {
+        text.chars()
+            .map(|c| c.to_ascii_lowercase())
+            .collect::<Vec<_>>()
     };
-    let near = known.map(|known| (distance(known), known)).min()?;
-    (near.0 <= 2 && near.0 < name.len()).then_some(near.1)
+    let (name, other) = (letters(name), letters(other));
+    let mut rows = vec![(0..=other.len()).collect::<Vec<usize>>()];
+    for i in 1..=name.len() {
+        let mut row = vec![i];
+        for j in 1..=other.len() {
+            let same = name[i - 1] == other[j - 1];
+            let mut best = (rows[i - 1][j - 1] + usize::from(!same))
+                .min(rows[i - 1][j] + 1)
+                .min(row[j - 1] + 1);
+            if i > 1 && j > 1 && name[i - 1] == other[j - 2] && name[i - 2] == other[j - 1] {
+                best = best.min(rows[i - 2][j - 2] + 1);
+            }
+            row.push(best);
+        }
+        if row.iter().all(|&far| far > 2) {
+            return 3;
+        }
+        rows.push(row);
+    }
+    rows[name.len()][other.len()]
 }
 
 /// What an expression of a layout can call. It only reads, so nothing else is there.

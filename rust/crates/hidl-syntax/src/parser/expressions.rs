@@ -95,11 +95,17 @@ impl Parser<'_> {
             if self.step_from_habit() {
                 break;
             }
+            if self.power_from_habit() {
+                self.expression(10, ctx);
+                self.finish(m, N::Binary, None, None);
+                continue;
+            }
             if self.at("not") && self.look(1) == "in" {
                 self.old_word(None, "Write '!(x in list)' in place of 'x not in list'");
                 self.bump();
             }
-            let power = match self.word() {
+            let logic = self.logic_from_habit();
+            let power = match logic.unwrap_or(self.word()) {
                 "?" => 1,
                 "??" => 2,
                 "||" if !ctx.stop_bar => 3,
@@ -116,7 +122,7 @@ impl Parser<'_> {
                 break;
             }
             let op = self.span();
-            let word = self.word();
+            let word = logic.unwrap_or(self.word());
             // Comparisons form a single chain. Membership and pattern
             // matching each occupy the entire relation production.
             if power == 6 {
@@ -124,6 +130,10 @@ impl Parser<'_> {
                     self.error("P003", "Parenthesize nested relations");
                 }
                 relation = true;
+            }
+            if logic.is_some() {
+                let form = format!("'{}' is written '{word}'", self.word());
+                self.old_word(logic, &form);
             }
             self.bump();
             let kind = match word {
@@ -206,10 +216,17 @@ impl Parser<'_> {
                 let op = self.bump();
                 let is_await = &self.src[op.start..op.end] == "await";
                 self.expression(10, ctx);
+                if is_await {
+                    self.unit_from_habit();
+                }
                 if is_await && self.eat("within") {
                     self.expression(10, ctx);
                 }
                 self.finish(m, N::Unary, None, Some(op));
+            }
+            "not" | "new" if self.token(1).kind == K::Word => {
+                self.front_from_habit();
+                self.primary(m, ctx);
             }
             "comptime" => {
                 self.once();
@@ -337,6 +354,17 @@ impl Parser<'_> {
                 self.end(m, N::Reference);
             }
             "`" => self.backticks(m),
+            "f" if matches!(self.token(1).kind, K::String)
+                && self.span().end == self.token(1).span().start =>
+            {
+                self.old_word(
+                    Some("$"),
+                    "A text with values in it has a '$' in front, as in $\"{name}\"",
+                );
+                self.bump();
+                self.bump();
+                self.end(m, N::Literal);
+            }
             "this" => {
                 let n = self.bump();
                 self.named(m, N::Name, Some(n));
@@ -487,11 +515,17 @@ impl Parser<'_> {
     }
     fn arms(&mut self) {
         if !self.at("{") {
-            self.error("P003", "Expected switch arms");
+            self.error(
+                "P003",
+                "Expected the cases of the 'match' in braces, as in 'calm => 1,'",
+            );
             return;
         }
         if self.look(1) == "}" {
-            self.error("P003", "Expected at least one switch arm");
+            self.error(
+                "P003",
+                "A 'match' has at least one case, as in 'calm => 1,'",
+            );
         }
         self.sequence("}", |p| {
             let arm = p.mark();

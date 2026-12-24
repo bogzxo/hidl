@@ -853,7 +853,7 @@ impl Analysis {
                     }],
                 );
                 actions.push(CodeAction {
-                    title: format!("Replace with `{suggestion}`"),
+                    title: format!("Change to `{suggestion}`"),
                     kind: "quickfix",
                     edit: WorkspaceEdit { changes },
                     is_preferred: true,
@@ -1776,7 +1776,7 @@ fn ranges_overlap(a: Range, b: Range) -> bool {
     a.start <= b.end && b.start <= a.end
 }
 
-pub(crate) fn is_safe_token_suggestion(s: &str) -> bool {
+fn is_safe_token_suggestion(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(char::is_whitespace) && s.split('.').all(is_valid_ident)
 }
 

@@ -380,19 +380,30 @@ pub static D2: EngineSchema = EngineSchema {
             doc: "What the player presses." },
         Root { name: "pipeline", members: &[], doc: "How the scene is lit and drawn, its `RenderPipeline2D`." },
     ],
-    shapes: &[Shape {
-        name: "Pose",
-        members: &[
-            value("at", "vec2", "Where it is, relative to its parent. Y goes up."),
-            value("rotation", "angle", "In degrees, counter-clockwise."),
-            value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
-        ],
-        doc: "",
-    }],
+    shapes: &[
+        Shape {
+            name: "Pose",
+            members: &[
+                value("at", "vec2", "Where it is, relative to its parent. Y goes up."),
+                value("rotation", "angle", "In degrees, counter-clockwise."),
+                value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
+            ],
+            doc: "",
+        },
+        Shape {
+            name: "Hit2D",
+            members: &[
+                read_only("damage", "int", "What the `Hitbox2D` has as its `damage`."),
+                read_only("knockback", "vec2", "Which way and how hard it pushes."),
+                read_only("source", "Entity?", "Who hits. `null` if it has left the game."),
+            ],
+            doc: "What `on_hit` is told.",
+        },
+    ],
     types: &["Node2D", "Area2D", "AudioPlayer2D", "TileMap2D"],
     calls: &[method(
         "on_hit",
-        &[param("hit", "dynamic")],
+        &[param("hit", "Hit2D")],
         "void",
         "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
     )],

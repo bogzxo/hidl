@@ -141,50 +141,9 @@ pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
     e
 }
 
-// ASCII identifiers. Limit the edit-distance band to two characters,
-// including on malformed editor input with unusually long identifiers.
-fn distance(a: &str, b: &str) -> usize {
-    if a.len().abs_diff(b.len()) > 2 {
-        return 3;
-    }
-    let mut row: Vec<_> = (0..=b.len()).collect();
-    for (i, x) in a.bytes().enumerate() {
-        let first = i.saturating_sub(2);
-        let mut diagonal = row[first];
-        row[first] = if first == 0 { i + 1 } else { 3 };
-        for j in first..(i + 3).min(b.len()) {
-            let before = row[j + 1];
-            row[j + 1] = (diagonal + usize::from(x != b.as_bytes()[j]))
-                .min(row[j] + 1)
-                .min(before + 1);
-            diagonal = before;
-        }
-        if i + 4 < row.len() {
-            row[i + 4] = 3;
-        }
-    }
-    row[b.len()]
-}
-
-/// The one candidate `name` is probably a misspelling of. A short name has to
-/// be closer than a long one, or any two letters would be a typo of the rest.
-/// Of two equally close ones, that is the one of the same length: swapping
-/// letters is likelier than leaving some out.
+/// The one candidate `name` is probably a misspelling of.
 pub(crate) fn typo<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut near: Vec<_> = candidates
-        .map(|candidate| {
-            let longer = name.len().abs_diff(candidate.len());
-            ((distance(name, candidate), longer), candidate)
-        })
-        .filter(|&((d, _), candidate)| d <= 2 && d * 2 <= name.len().min(candidate.len()))
-        .collect();
-    near.sort_unstable();
-    near.dedup();
-    match near[..] {
-        [(_, only)] => Some(only.to_owned()),
-        [(first, best), (second, _), ..] if first < second => Some(best.to_owned()),
-        _ => None,
-    }
+    hidl_syntax::layouts::nearest(name, candidates).map(str::to_owned)
 }
 
 /// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
@@ -200,28 +159,114 @@ pub(crate) fn unknown<'a>(
     candidates: impl Iterator<Item = &'a str>,
 ) -> Diagnostic {
     let mut err = site.error("R001", format!("Unknown name '{name}'"));
-    let mut closest = std::collections::BTreeSet::new();
-    let mut best = 3;
-    for candidate in candidates {
-        let d = distance(name, candidate);
-        if d < best {
-            closest.clear();
-            best = d;
+    let candidates: Vec<_> = candidates.collect();
+    if let Some(&(_, own)) = ELSEWHERE.iter().find(|(other, _)| *other == name) {
+        match plain(own) {
+            true => err.suggestion = Some(own.to_owned()),
+            false => err.message.push_str(&format!(". {own}")),
         }
-        if d == best && d <= 2 {
-            closest.insert(candidate);
-        }
-    }
-    if closest.len() == 1 {
-        err.suggestion = closest.first().map(|s| s.to_string());
-    } else if !closest.is_empty() {
-        err.message.push_str(&format!(
-            ". Candidates: {}",
-            closest.into_iter().collect::<Vec<_>>().join(", ")
-        ));
+    } else {
+        err.suggestion = typo(name, candidates.iter().copied());
     }
     err
 }
+
+/// What other languages call a member of a list or a text, for names too far from it to be a slip.
+pub fn habit(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "remove_at" | "delete" | "erase" => "remove",
+        "add" | "append" | "push_back" => "push",
+        "pop_back" => "pop",
+        "size" | "count" | "Count" | "Length" => "length",
+        _ => return None,
+    })
+}
+
+fn plain(name: &str) -> bool {
+    name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// What people write from habit, and what that is in HIDL. Only for a name that is nothing here.
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("string", "text"),
+    ("String", "text"),
+    ("str", "text"),
+    ("char", "text"),
+    ("double", "float"),
+    ("Single", "f32"),
+    ("integer", "int"),
+    ("Integer", "int"),
+    ("long", "int"),
+    ("i32", "int"),
+    ("u32", "int"),
+    ("usize", "int"),
+    ("boolean", "bool"),
+    ("Boolean", "bool"),
+    ("var", "dynamic"),
+    ("any", "dynamic"),
+    ("object", "dynamic"),
+    ("Array", "list"),
+    ("array", "list"),
+    ("Vec", "list"),
+    ("vector", "list"),
+    ("Dictionary", "map"),
+    ("dict", "map"),
+    ("HashMap", "map"),
+    ("Vector2", "vec2"),
+    ("Vector3", "vec3"),
+    ("Vector4", "vec4"),
+    ("Quaternion", "quat"),
+    ("Mathf", "math"),
+    ("True", "true"),
+    ("False", "false"),
+    ("None", "null"),
+    ("nil", "null"),
+    ("NULL", "null"),
+    ("nullptr", "null"),
+    ("undefined", "null"),
+    ("self", "this"),
+    ("console", "`println(value);` prints a line"),
+    ("Console", "`println(value);` prints a line"),
+    ("Debug", "`println(value);` prints a line"),
+    ("printf", "`println(value);` prints a line"),
+    ("puts", "`println(value);` prints a line"),
+    (
+        "Instantiate",
+        "`spawn(prefabs.name, at: place);` makes a new one",
+    ),
+    ("Destroy", "destroy"),
+    ("Random", "random"),
+    (
+        "physics",
+        "`physics3d.raycast(from, direction, distance)` asks in a 3D game what lies ahead",
+    ),
+    ("range", "`for i in 0..10` counts from 0 to 9"),
+    (
+        "rand",
+        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+    ),
+    (
+        "randf",
+        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+    ),
+    (
+        "randi",
+        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+    ),
+    (
+        "randint",
+        "`random.int(1, 6)` gives a whole number, `random.float(0, 1)` any between",
+    ),
+    (
+        "deltaTime",
+        "`dt` in `on fixed_tick(dt)` is the time since the last step",
+    ),
+    (
+        "setTimeout",
+        "`await 2s;` waits in the middle of a function",
+    ),
+    ("sleep", "`await 2s;` waits in the middle of a function"),
+];
 
 pub(crate) fn words<'a>(f: &'a File<'_>, span: Span) -> impl Iterator<Item = Span> + 'a {
     f.ast

@@ -108,7 +108,11 @@ impl Math {
             }
         }
         let at = |i: usize| args.get(i).and_then(number);
-        let [a, b] = [0, 1].map(|i| at(i).unwrap_or(0.0));
+        let [mut a, b] = [0, 1].map(|i| at(i).unwrap_or(0.0));
+        // An angle has its unit. A bare number is in radians.
+        if matches!((self, args), (Sin | Cos | Tan, [Value::Degrees(_)])) {
+            a = a.to_radians();
+        }
         let narrow = args.iter().any(|v| matches!(v, Value::F32(_)));
         // The software `libm` the standard library uses, at the width of the
         // operand. The platform's own differ in the last bits between systems, and

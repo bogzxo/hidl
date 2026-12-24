@@ -570,7 +570,7 @@ impl<'a> Parser<'a> {
         if items && matches!(self.word(), "public" | "internal" | "private") {
             self.bump();
         }
-        if self.declaration(m, items) {
+        if self.declaration(m, items) || self.statement_from_habit(m) {
             return;
         }
         let kind = match self.word() {

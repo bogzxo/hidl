@@ -33,6 +33,14 @@ pub(crate) fn signature(path: &str) -> Option<Signature> {
     Some(Signature { params, result, open })
 }
 
+/// The function of `core.text`, `core.list` or `core.map` that somebody looks for as a member `name` of such a value.
+pub fn beside(module: &str, name: &str) -> Option<String> {
+    let of = |path: &'static str| path.strip_prefix(module)?.strip_prefix('.');
+    let own = names::typo(&name.replace("to_", "").replace("Case", ""), names().filter_map(of));
+    let own = names::typo(name, names().filter_map(of)).or(own)?;
+    (own != "length").then(|| format!("core.{module}.{own}"))
+}
+
 /// Calls into the library that nothing in it answers.
 pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<Diagnostic> {
     // What a name or a path stands for, "" for `core` itself.
@@ -47,10 +55,27 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
             };
         }
     }
-    if paths.is_empty() {
-        return vec![];
-    }
     let mut found = vec![];
+    // A type is no function either.
+    let builtins = references.iter().rev().take_while(|r| r.site.file == file);
+    let types = builtins.filter_map(|r| match r.access {
+        Access::Builtin(name @ ("int" | "f32" | "f64" | "float" | "text" | "bool")) => Some((r.node, name)),
+        _ => None,
+    });
+    let types: BTreeMap<_, _> = types.collect();
+    for node in ast.nodes.iter().filter(|n| n.kind == N::Call && !types.is_empty()) {
+        let Some(name) = node.children.first().and_then(|called| types.get(called)) else { continue };
+        let message = match *name {
+            "text" => "Write `$\"{value}\"`, which makes a text of any value".into(),
+            "bool" => "Write a comparison, such as `value != 0`".into(),
+            "int" => format!("Write `value as int`, or `core.text.int(value)` for {IN_TEXT}"),
+            _ => format!("Write `value as {name}`, or `core.text.float(value)` for {IN_TEXT}"),
+        };
+        found.push(Site { file, span: node.span }.error("R001", message));
+    }
+    if paths.is_empty() {
+        return found;
+    }
     // The parts of a path come before the path.
     for (id, node) in ast.nodes.iter().enumerate().filter(|(_, n)| n.kind == N::Member) {
         let of = node.children.first().and_then(|of| paths.get(of));
@@ -69,11 +94,17 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
             continue;
         }
         let module = of.trim_end_matches('.');
-        let message = if module.is_empty() {
+        let message = if module == "math" && name.eq_ignore_ascii_case("pi") {
+            "There is no name for pi. Write `3.14159265`, or an angle as `180deg`".into()
+        } else if module.is_empty() {
             format!("The library has no '{name}'")
         } else {
             format!("`{module}` has no function '{name}'")
         };
+        if module == "math" && name == "random" {
+            found.push(Site { file, span: node.span }.error("R001", RANDOM));
+            continue;
+        }
         // `clamp`, `min` and the like need no module.
         if module == "math" && crate::walk::BUILTINS.contains(&name) {
             let message = format!("Write `{name}(…)`, without `math.`");
@@ -89,5 +120,21 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
         error.suggestion = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.into_iter()));
         found.push(error);
     }
+    // A module is no function.
+    for node in ast.nodes.iter().filter(|n| n.kind == N::Call) {
+        let Some(&called) = node.children.first() else { continue };
+        let Some(path) = paths.get(&called).filter(|path| !names().any(|line| line == *path)) else { continue };
+        let message = match path.as_str() {
+            "random" => RANDOM.into(),
+            _ => match names().find(|line| line.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('.'))) {
+                Some(one) => format!("'{path}' is no function. It has some, such as `{path}{}`", &one[path.len()..]),
+                None => continue,
+            },
+        };
+        found.push(Site { file, span: ast.nodes[called].span }.error("R001", message));
+    }
     found
 }
+
+const IN_TEXT: &str = "a number that stands in a text";
+const RANDOM: &str = "Write `random.int(1, 6)` for a whole number, or `random.float(0, 1)` for any between";

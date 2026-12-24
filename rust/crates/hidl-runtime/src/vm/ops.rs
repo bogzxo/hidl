@@ -101,7 +101,7 @@ impl Vm {
             Value::Text(s) if matches!(name, "length" | "len") => {
                 Ok(Value::Int(s.as_str().chars().count() as i64))
             }
-            _ => Err(Reason::Member(name.into())),
+            _ => Err(super::closed::without(v, name)),
         }
     }
     pub(super) fn guard(&self, v: &Value, expected: Type) -> Result<()> {

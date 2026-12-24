@@ -193,6 +193,10 @@ impl Parser<'_> {
             _ => N::Var,
         };
         self.bump();
+        self.named_value(m, kind);
+    }
+    /// What stands behind the `let`.
+    pub(super) fn named_value(&mut self, m: Mark, kind: N) {
         let name = if matches!(self.word(), "(" | "[" | "{") {
             self.pattern();
             None
@@ -403,7 +407,7 @@ impl Parser<'_> {
             } else if behaviour && self.at("on") && self.look(1) != ":" {
                 let op = self.bump();
                 let name = self.ident();
-                if !matches!(
+                let known = matches!(
                     name.and_then(|span| span.text(self.src)),
                     Some(
                         "ready"
@@ -415,10 +419,27 @@ impl Parser<'_> {
                             | "reload"
                             | "quit"
                     )
-                ) {
+                );
+                if !known {
                     let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
                     let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy`, `on reload(old)` and `on quit`";
-                    self.error("P004", format!("There is no `on {name}`, only {hooks}"));
+                    let message = match name {
+                        "update" | "frame" | "process" | "late_update" => {
+                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`, or `on tick(dt)` for what is only seen")
+                        }
+                        "fixed_update" | "physics_process" | "step" => {
+                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`")
+                        }
+                        "start" | "awake" | "init" | "spawn" => format!("There is no `on {name}`. Write `on ready`"),
+                        "hit" | "contact" | "finished" => {
+                            format!("The engine calls that as a function. Write `func on_{name}(…)`")
+                        }
+                        "collision" | "collide" | "trigger" => {
+                            "The engine calls that as a function. Write `func on_contact(contact)`".into()
+                        }
+                        _ => format!("There is no `on {name}`, only {hooks}"),
+                    };
+                    self.error("P004", message);
                 }
                 if self.at("(") {
                     self.params();
@@ -431,7 +452,7 @@ impl Parser<'_> {
                     name.and_then(|span| span.text(self.src)),
                     Some("tick" | "fixed_tick" | "reload")
                 ));
-                if actual != expected {
+                if known && actual != expected {
                     let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
                     let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
                     self.error("P004", format!("`on {name}` takes {takes}"));
@@ -445,7 +466,17 @@ impl Parser<'_> {
                 if shape && self.at(",") {
                     self.no_separator("A function has no comma behind it, only a field has one");
                 }
-            } else if self.eat("func") {
+            } else if self.at("func") {
+                let hook = match (self.look(1), self.look(3)) {
+                    ("ready", ")") => "ready",
+                    ("tick", "dt") => "tick(dt)",
+                    ("fixed_tick", "dt") => "fixed_tick(dt)",
+                    _ => "",
+                };
+                if behaviour && !hook.is_empty() {
+                    self.old_word(Some("on"), &format!("The engine calls `on {hook}`. Write 'on' in place of 'func'"));
+                }
+                self.bump();
                 self.function(m, true, N::Function, None);
                 if shape && self.at(",") {
                     self.no_separator("A function has no comma behind it, only a field has one");

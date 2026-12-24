@@ -365,12 +365,12 @@ fn move_catalog_checks_one_fresh_default_per_instance_in_declaration_scope() {
       }
       let moves:map<text,Move>={jab:{phases:{active:{animation:"punch"},end:{animation:"idle"}},owner:"team"},
         kick:{phases:{active:{animation:"kick",commit:20}},cancellable}};
-      let a=moves.jab.phases.active.cancel;
-      let b=moves.jab.phases.end.cancel;
-      let c=moves.kick.phases.active.cancel;
-      let d=moves.jab.priority;
-      let e=moves.kick.cancellable;
-      let f=moves.jab.input;
+      let a=moves["jab"].phases.active.cancel;
+      let b=moves["jab"].phases.end.cancel;
+      let c=moves["kick"].phases.active.cancel;
+      let d=moves["jab"].priority;
+      let e=moves["kick"].cancellable;
+      let f=moves["jab"].input;
     "#;
     for p in [Profile::Debug, Profile::Dev, Profile::Release] {
         let vm = load(source, p);

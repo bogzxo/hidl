@@ -204,6 +204,9 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "pos", "at"),
     ("", "sorting_order", "order_in_layer"),
     ("", "asset_path", "asset"),
+    ("", "image", "asset"),
+    ("", "texture", "asset"),
+    ("", "model", "asset"),
     ("", "normal_path", "normal_map"),
     ("", "orm_path", "orm_map"),
     ("", "emissive_path", "emissive_map"),
@@ -219,6 +222,15 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "start_emissive", "start_emissive_strength"),
     ("", "end_emissive", "end_emissive_strength"),
 ];
+
+/// What the engine hands to the function `name` of a behaviour as `param`, which needs no type for that reason.
+pub fn handed(name: &str, param: &str, is_3d: bool) -> Option<&'static str> {
+    let schema = if is_3d { &D3 } else { &D2 };
+    let call = schema.calls.iter().find(|call| call.name == name)?;
+    // Another name for it is the script's own affair.
+    let param = call.params.iter().find(|known| known.name == param).or(call.params.first())?;
+    Some(param.ty)
+}
 
 /// What the field `name` of a component or entity is called now.
 pub fn renamed(of: &str, name: &str) -> Option<&'static str> {

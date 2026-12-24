@@ -21,7 +21,7 @@ fn call(vm: &mut Vm, name: &str) -> Result<Value, Trap> {
 #[test]
 fn lanes_arithmetic_swizzles_and_bad_access() {
     let mut vm = machine(
-        "func calc()=>((vec3(1,2,3)+vec3(4,3,2))*2-vec3(0,2,4))/2;func x()=>vec2(1,-0.0).y;func swap()=>vec3(1,2,3).zyxz;func bad()=>vec2(1,2).z;",
+        "func calc()=>((vec3(1,2,3)+vec3(4,3,2))*2-vec3(0,2,4))/2;func x()=>vec2(1,-0.0).y;func swap()=>vec3(1,2,3).zyxz;func own():dynamic=>vec2(1,2);func bad()=>own().z;",
     );
     assert_eq!(call(&mut vm, "calc"), Ok(Value::Vec3([5., 4., 3.])));
     assert_eq!(
