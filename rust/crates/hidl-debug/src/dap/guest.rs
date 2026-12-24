@@ -260,7 +260,12 @@ impl Guest {
         // A place in the stack may belong to anything from now on.
         let stays = |target: &Location| !matches!(target, Location::Local(..));
         a.data.retain(|_, target| stays(target));
-        a.stops.watches.retain(|watch| stays(&watch.target));
+        let gone = a.stops.watches.extract_if(.., |watch| !stays(&watch.target));
+        let gone: Vec<usize> = gone.map(|watch| watch.id).collect();
+        for id in gone {
+            let point = json!({"id":id,"verified":false,"message":"the function with this variable is over"});
+            a.event("breakpoint", json!({"reason":"changed","breakpoint":point}));
+        }
         self.mode = Run::Continue;
         self.fault = false;
         self.patch = None;
