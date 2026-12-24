@@ -472,6 +472,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("spacing", "float", "0.5", "Metres between the places where the ground is looked for."),
                 field("slope_limit", "float", "40", "Nothing grows on ground that is steeper, in degrees."),
                 field("layer", "layers", "all", "The layers of the colliders it grows on."),
+                choice(
+                    "grows_on",
+                    &["any", "base", "red", "green", "blue"],
+                    "any",
+                    "The layer of a `Ground3D` it grows on, thinner where another one begins. With `any` it grows on all \
+                     ground, also on what has no layers.",
+                ),
                 field("density", "float", "1", "How much there is where nothing was painted, from 0 to 1."),
                 field("blades", "float", "600", "Blades on a square metre where it is densest."),
                 field("blade_height", "float", "0.35", "Metres. Each blade is half to one and a half times as tall."),
