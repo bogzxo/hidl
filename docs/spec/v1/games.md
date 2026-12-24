@@ -171,8 +171,8 @@ one happens this, in this order:
 
 1. What arrived since the last one: `on ready` of behaviours that are new, also
    of entities that are switched off,
-   `on_hit(hit)`, `on_contact(contact)`, `on_finished(clip)`, and tasks of other
-   threads that are done.
+   `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
+   `on_finished(clip)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
    are on from the beginning get no `on enable`.
@@ -450,6 +450,11 @@ stack hud {
   Only layouts have these two.
 - **`include hp { file: "hp.layout.hor" }`** puts another layout there. The path begins at
   this file.
+- **`on_pressed: "name"`** at a button, and `on_changed: "name"` at a slider, a switch, a
+  list or a field for text, tell the scripts what somebody does. In the next step the
+  engine calls `func on_pressed(name)` or `func on_changed(name, value)` of every
+  behaviour of the scene that has it and is switched on. The layout itself changes
+  nothing: what it shows is still what the game says.
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
 

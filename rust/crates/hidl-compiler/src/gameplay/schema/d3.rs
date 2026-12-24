@@ -334,7 +334,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "bool",
                     "false",
                     "Takes the colours of the vertices in place of the mask, for a model that was painted in another \
-                     program. A game can't ask then which layer lies under a foot.",
+                     program.",
                 ),
                 method(
                     "under",
@@ -756,5 +756,7 @@ pub static D3: EngineSchema = EngineSchema {
             "Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on \
              this entity or on one below it.",
         ),
+        ON_PRESSED,
+        ON_CHANGED,
     ],
 };

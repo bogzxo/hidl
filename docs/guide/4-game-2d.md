@@ -476,8 +476,7 @@ stack hud {
 
 A layout reads the game and never changes it. `when` changes a part while
 something is true. The values in `@preview` are for Hex, which shows the layout
-without a running game. A script can't hear a click on a part of a layout yet, so a menu
-is worked with keys.
+without a running game. How a layout has buttons is shown [below](#a-menu-and-a-second-level).
 
 Now the whole scene:
 
@@ -596,12 +595,18 @@ behaviour Menu(won: bool = false) for scenes.Menu {
     }
     on fixed_tick(dt) {
         if input.pressed(jump) { play(); }
-        if input.pressed(forget) {
-            progress = Progress { };
-            save("progress", progress);
-            this.news = "All is forgotten";
-        }
+        if input.pressed(forget) { this.start_over(); }
         if input.pressed(quit) { quit(); }
+    }
+    func on_pressed(name) {
+        if name == "play" { play(); }
+        if name == "forget" { this.start_over(); }
+        if name == "leave" { quit(); }
+    }
+    func start_over() {
+        progress = Progress { };
+        save("progress", progress);
+        this.news = "All is forgotten";
     }
 }
 ```
@@ -615,6 +620,8 @@ behaviour Menu(won: bool = false) for scenes.Menu {
   with `0s` it is at once.
 - `save` keeps a value for the next time the game is played, and `load` gives it
   back, or `null` if there is none. The type in front says what it is.
+- The engine calls `on_pressed` when somebody presses a button of a layout, with the name
+  that the layout gives it. Every behaviour of the scene that has the function is told.
 - `forget` is an action the engine doesn't know. `project.hor` gives it a key,
   see below.
 
@@ -662,9 +669,15 @@ stack menu {
     spacing: 12,
     label title { text: scene.Menu.menu.title, color: 0xffd24a, bold },
     label news { text: scene.Menu.menu.news },
-    label help { text: "Space to play, Delete to forget, Escape to leave" },
+    button play { text: "Play (Space)", on_pressed: "play" },
+    button forget { text: "Forget (Delete)", on_pressed: "forget" },
+    button leave { text: "Leave (Escape)", on_pressed: "leave" },
 }
 ```
+
+A slider, a switch or a list has `on_changed` in place of `on_pressed`. For it the engine
+calls `func on_changed(name, value)`, with the number, `true` or `false`, or the text that
+the part has now.
 
 ```hor file=scenes/Menu.scene.hor
 scene 2d

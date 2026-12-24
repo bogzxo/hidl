@@ -460,7 +460,8 @@ what it meets makes way.
 
 A menu and more levels work as in [the 2D game](4-game-2d.md#a-menu-and-a-second-level):
 `change_scene(scenes.Cave)`, `save` and `load` are the same here, and a menu may even
-be a `scene 2d`. The old picture stays until all models of the new scene are
+be a `scene 2d`. While the game holds the mouse nobody can press a button, so a
+menu over a running level begins with `input.capture_mouse(false)`. The old picture stays until all models of the new scene are
 there.
 
 ## Models that move

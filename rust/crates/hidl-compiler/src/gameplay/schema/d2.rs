@@ -401,10 +401,14 @@ pub static D2: EngineSchema = EngineSchema {
         },
     ],
     types: &["Node2D", "Area2D", "AudioPlayer2D", "TileMap2D"],
-    calls: &[method(
-        "on_hit",
-        &[param("hit", "Hit2D")],
-        "void",
-        "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
-    )],
+    calls: &[
+        method(
+            "on_hit",
+            &[param("hit", "Hit2D")],
+            "void",
+            "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
+        ),
+        ON_PRESSED,
+        ON_CHANGED,
+    ],
 };

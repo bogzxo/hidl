@@ -162,6 +162,20 @@ const BUTTONS: [Member; 3] = [
     method("pressed", &[param("action", "action")], "bool", "Whether it went down in this tick."),
 ];
 
+const ON_PRESSED: Member = method(
+    "on_pressed",
+    &[param("name", "text")],
+    "void",
+    "Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. \
+     Every behaviour of the scene that has this function is told.",
+);
+const ON_CHANGED: Member = method(
+    "on_changed",
+    &[param("name", "text"), param("value", "dynamic")],
+    "void",
+    "Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what \
+     the part has as its `on_changed`, and `value` the number, the text, or whether it is on.",
+);
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
 /// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
@@ -272,12 +286,13 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "end_emissive", "end_emissive_strength"),
 ];
 
-/// What the engine hands to the function `name` of a behaviour as `param`, which needs no type for that reason.
-pub fn handed(name: &str, param: &str, is_3d: bool) -> Option<&'static str> {
+/// What the engine hands to the function `name` of a behaviour as `param`, its parameter number `at`, which needs no type for
+/// that reason.
+pub fn handed(name: &str, param: &str, at: usize, is_3d: bool) -> Option<&'static str> {
     let schema = if is_3d { &D3 } else { &D2 };
     let call = schema.calls.iter().find(|call| call.name == name)?;
     // Another name for it is the script's own affair.
-    let param = call.params.iter().find(|known| known.name == param).or(call.params.first())?;
+    let param = call.params.iter().find(|known| known.name == param).or(call.params.get(at))?;
     Some(param.ty)
 }
 
