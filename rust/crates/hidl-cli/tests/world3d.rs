@@ -274,7 +274,8 @@ entity Guard {
     Guard guard {},
     entity Model {
         NaniteMesh3D mesh { asset: "models/guard.glb" },
-        Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true },
+        Animator3D animator { clip: "Idle", speed: 1, loop: true, playing: true, blend: "Run", blend_share: 0.5, root_motion: true },
+        FootPlacement3D feet { left: "LeftFoot", reach: 0.3, speed: 12, tilt: 0.5, layer: all },
         entity Hat { BoneAttachment3D grip { bone: "Head" } },
     },
 }
@@ -288,12 +289,21 @@ behaviour Guard for prefabs.guard {
         let animator = nodes.Model.animator;
         animator.play("Walk", 0.2);
         animator.play("Walk");
+        animator.play("Run", 0.2, true);
         animator.stop();
         animator.speed = 1.5;
         animator.loop = false;
         animator.playing = true;
         animator.clip = "Run";
         animator.time = animator.time + 0.5;
+        animator.blend_share = 0.3;
+        animator.play_on("Spine", "Wave", 0.2, true);
+        animator.stop_on("Spine");
+        animator.turn("Spine", quat.axis_angle(vec3(1, 0, 0), 20deg));
+        animator.look_at("Head", me.at + animator.travel, 0.5);
+        animator.reach("Hand", vec3(0, 1, 0));
+        animator.release("Hand");
+        nodes.Model.feet.enabled = false;
         nodes.Model.Hat.grip.bone = "Hand";
     }
 

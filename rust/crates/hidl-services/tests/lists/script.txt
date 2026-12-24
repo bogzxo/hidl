@@ -1070,6 +1070,7 @@ input.|
   capture_mouse  [Function]  func capture_mouse(on: bool)
   down  [Function]  func down(action: action): bool
   held  [Function]  func held(action: action): bool
+  pointer  [Function]  func pointer(): vec2
   pressed  [Function]  func pressed(action: action): bool
 
 audio.|

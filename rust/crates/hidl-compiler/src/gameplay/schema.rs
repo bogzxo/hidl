@@ -212,6 +212,8 @@ pub const ACTIONS_3D: &[(&str, &str)] = &[
     ("jump", "[Space, Pad.A]"),
     ("look_x", ""),
     ("look_y", ""),
+    ("pointer_x", ""),
+    ("pointer_y", ""),
     ("sprint", "[ShiftLeft, ShiftRight, Pad.LeftStick]"),
     ("crouch", "[ControlLeft, C, Pad.B]"),
     ("toggle_view", "[V, Pad.RightStick]"),
