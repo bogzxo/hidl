@@ -103,10 +103,6 @@ const TEXTS: &[(&str, &str)] = &[
     ("text.upper", "The text in capital letters."),
     ("text.lower", "The text in small letters."),
     (
-        "text.contains",
-        "Whether the other text is somewhere in this one.",
-    ),
-    (
         "text.slice",
         "The letters from `start` up to `end`, the first being 0. `end` isn't in it.",
     ),
@@ -140,7 +136,6 @@ const TEXTS: &[(&str, &str)] = &[
         "list.reverse",
         "A new list with the items from the last to the first.",
     ),
-    ("list.contains", "Whether an item is in the list."),
     (
         "list.index_of",
         "The place of an item in the list, or -1 if it is not in there.",
@@ -151,7 +146,6 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("map.keys", "The keys of the map as a list."),
     ("map.values", "The values of the map as a list."),
-    ("map.contains", "Whether the map has the key."),
     (
         "map.with",
         "A copy of the map in which the key has this value.",

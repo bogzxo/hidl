@@ -788,6 +788,7 @@ match items[0].mood { | }
 let a = count |
   as  [Keyword]
   is  [Keyword]
+  in  [Keyword]
   with  [Keyword]
 
 let |

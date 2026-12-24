@@ -17,8 +17,6 @@ const COMPUTED_WAITS: &str = "What is worked out when somebody reads it can't wa
 const STATIC: &str = "Members without an instance aren't there yet. Write it outside.";
 const TRANSLATION: &str = "Texts in several languages aren't there yet. Write the text itself.";
 const BINDING: &str = "`<=>` ties a part of a layout to a value. In a script, write `name: value`.";
-const MEMBERSHIP: &str = "`in` only stands in a `for`. Asking whether something is in a list, a map, a text or a \
-                          range isn't there yet.";
 
 /// The errors of a file.
 pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic>) {
@@ -86,9 +84,6 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
             N::Location => found.push(site(node.span).error("T020", TRANSLATION)),
             N::Binding => found.push(site(node.span).error("T010", BINDING)),
             N::Switch => found.extend(uncovered(files, ast, node).map(|(span, text)| site(span).error("T006", text))),
-            N::Binary if text(ast, node.operator) == "in" => {
-                found.push(site(node.operator.unwrap()).error("T020", MEMBERSHIP));
-            }
             N::Class => found.extend(bases::mistakes(files, (file, id))),
             N::Interface => found.extend(bases::interface_mistakes(files, (file, id))),
             N::Extend => {

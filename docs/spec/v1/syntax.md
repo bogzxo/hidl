@@ -92,7 +92,7 @@ The wrong one of the two is P002, and the right one stands in the message.
   | `+` `-` | to the left |
   | `a..b` | once |
   | `<` `<=` `>` `>=` | in a row, `0 < x < 9` |
-  | `a is Dog` | once |
+  | `a is Dog` `a in b` | once |
   | `==` `!=` | in a row |
   | `&&` | to the left |
   | `\|\|` | to the left |

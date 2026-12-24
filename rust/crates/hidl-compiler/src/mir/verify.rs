@@ -387,6 +387,7 @@ fn signature(m: &Module, id: FnId, op: &Op, args: &[Type], out: Type) -> bool {
         Op::IsRecord(record) => {
             m.records.get(record as usize).is_some() && out == T::Bool && args == [T::Dynamic]
         }
+        Op::In => out == T::Bool && args == [T::Dynamic, T::Dynamic],
         Op::IsNull => out == T::Bool && matches!(args,[t] if t.public()),
         Op::Format => {
             out == T::Str

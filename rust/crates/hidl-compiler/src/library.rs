@@ -80,6 +80,11 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
             found.push(Site { file, span: node.span }.error("P007", message));
             continue;
         }
+        if name == "contains" && matches!(module, "text" | "list" | "map") {
+            let message = "`in` asks that, as in `2 in numbers`";
+            found.push(Site { file, span: node.span }.error("P007", message));
+            continue;
+        }
         let mut error = Site { file, span: at }.error("R001", message);
         error.suggestion = names::typo(name, below.iter().copied()).or_else(|| names::longer(name, below.into_iter()));
         found.push(error);

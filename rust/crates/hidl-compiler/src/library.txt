@@ -129,7 +129,6 @@ json.stringify_pretty(dynamic) text
 json.try_parse(text) dynamic
 json.write_file(text, dynamic, bool?, ..) unit
 list.concat(list, list) list
-list.contains(list, dynamic) bool
 list.index_of(list, dynamic) int
 list.reverse(list) list
 list.slice(list, int, int) list
@@ -137,7 +136,6 @@ list.sort(list) list
 log.error(dynamic) unit
 log.info(dynamic) unit
 log.warn(dynamic) unit
-map.contains(map, text) bool
 map.keys(map) list
 map.values(map) list
 map.with(map, text, dynamic) map
@@ -220,7 +218,6 @@ regex.is_match(text, text) bool
 regex.replace(text, text, text) text
 regex.replace_all(text, text, text) text
 regex.split(text, text) list<text>
-text.contains(text, text) bool
 text.ends_with(text, text) bool
 text.float(text) float
 text.index_of(text, text) int

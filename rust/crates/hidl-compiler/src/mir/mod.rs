@@ -676,6 +676,9 @@ pub enum Op {
     IsA(u32),
     /// Whether a value is this struct.
     IsRecord(u32),
+    /// Whether the first value is an item of the second one, a list, or a key of it, a map or an object, or a part of
+    /// it, a text.
+    In,
     IsNull,
     Format,
     Function(FnId),
@@ -859,7 +862,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) | Self::IsRecord(_) => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) | Self::In => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

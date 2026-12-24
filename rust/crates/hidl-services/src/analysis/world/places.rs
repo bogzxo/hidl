@@ -160,6 +160,11 @@ const WORDS: &[Word] = &[
         "Whether an object is one of a class. Inside of `if animal is Dog { }` the name is a `Dog`.",
     ),
     (
+        "in",
+        &[Place::After],
+        "Whether a list has this item, a map this key, a text this part or a range this number, as in `\"Ann\" in ages`.",
+    ),
+    (
         "with",
         &[Place::After],
         "A copy with some fields changed, as in `item with { worth: 2 }`.",

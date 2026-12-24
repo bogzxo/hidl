@@ -19,15 +19,6 @@ fn says(source: &str, place: &str, says: &str) {
 }
 
 #[test]
-fn asking_with_in() {
-    for all in ["[1, 2]", "new { a: 1 }", "\"abc\"", "0..4"] {
-        says(&format!("let all = {all}; let found = 1 in all;"), "in", "isn't there yet");
-    }
-    let parameters_of_a_class = "class A(n: int = 4) { public: func f(): int => n; } let four = A().f();";
-    assert_eq!(errors(parameters_of_a_class, TypingMode::Strict), []);
-}
-
-#[test]
 fn extend_is_for_classes() {
     for (of, name) in [("text", "text"), ("list<int>", "list"), ("Hit", "Hit"), ("Gear", "Gear")] {
         let source = format!("struct Hit {{ n: int }} enum Gear {{ idle }} extend {of} {{ func shout() {{ }} }}");
@@ -98,6 +89,8 @@ fn what_people_try_first_gets_a_sentence() {
     says("let a = math.sqr(4.0);", "sqr", "`math` has no function 'sqr'");
     says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
     says("let a = math.clamp(4.0, 0.0, 1.0);", "math.clamp", "without `math.`");
+    says("let a = 1 not in [2];", "not", "Write '!(x in list)' in place of 'x not in list'");
+    says("let a = core.list.contains([1], 1);", "core.list.contains", "`in` asks that, as in `2 in numbers`");
     says("let k = \"a\"; let a = new { [k]: 1 };", "[", "`entries[name] = value;`");
     says("func f(n: ref int) { }", "ref", "`ref` is not needed");
     says("struct Pair<A, B> { a: A, b: B } let p: Pair<int, text> = { a: 1 };", "{ a: 1 }", "Pair requires b");

@@ -71,7 +71,7 @@ coalesce = either [ '??' coalesce ] ;
 either = both { '||' both } ;
 both = equality { '&&' equality } ;
 equality = comparison { ( '==' | '!=' ) comparison } ;
-comparison = range ( { ( '<' | '<=' | '>' | '>=' ) range } | 'is' type ) ;
+comparison = range ( { ( '<' | '<=' | '>' | '>=' ) range } | 'in' range | 'is' type ) ;
 range = sum [ '..' sum ] ;
 sum = product { ( '+' | '-' ) product } ;
 product = prefix { ( '*' | '/' | '%' ) prefix } ;

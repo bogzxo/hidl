@@ -8,6 +8,7 @@ mod library;
 mod lists;
 mod locals;
 mod members;
+mod membership;
 mod reading;
 mod records;
 mod saves;

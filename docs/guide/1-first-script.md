@@ -204,13 +204,14 @@ Ann Bob Cleo
 ```
 
 Counting starts at 0, and `^1` counts from the end. `n => n > 5` is a function
-without a name. `core.list` can sort a list, look for something in it and more:
+without a name. `in` asks whether something is in a list, and `core.list` can sort
+one, find the place of something in it and more:
 
 ```hor run
 func main() {
     let numbers = [3, 1, 2];
     println(core.list.sort(numbers));
-    println(core.list.contains(numbers, 2));
+    println(2 in numbers);
 }
 ```
 ```text
@@ -229,6 +230,7 @@ func main() {
     for name, age in ages { println($"{name} is {age}."); }
     println(ages["Bob"]);
     println(ages["Zed"] ?? 0);
+    println("Zed" in ages);
 }
 ```
 ```text
@@ -237,9 +239,13 @@ Bob is 25.
 Cleo is 41.
 25
 0
+false
 ```
 
 A name that isn't there gives `null`, and `??` puts another value in its place.
+`in` asks whether it is there. With a text behind it, it looks for a piece of
+that text, `"an" in "Anna"`, and `n in 1..7` asks whether a number is one of
+those.
 
 ## When something is wrong
 

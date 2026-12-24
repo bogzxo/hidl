@@ -66,7 +66,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.trim(value: text)` | text | The text without the blanks at its start and end. |
 | `core.text.upper(value: text)` | text | The text in capital letters. |
 | `core.text.lower(value: text)` | text | The text in small letters. |
-| `core.text.contains(value: text, needle: text)` | bool | Whether the other text is somewhere in this one. |
 | `core.text.slice(value: text, start: int, end: int)` | text | The letters from `start` up to `end`, the first being 0. `end` isn't in it. |
 | `core.text.starts_with(value: text, start: text)` | bool | Whether the text starts with the other one. |
 | `core.text.ends_with(value: text, end: text)` | bool | Whether the text ends with the other one. |
@@ -84,7 +83,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.list.slice(value: list, start: int, end: int)` | list | The items from `start` up to `end`, the first being 0. `end` isn't in it. |
 | `core.list.concat(left: list, right: list)` | list | A new list with the items of both. |
 | `core.list.reverse(value: list)` | list | A new list with the items from the last to the first. |
-| `core.list.contains(value: list, item: dynamic)` | bool | Whether an item is in the list. |
 | `core.list.index_of(value: list, item: dynamic)` | int | The place of an item in the list, or -1 if it is not in there. |
 | `core.list.sort(value: list)` | list | A new list with the smallest first. It holds numbers alone or texts alone. |
 
@@ -94,7 +92,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | --- | --- | --- |
 | `core.map.keys(value: map)` | list | The keys of the map as a list. |
 | `core.map.values(value: map)` | list | The values of the map as a list. |
-| `core.map.contains(value: map, key: text)` | bool | Whether the map has the key. |
 | `core.map.with(value: map, key: text, item: dynamic)` | map | A copy of the map in which the key has this value. |
 | `core.map.without(value: map, key: text)` | map | A copy of the map that doesn't have the key. |
 

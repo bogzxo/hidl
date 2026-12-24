@@ -775,7 +775,7 @@ impl<'a> Reader<'a> {
             N::Unary if self.operator(id) == "!" => value("bool"),
             N::Unary => self.expr(first?),
             N::Binary => match self.operator(id) {
-                "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" => value("bool"),
+                "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in" => value("bool"),
                 _ => {
                     let left = self.expr(first?);
                     // A vector stays one next to a number, whichever comes first.

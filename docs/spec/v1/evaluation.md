@@ -94,7 +94,13 @@ up
   with those at 1 and 2, `[..2]` begins at the beginning and `[2..]` ends at the
   end. A place that isn't there is V003. A map gives `null` for a key it doesn't
   have. A field that isn't there is V004.
-- **`1..4`** is 1, 2 and 3. It stands in a `for` or in square brackets and is no
+- **`x in all`** says whether a list has something equal to `x`, whether `x` is a
+  key of a map or a field of a plain object, or whether it is a part of a text.
+  What a map holds under its keys doesn't count. `x in 1..4` holds
+  from 1 up to 4 without the 4, also for `1.5`. What can never be in there, such
+  as `"a"` in a `list<int>`, is T010, and `in` with `null` behind it is V004.
+  `!(x in all)` asks the other way round.
+- **`1..4`** is 1, 2 and 3. It stands behind `in` or in square brackets and is no
   value of its own. The other way round, as `4..1`, it is empty.
 - **`for x in list`** goes over what is in the list when it begins. What you put
   in or take out meanwhile doesn't change that. `for i, x in list` has the place
@@ -117,6 +123,7 @@ func main() {
 
     println(Item { name: "a" } == Item { name: "a" });
     println([1] == [1]);
+    println(2 in list && !(2 in 0..2) && "Ann" in "Anna");
 
     let nobody: Item? = null;
     println(nobody?.name ?? "nobody");
@@ -130,6 +137,7 @@ func main() {
 [1, 2, 3, 4, 10, 20]
 true
 false
+true
 nobody
 2
 vec2(6, 2)

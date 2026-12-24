@@ -36,6 +36,8 @@ mod known;
 mod lists;
 #[path = "tiers/making.rs"]
 mod making;
+#[path = "tiers/membership.rs"]
+mod membership;
 #[path = "tiers/reading.rs"]
 mod reading;
 #[path = "tiers/routes.rs"]

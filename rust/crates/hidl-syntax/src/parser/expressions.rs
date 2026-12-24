@@ -95,6 +95,10 @@ impl Parser<'_> {
             if self.step_from_habit() {
                 break;
             }
+            if self.at("not") && self.look(1) == "in" {
+                self.old_word(None, "Write '!(x in list)' in place of 'x not in list'");
+                self.bump();
+            }
             let power = match self.word() {
                 "?" => 1,
                 "??" => 2,

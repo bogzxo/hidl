@@ -2198,6 +2198,7 @@ impl Body<'_, '_, '_> {
                 }
             }
             N::Binary if matches!(op, "&&" | "||" | "??") => self.short(op, c[0], c[1], s)?,
+            N::Binary if op == "in" => self.is_in(c[0], c[1], s)?,
             N::Binary => {
                 let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
                 let rhs = self.operand(c[1], self.builder.ty(lhs)?)?;

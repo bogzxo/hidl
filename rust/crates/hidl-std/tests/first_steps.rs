@@ -179,8 +179,8 @@ fn lists_and_texts_have_the_usual_functions() {
     main_prints(
         r#"println(core.list.sort([3, 1.5, 2]));
         println(core.list.sort(["pear", "apple"]));
-        println(core.list.contains([1, 2], 2));
-        println(core.list.contains(["a"], "b"));
+        println(2 in [1, 2]);
+        println("b" in ["a"]);
         println(core.list.index_of([5, 7, 7], 7));
         println(core.list.index_of([5], 1));
         println(core.text.starts_with("horizon", "hor"));
