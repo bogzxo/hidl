@@ -13,6 +13,8 @@ hidl-native = { path = "../hidl-native" }
 hidl-runtime = { path = "../hidl-runtime", features = ["aot", "vm"] }
 hidl-syntax = { path = "../hidl-syntax" }
 memmap2 = "0.9"
+# The one cranelift-jit clears the instruction cache with, in the version it takes
+wasmtime-internal-jit-icache-coherence = "51"
 
 [dev-dependencies]
 hidl-std = { path = "../hidl-std" }
