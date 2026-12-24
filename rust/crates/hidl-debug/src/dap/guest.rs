@@ -137,6 +137,10 @@ impl Guest {
     pub fn is_ready(&self) -> bool {
         self.adapter.started
     }
+    /// Whether a client is there that chose not to stop at faults.
+    pub fn lets_faults_pass(&self) -> bool {
+        self.is_ready() && !self.over && !self.adapter.faults
+    }
     /// Whether the client left.
     pub fn is_over(&self) -> bool {
         self.over

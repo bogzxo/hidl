@@ -478,7 +478,9 @@ fn a_fault_passes_a_client_that_did_not_choose_it() {
     game.attach();
     let body = game.ask("initialize", json!({}));
     assert_eq!(body["exceptionBreakpointFilters"][0]["filter"], "faults");
+    assert!(!game.guest.as_ref().unwrap().lets_faults_pass());
     game.ask("setExceptionBreakpoints", json!({"filters":[]}));
+    assert!(game.guest.as_ref().unwrap().lets_faults_pass());
     game.risky = true;
     let fails = line("let v = row[id]");
     game.breakpoints(json!([{"line":fails,"condition":"id == 3"}]));

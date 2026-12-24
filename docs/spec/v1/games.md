@@ -496,7 +496,8 @@ The function ends where it failed, and what it did before stays done. The consol
 has the code, the place and the reason.
 
 - In Hex all scripts stand still then. When the script is saved again, the tick
-  that failed begins once more with the new one.
+  that failed begins once more with the new one. With a debugger that doesn't
+  stop at faults the game goes on like one that was given away.
 - A game that was given away leaves out this one call. It says so once for each
   place in a script, and everything else goes on. A behaviour that fails while it
   is made is left out as a whole.

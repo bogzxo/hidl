@@ -97,6 +97,8 @@ else. A game calls many functions in a tick, and any of them can stop.
   on, of the end of a tick, and of a program that changed or was put back.
 - A fault stops as an exception. Continue then hands the fault to the game.
   A client that turned the filter `faults` off has the game hear of it at once.
+  `lets_faults_pass` says so, and Horizon then leaves out the call that failed
+  and goes on, as a game that was given away does.
 - Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
   refused with a reason. The game has a history of its own.
 
