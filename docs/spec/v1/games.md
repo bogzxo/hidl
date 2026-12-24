@@ -456,6 +456,7 @@ stack hud {
   behaviour of the scene that has it and is switched on. The layout itself changes
   nothing: what it shows is still what the game says. A key or a mouse button that did
   something in a layout doesn't reach the actions until it is let go and pressed again.
+  Tab chooses something in it. While nothing is chosen, the other keys are the game's.
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
 
