@@ -502,7 +502,6 @@ SpringArm3D
   radius  [Field]  float
   layer  [Field]  layers
   return_speed  [Field]  float
-  late_look  [Field]  bool
   enabled  [Field]  bool
 
 Joint3D

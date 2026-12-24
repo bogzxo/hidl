@@ -1006,7 +1006,7 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `gravity` | vec3 | `(0, 0, 0)` | What pulls them, in metres a second in every second. `(0, -9.81, 0)` is what things fall with, and warm smoke rises by a little. |
 | `drag` | float | `0` | How fast the air slows them down. `1` takes about two thirds of their speed in a second. |
 | `wind` | float | `0` | How much of the wind of the scene they feel, from 0 to 1. It needs some `drag`. |
-| `turbulence` | float | `0` | Metres a second in which the air turns around them. |
+| `turbulence` | float | `0` | Metres a second in which the air turns around them. It needs some `drag`. |
 | `turbulence_size` | float | `1` | Metres from one turn of the air to the next. |
 | `look` | dot, smoke, spark, drop | `dot` | How each looks as long as it has no picture. |
 | `asset` | asset | `""` | A picture for each. |
@@ -1024,7 +1024,7 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `lit` | float | `1` | How much of the light around them falls on them, from 0 to 1. Fire and sparks take `0`. |
 | `blend_mode` | alpha, additive | `alpha` | How they are put over what is behind them. `additive` is good for fire and sparks. |
 | `softness` | float | `0.2` | Metres in front of a surface in which they get thinner, so that no edge shows where they touch it. |
-| `lands` | passes, ends, bounces, stays, splashes | `passes` | What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. |
+| `lands` | passes, ends, bounces, stays, splashes | `passes` | What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. With `space: local` they fall through. |
 | `bounce` | float | `0.4` | How high they hop with `lands: bounces`, from 0 to 1. |
 | `layer` | layers | `all` | The layers of the colliders they land on. |
 | `space` | world, local | `world` | In `world` they stay behind when the entity moves, in `local` they come along. |
@@ -1058,7 +1058,6 @@ Holds a camera behind its pivot and pulls it in when something is in between.
 | `radius` | float | `0.2` | Metres of room the camera keeps to walls. |
 | `layer` | layers | `all` | The layers that stop it. |
 | `return_speed` | float | `8` | Metres a second at which it gets longer again. |
-| `late_look` | bool | `true` | Lets the renderer add mouse motion the simulation hasn't seen yet. |
 
 ### `Joint3D`
 
