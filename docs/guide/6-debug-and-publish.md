@@ -31,14 +31,18 @@ change it. The picture stays where it is, and the game goes on when you say so.
 | F10 | The next line |
 | F11 | Into the function that is called here |
 | Shift+F11 | Out of this function |
-| Alt+F10 | One line **back** |
+| Alt+F10 | One line **back**, in a program |
 
 With a right click a breakpoint gets a condition such as `this.lives == 1`, or a
 text to print without stopping.
 
-The last key is worth a try. Hex remembers what the game did. If something is
+The last key is worth a try. Hex remembers what the program did. If something is
 wrong you don't have to start again and hope that it happens once more: go back
 to the moment before, look, and go forwards again.
+
+A game that runs doesn't go back by lines, but as a whole. Pause it in Engine and
+press the comma key: each press takes the game back by one tick, and the period
+key takes it forwards again.
 
 ## When a script fails
 

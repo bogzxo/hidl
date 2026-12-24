@@ -41,7 +41,7 @@ entity Yard {
         at: (0, -0.1, 0),
         layer: world,
         PrototypeBlock3D block {
-            size: (20, 0.2, 20),
+            size: (120, 0.2, 120),
             material: "slate",
         },
     },
@@ -73,7 +73,8 @@ entity Hero: prefabs.hero {
 ```
 
 Entities can stand in each other. `Yard` has no components, it only holds its
-parts together: move it and everything moves.
+parts together: move it and everything moves. The floor goes on behind the walls,
+because one of them gets a door later.
 
 The hero is a capsule that collides, a capsule that is seen, and a camera on an
 arm:
@@ -193,7 +194,7 @@ entity Lamp {
     PrototypeBlock3D ball {
         shape: sphere,
         size: (0.4, 0.4, 0.4),
-        material: "glass",
+        material: "orange",
         collide: false,
     },
     Collider3D touch {
@@ -350,7 +351,7 @@ entity Yard {
         at: (0, -0.1, 0),
         layer: world,
         PrototypeBlock3D block {
-            size: (20, 0.2, 20),
+            size: (120, 0.2, 120),
             material: "slate",
         },
     },
@@ -648,7 +649,8 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
         let ray = me.camera.ray(input.pointer());
         if ray == null { return; }
         let hit = physics3d.raycast(ray.from, ray.direction, 100, world);
-        hit?.entity?.body?.push(ray.direction * this.force, hit.point);
+        if hit == null { return; }
+        hit.entity.body?.push(ray.direction * this.force, hit.point);
     }
 }
 ```
@@ -716,8 +718,8 @@ entity Campfire {
             start_size: 0.3,
             end_size: 1.8,
             turn: 20deg,
-            start_color: 0x40404080,
-            end_color: 0x70707000,
+            start_color: (0.25, 0.25, 0.25, 0.5),
+            end_color: (0.44, 0.44, 0.44, 0),
         },
     },
 }
@@ -766,8 +768,8 @@ entity Rain {
         start_size: 0.012,
         end_size: 0.012,
         stretch: 0.03,
-        start_color: 0xc0d0e080,
-        end_color: 0xc0d0e080,
+        start_color: (0.75, 0.82, 0.88, 0.5),
+        end_color: (0.75, 0.82, 0.88, 0.5),
         lands: splashes,
         follows_camera: true,
         maximum: 6000,

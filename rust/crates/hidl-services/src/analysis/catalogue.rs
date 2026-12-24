@@ -291,7 +291,7 @@ impl Analysis {
                 .all(|c| c.is_ascii_alphabetic() || c == '%')
         {
             return CatalogueContext::Unit {
-                field_ty: expected.map(str::to_owned),
+                field_ty: expected.map(str::to_owned).or_else(|| declared_type(text, num_end)),
                 field_name: field_key.map(str::to_owned),
             };
         }
@@ -428,6 +428,11 @@ impl Analysis {
                 field_ty,
                 field_name,
             } => {
+                // A plain number has none, and a list of them after its last digit is only in the way.
+                let ty = field_ty.as_deref().map(|ty| ty.trim_end_matches('?'));
+                if matches!(ty, Some("int" | "f32" | "f64" | "float" | "number")) {
+                    return;
+                }
                 let family = infer_unit_family(field_ty.as_deref(), field_name.as_deref());
                 for &(unit, fam, doc) in BUILTIN_UNITS {
                     if family.is_none_or(|f| f == fam) {
@@ -1145,6 +1150,15 @@ fn find_preceding_number_end(text: &str, byte: usize) -> Option<usize> {
         return None;
     }
     Some(i)
+}
+
+/// The type of what is declared with the number that ends at `end` as its value, as in `speed: f32 = 180`.
+fn declared_type(text: &str, end: usize) -> Option<String> {
+    let number = |c: char| c.is_ascii_digit() || matches!(c, '.' | '_' | '-');
+    let before = text[..end].trim_end_matches(number).trim_end().strip_suffix('=')?.trim_end();
+    let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '?');
+    let name = before.trim_end_matches(word);
+    name.trim_end().ends_with(':').then(|| before[name.len()..].to_owned())
 }
 
 fn infer_unit_family(ty: Option<&str>, field_name: Option<&str>) -> Option<&'static str> {

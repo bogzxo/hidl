@@ -368,7 +368,7 @@ fn an_animator_is_checked_and_has_help() {
     let project = Project::new("animator");
     let script = "scripts/Guard.hor";
     fs::create_dir_all(project.0.join("models")).unwrap();
-    fs::write(project.0.join("models/guard.glb"), "").unwrap();
+    fs::write(project.0.join("models/guard.glb"), MODEL).unwrap();
     project.write(GUARD, GUARD_PREFAB);
     project.write(script, GUARD_SCRIPT);
     let (code, text) = hidl(&project.0, &["check", "."]);
@@ -402,7 +402,7 @@ fn an_animator_is_checked_and_has_help() {
         assert!(item.documentation.is_some(), "{name}");
     }
     let play = found.iter().find(|item| item.label == "play").unwrap();
-    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float) -> void"));
+    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float, in_step?: bool) -> void"));
     let (found, _) = at(GUARD, GUARD_PREFAB, "speed: 1,", "|");
     let found = labels(&found);
     assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
@@ -422,7 +422,7 @@ fn an_animator_is_checked_and_has_help() {
 fn asset_annotation_finds_a_missing_file() {
     let project = Project::new("assets");
     fs::create_dir_all(project.0.join("assets")).unwrap();
-    project.write("assets/guard.glb", "");
+    fs::write(project.0.join("assets/guard.glb"), MODEL).unwrap();
     let field = "coyote_ticks: int = 6,";
     let accepts = |new: &str| project.accepts(SCRIPT, field, &format!("{field}\n    {new},"));
     let refuses = |new: &str, parts: &[&str]| project.refuses(SCRIPT, field, &format!("{field}\n    {new},"), parts);
@@ -436,6 +436,56 @@ fn asset_annotation_finds_a_missing_file() {
     refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
     refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
     refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
+    accepts("@range(240, 1_000) leap: f32 = 420.5");
+    accepts("@range(-5, 5) lean: f32 = -5");
+    refuses("@range(240, 1_000) leap: f32 = 4560", &["T010", "'leap' goes from 240 to 1000, and 4560 is outside"]);
+}
+
+/// The smallest model there is.
+const MODEL: &[u8] = b"glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ";
+
+/// Files that a full disk or a stopped download has left, which the game can't use.
+#[test]
+fn damaged_files_are_told() {
+    let project = Project::new("damaged");
+    let model = project.0.join("assets/models/guardian.glb");
+    fs::write(&model, MODEL).unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert!(code == 0 && text.contains("nothing is wrong"), "{text}");
+    for (bytes, why) in [(&MODEL[..22], "cut off"), (&[], "empty or cut off"), (&[0; 64], "no glTF model")] {
+        fs::write(&model, bytes).unwrap();
+        let (code, text) = hidl(&project.0, &["check", "."]);
+        assert!(code == 1 && text.contains("assets/models/guardian.glb: ") && text.contains(why), "{text}");
+    }
+    fs::write(&model, MODEL).unwrap();
+
+    let scene = project.0.join(HALL);
+    let whole = fs::read_to_string(&scene).unwrap();
+    fs::write(&scene, "").unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert!(code == 1 && text.contains("Hall.scene.hor") && text.contains("starts with 'scene 2d'"), "{text}");
+    fs::write(&scene, whole.trim_end().strip_suffix('}').unwrap()).unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert!(code == 1 && text.matches("Expected '}'").count() == 1, "{text}");
+    fs::write(&scene, format!("{whole}\nentity Far {{\n    at: (1e39, 1.5, 0),\n}}\n")).unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert!(code == 1 && text.contains("1e39 is too large"), "{text}");
+    // The game reads the turns of an entity as plain numbers.
+    for (turn, good) in [("(0, -90, 0.5)", true), ("(0deg, -90deg, 0deg)", false)] {
+        fs::write(&scene, format!("{whole}\nentity Far {{\n    rotation: {turn},\n}}\n")).unwrap();
+        let (code, text) = hidl(&project.0, &["check", "."]);
+        assert!((code == 0) == good && text.contains("without `deg`") != good, "{text}");
+    }
+    fs::write(&scene, format!("{whole}\nentity Far {{\n    at: (8px, 0, 0),\n}}\n")).unwrap();
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert!(code == 1 && text.contains("plain numbers, and this is a length"), "{text}");
+    // Two more digits, as a layout has them, are no colour for the game.
+    for (color, good) in [("0x404040", true), ("(0.25, 0.25, 0.25, 0.5)", true), ("0x40404080", false)] {
+        let smoke = format!("{whole}\nentity Smoke {{\n    ParticleEmitter3D smoke {{ start_color: {color} }},\n}}\n");
+        fs::write(&scene, smoke).unwrap();
+        let (code, text) = hidl(&project.0, &["check", "."]);
+        assert!((code == 0) == good && text.contains("has six digits") != good, "{color}: {text}");
+    }
 }
 
 /// A model with many meshes stands in a scene as one entity for each, which names its mesh behind a `#`.

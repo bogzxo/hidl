@@ -66,6 +66,19 @@ pub fn table() -> &'static [Part] {
     })
 }
 
+/// What the layout of a game can answer to: a name that the behaviours of the scene are told. The functions under `on`
+/// are for a program that shows a layout itself.
+fn answers() -> &'static [Property; 2] {
+    static ANSWERS: OnceLock<[Property; 2]> = OnceLock::new();
+    ANSWERS.get_or_init(|| {
+        let of = |name, doc| Property { name, ty: "text", words: Vec::new(), doc };
+        [
+            of("on_pressed", "the name that `on_pressed` of every behaviour of the scene gets when it is pressed"),
+            of("on_changed", "the name that `on_changed` of every behaviour of the scene gets with its new value"),
+        ]
+    })
+}
+
 /// Every part that can be written.
 pub fn parts() -> impl Iterator<Item = &'static Part> {
     table()
@@ -111,7 +124,14 @@ impl Part {
         let shared = of("*").flat_map(|part| &part.properties);
         let shared = shared
             .filter(|property| self.name == "include" || !self.without.contains(&property.name));
-        let all = self.properties.iter().chain(shared);
+        let answer = match self.name {
+            "button" => "on_pressed",
+            "toggle" | "slider" | "textbox" | "list" | "dropdown" | "selector" | "number_box" | "tabs" | "collapsible"
+            | "code_editor" | "color_picker" => "on_changed",
+            _ => "",
+        };
+        let answers = answers().iter().filter(move |property| property.name == answer);
+        let all = self.properties.iter().chain(shared).chain(answers);
         all.filter(|property| property.name != "parent" && property.ty != "func")
     }
 

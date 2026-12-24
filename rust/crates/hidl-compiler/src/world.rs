@@ -292,8 +292,8 @@ pub fn file_of(asset: &str) -> &str {
     hashes.find(|at| is_model(&asset[..*at])).map_or(asset, |at| &asset[..at])
 }
 
-/// Checks `@color` and `@asset(kind)` on parameters and fields: the type, the kind, and that the default names
-/// a file `exists` knows.
+/// Checks `@range`, `@color` and `@asset(kind)` on parameters and fields: that the default is in the range, the type, the
+/// kind, and that the default names a file `exists` knows.
 pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     let mut findings = Vec::new();
     let finding = |span, code, message| Finding { span, code, message, suggestion: None };
@@ -308,6 +308,17 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
         {
             let message = format!("@color is for a vec3 or a vec4, and '{name}' is {ty}.");
             findings.push(finding(ast.nodes[color].span, "T010", message));
+        }
+        if let Some(range) = annotation(ast, id, "range") {
+            let number = |id: NodeId| ast.nodes[id].span.text(ast.source())?.replace('_', "").parse::<f64>().ok();
+            let ends: Vec<f64> = ast.nodes[range].children.iter().filter_map(|&end| number(end)).collect();
+            let default = node.children.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+            if let ([low, high], Some(&default)) = (&ends[..], default)
+                && let Some(value) = number(default).filter(|value| value < low || value > high)
+            {
+                let message = format!("'{name}' goes from {low} to {high}, and {value} is outside of that.");
+                findings.push(finding(ast.nodes[default].span, "T010", message));
+            }
         }
         let Some(asset) = annotation(ast, id, "asset") else {
             continue;
@@ -367,6 +378,18 @@ pub fn check_document<'a>(ast: &'a Ast, around: &'a Surroundings<'a>) -> Vec<Fin
         }
     }
     checker.findings
+}
+
+/// What to say about a scene or a prefab whose first words aren't the kind of document it is, such as an empty file.
+pub fn missing_header(ast: &Ast) -> Option<Finding> {
+    let words = || ast.tokens.iter().filter(|t| !t.kind.is_trivia() && t.span.start < t.span.end);
+    let mut texts = words().map(|t| t.span.text(ast.source()).unwrap_or(""));
+    if matches!(texts.next(), Some("scene" | "prefab")) && matches!(texts.next(), Some("2d" | "3d")) {
+        return None;
+    }
+    let span = words().next().map_or(Span::default(), |t| t.span);
+    let message = "A document starts with 'scene 2d', 'scene 3d', 'prefab 2d' or 'prefab 3d'.".into();
+    Some(Finding { span, code: "P001", message, suggestion: None })
 }
 
 /// The name of `names` that differs from `name` only in capitals and in `_`.
@@ -661,6 +684,15 @@ impl Checker<'_> {
         let text = literal_text(ast, id).or_else(|| {
             matches!(node.kind, N::Name | N::Member).then(|| node.span.text(ast.source()).map(str::to_owned)).flatten()
         });
+        // The engine keeps numbers with 32 bits, and one that is larger would be no number there.
+        for token in ast.tokens_in(node.span) {
+            let number = token.span.text(ast.source()).unwrap_or("").replace('_', "");
+            if matches!(token.kind, TokenKind::Decimal | TokenKind::Real)
+                && number.parse::<f64>().is_ok_and(|number| number > f64::from(f32::MAX))
+            {
+                return self.error(token.span, "T010", format!("{number} is too large, a number goes up to about 3.4e38."));
+            }
+        }
         let entries = node.children.len();
         let list = matches!(found, "a vector" | "a list");
         let hex = ast.tokens_in(node.span).first().is_some_and(|t| t.kind == TokenKind::Hex);
@@ -696,6 +728,11 @@ impl Checker<'_> {
             "color" if !(hex || list && matches!(entries, 3 | 4)) => {
                 "a colour like 0xffb46b or (1, 0.7, 0.4)"
             }
+            // Layouts read how much of it is seen from two more digits. Scenes have only the value, which doesn't tell them apart.
+            "color" if hex && node.span.text(ast.source()).is_some_and(|text| text.trim_start_matches("0x").len() > 6) => {
+                let message = format!("'{name}' has six digits, 0xrrggbb. How much of it is seen is the last of four numbers, as in (1, 0.7, 0.4, 0.5).");
+                return self.error(node.span, "T010", message);
+            }
             "layers" => return self.layers(id, name, found),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
             "choice" if found != "text" => "one of its names",
@@ -707,6 +744,17 @@ impl Checker<'_> {
                 1.. if list => format!(" of {entries}"),
                 _ => String::new(),
             }));
+        }
+        // Horizon reads the numbers of a vector without units, also the three turns of `rotation` in 3D.
+        if matches!(ty, "vec2" | "vec3" | "vec4" | "color") && list {
+            for &part in &node.children {
+                let found = kind(ast, part);
+                if !matches!(found, "a number" | "a value") {
+                    let help = if found == "an angle" { " Write the degrees without `deg`." } else { "" };
+                    let message = format!("'{name}' is made of plain numbers, and this is {found}.{help}");
+                    return self.error(ast.nodes[part].span, "T010", message);
+                }
+            }
         }
         let Some(text) = text else { return };
         // Without an ending it is a name of the engine's own, such as `cube`.
@@ -772,12 +820,12 @@ impl Checker<'_> {
     }
 }
 
-/// What a value of a document is, in the words Horizon has for it.
 /// Whether a [`kind`] is written with digits.
 fn is_number(kind: &str) -> bool {
     matches!(kind, "a number" | "an angle" | "a duration" | "a number of frames" | "a length")
 }
 
+/// What a value of a document is, in the words Horizon has for it.
 fn kind(ast: &Ast, id: NodeId) -> &'static str {
     let node = &ast.nodes[id];
     match node.kind {

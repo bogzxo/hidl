@@ -82,7 +82,8 @@ behaviour Glow(strength: float) { }
 
 /// What is wrong in one file of a project with a bolt, whose prefab has `parts`, and a scene with `entities`.
 fn wrong_with(parts: &str, entities: &str, line: &str, file: &str) -> Vec<String> {
-    let mut app = project(&format!("namespace Doors;\nfunc go() {{ {line} }}\n"));
+    // Only a behaviour has `prefabs`.
+    let mut app = project(&format!("namespace Doors;\nbehaviour Go {{ on ready {{ {line} }} }}\n"));
     for (path, text) in [
         ("scripts/Bolt.hor", BOLT.to_owned()),
         ("prefabs/bolt.prefab.hor", format!("prefab 2d\nentity Bolt {{ {parts} }}\n")),

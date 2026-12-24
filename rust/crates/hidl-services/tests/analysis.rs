@@ -394,6 +394,22 @@ fn the_value_of_a_key_is_not_a_type() {
 }
 
 #[test]
+fn units_are_offered_only_where_the_type_has_some() {
+    let labels = |text: &str| {
+        let caret = text.find('|').unwrap();
+        let mut analysis = Analysis::new();
+        analysis.set_file("a.hor", text.replacen('|', "", 1)).unwrap();
+        let items = analysis.completions("a.hor", Position::new(0, caret)).unwrap();
+        items.into_iter().map(|item| item.candidate.label).collect::<Vec<_>>()
+    };
+    for plain in ["behaviour Hero(jump: f32 = 560|) {}", "let a: int = 4|;", "component Health { max: int = 3|, }"] {
+        assert_eq!(labels(plain), [""; 0], "{plain}");
+    }
+    assert_eq!(labels("behaviour Door(open: angle = 90|) {}"), ["deg"]);
+    assert!(labels("let a: px = 4|;").contains(&"px".to_owned()));
+}
+
+#[test]
 fn callers_are_found_wherever_a_call_stands() {
     let mut a = Analysis::new();
     a.set_file(

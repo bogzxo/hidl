@@ -464,7 +464,7 @@ ParticleEmitter3D
   turbulence  [Field]  float
   turbulence_size  [Field]  float
   look  [Field]  choice
-  asset  [Field]  asset
+  asset  [Field]
   start_size  [Field]  float
   end_size  [Field]  float
   size_spread  [Field]  float
