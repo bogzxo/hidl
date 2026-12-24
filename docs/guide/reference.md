@@ -598,7 +598,7 @@ How the scene is rendered.
 
 | | Type | |
 | --- | --- | --- |
-| `gi` | off, sky, probes, radiance_cache | How light that bounced is worked out. |
+| `gi` | auto, off, sky, probes | How light that bounced is worked out. |
 | `exposure_bias` | float | In stops. |
 | `debug_view` | lit, clusters, triangles, lod, overdraw, normals, roughness_metallic, lighting | What the picture shows. |
 | `set_fog(density: float, height: float, falloff: float)` |  |  |
@@ -838,7 +838,7 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `sky_intensity` | float | `1` | How bright the sky is. |
 | `ambient` | color | `0x000000` | Light from everywhere, for a scene without bounced light. |
 | `ambient_intensity` | float | `10000` | In lux. The sun has 90000. |
-| `gi` | off, sky, probes, radiance_cache | `probes` | How light that bounced is worked out. |
+| `gi` | auto, off, sky, probes | `auto` | How light that bounced is worked out. `auto` leaves it to `quality`. |
 | `gi_intensity` | float | `1` | How strong bounced light is. |
 | `fog_density` | float | `0` | 0 for no fog. |
 | `fog_height` | float | `0` | Up to here the fog is as dense as `fog_density` says. |
@@ -854,15 +854,18 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `bloom` | bool | `true` | Whether bright things glow. |
 | `bloom_intensity` | float | `0.3` | How strong that glow is. |
 | `bloom_threshold` | float | `1` | How bright something has to be to glow. |
-| `detail_error` | float | `0` | How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings. |
-| `triangle_budget` | int | `0` | The triangles to draw at most. 0 leaves it to the renderer's settings. |
-| `detail_distance` | float | `0` | Metres from which on meshes get coarser with the distance. 0 leaves it to the renderer's settings. |
+| `detail_error` | float | `0` | How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to `quality`. |
+| `triangle_budget` | int | `0` | The triangles to draw at most. 0 leaves it to `quality`. |
+| `detail_distance` | float | `0` | Metres from which on meshes get coarser with the distance. 0 leaves it to `quality`. |
 | `wind_strength` | float | `0` | How strong the wind is that plants sway in, from 0 for none to 1 for a storm. |
 | `wind_direction` | angle | `0deg` | Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z. |
-| `quality` | auto, performance, balanced, quality, cinematic | `auto` | How much of the graphics card the scene may use. `pipeline3d.set_preset` goes before it, and `auto` leaves it to the engine. |
-| `ambient_occlusion` | bool | `true` | Whether corners and gaps are darker. |
+| `quality` | auto, performance, balanced, quality, cinematic | `auto` | How much of the graphics card the scene may use. `auto` takes what suits the card. The other fields go before it, and `pipeline3d.set_preset` before all of them. |
+| `shadows` | auto, performance, balanced, quality, cinematic | `auto` | Shadows as this quality has them. `auto` for that of the scene. |
+| `textures` | auto, performance, balanced, quality, cinematic | `auto` | How sharp textures are, in the same way. |
+| `grass` | auto, performance, balanced, quality, cinematic | `auto` | How much grass is drawn, in the same way. |
+| `ambient_occlusion` | auto, on, off | `auto` | Whether corners and gaps are darker. `auto` leaves it to `quality`. |
 | `antialiasing` | bool | `true` | Whether edges are smoothed. |
-| `reflections` | bool | `true` | Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. |
+| `reflections` | auto, on, off | `auto` | Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`. |
 
 ### `ReflectionProbe3D`
 
