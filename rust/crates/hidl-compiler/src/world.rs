@@ -284,6 +284,14 @@ const ASSET_KINDS: &[(&str, &[&str])] = &[
     ("material", &[".hor"]),
 ];
 
+/// The file that `asset` lies in. The engine takes one mesh of a model by its name behind a `#`, as in
+/// `room.gltf#Chair`. Any other `#` belongs to the name of a file or a folder.
+pub fn file_of(asset: &str) -> &str {
+    let is_model = |file: &str| [".glb", ".gltf", ".obj"].iter().any(|ending| file.to_ascii_lowercase().ends_with(ending));
+    let mut hashes = asset.match_indices('#').map(|(at, _)| at);
+    hashes.find(|at| is_model(&asset[..*at])).map_or(asset, |at| &asset[..at])
+}
+
 /// Checks `@color` and `@asset(kind)` on parameters and fields: the type, the kind, and that the default names
 /// a file `exists` knows.
 pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Finding> {
@@ -323,7 +331,7 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
         if path.is_empty() {
             continue;
         }
-        if !endings.iter().any(|ending| path.to_ascii_lowercase().ends_with(ending)) {
+        if !endings.iter().any(|ending| file_of(&path).to_ascii_lowercase().ends_with(ending)) {
             let message = format!("'{path}' is no {kind}. Its files end with {}.", endings.join(", "));
             findings.push(finding(span, "T010", message));
         } else if !exists(&path) {

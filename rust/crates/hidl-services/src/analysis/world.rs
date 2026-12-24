@@ -1647,6 +1647,7 @@ fn missing_values(
 /// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
 /// there are.
 fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
+    let asset = world::file_of(asset);
     let folder = queries::package_root(db, workspace, path);
     let whole = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));

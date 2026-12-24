@@ -428,6 +428,7 @@ fn asset_annotation_finds_a_missing_file() {
     let refuses = |new: &str, parts: &[&str]| project.refuses(SCRIPT, field, &format!("{field}\n    {new},"), parts);
     accepts("@asset(\"model\") mesh: text = \"assets/guard.glb\"");
     accepts("@asset(\"model\") mesh: text = \"\"");
+    accepts("@asset(\"model\") mesh: text = \"assets/guard.glb#Left hand\"");
     accepts("@asset(\"prefab\") other: text = \"prefabs/character_controller_3d.prefab.hor\"");
     accepts("@color tint: vec3 = vec3(1.0, 1.0, 1.0)");
     refuses("@asset(\"model\") mesh: text = \"assets/gard.glb\"", &["T019", "no file 'assets/gard.glb'"]);
@@ -435,6 +436,19 @@ fn asset_annotation_finds_a_missing_file() {
     refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
     refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
     refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
+}
+
+/// A model with many meshes stands in a scene as one entity for each, which names its mesh behind a `#`.
+#[test]
+fn a_scene_takes_one_mesh_out_of_a_model() {
+    let project = Project::new("parts");
+    fs::create_dir_all(project.0.join("assets/set #2")).unwrap();
+    project.write("assets/set #2/room.gltf", "");
+    let model = "asset: \"assets/models/guardian.glb\"";
+    project.accepts(HALL, model, "asset: \"assets/set #2/room.gltf\"");
+    project.accepts(HALL, model, "asset: \"assets/set #2/room.gltf#Chair (2)\"");
+    let gone = "asset: \"assets/set #2/rom.gltf#Chair (2)\"";
+    project.refuses(HALL, model, gone, &["T019", "no file 'assets/set #2/rom.gltf'", "Did you mean"]);
 }
 
 /// The names of the 3D engine are there in a 3D project only, and never in place of a script's own.
