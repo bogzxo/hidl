@@ -1051,6 +1051,8 @@ A sound with a place.
 | `rolloff` | linear, logarithmic | `linear` | How it fades between min_distance and max_distance. |
 | `fade_in` | float | `0` | Seconds a started sound takes to come up from silence. |
 | `cone_angle` | angle | `360deg` | Whole angle of the cone along -Z it is heard in. |
+| `walls` | float | `1` | How much walls between it and whoever listens muffle it, from 0 to 1. |
+| `echo` | float | `1` | How much the room around whoever listens sends it back, from 0 to 1. |
 | `play()` |  | | Starts the sound. |
 | `stop()` |  | | Stops the sound. |
 

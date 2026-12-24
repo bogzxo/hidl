@@ -501,6 +501,8 @@ AudioSource3D
   rolloff  [Field]  choice
   fade_in  [Field]  float
   cone_angle  [Field]  angle
+  walls  [Field]  float
+  echo  [Field]  float
   enabled  [Field]  bool
 
 AudioListener3D
