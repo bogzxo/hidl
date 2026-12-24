@@ -2842,7 +2842,18 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             // Which function it is depends on the instance, or where it keeps it.
             if low.mir.replacements(class, index).next().is_some() || !own && low.mir.is_base(class) {
-                return slow(low);
+                let found = low.overriding(class, &name, inst);
+                if found.is_empty() {
+                    return slow(low);
+                }
+                let wanted = matches!(low.kind(inst.result), Kind::Val(..));
+                let (miss, join) = (low.b.create_block(), low.b.create_block());
+                low.call_by_class(id, &found, (key, branch), None, wanted, miss, join);
+                low.b.switch_to_block(miss);
+                low.b.set_cold_block(miss);
+                let val = low.aside(slow);
+                low.join(&val, join);
+                return low.joined(inst, join);
             }
             // The slots are only addressable on an instance that still has
             // exactly the members its class declares.

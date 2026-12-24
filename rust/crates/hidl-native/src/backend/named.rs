@@ -81,7 +81,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 }
                 let args = &f.insts[call].args[1..];
                 let classes = 0..self.mir.classes.len() as u32;
-                let found: Vec<_> = classes.filter_map(|class| self.candidate(class, method, args, ty)).collect();
+                let found: Vec<_> = classes
+                    .filter_map(|class| self.candidate(class, method, args, ty.map(|ty| (ty, false)), true))
+                    .collect();
                 if found.is_empty() || found.len() > CANDIDATES {
                     return None;
                 }
@@ -132,7 +134,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 let wanted = ty.is_some();
                 self.exits_at(behind, |low| {
                     let hint = hints + count as u32;
-                    low.call_by_class(call, found, (key, branch), hint, wanted, miss, join);
+                    low.call_by_class(call, found, (key, branch), Some(hint), wanted, miss, join);
                 });
             }
             _ => {}
@@ -151,29 +153,56 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         Some(join)
     }
 
+    /// What compiled code calls directly for a method that `class` declares and
+    /// others override. Nothing if there are too many, or none that it can call.
+    pub(super) fn overriding(&self, class: u32, method: &str, inst: &InstData) -> Vec<Candidate> {
+        let ty = match *self.kind(inst.result) {
+            Kind::Val(Ty::Any, _) => return Vec::new(),
+            Kind::Val(ty, nullable) => Some((ty, nullable)),
+            _ => None,
+        };
+        let classes = 0..self.mir.classes.len() as u32;
+        let mut found: Vec<_> = classes
+            .filter(|&own| self.mir.is_a(own, class))
+            .filter_map(|own| self.candidate(own, method, &inst.args[1..], ty, false))
+            .collect();
+        if found.len() > CANDIDATES {
+            found.clear();
+        }
+        found
+    }
+
     /// The method of a class, if compiled code calls it directly with these
-    /// arguments and gets a plain `ty` or does not look.
-    pub(super) fn candidate(&self, class: u32, method: &str, args: &[Value], ty: Option<Ty>) -> Option<Candidate> {
+    /// arguments and gets a `ty` or does not look. An entry of a map is only
+    /// read in its place where there is a hint for its name.
+    fn candidate(
+        &self,
+        class: u32,
+        method: &str,
+        args: &[Value],
+        ty: Option<(Ty, bool)>,
+        hinted: bool,
+    ) -> Option<Candidate> {
         let methods = &self.mir.classes[class as usize].methods;
         let &(_, target) = methods.iter().find(|(name, _)| name == method)?;
         let target = self.mir.called_with(target, args.len());
         let callee = self.plan.functions.get(&target)?;
         // Anything else but the instance would have to be looked up on it.
         let own = self.plan.receivers.contains(&target);
-        let gives = ty.is_none() || callee.result == ty.map(|ty| (ty, false));
+        let gives = ty.is_none() || callee.result == ty;
         let count = self.mir.functions[target].params.len() == args.len();
         let takes = args.iter().zip(&self.mir.functions[target].params).zip(&callee.params);
         // Nothing here may refuse an argument, that is up to the helper.
         let takes = takes.into_iter().all(|((&arg, &want), &ty)| match (self.kind(arg), ty) {
-            (Kind::Val(own, false), ty) if ty.plain() => *own == ty,
+            (Kind::Val(own, false), ty) if ty != Ty::Any => *own == ty,
             (Kind::Text(_), Ty::Any) => matches!(want, MirType::Str | MirType::Dynamic),
             (Kind::Val(..) | Kind::Null, Ty::Any) => want == MirType::Dynamic,
             _ => false,
         });
         let getter = getter(&self.plan.layouts, &self.mir.functions[target])
-            .filter(|getter| getter.class == class && Some(getter.ty) == ty)
+            .filter(|getter| getter.class == class && Some((getter.ty, false)) == ty)
             // Another name each time is for the helper.
-            .filter(|getter| getter.map.is_none() || matches!(self.kind(args[0]), Kind::Text(_)));
+            .filter(|getter| getter.map.is_none() || hinted && matches!(self.kind(args[0]), Kind::Text(_)));
         let any = callee.params.contains(&Ty::Any) && getter.is_none();
         // A host with other math has a function interpreted by what is in its own code.
         let math = !callee.math || self.me.math;
@@ -187,7 +216,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         call: Inst,
         found: &[Candidate],
         (key, branch): (V, V),
-        hint: u32,
+        hint: Option<u32>,
         wanted: bool,
         miss: ClifBlock,
         join: ClifBlock,
@@ -249,7 +278,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
 
     /// Read what a small function would give, and count as if it had run.
-    fn glance(&mut self, getter: &Getter, target: FnId, slots: V, hint: u32, miss: ClifBlock, join: ClifBlock) {
+    fn glance(&mut self, getter: &Getter, target: FnId, slots: V, hint: Option<u32>, miss: ClifBlock, join: ClifBlock) {
         let after = self.steps(1).filter(|_| self.plan.steps);
         if let Some(steps) = after {
             // With what is checked behind it, as in the helper.
@@ -268,6 +297,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let foreign = self.b.ins().bxor(tag, want);
             let foreign = self.b.ins().uextend(types::I64, foreign);
             let other = self.b.ins().bor(other, foreign);
+            let hint = hint.expect("one for the name of the entry");
             (base, offset) = (self.slot_in(entry, other, hint, miss), SLOT_VALUE as i32);
         }
         let done = self.b.create_block();

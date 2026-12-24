@@ -193,6 +193,8 @@ controller was slower compiled than in the VM. Now:
 - A method at the end of a route is called directly when at most six classes
   have one of that name. Compiled code compares the class of the instance with
   each of them. An instance with a method of its own has no class there.
+  A typed call of a method that others override is made the same way, with the
+  classes that inherit from the declared one.
 - A method that only returns a field, or an entry of a map with a default for
   a missing one, is read without calling it (`getters.rs`). Its steps count.
   Maps of plain values are in the table as well, with the type that all their
