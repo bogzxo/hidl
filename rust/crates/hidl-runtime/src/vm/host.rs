@@ -31,6 +31,11 @@ impl Functions {
         self.2[at] = id;
         Some(id)
     }
+    /// None of the closures is there any more.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+        self.1.clear();
+    }
     /// Another program numbers its host functions anew.
     pub(super) fn renumber(&mut self) {
         self.2.clear();
@@ -55,11 +60,14 @@ impl Functions {
             .and_then(|id| self.of(id))
             .is_some_and(|h| heap.closure(h).is_ok())
     }
-    /// The closure of an export, if it was handed out before.
+    /// The closure of an export, if it was handed out before. It may be gone.
     fn of(&self, export: u32) -> Option<Handle<Closure>> {
-        let h = (*self.1.get(export as usize)?)?;
-        let &(_, _, id, ref root) = self.0.get(&h.key.slot)?;
-        (id == export && root.handle() == h).then_some(h)
+        *self.1.get(export as usize)?
+    }
+    /// The number of the export a host function was found to be.
+    #[inline]
+    pub(super) fn known(&self, host: u32) -> Option<u32> {
+        self.2.get(host as usize).copied().filter(|&id| id != u32::MAX)
     }
     fn note(&mut self, export: u32, h: Handle<Closure>) {
         let at = export as usize;

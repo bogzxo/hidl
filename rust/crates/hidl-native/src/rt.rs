@@ -2786,6 +2786,13 @@ fn item(vm: &Vm, v: &Value, n: i64) -> Option<Value> {
     live.then_some(item)
 }
 
+/// Arguments a host function gets without a list on the heap of the program.
+const PLAIN_ARGS: usize = 4;
+/// Whether an operand is only words, so nothing can go wrong with it.
+fn is_plain(operand: &Operand) -> bool {
+    matches!(operand, Operand::Value(ty, false) if ty.plain())
+}
+
 /// The value at the end of a route, or nothing if its words are in the buffer.
 ///
 /// # Safety
@@ -2927,6 +2934,27 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                     return Ok(None);
                 }
                 _ => {}
+            }
+        }
+        (Some((inst, Act::Host { host, args })), _) if args.len() <= PLAIN_ARGS && args.iter().all(is_plain) => {
+            let mut given = [const { Value::Null }; PLAIN_ARGS];
+            let mut from = at;
+            for (to, arg) in given.iter_mut().zip(args) {
+                *to = operand(vm, layouts, arg, &cx.words, &mut from).unwrap_or(Value::Null);
+            }
+            match vm.ask_host(*host, &given[..args.len()]) {
+                None => {}
+                Some(Ok(answer)) => {
+                    // The check is a step of its own, as below.
+                    if let Some(ty) = end
+                        && !(route.check.is_some() && spent(cx))
+                        && write_plain(&answer, ty, &mut cx.words, &mut 0)
+                    {
+                        return Ok(None);
+                    }
+                    glanced = Some(answer);
+                }
+                Some(Err(why)) => return Err(stop(vm, cx, route, *inst, why, Stop::During)),
             }
         }
         (Some((_, Act::Call { args })), &Value::Closure(h)) => {

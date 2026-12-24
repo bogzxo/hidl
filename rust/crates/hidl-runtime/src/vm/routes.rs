@@ -252,6 +252,19 @@ impl Vm {
             .ok_or(Reason::Invalid)?;
         self.effect(name).map(|_| ())
     }
+    /// [`Self::call_host_with`] for a host function that can only look at the
+    /// heap, with arguments that refer to nothing in it. Nothing if it is any
+    /// other, or if somebody has to see the call. Then nothing happened.
+    #[doc(hidden)]
+    #[inline]
+    pub fn ask_host(&self, host: u32, args: &[Value]) -> Option<std::result::Result<Value, Reason>> {
+        if self.counters.is_some() {
+            return None;
+        }
+        let export = self.hosts.known(host)?;
+        let answer = self.bindings.ask(&self.heap, export, args)?;
+        Some(answer.map_err(|(name, route, error)| Reason::Host { name, route, error }))
+    }
     /// Call a host function by its number in the program. The flag says whether
     /// it may have changed the heap.
     #[doc(hidden)]

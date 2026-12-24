@@ -366,7 +366,7 @@ impl Vm {
         self.contracts.get_mut().clear();
         self.signed = Default::default();
         self.core = None;
-        self.hosts.0.clear();
+        self.hosts.clear();
         self.heap.reset_for_task();
         self.cancel = Arc::new(AtomicBool::new(false));
     }
