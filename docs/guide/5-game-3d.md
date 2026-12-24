@@ -511,6 +511,90 @@ animator sits on `Model` here and the script on the entity above. That works:
 if nothing beside the animator has an `on_finished`, the nearest entity above
 that has one is told.
 
+A figure that walks needs a little more:
+
+```hor part=prefabs/guard.prefab.hor
+prefab 3d
+entity Guard {
+    at: (0, 0, 0),
+    CharacterBody3D body {},
+    Guard guard {},
+    entity Model {
+        NaniteMesh3D mesh {
+            asset: "models/guard.glb",
+        },
+        Animator3D animator {
+            clip: "Walk",
+            blend: "Run",
+        },
+        FootPlacement3D feet {},
+    },
+}
+```
+
+```hor part=scripts/Guard.hor
+namespace Lamps;
+
+/// Its legs go as fast as its body, and it looks at whoever comes near.
+behaviour Guard(sees: f32 = 5) for prefabs.guard {
+    expects { body: CharacterBody3D }
+
+    on fixed_tick(dt) {
+        let velocity = me.body.velocity;
+        let speed = length(vec3(velocity.x, 0, velocity.z));
+        let animator = nodes.Model.animator;
+        animator.blend_share = clamp((speed - 1.5) / 3, 0, 1);
+        animator.speed = speed / (1.5 + 3 * animator.blend_share);
+
+        for hero in world.query(player) {
+            let near = distance(hero.world_position, me.world_position) < this.sees;
+            animator.look_at("Head", hero.world_position + vec3(0, 1.6, 0), near ? 1.0 : 0.0);
+        }
+    }
+}
+```
+
+- `blend` is a second animation in step with the first, and `blend_share` how much of it there is. This walk was
+  made for 1.5 metres a second and the run for 4.5, so at 3 the guard does half of each. Both should begin with the
+  same foot.
+- `FootPlacement3D` puts each foot on the ground that is there, such as on the steps of a stair. It finds the feet by
+  their usual names, and otherwise `left` and `right` say which bones they are.
+- `look_at` turns a head, `reach` puts a hand somewhere, and `play_on` plays an animation on a part of the body, such as
+  a wave with one arm while walking.
+
+## Pointing at things
+
+Without `input.capture_mouse(true)` the pointer is free, for a game that is played from above. A ray from the camera
+through the pointer finds what is under it:
+
+```hor part=prefabs/overview.prefab.hor
+prefab 3d
+entity Overview {
+    at: (0, 12, 8),
+    rotation: (-55, 0, 0),
+    Camera3D camera {},
+    Pointing pointing {},
+}
+```
+
+```hor part=scripts/Pointing.hor
+namespace Lamps;
+
+/// Pushes the crate that somebody clicks at.
+behaviour Pointing(force: f32 = 40) for prefabs.overview {
+    on fixed_tick(dt) {
+        if !input.pressed(attack) { return; }
+        let ray = me.camera.ray(input.pointer());
+        if ray == null { return; }
+        let hit = physics3d.raycast(ray.from, ray.direction, 100, world);
+        hit?.entity?.body?.push(ray.direction * this.force, hit.point);
+    }
+}
+```
+
+`input.pointer()` counts from the middle of the picture, and 1 is its upper edge. `me.camera.project(place)` goes the
+other way: it says where in the picture a place is, such as for a name over a head.
+
 ## Steps that sound like the ground
 
 A floor with a `Ground3D` can be stone, gravel and grass in one piece. Its

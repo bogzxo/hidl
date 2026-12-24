@@ -177,6 +177,8 @@ input.pressed(|)
   quit  [Constant]
   look_x  [Constant]
   look_y  [Constant]
+  pointer_x  [Constant]
+  pointer_y  [Constant]
   sprint  [Constant]
   crouch  [Constant]
   toggle_view  [Constant]

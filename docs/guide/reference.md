@@ -21,6 +21,7 @@ project {
 | `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
 | `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
 | `look_x`, `look_y` | The mouse and the right stick, in 3D |
+| `pointer_x`, `pointer_y` | Where the pointer is, in 3D. `input.pointer()` has both |
 | `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
 | `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
 | `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |
@@ -581,6 +582,7 @@ What the player presses.
 | `down(action: action): bool` |  | Whether it is held. |
 | `held(action: action): bool` |  | Whether it is held. |
 | `pressed(action: action): bool` |  | Whether it went down in this tick. |
+| `pointer(): vec2` |  | Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse. |
 | `capture_mouse(on: bool)` |  | Locks and hides the pointer. |
 
 ### `physics3d`
@@ -638,6 +640,15 @@ What a ray or a sweep hit.
 | `normal` | vec3 | Only to read. Away from the surface, of length 1. |
 | `distance` | float | Only to read. Metres from the start. |
 | `entity` | Entity | Only to read. What was hit. |
+
+### `Ray3D`
+
+What `ray` of a `Camera3D` gives.
+
+| | Type | |
+| --- | --- | --- |
+| `from` | vec3 | Only to read. Where it begins, in the world. |
+| `direction` | vec3 | Only to read. Which way it goes, of length 1. |
 
 ### `GroundUnder`
 
@@ -699,8 +710,32 @@ Plays the animations of the model in the mesh beside it.
 | `loop` | bool | `true` | Begins again at its end. Off, it keeps the last pose and `on_finished` is called. |
 | `playing` | bool | `true` | Off, it holds the pose it has. |
 | `time` | float | | Seconds since the animation began. Setting it jumps there. |
-| `play(clip: text, fade?: float)` |  | | Starts an animation from its beginning. It takes over from the one before within `fade` seconds, or at once without it. |
+| `play(clip: text, fade?: float, in_step?: bool)` |  | | Starts an animation from its beginning. It takes over from the one before within `fade` seconds, or at once without it. With `in_step` it goes on where the one before is in its round, as from a walk to a run. |
 | `stop()` |  | | Holds the pose it has. `playing = true` goes on from there. |
+| `blend` | text | `""` | A second animation that is mixed into the first and keeps step with it, such as a run into a walk. Both should begin with the same foot. `play` empties it. |
+| `blend_share` | float | `0` | How much of `blend` there is, from 0 to 1. |
+| `root_motion` | bool | `false` | For an animation that walks away from where it began: keeps the model at its entity, and `travel` says how far it went. |
+| `travel` | vec3 | | Only to read. Metres that the animation went over the ground in the last tick, seen from its entity. Only with `root_motion`. |
+| `play_on(bone: text, clip: text, fade?: float, loop?: bool)` |  | | Plays an animation on one bone and everything that hangs on it, over what the rest does, such as a wave while walking. One that doesn't `loop` ends by itself, and `on_finished` is called. |
+| `stop_on(bone: text, fade?: float)` |  | | Ends within `fade` seconds what `play_on` began. |
+| `turn(bone: text, by: quat)` |  | | Turns a bone beside what the animation does, about the axes of the model: X to its right, Y up. It stays so until another `turn` or `release`. |
+| `look_at(bone: text, place: vec3, share?: float)` |  | | Turns a bone, such as a head, to a place in the world, as far as a neck goes. `share` is how much, up to 1. Call it again when the place moves. |
+| `reach(bone: text, place: vec3, share?: float)` |  | | Holds a bone, such as a hand, at a place in the world. The two bones above it bend for that. Call it again when the place moves. |
+| `release(bone: text)` |  | | Ends `turn`, `look_at` and `reach` of a bone, within a moment. |
+
+### `FootPlacement3D`
+
+Puts the feet of the animated model beside it on the ground that is there: each on its own step of a stair, and flat on a slope. It also takes the jerk out of the steps of a `CharacterBody3D` above it.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `left` | text | `""` | The bone of the left ankle, by its name in the file of the model. Without one it is looked for by the usual names, such as `LeftFoot` or `foot_l`. |
+| `right` | text | `""` | The bone of the right ankle. |
+| `reach` | float | `0.4` | Metres above and below its own height in which it looks for the ground. |
+| `speed` | float | `15` | How fast a foot finds its height. Half of it takes twice as long. |
+| `tilt` | float | `1` | How much a foot is laid on a slope, from 0 to 1. |
+| `layer` | layers | `all` | The layers of the colliders it stands on. |
 
 ### `BoneAttachment3D`
 
@@ -941,6 +976,8 @@ Looks along the entity's -Z.
 | `active` | bool | `true` | Whether the game is seen through it. |
 | `projection` | perspective, orthographic | `perspective` |  |
 | `height` | float | `10` | From the bottom of the view to its top, for an orthographic camera. |
+| `ray(point: vec2): Ray3D?` |  | | Where a point of the picture looks from, and which way, as for `physics3d.raycast`. `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. |
+| `project(place: vec3): vec2?` |  | | Where a place in the world is in the picture, in the same numbers. `null` behind the camera. |
 
 ### `SpringArm3D`
 

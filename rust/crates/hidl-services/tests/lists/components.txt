@@ -254,6 +254,18 @@ Animator3D
   speed  [Field]  float
   loop  [Field]  bool
   playing  [Field]  bool
+  blend  [Field]  text
+  blend_share  [Field]  float
+  root_motion  [Field]  bool
+  enabled  [Field]  bool
+
+FootPlacement3D
+  left  [Field]  text
+  right  [Field]  text
+  reach  [Field]  float
+  speed  [Field]  float
+  tilt  [Field]  float
+  layer  [Field]  layers
   enabled  [Field]  bool
 
 BoneAttachment3D
