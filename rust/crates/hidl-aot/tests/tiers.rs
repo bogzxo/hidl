@@ -30,6 +30,8 @@ mod given;
 mod guards;
 #[path = "tiers/hooks.rs"]
 mod hooks;
+#[path = "tiers/items.rs"]
+mod items;
 #[path = "tiers/known.rs"]
 mod known;
 #[path = "tiers/lists.rs"]

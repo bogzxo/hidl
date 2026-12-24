@@ -240,11 +240,12 @@ pub fn find(
     out
 }
 
-/// `map[text]`, with a text the script spells out or one without a type.
+/// `map[text]`, with a text the script spells out or one without a type, and
+/// `list[number]`.
 fn indexed(plan: &FnPlan, inst: &InstData) -> bool {
     let kind = |i: usize| &plan.kinds[inst.args[i].0 as usize];
     matches!(kind(0), Kind::Val(Ty::Any, _))
-        && matches!(kind(1), Kind::Text(_) | Kind::Val(Ty::Any, _))
+        && matches!(kind(1), Kind::Text(_) | Kind::Val(Ty::Any, _) | Kind::Val(Ty::Int, false))
 }
 fn acts(plan: &FnPlan, inst: &InstData) -> bool {
     match inst.op {

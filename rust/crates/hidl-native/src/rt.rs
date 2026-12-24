@@ -2756,6 +2756,31 @@ fn begin(
     }
 }
 
+/// How many items a list has. Nothing for what is up to the interpreter's rules.
+fn length(vm: &Vm, v: &Value) -> Option<Value> {
+    let count = match *v {
+        Value::List(h) | Value::Tuple(h) => vm.heap().list(h).ok()?.len(),
+        Value::Buffer(h) => vm.heap().buffer(h).ok()?.len(),
+        _ => return None,
+    };
+    Some(Value::Int(count as i64))
+}
+/// `v[n]` if there is such an item. Anything else, like an index past the end or
+/// an object that was freed, is up to the interpreter's rules, which name it.
+fn item(vm: &Vm, v: &Value, n: i64) -> Option<Value> {
+    let n = usize::try_from(n).ok()?;
+    let item = match *v {
+        Value::List(h) | Value::Tuple(h) => match vm.heap().list(h).ok()?.get(n)? {
+            &Value::Object(h) => Value::Object(h),
+            item => item.clone(),
+        },
+        Value::Buffer(h) => vm.heap().buffer(h).ok()?.get(n).ok()?,
+        _ => return None,
+    };
+    let live = !item.is_reference() || vm.heap().validate(&item).is_ok();
+    live.then_some(item)
+}
+
 /// The value at the end of a route, or nothing if its words are in the buffer.
 ///
 /// # Safety
@@ -2776,9 +2801,10 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         }
     };
     // The type of the value read last, if that is all there is to it.
-    let end = match (&route.act, route.check, route.result) {
-        (None, None, Some((ty, false))) if ty.plain() => Some(ty),
-        (None, Some((_, Check::Cast(to) | Check::Guard(Some(to)))), Some((ty, false)))
+    let looks = matches!(route.act, None | Some((_, Act::Index { .. } | Act::Host { .. })));
+    let end = match (looks, route.check, route.result) {
+        (true, None, Some((ty, false))) if ty.plain() => Some(ty),
+        (true, Some((_, Check::Cast(to) | Check::Guard(Some(to)))), Some((ty, false)))
             if to == ty =>
         {
             Some(ty)
@@ -2800,6 +2826,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                 Some(next) => {
                     done += 1;
                     if done == route.reads.len()
+                        && route.act.is_none()
                         && let Some(ty) = end
                         && write_plain(next, ty, &mut cx.words, &mut 0)
                     {
@@ -2825,6 +2852,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                 }
                 vm.read_slot(&v, class, slot).ok()
             }
+            (v, None) if matches!(&*read.name, "length" | "len") => length(vm, v),
             _ => None,
         };
         v = match next {
@@ -2839,8 +2867,27 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         };
     }
     let mut glanced = None;
+    let mut found = None;
     // The acts that are most often plain.
     match (&route.act, &v) {
+        (
+            Some((
+                _,
+                Act::Index {
+                    key: Operand::Value(Ty::Int, false),
+                },
+            )),
+            Value::List(_) | Value::Tuple(_) | Value::Buffer(_),
+        ) => {
+            if let Some(item) = item(vm, &v, cx.words[at] as i64) {
+                if let Some(ty) = end
+                    && write_plain(&item, ty, &mut cx.words, &mut 0)
+                {
+                    return Ok(None);
+                }
+                found = Some(item);
+            }
+        }
         (Some((inst, Act::Put { name, value, shown })), &Value::Object(h))
             if !(*shown && vm.read_only(h, name).is_some()) =>
         {
@@ -2888,7 +2935,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
         _ => {}
     }
     let mut acted = glanced.is_some();
-    if let Some(found) = glanced {
+    if let Some(found) = glanced.or(found) {
         v = found;
     } else if let Some((inst, act)) = &route.act {
         let mut args: SmallVec<[Value; 6]> = SmallVec::new();
