@@ -10,12 +10,7 @@
 //! The game has a history of its own, so nothing is recorded here and there is
 //! no way back within a tick.
 use super::*;
-use hidl_compiler::{
-    Module,
-    bytecode::{Profile, compile_debug},
-    mir::Global,
-    resolve,
-};
+use hidl_compiler::{Module, bytecode::compile_debug, mir::Global, resolve};
 use hidl_runtime::{Coroutine, Handle};
 use std::sync::atomic::AtomicU64;
 
@@ -49,6 +44,9 @@ const ALONE: [&str; 13] = [
     "hidl/provenance",
 ];
 
+/// What somebody can do who misses the variables at a fault.
+const NO_SYMBOLS: &str = "Scripts run at full speed as long as nobody wants to stop at a line, and have no variables to show then. With a breakpoint in this function they show the next time.";
+
 pub struct Guest {
     /// Its machine is an empty one, except while the adapter works with the
     /// game's.
@@ -75,14 +73,12 @@ pub struct Guest {
 }
 
 impl Guest {
-    /// `vm` needs a program with debug symbols, see [`Vm::prepare_symbols`].
-    /// `hidden` are files that nobody wants to step through.
+    /// `vm` may have a program without debug symbols. It runs as fast as without
+    /// a client then and stops at faults only, until the client
+    /// [wants more](Self::wants_symbols). `hidden` are files that nobody wants to step through.
     /// `before` is the program it had without them. What waits in there can be
     /// looked at as well, except for its variables.
     pub fn new(vm: &mut Vm, before: Option<Arc<Program>>, hidden: &[&str]) -> Result<Self> {
-        if vm.program().profile() != Profile::Debug {
-            return Err("the program has no debug symbols".into());
-        }
         let nothing = Module {
             path: "nothing.hor",
             source: "let nothing = 0;",
@@ -141,6 +137,29 @@ impl Guest {
     pub fn lets_faults_pass(&self) -> bool {
         self.is_ready() && !self.over && !self.adapter.faults
     }
+    /// Whether the program has to get its symbols, see [`Vm::prepare_symbols`],
+    /// because the client wants to stop at a line, to step or to watch a value.
+    /// `request` is what it says next, if that is not known here yet.
+    pub fn wants_symbols(&self, request: Option<&Json>) -> bool {
+        let a = &self.adapter;
+        let some = |list: &Json| list.as_array().is_some_and(|list| !list.is_empty());
+        let asks = |request: &Json| {
+            let arguments = &request["arguments"];
+            match request["command"].as_str() {
+                Some("pause") => true,
+                Some("attach" | "launch") => arguments["stopOnEntry"] == json!(true),
+                _ => some(&arguments["breakpoints"]) || some(&arguments["lines"]),
+            }
+        };
+        !self.over
+            && (self.asked.is_some()
+                || !matches!(self.mode, Run::Continue)
+                || a.stops.breaks.values().any(|list| !list.is_empty())
+                || !a.stops.watches.is_empty()
+                || !a.functions.is_empty()
+                || !a.unmet.is_empty()
+                || request.is_some_and(asks))
+    }
     /// Whether the client left.
     pub fn is_over(&self) -> bool {
         self.over
@@ -154,6 +173,10 @@ impl Guest {
         if !self.is_ready() {
             return Some(run(vm));
         }
+        if self.looks_at_faults(vm) {
+            let result = run(vm);
+            return self.returned(vm, result);
+        }
         if !self.looks {
             self.adapter.stops.previous = None;
             self.adapter.stops.seen = None;
@@ -166,6 +189,24 @@ impl Guest {
             // A program without symbols returns nothing where it fails.
             Ok(_) | Err(Trap::Suspended(_)) if runs && vm.fault().is_none() => Some(result),
             result => self.settle(vm, result),
+        }
+    }
+    /// Whether the next calls are of a program without symbols, where only
+    /// faults matter. The game may make them itself then, many at once, and
+    /// tell how they [came back](Self::returned).
+    pub fn looks_at_faults(&mut self, vm: &mut Vm) -> bool {
+        if vm.newest_program().symbols().is_some() {
+            return false;
+        }
+        self.look_away(vm);
+        vm.hold_faults(self.is_ready() && !self.over && self.adapter.faults);
+        true
+    }
+    /// The result of a call that nobody looked at. `None` if it stopped at a fault.
+    pub fn returned(&mut self, vm: &mut Vm, result: Outcome) -> Option<Outcome> {
+        match vm.fault() {
+            Some(_) if self.is_ready() => self.settle(vm, result),
+            _ => Some(result),
         }
     }
     /// Go on where the script stopped, once [`Self::may_go_on`].
@@ -219,6 +260,7 @@ impl Guest {
     /// The next calls are of the game's own affair and nothing looks at them.
     pub fn step_aside(&mut self, vm: &mut Vm) {
         self.look_away(vm);
+        vm.hold_faults(false);
     }
     /// The script that stopped will not go on, because the game went elsewhere.
     pub fn abandon(&mut self, vm: &mut Vm) {
@@ -415,6 +457,9 @@ impl Guest {
         if !arguments["source"].is_null() {
             return Err("save the script to change it in a running game".into());
         }
+        if vm.program().symbols().is_none() {
+            return Err(NO_SYMBOLS.into());
+        }
         let expression = arguments["expression"].as_str().ok_or("expression")?;
         let value = self.with(vm, |a| {
             let frame = a
@@ -439,8 +484,7 @@ impl Guest {
         messages
     }
 
-    /// The machine has another program, which needs symbols as the first one did.
-    /// `before` as for [`Self::new`].
+    /// The machine has another program. `before` as for [`Self::new`].
     pub fn relink(&mut self, vm: &mut Vm, before: Option<Arc<Program>>) {
         self.look_away(vm);
         let next = vm.program().global_names().clone();
@@ -470,8 +514,11 @@ impl Adapter {
     /// Say why there are no variables.
     fn explain(&mut self) {
         if self.vm().program().symbols().is_none() {
-            let text = "This routine began before the debugger came. Its variables show from the next time it starts.\n";
-            self.event("output", json!({"category":"console","output":text}));
+            let text = match self.vm().newest_program().symbols() {
+                Some(_) => "This routine began before the debugger came. Its variables show from the next time it starts.",
+                None => NO_SYMBOLS,
+            };
+            self.event("output", json!({"category":"console","output":format!("{text}\n")}));
         }
     }
 }
