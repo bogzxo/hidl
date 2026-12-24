@@ -12,6 +12,7 @@ fn machine(source: &str) -> Vm {
     assert_eq!(&mir::parse(&mir::print(p.mir()).unwrap()).unwrap(), p.mir());
     let mut vm = Vm::load(p).unwrap();
     hidl_std::install(&mut vm, Default::default()).unwrap();
+    vm.bindings_mut().install_math().unwrap();
     vm
 }
 fn call(vm: &mut Vm, name: &str) -> Result<Value, Trap> {
@@ -21,7 +22,7 @@ fn call(vm: &mut Vm, name: &str) -> Result<Value, Trap> {
 #[test]
 fn lanes_arithmetic_swizzles_and_bad_access() {
     let mut vm = machine(
-        "func calc()=>((vec3(1,2,3)+vec3(4,3,2))*2-vec3(0,2,4))/2;func x()=>vec2(1,-0.0).y;func swap()=>vec3(1,2,3).zyxz;func bad()=>vec2(1,2).z;",
+        "func calc()=>((vec3(1,2,3)+vec3(4,3,2))*2-vec3(0,2,4))/2;func x()=>vec2(1,-0.0).y;func swap()=>vec3(1,2,3).zyxz;func own():dynamic=>vec2(1,2);func bad()=>own().z;",
     );
     assert_eq!(call(&mut vm, "calc"), Ok(Value::Vec3([5., 4., 3.])));
     assert_eq!(
@@ -38,12 +39,12 @@ fn lanes_arithmetic_swizzles_and_bad_access() {
 fn aliases_and_rollback() {
     let mut vm = machine(
         r#"func size()=>len("🦀a")+len([1,2])+len(new {a:1});
-    func kind()=>typeof(vec2(0,2));func abs()=>math.abs(-5);
-    func pick()=>math.pick([1,2,3,4,5]);"#,
+    func kind()=>typeof(vec2(0,2));func whole()=>abs(-5);
+    func pick()=>random.pick([1,2,3,4,5]);"#,
     );
     assert_eq!(call(&mut vm, "size"), Ok(Value::Int(5)));
     assert_eq!(call(&mut vm, "kind"), Ok(Value::Text("vec2".into())));
-    assert_eq!(call(&mut vm, "abs"), Ok(Value::Int(5)));
+    assert_eq!(call(&mut vm, "whole"), Ok(Value::Int(5)));
     vm.heap_mut().seed_random(54);
     let s = vm.heap().snapshot();
     let series = |vm: &mut Vm| {

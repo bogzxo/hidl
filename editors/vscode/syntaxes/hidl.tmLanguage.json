@@ -128,7 +128,7 @@
         },
         {
           "name": "storage.modifier.hidl",
-          "match": "\\b(open|abstract|override|public|internal|private)\\b"
+          "match": "\\b(open|abstract|override|static|public|internal|private)\\b"
         },
         {
           "name": "keyword.operator.word.hidl",

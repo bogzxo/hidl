@@ -322,3 +322,59 @@ func main(): int {
     assert_eq!(write["newValue"], "1", "{write}");
     assert!(write["previousStep"].is_null(), "{write}");
 }
+
+#[test]
+fn the_debugger_shows_what_is_worked_out() {
+    let source = "class Box { public: var side: int = 3; area: int => side * side; twice(n: int): int => n * 2; }
+struct Size { side: int, area: int => {
+  let two = 2;
+  return side * two;
+}; }
+func look(size: Size): int {
+  let box = Box();
+  let done = box.area + size.area;
+  return done;
+}
+extend Box { func more(): int {
+  let sum = this.area + 1;
+  return sum;
+} }
+func main(): int { return look(Size { side: 5 }) + Box().more(); }
+"
+    .replace("twice(n", "func twice(n");
+    let mut s = Session::launch(&source, &[3, 8, 12]);
+    s.stopped();
+    let shown = ["box.side", "box.area", "size.area", "box.area + size.area * 2", "box.twice(4)"].map(|asked| s.evaluate(asked));
+    assert_eq!(shown, ["3", "9", "10", "29", "8"]);
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(s.line(), 3);
+    assert_eq!(["side", "area", "Box().side", "Size { side: 1 }.area"].map(|asked| s.evaluate(asked)), ["5", "10", "3", "2"]);
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(["area", "this.area", "twice(area)"].map(|asked| s.evaluate(asked)), ["9", "9", "18"]);
+}
+
+#[test]
+fn the_debugger_knows_what_belongs_to_a_class() {
+    let source = "class Hero { public: static let most: int = 3; static var made: int = 0; var hp: int = 5;
+  static func make(by: int): Hero {
+    made += by;
+    return Hero();
+  }
+  func all(): int {
+    let sum = hp + most;
+    return sum + made;
+  }
+}
+func main(): int { let hero = Hero.make(2); return hero.all(); }
+";
+    let mut s = Session::launch(source, &[4, 8]);
+    s.stopped();
+    assert_eq!(s.line(), 4);
+    let asked = ["made", "Hero.made", "Hero.most + by", "make(1).hp", "most"];
+    assert_eq!(asked.map(|asked| s.evaluate(asked)), ["2", "2", "5", "5", "3"]);
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(["made + sum", "most", "Hero.made", "hp"].map(|asked| s.evaluate(asked)), ["10", "3", "2", "5"]);
+}

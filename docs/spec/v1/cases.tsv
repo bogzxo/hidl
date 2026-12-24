@@ -9,6 +9,13 @@ syntax.md	Characters and words	bad_escape	script	lex	L003	\q	-	@
 syntax.md	Characters and words	old_directive	script	lex	L001	#	-	@
 types.md	Literals that depend on their place	units	script	pass	-	-	equal=bool:true|measures=sequence:12px,50%,2em,10pt,90deg,12fr,0.2ms,1s	@
 types.md	Literals that depend on their place	unit_mix	script	check	T004	12fr + 1s	-	@
+types.md	Literals that depend on their place	unit_kept	script	pass	-	-	angle=bool:true|time=bool:true|between=bool:true|sine=float:1.0|late=float:1.0	let angle = max(10deg, 20deg) == 20deg; let time = max(250ms, 1s) == 1s && min(1s, 250ms) == 250ms; let between = clamp(9fr, 1fr, 4fr) == 4fr && lerp(0deg, 90deg, 0.5) == 45deg && abs(-3px) == 3px; let sine = sin(max(10deg, 90deg)); let turn: dynamic = -90deg; let late = sin(abs(turn));
+types.md	Literals that depend on their place	unit_lost	script	check	T004	max(10deg, 20)	-	let mixed = max(10deg, 20);
+types.md	Literals that depend on their place	unit_unwanted	script	check	T010	250ms	says=Expected angle or number of radians, found duration	let x = sin(250ms);
+types.md	Literals that depend on their place	angle_plain	script	check	T010	90	says=Write `90deg`.	let turn: angle = 90;
+types.md	Literals that depend on their place	angle_counted	script	check	T010	n@62	says=Multiply it by `1deg`	func turned(n: float): quat => quat.axis_angle(vec3(0, 1, 0), n);
+types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide it by `1deg`	let x: f32 = atan2(1.0, 2.0);
+types.md	Literals that depend on their place	unit_by_unit	script	pass	-	-	angles=float:4|times=float:6|frames=float:1.5|lengths=float:2.5	let angles = 90deg / 22.5deg; let times = 3s / 500ms; let frames = 6fr / 4fr; let lengths = 10px / 4px;
 types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says=Invalid segment '0'	@
 types.md	Making values	moves	strict	pass	-	-	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
 types.md	Making values	settings	script	pass	-	-	effective.contrast=int:3|effective.owner=text:dev	@
@@ -52,6 +59,29 @@ types.md	Declarations	struct_private	script	parse	P004	private	says=Everybody se
 types.md	Declarations	struct_same_name	script	resolve	R003	x@24	-	struct P { x: int, func x(): int => 1; }
 types.md	Declarations	struct_default_calls	script	check	T010	twice@28	-	struct P { x: int, y: int = twice(), func twice(): int => x * 2; } let p = P { x: 1 };
 types.md	Declarations	struct_assign	script	check	T010	x = 3;@30	says=this with	struct P { x: int, func a() { x = 3; } } func f(p: P) { p.a(); }
+types.md	Declarations	case_alone	script	pass	-	-	a=int:1|b=bool:true|c=int:1|d=int:2	enum Kind { food, home } func of(word: text): Kind => match word { "food" => food, _ => home }; func n(kind: Kind): int => kind == food ? 1 : 2; let a = n(of("food")); let b = of("x") == home; let c = n(try of("food") else home); let none: Kind? = null; func or_home(kind: Kind?): Kind => kind ?? home; let d = n(or_home(none));
+types.md	Declarations	case_of_nothing	script	check	T010	food@81	says=Write `Kind.food`.	enum Kind { food, home } func k(kind: Kind): int => 1; let first = 1; let all = [food];
+types.md	Declarations	with_after_null	strict	pass	-	-	a=int:3|b=int:0	struct Item { price: int } func find(price: int): Item? => price > 0 ? Item { price: price } : null; func more(price: int): int { let found = find(price); if found == null { return 0; } let two = found with { price: price + 1 }; two.price } let a = more(2); let b = more(0);
+types.md	Declarations	computed	strict	pass	-	-	a=int:12|b=int:15|c=text:big|d=int:30	struct R { w: int, h: int, area: int => w * h; } open class A { public: var r = R { w: 3, h: 4 }; open area: int => r.area; name: text => { if area > 10 { return "big"; } return "small"; }; } class B: A { public: override area: int => base.area * 2; } let one = A(); let a = one.area; let changed = change(one); func change(it: A): int { it.r = R { w: 3, h: 5 }; return it.area; } let b = one.area; let c = one.name; func made(it: A): int { it.r = R { w: 3, h: 5 }; return it.area; } let d = made(B());
+types.md	Declarations	computed_dynamic	script	pass	-	-	a=int:2|b=int:9|c=int:4	struct A { n: int, go: int => n + 1; } struct B { go: int => 9; } class C { public: go => 4; } let all: list<dynamic> = [A { n: 1 }, B { }, C()]; let a = all[0].go; let b = all[1].go; let c = all[2].go;
+types.md	Declarations	computed_set	script	check	T010	x = 2;	says=can't be set	class A { x: int => 1; func f() { x = 2; } }
+types.md	Declarations	computed_called	script	check	T010	a.x()	says=Leave out the brackets	struct A { n: int, x: int => n; } func f(a: A): int => a.x();
+types.md	Declarations	computed_closed	script	check	T010	x@60	says=open x	open class A { public: x: int => 1; } class B: A { override x: int => 2; }
+types.md	Declarations	computed_or_function	script	check	T010	x@80	says=func x	open class A { public: open func x(): int => 1; } class B: A { public: override x: int => 2; }
+types.md	Declarations	computed_waits	script	check	T010	await 1fr	says=can't wait	class A { x: int => { await 1fr; return 1; }; }
+types.md	Declarations	computed_type	script	check	T010	"a"	-	class A { x: int => "a"; }
+types.md	Declarations	interface_reads	script	check	T010	n@50	says=n => …	interface N { n: int; } class A: N { public: func n(): int => 1; }
+types.md	Declarations	static	strict	pass	-	-	a=int:3|b=int:2|c=int:7|d=int:9|e=int:2	class A { public: static let most: int = 3; static var made: int = 0; static func make(): A { made += 1; return A(); } static func more(n: int, by: int = most): int => n + by; func all(): int => most * 3; } let a = A.most; let one = A.make(); let two = A.make(); let b = A.made; let c = A.more(4); let d = two.all(); let e = A.more(1, by: 1);
+types.md	Declarations	static_object	script	check	T010	most@64	says=Write `A.most`	class A { public: static let most = 3; } func f(a: A): int => a.most;
+types.md	Declarations	static_no_object	script	resolve	R001	hp@54	-	class A { public: var hp = 3; static func f(): int => hp; }
+types.md	Declarations	static_no_this	script	resolve	R001	this	-	class A { public: var hp = 3; static func f(): int => this.hp; }
+types.md	Declarations	static_instance	script	resolve	R001	hp@42	-	class A { public: var hp = 3; } let n = A.hp;
+types.md	Declarations	static_above	script	resolve	R001	n@77	-	open class A { public: static let n = 3; } class B: A { } func f(): int => B.n;
+types.md	Declarations	static_early	script	resolve	R004	n@10	-	let a = A.n; class A { public: static let n = 3; }
+types.md	Declarations	static_twice	script	resolve	R003	n@40	-	class A { static let n = 3; static func n() { } }
+types.md	Declarations	static_place	script	check	T010	f@31	says=Only a class or a behaviour	struct P { x: int, static func f(): int => 1; }
+types.md	Declarations	static_what	script	check	T010	n@17	says=a function, a `let`	class A { static n: int = 1; }
+types.md	Declarations	static_worker	script	check	C004	n@69	-	class A { public: static var n: int = 1; } thread func f(): int => A.n;
 evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
 evaluation.md	Names, control and calls	shared_capture	script	pass	-	-	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
 evaluation.md	Names, control and calls	nested_capture	script	pass	-	-	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);
@@ -81,12 +111,20 @@ evaluation.md	Numbers	late_value	script	trap	V002	any.small(half)	entry=init|exp
 evaluation.md	Numbers	late_field	script	pass	-	-	small=f32:16777216.0|wide=float:3.0|sum=f32:0.75	class Gauge { var small: f32 = 0.0; var wide: float = 0.0; var rows: list<f32> = [0.5]; } let gauge = Gauge(); let any: dynamic = gauge; func fill(): f32 { any.small = 16777217; any.wide = 3; let rows: dynamic = gauge.rows; rows.push(-1); rows[0] = 1.75; gauge.rows[0] + gauge.rows[1] } let sum = fill(); let small = gauge.small; let wide = gauge.wide;
 evaluation.md	Numbers	late_misfit	script	trap	V002	any.small = half;	entry=init|expected=f32|actual=float	class Gauge { var small: f32 = 0.0; } let any: dynamic = Gauge(); let half = 1.0 / 2.0; let done = true; func fill(): bool { any.small = half; true } let filled = fill();
 evaluation.md	Numbers	float_to_int	script	check	T010	x@61	says=Write `as int`	func whole(n: int): int => n; func f(x: float): int => whole(x);
-evaluation.md	Numbers	float_to_f32	script	check	T010	math.sin(x)	says=Write `as f32`	func f(x: f32) { let y: f32 = math.sin(x); }
+evaluation.md	Numbers	float_to_f32	script	check	T010	math.exp(x)	says=Write `as f32`	func f(x: f32) { let y: f32 = math.exp(x); }
 evaluation.md	Numbers	late_float_to_int	script	trap	V002	n@96	entry=init|expected=int|actual=float	func whole(n: int): int => n; func any(): dynamic => 2.5; let n: dynamic = any(); let x = whole(n);
-evaluation.md	Numbers	text_into_library	script	check	T010	"a"	says=Expected float, found text	let x = math.sin("a");
-evaluation.md	Numbers	too_many_for_library	script	check	T010	math.sin(1, 2)	says=another number of values	let x = math.sin(1, 2);
+evaluation.md	Numbers	text_into_library	script	check	T010	"a"	says=Expected float, found text	let x = math.exp("a");
+evaluation.md	Numbers	too_many_for_library	script	check	T010	math.exp(1, 2)	says=another number of values	let x = math.exp(1, 2);
 evaluation.md	Numbers	text_as_number	script	check	T010	"a"	says=Expected number, found text	let x = sqrt("a");
-evaluation.md	Numbers	float_as_index	script	check	T010	math.floor(x)	says=Write `as int`	func f(l: list<int>, x: float): int => l[math.floor(x)];
+evaluation.md	Numbers	float_as_index	script	check	T010	floor(x)	says=Write `as int`	func f(l: list<int>, x: float): int => l[floor(x)];
+evaluation.md	Numbers	math_keeps_type	script	pass	-	-	long=float:0.1|short=f32:0.5|whole=int:3|both=float:0.2|root=float:1.4142135623730951|written=f32:0.25	let x = 0.1; let y: f32 = 0.5; let n = 3; let long = max(x, 0.0); let short = min(y, 1); let whole = clamp(n, 0, 9); let z: float = 0.2; let both = min(y, z); let root = sqrt(2); let written = lerp(0.0, y, 0.5);
+evaluation.md	Numbers	math_of_both_floats	script	pass	-	-	most=float:0.1|held=float:0.1|part=float:0.30000000000000004	func larger(x: f64, y: f32): float => max(y, x); func within(x: f64, y: f32): float => clamp(x, y, 0.1); func between(x: f32, y: f64): float => lerp(x, y, 1.0); let most = larger(0.1, 0.0); let held = within(5.0, 0.0); let part = between(1.0, 0.1 + 0.2);
+evaluation.md	Numbers	pi	script	pass	-	-	turn=float:6.283185307179586|short=f32:3.1415927|half=float:1.0|own=int:3	let turn = 2 * pi; let short: f32 = pi; let half = sin(pi / 2); func inside(): int { let pi = 3; pi } let own = inside();
+evaluation.md	Numbers	pi_in_math	script	check	P007	math.pi	says=Write `pi`, without	let x = math.pi;
+evaluation.md	Numbers	sine_in_math	script	check	P007	math.sin	says=Write `sin(…)`, without	let x = math.sin(1.0);
+evaluation.md	Numbers	pow_alone	script	resolve	R001	pow	says=Unknown name 'pow'|suggest=math.pow	let x = pow(2.0, 3.0);
+evaluation.md	Numbers	asin_in_math	script	check	P007	math.asin	says=Write `asin(…)`, without	let x = math.asin(1.0);
+evaluation.md	Numbers	angles_found	script	pass	-	-	up=deg:90|half=deg:45|least=deg:-90|most=deg:180	let y: f32 = 1.0; let up = atan2(y, 0); let half = atan(1); let least = asin(-1.0); let most = acos(-1.0);
 evaluation.md	Numbers	late_into_float	script	pass	-	-	whole=float:2.0|late=float:2.0|short=float:0.25|last=float:4.0	func half(x: float): float => x * 0.5; let n = 4; let raw: dynamic = 4; let small: f32 = 0.5; let any: dynamic = half; let whole = half(n); let late = half(raw); let short = any(small); let kept: list<float> = [n, raw]; let last = kept[1];
 evaluation.md	Operators and values	paths	script	pass	-	-	sum([1,4,5,8])=int:9|keys=sequence:b,a	@
 evaluation.md	Operators and values	pipeline	script	pass	-	-	labels.length=int:2|labels[0].caption=text:[A]|labels[1].caption=text:[B]	@
@@ -99,6 +137,10 @@ evaluation.md	Operators and values	object_order	script	pass	-	-	seen=sequence:z,
 evaluation.md	Operators and values	text_scalars	script	pass	-	-	glyph=text:🦀|same=bool:false|ordered=bool:true|joined=text:雪🦀	let word: dynamic = "雪🦀"; let glyph: text = word[1]; let same = "é" == "é"; let ordered = "雪" < "🦀"; let joined = "雪" + glyph;
 evaluation.md	Operators and values	letters	script	pass	-	-	seen=sequence:0,a,1,é,2,🦀	let seen: list<text> = []; for (i, c in "aé🦀") { seen.push($"{i}"); seen.push(c); }
 evaluation.md	Operators and values	against	script	pass	-	-	back=bool:true	let v = vec3(1.0, -2.0, 0.5); let back = -v == vec3(-1.0, 2.0, -0.5);
+evaluation.md	Operators and values	in	strict	pass	-	-	a=bool:true|b=bool:false|c=bool:true|d=bool:true|e=bool:false|f=bool:true	let xs: list<int> = [1, 2]; let m: map<text, int> = { "k": 1 }; let a = 2 in xs; let b = !(1 in xs); let c = "k" in m; let d = "el" in "hello"; let e = 4 in 1..4; let f = 1.5 in 1..4;
+evaluation.md	Operators and values	in_never	checked	check	T010	"a"	says=never in a list<int>	let xs: list<int> = [1]; let a = "a" in xs;
+evaluation.md	Operators and values	in_null	script	trap	V004	1 in all	entry=init|member=in	let all: dynamic = null; let a = 1 in all;
+evaluation.md	Operators and values	in_number	checked	check	T010	n@29	says=looks into	func f(n: int): bool => 1 in n;
 evaluation.md	Waiting and faults	await	effects	pass	-	-	later()=sequence:1,offline|wait.frames=int:40|effects=sequence:wait,fetch_text	@
 evaluation.md	Waiting and faults	div_zero	script	trap	V001	a / b	entry=init|operands=8,0	@
 evaluation.md	Waiting and faults	remainder_zero	script	trap	V001	x % y	entry=init|operands=4,0	@

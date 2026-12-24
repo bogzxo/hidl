@@ -160,6 +160,11 @@ const WORDS: &[Word] = &[
         "Whether an object is one of a class. Inside of `if animal is Dog { }` the name is a `Dog`.",
     ),
     (
+        "in",
+        &[Place::After],
+        "Whether a list has this item, a map this key, a text this part or a range this number, as in `\"Ann\" in ages`.",
+    ),
+    (
         "with",
         &[Place::After],
         "A copy with some fields changed, as in `item with { worth: 2 }`.",
@@ -168,6 +173,12 @@ const WORDS: &[Word] = &[
         "within",
         &[Place::After],
         "How long `await` waits at most, as in `await task within 30fr`.",
+    ),
+    (
+        "static",
+        MEMBERS,
+        "It belongs to the class itself and not to each object, as in `static func make(): Hero`, which others call as \
+         `Hero.make()`.",
     ),
     (
         "override",

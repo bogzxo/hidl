@@ -35,6 +35,14 @@ const HIT: &[Member] = &[
     read_only("entity", "Entity", "What was hit."),
 ];
 
+const CONTACT: &[Member] = &[
+    read_only("entity", "Entity", "The other one. `null` if they let go because it left the game."),
+    read_only("began", "bool", "Whether they touch from now on. Off when they let go."),
+    read_only("sensor", "bool", "Whether one of the two only notices the other."),
+    read_only("point", "vec3", "Where they touch, in the world."),
+    read_only("normal", "vec3", "Away from the other one, of length 1."),
+];
+
 const PHYSICS: &[Member] = &[
     method(
         "raycast",
@@ -706,12 +714,13 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "",
         },
         Shape { name: "Hit3D", members: HIT, doc: "What a ray or a sweep hit." },
+        Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
     ],
     types: &[],
     calls: &[
         method(
             "on_contact",
-            &[param("contact", "dynamic")],
+            &[param("contact", "Contact3D")],
             "void",
             "Called when something touches the entity and when it lets go. The contact has `entity`, the other one, \
              `began`, `sensor`, `point` and `normal`.",

@@ -327,7 +327,13 @@ impl Module {
             Type::Mat4 => "mat4".into(),
             Type::Dynamic => "dynamic".into(),
             Type::Motion => "motion".into(),
-            Type::Measure(unit) => unit.suffix().into(),
+            Type::Measure(unit) => match unit {
+                Unit::Deg => "angle".into(),
+                Unit::Frames => "frames".into(),
+                Unit::Percent => "percent".into(),
+                unit if unit.time() => "duration".into(),
+                _ => "length".into(),
+            },
             Type::Class(id) => self.classes[id as usize].name.clone(),
             Type::Enum(id) => self.enums[id as usize].name.clone(),
             Type::Record(id) => {
@@ -676,6 +682,9 @@ pub enum Op {
     IsA(u32),
     /// Whether a value is this struct.
     IsRecord(u32),
+    /// Whether the first value is an item of the second one, a list, or a key of it, a map or an object, or a part of
+    /// it, a text.
+    In,
     IsNull,
     Format,
     Function(FnId),
@@ -859,7 +868,7 @@ impl Op {
                 E::READ | E::WRITE | E::CALL | E::TRAP
             }
             Self::BufLen | Self::ListLen | Self::VariantTagEq { .. } => E::READ,
-            Self::IsA(_) | Self::IsRecord(_) => E::READ | E::TRAP,
+            Self::IsA(_) | Self::IsRecord(_) | Self::In => E::READ | E::TRAP,
             Self::ListGet { .. } => E::READ | E::TRAP,
             Self::ListNew
             | Self::ListSet { .. }

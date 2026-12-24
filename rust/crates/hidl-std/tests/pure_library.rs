@@ -12,15 +12,14 @@ use hidl_std::{Capabilities, Capability, install};
 const PURE: &[(&str, &str)] = &[
     (
         "math",
-        "sin cos tan asin acos atan exp exp2 log log2 log10 sqrt cbrt floor ceil round \
-         trunc abs pick atan2 pow hypot",
+        "exp exp2 log log2 log10 cbrt trunc pow hypot",
     ),
     ("random", "int float pick seed bits unit"),
     ("value", "len typeof"),
     ("format", "render"),
-    ("text", "length trim upper lower contains slice starts_with ends_with replace index_of int float split join"),
-    ("list", "slice concat reverse contains index_of sort"),
-    ("map", "keys values contains with without"),
+    ("text", "length trim upper lower slice starts_with ends_with replace index_of int float split join"),
+    ("list", "slice concat reverse index_of sort"),
+    ("map", "keys values with without"),
     ("color", "from_hex oklch to_oklch lighter darker gradient"),
     ("hidl", "parse stringify"),
     ("", "print println"),
@@ -66,7 +65,7 @@ fn the_pure_library_has_exactly_these_exports() {
         .collect();
     let exports: Vec<_> = named().collect();
     assert_eq!(exports, expected);
-    assert_eq!(exports.len(), 129);
+    assert_eq!(exports.len(), 113);
 }
 
 /// The catalogue is what editors show. It lists the rest only where it exists.
@@ -96,9 +95,9 @@ fn a_script_runs_on_the_pure_library() {
     let source = r#"
         func main(): text {
             println("score {7}");
-            log.warn(math.sqrt(16.0));
-            let turned = quat.axis_angle(vec3(0.0, 1.0, 0.0), 90.0) * vec3(0.0, 0.0, -1.0);
-            let saved = json.parse(json.stringify({ x: math.round(turned.x), tags: ["a"] }));
+            log.warn(math.cbrt(64.0));
+            let turned = quat.axis_angle(vec3(0.0, 1.0, 0.0), 90deg) * vec3(0.0, 0.0, -1.0);
+            let saved = json.parse(json.stringify({ x: math.trunc(turned.x * 1.5), tags: ["a"] }));
             let packed = archive.read_zip(archive.create_zip({ "a.txt": hor.encode(saved) }));
             compress.to_text(packed["a.txt"]) + path.stem("maps/one.hor")
         }

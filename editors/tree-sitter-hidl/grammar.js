@@ -80,7 +80,7 @@ module.exports = grammar({
     project_block: ($) => seq("project", $.object_body),
 
     visibility: ($) => choice("public", "internal", "private"),
-    class_modifier: ($) => choice("open", "abstract", "override"),
+    class_modifier: ($) => choice("open", "abstract", "override", "static"),
 
     struct_decl: ($) =>
       seq(
@@ -89,7 +89,7 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.type_params),
         "{",
-        repeat(choice(seq($.struct_field, optional(",")), $.function_decl)),
+        repeat(choice(seq($.struct_field, optional(",")), $.function_decl, $.computed_member)),
         optional("..."),
         "}"
       ),
@@ -184,6 +184,7 @@ module.exports = grammar({
     binding_decl: ($) =>
       seq(
         optional($.visibility),
+        optional("static"),
         choice("let", "var", "const"),
         field("name", $.identifier),
         optional(seq(":", $.type_ref)),
@@ -192,7 +193,14 @@ module.exports = grammar({
       ),
 
     computed_member: ($) =>
-      seq(field("name", $.identifier), "=>", $.expression, optional(choice(",", ";"))),
+      seq(
+        repeat($.class_modifier),
+        field("name", $.identifier),
+        optional(seq(":", $.type_ref)),
+        "=>",
+        choice($.block, $.expression),
+        optional(choice(",", ";"))
+      ),
 
     component_decl: ($) =>
       seq(
@@ -335,7 +343,7 @@ module.exports = grammar({
           $.expression,
           choice(
             "=", "+=", "-=", "*=", "/=",
-            "||", "&&", "==", "!=", "<", "<=", ">", ">=",
+            "||", "&&", "==", "!=", "<", "<=", ">", ">=", "in",
             "..", "??", "+", "-", "*", "/", "%", "as", "is", "with"
           ),
           $.expression

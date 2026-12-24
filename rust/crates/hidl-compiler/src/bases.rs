@@ -155,7 +155,7 @@ pub(crate) fn members<'a>(files: &'a [File<'_>], of: Place) -> Vec<Member<'a>> {
         let member = &f.ast.nodes[child];
         match member.kind {
             N::Access => visibility = access(f, child),
-            N::Field | N::Let | N::Var | N::Const | N::Function | N::Event | N::Computed => {
+            N::Field | N::Let | N::Var | N::Const | N::Function | N::Event => {
                 let name = text(&f.ast, member.name);
                 if !name.is_empty() && text(&f.ast, member.operator) != "on" {
                     found.push(Member { of, node: child, name, visibility });
@@ -242,7 +242,7 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
         let name = member.name;
         if declared.kind != N::Function {
             if let Some(word) = ["open", "abstract", "override"].into_iter().find(|w| word(w)) {
-                found.push(at.error("T010", format!("Only a function can be replaced. Leave out `{word}`.")));
+                found.push(at.error("T010", format!("Only a function can be replaced, or a member that is worked out with `=>`. Leave out `{word}`.")));
             }
             if let Some(before) = from.get(name) {
                 let message = format!("{} has '{name}' already. Give this one another name.", self::name(files, before.of));
@@ -278,6 +278,24 @@ pub(crate) fn mistakes(files: &[File<'_>], class: Place) -> Vec<Diagnostic> {
             error.related.push(Site { file: before.of.0, span });
             found.push(error);
         }
+    }
+    // Whether it is read or called is seen where somebody does it, so it has to be the same in both.
+    for (place, wanted) in asked(files, class) {
+        let own = own.iter().find(|member| member.name == wanted.name);
+        let Some(has) = own.or_else(|| from.get(wanted.name)) else { continue };
+        let (asks, is) = (node(files, (wanted.of.0, wanted.node)), node(files, (has.of.0, has.node)));
+        let (name, base) = (wanted.name, self::name(files, place));
+        let message = match (asks.kind, is.kind) {
+            (N::Function, N::Function) if is.is_computed(files[has.of.0].ast.source()) => {
+                format!("{base} asks for a function '{name}', and this one is read without brackets. Write `func {name}(…)`.")
+            }
+            (N::Field, N::Function) if !is.is_computed(files[has.of.0].ast.source()) => {
+                format!("{base} asks for a '{name}' to read, and this is a function. Write `{name} => …`.")
+            }
+            _ => continue,
+        };
+        let at = if own.is_some() { is.name } else { ast.nodes[class.1].name };
+        found.push(site(at.unwrap_or_default()).error("T010", message));
     }
     if !is_abstract {
         let has = |name: &str| {
@@ -339,6 +357,21 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
     let (name, base) = (before.name, self::name(files, before.of));
     if was.kind != N::Function {
         return Some(format!("{base} has '{name}' already. Give this one another name."));
+    }
+    // With brackets it is called, and without them it is worked out.
+    let computed = was.is_computed(old.source());
+    if computed != is.is_computed(new.source()) {
+        let form = if computed { format!("{name} => …") } else { format!("func {name}(…)") };
+        return Some(format!("{base} has '{name}' already, as `{form}`. Write it like that here, or give this one another name."));
+    }
+    if computed && !["open", "override"].iter().any(|word| has_word(old, was, word)) {
+        return Some(format!(
+            "{base} has '{name}' already. Give this one another name, or write `open {name}` in {base} and \
+             `override {name}` here to replace it."
+        ));
+    }
+    if computed && !has_word(new, is, "override") {
+        return Some(format!("{base} has '{name}' already. Write `override {name}` to replace it."));
     }
     if !["open", "abstract", "override"].iter().any(|word| has_word(old, was, word)) {
         return Some(format!(

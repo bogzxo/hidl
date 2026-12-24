@@ -48,7 +48,8 @@ impl Value {
     }
 }
 
-fn from_float(u: Unit, x: f64) -> Result<Value> {
+pub(crate) fn from_float(u: Unit, x: f64) -> Result<Value> {
+    let x = crate::canonical_f64(x);
     Ok(match u {
         Unit::Px => Value::Px(x),
         Unit::Pt => Value::Pt(x),
@@ -142,6 +143,9 @@ impl Vm {
         }
         if left == Some(Unit::Frames) || right == Some(Unit::Frames) {
             let (x, y) = match (a, b) {
+                (Value::Frames(x), Value::Frames(y)) if op == Div => {
+                    return math::binary(op, &Value::F64(*x as f64), &Value::F64(*y as f64), 0);
+                }
                 (Value::Frames(x), Value::Frames(y))
                     if op.comparison() || matches!(op, Add | Sub) =>
                 {
@@ -158,8 +162,8 @@ impl Vm {
         }
         let u = left.or(right).ok_or(Reason::Invalid)?;
         let (x, y) = match (left, right) {
-            (Some(l), Some(r)) if op.comparison() || matches!(op, Add | Sub) => {
-                let target = if op.comparison() && l != r {
+            (Some(l), Some(r)) if op.comparison() || matches!(op, Add | Sub | Div) => {
+                let target = if (op.comparison() || op == Div) && l != r {
                     if l.time() { Unit::Ms } else { Unit::Px }
                 } else {
                     l
@@ -173,8 +177,9 @@ impl Vm {
             (None, Some(_)) if op == Mul => (a.magnitude()?, b.magnitude()?),
             _ => return Err(Reason::Invalid),
         };
+        let ratio = left.is_some() && right.is_some() && op == Div;
         match math::binary(op, &Value::F64(x), &Value::F64(y), 0)? {
-            Value::F64(n) => from_float(u, n),
+            Value::F64(n) if !ratio => from_float(u, n),
             v => Ok(v),
         }
     }

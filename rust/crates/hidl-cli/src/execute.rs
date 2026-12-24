@@ -152,7 +152,9 @@ pub(crate) fn link_program(
         return Err(format!("{location} R001 unknown entry function"));
     }
     if manifest.is_some() && matches!(mode, "run" | "debug") && entry.is_none() {
-        return Err(format!("{root} missing entry reference"));
+        let namespace = manifest.map_or("Shop.Main".into(), |m| format!("{}.Main", m.name));
+        let root = crate::terminal::shown(root);
+        return Err(format!("{root} doesn't say where to begin. Write `entry: {namespace}.main,` into it, for a function `main`"));
     }
     Ok(Launch {
         program,
@@ -281,8 +283,8 @@ pub(crate) fn format_fault(program: &Program, f: &hidl_runtime::Fault) -> String
     {
         let (_, col) = super::line_col(&file.text, f.site.span.start);
         let mut message = format!(
-            "{}:{}:{col}: {} {}",
-            file.path,
+            "{}:{}:{col}: error[{}]: {}",
+            crate::terminal::shown(&file.path),
             f.line,
             f.reason.code(),
             hidl_debug::describe_reason(&f.reason)
@@ -294,7 +296,7 @@ pub(crate) fn format_fault(program: &Program, f: &hidl_runtime::Fault) -> String
         message
     } else {
         format!(
-            "{} {}",
+            "error[{}]: {}",
             f.reason.code(),
             hidl_debug::describe_reason(&f.reason)
         )
@@ -378,6 +380,7 @@ fn call(
 ) -> Result<Value, String> {
     let args = arguments(vm, id, args)?;
     let result = match id {
+        Some(id) if !real => vm.call_alone(id, &args),
         Some(id) => vm.call(id, &args),
         None => vm.initialize(),
     };
@@ -541,19 +544,18 @@ pub(crate) fn dispatch(
                 .map_err(|e| e.to_string())?;
             Ok(0)
         }
-        "check" => {
-            println!("Checked {} modules", res.files.len());
-            Ok(0)
-        }
         "test" => {
             if tests.is_empty() {
-                return Err(format!("{root} no test_* functions found"));
+                return Err(format!(
+                    "There is no test in '{}'. One is a function such as `func test_two(): bool => 1 + 1 == 2;`",
+                    crate::terminal::shown(root).trim_end_matches("project.hor").trim_end_matches('/')
+                ));
             }
             let mut failed = 0;
             for id in &tests {
                 let label = program.entry(*id).map_or_else(
                     || format!("test #{}", id.0),
-                    |f| format!("{}::{}", f.path, f.name),
+                    |f| format!("{} {}", crate::terminal::shown(&f.path), f.name),
                 );
                 let done = machine(&program)
                     .and_then(|mut vm| call(&mut vm, Some(*id), &[], &mut std::io::stdout(), false));
@@ -566,7 +568,10 @@ pub(crate) fn dispatch(
                     }
                 }
             }
-            println!("{} passed, {failed} failed", tests.len() - failed);
+            match failed {
+                0 => println!("{} passed", tests.len()),
+                _ => println!("{} passed, {failed} failed", tests.len() - failed),
+            }
             Ok(u8::from(failed != 0))
         }
         _ => match run(&program, entry, args, &mut std::io::stdout())? {

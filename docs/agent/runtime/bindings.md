@@ -81,7 +81,7 @@ changing a registration.
 ## The math functions of a game
 
 `Bindings::install_math` gives scripts `sqrt`, `abs`, `floor`, `ceil`, `round`,
-`min`, `max`, `clamp`, `lerp`, `move_toward`, `sin`, `cos`, `tan` and `atan2`
+`min`, `max`, `clamp`, `lerp`, `move_toward`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2`
 without a module. Their rules are in `prelude.rs` of `hidl-runtime`. Compiled
 code relies on them and calculates the functions itself, so a host that
 installs its own under one of these names keeps the functions that use them in

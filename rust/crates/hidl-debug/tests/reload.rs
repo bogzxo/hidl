@@ -471,3 +471,52 @@ fn default_values_can_come_and_change() {
         assert_eq!(tick(&mut vm), Value::Int(23));
     }
 }
+
+#[test]
+fn a_field_becomes_a_computed_member_and_back() {
+    let of = |area: &str, size: &str| {
+        format!(
+            "class Box {{ public: var side: int = 3; {area} }} struct Size {{ side: int, {size} }}
+            let one = Box(); let two = Size {{ side: 4 }};
+            func tick(): list<int> => [one.area, two.area];"
+        )
+    };
+    let shown = |vm: &mut Vm| {
+        let value = tick(vm);
+        vm.heap().show(&value)
+    };
+    let field = of("var area: int = 1;", "area: int = 2");
+    let mut vm = image(&field, Profile::Debug);
+    assert_eq!(shown(&mut vm), "[1, 2]");
+    save(&mut vm, &of("area: int => side * side;", "area: int => side * side;"));
+    assert_eq!(shown(&mut vm), "[9, 16]");
+    save(&mut vm, &of("area: int => side * 2;", "area: int => side * 2;"));
+    assert_eq!(shown(&mut vm), "[6, 8]");
+    save(&mut vm, &field);
+    assert_eq!(shown(&mut vm), "[1, 2]");
+}
+
+/// What belongs to a class itself keeps its value like a variable of the file, wherever it is written.
+#[test]
+fn a_class_keeps_its_static_members() {
+    let of = |first: &str, by: &str| {
+        format!(
+            "class Hero {{ {first} public: static let most: int = 7; static var made: int = 1; static func make(): int {{ made += {by}; return made; }} }}
+            func make(): int => 5;
+            class Boss {{ public: static var made: int = 100; static func make(): int => made; }}
+            func tick(): list<int> => [Hero.make(), Hero.most, make(), Boss.make()];"
+        )
+    };
+    let shown = |vm: &mut Vm| {
+        let value = tick(vm);
+        vm.heap().show(&value)
+    };
+    let mut vm = image(&of("", "1"), Profile::Debug);
+    assert_eq!(shown(&mut vm), "[2, 7, 5, 100]");
+    save(&mut vm, &of("", "10"));
+    assert_eq!(shown(&mut vm), "[12, 7, 5, 100]");
+    save(&mut vm, &of("static let more: int = 3;", "more"));
+    assert_eq!(shown(&mut vm), "[15, 7, 5, 100]");
+    save(&mut vm, &of("static let more: int = 4;", "more").replace("most: int = 7", "most: int = 8"));
+    assert_eq!(shown(&mut vm), "[19, 8, 5, 100]");
+}

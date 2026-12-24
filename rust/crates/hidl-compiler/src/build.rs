@@ -66,8 +66,14 @@ impl Recipe {
             let line = place.and_then(|place| {
                 let (span, why) = place.split_once(' ')?;
                 let start = span.split_once("..")?.0.parse::<usize>().ok()?;
-                let line = 1 + input.source.get(..start)?.matches('\n').count();
-                Some(format!("{}:{line}: {why}", input.path))
+                let before = input.source.get(..start)?;
+                let line = 1 + before.matches('\n').count();
+                let column = 1 + before.rsplit('\n').next()?.chars().count();
+                let (code, why) = why.split_once(' ')?;
+                Some(format!(
+                    "{}:{line}:{column}: error[{code}]: {why}",
+                    input.path
+                ))
             });
             line.unwrap_or(said)
         })
@@ -91,45 +97,6 @@ impl Recipe {
             .unwrap();
         let props = fields(&f, *project.children.last().unwrap()).map_err(diagnostic)?;
         let text = |s: Span| s.text(f.source).unwrap();
-        for (key, &id) in &props {
-            if !matches!(
-                key.as_str(),
-                "name"
-                    | "namespace"
-                    | "version"
-                    | "entry"
-                    | "typing"
-                    | "allow_loose"
-                    | "dependencies"
-                    | "options"
-                    | "entry_scene"
-                    | "lints"
-                    | "layers"
-                    | "tags"
-                    | "actions"
-                    | "keep"
-                    | "uses"
-                    | "rust_plugins"
-                    | "save_folder"
-                    // What an editor keeps with the project, for its own windows.
-                    | "authors"
-                    | "icon"
-                    | "profile"
-                    | "timeline_ticks"
-                    | "digest_every"
-                    | "theme"
-                    | "assets"
-                    | "locales"
-                    | "capabilities"
-                    | "window"
-            ) {
-                return Err(invalid(
-                    input.path,
-                    nodes[id].span,
-                    format!("unknown project field {key}"),
-                ));
-            }
-        }
         let typing = props
             .get("typing")
             .map_or("loose", |&i| text(nodes[i].span));

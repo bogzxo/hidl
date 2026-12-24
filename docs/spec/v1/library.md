@@ -11,26 +11,13 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `math.sin(x: float)` | float | The sine of an angle in radians. |
-| `math.cos(x: float)` | float | The cosine of an angle in radians. |
-| `math.tan(x: float)` | float | The tangent of an angle in radians. |
-| `math.asin(x: float)` | float | The angle in radians that has this sine. Takes -1 to 1. |
-| `math.acos(x: float)` | float | The angle in radians that has this cosine. Takes -1 to 1. |
-| `math.atan(x: float)` | float | The angle in radians that has this tangent. |
 | `math.exp(x: float)` | float | e to the power of the number. |
 | `math.exp2(x: float)` | float | 2 to the power of the number. |
 | `math.log(x: float)` | float | The natural logarithm. |
 | `math.log2(x: float)` | float | The logarithm to the base 2. |
 | `math.log10(x: float)` | float | The logarithm to the base 10. |
-| `math.sqrt(x: float)` | float | The square root. |
 | `math.cbrt(x: float)` | float | The cube root. |
-| `math.floor(x: float)` | float | The whole number below. |
-| `math.ceil(x: float)` | float | The whole number above. |
-| `math.round(x: float)` | float | The nearest whole number. A half goes away from zero. |
 | `math.trunc(x: float)` | float | The number without what is behind its point. |
-| `math.abs(x: number)` | number | The number without its sign. An `int` stays an `int`. |
-| `math.pick(items: list)` | dynamic | One item of the list by chance. An empty list is an error. |
-| `math.atan2(y: float, x: float)` | float | The angle in radians of the direction `(x, y)`. The first argument is Y. |
 | `math.pow(x: float, y: float)` | float | The first number to the power of the second. |
 | `math.hypot(x: float, y: float)` | float | How long the line from `(0, 0)` to `(x, y)` is. |
 
@@ -66,7 +53,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.trim(value: text)` | text | The text without the blanks at its start and end. |
 | `core.text.upper(value: text)` | text | The text in capital letters. |
 | `core.text.lower(value: text)` | text | The text in small letters. |
-| `core.text.contains(value: text, needle: text)` | bool | Whether the other text is somewhere in this one. |
 | `core.text.slice(value: text, start: int, end: int)` | text | The letters from `start` up to `end`, the first being 0. `end` isn't in it. |
 | `core.text.starts_with(value: text, start: text)` | bool | Whether the text starts with the other one. |
 | `core.text.ends_with(value: text, end: text)` | bool | Whether the text ends with the other one. |
@@ -84,7 +70,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.list.slice(value: list, start: int, end: int)` | list | The items from `start` up to `end`, the first being 0. `end` isn't in it. |
 | `core.list.concat(left: list, right: list)` | list | A new list with the items of both. |
 | `core.list.reverse(value: list)` | list | A new list with the items from the last to the first. |
-| `core.list.contains(value: list, item: dynamic)` | bool | Whether an item is in the list. |
 | `core.list.index_of(value: list, item: dynamic)` | int | The place of an item in the list, or -1 if it is not in there. |
 | `core.list.sort(value: list)` | list | A new list with the smallest first. It holds numbers alone or texts alone. |
 
@@ -94,7 +79,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | --- | --- | --- |
 | `core.map.keys(value: map)` | list | The keys of the map as a list. |
 | `core.map.values(value: map)` | list | The values of the map as a list. |
-| `core.map.contains(value: map, key: text)` | bool | Whether the map has the key. |
 | `core.map.with(value: map, key: text, item: dynamic)` | map | A copy of the map in which the key has this value. |
 | `core.map.without(value: map, key: text)` | map | A copy of the map that doesn't have the key. |
 
@@ -103,8 +87,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `core.color.from_hex(hex: int)` | vec4 | The color of a number like `0xRRGGBB`, or `0xRRGGBBAA` with its opacity. |
-| `core.color.oklch(l: float, c: float, h: float)` | vec4 | A color from its lightness (0 to 1), its strength (from 0) and its hue in degrees. |
-| `core.color.to_oklch(color: vec4)` | vec4 | The lightness, the strength and the hue of a color, and its opacity. |
+| `core.color.oklch(l: float, c: float, h: angle)` | vec4 | A color from its lightness (0 to 1), its strength (from 0) and its hue as an angle. |
+| `core.color.to_oklch(color: vec4)` | vec4 | The lightness, the strength, the hue in degrees and the opacity of a color. |
 | `core.color.lighter(color: vec4, amount: float)` | vec4 | The color with this much more lightness, 0 to 1. |
 | `core.color.darker(color: vec4, amount: float)` | vec4 | The color with this much less lightness, 0 to 1. |
 | `core.color.gradient(from: vec4, to: vec4, steps: int)` | list | A list of `steps` colors that go evenly from one to the other. At least 2. |
@@ -428,24 +412,28 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 ## Numbers, vectors and rotations
 
-These need no module either.
+These need no module either. What these give for a `number` has the type that adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in `abs`, `min`, `max` and `clamp`, and the others make a `float` of them. A unit is kept, as in `max(10deg, turn)`.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `abs(x: number)` | number | The number without its sign. An `int` stays an `int`. |
-| `min(a: number, b: number)` | number | The smaller of two numbers. Two `int` give an `int`. |
-| `max(a: number, b: number)` | number | The larger of two numbers. Two `int` give an `int`. |
+| `min(a: number, b: number)` | number | The smaller of two numbers. |
+| `max(a: number, b: number)` | number | The larger of two numbers. |
 | `clamp(x: number, lo: number, hi: number)` | number | The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped. |
-| `lerp(a: number, b: number, t: number)` | f32 | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
-| `move_toward(current: number, target: number, delta: number)` | f32 | A step from `current` to `target` by at most `delta`, which stops exactly there. |
-| `floor(x: number)` | f32 | The next whole number down. |
-| `ceil(x: number)` | f32 | The next whole number up. |
-| `round(x: number)` | f32 | The nearest whole number. A half goes away from zero. |
-| `sqrt(x: number)` | f32 | The square root. |
-| `sin(x: number)` | number | The sine of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `cos(x: number)` | number | The cosine of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `tan(x: number)` | number | The tangent of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `atan2(y: number, x: number)` | number | The angle in radians of the direction `(x, y)`. `y` comes first. An `f32` gives an `f32`, any other number a `float`. |
+| `lerp(a: number, b: number, t: number)` | number | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
+| `move_toward(current: number, target: number, delta: number)` | number | A step from `current` to `target` by at most `delta`, which stops exactly there. |
+| `floor(x: number)` | number | The next whole number down. |
+| `ceil(x: number)` | number | The next whole number up. |
+| `round(x: number)` | number | The nearest whole number. A half goes away from zero. |
+| `sqrt(x: number)` | number | The square root. |
+| `sin(x: number)` | number | The sine of an angle such as `90deg`. A number without a unit is in radians. |
+| `cos(x: number)` | number | The cosine of an angle such as `90deg`. A number without a unit is in radians. |
+| `tan(x: number)` | number | The tangent of an angle such as `90deg`. A number without a unit is in radians. |
+| `asin(x: number)` | angle | The angle that has this sine, from `-90deg` to `90deg`. Takes -1 to 1. |
+| `acos(x: number)` | angle | The angle that has this cosine, from `0deg` to `180deg`. Takes -1 to 1. |
+| `atan(x: number)` | angle | The angle that has this tangent, from `-90deg` to `90deg`. |
+| `atan2(y: number, x: number)` | angle | The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first. |
+| `pi` | float | Half a turn in radians, 3.14159265. An angle such as `180deg` needs none. |
 | `vec2(x: float, y: float)` | vec2 | A vector of two numbers. |
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |
 | `vec4(x: float, y: float, z: float, w: float)` | vec4 | A vector of four numbers. |

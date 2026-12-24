@@ -164,8 +164,8 @@ made, and that value can use the other fields. A struct can't be changed; `with`
 makes another one. `...` at its end lets a value have more fields than those that
 are written.
 
-It can have functions, plain ones and `thread` ones. In them the fields and the
-other functions stand by their names, and `this` is the whole struct. Everybody
+It can have functions, plain ones and `thread` ones, and members that are worked
+out. In them the fields and the other functions stand by their names, and `this` is the whole struct. Everybody
 sees all of a struct, so `public:` and `private:` don't stand in one (P004), nor
 do `open` and `override`, because nothing builds on a struct. `extend` is for
 classes. A field and a function can't have the same name (R003), and what gives
@@ -272,11 +272,12 @@ now 10
 - `event` is a list of functions that are called in order when the class calls
   its name. `+=` adds one, `-=` takes the last one that is the same out again.
   While it runs, changes to the list wait for the next time.
-- `interface` has functions without a body and nothing else. A class that names
-  it behind `:` has to have them all. An `interface` is also a type, for every
-  class that names it.
-- `extend Counter { func … }` adds functions to a class of the project. In them
-  the members need `this.` in front.
+- `interface` has functions without a body, and with `name: text;` something to
+  read, which can be a field or worked out. A class that names it behind `:` has
+  to have them all. An `interface` is also a type, for every class that names
+  it.
+- `extend Counter { func … }` adds functions and members that are worked out to a
+  class of the project. In them the members need `this.` in front.
 - `this` is the object itself. `count` and `this.count` are the same.
 
 ```hor run
@@ -313,8 +314,8 @@ wanted.
   one that takes its place says `override` and has the same parameters and the
   same result. It has the default values of the function it replaces and writes
   none of its own. Every other name that is there twice is T010.
-- `base.name()` calls what the function did before. Only functions stand behind
-  `base.`.
+- `base.name()` calls what the function did before, and `base.area` works out what
+  `area` was before. Fields don't stand behind `base.`.
 - `abstract class` can have functions without a body, `abstract func name():
   text;`. Every class above that isn't abstract itself has to write them. No
   object is made of an abstract class.
@@ -382,10 +383,112 @@ func main() {
 V002
 ```
 
+**A member can be worked out** each time somebody reads it. It has a name, a type
+if you like, `=>` and what it gives, or a body in braces, and always a `;` at the
+end. A class, a struct, a behaviour and an `extend` can have them.
+
+- It is read without brackets, like a field, and nobody can set it (T010).
+  Nothing is kept: reading it twice works it out twice.
+- It is no field. It isn't printed or compared, `json.stringify` leaves it out,
+  and nothing gives it a value where a struct is made (T003).
+- `open` lets a class above replace it, and that one says `override`. A function
+  and a member that is worked out can't take each other's place, also not for an
+  interface (T010).
+- It can't wait. What needs `await` is a function (T010).
+- In a struct, what gives a field its value can't read it (T010).
+- With a type written, the value is checked as the result of a function is.
+  Without one, in a class, it is `dynamic`.
+
+```hor run
+struct Size {
+    width: float,
+    height: float,
+
+    area: float => width * height;
+}
+
+open class Shape {
+public:
+    var size = Size { width: 2, height: 3 };
+    open area: float => size.area;
+    name: text => {
+        if area > 10 { return "big"; }
+        return "small";
+    };
+}
+
+class Block: Shape {
+public:
+    override area: float => base.area * 6;
+}
+
+extend Shape { half: float => this.area / 2; }
+
+func main() {
+    println(Size { width: 2, height: 3 });
+    let shape = Shape();
+    shape.size = Size { width: 3, height: 3 };
+    println($"{shape.area} {shape.half} {shape.name}");
+    println($"{Block().area} {Block().name}");
+}
+```
+```text
+Size { width: 2, height: 3 }
+9 4.5 small
+36 big
+```
+
+**`static` in front of a member** says that it belongs to the class itself and
+not to each object. A function, a `let`, a `var` and a `const` of a class or a
+behaviour can have it (T010).
+
+- The name of the class stands in front of it, `Hero.make()`. In the class
+  itself `make()` does it too. A class above writes the name of the class that
+  has it, and an object has no static members (T010).
+- It has no object. There is no `this` and no other member of one in a static
+  function or in the value of a static variable, and in a behaviour also no `me`
+  and no `world` (R001). Give the function what it needs.
+- There is one of each in the program. It gets its value when the program starts,
+  where the class stands in the file, like a `let` of the file. Reading it before
+  that is R004. A static `var` of a behaviour stays when the scene changes, and a
+  `thread func` can't use one (C004).
+- `private:`, `internal:` and `public:` count for it as for the others. Without
+  one it is private in a class and public in a behaviour.
+- Nothing can replace it, so it has no `open` and no `override` (T010). The
+  `T` of a class belongs to an object, so a static function has its own.
+
+```hor run
+class Hero(name: text) {
+    static var made: int = 0;
+public:
+    static let most: int = 2;
+
+    static func make(name: text): Hero? {
+        if made == most { return null; }
+        made += 1;
+        return Hero(name);
+    }
+    func greet(): text => $"{name}, one of {Hero.most}";
+}
+
+func main() {
+    let ann = Hero.make("Ann");
+    let bob = Hero.make("Bob");
+    let cleo = Hero.make("Cleo");
+    println(ann.greet());
+    println(cleo?.greet() ?? "no more");
+}
+```
+```text
+Ann, one of 2
+no more
+```
+
 **An enum** is one of a few names, **a union** one of a few forms that carry
-values. Where the type is known, the name alone is enough. `match` has to have
-an arm for each case or one with `_` (T006). A case with `when` counts only if
-what stands behind it holds, so it needs another arm below.
+values. Where the type is known, the name alone is enough, also in an arm of a
+`match` and beside `==`. Elsewhere it is T010, as in `println(calm)`. `match` has
+to have an arm for each case or one with `_` (T006). A case with `when` counts
+only if what stands behind it holds, so it needs another arm below.
 
 ```hor run
 enum Mood { calm, angry }
@@ -551,7 +654,7 @@ func main() {
 }
 ```
 ```text
-V007 json.parse: [1].name should be a text and is 4
+error[V007]: json.parse: [1].name should be a text and is 4
 ```
 
 ## Literals that depend on their place
@@ -564,7 +667,14 @@ V007 json.parse: [1].name should be a text and is 4
 - **Vectors.** `(1, 2)` is a tuple, and a `vec2` where one is wanted.
 - **Lengths** are `12px`, `9pt`, `1.5em` and `50%`, **angles** `90deg`, **times**
   `250ms` and `1.5s`, **frames** `6fr`. Those of one kind can be added and
-  compared, others not (T004). All can be multiplied by a number.
+  compared, others not (T004). All can be multiplied and divided by a number, and
+  one divided by another gives the number of times it goes into it: `3s / 500ms`
+  is `6.0`. `max`, `abs`,
+  `clamp`, `round` and the others that give back one of their values, or one
+  between them, keep the unit of the first.
+- **Angles** always have their unit. A plain number where an angle is wanted is
+  T010, and `n * 1deg` makes one of a number of degrees. `turn / 1deg` is that
+  number again. Only `sin`, `cos` and `tan` take a plain number too, in radians.
 - **Sizes** are `320x240`.
 - **Motions**, for games where one presses buttons in a row: a text with the
   directions 1 to 9 as they lie on a number pad and then buttons, `"236P"`. It is
@@ -572,20 +682,28 @@ V007 json.parse: [1].name should be a text and is 4
 
 ```hor run
 let turn: angle = 45deg * 2;
+let steps = turn / 15deg;
 let pause: duration = 1s + 250ms;
+let longest = max(pause, 2s);
 let window: size = 320x240;
 let place: vec2 = (3, 4);
 
 func main() {
     println(turn);
+    println(steps);
+    println(atan2(1.0, 1.0));
     println(pause);
+    println(longest);
     println(window);
     println(place);
 }
 ```
 ```text
 90deg
+6
+45deg
 1250ms
+2000ms
 vec2(320, 240)
 vec2(3, 4)
 ```

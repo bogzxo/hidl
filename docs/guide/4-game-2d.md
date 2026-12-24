@@ -8,7 +8,7 @@ In Hex choose **New Project** and **2D Game**, and call it `CoinRun`. You get a
 project that already runs with F5, with three pictures in `assets/sprites`. We
 keep the pictures and write the rest ourselves, file by file. If you want to
 start with an empty folder instead, put pictures of these names there:
-`player_idle.png`, `coin.png` and `tiles.png`.
+`player_idle.png`, `coin.png` and `tiles.png`. Without them nothing is there to see.
 
 ## A world with something to stand on
 
@@ -30,14 +30,11 @@ project {
     entry_scene: "scenes/Main.scene.hor",
     layers: [ground, actors, pickups],
     tags: [player, pickup, hazard],
-    actions: [move_x, jump, quit],
 }
 ```
 
 `layers` say what is drawn over what and what meets what. `tags` are names to
-find things by. `actions` are what the player can do. The engine knows which
-keys belong to `move_x`, `jump` and `quit`, and the [reference](reference.md#actions)
-lists them all.
+find things by.
 
 A scene is made of entities. An entity has a place and components, and each
 component does one thing: `Sprite2D` shows a picture, `Collider2D` is something
@@ -129,12 +126,15 @@ Read it from the top:
   knows what `me` has. `expects` names the components it can't do without.
 - `on fixed_tick(dt)` runs sixty times a second, and `dt` is the time that has
   passed. Everything that moves belongs there.
-- `me` is the entity, and `this` is this behaviour on it.
+- `me` is the entity, and `this` is this behaviour on it, with what stands in its
+  brackets.
 - `input.axis(move_x)` is -1, 0 or 1. `input.pressed(jump)` is true only in the
-  tick the key goes down.
+  tick the key goes down. `move_x`, `jump` and `quit` are **actions**, and the
+  engine has keys for them. The [reference](reference.md#actions) lists them all,
+  and [further down](#keys-of-your-own) you make one yourself.
 - `quit()` ends the game, as closing its window does.
 
-Press F5 and walk. Then change `420` to `600` **while the game runs** and save.
+Press F5 and walk, or write `hidl run` in the folder of the game. Then change `420` to `600` **while the game runs** and save.
 The next jump is higher. You never have to start again for a change like that.
 
 ## Coins
@@ -592,6 +592,11 @@ behaviour Menu(won: bool = false) for scenes.Menu {
     }
     on fixed_tick(dt) {
         if input.pressed(jump) { play(); }
+        if input.pressed(forget) {
+            progress = Progress { };
+            save("progress", progress);
+            this.news = "All is forgotten";
+        }
         if input.pressed(quit) { quit(); }
     }
 }
@@ -606,6 +611,8 @@ behaviour Menu(won: bool = false) for scenes.Menu {
   with `0s` it is at once.
 - `save` keeps a value for the next time the game is played, and `load` gives it
   back, or `null` if there is none. The type in front says what it is.
+- `forget` is an action the engine doesn't know. `project.hor` gives it a key,
+  see below.
 
 The gate tells it when the level is done:
 
@@ -651,7 +658,7 @@ stack menu {
     spacing: 12,
     label title { text: scene.Menu.menu.title, color: 0xffd24a, bold },
     label news { text: scene.Menu.menu.news },
-    label help { text: "Space to play, Escape to leave" },
+    label help { text: "Space to play, Delete to forget, Escape to leave" },
 }
 ```
 
@@ -742,8 +749,34 @@ project {
     entry_scene: "scenes/Menu.scene.hor",
     layers: [ground, actors, pickups],
     tags: [player, pickup, hazard],
-    actions: [move_x, jump, quit],
+    actions: {
+        forget: [Delete, Pad.Y],
+    },
 }
+```
+
+### Keys of your own
+
+`actions` say what the player can do and with which keys. Any of them is enough.
+`Mouse.Left` is a button of the mouse and `Pad.A` one of a gamepad, and in Hex
+the names are offered while you type. A script can ask for nothing that has no
+keys: `input.pressed(forgt)` is an error with the name you meant.
+
+`move_x` and `jump` need no line, since the engine has
+[keys and buttons for them](reference.md#actions). So this game is played with a
+gamepad already, with the left stick and `Pad.A`. A line for one of them takes the
+place of all it has.
+
+What goes two ways has keys for both, and a stick of a gamepad says how far it is
+pushed:
+
+```hor
+    actions: {
+        zoom: {
+            minus: [Q, Pad.RightStickDown],
+            plus: [E, Pad.RightStickUp],
+        },
+    },
 ```
 
 Things to try:
@@ -751,6 +784,6 @@ Things to try:
 - Go back to the menu when the hero has no lives left, with
   `change_scene(scenes.Menu)`.
 - Make a third level and put it into the list.
-- `save("progress", null)` forgets everything. Which key should do that?
+- Let the hero jump with a key of your own choice.
 
 Next: [a small 3D game](5-game-3d.md).

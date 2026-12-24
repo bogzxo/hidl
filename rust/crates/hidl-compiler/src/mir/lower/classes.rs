@@ -13,13 +13,13 @@ pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
 pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", "$hidl.world"];
 
 /// Whether a behaviour's field keeps its declared type. Lists, maps, records
-/// and measures stay `dynamic`, with the checks they make themselves.
+/// and measures other than an angle stay `dynamic`, with the checks they make themselves.
 pub(super) fn fixed(ty: Type) -> bool {
     ty.number()
         || ty.is_vec()
         || matches!(
             ty,
-            Type::Bool | Type::Str | Type::Quat | Type::Mat4 | Type::Class(_) | Type::Enum(_)
+            Type::Bool | Type::Str | Type::Quat | Type::Mat4 | Type::Class(_) | Type::Enum(_) | Type::Measure(Unit::Deg)
         )
 }
 
@@ -274,7 +274,9 @@ impl Body<'_, '_, '_> {
             _ => None,
         };
         match (name, self.this_type()) {
-            (Some(name), Some(Type::Class(class))) => self.method_takes(class, &name),
+            (Some(name), Some(Type::Class(class))) => {
+                self.method_takes(class, &name).filter(|takes| !self.cx.is_computed(takes.target))
+            }
             _ => None,
         }
     }
@@ -463,7 +465,12 @@ impl Body<'_, '_, '_> {
         let key = self.cx.base_key(has, name);
         let receiver = self.this_value(span)?;
         let receiver = self.coerce(receiver, Type::Dynamic, span)?;
-        self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)
+        let function = self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)?;
+        let declared = self.cx.declared(has, name).and_then(|place| self.cx.owners.get(&place).copied());
+        match declared.filter(|&target| self.cx.is_computed(target)) {
+            Some(target) => self.worked_out(function, target, span),
+            None => Ok(function),
+        }
     }
 
     /// The class whose code this is.
@@ -895,6 +902,9 @@ impl Body<'_, '_, '_> {
             .ok_or("missing member name")?;
         let receiver = self.expr(member.children[0], None)?;
         let ty = self.builder.ty(receiver)?;
+        if self.host_type(member.children[0]).is_none() {
+            self.sets_computed(receiver, name, span)?;
+        }
         self.engine_member(member, true)?;
         self.known_member(ty, member)?;
         if matches!(ty, Type::Record(_)) {
@@ -979,7 +989,8 @@ impl Body<'_, '_, '_> {
                     )?;
                     value = self.binary(&op_str[..1], old, value, span)?;
                 }
-                self.keep(value, field_ty, span)?
+                let of = if op_str == "=" { self.file.ast.nodes[rhs].span } else { span };
+                self.keep(value, field_ty, of)?
             } else if op_str == "=" {
                 match self.field_node(cid, name) {
                     Some(node) => self.lent(rhs, Some(field_ty), node)?,

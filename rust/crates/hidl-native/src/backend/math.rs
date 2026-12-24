@@ -5,7 +5,10 @@ use hidl_runtime::prelude::{Math, Width};
 
 /// Whether the function is a call of compiled code, which gives the one NaN.
 fn called(which: Math) -> bool {
-    matches!(which, Math::Sin | Math::Cos | Math::Tan | Math::Atan2)
+    matches!(
+        which,
+        Math::Sin | Math::Cos | Math::Tan | Math::Asin | Math::Acos | Math::Atan | Math::Atan2
+    )
 }
 /// Whether the result of a call is a float that may be any NaN, as that of
 /// arithmetic. No function of the prelude tells one NaN from another.
@@ -13,10 +16,7 @@ pub(super) fn any_nan(mir: &Module, me: &FnPlan, inst: &InstData) -> bool {
     match &inst.op {
         Op::CallHost(host) => math_of(mir, *host).is_some_and(|which| !called(which)),
         Op::Call | Op::CallDyn => match &me.kinds[inst.args[0].0 as usize] {
-            Kind::Core(path) => matches!(
-                intrinsic(path),
-                Some(Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc)
-            ),
+            Kind::Core(path) => intrinsic(path) == Some(Intrinsic::Trunc),
             _ => false,
         },
         _ => false,
@@ -25,6 +25,39 @@ pub(super) fn any_nan(mir: &Module, me: &FnPlan, inst: &InstData) -> bool {
 
 impl<M: CraneliftModule> Lower<'_, '_, M> {
     pub(super) fn math(&mut self, which: Math, inst: &InstData) -> Val {
+        let kinds = inst.args.iter().map(|&v| match self.kind(v) {
+            Kind::Val(ty, false) => *ty,
+            _ => unreachable!("planned as a number"),
+        });
+        let kinds: Vec<Ty> = kinds.collect();
+        let stem = match which {
+            Math::Asin => Some("asin"),
+            Math::Acos => Some("acos"),
+            Math::Atan => Some("atan"),
+            Math::Atan2 => Some("atan2"),
+            _ => None,
+        };
+        if stem.is_some() || kinds.contains(&Ty::Angle) {
+            // Angles are `f64` throughout, so what they are made of is widened first.
+            let v = inst.args.iter().map(|&v| {
+                let (ty, v) = self.any_number(v, inst.span);
+                self.convert_raw(v, ty, Ty::F64)
+            });
+            let mut v: Vec<V> = v.collect();
+            if let Some(stem) = stem {
+                return Val::one(self.helper(
+                    symbol(stem, false),
+                    &vec![types::F64; v.len()],
+                    types::F64,
+                    &v,
+                ));
+            }
+            if called(which) {
+                let radians = self.b.ins().f64const(std::f64::consts::PI / 180.0);
+                v[0] = self.b.ins().fmul(v[0], radians);
+            }
+            return Val::one(self.float(which, Ty::F64, &v));
+        }
         let widths: Vec<Width> = inst
             .args
             .iter()
@@ -68,7 +101,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             return Val::one(out);
         }
         // See `any_nan`.
-        Val::one(self.convert_raw(out, ty, Ty::F32))
+        let wanted = if result == Width::F32 {
+            Ty::F32
+        } else {
+            Ty::F64
+        };
+        Val::one(self.convert_raw(out, ty, wanted))
     }
 
     /// The value of a constant that 32 bits hold as well.
@@ -128,7 +166,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 };
                 self.helper(symbol(stem, narrow), &[width], width, v)
             }
-            Math::Atan2 => self.helper(symbol("atan2", narrow), &[width; 2], width, v),
+            Math::Asin | Math::Acos | Math::Atan | Math::Atan2 => {
+                unreachable!("they give an angle")
+            }
             Math::Min => self.better(FloatCC::LessThan, v[0], v[1]),
             Math::Max => self.better(FloatCC::GreaterThan, v[0], v[1]),
             Math::Clamp => {

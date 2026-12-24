@@ -31,10 +31,14 @@ const FORMS: &[(&str, &str, char)] = &[
     ("a * b", "q3", '3'),
     ("slerp(a, b, c)", "qq1", 'q'),
     ("nlerp(a, b, c)", "qq1", 'q'),
-    ("quat.rotate_toward(a, b, c)", "qq1", 'q'),
-    ("quat.axis_angle(a, b)", "31", 'q'),
+    ("quat.rotate_toward(a, b, c * 1deg)", "qq1", 'q'),
+    ("quat.axis_angle(a, b * 1deg)", "31", 'q'),
     ("quat.look_at(a, b, c)", "333", 'q'),
-    ("quat.from_euler(a)", "3", 'q'),
+    (
+        "quat.from_euler(a.x * 1deg, a.y * 1deg, a.z * 1deg)",
+        "3",
+        'q',
+    ),
     ("a.euler", "q", '3'),
     ("a * b", "mm", 'm'),
     ("a * b", "m4", '4'),
@@ -42,7 +46,7 @@ const FORMS: &[(&str, &str, char)] = &[
     ("transform_vector(a, b)", "m3", '3'),
     ("transpose(a)", "m", 'm'),
     ("mat4.trs(a, b, c)", "3q3", 'm'),
-    ("mat4.perspective(a, b, c)", "111", 'm'),
+    ("mat4.perspective(a * 1deg, b, c)", "111", 'm'),
     ("inverse(a)", "q", 'q'),
     ("inverse(a)", "m", 'm'),
     ("normalize(a)", "2", '2'),
@@ -370,7 +374,7 @@ class Craft(facing: quat, n: int) {
     func forward(): vec3 => this.orientation * vec3(0.0, 0.0, -1.0);
     func step(dt: f32) {
         this.at += this.forward() * dt;
-        this.orientation = normalize(this.orientation * quat.from_euler(vec3(dt, 2.0 * dt, 0.0)));
+        this.orientation = normalize(this.orientation * quat.from_euler(dt * 1deg, 2.0 * dt * 1deg, 0deg));
         this.view = mat4.trs(this.at, this.orientation, vec3(1.0, 1.0, 1.0));
         this.turn = Turn.by(this.orientation, dt);
         this.trail.push(this.view);
@@ -668,7 +672,7 @@ class Craft() {
 let craft: Craft = Craft();
 var home: quat = quat.identity;
 var eye: mat4 = mat4.identity;
-func turned(q: quat, dt: f32): quat => normalize(q * quat.from_euler(vec3(dt, 2.0 * dt, 0.0)));
+func turned(q: quat, dt: f32): quat => normalize(q * quat.from_euler(dt * 1deg, 2.0 * dt * 1deg, 0deg));
 func moved(m: mat4, v: vec3): mat4 => m * mat4.trs(v, quat.identity, vec3(1.0, 1.0, 1.0));
 func run(n: int): f32 {
     var q: quat = quat.identity;
@@ -679,11 +683,11 @@ func run(n: int): f32 {
         craft.step(t);
         home = home * craft.facing;
         eye = inverse(craft.view);
-        let a = quat.axis_angle(vec3(1.0, t, 0.0), t * 90.0);
+        let a = quat.axis_angle(vec3(1.0, t, 0.0), t * 90.0 * 1deg);
         let b = quat.look_at(craft.at, vec3(0.0, t, 0.0), vec3(0.0, 1.0, 0.0));
         q = slerp(q, nlerp(a, b, t), 0.5);
-        q = quat.rotate_toward(q, home, 3.0) * inverse(b);
-        m = mat4.perspective(60.0 + t, 1.5, 0.1) * transpose(moved(eye, q.euler));
+        q = quat.rotate_toward(q, home, 3deg) * inverse(b);
+        m = mat4.perspective((60.0 + t) * 1deg, 1.5, 0.1) * transpose(moved(eye, q.euler));
         let v = transform_point(m, craft.at) + transform_vector(craft.view, cross(craft.at, vec3(t, 1.0, 2.0)));
         if (q == a || m == eye) { sum += 1.0; }
         sum += dot(q, a) + dot(v, craft.at) + length(normalize(v)) + distance(v, craft.at) + (m * craft.tint).x;
@@ -778,7 +782,7 @@ fn of_version(image: &[u8], version: u32) -> Vec<u8> {
 
 #[test]
 fn old_images_are_refused_and_rebuilt() {
-    assert_eq!(rt::ABI_VERSION, 13);
+    assert_eq!(rt::ABI_VERSION, 14);
     let source = "func turn(q: quat, v: vec3): vec3 => q * v;";
     let program = checked(source);
     let image = compile_aot_image(&program).unwrap().image_bytes;

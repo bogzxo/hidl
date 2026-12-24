@@ -94,7 +94,13 @@ up
   with those at 1 and 2, `[..2]` begins at the beginning and `[2..]` ends at the
   end. A place that isn't there is V003. A map gives `null` for a key it doesn't
   have. A field that isn't there is V004.
-- **`1..4`** is 1, 2 and 3. It stands in a `for` or in square brackets and is no
+- **`x in all`** says whether a list has something equal to `x`, whether `x` is a
+  key of a map or a field of a plain object, or whether it is a part of a text.
+  What a map holds under its keys doesn't count. `x in 1..4` holds
+  from 1 up to 4 without the 4, also for `1.5`. What can never be in there, such
+  as `"a"` in a `list<int>`, is T010, and `in` with `null` behind it is V004.
+  `!(x in all)` asks the other way round.
+- **`1..4`** is 1, 2 and 3. It stands behind `in` or in square brackets and is no
   value of its own. The other way round, as `4..1`, it is empty.
 - **`for x in list`** goes over what is in the list when it begins. What you put
   in or take out meanwhile doesn't change that. `for i, x in list` has the place
@@ -117,6 +123,7 @@ func main() {
 
     println(Item { name: "a" } == Item { name: "a" });
     println([1] == [1]);
+    println(2 in list && !(2 in 0..2) && "Ann" in "Anna");
 
     let nobody: Item? = null;
     println(nobody?.name ?? "nobody");
@@ -130,6 +137,7 @@ func main() {
 [1, 2, 3, 4, 10, 20]
 true
 false
+true
 nobody
 2
 vec2(6, 2)
@@ -160,10 +168,15 @@ is printed with its name alone.
   `x as int` or `x as f32`. Without it that is T010, or V002 if the type shows
   late. A number that is written out takes the type of its place, if it fits
   (T009). A list stays what it is: one of `int` is none of `float`.
-- **The library** takes its values as any function does, so `math.sqrt(n)` works
+- **The library** takes its values as any function does, so `math.pow(n, 2)` works
   with an `int` and `core.text.upper(n)` is T010. What it gives has the type its
-  table says. `sqrt`, `clamp` and the others without a module take every number,
-  and most of them give an `f32`.
+  table says.
+- **`sqrt`, `sin`, `clamp`** and the others without a module take every number, and
+  what they give has the type that adding the numbers would give: `sqrt(x)` is an
+  `f32` if `x` is one and a `float` for a `float`. Whole numbers stay whole in `abs`,
+  `min`, `max` and `clamp`, and the others make a `float` of them. `atan2`, `asin`,
+  `acos` and `atan` give an [angle](types.md#literals-that-depend-on-their-place).
+- **`pi`** is the number, and as good as one that is written out.
 
 ```hor run
 func main() {
@@ -174,9 +187,9 @@ func main() {
     println(half * 3);
     println(3.9 as int);
     let count = 16;
-    let roots: list<float> = [math.sqrt(count), sqrt(count), half, count];
+    let roots: list<float> = [sqrt(count), pi, half, count];
     println(roots);
-    let short = math.sqrt(count) as f32;
+    let short = math.pow(count, 0.5) as f32;
     println(short * half);
 }
 ```
@@ -186,7 +199,7 @@ func main() {
 Infinity
 1.5
 3
-[4, 4, 0.5, 16]
+[4, 3.141592653589793, 0.5, 16]
 2
 ```
 

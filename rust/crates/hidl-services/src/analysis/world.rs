@@ -202,9 +202,9 @@ fn field(ast: &Ast, path: &str, id: NodeId) -> Option<(String, Member)> {
     let name = name(ast, id)?;
     let ty = annotation(ast, id).unwrap_or("dynamic");
     let (kind, ty) = match node.kind {
-        N::Function => (WorldKind::Method, format!("func → {ty}")),
+        N::Function if !node.is_computed(ast.source()) => (WorldKind::Method, format!("func → {ty}")),
         N::Event => (WorldKind::Event, "event".into()),
-        N::Field | N::Parameter | N::Let | N::Var | N::Const => (WorldKind::Field, ty.into()),
+        N::Field | N::Parameter | N::Let | N::Var | N::Const | N::Function => (WorldKind::Field, ty.into()),
         _ => return None,
     };
     Some((
@@ -606,7 +606,9 @@ impl Resolver<'_> {
                 base = found.cloned();
                 if base.is_none() {
                     unknown_base = true;
-                    self.base_issue(path, raw, "Prefab base needs an unambiguous root entity");
+                    let of = dotted(&raw.base[..raw.base.len().min(2)]);
+                    let message = format!("`{of}` has several entities at its top. Name one of them, as in `{of}.Hero`.");
+                    self.base_issue(path, raw, message);
                 }
             } else if old || key.strip_prefix("prefabs.").is_some_and(|name| schema::ENGINE_PREFABS.contains(&name)) {
                 // It comes with the engine or is written in the old way, so what it has can't be told from here.
@@ -620,7 +622,15 @@ impl Resolver<'_> {
                 });
             } else {
                 unknown_base = true;
-                self.base_issue(path, raw, "Unknown or cyclic prefab base");
+                let name = key.strip_prefix("prefabs.").unwrap_or(&key);
+                let message = if self.documents.contains_key(&key) {
+                    format!("The prefab '{name}' is made of itself.")
+                } else {
+                    let own = self.documents.keys().filter_map(|key| key.strip_prefix("prefabs."));
+                    let hint = hidl_syntax::layouts::hint(name, own);
+                    format!("There is no prefab '{name}'{}", if hint.is_empty() { "." } else { &hint })
+                };
+                self.base_issue(path, raw, message);
             }
             // An explicitly instanced prefab introduces a new entity identity.
             if let Some(base) = &mut base {
@@ -733,17 +743,16 @@ impl Resolver<'_> {
         }
     }
 
-    fn base_issue(&mut self, path: &str, raw: &Entity, message: &str) {
+    fn base_issue(&mut self, path: &str, raw: &Entity, message: String) {
         let base = raw.base_file.as_slice().iter().chain(&raw.base);
         let span = Span {
             start: base.clone().next().unwrap().span.start,
-            end: base.clone().last().unwrap().span.end,
+            end: base.last().unwrap().span.end,
         };
-        let names: Vec<_> = base.map(|s| s.name.as_str()).collect();
         self.project.issues.push(Issue {
             at: Anchor::new(path, span),
             code: "W003",
-            message: format!("{message} `{}`", names.join(".")),
+            message,
             related: vec![],
             fix: None,
             is_3d: self.is_3d(path),
@@ -807,7 +816,26 @@ fn collect_authored_entities<'a>(entities: &'a [Entity], result: &mut Vec<&'a En
     }
 }
 
+/// The name a component of this type gets if nobody says another: `controller` for a `PlayerController`.
+fn field_for(ty: &str) -> String {
+    let last = ty.rfind(char::is_uppercase).unwrap_or(0);
+    ty[last..].to_lowercase()
+}
+
 impl Resolver<'_> {
+    /// What to say about a behaviour that nothing of its target has. `found` says whether there is such a file.
+    fn nowhere(&self, behaviour: &Behaviour, found: bool) -> String {
+        let target = dotted(&behaviour.target);
+        let (own, name) = (&behaviour.name, target.rsplit('.').next().unwrap_or(""));
+        if found {
+            return format!("Nothing in `{target}` has a {own}. Write `{own} {} {{}},` into its entity.", field_for(own));
+        }
+        let kind = if target.starts_with("scenes.") { "scene" } else { "prefab" };
+        let folder = format!("{kind}s.");
+        let hint = hidl_syntax::layouts::hint(name, self.documents.keys().filter_map(|key| key.strip_prefix(&folder)));
+        format!("There is no {kind} '{name}'{}", if hint.is_empty() { "." } else { &hint })
+    }
+
     fn scopes(&mut self) {
         for (file, source) in self.sources {
             for behaviour in &source.behaviours {
@@ -851,18 +879,41 @@ impl Resolver<'_> {
                         }
                         Some((
                             anchor,
-                            format!("\n    {} {} {{}}\n", behaviour.name, behaviour.name),
+                            format!("\n    {} {} {{}},\n", behaviour.name, field_for(&behaviour.name)),
                         ))
                     });
                     self.project.issues.push(Issue {
                         at: Anchor::new(file, span), code: "W001",
-                        message: format!("{} is not attached to `{}`. Attach it to an entity in the target document.", behaviour.name, dotted(&behaviour.target)),
+                        message: self.nowhere(behaviour, explicit.is_some()),
                         related: vec![], fix,
                         is_3d: explicit.is_some_and(|path| self.is_3d(path)),
                     });
                 }
+                let own = &self.project.types;
+                let known = |ty: &str| own.contains_key(ty) || D3.component(ty).or_else(|| D2.component(ty)).is_some();
+                let unknown: Vec<_> = behaviour.expects.values().filter(|contract| !known(&contract.ty)).cloned().collect();
+                for contract in &unknown {
+                    let Some(at) = contract.origin.clone() else { continue };
+                    let known = own.keys().map(String::as_str).chain(D2.components.iter().chain(D3.components).map(|c| c.name));
+                    let hint = hidl_syntax::layouts::hint(&contract.ty, known);
+                    // One for each kind of game.
+                    let both = ["2D", "3D"].map(|kind| format!("{}{kind}", contract.ty));
+                    let hint = match hint.is_empty() {
+                        true if both.iter().all(|ty| D3.component(ty).or_else(|| D2.component(ty)).is_some()) => format!(". There are {} and {}.", both[0], both[1]),
+                        true => ".".into(),
+                        false => hint,
+                    };
+                    self.project.issues.push(Issue {
+                        at, code: "R001",
+                        message: format!("There is no component '{}'{hint}", contract.ty),
+                        related: vec![], fix: None, is_3d: false,
+                    });
+                }
                 for site in &sites {
                     for (required, contract) in &behaviour.expects {
+                        if unknown.iter().any(|other| other.ty == contract.ty) {
+                            continue;
+                        }
                         if site
                             .entity
                             .components
@@ -875,7 +926,7 @@ impl Resolver<'_> {
                                 at: at.clone(),
                                 code: "W002",
                                 message: format!(
-                                    "{} requires sibling `{}: {}`",
+                                    "{0} expects a {2} with the name '{1}' beside it. Write `{2} {1} {{}},` here",
                                     behaviour.name, required, contract.ty
                                 ),
                                 related: contract.origin.clone().into_iter().collect(),
@@ -1097,6 +1148,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
             project.engine.insert(root.into(), member);
         }
     }
+    let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
     for root in [
         "assets", "prefabs", "scenes", "layouts", "layers", "tags", "actions",
@@ -1106,13 +1158,18 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     for (key, fallback) in [
         ("layers", "default"),
         ("tags", "untagged"),
-        ("actions", "accept"),
     ] {
         namespaces
             .get_mut(key)
             .unwrap()
             .children
             .insert(fallback.into(), Member::new(key, WorldKind::Field, None));
+    }
+    let actions = &mut namespaces.get_mut("actions").unwrap().children;
+    for (name, keys) in schema::actions(is_3d) {
+        let mut action = Member::new("actions", WorldKind::Field, None);
+        action.doc = if keys.is_empty() { "It follows the mouse." } else { keys };
+        actions.insert(name.into(), action);
     }
     for (path, source) in &sources {
         resolver.project.types.extend(source.types.clone());
@@ -1208,12 +1265,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         let names = |of: &str| Some(project.namespaces.get(of)?.children.keys().cloned().collect());
         project.declared.layers = names("layers");
         project.declared.tags = names("tags");
-        let mut actions = names("actions").unwrap_or_default();
-        actions.extend(schema::ACTIONS.iter().map(|&name| name.to_owned()));
-        if project.is_3d {
-            actions.extend(schema::ACTIONS_3D.iter().map(|&name| name.to_owned()));
-        }
-        project.declared.actions = Some(actions);
+        project.declared.actions = names("actions");
     }
 }
 
@@ -1245,7 +1297,11 @@ impl Project {
                     place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
-                    place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
+                    let worked_out = |name: &String, field| Place {
+                        worked_out: !own.open && !own.children.contains_key(name),
+                        ..self.place(field)
+                    };
+                    place.children = fields.map(|(name, field)| (name.clone(), worked_out(name, field))).collect();
                 } else {
                     place.open = D3.component(ty).or_else(|| D2.component(ty)).is_none();
                 }
@@ -1289,12 +1345,6 @@ impl Project {
             if name == "prefabs" {
                 for prefab in schema::ENGINE_PREFABS {
                     children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
-                }
-            }
-            if name == "actions" {
-                let of_the_engine = schema::ACTIONS.iter().chain(schema::ACTIONS_3D.iter().filter(|_| self.is_3d));
-                for action in of_the_engine {
-                    children.entry((*action).into()).or_default();
                 }
             }
             // Which files are assets isn't known well enough to call one missing.
@@ -1345,7 +1395,42 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
         suggestion: None,
     };
     let mut findings: Vec<_> = hidl_syntax::layouts::check(ast).into_iter().map(mistake).collect();
-    let project = project_world(db, *layout.workspace(db));
+    let workspace = *layout.workspace(db);
+    let path = layout.path(db);
+    let root = queries::package_root(db, workspace, path);
+    let beside = path.strip_prefix(root).map_or("", |path| path.trim_start_matches('/'));
+    let beside = beside.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let text = |id: hidl_syntax::NodeId| ast.nodes[id].span.text(ast.source()).unwrap_or_default();
+    for part in ast.nodes.iter().filter(|node| node.kind == N::Construction) {
+        let (Some(&kind), Some(&body)) = (part.children.first(), part.children.last()) else { continue };
+        let kind = text(kind);
+        if !matches!(kind, "image" | "include") {
+            continue;
+        }
+        for &entry in &ast.nodes[body].children {
+            let node = &ast.nodes[entry];
+            let named = node.name.and_then(|name| name.text(ast.source()));
+            let value = match node.kind {
+                N::Property if named == Some("file") => node.children.last().copied(),
+                N::Literal => Some(entry),
+                _ => None,
+            };
+            let Some(value) = value.filter(|&value| ast.nodes[value].kind == N::Literal) else { continue };
+            let Some(file) = text(value).strip_prefix('"').and_then(|file| file.strip_suffix('"')) else { continue };
+            // An `include` begins at its own layout.
+            let whole = match kind {
+                "include" if !beside.is_empty() => format!("{beside}/{file}"),
+                _ => file.to_owned(),
+            };
+            if !file.is_empty()
+                && !file.contains("..")
+                && let Some(message) = missing_file(db, workspace, path, &whole)
+            {
+                findings.push(Finding { span: ast.nodes[value].span, code: "T019", message, suggestion: None });
+            }
+        }
+    }
+    let project = project_world(db, workspace);
     let scope = layout_scope(db, layout);
     let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();
     let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
@@ -1362,6 +1447,20 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let project = project_world(db, workspace);
     let ast = &queries::parse(db, file).ast;
     let path = file.path(db);
+    if queries::is_manifest(path) {
+        let of = |node: &&hidl_syntax::Node| {
+            node.kind == N::Property && node.name.and_then(|name| name.text(ast.source())) == Some("entry_scene")
+        };
+        let scene = ast.nodes.iter().find(of).and_then(|node| node.children.last());
+        return scene
+            .and_then(|&scene| {
+                let file = ast.nodes[scene].span.text(ast.source())?.trim_matches('"');
+                let message = missing_file(db, workspace, path, file)?;
+                Some(Finding { span: ast.nodes[scene].span, code: "T019", message, suggestion: None })
+            })
+            .into_iter()
+            .collect();
+    }
     if let Some(tree) = document_tree(db, file) {
         // What follows a syntax error isn't what was meant.
         if !queries::parse(db, file).errors.is_empty() {
@@ -1384,6 +1483,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
                 declared: &project.declared,
                 types: &project.fields,
                 entity: &|name| places.get(&name.start),
+                missing: &|asset| missing_file(db, workspace, path, asset),
             },
         );
     }
@@ -1429,15 +1529,29 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let worlds = worlds(true);
     let world = |start| worlds.get(&start).unwrap_or(&engine);
     findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
-    let folder = queries::package_root(db, workspace, path);
-    findings.extend(world::check_annotations(ast, &|asset| {
-        let asset = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
-        // An editor may not have told which other files there are.
-        workspace.files(db).contains_key(&asset)
-            || workspace.assets(db).contains(&asset)
-            || (workspace.assets(db).is_empty() && !asset.ends_with(".hor"))
-    }));
+    findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
     findings
+}
+
+/// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
+/// there are.
+fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
+    let folder = queries::package_root(db, workspace, path);
+    let whole = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
+    let (files, assets) = (workspace.files(db), workspace.assets(db));
+    // Hex publishes from a copy that has no pictures and no layouts.
+    let untold = match asset.ends_with(".hor") {
+        true => queries::is_layout(asset) && !files.keys().any(|file| queries::is_layout(file)),
+        false => assets.is_empty(),
+    };
+    if untold || files.contains_key(&whole) || assets.contains(&whole) {
+        return None;
+    }
+    let ending = whole.split_once('.').map_or("", |(_, ending)| ending);
+    let alike = files.keys().chain(assets).filter(|file| file.ends_with(ending));
+    let alike = alike.filter_map(|file| file.strip_prefix(folder).map(|file| file.trim_start_matches('/')));
+    let near = hidl_syntax::layouts::hint(asset, alike);
+    Some(format!("The project has no file '{asset}'{}", if near.is_empty() { ".".into() } else { near }))
 }
 
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> impl Iterator<Item = Diagnostic> + '_ {

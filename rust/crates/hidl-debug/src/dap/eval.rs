@@ -107,12 +107,14 @@ impl Stops {
             N::Name => inspect::variable(vm, frame, text)
                 .or_else(|| watch::of_host(vm, frame, text))
                 .ok_or_else(|| inspect::missing(vm, frame, text)),
-            N::Member => field(
-                vm,
-                &eval(0)?,
-                node.name.and_then(|s| s.text(src)).ok_or("member")?,
-            )
-            .ok_or("unknown member".into()),
+            N::Member => {
+                let name = node.name.and_then(|s| s.text(src)).ok_or("member")?;
+                match field(vm, &eval(0)?, name) {
+                    // What is worked out when somebody reads it is a function here. The other way knows.
+                    None | Some(V::Closure(_)) => Err("unknown member".into()),
+                    Some(value) => Ok(value),
+                }
+            }
             N::Index => vm
                 .debug_index(&eval(0)?, &eval(1)?)
                 .map_err(|e| e.code().into()),

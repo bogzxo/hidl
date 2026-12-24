@@ -141,16 +141,15 @@ const QUAT: &[Builtin] = &[
     field("identity", "quat", "The rotation that turns nothing."),
     method(
         "from_euler",
-        "(degrees: vec3)",
+        "(pitch: angle, yaw: angle, roll: angle)",
         "quat",
-        "The rotation with these angles in degrees, given as pitch, yaw and roll. `euler` gives them back.\n\n```hidl\n\
-         let half_turn = quat.from_euler(vec3(0.0, 180.0, 0.0));\n```",
+        "The rotation with these three angles.\n\n```hidl\nlet half_turn = quat.from_euler(0deg, 180deg, 0deg);\n```",
     ),
     method(
         "axis_angle",
-        "(axis: vec3, degrees: float)",
+        "(axis: vec3, turn: angle)",
         "quat",
-        "A turn about an axis by an angle in degrees. The axis can have any length. If it is zero nothing is turned.",
+        "A turn about an axis by an angle. The axis can have any length. If it is zero nothing is turned.",
     ),
     method(
         "look_at",
@@ -161,9 +160,9 @@ const QUAT: &[Builtin] = &[
     ),
     method(
         "rotate_toward",
-        "(from: quat, to: quat, max_degrees: float)",
+        "(from: quat, to: quat, most: angle)",
         "quat",
-        "Turns the first rotation towards the second by at most this many degrees, and stops exactly there.",
+        "Turns the first rotation towards the second by at most this angle, and stops exactly there.",
     ),
 ];
 const MAT4: &[Builtin] = &[
@@ -175,13 +174,17 @@ const MAT4: &[Builtin] = &[
     ),
     method(
         "perspective",
-        "(fov: float, aspect: float, near: float)",
+        "(fov: angle, aspect: float, near: float)",
         "mat4",
-        "The projection of a camera that looks along -Z. `fov` is the whole vertical angle in degrees and `aspect` \
+        "The projection of a camera that looks along -Z. `fov` is the whole vertical angle and `aspect` \
          the width over the height. The depth is one at `near` and falls to zero far away.",
     ),
 ];
-const EULER: Builtin = field("euler", "vec3", "The same rotation as pitch, yaw and roll.");
+const EULER: Builtin = field(
+    "euler",
+    "vec3",
+    "The same rotation as pitch, yaw and roll in degrees.",
+);
 
 /// The functions that are there without a module, as `(name, parameters, result, help)`.
 pub(crate) fn globals() -> impl Iterator<Item = [&'static str; 4]> {
@@ -202,13 +205,13 @@ const GLOBALS: &[Builtin] = &[
         "min",
         "(a: number, b: number)",
         "number",
-        "The smaller of two numbers. Two `int` give an `int`.",
+        "The smaller of two numbers.",
     ),
     method(
         "max",
         "(a: number, b: number)",
         "number",
-        "The larger of two numbers. Two `int` give an `int`.",
+        "The larger of two numbers.",
     ),
     method(
         "clamp",
@@ -219,47 +222,75 @@ const GLOBALS: &[Builtin] = &[
     method(
         "lerp",
         "(a: number, b: number, t: number)",
-        "f32",
+        "number",
         "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
     ),
     method(
         "move_toward",
         "(current: number, target: number, delta: number)",
-        "f32",
+        "number",
         "A step from `current` to `target` by at most `delta`, which stops exactly there.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
     ),
-    method("floor", "(x: number)", "f32", "The next whole number down."),
-    method("ceil", "(x: number)", "f32", "The next whole number up."),
+    method(
+        "floor",
+        "(x: number)",
+        "number",
+        "The next whole number down.",
+    ),
+    method("ceil", "(x: number)", "number", "The next whole number up."),
     method(
         "round",
         "(x: number)",
-        "f32",
+        "number",
         "The nearest whole number. A half goes away from zero.",
     ),
-    method("sqrt", "(x: number)", "f32", "The square root."),
+    method("sqrt", "(x: number)", "number", "The square root."),
     method(
         "sin",
         "(x: number)",
         "number",
-        "The sine of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
+        "The sine of an angle such as `90deg`. A number without a unit is in radians.",
     ),
     method(
         "cos",
         "(x: number)",
         "number",
-        "The cosine of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
+        "The cosine of an angle such as `90deg`. A number without a unit is in radians.",
     ),
     method(
         "tan",
         "(x: number)",
         "number",
-        "The tangent of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
+        "The tangent of an angle such as `90deg`. A number without a unit is in radians.",
+    ),
+    method(
+        "asin",
+        "(x: number)",
+        "angle",
+        "The angle that has this sine, from `-90deg` to `90deg`. Takes -1 to 1.",
+    ),
+    method(
+        "acos",
+        "(x: number)",
+        "angle",
+        "The angle that has this cosine, from `0deg` to `180deg`. Takes -1 to 1.",
+    ),
+    method(
+        "atan",
+        "(x: number)",
+        "angle",
+        "The angle that has this tangent, from `-90deg` to `90deg`.",
     ),
     method(
         "atan2",
         "(y: number, x: number)",
-        "number",
-        "The angle in radians of the direction `(x, y)`. `y` comes first. An `f32` gives an `f32`, any other number a `float`.",
+        "angle",
+        "The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first.\n\n```hidl\nlet to = target - me.at;\nme.rotation = atan2(to.y, to.x);\n```",
+    ),
+    field(
+        "pi",
+        "float",
+        "Half a turn in radians, 3.14159265. An angle such as `180deg` needs none.",
     ),
     method(
         "vec2",
@@ -564,7 +595,10 @@ impl<'a> Reader<'a> {
                     }
                     self.spell(self.clone_expr(body)?)
                 });
-                return Some(Ty::Function(result));
+                return match node.is_computed(self.ast.source()) {
+                    true => result.map(Ty::Value),
+                    false => Some(Ty::Function(result)),
+                };
             }
             N::Pattern => {
                 let around = self.parents[id];
@@ -610,6 +644,11 @@ impl<'a> Reader<'a> {
             {
                 return Some(Ty::Value("float".into()));
             }
+            let (called, own) = (self.name(around)?, self.name(id)?);
+            let of = |is_3d| schema::handed(called, own, is_3d);
+            return of(false)
+                .or_else(|| of(true))
+                .map(|ty| Ty::Value(ty.into()));
         }
         None
     }
@@ -772,7 +811,7 @@ impl<'a> Reader<'a> {
             N::Unary if self.operator(id) == "!" => value("bool"),
             N::Unary => self.expr(first?),
             N::Binary => match self.operator(id) {
-                "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" => value("bool"),
+                "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in" => value("bool"),
                 _ => {
                     let left = self.expr(first?);
                     // A vector stays one next to a number, whichever comes first.
@@ -984,7 +1023,13 @@ impl<'a> Reader<'a> {
             &Ty::Base(class) => {
                 let (file, id) = self.base(class)?;
                 Reader::new(self.app, file, self.steps).fields(id, From::Above, &mut out);
-                out.retain(|entry| entry.kind == CompletionKind::Function);
+                let computed = |entry: &Entry| {
+                    entry
+                        .symbol
+                        .as_ref()
+                        .is_some_and(|symbol| symbol.kind == N::Computed)
+                };
+                out.retain(|entry| entry.kind == CompletionKind::Function || computed(entry));
             }
             Ty::Name(name) if matches!(name.as_str(), "quat" | "mat4") => {
                 let table = if name == "quat" { QUAT } else { MAT4 };
@@ -994,13 +1039,19 @@ impl<'a> Reader<'a> {
                 let (file, id) = self.type_declaration(name)?;
                 let mut there = Reader::new(self.app, file, self.steps);
                 let parts: Vec<_> = there.children(id).collect();
+                let of = there.ast.nodes[id].span;
+                let inside =
+                    file == self.file && (of.start <= byte && byte <= of.end || byte == usize::MAX);
+                let mut public = inside || parts.iter().all(|&(_, kind)| kind != N::Access);
                 for (id, kind) in parts {
-                    let words = there.ast.tokens_in(there.ast.nodes[id].span).iter().take(2);
-                    let is_static = words
-                        .into_iter()
-                        .any(|t| there.text(Some(t.span)) == Some("static"));
-                    if kind == N::Variant || is_static {
-                        out.extend(there.entry(id));
+                    match kind {
+                        N::Access => public = inside || !there.spelled(id).starts_with("private"),
+                        N::Variant => out.extend(there.entry(id)),
+                        N::Static if public => {
+                            let own = there.children(id).next();
+                            out.extend(own.and_then(|(own, _)| there.entry(own)));
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -1153,7 +1204,12 @@ impl<'a> Reader<'a> {
             Some(value) => self.spell(value.clone()),
             None => None,
         };
-        let kind = match node.kind {
+        let is = if node.is_computed(self.ast.source()) {
+            N::Computed
+        } else {
+            node.kind
+        };
+        let kind = match is {
             N::Function => CompletionKind::Function,
             N::Event => CompletionKind::Event,
             N::Const => CompletionKind::Constant,
@@ -1167,7 +1223,7 @@ impl<'a> Reader<'a> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let detail = match node.kind {
+        let detail = match is {
             N::Function => Some(match &ty {
                 Some(ty) => format!("({}) -> {ty}", parameters()),
                 None => format!("({})", parameters()),

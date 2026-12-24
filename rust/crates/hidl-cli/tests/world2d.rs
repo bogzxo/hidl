@@ -26,11 +26,11 @@ fn check_scene(name: &str, line: &str, scene: &str) -> (i32, String) {
 #[test]
 fn a_member_that_a_2d_component_does_not_have_is_an_error() {
     for (line, parts) in [
-        ("me.look.order = 3;", ["'me.look' (Sprite2D) has no member 'order'", "suggestion order_in_layer"]),
+        ("me.look.order = 3;", ["'me.look' (Sprite2D) has no member 'order'", "Did you mean 'order_in_layer'"]),
         ("me.look.flip_z = true;", ["no member 'flip_z'", "error[T019]"]),
-        ("this.seen = me.look.asse;", ["no member 'asse'", "suggestion asset"]),
-        ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "suggestion radius"]),
-        ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "suggestion velocity"]),
+        ("this.seen = me.look.asse;", ["no member 'asse'", "Did you mean 'asset'"]),
+        ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "Did you mean 'radius'"]),
+        ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
     ] {
@@ -58,8 +58,8 @@ fn everything_else_in_2d_is_left_alone() {
 fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
     let script = "} } component Purse { coins: int = 0 } behaviour Shop { expects { purse: Purse } on ready {";
     for (entity, parts) in [
-        ("entity A { Shop shop {} }", ["error[W002]", "purse: Purse"]),
-        ("entity A : prefabs.gone {}", ["error[W003]", "prefabs.gone"]),
+        ("entity A { Shop shop {} }", ["error[W002]", "Purse purse"]),
+        ("entity A : prefabs.gone {}", ["error[W003]", "no prefab 'gone'"]),
     ] {
         let (code, text) = check_scene("missing", script, &format!("{SCENE}\n{entity}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{entity} {text}");
@@ -72,7 +72,7 @@ fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
 #[test]
 fn a_hook_that_does_not_exist_names_the_ones_that_do() {
     for (hook, said) in [
-        ("on start {", "There is no `on start`, only `on ready`"),
+        ("on start {", "There is no `on start`. Write `on ready`"),
         ("on ready(dt) {", "`on ready` takes nothing"),
         ("on tick {", "`on tick` takes one value"),
     ] {
@@ -100,7 +100,7 @@ fn old_names_say_the_new_one() {
     ] {
         let (code, text) = check("old_script", line);
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{line} {text}");
-        assert!(text.contains(&format!("suggestion {new}")), "{line} {text}");
+        assert!((text.contains(&format!("'{new}'")) || text.contains(&format!("`{new}`"))), "{line} {text}");
     }
     for (field, new) in [
         ("tag: \"sign\"", "sign"),
@@ -117,7 +117,7 @@ fn old_names_say_the_new_one() {
     ] {
         let (code, text) = check_scene("old_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{field} {text}");
-        assert!(text.contains(&format!("suggestion {new}")), "{field} {text}");
+        assert!((text.contains(&format!("'{new}'")) || text.contains(&format!("`{new}`"))), "{field} {text}");
     }
 }
 
@@ -138,9 +138,9 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
         ("let sign = 3; for one in world.query(sign) { one.enabled = false; }", "`tags.sign`"),
         ("let front = 2.5; me.layer = front;", "`layers.front`"),
         ("let additive = true; me.look.blend_mode = additive;", "another name"),
-        ("this.seen = input.pressed(jmup);", "suggestion jump"),
-        ("me.look.blend_mode = aditive;", "suggestion additive"),
-        ("me.layer = frnt;", "suggestion front"),
+        ("this.seen = input.pressed(jmup);", "Did you mean 'jump'"),
+        ("me.look.blend_mode = aditive;", "Did you mean 'additive'"),
+        ("me.layer = frnt;", "Did you mean 'front'"),
     ] {
         let (code, text) = check("own_does_not_fit", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
@@ -216,8 +216,50 @@ fn a_field_of_the_project_that_nothing_reads_is_refused() {
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
         let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         let name = field.split(':').next().unwrap();
-        assert!(!output.status.success() && said.contains(&format!("unknown project field {name}")), "{said}");
+        assert!(!output.status.success() && said.contains(&format!("A project has no field '{name}'")), "{said}");
         assert!(said.contains("project.hor:1"), "{said}");
+    }
+}
+
+/// What `hidl check` says to a game with these `actions` whose behaviour does `line`.
+fn check_actions(actions: &str, line: &str) -> (bool, String) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_actions");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::create_dir_all(root.join("scenes")).unwrap();
+    fs::write(root.join("scenes/Main.scene.hor"), "scene 2d\nentity A { at: (0, 0) }\n").unwrap();
+    let project = format!("project {{ name: \"Flat\", namespace: Flat, version: 1.0.0,\n{actions} }}");
+    fs::write(root.join("project.hor"), project).unwrap();
+    fs::write(root.join("scripts/Sign.hor"), format!("behaviour Sign {{ on ready {{ {line} }} }}")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
+    (output.status.success(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
+}
+
+#[test]
+fn a_game_has_keys_of_its_own() {
+    let own = "actions: { open_map: [M, Mouse.Middle, Pad.Y], jump: [J], move_x: { minus: [Q], plus: [E, Pad.LeftStickRight] } }";
+    let line = "print(input.pressed(open_map)); print(input.held(jump)); print(input.axis(move_x)); print(input.pressed(fire));";
+    assert_eq!(check_actions(own, line).0, true, "{}", check_actions(own, line).1);
+    for (line, wanted) in [
+        ("print(input.pressed(open_mpa));", "error[T019]: project.hor has no action 'open_mpa'. Did you mean 'open_map'?"),
+        ("print(input.pressed(\"accept\"));", "error[T019]: project.hor has no action 'accept'"),
+    ] {
+        let (fine, said) = check_actions(own, line);
+        assert!(!fine && said.contains(wanted), "{said}");
+    }
+    for (actions, wanted) in [
+        ("actions: [move_x, jump]", "2:10: error[R001]: Actions stand here with their keys, as in `actions: { map: [M, Tab] }`"),
+        ("actions: { map: [M, Spcae] }", "2:21: error[R001]: There is no key 'Spcae'. Did you mean 'Space'?"),
+        ("actions: { map: [Mouse.Lft] }", "2:18: error[R001]: The mouse has no button 'Lft'. Did you mean 'Mouse.Left'?"),
+        ("actions: { map: [Pad.Strat] }", "2:18: error[R001]: A gamepad has no button 'Strat'. Did you mean 'Pad.Start'?"),
+        ("actions: { map: M }", "2:17: error[R001]: The keys of `map` stand in a list, as in `[M, Pad.Y]`"),
+        ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` has keys for both ways"),
+        ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` has keys for both ways"),
+        ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is how far the mouse went, so it has no keys"),
+        ("actions: { map: [M], map: [N] }", "error[R001]: Duplicate project property 'map'"),
+    ] {
+        let (fine, said) = check_actions(actions, "");
+        assert!(!fine && said.contains(wanted), "{actions}\n{said}");
     }
 }
 

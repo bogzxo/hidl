@@ -15,6 +15,7 @@ pub mod isolation;
 pub mod library;
 pub mod mir;
 mod names;
+pub use names::habit;
 pub mod narrow;
 mod nulls;
 mod scopes;
@@ -75,6 +76,11 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// The message, and with it the name that was probably meant.
+    pub fn told(&self) -> String {
+        told(&self.message, self.suggestion.as_deref())
+    }
+
     pub fn with_severity(mut self, severity: Severity) -> Self {
         self.severity = severity;
         self
@@ -115,6 +121,26 @@ impl Diagnostic {
         self.related_messages.push((site, msg.into()));
         self
     }
+}
+
+/// `message`, with the name that was probably meant unless the message has it. Code such as a missing `;` is no name.
+pub fn told(message: &str, suggestion: Option<&str>) -> String {
+    let Some(new) = suggestion else {
+        return message.to_owned();
+    };
+    let name = new.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && new
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'));
+    if !name || message.contains(&format!("'{new}'")) || message.contains(&format!("`{new}`")) {
+        return message.to_owned();
+    }
+    let end = if message.ends_with(['.', '?', '!']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{message}{end} Did you mean '{new}'?")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

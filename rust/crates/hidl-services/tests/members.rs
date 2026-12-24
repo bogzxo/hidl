@@ -688,3 +688,162 @@ fn the_fields_of_a_struct_are_renamed_where_its_functions_use_them() {
     let lines: Vec<_> = found.iter().map(|place| place.range.start.line).collect();
     assert_eq!(lines, [2, 4, 5, 9, 10]);
 }
+
+const SHAPES: &str = "open class Shape {
+    var side: float = 1.0;
+    /// How much room there is.
+    open area: float => side * side;
+    title: text => { return \"a\"; };
+}
+class Round: Shape {
+    override area: float => base.area * 3.0;
+}
+struct Size {
+    width: int,
+    area: int => width * 2;
+}
+extend Shape { half: float => this.area / 2.0; }
+func call(shape: Shape, round: Round, size: Size): float => shape.area + round.area;
+func other(size: Size): int { let shape = Round(); § }
+";
+
+#[test]
+fn what_is_worked_out_looks_like_a_field() {
+    let own = ["area", "half", "side", "title"];
+    assert_eq!(labels(SHAPES, "shape.|"), own);
+    assert_eq!(labels(SHAPES, "size.|"), ["area", "width"]);
+    assert_eq!(
+        labels(&SHAPES.replace("base.area", "base.|"), ""),
+        ["area", "half", "title"]
+    );
+    assert_eq!(labels(SHAPES, "shape.title.|"), labels(SHAPES, "\"\".|"));
+    for (typed, ty) in [
+        ("shape.are|", "float"),
+        ("size.are|", "int"),
+        ("shape.hal|", "float"),
+    ] {
+        let items = list(SHAPES, typed).1;
+        let item = &items[0].candidate;
+        assert_eq!(item.kind, CompletionKind::Field, "{item:?}");
+        assert_eq!(item.detail.as_deref(), Some(ty), "{item:?}");
+        // Nothing is written behind it.
+        assert_eq!(item.insert_text, None);
+    }
+    let inside = SHAPES.replace("base.area", "|base.area");
+    let words = labels(&inside, "\"\"");
+    assert!(
+        ["area", "side", "title", "half"]
+            .iter()
+            .all(|word| words.iter().any(|label| label == word)),
+        "{words:?}"
+    );
+
+    let source = SHAPES.replace('§', "return size.area;");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    let at = |place: &str, behind: usize| {
+        app.position("m.hor", source.find(place).unwrap() + behind)
+            .unwrap()
+    };
+    let hover = |place, behind| app.hover("m.hor", at(place, behind)).unwrap().unwrap();
+    let area = hover("shape.area", 7);
+    assert!(
+        area.declaration
+            .contains("open area: float => side * side;"),
+        "{area:?}"
+    );
+    assert_eq!(
+        area.documentation.as_deref(),
+        Some("How much room there is.")
+    );
+    assert_eq!(hover("title", 1).declaration, "title: text");
+    // The members of the two classes have one name, the one of the struct has another.
+    for (place, behind, count) in [
+        ("shape.area", 7, 6),
+        ("base.area", 6, 6),
+        ("size.area", 6, 2),
+    ] {
+        let edit = app
+            .rename("m.hor", at(place, behind), "room")
+            .unwrap()
+            .expect("an edit");
+        assert_eq!(edit.changes["m.hor"].len(), count, "{place}");
+    }
+    let symbols = format!("{:?}", app.document_symbols("m.hor").unwrap());
+    assert_eq!(symbols.matches("kind: Property").count(), 4, "{symbols}");
+}
+
+const HEROES: &str = "open class Hero {
+public:
+    /// How many there can be.
+    static let most: int = 3;
+    static func make(name: text): Hero => Hero();
+    var health: int = most;
+    func other(): text { let a = most; return \"\"; }
+private:
+    static var made: int = 0;
+}
+class Boss: Hero { static let size: int = 2; }
+func at(hero: Hero) { § }
+let all = Hero.most;
+";
+
+#[test]
+fn a_class_has_its_static_members_and_an_object_has_the_others() {
+    assert_eq!(labels(HEROES, "Hero.|"), ["make", "most"]);
+    assert_eq!(labels(HEROES, "Boss.|"), ["size"]);
+    assert_eq!(labels(HEROES, "hero.|"), ["health", "other"]);
+    assert_eq!(labels(HEROES, "Hero.make(\"\").|"), ["health", "other"]);
+    assert_eq!(labels(HEROES, "Hero.most.|"), [""; 0]);
+    let inside = HEROES.replace("let a = most", "let a = Hero.|");
+    assert_eq!(labels(&inside, ""), ["made", "make", "most"]);
+    let words = labels(&HEROES.replace("let a = most", "let a = m|"), "");
+    for word in ["most", "make", "made"] {
+        assert!(words.iter().any(|label| label == word), "{words:?}");
+    }
+    let words = labels(HEROES, "m|");
+    for word in ["most", "make", "made", "Hero.most"] {
+        assert!(words.iter().all(|label| label != word), "{words:?}");
+    }
+    let words = labels(
+        &HEROES.replace("    var health", "    st|\n    var health"),
+        "",
+    );
+    assert!(words.iter().any(|label| label == "static"), "{words:?}");
+
+    let source = HEROES.replace('§', "print(Hero.make(\"\").health + Hero.most);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    let at = |place: &str, behind: usize| {
+        app.position("m.hor", source.find(place).unwrap() + behind)
+            .unwrap()
+    };
+    for (place, behind) in [
+        ("Hero.most", 6),
+        ("let a = most", 9),
+        ("static let most", 12),
+    ] {
+        let hover = app.hover("m.hor", at(place, behind)).unwrap().unwrap();
+        assert_eq!(hover.declaration, "static let most: int = 3;", "{place}");
+        assert_eq!(
+            hover.documentation.as_deref(),
+            Some("How many there can be.")
+        );
+        let edit = app
+            .rename("m.hor", at(place, behind), "limit")
+            .unwrap()
+            .expect("an edit");
+        assert_eq!(edit.changes["m.hor"].len(), 5, "{place}");
+    }
+    let edit = app
+        .rename("m.hor", at("class Hero", 7), "Person")
+        .unwrap()
+        .expect("an edit");
+    assert_eq!(edit.changes["m.hor"].len(), 8);
+    let symbols = format!("{:?}", app.document_symbols("m.hor").unwrap());
+    for name in ["most", "make", "made", "size"] {
+        assert!(symbols.contains(&format!("name: \"{name}\"")), "{symbols}");
+    }
+}

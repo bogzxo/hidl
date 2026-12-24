@@ -55,6 +55,7 @@
   "project"
   "open"
   "abstract"
+  "static"
   "override"
   "public"
   "internal"

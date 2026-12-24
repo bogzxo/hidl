@@ -52,6 +52,10 @@ fn scalar(s: &str) -> (Type, Scalar) {
             Type::Measure(hidl_compiler::types::Unit::Frames),
             Scalar::Measure(format!("{value}fr")),
         ),
+        "deg" => (
+            Type::Measure(hidl_compiler::types::Unit::Deg),
+            Scalar::Measure(format!("{value}deg")),
+        ),
         "sequence" => (
             Type::List(mir::Element::Text),
             Scalar::Sequence(value.split(',').map(str::to_owned).collect()),
@@ -307,7 +311,7 @@ pub(crate) fn plan(
                                 Op::Guard | Op::GuardType(_) | Op::CastNum | Op::CallDyn | Op::Put
                             )
                             | ("V003", Op::Index | Op::IndexFromEnd)
-                            | ("V004", Op::Member(_))
+                            | ("V004", Op::Member(_) | Op::In)
                             | ("V006", Op::Call)
                     )
             });
@@ -361,6 +365,7 @@ impl Plan {
             },
         )
         .unwrap();
+        vm.bindings_mut().install_math().unwrap();
         let mut result = vm.initialize();
         let mut values = vec![];
         for action in &self.actions {
@@ -411,7 +416,7 @@ impl Plan {
                 Value::Bool(v) => Scalar::Bool(*v),
                 Value::Text(t) => Scalar::Text(t.as_str().into()),
                 Value::Version(v) => Scalar::Version(*v),
-                v @ Value::Frames(_) => Scalar::Measure(v.measure_text().unwrap()),
+                v @ (Value::Frames(_) | Value::Degrees(_)) => Scalar::Measure(v.measure_text().unwrap()),
                 Value::Tuple(h) => Scalar::Sequence(
                     vm.heap()
                         .list(*h)
@@ -491,7 +496,7 @@ impl Plan {
                     index: index.try_into().unwrap(),
                     length,
                 },
-                Reason::Member(name) => Detail::Member(name),
+                Reason::Member(name) | Reason::Missing { name, .. } => Detail::Member(name),
                 Reason::Depth(limit) => Detail::Depth {
                     limit,
                     consumed: trace.len(),

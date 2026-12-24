@@ -44,6 +44,27 @@ impl Vm {
         })
     }
 
+    /// Path and line of what failed. A fault inside of `own`, a file of the host's, is told with the call that led
+    /// there, which is the line somebody can mend.
+    pub fn fault_place(&self, own: &str) -> Option<(&str, usize)> {
+        let fault = self.fault.as_ref()?;
+        let files = &self.program.mir().files;
+        let of = |site: &Site| {
+            let file = &files[Source(site.file as u32)];
+            let line = 1 + file.text.get(..site.span.start)?.matches('\n').count();
+            Some((file.path.as_str(), line))
+        };
+        let first = of(&fault.site)?;
+        if first.0 != own {
+            return Some(first);
+        }
+        let mut callers = fault.trace.iter().rev().filter_map(|frame| {
+            let entry = self.program.entry(frame.function)?;
+            of(entry.debug_info.get(frame.pc as usize)?)
+        });
+        callers.find(|place| place.0 != own).or(Some(first))
+    }
+
     pub(super) fn log_fault(&mut self) {
         let Some(fault) = &self.fault else { return };
         let source = &self.program.mir().files[Source(fault.site.file as u32)];

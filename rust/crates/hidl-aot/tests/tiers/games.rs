@@ -49,6 +49,7 @@ fn numbers() -> Vec<(&'static str, Vec<Arg>)> {
             }
         }
         calls.push(("handed", vec![short(x)]));
+        calls.push(("angles", vec![f64(x)]));
         calls.push(("loose", vec![f64(x)]));
     }
     let whole = [0, 1, -1, 7, i64::MAX, i64::MIN, 1 << 53 | 1];
@@ -276,4 +277,45 @@ fn a_recording_leaves_math_out() {
         assert_eq!(call(&mut vm, "go", &[f32(4.0)]).0.unwrap(), "f32 40000000");
         assert_eq!(*seen.borrow(), ["destroy"], "{native}");
     }
+}
+
+/// An angle is a value of its own in compiled code, with the digits the interpreter gives it.
+#[test]
+fn angles_are_compiled_and_agree() {
+    const ANGLES: &str = include_str!("../fixtures/angles.hor");
+    let program = Rc::new(checked(ANGLES, Profile::Release));
+    let jit = JitModule::compile(program.clone()).unwrap();
+    for (id, function) in program.mir().functions.iter() {
+        if !["<init>", "loose", "Turner", "maybe"].contains(&function.name.as_str()) {
+            assert_eq!(jit.unsupported(id), None, "{}", function.name);
+        }
+    }
+    let degrees = |x: f64| V(Value::Degrees(x));
+    let mut calls = Vec::new();
+    for x in floats() {
+        for y in floats() {
+            for which in 0..18 {
+                calls.push(("turned", vec![int(which), f64(x), f32(y as f32)]));
+            }
+            for which in 0..6 {
+                calls.push(("number", vec![int(which), f64(x), f32(y as f32)]));
+            }
+        }
+        calls.push((
+            "facing",
+            vec![V(Value::Quat(Rc::new([0.0, 0.6, 0.0, 0.8]))), degrees(x)],
+        ));
+        calls.push(("spun", vec![int(20), degrees(x)]));
+        calls.push(("maybe", vec![degrees(x)]));
+        calls.push(("loose", vec![degrees(x)]));
+        calls.push(("loose", vec![f64(x)]));
+    }
+    calls.push(("maybe", vec![V(Value::Null)]));
+    let tiers = Tiers::in_profiles(|profile| checked(ANGLES, profile)).with_math();
+    let seen = tiers.check(&calls);
+    let straight = calls.iter().position(|(name, given)| {
+        *name == "turned" && format!("{given:?}") == format!("{:?}", [int(0), f64(1.0), f32(0.0)])
+    });
+    let straight = seen[straight.unwrap()].0.clone().unwrap();
+    assert!(straight.contains("90"), "{straight}");
 }

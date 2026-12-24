@@ -50,7 +50,7 @@ const SOURCE: &str = r#"
     func cooldown(): ms => 500ms;
     func untyped(): dynamic => 30fr;
     func values(): bool { let a = await cooldown(); let b = await untyped(); a == 500ms && b == 30fr }
-    func plain(): int { let a: int = await 1; let b: dynamic = 26; let c: int = await b; a + c }
+    func plain(): int { let b: dynamic = 26; let c: int = await b; 1 + c }
 "#;
 
 /// Runs a check on the VM alone in every profile, and with JIT and AOT code.

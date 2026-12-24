@@ -145,6 +145,24 @@ as for an entity from a query, the line fails when it runs (V004). Both name the
 closest one: `'me.transform' has no 'position', it is called 'at'.` The same goes
 for objects of a class. Only `new { … }` takes new names.
 
+### Keys
+
+`input.axis`, `input.held` and `input.pressed` take an action. The
+[engine has some](../../guide/reference.md#actions) with their keys and buttons of a
+gamepad, and `actions` of `project.hor` adds others or gives those of the engine
+other keys:
+
+- **`open_map: [M, Tab, Mouse.Middle, Pad.Y]`** is done by any of them. A key has
+  its bare name, `Mouse.` stands in front of a button of the mouse and `Pad.` in
+  front of one of a gamepad. Its axis is 1 while one of them is held. For a trigger
+  or a stick it is between 0 and 1.
+- **`zoom: { minus: [Q], plus: [E] }`** has keys for two ways, and its axis goes from
+  -1 to 1.
+
+What the project writes takes the place of all the keys of the engine. `look_x` and
+`look_y` follow the mouse and the right stick and have none. A key that doesn't exist is an error (R001),
+and so is an action in a script that neither has (T019).
+
 ## A tick
 
 The game goes in steps, sixty in a second or as many as `tick_rate` says. In each
@@ -223,7 +241,8 @@ leaf gone
 ```
 
 **`spawn(prefabs.leaf, at: place)`** puts a copy of a prefab at the top of the
-scene, at the end of the tick. It gives nothing back, as nothing is there yet.
+scene, at the end of the tick. It gives nothing back, as nothing is there yet, and
+`let leaf = spawn(…)` is an error (T010).
 What the copy has to know it finds out in its `on ready`. **`destroy(entity)`**
 takes an entity and all inside it out at the end of the tick. Until then
 everything in it still works. A script may hold an entity that is gone. Its
@@ -412,7 +431,8 @@ stack hud {
 ```
 
 - **It reads** `scene`, and what it shows follows the game by itself. It can't
-  change anything, and it calls no functions of scripts.
+  change anything, and it calls no functions of scripts. So it reads no member that
+  a script works out with `=>`, but it can calculate by itself.
 - **An element** is its kind, a name if you like, and what it has: values, and
   other elements in kinds that hold some, such as `stack`, `panel` and `grid`. A
   value without a colon, such as `bold`, is `true`.
@@ -464,7 +484,10 @@ has the code, the place and the reason.
 One unit is a metre, y goes up, and an entity looks along its -Z. In 2D y goes up
 as well, and `viewport` of the camera says how many units are in the picture.
 
-`me.rotation` is one angle in 2D, and in 3D pitch, yaw and roll in degrees.
+`me.rotation` is one angle in 2D. In 3D it is a `vec3` with pitch, yaw and roll as
+numbers of degrees, and so is `euler` of a `quat`. An angle goes into
+`me.transform.orientation` there, as in
+`quat.axis_angle(vec3(0, 1, 0), atan2(way.x, way.z))`.
 `me.transform` has `forward`, `right` and `up` there. `size` is a value of an
 entity only in 2D.
 

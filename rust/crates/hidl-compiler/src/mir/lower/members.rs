@@ -1,23 +1,8 @@
-//! Members of values whose type is known. Under checked typing a name that no
-//! value of the type has is an error here, and not a fault once the line runs.
-//! For what a class or a behaviour declares that is so in every typing, because
-//! writing to a misspelled field would quietly make a new one.
+//! Members of values whose type is known. A name that no value of the type has
+//! is an error here in every typing, and not a fault once the line runs.
 use super::{structs::own_name, *};
 use crate::gameplay::{Finding, schema::MemberKind};
 use hidl_syntax::Node;
-
-/// What other languages call a member, for names too far from it to be a typo.
-const OTHER_NAMES: [(&str, &str); 9] = [
-    ("remove_at", "remove"),
-    ("delete", "remove"),
-    ("erase", "remove"),
-    ("add", "push"),
-    ("append", "push"),
-    ("push_back", "push"),
-    ("pop_back", "pop"),
-    ("size", "length"),
-    ("count", "length"),
-];
 
 impl Body<'_, '_, '_> {
     /// Refuse the member `n` names if no value of type `receiver` has it.
@@ -27,9 +12,6 @@ impl Body<'_, '_, '_> {
         let Some((at, name)) = n.name.and_then(|at| Some((at, at.text(source)?))) else {
             return Ok(());
         };
-        if !self.typed() && !matches!(receiver, Type::Class(_)) {
-            return Ok(());
-        }
         let owned = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
         let lanes = |count: usize| {
             let letters = &["x", "y", "z", "w"][..count];
@@ -92,15 +74,25 @@ impl Body<'_, '_, '_> {
         }
 
         let candidates = || members.iter().map(String::as_str);
-        let suggestion = OTHER_NAMES
-            .iter()
-            .find(|(other, member)| *other == name && candidates().any(|m| m == *member))
-            .map(|(_, member)| (*member).to_owned())
+        let suggestion = crate::names::habit(name)
+            .filter(|own| candidates().any(|member| member == *own))
+            .map(str::to_owned)
             .or_else(|| crate::names::typo(name, candidates()))
             .or_else(|| crate::names::longer(name, candidates()));
         let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
-        if matches!(receiver, Type::Enum(_)) {
+        let module = match receiver {
+            Type::Str => "text",
+            Type::List(_) => "list",
+            _ => "",
+        };
+        if let Some(class) = self.has_static(receiver, name) {
+            message = format!("'{name}' is a static member. Write `{class}.{name}`.");
+        } else if matches!(receiver, Type::Enum(_)) {
             message.push_str(" 'match' reads what a case holds.");
+        } else if suggestion.is_none()
+            && let Some(own) = crate::library::beside(module, name)
+        {
+            message.push_str(&format!(" Write `{own}(…)`, with the {module} as its first value."));
         } else if let Some(member) = &suggestion {
             message.push_str(&format!(" Did you mean '{member}'?"));
         } else if let Some((last, rest)) = members.split_last()
@@ -113,6 +105,20 @@ impl Body<'_, '_, '_> {
         }
         self.cx.suggestion = suggestion;
         self.refuse(at, message)
+    }
+
+    /// The class with a static member of this name, of the one of an object and those that it builds on.
+    fn has_static(&self, receiver: Type, name: &str) -> Option<&str> {
+        let Type::Class(id) = receiver else { return None };
+        let files = &self.cx.res.files;
+        let place = *self.cx.class_ids.iter().find(|(_, of)| **of == id)?.0;
+        let above = crate::bases::chain(files, place);
+        let has = |&(file, class): &(usize, NodeId)| {
+            let file = &files[file];
+            let mut spans = file.ast.statics(class).flat_map(|id| crate::names::bindings(file, id));
+            spans.any(|span| span.text(file.source) == Some(name))
+        };
+        Some(crate::bases::name(files, [place].into_iter().chain(above).find(has)?))
     }
 
     /// Refuse the member `n` names if the engine has no such thing where it is known what it has, and a write to one
@@ -170,7 +176,7 @@ impl Body<'_, '_, '_> {
                     N::Parameter if behaviour => {
                         members.extend(nodes[child].name.and_then(|s| s.text(source.source)));
                     }
-                    N::Type | N::Parameter | N::TypeParameter | N::Annotation | N::Computed => {}
+                    N::Type | N::Parameter | N::TypeParameter | N::Annotation => {}
                     N::Argument | N::Access => {}
                     // A hook is for the host.
                     N::Function if nodes[child].operator.and_then(|s| s.text(source.source)) == Some("on") => {}

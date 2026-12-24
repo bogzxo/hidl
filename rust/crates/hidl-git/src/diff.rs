@@ -140,6 +140,7 @@ fn collect_node(
         | N::Construction
         | N::Object
         | N::Body
+        | N::Static
         | N::Scene
         | N::Prefab
         | N::Entity => {
@@ -303,6 +304,7 @@ fn collect_code(ast: &Ast, id: NodeId, prefix: Option<&str>, out: &mut CodeMap) 
         | N::Layout
         | N::Construction
         | N::Object
+        | N::Static
         | N::Body => {
             // `extend Vec2` has no name of its own, its members are known by the type.
             let extended = (node.kind == N::Extend)

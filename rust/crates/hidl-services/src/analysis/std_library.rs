@@ -8,44 +8,13 @@ use std::sync::OnceLock;
 
 /// What functions do that the library itself says nothing about.
 const TEXTS: &[(&str, &str)] = &[
-    ("math.sin", "The sine of an angle in radians."),
-    ("math.cos", "The cosine of an angle in radians."),
-    ("math.tan", "The tangent of an angle in radians."),
-    (
-        "math.asin",
-        "The angle in radians that has this sine. Takes -1 to 1.",
-    ),
-    (
-        "math.acos",
-        "The angle in radians that has this cosine. Takes -1 to 1.",
-    ),
-    ("math.atan", "The angle in radians that has this tangent."),
     ("math.exp", "e to the power of the number."),
     ("math.exp2", "2 to the power of the number."),
     ("math.log", "The natural logarithm."),
     ("math.log2", "The logarithm to the base 2."),
     ("math.log10", "The logarithm to the base 10."),
-    ("math.sqrt", "The square root."),
     ("math.cbrt", "The cube root."),
-    ("math.floor", "The whole number below."),
-    ("math.ceil", "The whole number above."),
-    (
-        "math.round",
-        "The nearest whole number. A half goes away from zero.",
-    ),
     ("math.trunc", "The number without what is behind its point."),
-    (
-        "math.abs",
-        "The number without its sign. An `int` stays an `int`.",
-    ),
-    (
-        "math.pick",
-        "One item of the list by chance. An empty list is an error.",
-    ),
-    (
-        "math.atan2",
-        "The angle in radians of the direction `(x, y)`. The first argument is Y.",
-    ),
     ("math.pow", "The first number to the power of the second."),
     (
         "math.hypot",
@@ -103,10 +72,6 @@ const TEXTS: &[(&str, &str)] = &[
     ("text.upper", "The text in capital letters."),
     ("text.lower", "The text in small letters."),
     (
-        "text.contains",
-        "Whether the other text is somewhere in this one.",
-    ),
-    (
         "text.slice",
         "The letters from `start` up to `end`, the first being 0. `end` isn't in it.",
     ),
@@ -140,7 +105,6 @@ const TEXTS: &[(&str, &str)] = &[
         "list.reverse",
         "A new list with the items from the last to the first.",
     ),
-    ("list.contains", "Whether an item is in the list."),
     (
         "list.index_of",
         "The place of an item in the list, or -1 if it is not in there.",
@@ -151,7 +115,6 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("map.keys", "The keys of the map as a list."),
     ("map.values", "The values of the map as a list."),
-    ("map.contains", "Whether the map has the key."),
     (
         "map.with",
         "A copy of the map in which the key has this value.",
@@ -166,11 +129,11 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "color.oklch",
-        "A color from its lightness (0 to 1), its strength (from 0) and its hue in degrees.",
+        "A color from its lightness (0 to 1), its strength (from 0) and its hue as an angle.",
     ),
     (
         "color.to_oklch",
-        "The lightness, the strength and the hue of a color, and its opacity.",
+        "The lightness, the strength, the hue in degrees and the opacity of a color.",
     ),
     (
         "color.lighter",
@@ -460,7 +423,10 @@ mod tests {
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
         }
-        page += "\n## Numbers, vectors and rotations\n\nThese need no module either.\n\n\
+        page += "\n## Numbers, vectors and rotations\n\nThese need no module either. What these give for a `number` has the type that \
+                 adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in \
+                 `abs`, `min`, `max` and `clamp`, and the others make a `float` of them. A unit is kept, as in \
+                 `max(10deg, turn)`.\n\n\
                  | Call | Gives | What it does |\n| --- | --- | --- |\n";
         for [name, params, gives, doc] in crate::analysis::receiver::globals() {
             // An example has no room in a cell.

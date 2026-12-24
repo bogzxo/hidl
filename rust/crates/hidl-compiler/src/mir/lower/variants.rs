@@ -206,6 +206,15 @@ impl Body<'_, '_, '_> {
         }
     }
 
+    /// An enum this file can name that has the case `name`.
+    pub(super) fn enum_with_case(&self, name: &str) -> Option<&str> {
+        let has = |slot| {
+            let binding = self.cx.res.binding(slot);
+            self.variant_in(binding.site.file, binding.node, name).is_some()
+        };
+        self.cx.res.file_scopes[self.index].iter().find(|&(_, slot)| has(slot)).map(|(of, _)| of)
+    }
+
     fn pattern_variant(&self, path: &str, nominal: Option<(usize, &str)>) -> Option<Variant> {
         if let Some((ty, case)) = path.rsplit_once('.') {
             return self.named_variant(self.index, ty, case);
@@ -232,6 +241,7 @@ impl Body<'_, '_, '_> {
         &mut self,
         nodes: &[NodeId],
         leaves: bool,
+        wanted: Type,
         span: Span,
     ) -> Result<Value> {
         let ast = &self.file.ast;
@@ -275,7 +285,7 @@ impl Body<'_, '_, '_> {
             let path = (head_node.kind == N::Path)
                 .then(|| crate::shapes::spelling(self.file, head_node.span));
             if path.as_deref() == Some("_") && rest.is_empty() {
-                self.lower_arm(*body, join, arm.span)?;
+                self.lower_arm(*body, wanted, join, arm.span)?;
                 let (join, result) = join.ok_or(LEFT)?;
                 self.enter(join)?;
                 return Ok(result);
@@ -368,7 +378,7 @@ impl Body<'_, '_, '_> {
                 self.branch(condition, run, next, arm.span)?;
                 self.enter(run)?;
             }
-            self.lower_arm(*body, join, arm.span)?;
+            self.lower_arm(*body, wanted, join, arm.span)?;
             self.enter(next)?;
         }
         let (join, result) = join.ok_or("malformed switch arm")?;
@@ -379,12 +389,21 @@ impl Body<'_, '_, '_> {
         Ok(result)
     }
     /// Hand the value of an arm to the end of its switch, if it gets there.
-    fn lower_arm(&mut self, body: NodeId, join: Option<(Block, Value)>, span: Span) -> Result<()> {
-        let value = self.expr(body, Some(Type::Dynamic));
+    fn lower_arm(&mut self, body: NodeId, wanted: Type, join: Option<(Block, Value)>, span: Span) -> Result<()> {
+        let value = self.expr(body, Some(wanted));
         match (self.arrived(value)?, join) {
-            (Some(value), Some((join, _))) => self.jump(join, &[value], span),
+            (Some(value), Some((join, _))) => {
+                let value = self.coerce(value, Type::Dynamic, span)?;
+                self.jump(join, &[value], span)
+            }
             (None, _) => Ok(()),
             (Some(_), None) => Err("malformed switch arm"),
         }
     }
+}
+
+/// What a value that goes through a `match` or a `try` is read as. A bare name has to be known there as the case of an
+/// enum, and everything else takes its type at the end.
+pub(super) fn arrives_as(expected: Option<Type>) -> Type {
+    expected.filter(|ty| matches!(ty, Type::Enum(_) | Type::List(Element::Enum(_)))).unwrap_or(Type::Dynamic)
 }

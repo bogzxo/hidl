@@ -15,7 +15,7 @@ color.darker(vec4, float) vec4
 color.from_hex(int) vec4
 color.gradient(vec4, vec4, int) list
 color.lighter(vec4, float) vec4
-color.oklch(float, float, float) vec4
+color.oklch(float, float, angle) vec4
 color.to_oklch(vec4) vec4
 compress.deflate(dynamic, int?, ..) Buffer<u8>
 compress.gunzip(Buffer<u8>) Buffer<u8>
@@ -129,7 +129,6 @@ json.stringify_pretty(dynamic) text
 json.try_parse(text) dynamic
 json.write_file(text, dynamic, bool?, ..) unit
 list.concat(list, list) list
-list.contains(list, dynamic) bool
 list.index_of(list, dynamic) int
 list.reverse(list) list
 list.slice(list, int, int) list
@@ -137,32 +136,18 @@ list.sort(list) list
 log.error(dynamic) unit
 log.info(dynamic) unit
 log.warn(dynamic) unit
-map.contains(map, text) bool
 map.keys(map) list
 map.values(map) list
 map.with(map, text, dynamic) map
 map.without(map, text) map
-math.abs(number) number
-math.acos(float) float
-math.asin(float) float
-math.atan(float) float
-math.atan2(float, float) float
 math.cbrt(float) float
-math.ceil(float) float
-math.cos(float) float
 math.exp(float) float
 math.exp2(float) float
-math.floor(float) float
 math.hypot(float, float) float
 math.log(float) float
 math.log10(float) float
 math.log2(float) float
-math.pick(list) dynamic
 math.pow(float, float) float
-math.round(float) float
-math.sin(float) float
-math.sqrt(float) float
-math.tan(float) float
 math.trunc(float) float
 net.resolve(text) list<text>
 net.tcp_close(TcpStream) unit
@@ -220,7 +205,6 @@ regex.is_match(text, text) bool
 regex.replace(text, text, text) text
 regex.replace_all(text, text, text) text
 regex.split(text, text) list<text>
-text.contains(text, text) bool
 text.ends_with(text, text) bool
 text.float(text) float
 text.index_of(text, text) int

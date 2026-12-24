@@ -1,0 +1,58 @@
+// Angles in compiled code: every operation, and every place a value can be.
+func turned(which: int, y: f64, x: f32): angle {
+  let turn = y * 1deg;
+  let other: angle = 2.5deg * x;
+  if (which == 0) { return atan2(y, x); }
+  if (which == 1) { return asin(y); }
+  if (which == 2) { return acos(x); }
+  if (which == 3) { return atan(x); }
+  if (which == 4) { return turn + other; }
+  if (which == 5) { return turn - other; }
+  if (which == 6) { return -turn; }
+  if (which == 7) { return turn / x; }
+  if (which == 8) { return 3 * turn; }
+  if (which == 9) { return max(turn, other); }
+  if (which == 10) { return min(turn, other); }
+  if (which == 11) { return clamp(turn, other, 90deg); }
+  if (which == 12) { return abs(turn); }
+  if (which == 13) { return round(other); }
+  if (which == 14) { return move_toward(turn, other, 1deg); }
+  if (which == 15) { return lerp(turn, other, x); }
+  if (which == 16) { return ceil(turn); }
+  floor(turn)
+}
+func number(which: int, y: f64, x: f32): f64 {
+  let turn = y * 1deg;
+  let other: angle = 2.5deg * x;
+  if (which == 0) { return turn / other; }
+  if (which == 1) { return sin(turn); }
+  if (which == 2) { return cos(other); }
+  if (which == 3) { return tan(turn); }
+  if (which == 4) { return turn / 1deg; }
+  if (turn == other) { return 1.0; }
+  if (turn > 90deg) { return 2.0; }
+  if (turn <= other) { return 3.0; }
+  4.0
+}
+func facing(q: quat, most: angle): quat => quat.rotate_toward(q, quat.axis_angle(vec3(0, 1, 0), most * 3), most);
+
+union Way { none, turned(by: angle), both(from: angle, x: f32, to: angle) }
+class Turner(speed: angle) {
+  var at: angle = 10deg;
+  var way: Way = Way.none;
+  func step(dt: f32): angle {
+    at += speed * dt;
+    if (at > 360deg) { at -= 360deg; }
+    way = Way.both(at, dt, -at);
+    at
+  }
+  func sum(): angle => match way { none => 0deg, turned(by) => by, both(from, x, to) => from * x + to };
+}
+func spun(n: int, speed: angle): angle {
+  let one = Turner(speed);
+  var last = 0deg;
+  for (i in 0..n) { last = one.step(0.25); }
+  last + one.sum()
+}
+func maybe(turn: angle?): angle => turn == null ? 1deg : turn * 2;
+func loose(turn: dynamic): angle => turn;

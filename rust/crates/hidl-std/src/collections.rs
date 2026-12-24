@@ -175,7 +175,6 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
     "text.trim"(value:"text")->"text"=>|_,a|Ok(V::Text(text(a,0)?.trim().into())),
     "text.upper"(value:"text")->"text"=>|_,a|string(text(a,0)?.to_uppercase()),
     "text.lower"(value:"text")->"text"=>|_,a|string(text(a,0)?.to_lowercase()),
-    "text.contains"(value:"text",needle:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.contains(text(a,1)?))),
     "text.slice"(value:"text",start:"int",end:"int")->"text"=>|_,a|{
         let s=text(a,0)?;
         let r=range(a,s.chars().count())?;
@@ -216,12 +215,10 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         Ok(V::List(h.list_from([x,y].concat())?))
     },
     "list.reverse"(value:"list")->"list"=>|h,a|Ok(V::List(h.list_from(list(h,a,0)?.iter().rev().cloned().collect())?)),
-    "list.contains"(value:"list",item:"dynamic")->"bool"=>|h,a|Ok(V::Bool(place(h,a)?.is_some())),
     "list.index_of"(value:"list",item:"dynamic")->"int"=>|h,a|Ok(V::Int(place(h,a)?.map_or(-1,|at|at as i64))),
     "list.sort"(value:"list")->"list"=>sort,
     "map.keys"(value:"map")->"list"=>|h,a|keys_or_values(h,a,true),
     "map.values"(value:"map")->"list"=>|h,a|keys_or_values(h,a,false),
-    "map.contains"(value:"map",key:"text")->"bool"=>|h,a|Ok(V::Bool(fields(h,&a[0])?.get(text(a,1)?).is_some())),
     "map.with"(value:"map",key:"text",item:"dynamic")->"map"=>|h,a|update(h,a,true),
     "map.without"(value:"map",key:"text")->"map"=>|h,a|update(h,a,false),
 };

@@ -20,7 +20,6 @@ project {
     entry_scene: "scenes/Main.scene.hor",
     layers: [world, actors],
     tags: [player, lamp],
-    actions: [move_x, move_y, look_x, look_y, jump, sprint, interact, quit],
 }
 ```
 
@@ -132,6 +131,7 @@ behaviour Hero(
     expects { body: CharacterBody3D }
 
     const GRAVITY: f32 = 20.0;
+    var lamps: int = 0;
     var yaw: f32 = 0;
     var pitch: f32 = -12;
 
@@ -142,7 +142,7 @@ behaviour Hero(
 
         let sideways = input.axis(move_x);
         let forwards = input.axis(move_y);
-        var way = quat.from_euler(vec3(0, this.yaw, 0)) * vec3(sideways, 0, -forwards);
+        var way = quat.from_euler(0deg, this.yaw * 1deg, 0deg) * vec3(sideways, 0, -forwards);
         if length(way) > 1 { way = normalize(way); }
         let speed = input.held(sprint) ? this.speed * 1.6 : this.speed;
 
@@ -222,11 +222,15 @@ behaviour Lamp() for prefabs.lamp {
 
     func on_contact(contact) {
         if !contact.began || contact.entity.tag != player { return; }
-        scene.Door.door.found += 1;
+        contact.entity.hero.lamps += 1;
         destroy(me);
     }
 }
 ```
+
+`contact.entity` is the other one, and `hero` is the script on it, which counts.
+Three lamps get into the scene [further down](#the-whole-yard). To see one now,
+write `entity LampA: prefabs.lamp { at: (-6, 1, 4) }` at the end of the scene.
 
 ## A door that listens
 
@@ -238,14 +242,13 @@ namespace Lamps;
 
 /// Opens for whoever has found enough lamps.
 behaviour Door(needed: int = 3) {
-    var found: int = 0;
     var open: bool = false;
     var news: text = "Find the lamps.";
 
-    func knock() {
+    func knock(lamps: int) {
         if this.open { return; }
-        if this.found < this.needed {
-            this.news = $"{this.needed - this.found} more, please.";
+        if lamps < this.needed {
+            this.news = $"{this.needed - lamps} more, please.";
             await 2s;
             this.news = "Find the lamps.";
             return;
@@ -270,7 +273,7 @@ behaviour Hands(reach: f32 = 2.5) for prefabs.hero {
         let from = me.at + vec3(0, 1, 0);
         let hit = physics3d.raycast(from, nodes.Pivot.transform.forward, this.reach, world);
         if hit == null { return; }
-        hit.entity.door?.knock();
+        hit.entity.door?.knock(me.hero.lamps);
     }
 }
 ```
@@ -318,26 +321,6 @@ entity Hero {
             Camera3D camera {},
             AudioListener3D ears {},
         },
-    },
-}
-```
-
-```hor file=layouts/hud.layout.hor
-layout
-@preview {
-    scene.Door.door.found: 1,
-    scene.Door.door.needed: 3,
-    scene.Door.door.news: "Find the lamps.",
-}
-stack hud {
-    anchor: bottom,
-    padding: 24,
-    spacing: 6,
-    label news { text: scene.Door.door.news, align: center },
-    label lamps {
-        text: $"{scene.Door.door.found} of {scene.Door.door.needed}",
-        align: center,
-        color: 0xffc060,
     },
 }
 ```
@@ -446,6 +429,29 @@ entity LampC: prefabs.lamp {
 }
 entity Hero: prefabs.hero {
     at: (0, 0.05, 7),
+}
+```
+
+What the player reads stands in a layout, as in the 2D game. `CanvasLayer` in
+`Light` shows it:
+
+```hor file=layouts/hud.layout.hor
+layout
+@preview {
+    scene.Hero.hero.lamps: 1,
+    scene.Door.door.needed: 3,
+    scene.Door.door.news: "Find the lamps.",
+}
+stack hud {
+    anchor: bottom,
+    padding: 24,
+    spacing: 6,
+    label news { text: scene.Door.door.news, align: center },
+    label lamps {
+        text: $"{scene.Hero.hero.lamps} of {scene.Door.door.needed}",
+        align: center,
+        color: 0xffc060,
+    },
 }
 ```
 

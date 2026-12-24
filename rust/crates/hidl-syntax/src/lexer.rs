@@ -423,7 +423,11 @@ impl Scanner<'_> {
                     K::Punctuation
                 } else {
                     self.advance();
-                    self.error("L001", start, "Invalid source character", None);
+                    let message = match self.src.as_bytes()[start] {
+                        b'#' => "A comment starts with '//'",
+                        _ => "Invalid source character",
+                    };
+                    self.error("L001", start, message, None);
                     K::Invalid
                 }
             }

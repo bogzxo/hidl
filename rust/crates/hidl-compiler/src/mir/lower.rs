@@ -1,5 +1,6 @@
 mod classes;
 mod collections;
+mod computed;
 mod expr;
 mod given;
 mod host;
@@ -7,6 +8,7 @@ mod library;
 mod lists;
 mod locals;
 mod members;
+mod membership;
 mod reading;
 mod records;
 mod saves;
@@ -123,6 +125,8 @@ struct Context<'r, 's> {
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
+    /// The names of members that are worked out, each with the classes that say so first.
+    computed: BTreeMap<String, Vec<u32>>,
     /// The mistakes so far, if all of them are wanted.
     gathered: Option<Vec<LowerError>>,
     /// What has no value or no type because its declaration has a mistake.
@@ -195,6 +199,7 @@ impl<'r, 's> Context<'r, 's> {
             narrowings: BTreeMap::new(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
+            computed: BTreeMap::new(),
             gathered: None,
             broken: BTreeSet::new(),
             unclear: BTreeSet::new(),
@@ -824,16 +829,13 @@ impl Context<'_, '_> {
                     if node.operator.and_then(|s| s.text(file.source)) == Some("thread") {
                         self.thread_functions.insert(id);
                     }
-                    if node.kind == N::Function
-                        && ast.nodes[ast.root]
-                            .children
-                            .binary_search(&frame.owner)
-                            .is_ok()
-                    {
+                    if node.kind == N::Function && ast.is_top(frame.owner) {
                         let slot = *self
                             .slots
                             .get(&(frame.file, frame.owner))
                             .ok_or("missing function slot")?;
+                        // A static one has the name of its class with it.
+                        f.name.clone_from(&self.res.binding(slot).name);
                         self.functions.insert(slot, id);
                     } else {
                         f.parent = frame.parent.map(|n| FnId(n as u32));
@@ -914,6 +916,7 @@ impl Context<'_, '_> {
         }
         self.link_class_extensions();
         self.link_struct_functions();
+        self.link_computed();
         self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
@@ -1076,7 +1079,7 @@ impl Context<'_, '_> {
             body.record_local(capture.origin, v)?;
         }
         let tail = if node.kind == N::File {
-            for &child in &node.children {
+            for child in file.ast.top() {
                 let start = body.position()?;
                 let first = body.cx.module.globals.len();
                 body.statements(&[child], false)?;
@@ -1338,12 +1341,7 @@ impl Body<'_, '_, '_> {
             ty,
             mutable,
         };
-        if self.index == slot.frame
-            && self.file.ast.nodes[self.file.ast.root]
-                .children
-                .binary_search(&binding.node)
-                .is_ok()
-        {
+        if self.index == slot.frame && self.file.ast.is_top(binding.node) {
             let g = self.cx.module.globals.push(storage);
             self.cx.globals.insert(slot, g);
             if let Some(symbols) = &mut self.cx.symbols {
@@ -1379,6 +1377,9 @@ impl Body<'_, '_, '_> {
             return Err(BROKEN);
         }
         if let Some((name, _)) = self.cx.class_member(slot) {
+            if let Some(value) = self.own_computed(&name, s)? {
+                return Ok(value);
+            }
             if self.cx.of_struct(slot)
                 && let Some(value) = self.own_struct_member(&name, s)?
             {
@@ -1798,15 +1799,20 @@ impl Body<'_, '_, '_> {
             self.emit(Op::Put, &[target, index, value], Type::Unit, n.span)?;
             return Ok(());
         }
-        if ast.nodes[lhs].kind == N::Member {
+        let named = self.cx.refs.contains_key(&(self.index, lhs));
+        if ast.nodes[lhs].kind == N::Member && !named {
             return self.assign_member(lhs, rhs, n.operator.unwrap(), n.span);
         }
-        if ast.nodes[lhs].kind != N::Name {
+        if ast.nodes[lhs].kind != N::Name && !named {
             return Err("nonlocal assignment target");
         }
         let slot = self.target(lhs)?;
         if let Some((name, kind)) = self.cx.class_member(slot) {
             let op = n.operator.unwrap();
+            if self.cx.computed.contains_key(&name) {
+                let this = self.this_value(n.span)?;
+                self.sets_computed(this, &name, n.span)?;
+            }
             if self.cx.of_struct(slot) {
                 return self.keeps(&name, n.span);
             }

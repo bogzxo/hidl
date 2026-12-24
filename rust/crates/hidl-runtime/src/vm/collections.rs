@@ -49,6 +49,51 @@ impl Vm {
         }
         Ok(true)
     }
+    /// What `item in all` says.
+    pub(super) fn holds(&mut self, all: &Value, item: &Value) -> Result<bool> {
+        let same = |vm: &Self, one: &Value| {
+            Ok::<_, Reason>(vm.binary_slow(hidl_compiler::mir::Binary::Eq, one, item)? == Value::Bool(true))
+        };
+        let refused = |message: String| Reason::Missing { name: "in".into(), message };
+        let key = || match item {
+            Value::Text(name) => Ok(name.as_str()),
+            _ => Err(refused("`in` asks a map for a key and a text for a part of it. Both are texts.".into())),
+        };
+        match all {
+            Value::List(list) | Value::Tuple(list) => {
+                for one in self.heap.list(*list)? {
+                    if same(self, one)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            Value::Map(map) => Ok(self.heap.map(*map)?.get(key()?).is_some()),
+            Value::Object(object) if self.heap.object(*object)?.shape().is_none() && self.class_of(*object).is_none() => {
+                Ok(self.heap.object(*object)?.get(key()?).is_some())
+            }
+            Value::Text(text) => Ok(text.as_str().contains(key()?)),
+            Value::Frozen(frozen) => {
+                let frozen = self.heap.frozen(*frozen)?.clone();
+                // Only a list gives something for a place, and an empty one of either kind holds nothing.
+                if frozen.get(0).is_none() && !frozen.is_empty() {
+                    return Ok(frozen.field(key()?).is_some());
+                }
+                for at in 0..frozen.len().unwrap_or(0) {
+                    let Some(one) = frozen.get(at) else { continue };
+                    let one = one.to_vm_value(&mut self.heap)?;
+                    if same(self, &one)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            _ => {
+                let what = if *all == Value::Null { "null" } else { "none of these" };
+                Err(refused(format!("`in` looks into a list, a map, a text or a range, and this is {what}.")))
+            }
+        }
+    }
     // Retain the typed boundary across dynamic aliases. A recycled slot
     // only inherits a contract if the full generational handle agrees.
     pub(super) fn check_collection(&self, v: &Value, expected: Type) -> Result<()> {

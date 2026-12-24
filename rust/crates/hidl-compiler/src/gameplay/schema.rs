@@ -164,29 +164,78 @@ const BUTTONS: [Member; 3] = [
 
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
-/// The input actions every project has, besides those of its `project.hor`.
-pub const ACTIONS: &[&str] = &[
-    "move_x",
-    "move_y",
-    "steer",
-    "jump",
-    "run",
-    "fire",
-    "shoot",
-    "attack",
-    "dash",
-    "interact",
-    "throttle",
-    "accelerate",
-    "brake",
-    "turbo",
-    "sunset_toggle",
-    "render_toggle",
-    "quit",
+/// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
+/// others. Keyboard and gamepad alike, so a game is played with either from the start. Those without any follow the
+/// mouse and the right stick.
+pub const ACTIONS: &[(&str, &str)] = &[
+    (
+        "move_x",
+        "{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }",
+    ),
+    ("move_y", "{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }"),
+    (
+        "steer",
+        "{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }",
+    ),
+    ("jump", "[Space, W, Up, Z, K, Pad.A]"),
+    ("run", "[ShiftLeft, ShiftRight, X, J, Pad.B]"),
+    ("fire", "[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]"),
+    ("shoot", "[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]"),
+    ("attack", "[J, Z, K, X, Mouse.Left, Pad.X]"),
+    ("dash", "[Space, ShiftLeft, ShiftRight, Pad.B]"),
+    ("interact", "[E, Enter, F, Mouse.Right, Pad.Y]"),
+    ("throttle", "[W, Up, Pad.RightTrigger]"),
+    ("accelerate", "[W, Up, Pad.RightTrigger]"),
+    ("brake", "[S, Down, Pad.LeftTrigger]"),
+    ("turbo", "[Space, ShiftLeft, ShiftRight, Z, X, Pad.A]"),
+    ("sunset_toggle", "[Tab, T]"),
+    ("render_toggle", "[P]"),
+    ("quit", "[Escape, Pad.Back]"),
 ];
 
-/// Those of a 3D project besides, which the default character controller asks for.
-pub const ACTIONS_3D: &[&str] = &["look_x", "look_y", "sprint", "crouch", "toggle_view"];
+/// Those of a 3D project besides, which the default character controller asks for, and what is different there: W walks.
+pub const ACTIONS_3D: &[(&str, &str)] = &[
+    ("jump", "[Space, Pad.A]"),
+    ("look_x", ""),
+    ("look_y", ""),
+    ("sprint", "[ShiftLeft, ShiftRight, Pad.LeftStick]"),
+    ("crouch", "[ControlLeft, C, Pad.B]"),
+    ("toggle_view", "[V, Pad.RightStick]"),
+];
+
+/// [`ACTIONS`], in 3D with what [`ACTIONS_3D`] has besides or instead.
+pub fn actions(is_3d: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let more = if is_3d { ACTIONS_3D } else { &[] };
+    let flat = ACTIONS.iter().filter(|(name, _)| !more.iter().any(|(other, _)| other == name));
+    flat.chain(more).copied()
+}
+
+/// What keys are called in `actions` of a `project.hor`, by where they are on an American keyboard.
+#[rustfmt::skip]
+pub const KEYS: &[&str] = &[
+    "Space", "Apostrophe", "Comma", "Minus", "Period", "Slash", "Number0", "Number1", "Number2",
+    "Number3", "Number4", "Number5", "Number6", "Number7", "Number8", "Number9", "Semicolon",
+    "Equal", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q",
+    "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "LeftBracket", "BackSlash", "RightBracket",
+    "GraveAccent", "World1", "World2", "Escape", "Enter", "Tab", "Backspace", "Insert", "Delete",
+    "Right", "Left", "Down", "Up", "PageUp", "PageDown", "Home", "End", "CapsLock", "ScrollLock",
+    "NumLock", "PrintScreen", "Pause", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10",
+    "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23",
+    "F24", "F25", "Keypad0", "Keypad1", "Keypad2", "Keypad3", "Keypad4", "Keypad5", "Keypad6",
+    "Keypad7", "Keypad8", "Keypad9", "KeypadDecimal", "KeypadDivide", "KeypadMultiply",
+    "KeypadSubtract", "KeypadAdd", "KeypadEnter", "KeypadEqual", "ShiftLeft", "ControlLeft",
+    "AltLeft", "SuperLeft", "ShiftRight", "ControlRight", "AltRight", "SuperRight", "Menu",
+];
+/// The buttons of a mouse, behind `Mouse.`.
+pub const MOUSE: &[&str] = &["Left", "Right", "Middle", "Button4", "Button5"];
+/// The buttons of a gamepad as an Xbox has them, behind `Pad.`. A trigger or a stick counts for how far it is pushed.
+#[rustfmt::skip]
+pub const PAD: &[&str] = &[
+    "A", "B", "X", "Y", "LeftBumper", "RightBumper", "Back", "Start", "Home", "LeftStick",
+    "RightStick", "DPadUp", "DPadRight", "DPadDown", "DPadLeft", "LeftTrigger", "RightTrigger",
+    "LeftStickUp", "LeftStickRight", "LeftStickDown", "LeftStickLeft", "RightStickUp",
+    "RightStickRight", "RightStickDown", "RightStickLeft",
+];
 
 /// A field that had another name once: the component, if it is about one alone, the old name and the new one.
 const RENAMED: &[(&str, &str, &str)] = &[
@@ -204,6 +253,9 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "pos", "at"),
     ("", "sorting_order", "order_in_layer"),
     ("", "asset_path", "asset"),
+    ("", "image", "asset"),
+    ("", "texture", "asset"),
+    ("", "model", "asset"),
     ("", "normal_path", "normal_map"),
     ("", "orm_path", "orm_map"),
     ("", "emissive_path", "emissive_map"),
@@ -219,6 +271,15 @@ const RENAMED: &[(&str, &str, &str)] = &[
     ("", "start_emissive", "start_emissive_strength"),
     ("", "end_emissive", "end_emissive_strength"),
 ];
+
+/// What the engine hands to the function `name` of a behaviour as `param`, which needs no type for that reason.
+pub fn handed(name: &str, param: &str, is_3d: bool) -> Option<&'static str> {
+    let schema = if is_3d { &D3 } else { &D2 };
+    let call = schema.calls.iter().find(|call| call.name == name)?;
+    // Another name for it is the script's own affair.
+    let param = call.params.iter().find(|known| known.name == param).or(call.params.first())?;
+    Some(param.ty)
+}
 
 /// What the field `name` of a component or entity is called now.
 pub fn renamed(of: &str, name: &str) -> Option<&'static str> {

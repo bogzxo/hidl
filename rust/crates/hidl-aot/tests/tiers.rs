@@ -16,6 +16,8 @@ mod bases;
 mod behaviours;
 #[path = "tiers/cases.rs"]
 mod cases;
+#[path = "tiers/computed.rs"]
+mod computed;
 #[path = "tiers/debug.rs"]
 mod debug;
 #[path = "tiers/exits.rs"]
@@ -34,12 +36,16 @@ mod known;
 mod lists;
 #[path = "tiers/making.rs"]
 mod making;
+#[path = "tiers/membership.rs"]
+mod membership;
 #[path = "tiers/reading.rs"]
 mod reading;
 #[path = "tiers/routes.rs"]
 mod routes;
 #[path = "tiers/spatial.rs"]
 mod spatial;
+#[path = "tiers/static_members.rs"]
+mod static_members;
 #[path = "tiers/structs.rs"]
 mod structs;
 #[path = "tiers/waits.rs"]

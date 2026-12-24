@@ -2,31 +2,53 @@
 
 ## Actions
 
-What stands in `actions` of `project.hor` can be asked for with `input.axis`,
-`input.held` and `input.pressed`. These names have keys:
+Scripts ask for them with `input.axis`, `input.held` and `input.pressed`. The
+engine has keys and buttons of a gamepad for these. A `project.hor` can give them
+others and can have more of its own, in the same form:
+
+```hor
+project {
+    // …
+    actions: {
+        open_map: [M, Pad.Y],
+        zoom: { minus: [Q], plus: [E] },
+    },
+}
+```
 
 | Action | Keys |
 | --- | --- |
-| `move_x`, `steer` | A, D, Left, Right |
-| `move_y` | W, S, Up, Down |
-| `look_x`, `look_y` | The mouse, in 3D |
-| `jump` | Space, W, Up, Z, K. In 3D only Space |
-| `sprint` | ShiftLeft, ShiftRight |
-| `run` | ShiftLeft, ShiftRight, X, J |
-| `crouch` | ControlLeft, C |
-| `dash` | Space, ShiftLeft, ShiftRight |
-| `fire`, `shoot` | J, Z, ControlLeft, and the left mouse button |
-| `attack` | J, Z, K, X, and the left mouse button |
-| `interact` | E, Enter, F, and the right mouse button |
-| `throttle`, `accelerate` | W, Up |
-| `brake` | S, Down |
-| `turbo` | Space, ShiftLeft, ShiftRight, Z, X |
-| `toggle_view` | V |
-| `sunset_toggle` | Tab, T |
-| `render_toggle`, `pipeline_toggle` | P |
-| `quit` | Escape |
+| `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
+| `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
+| `look_x`, `look_y` | The mouse and the right stick, in 3D |
+| `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
+| `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
+| `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |
+| `crouch` | `[ControlLeft, C, Pad.B]`, in 3D |
+| `dash` | `[Space, ShiftLeft, ShiftRight, Pad.B]` |
+| `fire`, `shoot` | `[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]` |
+| `attack` | `[J, Z, K, X, Mouse.Left, Pad.X]` |
+| `interact` | `[E, Enter, F, Mouse.Right, Pad.Y]` |
+| `throttle`, `accelerate` | `[W, Up, Pad.RightTrigger]` |
+| `brake` | `[S, Down, Pad.LeftTrigger]` |
+| `turbo` | `[Space, ShiftLeft, ShiftRight, Z, X, Pad.A]` |
+| `toggle_view` | `[V, Pad.RightStick]`, in 3D |
+| `sunset_toggle` | `[Tab, T]` |
+| `render_toggle` | `[P]` |
+| `quit` | `[Escape, Pad.Back]` |
 
-Another name is allowed, but no key belongs to it yet.
+- Any key of a list is enough, and what the project writes takes the place of all
+  the keys the engine has for that action.
+- Keys are named by where they are on an American keyboard: `A` to `Z`, `Number0`
+  to `Number9`, `F1` to `F25`, `Space`, `Enter`, `Tab`, `Escape`, `Left`, `Right`,
+  `Up`, `Down`, `ShiftLeft`, `ControlLeft`, `AltLeft` and so on.
+- `Mouse.Left`, `Mouse.Right`, `Mouse.Middle`, `Mouse.Button4` and
+  `Mouse.Button5` are the buttons of a mouse.
+- `Pad.A`, `Pad.B`, `Pad.X`, `Pad.Y`, `Pad.Start`, `Pad.Back`, `Pad.LeftBumper`,
+  `Pad.DPadUp`, `Pad.LeftTrigger`, `Pad.LeftStickUp` and so on are those of a
+  gamepad, as an Xbox has them. For a trigger or a stick `input.axis` says how far
+  it is pushed, and `input.held` is true from the middle on. `Pad.LeftStick` is the
+  left stick pressed down like a button.
 
 ## What the engine calls
 
@@ -124,11 +146,21 @@ How the scene is lit and drawn, its `RenderPipeline2D`.
 | `rotation` | angle | In degrees, counter-clockwise. |
 | `scale` | vec2 | Makes it and everything below it bigger or smaller. |
 
+### `Hit2D`
+
+What `on_hit` is told.
+
+| | Type | |
+| --- | --- | --- |
+| `damage` | int | Only to read. What the `Hitbox2D` has as its `damage`. |
+| `knockback` | vec2 | Only to read. Which way and how hard it pushes. |
+| `source` | Entity? | Only to read. Who hits. `null` if it has left the game. |
+
 ### Functions of a behaviour that the engine calls
 
 | | Type | |
 | --- | --- | --- |
-| `on_hit(hit: dynamic)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
+| `on_hit(hit: Hit2D)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
 
 ## 2D: components
 
@@ -605,11 +637,23 @@ What a ray or a sweep hit.
 | `distance` | float | Only to read. Metres from the start. |
 | `entity` | Entity | Only to read. What was hit. |
 
+### `Contact3D`
+
+What `on_contact` is told.
+
+| | Type | |
+| --- | --- | --- |
+| `entity` | Entity | Only to read. The other one. `null` if they let go because it left the game. |
+| `began` | bool | Only to read. Whether they touch from now on. Off when they let go. |
+| `sensor` | bool | Only to read. Whether one of the two only notices the other. |
+| `point` | vec3 | Only to read. Where they touch, in the world. |
+| `normal` | vec3 | Only to read. Away from the other one, of length 1. |
+
 ### Functions of a behaviour that the engine calls
 
 | | Type | |
 | --- | --- | --- |
-| `on_contact(contact: dynamic)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
+| `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
 
 ## 3D: components

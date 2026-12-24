@@ -1,5 +1,8 @@
 use super::*;
 
+const IN_BRACKETS: &str =
+    "'await' takes only what stands right behind it. Put the time in brackets, 'await (n * 1s)'.";
+
 impl Body<'_, '_, '_> {
     pub(super) fn slot_type(&self, slot: Slot) -> Option<Type> {
         if let Some(&f) = self.cx.functions.get(&slot) {
@@ -66,7 +69,7 @@ impl Body<'_, '_, '_> {
             let of = self.builder.ty(*lane)?;
             if of != Type::F32 {
                 if !of.number() && of != Type::Dynamic {
-                    return Err("expected a numeric lane");
+                    return self.not_a(Type::F32, of, s);
                 }
                 *lane = self.emit(Op::CastNum, &[*lane], Type::F32, s)?;
             }
@@ -116,7 +119,8 @@ impl Body<'_, '_, '_> {
                 (Op::Motion(text), Type::Motion)
             }
             _ if kind == K::Measure
-                || matches!(expected, Some(Type::Measure(_)))
+                // An angle says that it counts degrees.
+                || matches!(expected, Some(Type::Measure(unit)) if unit != Unit::Deg)
                     && matches!(kind, K::Decimal | K::Real) =>
             {
                 let (raw, unit) = if kind == K::Measure {
@@ -196,17 +200,22 @@ impl Body<'_, '_, '_> {
     fn real(&self, id: NodeId) -> bool {
         let n = &self.file.ast.nodes[id];
         match n.kind {
+            N::Name => self.is_pi(id),
             N::Literal => self.file.ast.tokens_in(n.span)[0].kind == K::Real,
             N::Group | N::Unary => self.real(n.children[0]),
             _ => false,
         }
+    }
+    /// Whether it is the name of the number, which is as good as written out.
+    fn is_pi(&self, id: NodeId) -> bool {
+        self.cx.builtins.get(&(self.index, id)) == Some(&"pi")
     }
     // Only peek at established types. Never run a right-hand expression
     // early to discover its type.
     fn hint(&self, id: NodeId) -> Option<Type> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
-            N::Name => {
+            N::Name | N::Member if self.target(id).is_ok() => {
                 let slot = self.target(id).ok()?;
                 match self.cx.class_member(slot) {
                     Some((name, _)) => self.own_field(&name),
@@ -219,6 +228,7 @@ impl Body<'_, '_, '_> {
             {
                 self.own_field(n.name?.text(self.file.source)?)
             }
+            N::Name if self.is_pi(id) => Some(Type::F64),
             N::Literal => match self.file.ast.tokens_in(n.span)[0].kind {
                 K::Real => Some(Type::F64),
                 K::Decimal | K::Hex => Some(Type::Int),
@@ -257,7 +267,12 @@ impl Body<'_, '_, '_> {
         }
     }
     pub(super) fn operand(&mut self, id: NodeId, peer: Type) -> Result<Value> {
-        let expected = (peer == Type::F32 && self.real(id)).then_some(Type::F32);
+        let expected = match peer {
+            Type::F32 if self.real(id) => Some(Type::F32),
+            // `mood == calm`.
+            Type::Enum(_) if self.file.ast.nodes[id].kind == N::Name && self.target(id).is_err() => Some(peer),
+            _ => None,
+        };
         self.expr(id, expected)
     }
     pub(super) fn binary(
@@ -336,28 +351,29 @@ impl Body<'_, '_, '_> {
         } else if l.number() && r.number() {
             if l == r {
                 l
-            } else if (l == Type::F32 || r == Type::F32) && self.behaves() {
-                // The rule of dynamic arithmetic. A behaviour counts in `f32`
-                // like the engine, so its fields keep giving the same numbers
-                // now that they are typed.
-                a = self.narrow(a, s)?;
-                b = self.narrow(b, s)?;
-                Type::F32
             } else {
-                a = self.coerce(a, Type::F64, s)?;
-                b = self.coerce(b, Type::F64, s)?;
-                Type::F64
+                let ty = self.joined(&[l, r]);
+                a = self.as_float(a, ty, s)?;
+                b = self.as_float(b, ty, s)?;
+                ty
             }
         } else {
             return Err("unsupported arithmetic types");
         };
         self.emit(Op::Binary(bin), &[a, b], ty, s)
     }
-    fn narrow(&mut self, v: Value, s: Span) -> Result<Value> {
-        if self.builder.ty(v)? == Type::F32 {
-            return Ok(v);
+    /// The kind of float in which numbers of these types come together.
+    pub(super) fn joined(&self, types: &[Type]) -> Type {
+        // The rule of dynamic arithmetic. A behaviour counts in `f32` like the
+        // engine, so its fields keep giving the same numbers now that they are typed.
+        let narrow = types.iter().all(|&ty| ty == Type::F32) || types.contains(&Type::F32) && self.behaves();
+        if narrow { Type::F32 } else { Type::F64 }
+    }
+    pub(super) fn as_float(&mut self, v: Value, ty: Type, s: Span) -> Result<Value> {
+        if ty == Type::F32 && self.builder.ty(v)? != ty {
+            return self.emit(Op::CastNum, &[v], ty, s);
         }
-        self.emit(Op::CastNum, &[v], Type::F32, s)
+        self.coerce(v, ty, s)
     }
     /// Note what a value read from the declaration at `node` is unless null.
     pub(super) fn declared_present(&mut self, value: Value, file: usize, node: NodeId) {
@@ -426,6 +442,7 @@ impl Body<'_, '_, '_> {
         let expected = match n.kind {
             N::Group if n.children.len() == 1 => return self.stand_in(n.children[0], ty),
             _ if number && ty.is_some_and(Type::number) => ty,
+            N::Name if matches!(ty, Some(Type::Enum(_))) && self.target(id).is_err() => ty,
             N::Literal | N::Name | N::Member | N::Call | N::Index => None,
             N::Binary if n.operator.and_then(|op| op.text(self.file.source)) == Some("??") => None,
             _ => Some(Type::Dynamic),
@@ -438,7 +455,8 @@ impl Body<'_, '_, '_> {
         let lhs = self.expr(left, None)?;
         let known = self.typed() || self.behaves();
         let own = self.builder.ty(lhs)?;
-        if !known && !matches!(own, Type::Dynamic | Type::Null) {
+        // An object or a case of an enum may be null whatever its type says.
+        if !known && !matches!(own, Type::Dynamic | Type::Null | Type::Class(_) | Type::Enum(_)) {
             return Err("coalescing needs dynamic or null");
         }
         // Checking a list or a record would look at everything in it.
@@ -453,7 +471,7 @@ impl Body<'_, '_, '_> {
         let result = self.builder.param(join, Type::Dynamic)?;
         self.branch(test, absent, there, s)?;
         self.enter(absent)?;
-        let other = self.stand_in(right, ty);
+        let other = self.stand_in(right, ty.or(Some(own).filter(|own| matches!(own, Type::Enum(_)))));
         let other = self.arrived(other)?;
         let mut same = ty;
         if let Some(other) = other {
@@ -532,10 +550,10 @@ impl Body<'_, '_, '_> {
             && self.behaves()
             && (ty == Type::F32 && other.number() || other == Type::F32 && ty.number())
         {
-            b = self.narrow(b, s)?;
+            b = self.as_float(b, Type::F32, s)?;
             let refused = self.current.take();
             self.current = chosen;
-            let a = self.narrow(a, s)?;
+            let a = self.as_float(a, Type::F32, s)?;
             self.builder.retype(v, Type::F32)?;
             self.jump(join, &[a], s)?;
             self.current = refused;
@@ -671,6 +689,7 @@ impl Body<'_, '_, '_> {
     pub(super) fn number(&self, id: NodeId) -> Option<(f32, f64)> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
+            N::Name if self.is_pi(id) => Some((std::f32::consts::PI, std::f64::consts::PI)),
             N::Literal if self.number_literal(id) => {
                 let digits = n.span.text(self.file.source)?.trim().replace('_', "");
                 let short = digits.parse::<f32>().ok().filter(|x| x.is_finite())?;
@@ -685,9 +704,10 @@ impl Body<'_, '_, '_> {
         }
     }
     /// Whether an argument is written out as a number.
-    fn number_literal(&self, id: NodeId) -> bool {
+    pub(super) fn number_literal(&self, id: NodeId) -> bool {
         let n = &self.file.ast.nodes[id];
         match n.kind {
+            N::Name => self.is_pi(id),
             N::Literal => matches!(self.file.ast.tokens_in(n.span)[0].kind, K::Real | K::Decimal),
             N::Group | N::Unary => n.children.iter().all(|&c| self.number_literal(c)),
             _ => false,
@@ -745,6 +765,11 @@ impl Body<'_, '_, '_> {
     ) -> Result<Value> {
         if self.is_of_engine(callee, "change_scene")? {
             return self.change_scene(callee, c, s);
+        }
+        if let Some(Op::Effect(name)) = self.builder.op(callee)
+            && let Some(&(name, count)) = library::MATH.iter().find(|(known, _)| known == name)
+        {
+            return self.call_math(callee, name, count, c, s);
         }
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
@@ -864,9 +889,6 @@ impl Body<'_, '_, '_> {
         let mut args = Args::new();
         args.push(callee);
         args.extend(values.into_iter().flatten().chain(object));
-        if effect {
-            self.math_values(&args, c)?;
-        }
         let given = self.emit(op, &args, result, s)?;
         if let Type::Func(target) = written
             && result == Type::Dynamic
@@ -1017,7 +1039,7 @@ impl Body<'_, '_, '_> {
                 } else if ty.number() || ty == Type::Dynamic {
                     self.emit(Op::CastNum, &[lane], Type::Int, arg.span)?
                 } else {
-                    return Err("expected a numeric lane");
+                    return self.not_a(Type::Int, ty, arg.span);
                 };
                 lanes.push(lane);
             }
@@ -1052,7 +1074,7 @@ impl Body<'_, '_, '_> {
                 } else if ty.number() || ty == Type::Dynamic {
                     self.emit(Op::CastNum, &[lane], Type::F32, arg.span)?
                 } else {
-                    return Err("expected a numeric lane");
+                    return self.not_a(Type::F32, ty, arg.span);
                 };
                 lanes.push(lane);
             }
@@ -1185,7 +1207,10 @@ impl Body<'_, '_, '_> {
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.host_arguments(n) {
-                    None => self.call(v, &n.children[1..], takes.as_ref(), None, n.span)?,
+                    None => match self.call(v, &n.children[1..], takes.as_ref(), None, n.span) {
+                        Err("non-callable value") => return self.no_function(n),
+                        called => called?,
+                    },
                     Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
                 if join.is_none() {
@@ -1330,15 +1355,45 @@ impl Body<'_, '_, '_> {
                 self.field_present(v, cid, name);
                 continue;
             }
+            if let Type::Class(class) = recv_ty
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && self.cx.computed.contains_key(name)
+                && self.method_takes(class, name).is_some_and(|takes| self.cx.is_computed(takes.target))
+            {
+                if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
+                    let given = self.coerce(v, Type::Dynamic, n.span)?;
+                    self.skip_null(given, &mut join, n.span)?;
+                }
+                v = self.computed_of_class(v, class, name, n.span)?.ok_or("missing member")?;
+                continue;
+            }
             if let Type::Record(record) = recv_ty
                 && n.kind == N::Member
                 && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
                 && let Some(target) = self.cx.struct_function(record, name)
             {
+                if self.cx.is_computed(target) {
+                    v = self.call_struct(target, v, &[], n.span)?;
+                    continue;
+                }
                 v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
                     Some(next) => self.call_struct(target, v, &ast.nodes[next].children[1..], ast.nodes[next].span)?,
                     None => self.bound(target, v, n.span)?,
                 };
+                continue;
+            }
+            if recv_ty == Type::Dynamic
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && self.cx.computed.contains_key(name)
+                && self.host_type(n.children[0]).is_none()
+            {
+                if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
+                    self.skip_null(v, &mut join, n.span)?;
+                }
+                let structs = self.may_be_struct(v, n);
+                v = self.computed_of_any(v, name, &structs, n.span)?;
                 continue;
             }
             if recv_ty == Type::Dynamic
@@ -1535,6 +1590,18 @@ impl Body<'_, '_, '_> {
         let op = match ty {
             Type::Measure(Unit::Frames | Unit::Ms | Unit::Seconds) => Op::Wait,
             Type::Dynamic => Op::Awaitable,
+            // Nothing would wait, and a loop around it would never end.
+            _ if ty.number() => {
+                let text = span.text(self.file.source).unwrap_or("time");
+                if self.file.source[span.end..].trim_start().starts_with('*') {
+                    return self.refuse(span, IN_BRACKETS.into());
+                }
+                let new = match ast.nodes[inner].kind {
+                    N::Literal => format!("{text}s"),
+                    _ => format!("({text} * 1s)"),
+                };
+                return self.refuse(span, format!("A time has its unit. Write `await {new}`."));
+            }
             _ => return Ok(value),
         };
         self.emit(op, &[value], Type::Dynamic, span)
@@ -1566,7 +1633,13 @@ impl Body<'_, '_, '_> {
             .unwrap_or("");
         let value = match n.kind {
             N::With => {
-                let original = self.expr(c[0], None)?;
+                let mut original = self.expr(c[0], None)?;
+                // One that may be null has no type of its own, but which struct it is stands there.
+                if self.builder.ty(original)? == Type::Dynamic
+                    && let Some(shape) = self.struct_or_null(c[0])
+                {
+                    original = self.coerce(original, shape, ast.nodes[c[0]].span)?;
+                }
                 let shape = match self.builder.ty(original)? {
                     Type::Record(shape) => shape,
                     Type::Dynamic => {
@@ -1593,7 +1666,9 @@ impl Body<'_, '_, '_> {
                 {
                     self.known_member(Type::Record(record), n)?;
                 }
-                if let Some(value) = self.own_struct_member(name, s)? {
+                if let Some(value) = self.own_computed(name, s)? {
+                    value
+                } else if let Some(value) = self.own_struct_member(name, s)? {
                     value
                 } else {
                     let receiver = self.this_value(s)?;
@@ -1788,6 +1863,10 @@ impl Body<'_, '_, '_> {
                 let delay = self.coerce(one, Type::Dynamic, s)?;
                 self.emit(Op::Wait, &[delay], Type::Dynamic, s)?
             }
+            N::Name if self.is_pi(id) => match expected {
+                Some(Type::F32) => self.emit(Op::F32(std::f32::consts::PI.to_bits()), &[], Type::F32, s)?,
+                _ => self.emit(Op::F64(std::f64::consts::PI.to_bits()), &[], Type::F64, s)?,
+            },
             N::Name if let Some(name) = self.spatial_name(id) => {
                 return self.refuse(s, format!("'{name}' is built in and has to be called here."));
             }
@@ -1937,6 +2016,8 @@ impl Body<'_, '_, '_> {
                     if let Some((enum_id, tag)) = case {
                         let op = Op::MakeVariantTag { enum_id, tag };
                         self.emit(op, &[], Type::Enum(enum_id), s)?
+                    } else if let Some(of) = self.enum_with_case(&name) {
+                        return self.refuse(s, format!("Nothing says here that '{name}' is a {of}. Write `{of}.{name}`."));
                     } else {
                         self.emit(Op::Str(name), &[], Type::Str, s)?
                     }
@@ -2066,7 +2147,7 @@ impl Body<'_, '_, '_> {
                 self.enter(done)?;
                 value
             }
-            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), s)?,
+            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), variants::arrives_as(expected), s)?,
             N::Try if c.len() == 2 => {
                 // `try expr else fallback`: the fallback runs only when a
                 // recoverable fault in `expr` unwinds to this handler.
@@ -2099,7 +2180,9 @@ impl Body<'_, '_, '_> {
                 let handler = self.builder.block();
                 self.branch(entered, protected, handler, s)?;
                 self.enter(protected)?;
-                let value = self.expr(c[0], Some(Type::Dynamic))?;
+                let wanted = variants::arrives_as(expected);
+                let value = self.expr(c[0], Some(wanted))?;
+                let value = self.coerce(value, Type::Dynamic, s)?;
                 self.emit(Op::TryLeave, &[], Type::Unit, s)?;
                 let fallback = self.builder.block();
                 let done = self.builder.block();
@@ -2108,8 +2191,9 @@ impl Body<'_, '_, '_> {
                 self.enter(handler)?;
                 self.jump(fallback, &[], s)?;
                 self.enter(fallback)?;
-                let alternative = self.expr(c[1], Some(Type::Dynamic));
+                let alternative = self.expr(c[1], Some(wanted));
                 if let Some(alternative) = self.arrived(alternative)? {
+                    let alternative = self.coerce(alternative, Type::Dynamic, s)?;
                     self.jump(done, &[alternative], s)?;
                 }
                 self.enter(done)?;
@@ -2163,6 +2247,7 @@ impl Body<'_, '_, '_> {
                 }
             }
             N::Binary if matches!(op, "&&" | "||" | "??") => self.short(op, c[0], c[1], s)?,
+            N::Binary if op == "in" => self.is_in(c[0], c[1], s)?,
             N::Binary => {
                 let mut lhs = self.operand(c[0], self.hint(c[1]).unwrap_or(Type::Dynamic))?;
                 let rhs = self.operand(c[1], self.builder.ty(lhs)?)?;
@@ -2179,8 +2264,7 @@ impl Body<'_, '_, '_> {
                 {
                     return self.refuse(
                         s,
-                        "'await' takes only what stands right behind it. Put the time in brackets, 'await (n * 1s)'."
-                            .into(),
+                        IN_BRACKETS.into(),
                     );
                 }
                 self.binary(op, lhs, rhs, s)?

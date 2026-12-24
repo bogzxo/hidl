@@ -241,6 +241,8 @@ impl Unit {
             (T::Measure(a), T::Measure(b)) if a.compatible(b) && matches!(op, B::Add | B::Sub) => {
                 Some(l)
             }
+            // How many times the one goes into the other.
+            (T::Measure(a), T::Measure(b)) if a.compatible(b) && op == B::Div => Some(T::F64),
             (T::Measure(u), n)
                 if n.number()
                     && (u != Self::Frames || n == T::Int)
@@ -460,9 +462,10 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "`??` is for a value that can be `null`, and this one can't",
             true,
         ),
-        "member and index access require dynamic receiver" => {
-            ("There is nothing inside of this value", true)
-        }
+        "member and index access require dynamic receiver" => (
+            "This value has no members. `$\"{value}\"` makes a text of any value",
+            true,
+        ),
         "unsupported expression" if text.contains("..") => (
             "A range stands behind `in` of a `for`, or in brackets behind a list or a text",
             false,

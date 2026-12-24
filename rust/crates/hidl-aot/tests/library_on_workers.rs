@@ -10,26 +10,13 @@ use std::rc::Rc;
 /// A call of each function. `DIR` is a folder and `WEB` a server. What changes from call to call is made a thing that
 /// doesn't, such as its type.
 const CALLS: &str = r#"
-math.sin | math.sin(0.5)
-math.cos | math.cos(0.5)
-math.tan | math.tan(0.5)
-math.asin | math.asin(0.5)
-math.acos | math.acos(0.5)
-math.atan | math.atan(0.5)
 math.exp | math.exp(0.5)
 math.exp2 | math.exp2(0.5)
 math.log | math.log(5.0)
 math.log2 | math.log2(5.0)
 math.log10 | math.log10(5.0)
-math.sqrt | math.sqrt(2.0)
 math.cbrt | math.cbrt(2.0)
-math.floor | math.floor(2.5)
-math.ceil | math.ceil(2.5)
-math.round | math.round(2.4)
 math.trunc | math.trunc(-2.5)
-math.abs | math.abs(-3)
-math.pick | math.pick([4, 4, 4])
-math.atan2 | math.atan2(1.0, 2.0)
 math.pow | math.pow(2.0, 0.5)
 math.hypot | math.hypot(3.0, 4.0)
 random.int | let n = random.int(1, 6); n >= 1 && n <= 6
@@ -45,7 +32,6 @@ text.length | core.text.length("häuser")
 text.trim | core.text.trim("  a ")
 text.upper | core.text.upper("ab")
 text.lower | core.text.lower("AB")
-text.contains | core.text.contains("abc", "b")
 text.slice | core.text.slice("abcd", 1, 3)
 text.starts_with | core.text.starts_with("abc", "ab")
 text.ends_with | core.text.ends_with("abc", "bc")
@@ -58,16 +44,14 @@ text.join | core.text.join(["a", "b"], "-")
 list.slice | core.list.slice([1, 2, 3], 1, 3)
 list.concat | core.list.concat([1], [2])
 list.reverse | core.list.reverse([1, 2])
-list.contains | core.list.contains([1, 2], 2)
 list.index_of | core.list.index_of([1, 2], 2)
 list.sort | core.list.sort([3, 1, 2])
 map.keys | core.map.keys({"a": 1, "b": 2})
 map.values | core.map.values({"a": 1, "b": 2})
-map.contains | core.map.contains({"a": 1}, "a")
 map.with | core.map.with({"a": 1}, "b", 2)
 map.without | core.map.without({"a": 1, "b": 2}, "a")
 color.from_hex | core.color.from_hex(0xff8800)
-color.oklch | core.color.oklch(0.7, 0.1, 40.0)
+color.oklch | core.color.oklch(0.7, 0.1, 40deg)
 color.to_oklch | core.color.to_oklch(core.color.from_hex(0xff8800))
 color.lighter | core.color.lighter(core.color.from_hex(0xff8800), 0.1)
 color.darker | core.color.darker(core.color.from_hex(0xff8800), 0.1)
@@ -424,8 +408,8 @@ func apart(): dynamic { let all = seven(); [all[0] != all[1], all[2][0] != all[3
 #[test]
 #[ignore = "a measurement"]
 fn cost_of_the_library_in_a_task() {
-    let source = "thread func plain(): int => 1; thread func asks(): dynamic { let m = core.math; m.sin(0.5) }
-        thread func calls(): float => math.sin(0.5);
+    let source = "thread func plain(): int => 1; thread func asks(): dynamic { let m = core.math; m.exp(0.5) }
+        thread func calls(): float => math.exp(0.5);
         func many_plain() { for i in 0..2000 { await plain(); } } func many_asks() { for i in 0..2000 { await asks(); } }
         func many_calls() { for i in 0..2000 { await calls(); } }";
     let program = Rc::new(compiled(source, Profile::Release));

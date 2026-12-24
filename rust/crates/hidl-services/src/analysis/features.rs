@@ -853,7 +853,7 @@ impl Analysis {
                     }],
                 );
                 actions.push(CodeAction {
-                    title: format!("Replace with `{suggestion}`"),
+                    title: format!("Change to `{suggestion}`"),
                     kind: "quickfix",
                     edit: WorkspaceEdit { changes },
                     is_preferred: true,
@@ -1039,6 +1039,7 @@ impl Analysis {
             N::Interface => SymbolKind::Interface,
             N::Enum => SymbolKind::Enum,
             N::Shape => SymbolKind::Struct,
+            N::Function if n.is_computed(src) => SymbolKind::Property,
             N::Function => SymbolKind::Function,
             N::Field => SymbolKind::Field,
             N::Property | N::Computed => SymbolKind::Property,
@@ -1077,7 +1078,7 @@ impl Analysis {
         let sel_span = n.name.unwrap_or(n.span);
         let selection_range = self.span_to_range(path, sel_span)?;
         let mut children = Vec::new();
-        for &c in &n.children {
+        for c in ast.members(id) {
             let child = &ast.nodes[c];
             if child.kind == N::Body {
                 for &gc in &child.children {
@@ -1499,6 +1500,7 @@ impl Analysis {
             },
             detail,
             kind: match node.kind {
+                N::Function if node.is_computed(src) => SymbolKind::Property,
                 N::Function => SymbolKind::Function,
                 N::Handler => SymbolKind::Event,
                 _ => SymbolKind::Variable,
@@ -1774,7 +1776,7 @@ fn ranges_overlap(a: Range, b: Range) -> bool {
     a.start <= b.end && b.start <= a.end
 }
 
-pub(crate) fn is_safe_token_suggestion(s: &str) -> bool {
+fn is_safe_token_suggestion(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(char::is_whitespace) && s.split('.').all(is_valid_ident)
 }
 
@@ -1826,6 +1828,7 @@ fn semantic_symbol(
         N::TypeParameter => "typeParameter",
         N::Variant => "enumMember",
         N::Event => "event",
+        N::Function if node.is_computed(ast.source()) => "property",
         N::Function => "function",
         N::Field | N::Property | N::Computed | N::Binding => "property",
         N::Parameter | N::Lambda => "parameter",
@@ -1883,6 +1886,7 @@ fn is_keyword(s: &str) -> bool {
             | "open"
             | "abstract"
             | "override"
+            | "static"
             | "extend"
             | "partial"
             | "event"

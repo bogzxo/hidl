@@ -4,6 +4,7 @@ mod execute;
 mod plugin;
 mod project;
 mod replay;
+mod terminal;
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
@@ -55,7 +56,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
     }
     let manifest = Input {
         path: path.display().to_string(),
-        source: read(&path)?,
+        source: fs::read_to_string(&path).map_err(|e| terminal::no_project(&root, &e))?,
     };
     let mut todo = vec![root.clone()];
     let mut modules = vec![];
@@ -117,30 +118,6 @@ fn document(path: &Path, relative: String) -> Document {
     };
     Document { path: relative, source }
 }
-const HELP: &str =
-    "hidl build [-D name=value] [--profile debug|dev|release] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--typing loose|checked|strict] [--strict] [--deny-warnings] [--message-format human|json] [--release] [--aot] [--emit-hni FILE] [--emit-mir] [-o FILE] [ROOT [DEPENDENCY_ROOT ...]] [--help]
-hidl run [-D name=value] [--jit | --aot | --vm] [--sandbox] [INPUT [DEPENDENCY_ROOT ...]] [-- ARG ...]
-hidl bench [--runs N] [--compare-aot] [INPUT [DEPENDENCY_ROOT ...]]
-hidl debug [--dap] [--sandbox] [INPUT [DEPENDENCY_ROOT ...]] [-- ARG ...]
-hidl dap [INPUT [DEPENDENCY_ROOT ...]] [-- ARG ...]   (DAP on stdio; without INPUT, launch.program selects the .hor file)
-hidl replay record [--ticks N] [--entry NAME] [--digest-every N] [--rate HZ] [--out FILE] INPUT [DEPENDENCY_ROOT ...]
-hidl replay verify [--entry NAME] [--digest-every N] [--rate HZ] RECORDING INPUT [DEPENDENCY_ROOT ...]
-hidl test [--sandbox] [INPUT [DEPENDENCY_ROOT ...]]
-hidl plugin new NAME          (a Rust plugin crate under plugins/NAME)
-hidl plugin build [NAME]      (needs cargo; writes plugins/NAME.hor)
-hidl plugin list
-hidl check [--typing loose|checked|strict] [--strict] [--deny-warnings] [--message-format human|json] [--perf-report] [INPUT [DEPENDENCY_ROOT ...]]
-hidl check --packages ROOT [DEPENDENCY_ROOT ...]
-hidl fmt [--check] INPUT.hor
-hidl diff [--structural] (- | BEFORE.hor AFTER.hor)
-hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
-hidl migrate INPUT.hor
-hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
-hidl design tree|preview INPUT.hor
-hidl design edit INPUT.hor OPERATIONS.json
-hidl --version | -V | version
-INPUT is a standalone script, project.hor or project directory (default .).";
-
 /// Load every `.hor` file under `root` (bounded, no symlinks, no build folders) for design queries.
 fn design_workspace(root: &Path) -> Result<hidl_services::Analysis, String> {
     const MAX_FILES: usize = 10_000;
@@ -509,8 +486,17 @@ where
 fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, String> {
     let mut args = raw_args.peekable();
     let command = args.next();
-    if command.as_ref().is_some_and(|s| s == "--help" || s == "-h") {
-        println!("{HELP}");
+    if command.as_ref().is_none_or(|s| s == "--help" || s == "-h" || s == "help") {
+        let of = args.next().and_then(|s| s.into_string().ok()).unwrap_or_default();
+        println!("{}", terminal::help(&of));
+        return Ok(0);
+    }
+    if args.next_if(|s| s == "--help" || s == "-h").is_some() {
+        let of = command.as_deref().and_then(|s| s.to_str()).unwrap_or_default();
+        if of == "build" {
+            return project::help(&args.next().map_or(PathBuf::from("."), PathBuf::from));
+        }
+        println!("{}", terminal::help(of));
         return Ok(0);
     }
     if command
@@ -586,35 +572,10 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     if command.as_ref().is_some_and(|s| s == "fmt") {
         let check = args.next_if(|v| v == "--check").is_some();
-        let path = PathBuf::from(args.next().ok_or(HELP)?);
-        if args.next().is_some() {
-            return Err(HELP.into());
-        }
-        let input = read(&path)?;
-        let parsed = hidl_syntax::parse(
-            &input,
-            hidl_syntax::ParseOptions {
-                retain_trivia: true,
-            },
-        );
-        if let Some(e) = parsed.errors.first() {
-            let (line, col) = line_col(&input, e.span.start);
-            let mut message = format!("{}:{line}:{col}: {} {}", path.display(), e.code, e.message);
-            if let Some(s) = snippet(&input, e.span.start, e.span.end) {
-                message.push('\n');
-                message.push_str(&s);
-            }
-            return Err(message);
-        }
-        let output = hidl_syntax::format(&parsed.ast);
-        if check {
-            if input != output {
-                return Err(format!("{} needs formatting", path.display()));
-            }
-        } else {
-            print!("{output}")
-        }
-        return Ok(0);
+        let (Some(path), None) = (args.next(), args.next()) else {
+            return Err(terminal::wrong("fmt", "Which file or folder?"));
+        };
+        return layout(Path::new(&path), check);
     }
     if command.as_ref().is_some_and(|s| s == "migrate") {
         let usage = "usage: hidl migrate INPUT.hor";
@@ -641,7 +602,13 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     let Some(mode @ ("run" | "test" | "check" | "debug" | "dap" | "build")) =
         command.as_deref().and_then(|s| s.to_str())
     else {
-        return Err(HELP.into());
+        let command = command.as_deref().unwrap_or_default().to_string_lossy();
+        let known = "run check test build fmt bench replay plugin diff merge migrate debug dap lsp design version";
+        let hint = hidl_syntax::layouts::hint(&command, known.split(' '));
+        if command.ends_with(".hor") || Path::new(command.as_ref()).is_dir() {
+            return Err(format!("Say what to do with it, such as `hidl run {command}` or `hidl check {command}`"));
+        }
+        return Err(terminal::wrong("", &format!("There is no command '{command}'{hint}")));
     };
     let mode = if mode == "dap" { "debug" } else { mode };
     let only_resolve = mode == "check" && args.next_if(|a| a == "--packages").is_some();
@@ -649,12 +616,13 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     let mut inputs = vec![];
     let mut flags = project::Flags {
         build_plugins: matches!(mode, "run" | "test" | "debug" | "build"),
+        // What is given away knows that it is.
+        profile: if mode == "build" { hidl_compiler::Profile::Release } else { hidl_compiler::Profile::Debug },
         ..Default::default()
     };
     let mut help = false;
     let mut verify_jit = false;
     let mut emit_clif = false;
-    let mut emit_obj = false;
     while let Some(arg) = args.next() {
         if (mode == "run" && arg == "--jit") || (mode == "build" && arg == "--verify-i1") {
             verify_jit = true;
@@ -669,10 +637,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             emit_clif = true;
             continue;
         }
-        if mode == "build" && arg == "--emit-obj" {
-            emit_obj = true;
-            continue;
-        }
         if matches!(mode, "run" | "test" | "debug") && arg == "--sandbox" {
             flags.sandbox = true;
             continue;
@@ -685,7 +649,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             );
             continue;
         }
-        if mode == "build" && arg == "--help" {
+        if arg == "--help" {
             help = true;
             continue;
         }
@@ -694,12 +658,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             continue;
         }
         if arg == "--release" && mode == "build" {
-            flags.release = true;
-            flags.profile = hidl_compiler::Profile::Release;
-            continue;
-        }
-        if arg == "--aot" && mode == "build" {
-            flags.aot = true;
             flags.profile = hidl_compiler::Profile::Release;
             continue;
         }
@@ -800,7 +758,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             break;
         }
         if arg.to_string_lossy().starts_with('-') {
-            return Err(HELP.into());
+            let why = format!("`hidl {mode}` has no option '{}' here", arg.to_string_lossy());
+            return Err(terminal::wrong(mode, &why));
         }
         paths.push(PathBuf::from(arg));
     }
@@ -814,12 +773,16 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     if paths.is_empty() {
         if only_resolve {
-            return Err(HELP.into());
+            return Err(terminal::wrong(mode, "Which folder?"));
         }
         paths.push(PathBuf::from("."))
     }
     if help {
-        return project::help(&paths[0]);
+        if mode == "build" {
+            return project::help(&paths[0]);
+        }
+        println!("{}", terminal::help(mode));
+        return Ok(0);
     }
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
@@ -829,7 +792,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if only_resolve {
             if res.project.is_none() {
-                return Err(HELP.into());
+                return Err(terminal::wrong(mode, "Only a folder with a project.hor has packages"));
             }
             println!(
                 "Resolved {} packages, {} modules",
@@ -837,6 +800,23 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 res.files.len()
             );
             return Ok(0);
+        }
+        let game = game(res, root);
+        if let Some(name) = game.filter(|_| mode == "build" && !flags.emit_mir && flags.emit_hni.is_none()) {
+            return Err(format!(
+                "{name} is a game with scenes. Publish… in Hex makes a folder of it, with the player and its files"
+            ));
+        }
+        if let Some(name) = game.filter(|_| mode == "run") {
+            let folder = folder_of(Path::new(root));
+            let Some(player) = terminal::player() else {
+                return Err(format!(
+                    "{name} is a game with scenes. Start it in Hex with F5, or put `horizon-player` beside `hidl`"
+                ));
+            };
+            let done = std::process::Command::new(&player).arg("--project").arg(folder).args(&inputs).status();
+            let done = done.map_err(|e| format!("{}: {e}", player.display()))?;
+            return Ok(done.code().map_or(1, |code| (code & 0xff) as u8));
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
@@ -900,8 +880,14 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             if flags.perf_report {
                 print_perf_report(&launch.program, &report_diags);
             }
+            let warned = report_diags.iter().filter(|d| d.severity == hidl_compiler::Severity::Warning).count();
             if flags.message_format == project::MessageFormat::Human {
-                println!("Checked {} modules", res.files.len());
+                let files = res.files.len() + trees.iter().map(|tree| 1 + tree.documents.len()).sum::<usize>();
+                let errors = terminal::count(files, "file");
+                match warned {
+                    0 => println!("Checked {errors}, nothing is wrong"),
+                    _ => println!("Checked {errors}, {}", terminal::count(warned, "warning")),
+                }
             }
             return Ok(0);
         }
@@ -951,7 +937,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     report.program_digest,
                     hni_ms
                 );
-                if flags.output.is_none() && !flags.release && !flags.aot {
+                if flags.output.is_none() {
                     return Ok(0);
                 }
             }
@@ -961,7 +947,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 project::write_lock(Path::new(root).with_file_name("project.lock.hor"), lock)?;
             }
             if !flags.emit_mir {
-                let build_started = std::time::Instant::now();
                 let baked = hidl_native::bake_data(&launch.program);
                 let target = match &flags.target {
                     Some(name) => hidl_native::Target::parse(name).ok_or("unknown target")?,
@@ -992,11 +977,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     .output
                     .clone()
                     .unwrap_or_else(|| root_dir.join(format!("{stem}{ext}")));
-                let clif_started = std::time::Instant::now();
                 let clif_mod = hidl_native::lower_module(launch.program.mir())
                     .map_err(|e| format!("CLIF lowering failed: {e}"))?;
                 let clif_fn_count = clif_mod.functions.len();
-                let clif_ms = clif_started.elapsed().as_secs_f64() * 1e3;
                 if emit_clif {
                     let clif_path = out_path.with_extension("clif");
                     fs::write(&clif_path, hidl_native::print_clif(&clif_mod))
@@ -1010,56 +993,21 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     let _ = execute::dispatch_with_jit("run", res, root, &[], true)?;
                     eprintln!("Verified I1 JIT==VM equivalence");
                 }
-                let mut aot_ms = 0.0_f64;
-                let mut aot_bytes = 0usize;
-                let mut aot_symbols = 0usize;
                 let mut embedded_aot_image: Option<Vec<u8>> = None;
-                if flags.aot {
-                    if target != hidl_native::Target::host() {
-                        return Err(format!(
-                            "--aot compiles for this machine ({}), not {}",
-                            hidl_native::Target::host().name(),
-                            target.name()
-                        ));
-                    }
-                    let aot_started = std::time::Instant::now();
-                    let aot_report = hidl_aot::compile_aot_image(&launch.program)?;
-                    aot_ms = aot_started.elapsed().as_secs_f64() * 1e3;
-                    aot_bytes = aot_report.image_bytes.len();
-                    let native_count = aot_report.functions.iter().filter(|f| f.native).count();
-                    let simd_count = aot_report.functions.iter().filter(|f| f.simd).count();
-                    let total_fns = aot_report.functions.len();
-                    aot_symbols = native_count;
-                    eprintln!(
-                        "Compiled NativeAOT image ({aot_bytes} bytes, digest={:016x}, {native_count}/{total_fns} native, {simd_count} SIMD, {aot_ms:.1} ms)",
-                        aot_report.program_digest
-                    );
-                    embedded_aot_image = Some(aot_report.image_bytes);
-                } else if flags.release || emit_obj {
-                    let aot_started = std::time::Instant::now();
-                    let obj = hidl_native::aot(&launch.program, target)
-                        .map_err(|e| format!("AOT emission failed: {e}"))?;
-                    aot_ms = aot_started.elapsed().as_secs_f64() * 1e3;
-                    aot_bytes = obj.bytes.len();
-                    aot_symbols = obj.symbols.len();
-                    let obj_path = out_path.with_extension(target.file_extension());
-                    fs::write(&obj_path, &obj.bytes)
-                        .map_err(|e| format!("{}: {e}", obj_path.display()))?;
-                    eprintln!(
-                        "Wrote AOT object {} ({aot_bytes} bytes, {aot_symbols} symbols, {} baked constants, target={})",
-                        obj_path.display(),
-                        obj.baked_data.constants.len(),
-                        target.name()
-                    );
+                if target == hidl_native::Target::host() {
+                    embedded_aot_image = Some(hidl_aot::compile_aot_image(&launch.program)?.image_bytes);
+                } else if std::env::var_os("HIDL_RUNNER_STUB").is_none_or(|stub| stub.is_empty()) {
+                    return Err(format!(
+                        "A program for {} is built on such a computer, and this one is {}",
+                        target.name(),
+                        hidl_native::Target::host().name()
+                    ));
                 }
                 let (entry_file, entry_fn) =
                     match launch.entry.and_then(|id| launch.program.entry(id)) {
                         Some(e) => (Some(e.path.clone()), Some(e.name.clone())),
                         None => (None, None),
                     };
-                let module_count = res.files.len();
-                let baked_count = baked.constants.len();
-                let bundle_started = std::time::Instant::now();
                 let uses = granted_names(res, root);
                 let pkg = if embedded_aot_image.is_some() {
                     // Self-contained NativeAOT executable: embeds precompiled `.hni`
@@ -1106,33 +1054,12 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     }
                 };
                 bundle::write_self_contained(&out_path, &pkg)?;
-                let bundle_ms = bundle_started.elapsed().as_secs_f64() * 1e3;
-                let total_ms = build_started.elapsed().as_secs_f64() * 1e3;
-                if flags.release {
-                    let bin_bytes = fs::read(&out_path).unwrap_or_default();
-                    let digest = hidl_debug::recorder::sha256(&bin_bytes);
-                    let mut hex = String::with_capacity(digest.len() * 2);
-                    for b in digest {
-                        use std::fmt::Write as _;
-                        let _ = write!(hex, "{b:02x}");
-                    }
-                    let manifest_path = PathBuf::from(format!("{}.manifest.json", out_path.display()));
-                    let manifest = format!(
-                        "{{\n  \"target\": \"{}\",\n  \"binary\": \"{}\",\n  \"binary_bytes\": {},\n  \"sha256\": \"{hex}\",\n  \"modules\": {module_count},\n  \"mir_functions\": {},\n  \"clif_functions\": {clif_fn_count},\n  \"baked_constants\": {baked_count},\n  \"aot_symbols\": {aot_symbols},\n  \"aot_bytes\": {aot_bytes},\n  \"timings_ms\": {{ \"clif\": {clif_ms:.2}, \"aot\": {aot_ms:.2}, \"bundle\": {bundle_ms:.2}, \"total\": {total_ms:.2} }}\n}}\n",
-                        target.name(),
-                        out_path.to_string_lossy().replace('\\', "\\\\"),
-                        bin_bytes.len(),
-                        launch.program.mir().functions.len(),
-                    );
-                    fs::write(&manifest_path, manifest)
-                        .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-                    eprintln!("Wrote release manifest {}", manifest_path.display());
-                }
-                eprintln!(
-                    "Wrote standalone executable {} (target={}, {:.1} ms)",
-                    out_path.display(),
+                let size = fs::metadata(&out_path).map_or(0, |file| file.len());
+                println!(
+                    "Made {}, a program for {} of {:.1} MB",
+                    terminal::shown(&out_path.to_string_lossy()),
                     target.name(),
-                    total_ms
+                    size as f64 / 1e6
                 );
                 return Ok(0);
             }
@@ -1247,6 +1174,8 @@ fn with_sources<T>(
             uses: None,
             root: std::path::absolute(folder_of(&paths[0])).ok(),
         });
+        let folder = paths[0].parent().unwrap_or(Path::new("")).to_owned();
+        terminal::set_places(vec![(String::new(), folder)]);
         return action(&res, &files[0].path, None, &[]);
     }
     let project_folder = if paths[0].file_name().is_some_and(|n| n == "project.hor") {
@@ -1279,6 +1208,11 @@ fn with_sources<T>(
             }
         }
     }
+    let names = trees.iter().map(|tree| {
+        let name = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest.name;
+        Some((format!("{name}/"), folder_of(Path::new(&tree.manifest.path)).to_owned()))
+    });
+    terminal::set_places(names.flatten().collect());
     let lock = if only_resolve {
         None
     } else {
@@ -1297,6 +1231,60 @@ fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+/// The name of a project that begins with a scene, and has no function to begin with.
+fn game<'a>(res: &'a Resolution<'_>, root: &str) -> Option<&'a str> {
+    let manifest = res.project.as_ref()?.manifests.values().find(|m| m.path == root)?;
+    (manifest.has_entry_scene && manifest.entry.is_none()).then_some(manifest.name.as_str())
+}
+/// Puts spaces and line breaks where they belong, in one file or in all of a folder.
+fn layout(path: &Path, check: bool) -> Result<u8, String> {
+    let mut files = vec![];
+    let mut todo = vec![path.to_owned()];
+    while let Some(path) = todo.pop() {
+        if !path.is_dir() {
+            files.push(path);
+            continue;
+        }
+        for entry in fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))? {
+            let entry = entry.map_err(|e| e.to_string())?.path();
+            let name = entry.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            let own = entry.is_dir() && !entry.is_symlink() && !is_left_out(name);
+            if own || name.ends_with(".hor") && name != "project.lock.hor" {
+                todo.push(entry);
+            }
+        }
+    }
+    files.sort();
+    let mut changed = 0;
+    for path in &files {
+        let input = read(path)?;
+        let parsed = hidl_syntax::parse(&input, hidl_syntax::ParseOptions { retain_trivia: true });
+        let name = terminal::shown(&path.to_string_lossy());
+        if let Some(e) = parsed.errors.first() {
+            let (line, col) = line_col(&input, e.span.start);
+            let mut message = format!("{name}:{line}:{col}: error[{}]: {}", e.code, e.message);
+            if let Some(s) = snippet(&input, e.span.start, e.span.end) {
+                message.push('\n');
+                message.push_str(&s);
+            }
+            return Err(message);
+        }
+        let output = hidl_syntax::format(&parsed.ast);
+        if input == output {
+            continue;
+        }
+        changed += 1;
+        if check {
+            println!("{name} is laid out in another way");
+        } else {
+            fs::write(path, output).map_err(|e| format!("{name}: {e}"))?;
+            println!("{name}");
+        }
+    }
+    let all = terminal::count(files.len(), "file");
+    println!("{changed} of {all} {}", if check { "to change" } else { "changed" });
+    Ok(u8::from(check && changed > 0))
 }
 /// The capability names a project asks for with `uses:`. An app keeps its UI.
 fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String>> {
@@ -1339,7 +1327,7 @@ fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
             .map(|e| match source(&e.path) {
                 Some(text) => {
                     let (line, col) = line_col(text, e.start);
-                    let mut out = format!("{}:{line}:{col}: {} {}", e.path, e.code, e.message);
+                    let mut out = format!("{}:{line}:{col}: error[{}]: {}", terminal::shown(&e.path), e.code, e.message);
                     if let Some(s) = snippet(text, e.start, e.end) {
                         out.push('\n');
                         out.push_str(&s);
@@ -1425,14 +1413,14 @@ fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) 
     let location = |site: Site| {
         let file = &res.files[site.file];
         let (line, col) = line_col(file.source, site.span.start);
-        format!("{}:{line}:{col}", file.path)
+        format!("{}:{line}:{col}", terminal::shown(&file.path))
     };
     let mut lines = vec![format!(
         "{}: {}[{}]: {}",
         location(e.site),
         e.severity.label(),
         e.code,
-        e.message
+        e.told()
     )];
     let file = &res.files[e.site.file];
     if let Some(s) = snippet(file.source, e.site.span.start, e.site.span.end) {
@@ -1451,8 +1439,6 @@ fn format_diagnostic_human(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) 
     }
     if let Some(help) = &e.help {
         lines.push(format!("  help: {help}"));
-    } else if let Some(name) = &e.suggestion {
-        lines.push(format!("  suggestion {name}"));
     }
     for fix in &e.fixes {
         lines.push(format!("  fix: {}", fix.title));
@@ -1467,7 +1453,7 @@ fn format_diagnostic_json(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) -
         let file = &res.files[site.file];
         let (line, col) = line_col(file.source, site.span.start);
         let (end_line, end_col) = line_col(file.source, site.span.end.max(site.span.start));
-        (file.path.as_str(), line, col, end_line, end_col)
+        (terminal::shown(&file.path), line, col, end_line, end_col)
     };
     let (file, line, col, end_line, end_col) = span_fields(e.site);
     let mut o = Json::object();
@@ -1478,7 +1464,8 @@ fn format_diagnostic_json(res: &Resolution<'_>, e: &hidl_compiler::Diagnostic) -
     o.insert("col", Json::from(col));
     o.insert("end_line", Json::from(end_line));
     o.insert("end_col", Json::from(end_col));
-    o.insert("message", Json::from(e.message.as_str()));
+    o.insert("message", Json::from(e.told()));
+    o.insert("suggestion", e.suggestion.as_deref().map_or(Json::Null, Json::from));
     o.insert("help", e.help.as_deref().map_or(Json::Null, Json::from));
     o.insert("cost", e.cost.as_deref().map_or(Json::Null, Json::from));
     o.insert("hot", Json::Bool(e.hot));

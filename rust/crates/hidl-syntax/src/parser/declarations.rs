@@ -115,18 +115,39 @@ impl Parser<'_> {
         if !method || !self.eat(";") {
             self.in_function(|p| {
                 if p.eat("=>") {
-                    p.result();
-                    if !p.eof() && !p.at("}") {
-                        p.semi();
-                    } else {
-                        p.eat(";");
-                    }
+                    p.after_arrow();
                 } else {
                     p.block(false, true);
                 }
             });
         }
         self.finish(m, kind, name, operator);
+    }
+    fn after_arrow(&mut self) {
+        self.result();
+        if !self.eof() && !self.at("}") {
+            self.semi();
+        } else {
+            self.eat(";");
+        }
+    }
+    /// `area: float => width * height;`, a function without parameters that is read like a field. Its `=>` is the
+    /// operator of the node.
+    fn computed(&mut self, m: Mark, name: Option<Span>, shape: bool) {
+        let arrow = self.bump();
+        if shape {
+            self.in_function(|p| p.result());
+            if self.at(",") {
+                self.no_separator("What is worked out ends with `;`, only a field has a comma behind it");
+            } else if !self.eof() && !self.at("}") {
+                self.semi();
+            } else {
+                self.eat(";");
+            }
+        } else {
+            self.in_function(|p| p.after_arrow());
+        }
+        self.finish(m, N::Function, name, Some(arrow));
     }
     fn pattern(&mut self) {
         self.nested(|p| {
@@ -172,6 +193,10 @@ impl Parser<'_> {
             _ => N::Var,
         };
         self.bump();
+        self.named_value(m, kind);
+    }
+    /// What stands behind the `let`.
+    pub(super) fn named_value(&mut self, m: Mark, kind: N) {
         let name = if matches!(self.word(), "(" | "[" | "{") {
             self.pattern();
             None
@@ -369,17 +394,20 @@ impl Parser<'_> {
                 self.end(m, N::Spread);
                 break;
             }
+            let first = self.pos;
             while matches!(self.word(), "open" | "override" | "abstract" | "static")
                 && self.look(1) != ":"
             {
                 self.bump();
             }
+            let words = &self.tokens[first..self.pos];
+            let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
             } else if behaviour && self.at("on") && self.look(1) != ":" {
                 let op = self.bump();
                 let name = self.ident();
-                if !matches!(
+                let known = matches!(
                     name.and_then(|span| span.text(self.src)),
                     Some(
                         "ready"
@@ -391,10 +419,27 @@ impl Parser<'_> {
                             | "reload"
                             | "quit"
                     )
-                ) {
+                );
+                if !known {
                     let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
                     let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy`, `on reload(old)` and `on quit`";
-                    self.error("P004", format!("There is no `on {name}`, only {hooks}"));
+                    let message = match name {
+                        "update" | "frame" | "process" | "late_update" => {
+                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`, or `on tick(dt)` for what is only seen")
+                        }
+                        "fixed_update" | "physics_process" | "step" => {
+                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`")
+                        }
+                        "start" | "awake" | "init" | "spawn" => format!("There is no `on {name}`. Write `on ready`"),
+                        "hit" | "contact" | "finished" => {
+                            format!("The engine calls that as a function. Write `func on_{name}(…)`")
+                        }
+                        "collision" | "collide" | "trigger" => {
+                            "The engine calls that as a function. Write `func on_contact(contact)`".into()
+                        }
+                        _ => format!("There is no `on {name}`, only {hooks}"),
+                    };
+                    self.error("P004", message);
                 }
                 if self.at("(") {
                     self.params();
@@ -407,7 +452,7 @@ impl Parser<'_> {
                     name.and_then(|span| span.text(self.src)),
                     Some("tick" | "fixed_tick" | "reload")
                 ));
-                if actual != expected {
+                if known && actual != expected {
                     let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
                     let takes = ["nothing", "one value, as in `on tick(dt)`"][expected];
                     self.error("P004", format!("`on {name}` takes {takes}"));
@@ -421,7 +466,17 @@ impl Parser<'_> {
                 if shape && self.at(",") {
                     self.no_separator("A function has no comma behind it, only a field has one");
                 }
-            } else if self.eat("func") {
+            } else if self.at("func") {
+                let hook = match (self.look(1), self.look(3)) {
+                    ("ready", ")") => "ready",
+                    ("tick", "dt") => "tick(dt)",
+                    ("fixed_tick", "dt") => "fixed_tick(dt)",
+                    _ => "",
+                };
+                if behaviour && !hook.is_empty() {
+                    self.old_word(Some("on"), &format!("The engine calls `on {hook}`. Write 'on' in place of 'func'"));
+                }
+                self.bump();
                 self.function(m, true, N::Function, None);
                 if shape && self.at(",") {
                     self.no_separator("A function has no comma behind it, only a field has one");
@@ -436,15 +491,18 @@ impl Parser<'_> {
             } else if !shape && self.from_habit(m, true) {
             } else if self.kind() == K::Word {
                 let name = self.ident();
-                let mut computed = self.eat("=>");
-                if computed {
-                    self.result();
-                } else if self.eat(":") {
+                let typed = !self.at("=>") && self.eat(":");
+                if typed {
                     self.ty();
-                    if self.eat("=>") {
-                        computed = true;
-                        self.result();
-                    } else if self.eat("=") {
+                }
+                if self.at("=>") {
+                    self.computed(m, name, shape);
+                    self.own(m, is_static);
+                    self.progress(pos);
+                    continue;
+                }
+                if typed {
+                    if self.eat("=") {
                         self.expr();
                     }
                 } else if shape {
@@ -456,10 +514,10 @@ impl Parser<'_> {
                 } else {
                     self.error(
                         "P004",
-                        "Expected a method, field binding or computed member",
+                        "Expected a function or a field",
                     );
                 }
-                self.named(m, if computed { N::Computed } else { N::Field }, name);
+                self.named(m, N::Field, name);
                 if shape {
                     if !self.at("}") && !self.comma("}") && !self.eof() {
                         self.missing(",", None);
@@ -472,8 +530,15 @@ impl Parser<'_> {
                 self.bump();
                 self.end(m, N::Error);
             }
+            self.own(m, is_static);
             self.progress(pos);
         }
         self.close("}", open);
+    }
+    /// Puts the member that was just read into a node of its own, if it belongs to the class itself.
+    fn own(&mut self, m: Mark, is_static: bool) {
+        if is_static && self.pending.len() > m.children {
+            self.end(m, N::Static);
+        }
     }
 }

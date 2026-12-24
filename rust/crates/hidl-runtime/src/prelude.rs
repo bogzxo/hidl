@@ -6,13 +6,16 @@
 //! code calculates them itself. They depend on nothing but their operands, and a
 //! recording leaves them out.
 //!
-//! Operands of any width go through 64 bits. The result is an `f32`, which is what
-//! positions and speeds are; integers stay integers where that is exact.
+//! The result has the type of the operands, as with an operator: an `f32` among them
+//! makes it one, integers stay integers where that is exact, and all else is a `float`.
+//! `atan2` and the other three that find an angle give one.
 use crate::{
     Value,
     bindings::{Bindings, Error, Export, Kind, Result},
     canonical_f32, canonical_f64,
+    vm::measures,
 };
+use hidl_compiler::mir::Unit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Math {
@@ -29,6 +32,9 @@ pub enum Math {
     Sin,
     Cos,
     Tan,
+    Asin,
+    Acos,
+    Atan,
     Atan2,
 }
 
@@ -44,11 +50,14 @@ const X: &[(&str, &str)] = &[("x", "f64")];
 const PAIR: &[(&str, &str)] = &[("a", "f64"), ("b", "f64")];
 
 macro_rules! functions {
-    ($($which:ident $name:literal $params:expr;)*) => {
+    ($($which:ident $name:literal $params:expr, $result:literal;)*) => {
         const ALL: &[(&str, Math, Export)] = &[$((
             $name,
             Math::$which,
-            Export::new($name, Kind::Effect, $params, "f64", |_, _, args| {
+            Export::new($name, Kind::Effect, $params, $result, |_, _, args| {
+                if args.iter().any(|value| value.unit().is_some()) {
+                    return Math::$which.measured(args);
+                }
                 match args.iter().position(|value| number(value).is_none()) {
                     Some(i) => Err(Error::Argument(i)),
                     None => Ok(Math::$which.apply(args)),
@@ -58,20 +67,23 @@ macro_rules! functions {
     };
 }
 functions! {
-    Sqrt "sqrt" X;
-    Abs "abs" X;
-    Floor "floor" X;
-    Ceil "ceil" X;
-    Round "round" X;
-    Min "min" PAIR;
-    Max "max" PAIR;
-    Clamp "clamp" &[("x", "f64"), ("lo", "f64"), ("hi", "f64")];
-    Lerp "lerp" &[("a", "f64"), ("b", "f64"), ("t", "f64")];
-    MoveToward "move_toward" &[("current", "f64"), ("target", "f64"), ("delta", "f64")];
-    Sin "sin" X;
-    Cos "cos" X;
-    Tan "tan" X;
-    Atan2 "atan2" &[("y", "f64"), ("x", "f64")];
+    Sqrt "sqrt" X, "f64";
+    Abs "abs" X, "f64";
+    Floor "floor" X, "f64";
+    Ceil "ceil" X, "f64";
+    Round "round" X, "f64";
+    Min "min" PAIR, "f64";
+    Max "max" PAIR, "f64";
+    Clamp "clamp" &[("x", "f64"), ("lo", "f64"), ("hi", "f64")], "f64";
+    Lerp "lerp" &[("a", "f64"), ("b", "f64"), ("t", "f64")], "f64";
+    MoveToward "move_toward" &[("current", "f64"), ("target", "f64"), ("delta", "f64")], "f64";
+    Sin "sin" X, "f64";
+    Cos "cos" X, "f64";
+    Tan "tan" X, "f64";
+    Asin "asin" X, "angle";
+    Acos "acos" X, "angle";
+    Atan "atan" X, "angle";
+    Atan2 "atan2" &[("y", "f64"), ("x", "f64")], "angle";
 }
 
 impl Math {
@@ -84,15 +96,58 @@ impl Math {
         use Math::*;
         let count = match self {
             Sqrt | Abs | Floor | Ceil | Round | Sin | Cos | Tan => 1,
-            Min | Max | Atan2 => 2,
+            Min | Max => 2,
             Clamp | Lerp | MoveToward => 3,
+            // They give an angle.
+            Asin | Acos | Atan | Atan2 => return None,
         };
         let whole = args.iter().all(|&a| a == Width::Int);
         (args.len() == count).then_some(match self {
             Abs | Min | Max | Clamp if whole => Width::Int,
-            Sin | Cos | Tan | Atan2 if !args.contains(&Width::F32) => Width::F64,
-            _ => Width::F32,
+            _ if args.contains(&Width::F32) => Width::F32,
+            _ => Width::F64,
         })
+    }
+
+    /// The same for values with a unit. An angle becomes radians, which is what a
+    /// bare number is. What gives one of its values back, or one between them, gives
+    /// it with the unit of the first.
+    fn measured(self, args: &[Value]) -> Result<Value> {
+        use Math::*;
+        match (self, args) {
+            (Sin | Cos | Tan, [Value::Degrees(angle)]) => {
+                return Ok(self.apply(&[Value::F64(angle.to_radians())]));
+            }
+            (Sin | Cos | Tan | Asin | Acos | Atan | Atan2 | Sqrt, _) => {
+                let wrong = args.iter().position(|value| value.unit().is_some());
+                return Err(Error::Argument(wrong.unwrap_or(0)));
+            }
+            _ => {}
+        }
+        let unit = args[0].unit().ok_or(Error::Argument(0))?;
+        let mut plain = [0.0; 3];
+        for (i, (slot, arg)) in plain.iter_mut().zip(args).enumerate() {
+            let x = number(arg).ok_or(Error::Argument(i))?;
+            *slot = match arg.unit() {
+                // How far it is from the one to the other.
+                None if self == Lerp && i == 2 => x,
+                _ if self == Lerp && i == 2 => return Err(Error::Argument(i)),
+                Some(own) if own == unit => x,
+                Some(Unit::Seconds) if unit == Unit::Ms => x * 1000.0,
+                Some(Unit::Ms) if unit == Unit::Seconds => x / 1000.0,
+                _ => return Err(Error::Argument(i)),
+            };
+        }
+        let [a, b, c] = plain;
+        let out = self.exact(a, b, c);
+        if unit == Unit::Frames {
+            // There is no half one.
+            let whole = self != Lerp;
+            return whole
+                .then_some(Value::Frames(out as i64))
+                .ok_or(Error::Argument(0));
+        }
+        measures::from_float(unit, out).map_err(|_| Error::Argument(0))
     }
 
     fn apply(self, args: &[Value]) -> Value {
@@ -108,7 +163,7 @@ impl Math {
             }
         }
         let at = |i: usize| args.get(i).and_then(number);
-        let [a, b] = [0, 1].map(|i| at(i).unwrap_or(0.0));
+        let [a, b, c] = [0, 1, 2].map(|i| at(i).unwrap_or(0.0));
         let narrow = args.iter().any(|v| matches!(v, Value::F32(_)));
         // The software `libm` the standard library uses, at the width of the
         // operand. The platform's own differ in the last bits between systems, and
@@ -117,14 +172,26 @@ impl Math {
             true => Value::F32(canonical_f32(short(a as f32))),
             false => Value::F64(canonical_f64(wide(a))),
         };
+        let turn = |radians: f64| Value::Degrees(canonical_f64(radians.to_degrees()));
         let out = match self {
             Sin => return pinned(libm::sin, libm::sinf),
             Cos => return pinned(libm::cos, libm::cosf),
             Tan => return pinned(libm::tan, libm::tanf),
-            Atan2 if narrow => {
-                return Value::F32(canonical_f32(libm::atan2f(a as f32, b as f32)));
-            }
-            Atan2 => return Value::F64(canonical_f64(libm::atan2(a, b))),
+            Asin => return turn(libm::asin(a)),
+            Acos => return turn(libm::acos(a)),
+            Atan => return turn(libm::atan(a)),
+            Atan2 => return turn(libm::atan2(a, b)),
+            _ => self.exact(a, b, c),
+        };
+        match narrow {
+            true => Value::F32(canonical_f32(out as f32)),
+            false => Value::F64(canonical_f64(out)),
+        }
+    }
+    /// What gives the same on every processor without `libm`.
+    fn exact(self, a: f64, b: f64, c: f64) -> f64 {
+        use Math::*;
+        match self {
             Sqrt => a.sqrt(),
             Abs => a.abs(),
             Floor => a.floor(),
@@ -132,11 +199,11 @@ impl Math {
             Round => a.round(),
             Min => min(a, b),
             Max => max(a, b),
-            Clamp => clamp(a, b, at(2).unwrap_or(1.0)),
-            Lerp => a + (b - a) * at(2).unwrap_or(0.0),
-            MoveToward => move_toward(a, b, at(2).unwrap_or(0.0)),
-        };
-        Value::F32(canonical_f32(out as f32))
+            Clamp => clamp(a, b, c),
+            Lerp => a + (b - a) * c,
+            MoveToward => move_toward(a, b, c),
+            Sin | Cos | Tan | Asin | Acos | Atan | Atan2 => unreachable!("calculated by `libm`"),
+        }
     }
 }
 

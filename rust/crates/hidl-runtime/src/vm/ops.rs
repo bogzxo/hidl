@@ -101,7 +101,7 @@ impl Vm {
             Value::Text(s) if matches!(name, "length" | "len") => {
                 Ok(Value::Int(s.as_str().chars().count() as i64))
             }
-            _ => Err(Reason::Member(name.into())),
+            _ => Err(super::closed::without(v, name)),
         }
     }
     pub(super) fn guard(&self, v: &Value, expected: Type) -> Result<()> {
@@ -507,6 +507,10 @@ impl Vm {
                 }
                 _ => false,
             }),
+            Op::In => {
+                let (item, all) = (get(0).clone(), get(1).clone());
+                Bool(self.holds(&all, &item)?)
+            }
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,

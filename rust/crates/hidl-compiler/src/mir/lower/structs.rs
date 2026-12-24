@@ -154,8 +154,36 @@ impl Context<'_, '_> {
 }
 
 impl Body<'_, '_, '_> {
+    /// Which struct the value of `id` is if it isn't null, for a name or a call whose declaration says `Item?`.
+    pub(super) fn struct_or_null(&self, id: NodeId) -> Option<Type> {
+        let node = &self.file.ast.nodes[id];
+        let of = match node.kind {
+            N::Name => id,
+            N::Call => *node.children.first()?,
+            _ => return None,
+        };
+        let binding = self.cx.res.binding(self.target(of).ok()?);
+        let (index, file) = (binding.site.file, &self.cx.res.files[binding.site.file]);
+        let declared = &file.ast.nodes[binding.node];
+        if (declared.kind == N::Function) != (node.kind == N::Call) {
+            return None;
+        }
+        let written = declared
+            .children
+            .iter()
+            .find(|&&child| file.ast.nodes[child].kind == N::Type);
+        if let Some(&written) = written {
+            let name = crate::shapes::spelling(file, file.ast.nodes[written].span);
+            let ty = self.cx.shapes.nominal(index, name.strip_suffix('?')?)?;
+            return matches!(ty, Type::Record(_)).then_some(ty);
+        }
+        // `let lamp = find("lamp");`
+        let first = matches!(declared.kind, N::Let | N::Var) && index == self.index;
+        self.struct_or_null(*declared.children.last().filter(|_| first)?)
+    }
+
     /// A value of any type, or `null` for none.
-    fn any(&mut self, value: Value, s: Span) -> Result<Value> {
+    pub(super) fn any(&mut self, value: Value, s: Span) -> Result<Value> {
         let value = match self.builder.ty(value)? {
             Type::Unit => self.emit(Op::Null, &[], Type::Null, s)?,
             _ => value,
@@ -213,7 +241,7 @@ impl Body<'_, '_, '_> {
         let n = &self.file.ast.nodes[id];
         let text = |span: Span| span.text(self.file.source);
         let record = self.this_struct().filter(|_| self.receivers.is_empty())?;
-        match n.kind {
+        let target = match n.kind {
             N::Name => {
                 let (name, _) = self.cx.class_member(self.target(id).ok()?)?;
                 self.cx.struct_function(record, &name)
@@ -222,7 +250,9 @@ impl Body<'_, '_, '_> {
                 self.cx.struct_function(record, text(n.name?)?)
             }
             _ => None,
-        }
+        };
+        // What such a member gives can be called, and not the member.
+        target.filter(|&target| !self.cx.is_computed(target))
     }
 
     /// Call a function of a struct.
@@ -320,7 +350,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Run `then` if the value is this struct, and go on behind it if it isn't.
-    fn if_struct(
+    pub(super) fn if_struct(
         &mut self,
         value: Value,
         record: u32,

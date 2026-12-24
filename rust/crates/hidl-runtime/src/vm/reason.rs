@@ -100,7 +100,7 @@ impl std::fmt::Display for Reason {
             }
             Reason::Depth(n) => format!("Call depth {n} exceeded: is there infinite recursion?"),
             Reason::Registers => "Register limit exceeded".into(),
-            Reason::Heap => "Heap limit exceeded".into(),
+            Reason::Heap => "The scripts hold more than their memory allows: does a loop make things without an end, or without an `await`?".into(),
             Reason::Cancelled => "Execution was cancelled".into(),
             Reason::Uninitialized => "Read of a value before it was initialized".into(),
             Reason::FunctionRemoved => "Call to a function removed by a reload".into(),

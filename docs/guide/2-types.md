@@ -58,6 +58,38 @@ Rect { width: 3, height: 4 }
 In a function of a struct the fields stand by their names, and `this` is the
 struct itself. It can't change them, it gives a new one back.
 
+What only says something about the fields needs no brackets. Write its name, its
+type and `=>`, and it is worked out each time somebody reads it:
+
+```hor run
+class Hero {
+public:
+    var health: int = 3;
+    var most: int = 4;
+
+    share: float => health as float / most;
+    status: text => {
+        if health <= 0 { return "down"; }
+        return if share < 0.5 { "hurt" } else { "fine" };
+    };
+}
+
+func main() {
+    let hero = Hero();
+    println($"{hero.share} {hero.status}");
+    hero.health = 1;
+    println($"{hero.share} {hero.status}");
+}
+```
+```text
+0.75 fine
+0.25 hurt
+```
+
+It looks like a field from outside, but nobody can set it. Change what it is
+made of. Structs, classes, behaviours and `extend` can have such members. What
+does something, or needs a value in brackets, stays a `func`.
+
 ## Enums and `match`
 
 An enum is one of a few names.
@@ -165,6 +197,31 @@ Ann has 2 coins
 - Members are private until `public:`.
 - Two names can mean the same instance. If one changes it, the other sees it. A
   struct behaves like a number instead: another name is another value.
+
+What belongs to the class itself and not to each object has `static` in front:
+
+```hor run
+class Purse(coins: int) {
+public:
+    static let most: int = 100;
+
+    static func full(): Purse => Purse(most);
+    func text(): text => $"{coins} of {most} coins";
+}
+
+func main() {
+    println(Purse.most);
+    println(Purse.full().text());
+}
+```
+```text
+100
+100 of 100 coins
+```
+
+From outside you write the name of the class in front of it, `Purse.full()`. A
+static function has no object, so it knows nothing of `coins`. A `static var` is
+there once for all objects, for example to count them.
 
 An interface says what several classes can do:
 

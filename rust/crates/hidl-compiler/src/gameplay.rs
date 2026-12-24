@@ -287,6 +287,8 @@ pub struct Place {
     pub writable: bool,
     /// Why this name alone can't be used, if it can't.
     pub refused: Option<String>,
+    /// Whether a script works it out each time it is read, so that it is kept nowhere.
+    pub worked_out: bool,
 }
 
 /// What to say when `nodes` is asked for a `name` that several entities have. `ways` are the ways down to them.
@@ -362,10 +364,7 @@ impl Finding {
 
     /// The whole message, for where nothing stands beside it.
     pub fn full(self) -> String {
-        match self.suggestion {
-            Some(new) if self.code == "T019" => format!("{} Did you mean '{new}'?", self.message),
-            _ => self.message,
-        }
+        crate::told(&self.message, self.suggestion.as_deref())
     }
 
     /// With the nearest of `names` as a suggestion, or all of them if they are few.
@@ -411,6 +410,14 @@ pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usiz
             let members = shape(of).unwrap_or(&[]);
             let children = place.map(|place| &place.children);
             if let Some(child) = children.and_then(|children| children.get(name)) {
+                if child.worked_out {
+                    let message = format!(
+                        "'{name}' is worked out by the script, and a layout only reads what is kept. Work it out here \
+                         from the values it is made of, or keep it in a `var`."
+                    );
+                    findings.push(Finding { span, code: "T011", message, suggestion: None });
+                    continue 'chains;
+                }
                 place = Some(child);
             } else if let Some(member) = members.iter().find(|m| m.name == name && m.kind != MemberKind::Method) {
                 (place, ty) = (None, Some(member.ty));
@@ -508,9 +515,17 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
-        ty @ ("bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
+        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
         _ => return None,
     })
+}
+
+/// How a number becomes an angle.
+pub(crate) fn in_degrees(number: &str) -> String {
+    match number.replace('_', "").parse::<f64>() {
+        Ok(_) => format!(" Write `{number}deg`."),
+        Err(_) => " Multiply it by `1deg` if it is in degrees.".into(),
+    }
 }
 
 /// Whether a value of type `got` can stand where `want` is asked for. Unknown types fit everywhere.
@@ -685,6 +700,11 @@ pub(crate) fn literal_text(ast: &Ast, id: NodeId) -> Option<String> {
 }
 
 impl<'a> Checker<'a> {
+    /// What is wrong in both kinds of game.
+    fn mistake(&mut self, span: Span, code: &'static str, message: String) {
+        self.findings.push(Finding { span, code, message, suggestion: None });
+    }
+
     fn error(&mut self, span: Span, code: &'static str, message: String) {
         // The types of the 2D table are for reading.
         if self.flat {
@@ -858,11 +878,13 @@ impl<'a> Checker<'a> {
                 None
             }
             N::Assignment => {
+                self.takes_from_spawn(c.last().copied());
                 self.assignment(id);
                 None
             }
             N::Let | N::Var | N::Const => {
                 let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                self.takes_from_spawn(value.copied());
                 let got = value.and_then(|&value| self.expr(value));
                 let name = text(ast, node.name)?;
                 let Some(written) = type_of(ast, id) else {
@@ -877,6 +899,9 @@ impl<'a> Checker<'a> {
                 None
             }
             N::Function | N::Lambda | N::Handler => {
+                if node.kind == N::Function {
+                    self.nearly_called(id);
+                }
                 self.scopes.push(Scope::new());
                 if let (N::Lambda, Some(name)) = (node.kind, text(ast, node.name)) {
                     self.bind(name, None);
@@ -889,7 +914,10 @@ impl<'a> Checker<'a> {
                         let ty = type_of(ast, child).or(hook.then_some("float").filter(|_| {
                             matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
                         }));
-                        if let Some(name) = text(ast, part.name) {
+                        let name = text(ast, part.name);
+                        let called = text(ast, node.name).filter(|_| node.kind == N::Function && !hook);
+                        let ty = ty.or_else(|| schema::handed(called?, name?, !self.flat));
+                        if let Some(name) = name {
                             self.bind(name, ty.map(|ty| Ty::Value(ty.into())));
                         }
                     } else {
@@ -1007,13 +1035,57 @@ impl<'a> Checker<'a> {
         }
         let what = self.spelled(receiver);
         let ty = of.name();
+        if matches!(ty.trim_end_matches('?'), "Entity" | "me") {
+            // One of its parts may have it, or a function of the language does that.
+            let part = children.into_iter().flatten().find(|(_, part)| {
+                let known = members_of(&part.ty).unwrap_or(&[]).iter().any(|m| m.name == name);
+                part.ty != "Entity" && (known || part.children.contains_key(name))
+            });
+            let instead = match (name, part) {
+                ("destroy", _) => Some((format!("destroy({what})"), node.span)),
+                (_, Some((part, _))) => Some((format!("{what}.{part}.{name}"), node.span)),
+                _ => None,
+            };
+            if let Some((new, span)) = instead {
+                let message = format!("'{what}' has no member '{name}'. Write `{new}`.");
+                self.findings.push(Finding { span, code: "T019", message, suggestion: None });
+                return None;
+            }
+        }
+        let spoken = if what.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) { what } else { "value" };
+        let instead = match name {
+            "length" | "magnitude" | "len" if !lanes.is_empty() => Some(format!("length({spoken})")),
+            "normalized" | "normalize" if !lanes.is_empty() => Some(format!("normalize({spoken})")),
+            "distance" | "distance_to" if !lanes.is_empty() => Some(format!("distance({spoken}, other)")),
+            "dot" if !lanes.is_empty() => Some(format!("dot({spoken}, other)")),
+            "cross" if ty == "vec3" => Some(format!("cross({spoken}, other)")),
+            "grounded" | "is_grounded" | "isGrounded" | "is_on_floor" if ty.starts_with("CharacterBody") => {
+                Some(format!("{what}.on_floor()"))
+            }
+            _ => None,
+        };
         let what = if ty == what { format!("'{what}'") } else { format!("'{what}' ({ty})") };
         let names = (members.unwrap_or(&[]).iter().map(|m| m.name))
             .chain(children.into_iter().flat_map(|c| c.keys().map(String::as_str)))
             .chain(lanes.iter().copied());
-        let finding = Finding::unknown(span, "T019", format!("{what} has no member '{name}'."), name, names);
-        self.findings.push(finding);
+        let message = format!("{what} has no member '{name}'.");
+        self.findings.push(match instead {
+            Some(new) => Finding { span, code: "T019", message: format!("{message} Write `{new}`."), suggestion: None },
+            None => Finding::unknown(span, "T019", message, name, names),
+        });
         None
+    }
+
+    /// Whether somebody waits for what `spawn` doesn't give.
+    fn takes_from_spawn(&mut self, value: Option<NodeId>) {
+        let Some(value) = value.filter(|&value| self.ast.nodes[value].kind == N::Call) else { return };
+        let callee = self.ast.nodes[value].children.first();
+        let spawns = callee.is_some_and(|&callee| self.ast.nodes[callee].kind == N::Name && self.spelled(callee) == "spawn");
+        if spawns && self.local("spawn").is_none() && !self.declared.functions.contains_key("spawn") {
+            let message = "`spawn` gives nothing back, as the copy comes into the game at the end of the tick. What it \
+                           has to know it finds out in its `on ready`.";
+            self.mistake(self.ast.nodes[value].span, "T010", message.into());
+        }
     }
 
     fn call(&mut self, id: NodeId) -> Option<Ty<'a>> {
@@ -1051,6 +1123,21 @@ impl<'a> Checker<'a> {
             self.arguments(id, method, &given);
             return Some(Ty::Value(method.ty.into()));
         }
+        if name == "destroy" && given.is_empty() && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
+            self.mistake(ast.nodes[id].span, "T010", "`destroy` takes an entity. `destroy(me)` ends the own one.".into());
+        }
+        if name == "spawn"
+            && self.local(name).is_none()
+            && !self.declared.functions.contains_key(name)
+            && let Some(&(value, None, _)) = given.first()
+            && let Some(text) = literal_text(ast, value)
+        {
+            let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
+            let own = file.rsplit('/').next().unwrap_or(file);
+            let own = if plain_name(own) { own } else { "rock" };
+            let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
+            self.mistake(ast.nodes[value].span, "T010", message);
+        }
         if target.kind == N::Name && self.local(name).is_none() {
             if let Some(params) = self.declared.functions.get(name) {
                 for (index, (value, named, ty)) in given.iter().enumerate() {
@@ -1084,7 +1171,8 @@ impl<'a> Checker<'a> {
             "quat.from_euler" | "quat.axis_angle" | "quat.look_at" | "quat.rotate_toward" => "quat",
             "mat4.trs" | "mat4.perspective" => "mat4",
             "rotate_vec3" | "transform_point" | "transform_vector" | "cross" => "vec3",
-            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" | "atan2" | "move_toward" => "float",
+            "asin" | "acos" | "atan" | "atan2" => "angle",
+            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" | "move_toward" => "float",
             "slerp" | "nlerp" | "normalize" | "inverse" | "transpose" => {
                 return first.filter(|ty| spatial(ty)).map(Ty::Value);
             }
@@ -1144,10 +1232,49 @@ impl<'a> Checker<'a> {
         if !fits(want, got) {
             let message = if got == "null" {
                 format!("'{name}' is {want} and can't be null.")
+            } else if got == "angle" && want.trim_end_matches('?') == "vec3" && name == "rotation" {
+                "A `rotation` in 3D is pitch, yaw and roll in degrees, and this is one angle. Write \
+                 `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
+                    .into()
             } else {
-                format!("'{name}' is {}, and this is {got}.", want.trim_end_matches('?'))
+                let help = match (family(want), family(got)) {
+                    (Some("number"), Some("angle")) => " Divide it by `1deg` for the number of degrees.".into(),
+                    (Some("angle"), Some("number")) => in_degrees(span.text(self.ast.source()).unwrap_or("")),
+                    _ => String::new(),
+                };
+                format!("'{name}' is {}, and this is {got}.{help}", want.trim_end_matches('?'))
             };
             self.error(span, "T010", message);
+        }
+    }
+
+    /// A function that somebody thinks the engine calls, such as `on_collision`. It would do nothing, and say nothing.
+    fn nearly_called(&mut self, id: NodeId) {
+        let node = &self.ast.nodes[id];
+        let Some(name) = text(self.ast, node.name).filter(|name| name.starts_with("on_")) else { return };
+        let calls = if self.flat { D2.calls } else { D3.calls };
+        if self.operator(id) == "on" || calls.iter().any(|call| call.name == name) {
+            return;
+        }
+        let touch = matches!(
+            name,
+            "on_collision" | "on_collide" | "on_collision_enter" | "on_trigger" | "on_trigger_enter" | "on_touch" | "on_overlap"
+                | "on_body_entered" | "on_hit"
+        );
+        let meant = match hidl_syntax::layouts::nearest(name, calls.iter().map(|call| call.name)) {
+            Some(near) => near,
+            None if touch && !self.flat => "on_contact",
+            None => return,
+        };
+        // Then the script calls it on its own.
+        let source = self.ast.source();
+        let words = source.match_indices(name).filter(|(at, _)| {
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            !source[..*at].ends_with(word) && !source[at + name.len()..].starts_with(word)
+        });
+        if words.count() == 1 {
+            let message = format!("Nothing calls '{name}'. The engine calls `{meant}`.");
+            self.mistake(node.name.unwrap_or(node.span), "T019", message);
         }
     }
 
@@ -1194,6 +1321,15 @@ impl<'a> Checker<'a> {
         if let Some(name) = fixed {
             let message = format!("'{name}' can only be read.");
             return self.findings.push(Finding { span, code: "T010", message, suggestion: None });
+        }
+        let step = matches!(self.operator(id), "+=" | "-=");
+        if step
+            && let (Some(want), Some(got)) = (&found.ty, &got)
+            && let (Some(x), Some(y)) = (family(want.name()), family(got.name()))
+            && x != y
+            && [x, y].iter().any(|ty| matches!(*ty, "vec2" | "vec3" | "vec4"))
+        {
+            return self.error(node.span, "T010", format!("'{name}' is {x}, and this is {y}."));
         }
         if plain
             && let Some(want) = &found.ty
@@ -1243,7 +1379,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        if matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||") {
+        if matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in") {
             return value("bool");
         }
         if op == "??" {
@@ -1257,6 +1393,8 @@ impl<'a> Checker<'a> {
         match (op, x, y) {
             ("*", "quat", "quat" | "vec3") => value(y),
             ("*", "mat4", "mat4" | "vec4") => value(y),
+            ("/", "angle", "angle") => value("float"),
+            ("+" | "-", "angle", "angle") | ("*" | "/", "angle", "number") | ("*", "number", "angle") => value("angle"),
             (_, "quat", _) | (_, _, "quat") if matches!(op, "+" | "-" | "*" | "/") => {
                 let message = format!("{} {op} {} has no meaning. Rotations are put together with '*'.", x, y);
                 self.error(self.ast.nodes[id].span, "T010", message);

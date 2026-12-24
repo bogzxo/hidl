@@ -72,6 +72,7 @@ fn whole_and_short_numbers_become_floats() {
         let given = |number: &str| {
             let of = |ty: &&str| match *ty {
                 "float" => number.to_owned(),
+                "angle" => "40deg".into(),
                 "vec4" => "vec4(0.2, 0.4, 0.6, 1.0)".into(),
                 other => panic!("{name} takes {other}"),
             };
@@ -106,7 +107,7 @@ fn whole_and_short_numbers_become_floats() {
             ));
         }
     }
-    assert!(names.len() > 20, "{names:?}");
+    assert!(names.len() > 11, "{names:?}");
     for profile in [Profile::Dev, Profile::Release] {
         let machines = machines(&source, profile);
         for (mut vm, kind) in machines.into_iter().zip(["interpreter", "JIT", "image"]) {
@@ -212,8 +213,8 @@ fn a_value_whose_type_shows_late_is_held_to_the_same_rule() {
         func back_2() => narrow(any(2));
         func back_3() => late(whole, 2.5);
         func text_1() => half(any("a"));
-        func text_2() => math.sin(any("a"));
-        func text_3() => late(math.sin, "a");
+        func text_2() => math.exp(any("a"));
+        func text_3() => late(math.exp, "a");
         func text_4() { var l: list<float> = []; put(l, "a"); }
         func text_5() => sqrt(any("a"));
         func inside() { let given = [1, 2]; let kept: list<float> = given; }
@@ -239,7 +240,7 @@ fn a_value_whose_type_shows_late_is_held_to_the_same_rule() {
         ("text_2", "Type check failed: expected float, got text"),
         (
             "text_3",
-            "math.sin can't take what it is given as its first value",
+            "math.exp can't take what it is given as its first value",
         ),
         ("text_4", "Type check failed: expected float, got text"),
         (

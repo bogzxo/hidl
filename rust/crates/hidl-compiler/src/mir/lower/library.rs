@@ -5,11 +5,14 @@ use super::*;
 use crate::library::{self, Signature};
 
 /// The functions without a module that calculate with any numbers, and how many.
-const MATH: [(&str, usize); 14] = [
+pub(super) const MATH: [(&str, usize); 17] = [
     ("abs", 1),
     ("sin", 1),
     ("cos", 1),
     ("tan", 1),
+    ("asin", 1),
+    ("acos", 1),
+    ("atan", 1),
     ("sqrt", 1),
     ("floor", 1),
     ("ceil", 1),
@@ -30,8 +33,16 @@ fn plain(word: &str) -> Option<Type> {
         "text" => Type::Str,
         "bool" => Type::Bool,
         "vec4" => Type::Vec4,
+        "angle" => ANGLE,
         _ => return None,
     })
+}
+
+pub(super) const ANGLE: Type = Type::Measure(Unit::Deg);
+
+/// Whether the function gives an angle.
+fn turns(name: &str) -> bool {
+    matches!(name, "asin" | "acos" | "atan" | "atan2")
 }
 
 impl Body<'_, '_, '_> {
@@ -125,29 +136,116 @@ impl Body<'_, '_, '_> {
         Ok(value)
     }
 
-    /// Look at the values of a call of `sqrt`, `clamp` and the like. `args` begins
-    /// with the function.
-    pub(super) fn math_values(&mut self, args: &Args, c: &[NodeId]) -> Result<()> {
-        let Some(Op::Effect(name)) = self.builder.op(args[0]) else {
-            return Ok(());
-        };
-        let Some(&(_, count)) = MATH.iter().find(|(known, _)| known == name) else {
-            return Ok(());
-        };
+    /// A call of `sqrt`, `clamp` and the like. The result has the type that adding the
+    /// values together gives, and a number that is written out takes that of the others.
+    pub(super) fn call_math(
+        &mut self,
+        callee: Value,
+        name: &str,
+        count: usize,
+        c: &[NodeId],
+        s: Span,
+    ) -> Result<Value> {
+        self.places(c, None)?;
         if c.len() != count {
             return Err("wrong argument count");
         }
-        for (&value, &node) in args[1..].iter().zip(c) {
-            let from = match self.builder.made(value) {
-                Some((Op::Box, of)) => self.builder.ty(of[0])?,
-                _ => self.builder.ty(value)?,
+        let mut given = Vec::with_capacity(count);
+        for &argument in c {
+            let &[value] = &self.file.ast.nodes[argument].children[..] else {
+                return Err("named or positioned argument");
             };
-            if !from.number() && !matches!(from, Type::Dynamic | Type::Measure(_)) {
-                let message = format!("Expected number, found {}.", self.spelled(from));
-                let span = self.file.ast.nodes[node].span;
-                return self.refuse(span, message);
+            given.push(value);
+        }
+        let mut values = vec![None; count];
+        let mut known = Vec::with_capacity(count);
+        // Those that are written out come last, so that it is known what they are to be.
+        for written in [false, true] {
+            let narrow = !known.is_empty() && self.joined(&known) == Type::F32;
+            let wanted = (written && narrow).then_some(Type::F32);
+            for (slot, &id) in values.iter_mut().zip(&given) {
+                if self.number_literal(id) == written {
+                    let value = self.expr(id, wanted)?;
+                    known.push(self.builder.ty(value)?);
+                    *slot = Some(value);
+                }
             }
         }
-        Ok(())
+        let mut values: Args = values.into_iter().flatten().collect();
+        let types: Vec<_> = values
+            .iter()
+            .map(|&value| self.builder.ty(value))
+            .collect::<Result<_>>()?;
+        let span = |lower: &Self, i: usize| lower.file.ast.nodes[c[i]].span;
+        let odd = |ty: &Type| !ty.number() && !matches!(ty, Type::Dynamic | Type::Measure(_));
+        if let Some(i) = types.iter().position(odd) {
+            let message = format!("Expected number, found {}.", self.spelled(types[i]));
+            return self.refuse(span(self, i), message);
+        }
+        let result = if types.iter().any(|ty| matches!(ty, Type::Measure(_))) {
+            self.measured(name, &types, c, s)?
+        } else if types.contains(&Type::Dynamic) {
+            None
+        } else if types.iter().all(|&ty| ty == Type::Int)
+            && matches!(name, "abs" | "min" | "max" | "clamp")
+        {
+            Some(Type::Int)
+        } else {
+            let ty = self.joined(&types);
+            for (i, value) in values.iter_mut().enumerate() {
+                *value = self.as_float(*value, ty, span(self, i))?;
+            }
+            Some(ty)
+        };
+        let result = if turns(name) { Some(ANGLE) } else { result };
+        let mut args = Args::new();
+        args.push(callee);
+        for (i, value) in values.into_iter().enumerate() {
+            args.push(self.coerce(value, Type::Dynamic, span(self, i))?);
+        }
+        let given = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
+        match result {
+            Some(ty) => self.coerce(given, ty, s),
+            None => Ok(given),
+        }
+    }
+
+    /// The same if one of the values has a unit. Gives the type of the result, if it is known.
+    fn measured(
+        &mut self,
+        name: &str,
+        types: &[Type],
+        c: &[NodeId],
+        s: Span,
+    ) -> Result<Option<Type>> {
+        let first = types.iter().enumerate().find_map(|(i, ty)| match ty {
+            Type::Measure(unit) => Some((i, *unit)),
+            _ => None,
+        });
+        let (first, unit) = first.ok_or("incompatible units")?;
+        match name {
+            "sin" | "cos" | "tan" if unit == Unit::Deg => return Ok(Some(Type::F64)),
+            "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "sqrt" => {
+                let wanted = match name {
+                    "sin" | "cos" | "tan" => "angle or number of radians",
+                    _ => "number",
+                };
+                let message = format!("Expected {wanted}, found {}.", self.spelled(types[first]));
+                let span = self.file.ast.nodes[c[first]].span;
+                return self.refuse(span, message);
+            }
+            _ => {}
+        }
+        // They compare and are added together as with an operator.
+        let share = |(i, ty): (usize, &Type)| match ty {
+            Type::Dynamic => true,
+            Type::Measure(other) => (name != "lerp" || i < 2) && unit.compatible(*other),
+            _ => name == "lerp" && i == 2,
+        };
+        if !types.iter().enumerate().all(share) || name == "lerp" && unit == Unit::Frames {
+            self.at(s);
+            return Err("incompatible units");
+        }
+        Ok((first == 0).then_some(types[0]))
     }
 }
