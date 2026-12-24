@@ -178,6 +178,8 @@ between declarations
   try  [Keyword]
   par  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -223,6 +225,8 @@ let a = |;
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -304,6 +308,8 @@ let a: Mood = |;
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -381,6 +387,8 @@ total(|)
   hero ?  [Variable]  hero: Hero
   extra: ?  [Variable]  int = 0
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
@@ -463,6 +471,8 @@ total(items, |)
   hero ?  [Variable]  hero: Hero
   items: ?  [Variable]  list<Item>
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
@@ -524,6 +534,8 @@ hero.hurt(|)
   hero ?  [Variable]  hero: Hero
   items ?  [Variable]  items: list<Item>
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
@@ -573,6 +585,8 @@ let a = Item { mood: | };
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -638,6 +652,8 @@ if (hero.health == 1 && |) { }
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -699,6 +715,8 @@ for (item in |) { }
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -802,6 +820,8 @@ if (count == 1) { } |
   try  [Keyword]
   par  [Keyword]
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -847,6 +867,8 @@ return |
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -919,6 +941,8 @@ await |
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int

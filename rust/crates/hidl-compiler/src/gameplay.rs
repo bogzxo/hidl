@@ -1070,6 +1070,14 @@ impl<'a> Checker<'a> {
                 return None;
             }
         }
+        if name == "save"
+            && let Some((value, _, Some(ty))) = given.get(1)
+            && (matches!(ty.name(), "Entity" | "me") || D3.component(ty.name()).or_else(|| D2.component(ty.name())).is_some())
+        {
+            let message = "`save` can't keep an entity or a part of one. Keep what you need of it, such as `me.at`.";
+            let span = ast.nodes[*value].span;
+            self.findings.push(Finding { span, code: "T010", message: message.into(), suggestion: None });
+        }
         let first = given.first().and_then(|(_, _, ty)| ty.as_ref()).map(|ty| ty.name().to_owned());
         let ty = match name {
             "vec2" | "vec3" | "vec4" | "quat" | "mat4" => name,

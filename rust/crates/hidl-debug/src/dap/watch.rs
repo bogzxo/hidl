@@ -235,11 +235,11 @@ impl Stops {
             })
             .collect();
         let mut names = schema::host_names(crate::reload::is_3d(vm)).to_vec();
-        // What a host adds to them is called by a path.
+        // What a host adds to them is called by a path, or by its own scripts only.
         names.extend(
             vm.bindings()
                 .effect_names()
-                .filter(|name| name.contains('.')),
+                .filter(|name| name.contains('.') || name.starts_with("__")),
         );
         let resolution = resolve_with_effects(&modules, &names);
         let ready = vm.prepare_question(path, &resolution).map_err(|e| {

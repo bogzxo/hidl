@@ -19,16 +19,18 @@
   quit  [Function]  func quit()
   change_scene  [Function]  func change_scene(scene, fade)
   continue  [Keyword]
+  save  [Function]  func save(name: text, value)
+  load  [Function]  func load(name: text): dynamic
   println  [Function]  func println(value)
-  print  [Function]  func print(value)
   scenes  [Module]
+  await  [Keyword]
+  print  [Function]  func print(value)
+  match  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  await  [Keyword]
-  match  [Keyword]
+  try  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  try  [Keyword]
   par  [Keyword]
   world  [Module]
   assets  [Module]
@@ -245,19 +247,21 @@ spawn(|)
   Stats ?  [Struct]  component Stats
   change_scene  [Function]  func change_scene(scene, fade)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
+  save  [Function]  func save(name: text, value)
+  load  [Function]  func load(name: text): dynamic
   true  [Keyword]
   actions  [Module]
   false  [Keyword]
+  println  [Function]  func println(value)
+  null  [Keyword]
+  print  [Function]  func print(value)
+  await  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  null  [Keyword]
-  await  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  race  [Function]  func race(tasks): Task
   try  [Keyword]
+  freeze  [Function]  func freeze(value)
   new  [Keyword]
   par  [Keyword]
   pipeline  [Module]
@@ -319,19 +323,21 @@ destroy(|)
   Stats ?  [Struct]  component Stats
   change_scene  [Function]  func change_scene(scene, fade)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
+  save  [Function]  func save(name: text, value)
+  load  [Function]  func load(name: text): dynamic
   true  [Keyword]
   actions  [Module]
   false  [Keyword]
+  println  [Function]  func println(value)
+  null  [Keyword]
+  print  [Function]  func print(value)
+  await  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  null  [Keyword]
-  await  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  race  [Function]  func race(tasks): Task
   try  [Keyword]
+  freeze  [Function]  func freeze(value)
   new  [Keyword]
   par  [Keyword]
   pipeline  [Module]
@@ -396,19 +402,21 @@ change_scene(|)
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
+  save  [Function]  func save(name: text, value)
+  load  [Function]  func load(name: text): dynamic
   true  [Keyword]
   actions  [Module]
   false  [Keyword]
+  println  [Function]  func println(value)
+  null  [Keyword]
+  print  [Function]  func print(value)
+  await  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  null  [Keyword]
-  await  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
+  race  [Function]  func race(tasks): Task
   try  [Keyword]
+  freeze  [Function]  func freeze(value)
   new  [Keyword]
   par  [Keyword]
   pipeline  [Module]
@@ -473,16 +481,18 @@ await |
   Stats ?  [Struct]  component Stats
   change_scene  [Function]  func change_scene(scene, fade)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
+  save  [Function]  func save(name: text, value)
+  load  [Function]  func load(name: text): dynamic
   true  [Keyword]
   actions  [Module]
   false  [Keyword]
+  println  [Function]  func println(value)
   null  [Keyword]
+  print  [Function]  func print(value)
   await  [Keyword]
-  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
+  freeze  [Function]  func freeze(value)
   new  [Keyword]
   par  [Keyword]
   pipeline  [Module]
@@ -520,6 +530,8 @@ change_scene(scenes.first, |)
   fade:  [Variable]  time
   level: ?  [Variable]  int = 1
   change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
   scenes  [Module]
   go ?  [Function]  func go()
   abs  [Function]  func abs(x: number): number

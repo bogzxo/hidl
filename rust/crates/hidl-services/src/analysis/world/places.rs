@@ -240,6 +240,17 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
          written `for scenes.cave` stand behind it, as in `door: \"west\"`. `fade` is how long the change takes, `0s` for \
          at once.",
     ),
+    (
+        "save",
+        "(name: text, value)",
+        "Keeps a value for the next time the game is played, as in `save(\"progress\", progress)`: a number, a text, a \
+         list, a map or a struct. `null` takes it away.",
+    ),
+    (
+        "load",
+        "(name: text) -> dynamic",
+        "What `save` kept under this name, or `null`, as in `let best: int = load(\"best\") ?? 0;`.",
+    ),
 ];
 /// The names a behaviour has from the engine.
 const ROOTS: &[(&str, &str)] = &[
@@ -656,7 +667,9 @@ impl Analysis {
                 candidate.documentation = Some(doc.to_owned());
                 candidate
             };
-            let call = IN_GAME.iter().filter(|(name, ..)| *name == "change_scene");
+            let call = IN_GAME
+                .iter()
+                .filter(|(name, ..)| matches!(*name, "change_scene" | "save" | "load"));
             let call = call.map(|function| {
                 let mut candidate = row(function, CompletionKind::Function);
                 candidate.detail = Some(function.1.to_owned());

@@ -252,3 +252,26 @@ fn what_goes_along_to_another_scene_is_checked() {
         assert!(text.contains(said), "{line} {text}");
     }
 }
+
+#[test]
+fn what_a_game_keeps_is_checked() {
+    for line in [
+        "save(\"place\", me.at); save(\"list\", [1, 2]); save(\"gone\", null);",
+        "let best: int = load(\"best\") ?? 0; let place: vec2? = load(\"place\"); save(\"best\", best + 1);",
+    ] {
+        let (code, text) = check("kept", line);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+    for (line, said) in [
+        ("save(\"a\", me);", "`save` can't keep an entity"),
+        ("save(\"a\", me.look);", "`save` can't keep an entity"),
+        ("save(\"a\", scene.Player);", "`save` can't keep an entity"),
+        ("save(\"a\", this);", "`save` can't keep an object of a class"),
+        ("save(\"a\", (x: int) => x);", "`save` can't keep a function"),
+        ("let best: int = load(\"best\");", "`load` gives `null` if nothing was saved, so the type is `int?`"),
+    ] {
+        let (code, text) = check("kept", line);
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(said), "{line} {text}");
+    }
+}

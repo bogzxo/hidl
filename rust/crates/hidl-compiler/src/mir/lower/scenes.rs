@@ -2,27 +2,9 @@
 //! that is written `for scenes.cave`, so they are checked like those of any other call.
 use super::*;
 
-/// The file of the engine's own functions, as the gameplay host names it.
-const ENGINE: &str = "horizon.hor";
-const NAME: &str = "change_scene";
 const FADE: &str = "fade";
 
 impl Body<'_, '_, '_> {
-    /// Whether this is the engine's function, which a plain check of the project knows by its name only.
-    pub(super) fn changes_scene(&self, callee: Value) -> Result<bool> {
-        Ok(match self.builder.ty(callee)? {
-            Type::Func(target) => {
-                let frame = &self.cx.res.frames[target.0 as usize];
-                let file = &self.cx.res.files[frame.file];
-                let name = file.ast.nodes[frame.owner]
-                    .name
-                    .and_then(|name| name.text(file.source));
-                file.path == ENGINE && name == Some(NAME)
-            }
-            _ => matches!(self.builder.op(callee), Some(Op::Effect(name)) if name == NAME),
-        })
-    }
-
     pub(super) fn change_scene(
         &mut self,
         callee: Value,

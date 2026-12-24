@@ -743,7 +743,7 @@ impl Body<'_, '_, '_> {
         object: Option<Value>,
         s: Span,
     ) -> Result<Value> {
-        if self.changes_scene(callee)? {
+        if self.is_of_engine(callee, "change_scene")? {
             return self.change_scene(callee, c, s);
         }
         let (op, result, params) = match self.builder.ty(callee)? {
@@ -806,6 +806,8 @@ impl Body<'_, '_, '_> {
                 Some(Op::Effect(name)) if name == "spawn" => Some(vec!["prefab".into(), "at".into()]),
                 Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
                 Some(Op::Effect(name)) if name == "quit" => Some(vec![]),
+                Some(Op::Effect(name)) if name == "save" => Some(vec!["name".into(), "value".into()]),
+                Some(Op::Effect(name)) if name == "load" => Some(vec!["name".into()]),
                 _ => None,
             },
         };
@@ -835,6 +837,11 @@ impl Body<'_, '_, '_> {
                     None => self.expr(a.children[0], Some(ty))?,
                 },
             });
+        }
+        if self.is_of_engine(callee, "save")?
+            && let Some(value) = values.get(1).copied().flatten()
+        {
+            self.check_saved(value, s)?;
         }
         let written = self.builder.ty(callee)?;
         let (callee, op) = match (written, method) {
