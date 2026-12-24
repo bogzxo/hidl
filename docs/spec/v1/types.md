@@ -485,9 +485,10 @@ no more
 ```
 
 **An enum** is one of a few names, **a union** one of a few forms that carry
-values. Where the type is known, the name alone is enough. `match` has to have
-an arm for each case or one with `_` (T006). A case with `when` counts only if
-what stands behind it holds, so it needs another arm below.
+values. Where the type is known, the name alone is enough, also in an arm of a
+`match` and beside `==`. Elsewhere it is T010, as in `println(calm)`. `match` has
+to have an arm for each case or one with `_` (T006). A case with `when` counts
+only if what stands behind it holds, so it needs another arm below.
 
 ```hor run
 enum Mood { calm, angry }

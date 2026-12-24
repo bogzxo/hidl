@@ -267,7 +267,12 @@ impl Body<'_, '_, '_> {
         }
     }
     pub(super) fn operand(&mut self, id: NodeId, peer: Type) -> Result<Value> {
-        let expected = (peer == Type::F32 && self.real(id)).then_some(Type::F32);
+        let expected = match peer {
+            Type::F32 if self.real(id) => Some(Type::F32),
+            // `mood == calm`.
+            Type::Enum(_) if self.file.ast.nodes[id].kind == N::Name && self.target(id).is_err() => Some(peer),
+            _ => None,
+        };
         self.expr(id, expected)
     }
     pub(super) fn binary(
@@ -437,6 +442,7 @@ impl Body<'_, '_, '_> {
         let expected = match n.kind {
             N::Group if n.children.len() == 1 => return self.stand_in(n.children[0], ty),
             _ if number && ty.is_some_and(Type::number) => ty,
+            N::Name if matches!(ty, Some(Type::Enum(_))) && self.target(id).is_err() => ty,
             N::Literal | N::Name | N::Member | N::Call | N::Index => None,
             N::Binary if n.operator.and_then(|op| op.text(self.file.source)) == Some("??") => None,
             _ => Some(Type::Dynamic),
@@ -449,7 +455,8 @@ impl Body<'_, '_, '_> {
         let lhs = self.expr(left, None)?;
         let known = self.typed() || self.behaves();
         let own = self.builder.ty(lhs)?;
-        if !known && !matches!(own, Type::Dynamic | Type::Null) {
+        // An object or a case of an enum may be null whatever its type says.
+        if !known && !matches!(own, Type::Dynamic | Type::Null | Type::Class(_) | Type::Enum(_)) {
             return Err("coalescing needs dynamic or null");
         }
         // Checking a list or a record would look at everything in it.
@@ -464,7 +471,7 @@ impl Body<'_, '_, '_> {
         let result = self.builder.param(join, Type::Dynamic)?;
         self.branch(test, absent, there, s)?;
         self.enter(absent)?;
-        let other = self.stand_in(right, ty);
+        let other = self.stand_in(right, ty.or(Some(own).filter(|own| matches!(own, Type::Enum(_)))));
         let other = self.arrived(other)?;
         let mut same = ty;
         if let Some(other) = other {
@@ -1626,7 +1633,13 @@ impl Body<'_, '_, '_> {
             .unwrap_or("");
         let value = match n.kind {
             N::With => {
-                let original = self.expr(c[0], None)?;
+                let mut original = self.expr(c[0], None)?;
+                // One that may be null has no type of its own, but which struct it is stands there.
+                if self.builder.ty(original)? == Type::Dynamic
+                    && let Some(shape) = self.struct_or_null(c[0])
+                {
+                    original = self.coerce(original, shape, ast.nodes[c[0]].span)?;
+                }
                 let shape = match self.builder.ty(original)? {
                     Type::Record(shape) => shape,
                     Type::Dynamic => {
@@ -2003,6 +2016,8 @@ impl Body<'_, '_, '_> {
                     if let Some((enum_id, tag)) = case {
                         let op = Op::MakeVariantTag { enum_id, tag };
                         self.emit(op, &[], Type::Enum(enum_id), s)?
+                    } else if let Some(of) = self.enum_with_case(&name) {
+                        return self.refuse(s, format!("Nothing says here that '{name}' is a {of}. Write `{of}.{name}`."));
                     } else {
                         self.emit(Op::Str(name), &[], Type::Str, s)?
                     }
@@ -2132,7 +2147,7 @@ impl Body<'_, '_, '_> {
                 self.enter(done)?;
                 value
             }
-            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), s)?,
+            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), variants::arrives_as(expected), s)?,
             N::Try if c.len() == 2 => {
                 // `try expr else fallback`: the fallback runs only when a
                 // recoverable fault in `expr` unwinds to this handler.
@@ -2165,7 +2180,9 @@ impl Body<'_, '_, '_> {
                 let handler = self.builder.block();
                 self.branch(entered, protected, handler, s)?;
                 self.enter(protected)?;
-                let value = self.expr(c[0], Some(Type::Dynamic))?;
+                let wanted = variants::arrives_as(expected);
+                let value = self.expr(c[0], Some(wanted))?;
+                let value = self.coerce(value, Type::Dynamic, s)?;
                 self.emit(Op::TryLeave, &[], Type::Unit, s)?;
                 let fallback = self.builder.block();
                 let done = self.builder.block();
@@ -2174,8 +2191,9 @@ impl Body<'_, '_, '_> {
                 self.enter(handler)?;
                 self.jump(fallback, &[], s)?;
                 self.enter(fallback)?;
-                let alternative = self.expr(c[1], Some(Type::Dynamic));
+                let alternative = self.expr(c[1], Some(wanted));
                 if let Some(alternative) = self.arrived(alternative)? {
+                    let alternative = self.coerce(alternative, Type::Dynamic, s)?;
                     self.jump(done, &[alternative], s)?;
                 }
                 self.enter(done)?;

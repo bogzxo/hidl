@@ -457,6 +457,20 @@ impl Walk<'_, '_> {
         }
         via
     }
+    /// Whether an enum of another file that can be named here has the case `name`. What it belongs to turns out where
+    /// the types are known.
+    fn is_case(&self, name: &str) -> bool {
+        self.top.iter().any(|(_, slot)| {
+            let binding = &self.frames[slot.frame].slots[slot.index];
+            let Some(file) = self.files.get(binding.site.file) else { return false };
+            let Some(owner) = file.ast.nodes.get(binding.node) else { return false };
+            matches!(owner.kind, N::Enum | N::Union)
+                && owner.children.iter().any(|&case| {
+                    let case = &file.ast.nodes[case];
+                    case.kind == N::Variant && case.name.and_then(|name| name.text(file.source)) == Some(name)
+                })
+        })
+    }
     fn lookup(&mut self, node: NodeId, span: Span) {
         let site = self.site(span);
         let name = span.text(self.file.source).unwrap();
@@ -553,6 +567,9 @@ impl Walk<'_, '_> {
             return;
         } else if name == "vec" && self.file.source[site.span.end..].starts_with('(') {
             // The parser has said how that is written.
+            return;
+        } else if self.file.ast.nodes[node].kind == N::Name && self.is_case(name) {
+            self.deferred.push(site);
             return;
         } else {
             let candidates = self
