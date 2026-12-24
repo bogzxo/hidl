@@ -64,6 +64,9 @@ impl Body<'_, '_, '_> {
             (Type::Class(id), Type::Class(base)) if self.cx.module.is_a(id, base) => {
                 " Where it is one, write `as` and the name of the class behind it."
             }
+            // The way back loses something, so it is written out.
+            (Type::Int, Type::F32 | Type::F64) => " Write `as int` behind the value to convert it.",
+            (Type::F32, Type::Int | Type::F64) => " Write `as f32` behind the value to convert it.",
             _ => "",
         };
         let message = format!(

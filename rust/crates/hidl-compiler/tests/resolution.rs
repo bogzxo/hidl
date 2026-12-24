@@ -140,7 +140,7 @@ fn nested_patterns_and_names() {
     clean(include_str!("../../../../docs/spec/v1/examples/types.hor"));
     let out = single("func f(x = y, y = 1) { y }");
     let codes: Vec<_> = out.errors.iter().map(|e| e.code).collect();
-    assert_eq!(codes, ["R001", "T020", "T020"]);
+    assert_eq!(codes, ["R001"]);
     let out = clean("let x = 1; let f = x => x; let z = new { x: x, on done => f(x) };");
     assert_eq!(out.references.len(), 4);
 }

@@ -55,7 +55,7 @@ impl Scene {
             })
             .unwrap();
         vm.bindings_mut()
-            .install_effect("max", &[("me", "dynamic")], "dynamic", |heap, args| {
+            .install_effect("destroy", &[("me", "dynamic")], "dynamic", |heap, args| {
                 let Value::Object(me) = args[0] else {
                     return Ok(Value::Null);
                 };

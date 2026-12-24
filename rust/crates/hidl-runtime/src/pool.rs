@@ -19,6 +19,9 @@ use std::{
     time::Duration,
 };
 
+/// What a host has each worker thread do before anything runs there.
+pub(crate) type WorkerSetup = Arc<dyn Fn() + Send + Sync>;
+
 mod queue;
 use queue::{Parts, Queue};
 
@@ -36,6 +39,8 @@ pub struct WorkerCompletion {
     pub task_id: TaskId,
     pub outcome: Result<PortableValue, String>,
     pub cancelled: bool,
+    /// What it printed.
+    pub output: String,
     /// Per-function, per-PC execution counts recorded inside the worker isolate.
     pub pc_hits: Option<Vec<Vec<u32>>>,
 }
@@ -49,6 +54,7 @@ enum WorkItem {
         cancel: Arc<AtomicBool>,
         limits: Limits,
         count_hits: bool,
+        random: i64,
     },
     ParChunk {
         program: Arc<Program>,
@@ -58,10 +64,13 @@ enum WorkItem {
         tick_seed: u64,
         loop_id: u64,
         limits: Limits,
-        out: Arc<Mutex<Vec<(usize, Result<Vec<PortableValue>, Option<Reason>>)>>>,
+        out: Arc<Mutex<Vec<(usize, Part)>>>,
         parts: Arc<Parts>,
     },
 }
+
+/// What a part of a `par map` gave, and what it printed.
+type Part = (Result<Vec<PortableValue>, Option<Reason>>, String);
 
 struct PoolShared {
     queue: Queue<WorkItem>,
@@ -74,6 +83,11 @@ struct PoolShared {
     /// The host's stateless effects, installed in every isolate.
     #[cfg(feature = "bindings")]
     effects: Mutex<Vec<crate::bindings::Export>>,
+    /// The functions of the library.
+    #[cfg(feature = "bindings")]
+    library: Mutex<Arc<[crate::bindings::Export]>>,
+    /// What a thread does before it runs anything.
+    setup: Mutex<Option<WorkerSetup>>,
     /// The compiled code of the machine that gives the work.
     native: Mutex<Vec<Arc<dyn NativeTier>>>,
 }
@@ -99,6 +113,9 @@ impl WorkerPool {
             active: Mutex::new(Vec::new()),
             #[cfg(feature = "bindings")]
             effects: Mutex::new(Vec::new()),
+            #[cfg(feature = "bindings")]
+            library: Mutex::new(Arc::new([])),
+            setup: Mutex::new(None),
             native: Mutex::new(Vec::new()),
         });
         let mut pool = Self {
@@ -146,6 +163,20 @@ impl WorkerPool {
             .unwrap_or_else(|e| e.into_inner()) = effects;
     }
 
+    /// Give work submitted from now on this library.
+    #[cfg(feature = "bindings")]
+    pub(crate) fn set_library(&self, library: Arc<[crate::bindings::Export]>) {
+        *self
+            .shared
+            .library
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = library;
+    }
+
+    pub(crate) fn set_setup(&self, setup: Option<WorkerSetup>) {
+        *self.shared.setup.lock().unwrap_or_else(|e| e.into_inner()) = setup;
+    }
+
     /// Run work submitted from now on in this code, as far as it is of the same
     /// program.
     pub(crate) fn set_native(&self, tiers: Vec<Arc<dyn NativeTier>>) {
@@ -172,6 +203,7 @@ impl WorkerPool {
         cancel: Arc<AtomicBool>,
         limits: Limits,
         count_hits: bool,
+        random: i64,
     ) {
         self.shared.queue.give([WorkItem::Task {
             task_id,
@@ -181,6 +213,7 @@ impl WorkerPool {
             cancel,
             limits,
             count_hits,
+            random,
         }]);
     }
 
@@ -212,6 +245,7 @@ impl WorkerPool {
         tick_seed: u64,
         loop_id: u64,
         limits: Limits,
+        output: &mut String,
     ) -> Result<Vec<PortableValue>, Option<Reason>> {
         let total = items.len();
         if total == 0 {
@@ -227,7 +261,7 @@ impl WorkerPool {
             for chunk_idx in 0..chunk_count {
                 let start = chunk_idx * PAR_CHUNK_SIZE;
                 let end = (start + PAR_CHUNK_SIZE).min(total);
-                let out = run_par_chunk_on_isolate(
+                let (out, printed) = run_par_chunk_on_isolate(
                     &self.shared,
                     &mut isolate,
                     &program,
@@ -237,8 +271,9 @@ impl WorkerPool {
                     tick_seed,
                     loop_id,
                     limits,
-                )?;
-                results.extend(out);
+                );
+                output.push_str(&printed);
+                results.extend(out?);
             }
             return Ok(results);
         }
@@ -286,11 +321,12 @@ impl WorkerPool {
         };
         chunks.push((last_start, last_res));
         chunks.sort_by_key(|(start, _)| *start);
-        let mut output = Vec::with_capacity(total);
-        for (_, res) in chunks {
-            output.extend(res?);
+        let mut results = Vec::with_capacity(total);
+        for (_, (res, printed)) in chunks {
+            output.push_str(&printed);
+            results.extend(res?);
         }
-        Ok(output)
+        Ok(results)
     }
 }
 
@@ -306,7 +342,18 @@ impl Drop for WorkerPool {
 fn worker_loop(worker_idx: usize, shared: Arc<PoolShared>) {
     // Each worker OS thread lazily owns and reuses a private `Vm` isolate!
     let mut isolate: Option<Box<Vm>> = None;
+    let mut furnished = false;
     while let Some(work) = shared.queue.take() {
+        if !std::mem::replace(&mut furnished, true) {
+            let setup = shared
+                .setup
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(setup) = setup {
+                setup();
+            }
+        }
         do_work(work, &shared, &mut isolate, worker_idx);
     }
 }
@@ -322,6 +369,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
             cancel,
             limits,
             count_hits,
+            random,
         } => {
             let key = (task_id.spawn_tick << 16) ^ u64::from(task_id.spawn_seq);
             let label = format!(
@@ -344,13 +392,23 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
                 }
             }
 
+            let mut output = String::new();
             let (outcome, cancelled, pc_hits) = if cancel.load(Ordering::Relaxed) {
                 (Err("cancelled".into()), true, None)
             } else {
                 // Whoever waits for the task has to hear of it, whatever happens in here.
                 let run = AssertUnwindSafe(|| {
                     execute_task_on_isolate(
-                        shared, isolate, &program, fn_id, args, cancel, limits, count_hits,
+                        shared,
+                        isolate,
+                        &program,
+                        fn_id,
+                        args,
+                        cancel,
+                        limits,
+                        count_hits,
+                        random,
+                        &mut output,
                     )
                 });
                 catch_unwind(run).unwrap_or_else(|_| {
@@ -372,6 +430,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
                 task_id,
                 outcome,
                 cancelled,
+                output,
                 pc_hits,
             });
         }
@@ -395,7 +454,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
             // A part that is never counted would keep the loop waiting for ever.
             let res = catch_unwind(run).unwrap_or_else(|_| {
                 *isolate = None;
-                Err(None)
+                (Err(None), String::new())
             });
             {
                 let mut acc = out.lock().unwrap_or_else(|e| e.into_inner());
@@ -418,6 +477,15 @@ fn ensure_isolate<'a>(
     if !matches {
         let mut vm = Vm::from_shared_arc(program.clone(), limits).map_err(|e| e.to_string())?;
         vm.mark_worker_isolate();
+        #[cfg(feature = "bindings")]
+        {
+            let library = shared
+                .library
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            vm.lend_library(library).map_err(|e| format!("{e:?}"))?;
+        }
         *slot = Some(Box::new(vm));
     } else {
         slot.as_mut().unwrap().reset_isolate_for_task();
@@ -452,6 +520,8 @@ fn execute_task_on_isolate(
     cancel: Arc<AtomicBool>,
     limits: Limits,
     count_hits: bool,
+    random: i64,
+    output: &mut String,
 ) -> (Result<PortableValue, String>, bool, Option<Vec<Vec<u32>>>) {
     let vm = match ensure_isolate(shared, slot, program, limits) {
         Ok(vm) => vm,
@@ -471,7 +541,9 @@ fn execute_task_on_isolate(
             Err(e) => return (Err(format!("failed: {e}")), false, None),
         }
     }
+    vm.heap_mut().seed_random(random);
     let call_res = vm.call_worker_fn(fn_id, &vm_args);
+    *output = vm.take_output();
     let was_cancelled = cancel.load(Ordering::Relaxed);
     let pc_hits = if count_hits {
         vm.snapshot_pc_hits()
@@ -514,8 +586,24 @@ fn run_par_chunk_on_isolate(
     tick_seed: u64,
     loop_id: u64,
     limits: Limits,
+) -> Part {
+    let Ok(vm) = ensure_isolate(shared, slot, program, limits) else {
+        return (Err(None), String::new());
+    };
+    let results = run_par_chunk(vm, fn_id, items, range, tick_seed, loop_id);
+    let output = vm.take_output();
+    vm.reset_isolate_for_task();
+    (results, output)
+}
+
+fn run_par_chunk(
+    vm: &mut Vm,
+    fn_id: FnId,
+    items: &[PortableValue],
+    range: std::ops::Range<usize>,
+    tick_seed: u64,
+    loop_id: u64,
 ) -> Result<Vec<PortableValue>, Option<Reason>> {
-    let vm = ensure_isolate(shared, slot, program, limits).map_err(|_| None)?;
     let mut results = Vec::with_capacity(range.len());
     for idx in range {
         // Counter-based deterministic per-element RNG seed (bit-identical across 1/4/16 threads!).
@@ -531,7 +619,6 @@ fn run_par_chunk_on_isolate(
         let out = PortableValue::extract_from_worker(vm.heap_mut(), &val).map_err(|_| None)?;
         results.push(out);
     }
-    vm.reset_isolate_for_task();
     Ok(results)
 }
 
@@ -570,6 +657,7 @@ mod tests {
                 Arc::default(),
                 Limits::default(),
                 false,
+                0,
             );
         }
         let mut heard = 0;

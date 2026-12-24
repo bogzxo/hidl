@@ -297,6 +297,32 @@ fn a_call_says_what_it_takes() {
 }
 
 #[test]
+fn a_call_shows_default_values() {
+    let text = "class Hero { public: var armor: int = 2; func hurt(by: int = 10, left: int = armor * 2): int => by - left; }
+        func heal(hero: Hero, by: int = 5): int => by; func main() { let hero = Hero(); hero.hurt(); heal(hero, ); }";
+    let mut app = Analysis::new();
+    app.set_file("m.hor", text).unwrap();
+    let help = |at: &str| {
+        let caret = app
+            .position("m.hor", text.find(at).unwrap() + at.len())
+            .unwrap();
+        let help = app.signature_help("m.hor", caret).unwrap().unwrap();
+        (help.signatures[0].label.clone(), help.active_parameter)
+    };
+    assert_eq!(
+        help("hero.hurt("),
+        (
+            "hurt(by: int = 10, left: int = armor * 2): int".to_owned(),
+            0
+        )
+    );
+    assert_eq!(
+        help("heal(hero, "),
+        ("heal(hero: Hero, by: int = 5): int".to_owned(), 1)
+    );
+}
+
+#[test]
 fn hover_knows_what_the_language_has() {
     let text = HERO.replace(
         '§',
@@ -595,4 +621,70 @@ fn a_replaced_function_is_renamed_in_every_class() {
     let first = places(&source, "speak")[0];
     let at = hidl_services::analysis::Position::new(first.0, first.1);
     assert!(app.rename("m.hor", at, "bones").is_err());
+}
+
+const POINT: &str = "struct Point {
+    x: int,
+    y: int = x,
+    /// Both at once.
+    func sum(more: int = 0): int { return x + this.y + more; }
+    func twice(): Point => Point { x: this.sum(), y: sum() };
+}
+func main() {
+    let point = Point { x: 1 };
+    let other = Point { x: point.x, y: 2 };
+    §
+}
+";
+
+#[test]
+fn a_struct_has_its_functions_everywhere() {
+    let own = ["sum", "twice", "x", "y"];
+    for typed in ["point.|", "point.twice().|", "let a = [point]; a[0].|"] {
+        assert_eq!(labels(POINT, typed), own, "{typed}");
+    }
+    let inside = POINT.replace("return x", "this.|; return x");
+    assert_eq!(labels(&inside, ""), own);
+    let words = labels(&POINT.replace("return x", "|; return x"), "");
+    for word in ["x", "y", "sum", "twice", "this"] {
+        assert!(words.iter().any(|label| label == word), "{word} {words:?}");
+    }
+    // Between the braces of a new struct `this` is still the one around them.
+    assert_eq!(labels(&POINT.replace("this.sum()", "this.|"), ""), own);
+
+    let source = POINT.replace('§', "point.sum(more: 1); other.twice().sum();");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    assert_eq!(app.diagnostics("m.hor").unwrap(), []);
+    for (name, count) in [("sum", 5), ("twice", 2)] {
+        let places = places(&source, name);
+        assert_eq!(places.len(), count);
+        for &(line, column) in &places {
+            let at = hidl_services::analysis::Position::new(line, column + 1);
+            let found = app.references("m.hor", at).unwrap();
+            assert_eq!(found.len(), count, "{name} {line}:{column} {found:?}");
+            let edit = app.rename("m.hor", at, "other").unwrap().expect("an edit");
+            assert_eq!(edit.changes["m.hor"].len(), count);
+        }
+    }
+    let after = source.find("point.sum(").unwrap() + "point.sum(".len();
+    let at = app.position("m.hor", after).unwrap();
+    let help = app.signature_help("m.hor", at).unwrap().unwrap();
+    assert_eq!(help.signatures[0].label, "sum(more: int = 0): int");
+    let at = app.position("m.hor", after - 2).unwrap();
+    let hover = app.hover("m.hor", at).unwrap().unwrap();
+    assert!(hover.documentation.unwrap_or_default().contains("Both at"));
+}
+
+#[test]
+fn the_fields_of_a_struct_are_renamed_where_its_functions_use_them() {
+    let source = POINT.replace('§', "print(point.y);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &source).unwrap();
+    let declared = app
+        .position("m.hor", source.find("y: int").unwrap())
+        .unwrap();
+    let found = app.references("m.hor", declared).unwrap();
+    let lines: Vec<_> = found.iter().map(|place| place.range.start.line).collect();
+    assert_eq!(lines, [2, 4, 5, 9, 10]);
 }

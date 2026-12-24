@@ -1,4 +1,4 @@
-use super::*;
+use super::{reading::Wanted, *};
 use crate::shapes::{Field, Source as Init};
 
 impl Body<'_, '_, '_> {
@@ -69,8 +69,25 @@ impl Body<'_, '_, '_> {
                     if n.children.len() == 2
                         && ast.tokens_in(ast.nodes[n.children[0]].span).len() == 1 =>
                 {
-                    let expected = expected_for(self, n.children[1])?;
-                    self.expr(n.children[1], expected)?
+                    let rhs = n.children[1];
+                    let expected = expected_for(self, rhs)?;
+                    let field = self.cx.shapes.shapes[id as usize].field(name);
+                    // `with { mood: calm }` names a case like `Hero { mood: calm }` does.
+                    let case =
+                        match field.filter(|_| !self.cx.refs.contains_key(&(self.index, rhs))) {
+                            Some(field) => self.contextual_case(
+                                field.site.file,
+                                &field.ty,
+                                self.file,
+                                rhs,
+                                n.span,
+                            )?,
+                            None => None,
+                        };
+                    match case {
+                        Some(case) => case,
+                        None => self.expr(rhs, expected)?,
+                    }
                 }
                 N::Computed if n.children.len() >= 2 => {
                     let rhs = *n.children.last().unwrap();
@@ -114,6 +131,10 @@ impl Body<'_, '_, '_> {
             } else {
                 s
             };
+            // What is written in the literal sees the `this` around it. Only default values see the new struct.
+            let outside = matches!(item.source, Init::Explicit(_))
+                .then(|| self.receivers.pop())
+                .flatten();
             let value = match item.source {
                 Init::Null => self.emit(Op::Null, &[], Type::Null, span)?,
                 Init::Flag => self.emit(Op::Bool(true), &[], Type::Bool, span)?,
@@ -144,11 +165,7 @@ impl Body<'_, '_, '_> {
                         } else {
                             let name = field.ty.trim_end_matches('?');
                             let name = name.strip_prefix("ref").unwrap_or(name);
-                            self.cx
-                                .shapes
-                                .nominal(field.site.file, name)
-                                .or_else(|| Element::parse(name).map(Element::ty))
-                                .ok_or("unsupported nullable field")?
+                            self.cx.present_type(field.site.file, name)
                         }
                     } else {
                         annotation(
@@ -181,7 +198,7 @@ impl Body<'_, '_, '_> {
                     } else if field.ty.ends_with('?')
                         && !matches!(
                             input.ast.nodes[expr].kind,
-                            N::List | N::Literal | N::Object | N::Table
+                            N::List | N::Literal | N::Object | N::Table | N::Tuple
                         )
                     {
                         let v = self.expr(expr, Some(Type::Dynamic))?;
@@ -195,6 +212,7 @@ impl Body<'_, '_, '_> {
                     value
                 }
             };
+            self.receivers.extend(outside);
             self.check_range(field, value, span)?;
             self.receivers
                 .last_mut()
@@ -346,6 +364,38 @@ impl Body<'_, '_, '_> {
     }
 }
 impl Context<'_, '_> {
+    /// The type of a field with a `?` once it isn't null, `name` being without the mark.
+    fn present_type(&self, file: usize, name: &str) -> Type {
+        let element = |name: &str| {
+            Element::parse(name).or_else(|| self.items.parse(&self.module, file, name))
+        };
+        let within = |start: &str| element(name.strip_prefix(start)?.strip_suffix('>')?);
+        let classes = self
+            .module
+            .classes
+            .iter()
+            .filter(|class| class.name == name);
+        let enums = self.module.enums.iter().filter(|of| of.name == name);
+        let declared = classes.map(|class| Type::Class(class.id));
+        let nominal = self
+            .shapes
+            .nominal(file, name)
+            .or_else(|| Element::parse(name).map(Element::ty));
+        nominal
+            .or_else(|| single(declared.chain(enums.map(|of| Type::Enum(of.id)))))
+            .or_else(|| within("list<").map(Type::List))
+            .or_else(|| within("map<text,").map(Type::Map))
+            .unwrap_or(match name {
+                "vec2" | "Vec2" => Type::Vec2,
+                "vec3" | "Vec3" => Type::Vec3,
+                "vec4" | "Vec4" => Type::Vec4,
+                "quat" => Type::Quat,
+                "mat4" => Type::Mat4,
+                // Checked where it is used, as a field of this type without the mark is.
+                _ => Type::Dynamic,
+            })
+    }
+
     fn converter(&mut self, id: u32) -> Result<FnId> {
         if let Some(&target) = self.conversions.get(&id) {
             return Ok(target);
@@ -375,18 +425,21 @@ impl Context<'_, '_> {
 }
 
 impl Body<'_, '_, '_> {
-    fn conversion(&mut self, id: u32) -> Result<()> {
+    /// Make a struct of an object with its fields. Those that data was `read` into may have to be finished before.
+    pub(super) fn conversion(&mut self, id: u32, read: Option<&[Wanted]>) -> Result<()> {
         let shape = &self.cx.shapes.shapes[id as usize];
         let span = shape.site.span;
         let input = self.builder.function().blocks[Block(0)].params[0];
-        let existing = self.emit(Op::RecordInput(id), &[input], Type::Bool, span)?;
-        let yes = self.builder.block();
-        let no = self.builder.block();
-        self.branch(existing, yes, no, span)?;
-        self.enter(yes)?;
-        let original = self.emit(Op::Guard, &[input], Type::Record(id), span)?;
-        self.ret(Some(original), span)?;
-        self.enter(no)?;
+        if read.is_none() {
+            let existing = self.emit(Op::RecordInput(id), &[input], Type::Bool, span)?;
+            let yes = self.builder.block();
+            let no = self.builder.block();
+            self.branch(existing, yes, no, span)?;
+            self.enter(yes)?;
+            let original = self.emit(Op::Guard, &[input], Type::Record(id), span)?;
+            self.ret(Some(original), span)?;
+            self.enter(no)?;
+        }
         for i in shape.default_order()? {
             let field = &shape.fields[i];
             let s = field.site.span;
@@ -394,11 +447,7 @@ impl Body<'_, '_, '_> {
             let ty = if nullable {
                 let name = field.ty.trim_end_matches('?');
                 let name = name.strip_prefix("ref").unwrap_or(name);
-                self.cx
-                    .shapes
-                    .nominal(self.index, name)
-                    .or_else(|| Element::parse(name).map(Element::ty))
-                    .ok_or("unsupported nullable field")?
+                self.cx.present_type(self.index, name)
             } else {
                 annotation(
                     &mut self.cx.module,
@@ -418,7 +467,11 @@ impl Body<'_, '_, '_> {
             let result = self.builder.param(join, result_ty)?;
             self.branch(has, yes, no, s)?;
             self.enter(yes)?;
-            let value = self.emit(Op::Member(field.name.clone()), &[input], Type::Dynamic, s)?;
+            let mut value =
+                self.emit(Op::Member(field.name.clone()), &[input], Type::Dynamic, s)?;
+            if let Some(read) = read {
+                value = self.finish_read(value, &read[i], s)?;
+            }
             let value = self.check_field(value, field, ty, s)?;
             self.jump(join, &[value], s)?;
             self.enter(no)?;
@@ -480,7 +533,7 @@ impl Context<'_, '_> {
                 tuples: BTreeMap::new(),
                 receivers: vec![BTreeMap::new()],
             };
-            body.conversion(record)?;
+            body.conversion(record, None)?;
             self.module.functions[id] = body.builder.finish()?;
         }
         Ok(())

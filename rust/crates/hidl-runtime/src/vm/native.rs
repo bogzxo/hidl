@@ -717,6 +717,9 @@ impl Vm {
         closure: Option<Handle<Closure>>,
     ) -> Option<Entered> {
         let mut values = [const { Value::Null }; NATIVE_ARGS];
+        if args.len() > values.len() {
+            return None;
+        }
         for (value, &r) in values.iter_mut().zip(args) {
             *value = scalar_clone(&self.regs[base + r as usize]);
         }
@@ -843,7 +846,11 @@ impl Vm {
     pub fn core_member(&mut self, path: &str) -> std::result::Result<Value, Reason> {
         let mut at = self.eval(&Op::Core, Type::Dynamic, 0, &[])?;
         for name in path.split('.').filter(|name| !name.is_empty()) {
-            at = self.member(&at, name)?;
+            let Value::Object(h) = at else {
+                return Err(Reason::Member(name.into()));
+            };
+            let found = self.heap.object(h)?.get(name).cloned();
+            at = found.ok_or_else(|| Reason::Member(name.into()))?;
         }
         Ok(at)
     }
@@ -994,6 +1001,7 @@ impl Vm {
         let Some(values) = values.get_mut(..args.len() - 1) else {
             return Err(here(Reason::Invalid));
         };
+        let id = p.called_with(id, values.len());
         // Checked here, because the interpreter reports them at the call.
         let entry = p.entry(id).ok_or(here(Reason::Invalid))?;
         if entry.params.len() != values.len() || self.is_initializer(id) {
@@ -1007,7 +1015,10 @@ impl Vm {
             {
                 *value = float;
             }
-            self.guard(value, ty).map_err(here)?;
+            match super::typed::widened(value, ty) {
+                Some(wider) => *value = wider,
+                None => self.guard(value, ty).map_err(here)?,
+            }
         }
         if !self.concurrency.is_worker_isolate && p.is_thread_function(id) {
             return self.spawn_task_fn(id, values).map_err(here);

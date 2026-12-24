@@ -21,10 +21,13 @@ pub(super) fn initializers(mir: &Module, start: FnId) -> Vec<FnId> {
         if !seen.insert(id) {
             continue;
         }
+        open.extend(mir.shorter.get(&id).into_iter().flatten());
         let f = &mir.functions[id];
         for inst in f.insts.values() {
             match inst.op {
-                Op::Function(to) | Op::Closure(to) | Op::SpawnThread(to) => open.push(to),
+                Op::Function(to) | Op::Closure(to) | Op::Beside(to) | Op::SpawnThread(to) => {
+                    open.push(to)
+                }
                 Op::CallStatic { target } => open.push(target),
                 Op::Load(g) | Op::Store(g) if read.insert(g) => {
                     open.extend(

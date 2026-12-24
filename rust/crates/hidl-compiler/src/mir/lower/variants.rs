@@ -2,17 +2,41 @@ use super::*;
 
 pub(super) struct Variant {
     identity: String,
-    enum_id: Option<u32>,
+    pub(super) enum_id: Option<u32>,
     tag: u32,
     arity: usize,
-    parameters: Vec<NodeId>,
+    pub(super) parameters: Vec<NodeId>,
     payload_types: Vec<Type>,
     file: usize,
 }
 
-impl Body<'_, '_, '_> {
-    fn variant_in(&self, file: usize, owner: NodeId, name: &str) -> Option<Variant> {
-        let source = &self.cx.res.files[file];
+impl Variant {
+    /// The enum it belongs to.
+    pub(super) fn of(&self) -> &str {
+        self.names().0
+    }
+    pub(super) fn name(&self) -> &str {
+        self.names().1
+    }
+    fn names(&self) -> (&str, &str) {
+        let name = self.identity.rsplit("::").next().unwrap_or_default();
+        name.rsplit_once('.').unwrap_or_default()
+    }
+
+    /// What makes it, the types of what it is made of, and its own.
+    pub(super) fn make(&self) -> (Op, Vec<Type>, Type) {
+        let mut types = self.payload_types.clone();
+        types.resize(self.arity, Type::Dynamic);
+        match self.enum_id {
+            Some(enum_id) => (Op::MakeVariantTag { enum_id, tag: self.tag }, types, Type::Enum(enum_id)),
+            None => (Op::Variant(self.identity.clone()), types, Type::Dynamic),
+        }
+    }
+}
+
+impl Context<'_, '_> {
+    pub(super) fn variant_in(&self, file: usize, owner: NodeId, name: &str) -> Option<Variant> {
+        let source = &self.res.files[file];
         let ast = &source.ast;
         let declaration = &ast.nodes[owner];
         if !matches!(declaration.kind, N::Union | N::Enum) {
@@ -39,9 +63,9 @@ impl Body<'_, '_, '_> {
             .copied()
             .filter(|&child| ast.nodes[child].kind == N::Parameter)
             .collect();
-        let enum_id = self.cx.enum_ids.get(&(file, owner)).copied();
+        let enum_id = self.enum_ids.get(&(file, owner)).copied();
         let layout = enum_id
-            .and_then(|eid| self.cx.module.enums.get(eid as usize))
+            .and_then(|eid| self.module.enums.get(eid as usize))
             .and_then(|e| e.variants.get(index));
         let tag = layout.map_or(0, |v| v.tag);
         let payload_types = layout
@@ -56,6 +80,12 @@ impl Body<'_, '_, '_> {
             payload_types,
             file,
         })
+    }
+}
+
+impl Body<'_, '_, '_> {
+    fn variant_in(&self, file: usize, owner: NodeId, name: &str) -> Option<Variant> {
+        self.cx.variant_in(file, owner, name)
     }
 
     pub(super) fn variant_member(&self, member: NodeId) -> Option<Variant> {

@@ -96,7 +96,7 @@ fn hidl_values_convert() {
     let mut v = vm(Capabilities::default());
     for (name, want) in [
         ("vectors", "[[1.0,2.5],[1.0,2.0,3.0],[1.0,2.0,3.0,4.0]]"),
-        ("numbers", r#"[4,12.0,"1.2.3",true,null]"#),
+        ("numbers", r#"["4fr","12px","1.2.3",true,null]"#),
         ("base64", r#""aGVsbG8=""#),
         ("array", "[104,101,108,108,111]"),
         ("shape_json", r#"{"name":"Jab","damage":5}"#),

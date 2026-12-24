@@ -271,14 +271,14 @@ impl Analysis {
                 format!(": {result}")
             };
             let parameters =
-                super::completion::parameters_of(parameters).map(|(name, ty)| ParameterInfo {
-                    label: if ty.is_empty() {
-                        name.to_owned()
-                    } else {
-                        format!("{name}: {ty}")
+                super::completion::parameters_of(parameters).map(|(name, ty, default)| ParameterInfo {
+                    label: match (ty, default) {
+                        ("", _) => name.to_owned(),
+                        (ty, Some(default)) => format!("{name}: {ty} = {default}"),
+                        (ty, None) => format!("{name}: {ty}"),
                     },
                     ty: Some(ty.to_owned()).filter(|ty| !ty.is_empty()),
-                    default: None,
+                    default: default.map(str::to_owned),
                 });
             let parameters: Vec<_> = parameters.collect();
             let labels: Vec<_> = parameters

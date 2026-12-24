@@ -40,7 +40,7 @@ softbuffer = { version = "0.4", optional = true }
 ab_glyph = { version = "0.2", optional = true }
 hidl-syntax = { path = "../hidl-syntax" }
 hidl-ffi = { path = "../hidl-ffi", optional = true }
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 csv = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }

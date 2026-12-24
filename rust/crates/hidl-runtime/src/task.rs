@@ -49,6 +49,8 @@ pub struct TaskDescriptor {
     pub id: TaskId,
     pub fn_id: u32,
     pub args: Vec<PortableValue>,
+    /// Where chance starts in it.
+    pub random: i64,
     pub owner: Option<u64>,
     pub deliver_after_tick: u64,
     pub deadline_tick: Option<u64>,
@@ -93,6 +95,8 @@ pub struct TaskRecord {
     pub combinator: Option<TaskCombinator>,
     pub status: TaskStatus,
     pub delivered: bool,
+    /// What it printed. The host sees it with the result.
+    pub output: String,
 }
 
 impl TaskRecord {

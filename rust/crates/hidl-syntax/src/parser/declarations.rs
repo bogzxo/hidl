@@ -104,7 +104,6 @@ impl Parser<'_> {
         });
     }
     pub(super) fn function(&mut self, m: Mark, method: bool, kind: N, operator: Option<Span>) {
-        let of_struct = std::mem::take(&mut self.in_struct);
         let name = self.declaration_name();
         if self.at("<") {
             self.type_args(true);
@@ -117,7 +116,7 @@ impl Parser<'_> {
             self.in_function(|p| {
                 if p.eat("=>") {
                     p.result();
-                    if !p.eof() && !p.at("}") && !(of_struct && p.at(",")) {
+                    if !p.eof() && !p.at("}") {
                         p.semi();
                     } else {
                         p.eat(";");
@@ -339,6 +338,21 @@ impl Parser<'_> {
             let pos = self.pos;
             let m = self.mark();
             self.annotations();
+            if shape && matches!(self.word(), "private" | "internal" | "public") {
+                if self.look(1) == ":" || self.token(1).kind == K::Word {
+                    let message = "Everybody sees all of a struct, so this word has no place in one. A class can keep things to itself";
+                    self.error("P004", message);
+                    self.bump();
+                    self.eat(":");
+                    self.end(m, N::Error);
+                    continue;
+                }
+            }
+            if shape && matches!(self.word(), "let" | "var" | "const") && self.token(1).kind == K::Word {
+                let message = format!("A field of a struct is written without `{}`. It never changes", self.word());
+                self.error("P004", message);
+                self.bump();
+            }
             if matches!(self.word(), "private" | "internal" | "public") && self.look(1) == ":" {
                 self.bump();
                 self.bump();
@@ -402,16 +416,14 @@ impl Parser<'_> {
             } else if self.at("thread") && self.look(1) == "func" {
                 let thread_op = self.bump();
                 self.bump();
-                self.in_struct = shape;
                 self.function(m, true, N::Function, Some(thread_op));
-                if shape {
-                    self.eat(",");
+                if shape && self.at(",") {
+                    self.no_separator("A function has no comma behind it, only a field has one");
                 }
             } else if self.eat("func") {
-                self.in_struct = shape;
                 self.function(m, true, N::Function, None);
-                if shape {
-                    self.eat(",");
+                if shape && self.at(",") {
+                    self.no_separator("A function has no comma behind it, only a field has one");
                 }
             } else if !shape && matches!(self.word(), "let" | "var" | "const") {
                 self.binding(m);

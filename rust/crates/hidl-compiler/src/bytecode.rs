@@ -317,6 +317,14 @@ impl Program {
             .copied()
             .unwrap_or(false)
     }
+    /// What a call of `id` with so many values runs. It gives the parameters without one their default values.
+    #[inline]
+    pub fn called_with(&self, id: FnId, count: usize) -> FnId {
+        match self.entry(id) {
+            Some(f) if f.params.len() != count => self.mir.called_with(id, count),
+            _ => id,
+        }
+    }
     pub fn lookup(&self, path: &str, name: &str) -> Option<FnId> {
         self.table
             .iter()

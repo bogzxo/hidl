@@ -1128,7 +1128,9 @@ impl NativeCode {
             None => std::ptr::null_mut(),
         };
         // Compiled code folds literal globals, so they must have been set.
-        if args.len() != entry.params.len()
+        // A function that works default values out hands its own cells on, behind the arguments.
+        let cells = if closure.is_none() { entry.captured.len() } else { 0 };
+        if args.len() != entry.params.len() + cells
             || !vm.is_initialized()
             || self.uses_core && !vm.has_core()
             || entry.math && !vm.has_math()
@@ -1177,15 +1179,13 @@ impl NativeCode {
             }
         }
         if !entry.captured.is_empty() {
-            let Some(h) = closure else {
-                return NativeOutcome::Declined;
-            };
             for (i, &ty) in entry.captured.iter().enumerate() {
-                let content = vm
-                    .heap()
-                    .closure(h)
-                    .ok()
-                    .and_then(|c| c.captures.get(i).copied())
+                let cell = match (closure, args.get(entry.params.len() + i)) {
+                    (Some(h), _) => vm.heap().closure(h).ok().and_then(|c| c.captures.get(i).copied()),
+                    (None, Some(&Value::Cell(cell))) => Some(cell),
+                    _ => None,
+                };
+                let content = cell
                     .and_then(|cell| vm.heap().cell(cell).ok())
                     .map(|v| match *v {
                         Value::Object(h) => Value::Object(h),
@@ -2375,13 +2375,17 @@ pub(crate) unsafe extern "C" fn hidl_rt_call(
             }
         }
     };
+    let id = match bound {
+        Some(_) => id,
+        None => vm.program().called_with(id, args.len()),
+    };
     if bound.is_none() {
-        let refused = args
-            .iter()
-            .enumerate()
-            .find_map(|(i, v)| vm.admit(id, i, v).err());
-        if let Some(reason) = refused {
-            return raise(cx, reason);
+        for (i, v) in args.iter_mut().enumerate() {
+            match vm.admit(id, i, v) {
+                Ok(None) => {}
+                Ok(Some(taken)) => *v = taken,
+                Err(reason) => return raise(cx, reason),
+            }
         }
     }
     cx.epoch = vm.next_epoch();
@@ -2552,7 +2556,15 @@ fn dynamic_inst(
     scratch: usize,
 ) -> Result<Value, Broken> {
     let here = Broken::Refused;
-    let mut registers = [0; WORDS];
+    let count = recipe.args.len();
+    // The names of a struct's fields are operands without words, so it may have more of them than words.
+    let (mut few, mut many) = ([0; WORDS], vec![]);
+    let registers = if count <= WORDS {
+        &mut few[..count]
+    } else {
+        many.resize(count, 0);
+        &mut many[..]
+    };
     let mut at = 0;
     for (i, arg) in recipe.args.iter().enumerate() {
         let register = scratch + i;
@@ -2568,8 +2580,7 @@ fn dynamic_inst(
     }
     match recipe.inst {
         Some(inst) => {
-            let args = &registers[..recipe.args.len()];
-            vm.run_dynamic(recipe.function, Inst(inst), args, cx.depth as usize)
+            vm.run_dynamic(recipe.function, Inst(inst), registers, cx.depth as usize)
         }
         None => Ok(vm.register(registers[0] as usize).clone()),
     }
@@ -3095,7 +3106,8 @@ unsafe fn enter(
     let &Value::Closure(h) = callee else {
         return None;
     };
-    let id = vm.target(h).filter(|&id| vm.runs_native(id))?;
+    let id = vm.program().called_with(vm.target(h)?, args.len());
+    let id = Some(id).filter(|&id| vm.runs_native(id))?;
     let (entry, signature) = code.entries.get(id.0 as usize)?.as_ref()?;
     vm.set_steps(cx.steps);
     if signature.params.len() != args.len() || code.out_of_steps(vm, id) {
@@ -3186,7 +3198,8 @@ pub(crate) unsafe extern "C" fn hidl_rt_admit(
         at => vm.register(at as usize).clone(),
     };
     match vm.admit(FnId(target), i as usize, &v) {
-        Ok(()) => 0,
+        // One that would be taken as something else has a word of its own.
+        Ok(_) => 0,
         Err(reason) => raise(cx, reason),
     }
 }

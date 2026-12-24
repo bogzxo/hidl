@@ -91,3 +91,36 @@ func main(): int {
         .expect("prepare_reload on class with methods must not panic");
     let _ = vm.apply_reload(prepared).expect("apply_reload");
 }
+
+#[cfg(feature = "debugger")]
+#[test]
+fn the_functions_of_structs_are_replaced() {
+    let source = |more: &str| {
+        format!(
+            "struct Near {{ x: int, func far(): int => x + {more}; }}
+            struct Wide {{ x: int, func far(): int => x * 2; }}
+            func far(): int => 5;
+            let near = Near {{ x: 1 }};
+            func main(): int => near.far() * 100 + Wide {{ x: 3 }}.far() * 10 + far();"
+        )
+    };
+    let (before, after) = (source("1"), source("7"));
+    let of = |source| {
+        resolve(&[Module {
+            path: "far.hor",
+            source,
+        }])
+    };
+    let program = compile_resolved(&of(&before), Profile::Dev).expect("a program");
+    let mut vm = Vm::load(program).expect("a machine");
+    vm.initialize().unwrap();
+    let main = |vm: &mut Vm| {
+        let id = vm.program().lookup("far.hor", "main").unwrap();
+        vm.call(id, &[])
+    };
+    assert_eq!(main(&mut vm), Ok(hidl_runtime::Value::Int(265)));
+    vm.finish_tick().unwrap();
+    let prepared = vm.prepare_reload("far.hor", &of(&after)).unwrap();
+    vm.apply_reload(prepared).unwrap();
+    assert_eq!(main(&mut vm), Ok(hidl_runtime::Value::Int(865)));
+}

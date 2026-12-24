@@ -214,6 +214,17 @@ fn structure_and_declarations() {
         "struct Pair<A, B> { /// trailing\n    first: A,\n    /// second\n    second: B,\n}\nlet x = Pair { first: 1, second: 2 };\n"
     );
     assert_eq!(
+        check(
+            "functions of a struct",
+            "struct P{x:int,func a():int=>x;func b(){let m:map<text,P> ={a:P{x:1}};}}"
+        ),
+        "struct P {\n    x: int,\n    func a(): int => x;\n    func b() { let m: map<text, P> = { a: P { x: 1 } }; }\n}\n"
+    );
+    assert_eq!(
+        check("types", "func f(){let m:map<text,int> ={a:1};m[\"b\"]=2;}"),
+        "func f() {\n    let m: map<text, int> = { a: 1 };\n    m[\"b\"] = 2;\n}\n"
+    );
+    assert_eq!(
         check("table", "let t=table{|a|b||1|2|};"),
         "let t = table {\n    | a | b |\n    | 1 | 2 |\n};\n"
     );

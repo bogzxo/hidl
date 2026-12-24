@@ -24,6 +24,7 @@ What stands in `actions` of `project.hor` can be asked for with `input.axis`,
 | `toggle_view` | V |
 | `sunset_toggle` | Tab, T |
 | `render_toggle`, `pipeline_toggle` | P |
+| `quit` | Escape |
 
 Another name is allowed, but no key belongs to it yet.
 

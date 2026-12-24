@@ -136,6 +136,7 @@ pub mod env;
 mod ffi;
 #[cfg(feature = "system")]
 mod fs;
+mod fit;
 mod hor;
 #[cfg(feature = "system")]
 mod http_client;
@@ -207,6 +208,7 @@ macro_rules! module {
 /// Every module is listed once; installation, `exports` and the catalogue follow.
 const MODULES: &[Module] = &[
     module!(json),
+    module!(fit),
     module!(hor),
     module!(toml_codec),
     module!(csv_codec),
@@ -279,7 +281,15 @@ pub fn install(vm: &mut Vm, capabilities: Capabilities) -> Result<()> {
     }
     vm.install_core(&funcs)?;
     // Set on every installation, so one host's limits do not stay for the next VM.
-    support::set_limits(capabilities.limits.unwrap_or(Limits::SANDBOX));
+    let limits = capabilities.limits.unwrap_or(Limits::SANDBOX);
+    support::set_limits(limits);
+    #[cfg(feature = "system")]
+    let args = env::script_args();
+    vm.set_worker_setup(move || {
+        support::set_limits(limits);
+        #[cfg(feature = "system")]
+        env::share_script_args(args.clone());
+    });
     if let Some(sys) = capabilities.sys {
         sys.install(vm)?;
     }
@@ -332,7 +342,8 @@ pub fn catalog() -> Vec<CatalogEntry> {
     let modules = groups().flat_map(|&(requires, exports)| {
         exports.iter().map(move |&export| entry(export, requires))
     });
-    core.chain(modules).collect()
+    // What only the compiler calls has a `$`.
+    core.chain(modules).filter(|entry| !entry.name.contains('$')).collect()
 }
 
 /// Handle kinds and their `(method, export)` tables, for editor member completion.
@@ -402,6 +413,8 @@ mod tests {
         let exported: BTreeSet<&str> = groups()
             .flat_map(|&(_, exports)| exports)
             .map(|export| export.name())
+            // Only the compiler calls these.
+            .filter(|name| !name.contains('$'))
             .collect();
         let documented: BTreeSet<String> = MODULES
             .iter()

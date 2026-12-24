@@ -16,6 +16,10 @@ pub struct Field {
     pub dependencies: Vec<(String, Site)>,
     pub(crate) node: NodeId,
 }
+/// Why a default value can't call a function of its struct.
+pub(crate) const NOT_MADE: &str = "The struct isn't there yet while its fields get their values, so none of its functions \
+                                   can be called for them.";
+
 #[derive(Clone, Debug)]
 pub struct Shape {
     pub name: String,
@@ -107,7 +111,8 @@ pub(crate) fn spelling(f: &File<'_>, span: Span) -> String {
         })
         .collect()
 }
-fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
+/// The members of the struct that a default value asks for, as `x` or `this.x`.
+fn dependencies(f: &File<'_>, file: usize, id: NodeId, fields: &[&str]) -> Vec<(String, Site)> {
     let mut todo = vec![id];
     let mut deps = vec![];
     while let Some(i) = todo.pop() {
@@ -118,7 +123,12 @@ fn dependencies(f: &File<'_>, file: usize, id: NodeId) -> Vec<(String, Site)> {
         {
             deps.push((span.text(f.source).unwrap().to_owned(), Site { file, span }));
         }
-        if !matches!(n.kind, N::Construction | N::Object | N::Lambda) {
+        if n.kind == N::Name
+            && let Some(name) = n.span.text(f.source).filter(|name| fields.contains(name))
+        {
+            deps.push((name.to_owned(), Site { file, span: n.span }));
+        }
+        if n.kind != N::Lambda {
             todo.extend(n.children.iter().rev());
         }
     }
@@ -165,9 +175,18 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
         open: false,
         complex: false,
     };
+    let members = || n.children.iter().map(|&child| &f.ast.nodes[child]);
+    let named = |kind: N| {
+        let members = members().filter(move |member| member.kind == kind);
+        members
+            .filter_map(|member| member.name?.text(f.source))
+            .collect::<Vec<_>>()
+    };
+    let (names, functions) = (named(N::Field), named(N::Function));
     for &child in &n.children {
         let field = &f.ast.nodes[child];
         match field.kind {
+            N::Function => continue,
             N::Spread => {
                 shape.open = true;
                 continue;
@@ -237,7 +256,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
                 },
                 _ => {
                     info.default = Some(c);
-                    info.dependencies = dependencies(f, file, c);
+                    info.dependencies = dependencies(f, file, c, &names);
                 }
             }
         }
@@ -248,7 +267,9 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
     }
     for field in &shape.fields {
         for (key, site) in &field.dependencies {
-            if !shape.open && shape.field(key).is_none() {
+            if functions.contains(&key.as_str()) {
+                errors.push(site.error("T010", NOT_MADE));
+            } else if !shape.open && shape.field(key).is_none() {
                 errors.push(unknown(&shape, *site, key));
             }
         }
@@ -356,14 +377,6 @@ impl Analysis {
                 }
             } else if !shape.open {
                 self.errors.push(unknown(shape, item.site, &item.name));
-            }
-            if let Source::Explicit(n) = item.source {
-                for (key, at) in dependencies(f, file, n) {
-                    if indices.get(&key).is_none_or(|&x| x >= i) {
-                        self.errors
-                            .push(at.error("R004", format!("Field {key} is not initialized")));
-                    }
-                }
             }
         }
         if before != self.errors.len() {

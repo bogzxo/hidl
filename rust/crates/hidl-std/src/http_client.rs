@@ -347,7 +347,7 @@ fn response_json(h: &mut Heap, a: &[V]) -> Result<V> {
         Some(V::Text(body)) => body.as_str().to_owned(),
         _ => return Err(fail(CTX, "the body is not text")),
     };
-    crate::json::from_json(h, &body)
+    crate::json::from_json(h, CTX, &body)
 }
 
 // ---- tables -------------------------------------------------------------------

@@ -125,6 +125,8 @@ struct Layout {
     ends: BTreeSet<usize>,
     /// The commas that are there, wherever they stand.
     commas: BTreeSet<usize>,
+    /// The commas between the types in `map<text, int>`, which never end a line.
+    between_types: BTreeSet<usize>,
     /// The opening brackets that have their closing one on a line of its own.
     wide: BTreeSet<usize>,
     interpolations: std::collections::BTreeMap<usize, usize>,
@@ -198,6 +200,8 @@ impl Layout {
             } else if generic > 0 && matches!(t.span.text(src), Some(">" | ">=")) {
                 l.tight_left.insert(t.span.start);
                 generic -= 1;
+            } else if generic > 0 && t.span.text(src) == Some(",") {
+                l.between_types.insert(t.span.end);
             }
         }
         l.brackets(ast, tokens);
@@ -441,7 +445,7 @@ impl Writer {
                 || p == ";" && (!closing || wide)
                 || within
                 || wide && opened != closing
-                || wide && p == "," && (brace || breaks > 0)
+                || wide && p == "," && (brace && !l.between_types.contains(&prev_end) || breaks > 0)
                 || (p == "}"
                     && !matches!(
                         word,

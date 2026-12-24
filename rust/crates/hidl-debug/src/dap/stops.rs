@@ -172,6 +172,11 @@ impl Stops {
     /// Look at the boundary the machine is at. Returns why it stops there.
     pub(super) fn look(&mut self, vm: &Vm) -> Option<Stop> {
         let steps = vm.steps();
+        // What works default values out is no code of its own. A fault there still says where it is.
+        let running = vm.frames().last()?.function;
+        if hidl_compiler::mir::filled(&vm.program().mir().functions[running].name).is_some() {
+            return None;
+        }
         let here = position(vm, &self.lines)?;
         let old = self.came_from(here, steps);
         self.previous = Some(here);

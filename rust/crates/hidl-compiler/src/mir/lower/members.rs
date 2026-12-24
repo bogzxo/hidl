@@ -2,7 +2,7 @@
 //! value of the type has is an error here, and not a fault once the line runs.
 //! For what a class or a behaviour declares that is so in every typing, because
 //! writing to a misspelled field would quietly make a new one.
-use super::*;
+use super::{structs::own_name, *};
 use crate::gameplay::{Finding, schema::MemberKind};
 use hidl_syntax::Node;
 
@@ -67,7 +67,10 @@ impl Body<'_, '_, '_> {
                 if shape.open {
                     return Ok(());
                 }
-                shape.fields.iter().map(|field| field.name.clone()).collect()
+                let fields = shape.fields.iter().map(|field| field.name.clone());
+                let functions = self.cx.struct_functions.iter();
+                let functions = functions.filter(|(_, of)| of.iter().any(|(record, _)| *record == id));
+                fields.chain(functions.map(|(name, _)| name.clone())).collect()
             }
             Type::Class(id) => match self.class_members(id) {
                 Some(members) => members,
@@ -179,7 +182,7 @@ impl Body<'_, '_, '_> {
         for (function, class) in &self.cx.class_fn_to_id {
             if self.cx.module.is_a(id, *class) {
                 let added = self.cx.extensions.get(function).into_iter().flatten();
-                members.extend(added.map(|&f| self.cx.module.functions[f].name.clone()));
+                members.extend(added.map(|&f| own_name(&self.cx.module.functions[f].name).to_owned()));
             }
         }
         // A function that was replaced is there once.

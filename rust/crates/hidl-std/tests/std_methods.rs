@@ -46,7 +46,12 @@ fn the_compiler_knows_every_function() {
     let catalog = hidl_std::catalog();
     let mut names: Vec<_> = catalog
         .iter()
-        .map(|entry| entry.name.strip_prefix("core.").unwrap_or(entry.name))
+        .map(|entry| {
+            let name = entry.name.strip_prefix("core.").unwrap_or(entry.name);
+            let takes: Vec<_> = entry.params.iter().map(|(_, ty)| *ty).collect();
+            let more = if entry.variadic { ", .." } else { "" };
+            format!("{name}({}{more}) {}", takes.join(", "), entry.result)
+        })
         .collect();
     names.sort_unstable();
     names.dedup();

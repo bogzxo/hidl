@@ -340,6 +340,7 @@ impl Vm {
             }
             None => return Err(Reason::FunctionRemoved),
         };
+        let id = p.called_with(id, args.len() - 1);
         let f = p.entry(id).ok_or(Reason::Invalid)?;
         if args.len() != 1 + f.params.len()
             || f.inputs.len() != f.params.len() + closure.captures.len()
@@ -347,8 +348,13 @@ impl Vm {
         {
             return Err(Reason::Invalid);
         }
+        let mut wider = false;
         for (&arg, &ty) in args[1..].iter().zip(&f.params) {
-            self.guard(&self.regs[base + arg as usize], ty)?;
+            let value = &self.regs[base + arg as usize];
+            match super::typed::widened(value, ty) {
+                Some(_) => wider = true,
+                None => self.guard(value, ty)?,
+            }
         }
         for (&cell, &expected) in closure.captures.iter().zip(&p.mir().functions[id].captures) {
             self.guard(self.heap.cell(cell)?, p.mir().cells[expected].ty)?;
@@ -363,6 +369,14 @@ impl Vm {
         self.push(id, f)?;
         for (&arg, &r) in args[1..].iter().zip(&f.inputs) {
             self.regs[dest + r as usize] = self.regs[base + arg as usize].clone();
+        }
+        if wider {
+            for (&ty, &r) in f.params.iter().zip(&f.inputs) {
+                let register = &mut self.regs[dest + r as usize];
+                if let Some(value) = super::typed::widened(register, ty) {
+                    *register = value;
+                }
+            }
         }
         // No second lookup needed for a closure with no captures.
         if !captures {
@@ -486,6 +500,13 @@ impl Vm {
                 Object(h) => Bool(self.is_instance(*h, *class)?),
                 _ => Bool(false),
             },
+            Op::IsRecord(record) => Bool(match get(0) {
+                Object(h) => {
+                    let name = self.program.mir().records.get(*record as usize);
+                    self.heap.object(*h)?.shape().is_some_and(|shape| name.is_some_and(|name| name == shape))
+                }
+                _ => false,
+            }),
             Op::IsNull => Bool(matches!(get(0), Null)),
             Op::Wait => self.timer(get(0).clone())?,
             Op::Awaitable => self.awaitable(get(0).clone())?,
@@ -685,6 +706,16 @@ impl Vm {
                     captures,
                 })?)
             }
+            Op::Beside(f) => {
+                let Closure(h) = get(0) else {
+                    return Err(Reason::Invalid);
+                };
+                let captures = self.heap.closure(*h)?.captures.clone();
+                Closure(self.heap.alloc_closure(ClosureData {
+                    function: self.program.function_slot(*f),
+                    captures,
+                })?)
+            }
             Op::Index | Op::IndexFromEnd => {
                 if let Frozen(h) = *get(0) {
                     let key = get(1).clone();
@@ -740,19 +771,34 @@ impl Vm {
                 Bool(self.heap.object(*h)?.get(name).is_some())
             }
             Op::RecordInput(id) => {
-                let Object(h) = get(0) else {
-                    return Err(Reason::Invalid);
+                let wanted = &self.program.mir().records[*id as usize];
+                let known = self.program.mir();
+                let spelled = |id: usize| known.spelled(Type::Record(id as u32));
+                let refuse = |why: String| Err(Reason::Struct { wanted: spelled(*id as usize), why });
+                let h = match get(0) {
+                    Object(h) => h,
+                    Map(_) => {
+                        let wanted = spelled(*id as usize);
+                        return refuse(format!(
+                            "got a map. Data becomes a {wanted} where it is read, as in `let one: {wanted} = json.parse(text)`"
+                        ));
+                    }
+                    Null => return refuse("got null".into()),
+                    _ => return refuse("got another value".into()),
                 };
                 let input = self.heap.object(*h)?;
                 let shape = &self.program.shapes()[*id as usize];
                 if let Some(name) = input.shape() {
-                    if self.program.mir().records[*id as usize] != name {
-                        return Err(Reason::Invalid);
+                    if wanted != name {
+                        let own = known.records.iter().position(|known| known == name);
+                        return refuse(format!("got {}", own.map_or("another struct".into(), spelled)));
                     }
                     Bool(true)
                 } else {
-                    if !shape.open && input.iter().any(|(k, _)| shape.field(k.as_str()).is_none()) {
-                        return Err(Reason::Invalid);
+                    if !shape.open
+                        && let Some((name, _)) = input.iter().find(|(k, _)| shape.field(k.as_str()).is_none())
+                    {
+                        return refuse(format!("which has no field '{}'", name.as_str()));
                     }
                     Bool(false)
                 }
@@ -827,6 +873,10 @@ impl Vm {
                 Object(object)
             }
             Op::Core => {
+                #[cfg(feature = "bindings")]
+                if self.core.is_none() {
+                    self.worker_core().map_err(|_| Reason::Invalid)?;
+                }
                 let handle = self.core.as_ref().ok_or(Reason::Invalid)?.handle();
                 self.heap.object(handle)?;
                 Object(handle)
@@ -840,8 +890,8 @@ impl Vm {
                 let List(h) = get(0) else {
                     return Err(Reason::Invalid);
                 };
-                self.check_write(get(0), get(1))?;
-                self.heap.push(*h, get(1).clone())?;
+                let value = self.check_write(get(0), get(1).clone())?;
+                self.heap.push(*h, value)?;
                 Null
             }
             Op::Entries => self.entries(get(0).clone())?,

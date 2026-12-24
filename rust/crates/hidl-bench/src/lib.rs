@@ -1399,7 +1399,7 @@ pub fn bench_par_map_sum(cfg: &BenchConfig) -> PairedComparison {
         cfg.samples,
         || {
             let out = pool
-                .run_par_map(program.clone(), entry, inputs.clone(), 0, 0, bench_limits())
+                .run_par_map(program.clone(), entry, inputs.clone(), 0, 0, bench_limits(), &mut String::new())
                 .expect("par_map");
             let mut sum = 0i64;
             for pv in out {

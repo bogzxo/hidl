@@ -10,7 +10,7 @@
 //! positions and speeds are; integers stay integers where that is exact.
 use crate::{
     Value,
-    bindings::{Bindings, Export, Kind, Result},
+    bindings::{Bindings, Error, Export, Kind, Result},
     canonical_f32, canonical_f64,
 };
 
@@ -49,7 +49,10 @@ macro_rules! functions {
             $name,
             Math::$which,
             Export::new($name, Kind::Effect, $params, "f64", |_, _, args| {
-                Ok(Math::$which.apply(args))
+                match args.iter().position(|value| number(value).is_none()) {
+                    Some(i) => Err(Error::Argument(i)),
+                    None => Ok(Math::$which.apply(args)),
+                }
             }),
         )),*];
     };

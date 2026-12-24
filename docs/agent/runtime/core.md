@@ -85,7 +85,7 @@ script sees the same functions on every platform.
 
 A missing installation yields V002. Unknown members give V004. A stale
 input gives V005. Wrong arity or width, duplicate keys, invalid ranges,
-malformed data or invalid formatting give V007 with a host error at the
+malformed data or invalid formatting give V007 with the message of the host at the
 call site. Filter predicates must produce a boolean.
 
 Run from the Rust workspace with `cargo test --locked -p hidl-std` and

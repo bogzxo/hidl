@@ -142,6 +142,7 @@ fn opcode(op: &Op) -> String {
         Op::VariantPayload { index } => format!("variant.payload:{index}"),
         Op::GuardType(t) => format!("guardtype:{}", ty(*t)),
         Op::IsA(class) => format!("isa:{class}"),
+        Op::IsRecord(record) => format!("isrecord:{record}"),
         Op::CallHost(id) => format!("call.host:{id}"),
         Op::Effect(s) => format!("effect:{}", encode(s)),
         Op::Record(id) => format!("record:{id}"),
@@ -158,6 +159,7 @@ fn opcode(op: &Op) -> String {
         Op::Binary(b) => BIN.iter().find(|p| p.0 == *b).unwrap().1.into(),
         Op::Function(f) => format!("function:{f}"),
         Op::Closure(f) => format!("closure:{f}"),
+        Op::Beside(f) => format!("beside:{f}"),
         Op::SpawnThread(f) => format!("spawn:{f}"),
         Op::BufferNew(e) => format!("buffer.new:{}", e.as_str()),
         Op::ParMap(loop_id) => format!("par.map:{loop_id}"),
@@ -281,6 +283,13 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
     }
     for (id, of) in &m.twins {
         writeln!(s, "twin {id} {of}").unwrap();
+    }
+    for (id, all) in &m.shorter {
+        write!(s, "shorter {id}").unwrap();
+        for one in all {
+            write!(s, " {one}").unwrap();
+        }
+        s.push('\n');
     }
     for (id, f) in m.functions.iter() {
         write!(
@@ -503,6 +512,7 @@ fn parse_op(s: &str) -> Option<Op> {
         },
         "guardtype" => Op::GuardType(parse_type(x)?),
         "isa" => Op::IsA(x.parse().ok()?),
+        "isrecord" => Op::IsRecord(x.parse().ok()?),
         "call.host" => Op::CallHost(x.parse().ok()?),
         "effect" => Op::Effect(decode(x)?),
         "record" => {
@@ -521,6 +531,7 @@ fn parse_op(s: &str) -> Option<Op> {
         "bool" => Op::Bool(x.parse().ok()?),
         "function" => Op::Function(FnId(number(x, 'f')?)),
         "closure" => Op::Closure(FnId(number(x, 'f')?)),
+        "beside" => Op::Beside(FnId(number(x, 'f')?)),
         "spawn" => Op::SpawnThread(FnId(number(x, 'f')?)),
         "buffer.new" => Op::BufferNew(BufferElem::parse(x)?),
         "par.map" => Op::ParMap(x.parse().ok()?),
@@ -747,6 +758,11 @@ fn line(
             "twin" => {
                 let id = FnId(number(words.next()?, 'f')?);
                 m.twins.insert(id, FnId(number(words.next()?, 'f')?));
+            }
+            "shorter" => {
+                let id = FnId(number(words.next()?, 'f')?);
+                let all: Option<Vec<_>> = words.by_ref().map(|word| Some(FnId(number(word, 'f')?))).collect();
+                m.shorter.insert(id, all?);
             }
             "init" => m.initializers.push(FnId(number(words.next()?, 'f')?)),
             "thread" => m

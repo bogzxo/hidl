@@ -48,6 +48,11 @@ const PURE: &[(&str, &str)] = &[
     ),
 ];
 
+/// Those a script can call. The compiler has a few of its own, whose names have a `$`.
+fn named() -> impl Iterator<Item = &'static str> {
+    hidl_std::exports().map(|export| export.name()).filter(|name| !name.contains('$'))
+}
+
 #[test]
 fn the_pure_library_has_exactly_these_exports() {
     let expected: Vec<String> = PURE
@@ -59,7 +64,7 @@ fn the_pure_library_has_exactly_these_exports() {
             })
         })
         .collect();
-    let exports: Vec<_> = hidl_std::exports().map(|export| export.name()).collect();
+    let exports: Vec<_> = named().collect();
     assert_eq!(exports, expected);
     assert_eq!(exports.len(), 129);
 }
@@ -69,7 +74,7 @@ fn the_pure_library_has_exactly_these_exports() {
 fn only_the_system_feature_adds_functions_that_need_a_capability() {
     let catalog = hidl_std::catalog();
     let pure = catalog.iter().filter(|entry| entry.requires.is_empty());
-    assert_eq!(pure.count(), hidl_std::exports().count());
+    assert_eq!(pure.count(), named().count());
     let needs = |capability| catalog.iter().any(|e| e.requires.contains(&capability));
     for capability in [
         Capability::Ui,

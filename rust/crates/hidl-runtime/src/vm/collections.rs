@@ -223,9 +223,9 @@ impl Vm {
         };
         match (name.as_str(), args) {
             ("push", [value]) => {
-                let value = match (self.check_write(&list, value), written) {
+                let value = match (self.check_write(&list, value.clone()), written) {
                     (Err(why), Some(written)) => fitting(why, written)?,
-                    (checked, _) => checked.map(|()| value.clone())?,
+                    (checked, _) => checked?,
                 };
                 self.heap.push(items, value)?;
                 Ok(Value::Null)
@@ -256,16 +256,20 @@ impl Vm {
         self.heap.pop(h)?;
         Ok(value)
     }
-    pub(super) fn check_write(&self, target: &Value, value: &Value) -> Result<()> {
+    /// `value` as a list or map with a type for its values has it.
+    pub(super) fn check_write(&self, target: &Value, value: Value) -> Result<Value> {
         self.heap.validate(target)?;
         if let Some((_, key)) = target.reference()
             && let Some((handle, Type::Map(el) | Type::List(el))) =
                 self.contracts.borrow().get(&key.slot)
             && handle == target
         {
-            self.guard(value, el.ty())?;
+            if let Some(wider) = typed::widened(&value, el.ty()) {
+                return Ok(wider);
+            }
+            self.guard(&value, el.ty())?;
         }
-        Ok(())
+        Ok(value)
     }
     /// [`Self::put`], with the bits of a number written out in the source.
     pub(super) fn put_given(
@@ -294,6 +298,9 @@ impl Vm {
     #[cfg(feature = "debugger")]
     pub fn debug_fit(&self, global: hidl_compiler::mir::Global, value: Value) -> Result<Value> {
         let ty = self.program.mir().globals.get(global).ok_or(Reason::Invalid)?.ty;
+        if let Some(wider) = typed::widened(&value, ty) {
+            return Ok(wider);
+        }
         let Err(why) = self.guard(&value, ty) else {
             return Ok(value);
         };
@@ -302,30 +309,33 @@ impl Vm {
             None => Err(why),
         }
     }
-    /// Why a field of an instance can not have a value, if it is declared with
-    /// a type that says so. A routine from before a reload is held to the types
+    /// `value` as a field of an instance has it, or why it can not, if it is declared
+    /// with a type that says so. A routine from before a reload is held to the types
     /// of today, as the objects are.
-    pub(super) fn check_field(&self, h: Handle<crate::Object>, name: &str, value: &Value) -> Result<()> {
+    pub(super) fn check_field(&self, h: Handle<crate::Object>, name: &str, value: Value) -> Result<Value> {
         let Some(tag) = self.heap.object(h)?.variant_tag() else {
-            return Ok(());
+            return Ok(value);
         };
         let id = (tag & !super::CLASS_TAG) as usize;
         let program = self.current.as_ref().unwrap_or(&self.program);
         let class = program.classes().get(id).filter(|_| tag & super::CLASS_TAG != 0);
         let field = class.and_then(|class| Some((class, class.fields.iter().find(|f| f.0 == name)?)));
         let Some((class, (_, ty))) = field else {
-            return Ok(());
+            return Ok(value);
         };
-        if super::typed::plainly(value, *ty) {
-            return Ok(());
+        if typed::plainly(&value, *ty) {
+            return Ok(value);
         }
-        self.guard(value, *ty).map_err(|why| match why {
+        if let Some(wider) = typed::widened(&value, *ty) {
+            return Ok(wider);
+        }
+        let checked = self.guard(&value, *ty).map_err(|why| match why {
             Reason::Boundary { expected, actual } => Reason::Field {
                 class: class.name.clone(),
                 field: name.into(),
                 declared: program.mir().spelled(*ty),
                 given: match expected == *ty {
-                    true => self.spelled(value),
+                    true => self.spelled(&value),
                     false => format!("one with {}", program.mir().spelled(actual)),
                 },
                 expected,
@@ -340,7 +350,8 @@ impl Vm {
                 actual: Type::Dynamic,
             },
             why => why,
-        })
+        });
+        checked.map(|()| value)
     }
     /// What a value is, for messages.
     fn spelled(&self, value: &Value) -> String {
@@ -360,7 +371,7 @@ impl Vm {
         }
     }
     pub(super) fn put(&mut self, target: Value, key: Value, value: Value) -> Result<()> {
-        self.check_write(&target, &value)?;
+        let value = self.check_write(&target, value)?;
         match (target, key) {
             (Value::Buffer(h), Value::Int(i)) => {
                 let len = self.heap.buffer(h)?.len();
@@ -374,7 +385,7 @@ impl Vm {
                 self.heap.buffer_mut(h)?.set(idx, &value)?;
             }
             (Value::Object(h), Value::Text(k)) => {
-                self.check_field(h, k.as_str(), &value)?;
+                let value = self.check_field(h, k.as_str(), value)?;
                 self.set_member(h, k.as_str(), value)?;
             }
             (Value::Map(h), Value::Text(k)) => {

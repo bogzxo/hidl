@@ -19,13 +19,8 @@ fn says(source: &str, place: &str, says: &str) {
 }
 
 #[test]
-fn default_values_methods_of_structs_computed_members_and_in() {
-    let default = "Default values for the parameters of a function aren't there yet.";
-    says("func f(a: int, b: int = 2): int => a - b;", "2", default);
-    says("class A { public: func f(b: int = 2): int => b; }", "2", default);
-    says("let f = (b: int = 2) => b;", "2", default);
-    says("struct A { x: int, func twice(): int => 1 }", "twice", "Methods on a struct aren't there yet.");
-    says("struct A { x: int, twice => this.x * 2 }", "twice", "Write a function that takes the struct.");
+fn computed_members_and_in() {
+    says("struct A { x: int, twice => this.x * 2 }", "twice", "Write a function, `func twice() => …`.");
     let class = "class A { var x: int = 1; public: twice => x * 2; func more(): int => twice + 1; }";
     says(class, "twice", "Write a function, `func twice() => …`.");
     for all in ["[1, 2]", "new { a: 1 }", "\"abc\"", "0..4"] {
@@ -39,7 +34,11 @@ fn default_values_methods_of_structs_computed_members_and_in() {
 fn extend_is_for_classes() {
     for (of, name) in [("text", "text"), ("list<int>", "list"), ("Hit", "Hit"), ("Gear", "Gear")] {
         let source = format!("struct Hit {{ n: int }} enum Gear {{ idle }} extend {of} {{ func shout() {{ }} }}");
-        says(&source, of, &format!("`extend` adds functions to a class. For {name}, write a function that takes it."));
+        let instead = match name {
+            "Hit" => "Hit is a struct, so write its functions in it.".to_owned(),
+            _ => format!("For {name}, write a function that takes it."),
+        };
+        says(&source, of, &format!("`extend` adds functions to a class. {instead}"));
     }
 }
 

@@ -30,13 +30,13 @@ project {
     entry_scene: "scenes/Main.scene.hor",
     layers: [ground, actors, pickups],
     tags: [player, pickup, hazard],
-    actions: [move_x, jump],
+    actions: [move_x, jump, quit],
 }
 ```
 
 `layers` say what is drawn over what and what meets what. `tags` are names to
 find things by. `actions` are what the player can do. The engine knows which
-keys belong to `move_x` and `jump`, and the [reference](reference.md#actions)
+keys belong to `move_x`, `jump` and `quit`, and the [reference](reference.md#actions)
 lists them all.
 
 A scene is made of entities. An entity has a place and components, and each
@@ -104,7 +104,7 @@ entity Player {
 ```hor file=scripts/PlayerController.hor
 namespace CoinRun;
 
-/// Walks with A and D or the arrows, and jumps with Space.
+/// Walks with A and D or the arrows, and jumps with Space. Escape ends the game.
 behaviour PlayerController(
     @range(10, 600) speed: f32 = 180,
     @range(10, 900) jump_speed: f32 = 420,
@@ -116,6 +116,7 @@ behaviour PlayerController(
         let jumps = me.body.on_floor() && input.pressed(jump);
         me.body.velocity = vec2(walk, jumps ? this.jump_speed : me.body.velocity.y);
         if walk != 0 { me.sprite.flip_x = walk < 0; }
+        if input.pressed(quit) { quit(); }
     }
 }
 ```
@@ -131,6 +132,7 @@ Read it from the top:
 - `me` is the entity, and `this` is this behaviour on it.
 - `input.axis(move_x)` is -1, 0 or 1. `input.pressed(jump)` is true only in the
   tick the key goes down.
+- `quit()` ends the game, as closing its window does.
 
 Press F5 and walk. Then change `420` to `600` **while the game runs** and save.
 The next jump is higher. You never have to start again for a change like that.
@@ -325,7 +327,7 @@ When something hurts the hero, the engine calls `on_hit` of its behaviours:
 ```hor file=scripts/PlayerController.hor
 namespace CoinRun;
 
-/// Walks with A and D or the arrows, and jumps with Space.
+/// Walks with A and D or the arrows, and jumps with Space. Escape ends the game.
 behaviour PlayerController(
     @range(10, 600) speed: f32 = 180,
     @range(10, 900) jump_speed: f32 = 420,
@@ -342,6 +344,7 @@ behaviour PlayerController(
         let jumps = me.body.on_floor() && input.pressed(jump);
         me.body.velocity = vec2(walk, jumps ? this.jump_speed : me.body.velocity.y);
         if walk != 0 { me.sprite.flip_x = walk < 0; }
+        if input.pressed(quit) { quit(); }
     }
 
     func on_hit(hit) {

@@ -22,6 +22,8 @@ mod debug;
 mod exits;
 #[path = "tiers/games.rs"]
 mod games;
+#[path = "tiers/given.rs"]
+mod given;
 #[path = "tiers/guards.rs"]
 mod guards;
 #[path = "tiers/hooks.rs"]
@@ -32,10 +34,14 @@ mod known;
 mod lists;
 #[path = "tiers/making.rs"]
 mod making;
+#[path = "tiers/reading.rs"]
+mod reading;
 #[path = "tiers/routes.rs"]
 mod routes;
 #[path = "tiers/spatial.rs"]
 mod spatial;
+#[path = "tiers/structs.rs"]
+mod structs;
 #[path = "tiers/waits.rs"]
 mod waits;
 #[path = "tiers/workers.rs"]

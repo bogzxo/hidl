@@ -38,6 +38,8 @@ impl Body<'_, '_, '_> {
             (Type::Str, Type::Motion) => return Err("motion requires constant text"),
             (Type::Int | Type::F32, Type::F64) => Op::Widen,
             (Type::Dynamic, Type::Record(id)) => return self.materialize(v, id, s),
+            // A number that is dynamic becomes a `float` as one whose type is known.
+            (Type::Dynamic, Type::F64) => Op::CastNum,
             // `frozen` asks for a frozen value, so a mutable one is frozen here.
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
@@ -666,7 +668,7 @@ impl Body<'_, '_, '_> {
     }
     /// The number an argument is written out as, in both sizes. Nothing if it is
     /// no number, or too large for an `f32`.
-    fn number(&self, id: NodeId) -> Option<(f32, f64)> {
+    pub(super) fn number(&self, id: NodeId) -> Option<(f32, f64)> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
             N::Literal if self.number_literal(id) => {
@@ -732,7 +734,15 @@ impl Body<'_, '_, '_> {
         }
     }
     /// `method` is what the function takes, if it is a method and known which one.
-    fn call(&mut self, callee: Value, c: &[NodeId], method: Option<&[classes::Taken]>, s: Span) -> Result<Value> {
+    /// `object` is the struct whose function is called, which it gets behind its other values.
+    pub(super) fn call(
+        &mut self,
+        callee: Value,
+        c: &[NodeId],
+        method: Option<&classes::Takes>,
+        object: Option<Value>,
+        s: Span,
+    ) -> Result<Value> {
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
@@ -743,7 +753,7 @@ impl Body<'_, '_, '_> {
                     self.at(s);
                 }
                 let f = &self.cx.module.functions[target];
-                if c.len() != f.params.len() {
+                if c.len() + usize::from(object.is_some()) > f.params.len() {
                     return Err("wrong argument count");
                 }
                 if self.cx.thread_functions.contains(&target) {
@@ -759,12 +769,18 @@ impl Body<'_, '_, '_> {
                         }
                         values[place] = Some(self.expr(a.children[0], Some(ty))?);
                     }
-                    let args: Args = values.into_iter().flatten().collect();
+                    let args: Args = values.into_iter().flatten().chain(object).collect();
+                    let target = self.with_defaults(target, places, s)?;
                     return self.emit(Op::SpawnThread(target), &args, Type::Dynamic, s);
                 }
                 (Op::Call, f.result, f.params.clone())
             }
-            Type::Dynamic => (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()]),
+            Type::Dynamic => {
+                if let Some((_, of)) = self.library_function(callee) {
+                    return self.call_library(callee, c, &of, s);
+                }
+                (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()])
+            }
             _ => return Err("non-callable value"),
         };
         // A host function takes the numbers it can.
@@ -781,27 +797,28 @@ impl Body<'_, '_, '_> {
         let names = match (self.builder.ty(callee)?, method) {
             _ if !self.names_some(c) => None,
             (Type::Func(target), _) => Some(self.parameter_names(target)),
-            (_, Some(method)) => Some(method.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
+            (_, Some(method)) => Some(method.parameters.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
             // The functions of the engine that need nobody in front of them.
             _ => match self.builder.op(callee) {
                 Some(Op::Effect(name)) if name == "spawn" => Some(vec!["prefab".into(), "at".into()]),
                 Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
+                Some(Op::Effect(name)) if name == "quit" => Some(vec![]),
                 _ => None,
             },
         };
-        if names.as_ref().is_some_and(|names| names.len() != c.len()) {
+        if method.is_some_and(|method| c.len() > method.parameters.len()) {
             return Err("wrong argument count");
         }
         let places = self.places(c, names.as_deref())?;
         // They are worked out in the order they are written, and handed on in that of the parameters.
-        let mut values = vec![None; c.len()];
-        for (&arg, i) in c.iter().zip(places) {
-            let ty = params[i];
+        let mut values = vec![None; places.iter().map(|at| at + 1).max().unwrap_or(0)];
+        for (&arg, &i) in c.iter().zip(&places) {
+            let ty = params.get(i).copied().unwrap_or(Type::Dynamic);
             let a = &self.file.ast.nodes[arg];
             if a.children.len() != 1 {
                 return Err("named or positioned argument");
             }
-            let float = method.and_then(|method| method.get(i)?.float);
+            let float = method.and_then(|method| method.parameters.get(i)?.float);
             let float = float.filter(|_| op == Op::CallDyn && self.number_literal(a.children[0]));
             values[i] = Some(match float {
                 // A number takes the type of the parameter, as in a call of a function.
@@ -816,11 +833,32 @@ impl Body<'_, '_, '_> {
                 },
             });
         }
+        let written = self.builder.ty(callee)?;
+        let (callee, op) = match (written, method) {
+            (Type::Func(target), _) => {
+                let short = self.with_defaults(target, places, s)?;
+                match short == target {
+                    true => (callee, op),
+                    false if self.cx.module.functions[short].captures.is_empty() => {
+                        (self.emit(Op::Function(short), &[], Type::Func(short), s)?, op)
+                    }
+                    false => (self.emit(Op::Beside(short), &[callee], Type::Func(short), s)?, op),
+                }
+            }
+            (_, Some(method)) => match self.asked(callee, method, places, &mut values, s)? {
+                Some(short) => (short, Op::Call),
+                None => (callee, op),
+            },
+            _ => (callee, op),
+        };
         let mut args = Args::new();
         args.push(callee);
-        args.extend(values.into_iter().flatten());
+        args.extend(values.into_iter().flatten().chain(object));
+        if effect {
+            self.math_values(&args, c)?;
+        }
         let given = self.emit(op, &args, result, s)?;
-        if let Type::Func(target) = self.builder.ty(callee)?
+        if let Type::Func(target) = written
             && result == Type::Dynamic
         {
             let frame = &self.cx.res.frames[target.0 as usize];
@@ -828,7 +866,7 @@ impl Body<'_, '_, '_> {
         }
         Ok(given)
     }
-    fn parameter_names(&self, target: FnId) -> Vec<String> {
+    pub(super) fn parameter_names(&self, target: FnId) -> Vec<String> {
         let frame = &self.cx.res.frames[target.0 as usize];
         let file = &self.cx.res.files[frame.file];
         let parameters = classes::parameters(file, frame.owner).into_iter();
@@ -1121,6 +1159,13 @@ impl Body<'_, '_, '_> {
                 other_val.or(one_val).or(last_val).unwrap_or(count)
             };
             selected
+        } else if let Some(target) = self.own_struct_function(id)
+            && let Some(&next) = chain.peek()
+            && ast.nodes[next].kind == N::Call
+        {
+            chain.next();
+            let object = self.this_value(ast.nodes[id].span)?;
+            self.call_struct(target, object, &ast.nodes[next].children[1..], ast.nodes[next].span)?
         } else {
             self.expr(id, None)?
         };
@@ -1130,7 +1175,7 @@ impl Body<'_, '_, '_> {
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.host_arguments(n) {
-                    None => self.call(v, &n.children[1..], takes.as_deref(), n.span)?,
+                    None => self.call(v, &n.children[1..], takes.as_ref(), None, n.span)?,
                     Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
                 if join.is_none() {
@@ -1275,6 +1320,34 @@ impl Body<'_, '_, '_> {
                 self.field_present(v, cid, name);
                 continue;
             }
+            if let Type::Record(record) = recv_ty
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && let Some(target) = self.cx.struct_function(record, name)
+            {
+                v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
+                    Some(next) => self.call_struct(target, v, &ast.nodes[next].children[1..], ast.nodes[next].span)?,
+                    None => self.bound(target, v, n.span)?,
+                };
+                continue;
+            }
+            if recv_ty == Type::Dynamic
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && let of = self.may_be_struct(v, n)
+                && !of.is_empty()
+            {
+                if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
+                    self.skip_null(v, &mut join, n.span)?;
+                }
+                v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
+                    Some(next) => {
+                        self.call_of_any(v, name, &of, &ast.nodes[next].children[1..], ast.nodes[next].span)?
+                    }
+                    None => self.member_of_any(v, name, &of, n.span)?,
+                };
+                continue;
+            }
             if n.kind == N::Member {
                 self.engine_member(n, false)?;
                 self.known_member(recv_ty, n)?;
@@ -1314,6 +1387,12 @@ impl Body<'_, '_, '_> {
                     continue;
                 }
                 let index = self.expr(n.children[1], Some(Type::Dynamic))?;
+                // No list has a place and no map a key like that.
+                if let Some((Op::Box, of)) = self.builder.made(index)
+                    && let of @ (Type::F32 | Type::F64) = self.builder.ty(of[0])?
+                {
+                    return self.not_a(Type::Int, of, ast.nodes[n.children[1]].span);
+                }
                 v = self.emit(Op::Index, &[v, index], Type::Dynamic, n.span)?;
                 if let Type::Map(el) | Type::List(el) = recv_ty
                     && el != Element::Any
@@ -1369,7 +1448,7 @@ impl Body<'_, '_, '_> {
     }
     /// The type of what a field of a struct holds, if its declaration says so.
     /// It was checked when the struct was made, and a struct doesn't change.
-    fn struct_field(&self, receiver: Type, name: &str) -> Option<Type> {
+    pub(super) fn struct_field(&self, receiver: Type, name: &str) -> Option<Type> {
         let Type::Record(id) = receiver else {
             return None;
         };
@@ -1478,8 +1557,14 @@ impl Body<'_, '_, '_> {
         let value = match n.kind {
             N::With => {
                 let original = self.expr(c[0], None)?;
-                let Type::Record(shape) = self.builder.ty(original)? else {
-                    return Err("with requires a record");
+                let shape = match self.builder.ty(original)? {
+                    Type::Record(shape) => shape,
+                    Type::Dynamic => {
+                        let text = ast.nodes[c[0]].span.text(self.file.source).unwrap_or_default();
+                        let message = format!("Before `with` it has to be known which struct this is, as in `({text} as Item) with {{ … }}`.");
+                        return self.refuse(ast.nodes[c[0]].span, message);
+                    }
+                    _ => return Err("with requires a record"),
                 };
                 self.overlay(shape, Some(original), c[1], s)?
             }
@@ -1493,8 +1578,13 @@ impl Body<'_, '_, '_> {
                     .name
                     .and_then(|s| s.text(self.file.source))
                     .ok_or("missing receiver key")?;
-                if let Some(fields) = self.receivers.last() {
-                    *fields.get(name).ok_or("uninitialized receiver field")?
+                if self.receivers.is_empty()
+                    && let Some(record) = self.this_struct()
+                {
+                    self.known_member(Type::Record(record), n)?;
+                }
+                if let Some(value) = self.own_struct_member(name, s)? {
+                    value
                 } else {
                     let receiver = self.this_value(s)?;
                     if let Type::Class(cid) = self.builder.ty(receiver)?
@@ -2087,7 +2177,11 @@ impl Body<'_, '_, '_> {
             }
             N::CompareChain => self.comparisons(id)?,
             N::Conditional => self.choose(c, s, expected)?,
-            N::Call | N::Member | N::Index => self.chain(id)?,
+            N::Call => {
+                let value = self.chain(id)?;
+                self.read_into(id, value, expected)?
+            }
+            N::Member | N::Index => self.chain(id)?,
             _ => return Err("unsupported expression"),
         };
         Ok(value)

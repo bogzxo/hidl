@@ -35,6 +35,7 @@ pub use hidl_compiler::mir::Type as PatchType;
 pub use recovery::{ActionError, FrameView};
 #[cfg(feature = "bindings")]
 mod host;
+use crate::pool::WorkerSetup;
 use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, Text, Trap, Value};
 use hidl_compiler::{
     Profile, Program, Site,
@@ -110,6 +111,11 @@ pub enum Reason {
         wanted: String,
         given: String,
     },
+    /// A value that can't become a struct, and why.
+    Struct {
+        wanted: String,
+        why: String,
+    },
     /// A value a field of an instance can not have.
     Field {
         class: String,
@@ -156,6 +162,7 @@ impl Reason {
             Self::Invalid
             | Self::Boundary { .. }
             | Self::Object { .. }
+            | Self::Struct { .. }
             | Self::Field { .. }
             | Self::Explicit(TrapKind::TypeCheck) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",
@@ -298,6 +305,11 @@ pub struct Vm {
     #[cfg(feature = "bindings")]
     hosts: host::Functions,
     core: Option<crate::Root<crate::Object>>,
+    /// The library, in a worker.
+    #[cfg(feature = "bindings")]
+    library: Arc<[crate::bindings::Export]>,
+    /// What a worker does before it runs anything of this machine.
+    worker_setup: Option<WorkerSetup>,
     logs: Vec<String>,
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
@@ -374,6 +386,9 @@ impl Vm {
             #[cfg(feature = "bindings")]
             hosts: Default::default(),
             core: None,
+            #[cfg(feature = "bindings")]
+            library: Arc::new([]),
+            worker_setup: None,
             logs: vec![],
             counters: None,
             handlers: vec![],
@@ -696,6 +711,7 @@ impl Vm {
         self.enter(id, args, Some(h))
     }
     fn enter(&mut self, id: FnId, args: &[Value], closure: Option<Handle<Closure>>) -> Host<Value> {
+        let id = self.program.called_with(id, args.len());
         let done = match self.native_ready(id) {
             true => self.call_native(id, args, closure),
             false => None,
@@ -723,10 +739,13 @@ impl Vm {
             return self.record(Reason::Invalid, entry.debug_info[0]);
         }
         for ((value, &ty), &r) in args.iter().zip(&entry.params).zip(&entry.inputs) {
-            if let Err(e) = self.guard(value, ty) {
+            let wider = typed::widened(value, ty);
+            if wider.is_none()
+                && let Err(e) = self.guard(value, ty)
+            {
                 return self.record(e, entry.debug_info[0]);
             }
-            self.regs[r as usize] = value.clone();
+            self.regs[r as usize] = wider.unwrap_or_else(|| value.clone());
         }
         if let Some(h) = closure {
             let cells = &self.heap.closure(h)?.captures;
@@ -1394,6 +1413,7 @@ impl Vm {
                             && let Value::Closure(ch) = *reg(&args[0])
                             && let Ok(data) = self.heap.closure(ch)
                             && let Some(target) = p.dispatch(data.function)
+                            && let target = p.called_with(target, args.len() - 1)
                             && p.is_thread_function(target)
                         {
                             let mut call_args: Vec<Value> = args[1..]

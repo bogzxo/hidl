@@ -28,7 +28,7 @@ parameter = { annotation } name [ ':' type ] [ '=' expression ] ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
-struct = 'struct' name [ generics ] '{' [ field { ',' field } [ ',' ] ] [ '...' ] '}' ;
+struct = 'struct' name [ generics ] '{' { field ',' | [ 'thread' ] signature implementation } [ field ] [ '...' ] '}' ;
 field = { annotation } name ':' type [ '=' expression ] ;
 enumeration = 'enum' name '{' name { ',' name } [ ',' ] '}' ;
 union = 'union' name [ generics ] '{' case { ',' case } [ ',' ] '}' ;

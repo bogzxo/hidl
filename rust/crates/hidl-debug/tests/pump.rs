@@ -154,3 +154,50 @@ fn host_can_select_a_live_closure_with_mutable_captures() {
         p.finish_tick().unwrap();
     }
 }
+
+#[test]
+fn a_function_with_default_values_is_one_function_in_a_debugger() {
+    let source = "var asked = 0;\nfunc more(): int {\n asked += 1; asked\n}\nfunc hurt(by: int, twice: int = more()): int => by + twice;\nfunc frame(tick: int): int {\n let all = hurt(tick);\n all\n}";
+    let p = compile_debug(&resolve(&[Module {
+        path: "tick.hor",
+        source,
+    }]))
+    .unwrap();
+    let mut p = Pump::new(Vm::load(p).unwrap());
+    let f = p.vm().program().lookup("tick.hor", "frame").unwrap();
+    req(&mut p, "initialize", json!({}));
+    req(&mut p, "attach", json!({}));
+    let lines = json!([{"line":3}, {"line":5}, {"line":8}]);
+    let set = req(
+        &mut p,
+        "setBreakpoints",
+        json!({"source":{"path":"tick.hor"},"breakpoints":lines}),
+    );
+    assert!(
+        set["breakpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|bp| bp["verified"] == true),
+        "{set}"
+    );
+    req(&mut p, "configurationDone", json!({}));
+    run(&mut p);
+    p.begin(f, &[Value::Int(7)]).unwrap();
+    let mut seen = vec![];
+    for _ in 0..3 {
+        run(&mut p);
+        assert_eq!(p.state(), State::Stopped);
+        let stack = req(&mut p, "stackTrace", json!({"threadId":1}));
+        let frames = stack["stackFrames"].as_array().unwrap();
+        assert_eq!(stack["totalFrames"], frames.len());
+        let names: Vec<String> = frames
+            .iter()
+            .map(|f| format!("{}:{}", f["name"].as_str().unwrap(), f["line"]))
+            .collect();
+        seen.push(names.join(" "));
+        req(&mut p, "continue", json!({"threadId":1}));
+    }
+    // The value is worked out in the function, and the line of the function counts once.
+    assert_eq!(seen, ["more:3 hurt:5 frame:7", "hurt:5 frame:7", "frame:8"]);
+}

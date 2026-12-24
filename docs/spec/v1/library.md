@@ -160,13 +160,13 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `json.parse(source: text)` | dynamic | Parse JSON text into HIDL values. |
-| `json.try_parse(source: text)` | dynamic | Parse JSON text, or return null when it is invalid. |
-| `json.stringify(value: dynamic)` | text | Encode a value as compact JSON text. |
-| `json.stringify_pretty(value: dynamic)` | text | Encode a value as JSON text with a two-space indent. |
+| `json.parse(source: text)` | dynamic | Make a value of JSON text. With a type, `let save: Save = json.parse(text)`, it becomes a struct, otherwise maps and lists. |
+| `json.try_parse(source: text)` | dynamic | Like `json.parse`, but `null` if the text or a value in it doesn't fit, `let save: Save? = json.try_parse(text)`. |
+| `json.stringify(value: dynamic)` | text | Make JSON text of a value, which `json.parse` reads again. |
+| `json.stringify_pretty(value: dynamic)` | text | Like `json.stringify`, with a line for each value. |
 | `json.encode(value: dynamic, options: map)` | text | Encode a value as JSON with `pretty`, `bytes` and `tagged` options. |
 | `json.get_path(value: dynamic, pointer: text)` | dynamic | The value at an RFC 6901 JSON Pointer, or null. |
-| `json.read_file(path: text)` | dynamic | Read and parse a JSON file. Needs fs. |
+| `json.read_file(path: text)` | dynamic | Read a JSON file, as `json.parse` does with a text, `let save: Save = json.read_file(path)`. Needs fs. |
 | `json.write_file(path: text, value: dynamic, pretty: bool?)` | unit | Write a value to a JSON file atomically. Needs fs. |
 
 ## hor
@@ -186,8 +186,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `toml.parse(source: text)` | map | Parse TOML text into maps and lists. |
-| `toml.try_parse(source: text)` | map | Parse TOML text, or return null when it is invalid. |
+| `toml.parse(source: text)` | map | Make a value of TOML text. With a type, `let settings: Settings = toml.parse(text)`, it becomes a struct, otherwise maps and lists. |
+| `toml.try_parse(source: text)` | map | Like `toml.parse`, but `null` if the text or a value in it doesn't fit. |
 | `toml.stringify(value: dynamic)` | text | Encode a map or object as TOML text. |
 
 ## csv
@@ -201,13 +201,13 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `compress.gzip(data: Buffer<u8>, level: int?)` | Buffer<u8> | Compress bytes or text as gzip, level 0 to 9. |
+| `compress.gzip(data: dynamic, level: int?)` | Buffer<u8> | Compress bytes or text as gzip, level 0 to 9. |
 | `compress.gunzip(data: Buffer<u8>)` | Buffer<u8> | Decompress gzip data. |
-| `compress.deflate(data: Buffer<u8>, level: int?)` | Buffer<u8> | Compress bytes or text as a raw deflate stream. |
+| `compress.deflate(data: dynamic, level: int?)` | Buffer<u8> | Compress bytes or text as a raw deflate stream. |
 | `compress.inflate(data: Buffer<u8>)` | Buffer<u8> | Decompress a raw deflate stream. |
-| `compress.zlib(data: Buffer<u8>, level: int?)` | Buffer<u8> | Compress bytes or text as a zlib stream. |
+| `compress.zlib(data: dynamic, level: int?)` | Buffer<u8> | Compress bytes or text as a zlib stream. |
 | `compress.unzlib(data: Buffer<u8>)` | Buffer<u8> | Decompress a zlib stream. |
-| `compress.lz4(data: Buffer<u8>)` | Buffer<u8> | Compress bytes or text as a size-prefixed LZ4 block. |
+| `compress.lz4(data: dynamic)` | Buffer<u8> | Compress bytes or text as a size-prefixed LZ4 block. |
 | `compress.unlz4(data: Buffer<u8>)` | Buffer<u8> | Decompress a size-prefixed LZ4 block. |
 | `compress.to_text(data: Buffer<u8>)` | text | Read bytes as UTF-8 text. |
 
@@ -436,16 +436,16 @@ These need no module either.
 | `min(a: number, b: number)` | number | The smaller of two numbers. Two `int` give an `int`. |
 | `max(a: number, b: number)` | number | The larger of two numbers. Two `int` give an `int`. |
 | `clamp(x: number, lo: number, hi: number)` | number | The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped. |
-| `lerp(a: number, b: number, t: number)` | float | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
-| `move_toward(current: number, target: number, delta: number)` | float | A step from `current` to `target` by at most `delta`, which stops exactly there. |
-| `floor(x: number)` | float | The next whole number down. |
-| `ceil(x: number)` | float | The next whole number up. |
-| `round(x: number)` | float | The nearest whole number. A half goes away from zero. |
-| `sqrt(x: number)` | float | The square root. |
-| `sin(x: number)` | float | The sine of an angle in radians. |
-| `cos(x: number)` | float | The cosine of an angle in radians. |
-| `tan(x: number)` | float | The tangent of an angle in radians. |
-| `atan2(y: number, x: number)` | float | The angle in radians of the direction `(x, y)`. `y` comes first. |
+| `lerp(a: number, b: number, t: number)` | f32 | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
+| `move_toward(current: number, target: number, delta: number)` | f32 | A step from `current` to `target` by at most `delta`, which stops exactly there. |
+| `floor(x: number)` | f32 | The next whole number down. |
+| `ceil(x: number)` | f32 | The next whole number up. |
+| `round(x: number)` | f32 | The nearest whole number. A half goes away from zero. |
+| `sqrt(x: number)` | f32 | The square root. |
+| `sin(x: number)` | number | The sine of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
+| `cos(x: number)` | number | The cosine of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
+| `tan(x: number)` | number | The tangent of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
+| `atan2(y: number, x: number)` | number | The angle in radians of the direction `(x, y)`. `y` comes first. An `f32` gives an `f32`, any other number a `float`. |
 | `vec2(x: float, y: float)` | vec2 | A vector of two numbers. |
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |
 | `vec4(x: float, y: float, z: float, w: float)` | vec4 | A vector of four numbers. |
@@ -459,7 +459,7 @@ These need no module either.
 | `transpose(m: mat4)` | mat4 | The matrix with its rows as columns. |
 | `inverse(of)` | dynamic | What undoes a `quat` or a `mat4`. |
 | `normalize(v)` | dynamic | The same direction with a length of one, of a vector or a `quat`. |
-| `dot(a, b)` | float | The dot product of two vectors of one size, or of two `quat`. |
+| `dot(a, b)` | f32 | The dot product of two vectors of one size, or of two `quat`. |
 | `cross(a: vec3, b: vec3)` | vec3 | The cross product of two `vec3`. For two `vec2` it is one number, the Z of that. |
-| `length(v)` | float | How long a vector is. |
-| `distance(a, b)` | float | How far two points are from each other. |
+| `length(v)` | f32 | How long a vector is. |
+| `distance(a, b)` | f32 | How far two points are from each other. |

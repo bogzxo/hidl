@@ -247,7 +247,6 @@ fn rejected_sources_are_not_partially_lowered() {
         "let x = 1e999;",
         "let x = true + 1;",
         "func f(x: int): int { if (x == 0) return 1; }",
-        "func f(x = 0) => x;",
         "let x = 1; let y = x?.field;",
         "let v: list<int> = [1, true];",
         "let a = await 1;",

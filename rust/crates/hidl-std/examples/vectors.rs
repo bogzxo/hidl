@@ -16,32 +16,32 @@ fn main() {
             .invoke_mut(&mut h, Kind::Engine, name, black_box(a))
             .unwrap()
     };
-    for (name, x, y, wide, narrow) in [
-        ("sin", 1.0, None, 0x3feaed548f090cee, 0x3f576aa4),
-        ("cos", 1.0, None, 0x3fe14a280fb5068c, 0x3f0a5140),
-        ("tan", 0.5, None, 0x3fe17b4f5bf3474a, 0x3f0bda7b),
-        ("asin", 0.5, None, 0x3fe0c152382d7366, 0x3f060a92),
-        ("acos", 0.5, None, 0x3ff0c152382d7366, 0x3f860a92),
-        ("atan", 1.0, None, 0x3fe921fb54442d18, 0x3f490fdb),
+    for (name, x, y, wide) in [
+        ("sin", 1.0, None, 0x3feaed548f090cee),
+        ("cos", 1.0, None, 0x3fe14a280fb5068c),
+        ("tan", 0.5, None, 0x3fe17b4f5bf3474a),
+        ("asin", 0.5, None, 0x3fe0c152382d7366),
+        ("acos", 0.5, None, 0x3ff0c152382d7366),
+        ("atan", 1.0, None, 0x3fe921fb54442d18),
         // libm 0.2.16 returns one ULP above correctly rounded e.
-        ("exp", 1.0, None, 0x4005bf0a8b14576a, 0x402df854),
-        ("log", 2.0, None, 0x3fe62e42fefa39ef, 0x3f317218),
-        ("log10", 10.0, None, 0x3ff0000000000000, 0x3f800000),
-        ("log2", 8.0, None, 0x4008000000000000, 0x40400000),
-        ("exp2", 3.0, None, 0x4020000000000000, 0x41000000),
-        ("sqrt", 2.0, None, 0x3ff6a09e667f3bcd, 0x3fb504f3),
-        ("cbrt", 8.0, None, 0x4000000000000000, 0x40000000),
-        ("atan2", 1.0, Some(-1.0), 0x4002d97c7f3321d2, 0x4016cbe4),
-        ("pow", 2.0, Some(3.0), 0x4020000000000000, 0x41000000),
-        ("hypot", 3.0, Some(4.0), 0x4014000000000000, 0x40a00000),
-        ("sqrt", -1.0, None, 0x7ff8000000000000, 0x7fc00000),
-        ("sin", -0.0, None, 0x8000000000000000, 0x80000000),
-        ("round", -0.5, None, 0xbff0000000000000, 0xbf800000),
-        ("trunc", -0.5, None, 0x8000000000000000, 0x80000000),
-        ("abs", -0.0, None, 0, 0),
-        ("ceil", 0.5, None, 0x3ff0000000000000, 0x3f800000),
-        ("floor", -0.5, None, 0xbff0000000000000, 0xbf800000),
-        ("log", 0.0, None, 0xfff0000000000000, 0xff800000),
+        ("exp", 1.0, None, 0x4005bf0a8b14576a),
+        ("log", 2.0, None, 0x3fe62e42fefa39ef),
+        ("log10", 10.0, None, 0x3ff0000000000000),
+        ("log2", 8.0, None, 0x4008000000000000),
+        ("exp2", 3.0, None, 0x4020000000000000),
+        ("sqrt", 2.0, None, 0x3ff6a09e667f3bcd),
+        ("cbrt", 8.0, None, 0x4000000000000000),
+        ("atan2", 1.0, Some(-1.0), 0x4002d97c7f3321d2),
+        ("pow", 2.0, Some(3.0), 0x4020000000000000),
+        ("hypot", 3.0, Some(4.0), 0x4014000000000000),
+        ("sqrt", -1.0, None, 0x7ff8000000000000),
+        ("sin", -0.0, None, 0x8000000000000000),
+        ("round", -0.5, None, 0xbff0000000000000),
+        ("trunc", -0.5, None, 0x8000000000000000),
+        ("abs", -0.0, None, 0),
+        ("ceil", 0.5, None, 0x3ff0000000000000),
+        ("floor", -0.5, None, 0xbff0000000000000),
+        ("log", 0.0, None, 0xfff0000000000000),
     ] {
         let key = format!("core.math.{name}");
         let inputs = [x, y.unwrap_or_default()];
@@ -50,16 +50,20 @@ fn main() {
             panic!()
         };
         assert_eq!(v.to_bits(), wide, "{name} f64 {x}");
-        let V::F32(v) = call(
-            &key,
-            &args.iter().map(|n| V::F32(*n as f32)).collect::<Vec<_>>(),
-        ) else {
-            panic!()
-        };
-        assert_eq!(v.to_bits(), narrow, "{name} f32 {x}");
+        // `abs` keeps the type of its number, the others calculate as `float`.
+        let narrow: Vec<_> = args.iter().map(|n| V::F32(*n as f32)).collect();
+        match call(&key, &narrow) {
+            V::F32(v) if name == "abs" => assert_eq!(v.to_bits(), 0),
+            V::F64(v) if name != "abs" => assert_eq!(v.to_bits(), wide, "{name} f32 {x}"),
+            other => panic!("{name} {other:?}"),
+        }
     }
-    for x in [V::F64(f64::from_bits(1)), V::F32(f32::from_bits(1))] {
-        assert_eq!(call("core.math.sin", std::slice::from_ref(&x)), x);
+    let least = f32::from_bits(1);
+    for (x, same) in [
+        (V::F64(f64::from_bits(1)), f64::from_bits(1)),
+        (V::F32(least), f64::from(least)),
+    ] {
+        assert_eq!(call("core.math.sin", &[x]), V::F64(same));
     }
     for (index, want) in [
         0xe220a8397b1dcdafu64,

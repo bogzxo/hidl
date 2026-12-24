@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const ENGINE_EXACT: &[&str] = &[
     "spawn",
     "destroy",
+    "quit",
     "instantiate",
     "despawn",
     "add_child",
@@ -52,33 +53,40 @@ const ENGINE_PREFIXES: &[&str] = &[
 
 const AMBIENT_ROOTS: &[&str] = &["me", "nodes", "scene", "world"];
 
-/// Standard-library modules that create handles. Handles live in per-thread
-/// tables, so these modules cannot be called on a worker.
-const HANDLE_MODULES: &[&str] = &["net", "http", "ws", "ffi"];
+/// Modules of the library that belong to the thread of the program: open connections, loaded plugins, windows and
+/// what the host brings itself.
+const OWN_MODULES: &[&str] = &["net", "ws", "ffi", "ui", "sys"];
 
-/// Whether `name` calls into a handle module, in any spelling
-/// (`net.x`, `std.net.x`, `core.net.x`).
-fn is_handle_module_call(name: &str) -> bool {
+/// Whether a function of the library belongs to the thread of the program, so that no worker can call it. All others
+/// run on a worker as they do elsewhere.
+pub fn stays(name: &str) -> bool {
     let mut parts = name.split('.');
-    let Some(mut module) = parts.next() else {
-        return false;
-    };
+    let mut module = parts.next().unwrap_or_default();
     if matches!(module, "core" | "std") {
         module = parts.next().unwrap_or_default();
     }
-    HANDLE_MODULES.contains(&module) && parts.next().is_some()
+    let Some(function) = parts.next() else {
+        return false;
+    };
+    match module {
+        "net" => function != "resolve",
+        "http" => {
+            function.starts_with("server_") || matches!(function, "listen" | "serve" | "stop_all" | "request_respond")
+        }
+        module => OWN_MODULES.contains(&module),
+    }
 }
 
-/// As [`is_handle_module_call`], unless a declaration shadows the first name of
+/// As [`stays`], unless a declaration shadows the first name of
 /// the callee, such as a local variable called `net`.
-fn is_std_handle_call(
+fn is_own_call(
     res: &Resolution<'_>,
     ref_by_node: &BTreeMap<(usize, NodeId), &crate::Reference>,
     file_idx: usize,
     mut callee: NodeId,
     name: &str,
 ) -> bool {
-    if !is_handle_module_call(name) {
+    if !stays(name) {
         return false;
     }
     let nodes = &res.files[file_idx].ast.nodes;
@@ -96,9 +104,9 @@ fn is_std_handle_call(
 
 /// The C003 message for a call that may not run on a worker.
 fn worker_call_message(name: &str) -> String {
-    if is_handle_module_call(name) {
+    if stays(name) {
         format!(
-            "`{name}` uses handles that belong to one thread and cannot run on a worker. Do the I/O on the calling thread."
+            "`{name}` belongs to the thread that runs the program and can't run in a `thread func`. Call it there and hand over what it gives."
         )
     } else {
         format!(
@@ -492,7 +500,7 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
             };
             if let Some(dotted) = callee_dotted_name(file, callee_id)
                 && (is_engine(&dotted)
-                    || is_std_handle_call(res, &ref_by_node, file_idx, callee_id, &dotted))
+                    || is_own_call(res, &ref_by_node, file_idx, callee_id, &dotted))
             {
                 let site = Site {
                     file: file_idx,
@@ -502,6 +510,16 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
                     .engine_calls
                     .entry(dotted)
                     .or_insert(site);
+            }
+        }
+        // One that is only named could be called later.
+        for (nid, n) in ast.nodes.iter().enumerate().filter(|(_, n)| n.kind == N::Member) {
+            if let Some(frame_idx) = node_frame[file_idx][nid]
+                && let Some(dotted) = callee_dotted_name(file, nid)
+                && is_own_call(res, &ref_by_node, file_idx, nid, &dotted)
+            {
+                let site = Site { file: file_idx, span: n.span };
+                summaries[frame_idx].engine_calls.entry(dotted).or_insert(site);
             }
         }
     }

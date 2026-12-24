@@ -16,14 +16,15 @@
   destroy  [Function]  func destroy(target)
   return  [Keyword]
   break  [Keyword]
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   continue  [Keyword]
+  println  [Function]  func println(value)
   print  [Function]  func print(value)
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  race  [Function]  func race(tasks): Task
   world  [Module]
   await  [Keyword]
+  race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
@@ -32,30 +33,30 @@
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): float
-  ceil  [Function]  func ceil(x: number): float
+  atan2  [Function]  func atan2(y: number, x: number): number
+  ceil  [Function]  func ceil(x: number): f32
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
-  cos  [Function]  func cos(x: number): float
+  cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
-  distance  [Function]  func distance(a, b): float
-  dot  [Function]  func dot(a, b): float
-  floor  [Function]  func floor(x: number): float
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): f32
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
-  length  [Function]  func length(v): float
-  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): float
-  sin  [Function]  func sin(x: number): float
+  round  [Function]  func round(x: number): f32
+  sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): float
-  tan  [Function]  func tan(x: number): float
+  sqrt  [Function]  func sqrt(x: number): f32
+  tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
@@ -166,6 +167,7 @@ input.pressed(|)
   turbo  [Constant]
   sunset_toggle  [Constant]
   render_toggle  [Constant]
+  quit  [Constant]
   look_x  [Constant]
   look_y  [Constant]
   sprint  [Constant]
@@ -202,30 +204,30 @@ spawn(|)
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): float
-  ceil  [Function]  func ceil(x: number): float
+  atan2  [Function]  func atan2(y: number, x: number): number
+  ceil  [Function]  func ceil(x: number): f32
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
-  cos  [Function]  func cos(x: number): float
+  cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
-  distance  [Function]  func distance(a, b): float
-  dot  [Function]  func dot(a, b): float
-  floor  [Function]  func floor(x: number): float
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): f32
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
-  length  [Function]  func length(v): float
-  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): float
-  sin  [Function]  func sin(x: number): float
+  round  [Function]  func round(x: number): f32
+  sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): float
-  tan  [Function]  func tan(x: number): float
+  sqrt  [Function]  func sqrt(x: number): f32
+  tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
@@ -237,19 +239,20 @@ spawn(|)
   spawn  [Function]  func spawn(prefab, at)
   actions  [Module]
   destroy  [Function]  func destroy(target)
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  print  [Function]  func print(value)
+  println  [Function]  func println(value)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  print  [Function]  func print(value)
+  true  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  true  [Keyword]
   false  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   pipeline  [Module]
+  race  [Function]  func race(tasks): Task
   await  [Keyword]
+  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -273,30 +276,30 @@ destroy(|)
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): float
-  ceil  [Function]  func ceil(x: number): float
+  atan2  [Function]  func atan2(y: number, x: number): number
+  ceil  [Function]  func ceil(x: number): f32
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
-  cos  [Function]  func cos(x: number): float
+  cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
-  distance  [Function]  func distance(a, b): float
-  dot  [Function]  func dot(a, b): float
-  floor  [Function]  func floor(x: number): float
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): f32
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
-  length  [Function]  func length(v): float
-  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): float
-  sin  [Function]  func sin(x: number): float
+  round  [Function]  func round(x: number): f32
+  sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): float
-  tan  [Function]  func tan(x: number): float
+  sqrt  [Function]  func sqrt(x: number): f32
+  tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
@@ -308,19 +311,20 @@ destroy(|)
   actions  [Module]
   destroy  [Function]  func destroy(target)
   spawn  [Function]  func spawn(prefab, at)
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  print  [Function]  func print(value)
+  println  [Function]  func println(value)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  print  [Function]  func print(value)
+  true  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  true  [Keyword]
   false  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   pipeline  [Module]
+  race  [Function]  func race(tasks): Task
   await  [Keyword]
+  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -347,30 +351,30 @@ await |
   layers  [Module]
   tags  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): float
-  ceil  [Function]  func ceil(x: number): float
+  atan2  [Function]  func atan2(y: number, x: number): number
+  ceil  [Function]  func ceil(x: number): f32
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
-  cos  [Function]  func cos(x: number): float
+  cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
-  distance  [Function]  func distance(a, b): float
-  dot  [Function]  func dot(a, b): float
-  floor  [Function]  func floor(x: number): float
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): f32
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
-  length  [Function]  func length(v): float
-  lerp  [Function]  func lerp(a: number, b: number, t: number): float
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): float
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): float
-  sin  [Function]  func sin(x: number): float
+  round  [Function]  func round(x: number): f32
+  sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): float
-  tan  [Function]  func tan(x: number): float
+  sqrt  [Function]  func sqrt(x: number): f32
+  tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
   transpose  [Function]  func transpose(m: mat4): mat4
@@ -382,16 +386,17 @@ await |
   actions  [Module]
   spawn  [Function]  func spawn(prefab, at)
   destroy  [Function]  func destroy(target)
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  print  [Function]  func print(value)
+  println  [Function]  func println(value)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  print  [Function]  func print(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
+  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]

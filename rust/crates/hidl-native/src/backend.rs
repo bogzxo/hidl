@@ -1592,7 +1592,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 self.store_global(g.0, arg(0), span);
                 Val::NONE
             }
-            Op::CallStatic { target } => self.call(id, inst, *target, &inst.args),
+            Op::CallStatic { target } => {
+                match inst.args.split_at(self.mir.functions[*target].params.len()) {
+                    (args, []) => self.call(id, inst, *target, args),
+                    (args, cells) => self.call_with(id, inst, *target, args, cells),
+                }
+            }
             Op::Call | Op::CallDyn => match self.kind(arg(0)).clone() {
                 Kind::Func(t) => self.call(id, inst, t, &inst.args[1..]),
                 Kind::Method { class, index, recv } => {
@@ -2765,6 +2770,24 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             low.joined(inst, join)
         })
     }
+    /// Call a function that has the same variables around it, which are in `cells`.
+    fn call_with(&mut self, id: Inst, inst: &InstData, target: FnId, args: &[Value], cells: &[Value]) -> Val {
+        let callee = &self.plan.functions[&target];
+        let enters = callee.enters_vm;
+        let typed: Vec<_> = args.iter().copied().zip(callee.params.clone()).collect();
+        self.around(id, enters, |low| {
+            let mut extra = vec![];
+            for &cell in cells {
+                let Kind::Captured(i) = *low.kind(cell) else {
+                    unreachable!("planned as a captured cell")
+                };
+                let val = low.captured[i].clone();
+                low.flat(&val, &mut extra);
+            }
+            let val = low.direct(target, &typed, &extra, inst.span);
+            low.settle(val, inst)
+        })
+    }
     /// Whether a debugger looks at a function, which leaves it to the
     /// interpreter. `None` in a program without one.
     fn watched(&mut self, target: FnId) -> Option<V> {
@@ -2785,6 +2808,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     ) -> Val {
         let (name, target) = self.mir.classes[class as usize].methods[index].clone();
         let args = &inst.args[1..];
+        let target = self.mir.called_with(target, args.len());
         self.around(id, true, |low| {
             let (key, branch, ptr) = low.class_regs(recv);
             let slow = |low: &mut Self| {
@@ -2925,7 +2949,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     fn core(&mut self, path: &str, inst: &InstData) -> Val {
         let which = intrinsic(path).expect("planned intrinsic");
         if math::any_nan(self.mir, self.me, inst) {
-            let (_, x) = self.any_number(inst.args[1], inst.span);
+            let (ty, x) = self.any_number(inst.args[1], inst.span);
+            let x = self.convert_raw(x, ty, Ty::F64);
             let b = &mut self.b;
             return Val::one(match which {
                 Intrinsic::Sqrt => b.ins().sqrt(x),
@@ -2935,8 +2960,6 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             });
         }
         let (ty, x) = self.number(inst.args[1], inst.span);
-        let narrow = ty == Ty::F32;
-        let width = if narrow { types::F32 } else { types::F64 };
         let b = &mut self.b;
         Val::one(match which {
             Intrinsic::Abs if ty == Ty::Int => {
@@ -2947,13 +2970,14 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             Intrinsic::Abs => b.ins().fabs(x),
             Intrinsic::Unary(stem) => {
-                let name = symbol(stem, narrow);
-                self.helper(name, &[width], width, &[x])
+                let x = self.convert(x, ty, Ty::F64);
+                self.helper(symbol(stem, false), &[types::F64], types::F64, &[x])
             }
             Intrinsic::Binary(stem) => {
-                let (_, y) = self.number(inst.args[2], inst.span);
-                let name = symbol(stem, narrow);
-                self.helper(name, &[width, width], width, &[x, y])
+                let (other, y) = self.number(inst.args[2], inst.span);
+                let x = self.convert(x, ty, Ty::F64);
+                let y = self.convert(y, other, Ty::F64);
+                self.helper(symbol(stem, false), &[types::F64; 2], types::F64, &[x, y])
             }
             Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc => {
                 unreachable!("lowered above")

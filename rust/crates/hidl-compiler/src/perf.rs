@@ -173,7 +173,7 @@ pub fn hot_functions(module: &mir::Module) -> BTreeSet<FnId> {
         let mut fn_vals: BTreeMap<Value, FnId> = BTreeMap::new();
         for inst in f.insts.values() {
             match inst.op {
-                Op::Function(target) | Op::Closure(target) => {
+                Op::Function(target) | Op::Closure(target) | Op::Beside(target) => {
                     fn_vals.insert(inst.result, target);
                 }
                 Op::SpawnThread(target) => {

@@ -141,16 +141,16 @@ impl<'de> Visitor<'de> for Seed<'_, '_> {
         self.scalar(V::Int(v))
     }
 
-    fn visit_u64<E: de::Error>(mut self, v: u64) -> std::result::Result<V, E> {
+    fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<V, E> {
         match i64::try_from(v) {
             Ok(v) => self.scalar(V::Int(v)),
-            Err(_) => Err(self.stop(INVALID)),
+            Err(_) => Err(E::custom(format!("{v} is too large for an int"))),
         }
     }
 
-    fn visit_f64<E: de::Error>(mut self, v: f64) -> std::result::Result<V, E> {
+    fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<V, E> {
         if !v.is_finite() {
-            return Err(self.stop(INVALID));
+            return Err(E::custom("a number is too large for a float"));
         }
         self.scalar(V::F64(v))
     }
@@ -197,7 +197,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_> {
                 .map(handle)
                 .map(|f| f.get(&name).is_some());
             if self.heap::<_, A::Error>(found)? {
-                return Err(self.stop(INVALID));
+                return Err(de::Error::custom(format!("{name:?} is there twice")));
             }
             let value = map.next_value_seed(Seed {
                 load: &mut *self.load,
@@ -213,7 +213,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_> {
 
 /// Check integer tokens, which serde would otherwise read as floats when they do
 /// not fit 64 bits, and read the integer `-0` as `0`.
-fn integers(text: &str) -> Result<Cow<'_, str>> {
+fn integers<'t>(from: &str, text: &'t str) -> Result<Cow<'t, str>> {
     let bytes = text.as_bytes();
     let mut negative_zeros = Vec::new();
     let mut i = 0;
@@ -238,7 +238,7 @@ fn integers(text: &str) -> Result<Cow<'_, str>> {
                     if token == "-0" {
                         negative_zeros.push(start);
                     } else if token.parse::<i64>().is_err() {
-                        return Err(INVALID);
+                        return Err(fail(from, format!("{token} is no number that fits an int")));
                     }
                 }
             }
@@ -249,29 +249,29 @@ fn integers(text: &str) -> Result<Cow<'_, str>> {
         return Ok(Cow::Borrowed(text));
     }
     let mut out = String::with_capacity(text.len());
-    let mut from = 0;
+    let mut done = 0;
     for at in negative_zeros {
-        out.push_str(text.get(from..at).ok_or(INVALID)?);
+        out.push_str(text.get(done..at).ok_or(INVALID)?);
         out.push(' ');
-        from = at + 1;
+        done = at + 1;
     }
-    out.push_str(text.get(from..).ok_or(INVALID)?);
+    out.push_str(text.get(done..).ok_or(INVALID)?);
     Ok(Cow::Owned(out))
 }
 
-/// Parse one JSON document into heap values, allocated in document order.
-pub(crate) fn from_json(h: &mut Heap, text: &str) -> Result<V> {
+/// Parse one JSON document into heap values, allocated in document order. `from` names the function in errors.
+pub(crate) fn from_json(h: &mut Heap, from: &str, text: &str) -> Result<V> {
     if text.len() > limits().text_bytes {
         return Err(TOO_LARGE);
     }
-    let text = integers(text)?;
+    let text = integers(from, text)?;
     let mut load = Load::new(h, false);
     let mut deserializer = serde_json::Deserializer::from_str(&text);
     let result = load
         .seed()
         .deserialize(&mut deserializer)
         .and_then(|value| deserializer.end().map(|()| value));
-    result.map_err(|_| load.failure.take().unwrap_or(INVALID))
+    result.map_err(|error| load.failure.take().unwrap_or_else(|| fail(from, error)))
 }
 
 // ---- writing ----------------------------------------------------------------
@@ -390,6 +390,13 @@ impl Node<'_, '_> {
         s.serialize_f64(v)
     }
 
+    fn measure<S: Serializer>(&self, v: f64, unit: &str, s: S) -> std::result::Result<S::Ok, S::Error> {
+        if !v.is_finite() {
+            return Err(self.stop(INVALID));
+        }
+        s.serialize_str(&format!("{v}{unit}"))
+    }
+
     fn items<S: Serializer>(&self, items: &[V], s: S) -> std::result::Result<S::Ok, S::Error> {
         let mut seq = s.serialize_seq(Some(items.len()))?;
         for item in items {
@@ -482,16 +489,18 @@ impl Serialize for Node<'_, '_> {
         match self.value {
             V::Null => s.serialize_unit(),
             V::Bool(b) => s.serialize_bool(*b),
-            V::Int(n) | V::Frames(n) => s.serialize_i64(*n),
+            V::Int(n) => s.serialize_i64(*n),
+            // A number alone would not say of what. These are written as in a script.
+            V::Frames(n) => s.serialize_str(&format!("{n}fr")),
+            V::Px(n) => self.measure(*n, "px", s),
+            V::Pt(n) => self.measure(*n, "pt", s),
+            V::Em(n) => self.measure(*n, "em", s),
+            V::Percent(n) => self.measure(*n, "%", s),
+            V::Degrees(n) => self.measure(*n, "deg", s),
+            V::Milliseconds(n) => self.measure(*n, "ms", s),
+            V::Seconds(n) => self.measure(*n, "s", s),
             V::F32(n) if n.is_finite() => s.serialize_f32(*n),
-            V::F64(n)
-            | V::Px(n)
-            | V::Pt(n)
-            | V::Em(n)
-            | V::Percent(n)
-            | V::Degrees(n)
-            | V::Milliseconds(n)
-            | V::Seconds(n) => self.number(*n, s),
+            V::F64(n) => self.number(*n, s),
             V::Text(t) | V::Motion(t) => s.serialize_str(t.as_str()),
             V::Version([a, b, c]) => s.serialize_str(&format!("{a}.{b}.{c}")),
             // A matrix is sixteen numbers, column after column, as in glTF.
@@ -657,7 +666,7 @@ fn parse(h: &mut Heap, a: &[V]) -> Result<V> {
     if matches!(&a[0], V::Text(s) if s.as_str().len() > limits().text_bytes) {
         return Err(TOO_LARGE);
     }
-    from_json(h, text(a, 0)?)
+    from_json(h, "json.parse", text(a, 0)?)
 }
 
 fn try_parse(h: &mut Heap, a: &[V]) -> Result<V> {
@@ -689,8 +698,9 @@ fn encode(h: &mut Heap, a: &[V]) -> Result<V> {
 
 #[cfg(feature = "system")]
 fn read_file(h: &mut Heap, a: &[V]) -> Result<V> {
-    let source = read_text_file("json.read_file", text(a, 0)?)?;
-    from_json(h, &source)
+    let path = text(a, 0)?;
+    let source = read_text_file("json.read_file", path)?;
+    from_json(h, &format!("json.read_file: {path}"), &source)
 }
 
 #[cfg(feature = "system")]
@@ -778,12 +788,12 @@ pub(crate) const GROUPS: &[Group] = &[
 ];
 
 pub(crate) const DOCS: &[Doc] = &[
-    ("json.parse", "Parse JSON text into HIDL values."),
-    ("json.try_parse", "Parse JSON text, or return null when it is invalid."),
-    ("json.stringify", "Encode a value as compact JSON text."),
-    ("json.stringify_pretty", "Encode a value as JSON text with a two-space indent."),
+    ("json.parse", "Make a value of JSON text. With a type, `let save: Save = json.parse(text)`, it becomes a struct, otherwise maps and lists."),
+    ("json.try_parse", "Like `json.parse`, but `null` if the text or a value in it doesn't fit, `let save: Save? = json.try_parse(text)`."),
+    ("json.stringify", "Make JSON text of a value, which `json.parse` reads again."),
+    ("json.stringify_pretty", "Like `json.stringify`, with a line for each value."),
     ("json.encode", "Encode a value as JSON with `pretty`, `bytes` and `tagged` options."),
     ("json.get_path", "The value at an RFC 6901 JSON Pointer, or null."),
-    ("json.read_file", "Read and parse a JSON file."),
+    ("json.read_file", "Read a JSON file, as `json.parse` does with a text, `let save: Save = json.read_file(path)`."),
     ("json.write_file", "Write a value to a JSON file atomically."),
 ];

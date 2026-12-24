@@ -104,6 +104,9 @@ pub struct Bindings {
     /// How many functions of the prelude are installed.
     pub(crate) math: usize,
 }
+/// Why a worker can't call some functions. The compiler says so already where it sees the call.
+#[cfg(feature = "vm")]
+const STAYS: &str = "it belongs to the thread that runs the program and can't run in a `thread func`";
 type EffectHandler = dyn FnMut(&mut Heap, &[Value]) -> Result<Value>;
 
 impl Bindings {
@@ -121,6 +124,18 @@ impl Bindings {
             .iter()
             .filter(|f| matches!((f.kind, f.invoke), (Kind::Effect, Callback::Read(_))))
             .copied()
+            .collect()
+    }
+
+    /// The library as a worker gets it.
+    #[cfg(feature = "vm")]
+    pub(crate) fn library(&self) -> Vec<Export> {
+        let library = self.export_list.iter().filter(|f| f.name.starts_with("core.") && f.kind == Kind::Engine);
+        library
+            .map(|&f| match hidl_compiler::isolation::stays(f.name) {
+                true => Export { invoke: Callback::Allocate(|_, _| Err(Error::Failed(STAYS.into()))), ..f },
+                false => f,
+            })
             .collect()
     }
 

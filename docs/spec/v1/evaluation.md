@@ -24,6 +24,11 @@ same mistake at the same place.
   goes in. A name in front of a value says which parameter it is for. Those
   without a name come first. A name can stand there only if it is clear which
   function is called.
+- **A parameter with a default value**, `by: int = 10`, can be left out of the
+  call. The function works the value out each time it is missing, after the ones
+  that were given. It can use the parameters before it and what the function
+  itself can use. In a call that says which function it means, any of them can
+  be left out by naming the others. In any other call only the last ones can.
 - **A list, a map, an object of a class** is handed on as itself, so a function
   can change it. Everything else is handed on as a value.
 - **A function that uses a name from around it** keeps that very name, and sees
@@ -148,9 +153,17 @@ is printed with its name alone.
   the other side, so `x * 2` stays an `f32` if `x` is one.
 - **`as`** cuts a `float` off towards zero for an `int`, and takes the nearest
   number if it is too large.
-- **Handing one on.** An `int` or an `f32` doesn't turn into something else by
-  itself. Write `n as f32`. Only a number that is written out takes the type of
-  its place, if it fits (T009).
+- **Handing one on.** Where a `float` is wanted, an `int` or an `f32` becomes one
+  by itself: as a value for a function, a result, in a field, a list or a map. It
+  makes no difference whether its type is known beforehand or shows only while
+  the program runs. Every other way can lose something and needs an `as`, such as
+  `x as int` or `x as f32`. Without it that is T010, or V002 if the type shows
+  late. A number that is written out takes the type of its place, if it fits
+  (T009). A list stays what it is: one of `int` is none of `float`.
+- **The library** takes its values as any function does, so `math.sqrt(n)` works
+  with an `int` and `core.text.upper(n)` is T010. What it gives has the type its
+  table says. `sqrt`, `clamp` and the others without a module take every number,
+  and most of them give an `f32`.
 
 ```hor run
 func main() {
@@ -160,6 +173,11 @@ func main() {
     let half: f32 = 0.5;
     println(half * 3);
     println(3.9 as int);
+    let count = 16;
+    let roots: list<float> = [math.sqrt(count), sqrt(count), half, count];
+    println(roots);
+    let short = math.sqrt(count) as f32;
+    println(short * half);
 }
 ```
 ```text
@@ -168,6 +186,8 @@ func main() {
 Infinity
 1.5
 3
+[4, 4, 0.5, 16]
+2
 ```
 
 The functions for sines, roots and random numbers are in the
@@ -186,6 +206,11 @@ nothing waits.
 - It gets copies of its values. It has no `me`, no `scene` and no `var` of the
   file (C001 to C005), and a `let` of the file it works out for itself. A
   `Buffer` isn't copied but moved, and whoever gave it away can't use it any more.
+- It has the whole library, but not what belongs to the thread of the program:
+  open connections (`net`, `ws` and the server of `http`), plugins (`ffi`) and
+  windows (`ui`), which are C003. What it prints comes with its result.
+  `random` goes on from where the program is, so the same seed gives the same
+  numbers here as well.
 - `await task` gives its result, as often as you ask. `await all(a, b)` gives all
   results as a tuple, and `await race(a, b)` the first one.
 - `await task within 2s` fails if it takes longer.

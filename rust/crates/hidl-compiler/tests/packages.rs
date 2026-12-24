@@ -243,19 +243,15 @@ fn partial_and_cycles() {
 }
 
 #[test]
-fn receiver_writes_and_aliases() {
+fn nothing_in_a_struct_is_private() {
     let lib = [file(
         "actor",
-        "struct Actor { private: hp: int = 0, public: score: int = 1 }",
+        "struct Actor { private: hp: int = 0, internal score: int = 1 }",
     )];
-    let app = [file(
-        "m",
-        "using Core; let a = Actor { hp: 4 }; let b = a; let c = (b).hp; let d: Actor = { hp: 0 };",
-    )];
-    let r = pair(&app, &lib);
-    assert_eq!(codes(&r), ["R002"; 3], "{:?}", r.errors);
-    for e in r.errors {
-        assert_eq!(e.site.span.text(app[0].source), Some("hp"));
+    let r = pair(&[], &lib);
+    assert_eq!(codes(&r), ["P004"; 2], "{:?}", r.errors);
+    for (e, word) in r.errors.iter().zip(["private", "internal"]) {
+        assert_eq!(e.site.span.text(lib[0].source), Some(word));
     }
 }
 #[test]

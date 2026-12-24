@@ -121,6 +121,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                         | Op::Object
                         | Op::NewCell(_)
                         | Op::Closure(_)
+                        | Op::Beside(_)
                 ) || matches!(op, Op::MakeVariantTag { .. })
                     // The one object of a case without payload is on nobody's bill.
                     && !self.f.insts[i].args.is_empty();

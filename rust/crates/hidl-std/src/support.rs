@@ -132,8 +132,6 @@ pub(crate) fn int(a: &[V], i: usize) -> Result<i64> {
     }
 }
 
-// Part of the support interface; no module needs it yet.
-#[allow(dead_code)]
 pub(crate) fn float(a: &[V], i: usize) -> Result<f64> {
     match argument(a, i)? {
         V::Int(n) => Ok(*n as f64),

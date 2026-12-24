@@ -47,7 +47,7 @@ another mistake is left out.
 | T020 | HIDL [doesn't have this yet](README.md#not-there-yet) |
 | C001 | An object that can change is given to another thread |
 | C002 | A function for another thread uses a variable from around it |
-| C003 | The engine is called from another thread |
+| C003 | Another thread calls the engine, or what belongs to the thread of the program |
 | C004 | A `var` of a file is used in another thread |
 | C005 | An `@if` or an option that doesn't fit, or the scene is used in another thread |
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |

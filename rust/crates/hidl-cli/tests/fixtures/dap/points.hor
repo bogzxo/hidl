@@ -1,0 +1,15 @@
+struct Point {
+    x: int,
+    y: int = 2,
+
+    func sum(more: int = 0): int {
+        let own = x + y;
+        return own + more;
+    }
+    func twice(): int => x * 2;
+}
+
+func main(): int {
+    let point = Point { x: 3 };
+    return point.sum(10);
+}

@@ -393,6 +393,8 @@ fn call(
     }
 }
 fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
+    // What a finished task printed comes with it.
+    vm.deliver_completed_tasks(vm.current_tick());
     let dropped = vm.heap().output_dropped();
     out.write_all(vm.take_output().as_bytes())
         .and_then(|()| out.flush())
@@ -400,7 +402,6 @@ fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
     if dropped > 0 {
         eprintln!("{dropped} script output writes were dropped, too much at once");
     }
-    vm.deliver_completed_tasks(vm.current_tick());
     for failure in vm.unheard_failures(true) {
         eprintln!("{failure}");
     }
@@ -468,6 +469,9 @@ pub(crate) fn dispatch_with_jit(
     let vm_result = drive_waits(&mut vm, vm_result, &mut std::io::stdout(), true);
     write_output(&mut vm, &mut std::io::stdout())?;
     let vm_result = vm_result.map_err(|e| format!("VM execution failed: {e}"))?;
+    if let Some(fault) = vm.fault() {
+        return Err(format_fault(vm.program(), fault));
+    }
 
     let jit_mod = hidl_native::jit(Rc::new((*program).clone()))
         .map_err(|e| format!("Cranelift JIT compile failed: {e}"))?;
@@ -487,6 +491,10 @@ pub(crate) fn dispatch_with_jit(
     // The VM's run already printed this.
     let jit_result = drive_waits(&mut jit_vm, jit_result, &mut std::io::sink(), false)
         .map_err(|e| format!("Cranelift JIT execution failed: {e}"))?;
+    if let Some(fault) = jit_vm.fault() {
+        let fault = format_fault(jit_vm.program(), fault);
+        return Err(format!("Only the compiled code faults: {fault}"));
+    }
 
     if vm_result != jit_result {
         return Err(format!(

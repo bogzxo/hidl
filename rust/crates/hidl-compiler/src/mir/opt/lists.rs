@@ -181,6 +181,10 @@ impl Facts {
                 for inst in f.insts.values() {
                     total.merge(&facts.of(f, inst));
                 }
+                // A call that leaves values out changes what working them out changes.
+                for one in module.shorter.get(&id).into_iter().flatten() {
+                    total.merge(&facts.changes[one.0 as usize]);
+                }
                 if total != facts.changes[id.0 as usize] {
                     facts.changes[id.0 as usize] = total;
                     settled = false;

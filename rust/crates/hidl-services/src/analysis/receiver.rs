@@ -219,52 +219,47 @@ const GLOBALS: &[Builtin] = &[
     method(
         "lerp",
         "(a: number, b: number, t: number)",
-        "float",
+        "f32",
         "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
     ),
     method(
         "move_toward",
         "(current: number, target: number, delta: number)",
-        "float",
+        "f32",
         "A step from `current` to `target` by at most `delta`, which stops exactly there.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
     ),
-    method(
-        "floor",
-        "(x: number)",
-        "float",
-        "The next whole number down.",
-    ),
-    method("ceil", "(x: number)", "float", "The next whole number up."),
+    method("floor", "(x: number)", "f32", "The next whole number down."),
+    method("ceil", "(x: number)", "f32", "The next whole number up."),
     method(
         "round",
         "(x: number)",
-        "float",
+        "f32",
         "The nearest whole number. A half goes away from zero.",
     ),
-    method("sqrt", "(x: number)", "float", "The square root."),
+    method("sqrt", "(x: number)", "f32", "The square root."),
     method(
         "sin",
         "(x: number)",
-        "float",
-        "The sine of an angle in radians.",
+        "number",
+        "The sine of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "cos",
         "(x: number)",
-        "float",
-        "The cosine of an angle in radians.",
+        "number",
+        "The cosine of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "tan",
         "(x: number)",
-        "float",
-        "The tangent of an angle in radians.",
+        "number",
+        "The tangent of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "atan2",
         "(y: number, x: number)",
-        "float",
-        "The angle in radians of the direction `(x, y)`. `y` comes first.",
+        "number",
+        "The angle in radians of the direction `(x, y)`. `y` comes first. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "vec2",
@@ -347,7 +342,7 @@ const GLOBALS: &[Builtin] = &[
     method(
         "dot",
         "(a, b)",
-        "float",
+        "f32",
         "The dot product of two vectors of one size, or of two `quat`.",
     ),
     method(
@@ -356,11 +351,11 @@ const GLOBALS: &[Builtin] = &[
         "vec3",
         "The cross product of two `vec3`. For two `vec2` it is one number, the Z of that.",
     ),
-    method("length", "(v)", "float", "How long a vector is."),
+    method("length", "(v)", "f32", "How long a vector is."),
     method(
         "distance",
         "(a, b)",
-        "float",
+        "f32",
         "How far two points are from each other.",
     ),
 ];
@@ -657,14 +652,26 @@ impl<'a> Reader<'a> {
         None
     }
 
+    /// Whether the braces are those of a new struct, where `this` goes on meaning what it means outside, or of a
+    /// project.
+    fn is_of_struct(&self, body: NodeId) -> bool {
+        let around = self.parents[body];
+        match self.ast.nodes[around].kind {
+            N::Project => true,
+            N::Construction => self
+                .children(around)
+                .next()
+                .is_some_and(|(name, _)| self.type_declaration(self.spelled(name)).is_some()),
+            _ => false,
+        }
+    }
+
     /// What `this` means at a node: the innermost thing around it with fields of its own.
     fn this(&self, id: NodeId) -> Option<Ty> {
         self.outside(id)
             .find_map(|at| match self.ast.nodes[at].kind {
                 N::Class | N::Shape | N::Interface | N::Extend => Some(Ty::This(at)),
-                N::Body if self.ast.nodes[self.parents[at]].kind != N::Project => {
-                    Some(Ty::Object(at))
-                }
+                N::Body if !self.is_of_struct(at) => Some(Ty::Object(at)),
                 _ => None,
             })
     }
@@ -928,8 +935,8 @@ impl<'a> Reader<'a> {
             .detail?;
         let (parameters, _) = completion::split_signature(&detail)?;
         let mut all = completion::parameters_of(parameters);
-        let (_, ty) = match name {
-            Some(name) => all.find(|(known, _)| *known == name),
+        let (_, ty, _) = match name {
+            Some(name) => all.find(|(known, ..)| *known == name),
             None => all.nth(place),
         }?;
         Some(ty.to_owned())

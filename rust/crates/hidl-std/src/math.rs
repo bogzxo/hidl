@@ -1,5 +1,4 @@
 //! All transcendental operations use a pinned software implementation.
-//! Round at the requested width, including intermediate results.
 use super::*;
 
 fn f64_value(n: f64) -> V {
@@ -9,31 +8,25 @@ fn f32_value(n: f32) -> V {
     V::F32(hidl_runtime::canonical_f32(n))
 }
 
+// What isn't called by its name comes here as it is, so these take what the compiler
+// makes a `float` of too.
 macro_rules! unary {
-    ($wide:ident,$narrow:ident) => {
-        |_, a| match a[0] {
-            V::F64(x) => Ok(f64_value(libm::$wide(x))),
-            V::F32(x) => Ok(f32_value(libm::$narrow(x))),
-            _ => Err(Error::Argument(0)),
-        }
+    ($wide:ident) => {
+        |_, a| Ok(f64_value(libm::$wide(support::float(a, 0)?)))
     };
 }
 macro_rules! unary_hw {
     ($method:ident) => {
-        |_, a| match a[0] {
-            V::F64(x) => Ok(f64_value(x.$method())),
-            V::F32(x) => Ok(f32_value(x.$method())),
-            _ => Err(Error::Argument(0)),
-        }
+        |_, a| Ok(f64_value(support::float(a, 0)?.$method()))
     };
 }
 macro_rules! binary {
-    ($wide:ident,$narrow:ident) => {
-        |_, a| match (&a[0], &a[1]) {
-            (V::F64(x), V::F64(y)) => Ok(f64_value(libm::$wide(*x, *y))),
-            (V::F32(x), V::F32(y)) => Ok(f32_value(libm::$narrow(*x, *y))),
-            (V::F32(_) | V::F64(_), _) => Err(Error::Argument(1)),
-            _ => Err(Error::Argument(0)),
+    ($wide:ident) => {
+        |_, a| {
+            Ok(f64_value(libm::$wide(
+                support::float(a, 0)?,
+                support::float(a, 1)?,
+            )))
         }
     };
 }
@@ -71,22 +64,22 @@ fn below(heap: &mut Heap, count: u128) -> u128 {
 }
 
 pub(super) const FUNCTIONS: &[Export] = exports! {
-    "math.sin"(x:"float")->"float"=>unary!(sin,sinf),
-    "math.cos"(x:"float")->"float"=>unary!(cos,cosf),
-    "math.tan"(x:"float")->"float"=>unary!(tan,tanf),
-    "math.asin"(x:"float")->"float"=>unary!(asin,asinf),
-    "math.acos"(x:"float")->"float"=>unary!(acos,acosf),
-    "math.atan"(x:"float")->"float"=>unary!(atan,atanf),
-    "math.exp"(x:"float")->"float"=>unary!(exp,expf),
-    "math.exp2"(x:"float")->"float"=>unary!(exp2,exp2f),
-    "math.log"(x:"float")->"float"=>unary!(log,logf),
-    "math.log2"(x:"float")->"float"=>unary!(log2,log2f),
-    "math.log10"(x:"float")->"float"=>unary!(log10,log10f),
+    "math.sin"(x:"float")->"float"=>unary!(sin),
+    "math.cos"(x:"float")->"float"=>unary!(cos),
+    "math.tan"(x:"float")->"float"=>unary!(tan),
+    "math.asin"(x:"float")->"float"=>unary!(asin),
+    "math.acos"(x:"float")->"float"=>unary!(acos),
+    "math.atan"(x:"float")->"float"=>unary!(atan),
+    "math.exp"(x:"float")->"float"=>unary!(exp),
+    "math.exp2"(x:"float")->"float"=>unary!(exp2),
+    "math.log"(x:"float")->"float"=>unary!(log),
+    "math.log2"(x:"float")->"float"=>unary!(log2),
+    "math.log10"(x:"float")->"float"=>unary!(log10),
     "math.sqrt"(x:"float")->"float"=>unary_hw!(sqrt),
-    "math.cbrt"(x:"float")->"float"=>unary!(cbrt,cbrtf),
+    "math.cbrt"(x:"float")->"float"=>unary!(cbrt),
     "math.floor"(x:"float")->"float"=>unary_hw!(floor),
     "math.ceil"(x:"float")->"float"=>unary_hw!(ceil),
-    "math.round"(x:"float")->"float"=>unary!(round,roundf),
+    "math.round"(x:"float")->"float"=>unary!(round),
     "math.trunc"(x:"float")->"float"=>unary_hw!(trunc),
     "math.abs"(x:"number")->"number"=>|_,a|match a[0]{
         V::Int(n)=>Ok(V::Int(n.wrapping_abs())),
@@ -101,9 +94,9 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let index=below(heap,len as u128) as usize;
         Ok(heap.list(h)?[index].clone())
     },
-    "math.atan2"(y:"float",x:"float")->"float"=>binary!(atan2,atan2f),
-    "math.pow"(x:"float",y:"float")->"float"=>binary!(pow,powf),
-    "math.hypot"(x:"float",y:"float")->"float"=>binary!(hypot,hypotf),
+    "math.atan2"(y:"float",x:"float")->"float"=>binary!(atan2),
+    "math.pow"(x:"float",y:"float")->"float"=>binary!(pow),
+    "math.hypot"(x:"float",y:"float")->"float"=>binary!(hypot),
     "random.int"(from:"int",to:"int")->"int"=>|heap,a|{
         let (from,to)=(int(a,0)?,int(a,1)?);
         if from>to{return Err(Error::Data("random.int from above to"))}

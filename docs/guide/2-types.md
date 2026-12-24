@@ -24,12 +24,39 @@ Item { name: "rope", price: 1 }
 9 and 12
 ```
 
-The members of a struct have commas behind them, because they are data and not
-code. A member with a value after `=` can be left out. A struct doesn't change:
+The fields of a struct have commas behind them, because they are data and not
+code. A field with a value after `=` can be left out. A struct doesn't change:
 `with` makes a new one that differs in what you name.
 
 You see a pattern here that goes through the whole language: data has colons and
 commas in braces, code has semicolons.
+
+What belongs to the data can stand with it as a function:
+
+```hor run
+struct Rect {
+    width: float,
+    height: float,
+
+    func area(): float => width * height;
+    func grown(by: float): Rect => this with { width: width + by, height: height + by };
+}
+
+func main() {
+    let room = Rect { width: 3, height: 4 };
+    println(room.area());
+    println(room.grown(1).area());
+    println(room);
+}
+```
+```text
+12
+20
+Rect { width: 3, height: 4 }
+```
+
+In a function of a struct the fields stand by their names, and `this` is the
+struct itself. It can't change them, it gives a new one back.
 
 ## Enums and `match`
 

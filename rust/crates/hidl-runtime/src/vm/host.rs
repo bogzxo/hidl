@@ -94,6 +94,52 @@ impl Vm {
                 return Err(bindings::Error::Duplicate);
             }
         }
+        let (root, functions) = self.core_tree(exports)?;
+        for (export, function) in functions {
+            self.bindings.install(export)?;
+            self.know_core(export.name(), function)?;
+        }
+        self.core = Some(root);
+        Ok(())
+    }
+
+    /// `core` for a worker, which makes it when a task first asks for it. Most tasks never do, and each begins with
+    /// an empty heap.
+    pub(super) fn worker_core(&mut self) -> bindings::Result<()> {
+        let exports = self.library.clone();
+        if self.core.is_some() || exports.is_empty() {
+            return Ok(());
+        }
+        let (root, functions) = self.core_tree(&exports)?;
+        for (export, function) in functions {
+            self.know_core(export.name(), function)?;
+        }
+        self.core = Some(root);
+        Ok(())
+    }
+
+    /// Give a worker the library of the machine it works for.
+    pub(crate) fn lend_library(&mut self, exports: Arc<[bindings::Export]>) -> bindings::Result<()> {
+        for &export in exports.iter() {
+            self.bindings.install(export)?;
+        }
+        self.library = exports;
+        Ok(())
+    }
+
+    /// Know the closure that stands for a function of the library.
+    fn know_core(&mut self, name: &'static str, function: Root<Closure>) -> bindings::Result<()> {
+        let id = self.bindings.resolve_id(name).ok_or(bindings::Error::Denied)?;
+        let slot = function.handle().key.slot;
+        self.hosts.0.insert(slot, (name, Kind::Engine, id, function));
+        Ok(())
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn core_tree(
+        &mut self,
+        exports: &[bindings::Export],
+    ) -> bindings::Result<(Root<crate::Object>, Vec<(bindings::Export, Root<Closure>)>)> {
         let root = self.heap.alloc_object()?;
         let mut groups = BTreeMap::new();
         let mut functions = vec![];
@@ -143,20 +189,7 @@ impl Vm {
             self.heap.seal_record(module, "#core")?;
         }
         self.heap.seal_record(root, "#core")?;
-        let root = self.heap.root(root)?;
-        for (export, function) in functions {
-            self.bindings.install(export)?;
-            let export_id = self
-                .bindings
-                .resolve_id(export.name())
-                .ok_or(bindings::Error::Denied)?;
-            self.hosts.0.insert(
-                function.handle().key.slot,
-                (export.name(), Kind::Engine, export_id, function),
-            );
-        }
-        self.core = Some(root);
-        Ok(())
+        Ok((self.heap.root(root)?, functions))
     }
     /// Obtain a callable only for an explicitly installed route. Interned
     /// host closures have VM lifetime and carry no pointers in the heap.

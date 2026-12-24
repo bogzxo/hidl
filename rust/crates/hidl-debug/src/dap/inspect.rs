@@ -144,11 +144,25 @@ fn fitting(vm: &Vm, before: Option<&V>, value: V) -> Result<V> {
 /// of an object that a `Dog` has from there.
 pub(super) fn readable(name: &str) -> String {
     let name = name.strip_prefix("<begin:").and_then(|name| name.strip_suffix('>')).unwrap_or(name);
-    let parts = name.split("::").map(|part| match part.split_once('@') {
-        Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
-        _ => part,
+    let parts = name.split("::").map(|part| {
+        let name = match part.split_once('@') {
+            Some((name, at)) if at.bytes().all(|b| b.is_ascii_digit()) => name,
+            _ => part,
+        };
+        hidl_compiler::mir::filled(name).unwrap_or(name)
     });
     parts.collect::<Vec<_>>().join(".")
+}
+
+/// Whether a frame only waits for the function it has worked default values out for, which stands above it.
+fn passes_on(vm: &Vm, index: usize) -> bool {
+    let frame = &vm.frames()[index];
+    let program = vm.program();
+    let f = &program.mir().functions[frame.function];
+    let site = program.entry(frame.function).and_then(|entry| entry.debug_info.get(frame.pc as usize));
+    index + 1 < vm.frames().len()
+        && hidl_compiler::mir::filled(&f.name).is_some()
+        && site.is_some_and(|site| site.span == f.span)
 }
 
 fn without_value(name: &str) -> Json {
@@ -286,6 +300,7 @@ impl Adapter {
             .unwrap_or_default();
         let stack: Vec<String> = (0..vm.frames().len())
             .rev()
+            .filter(|&i| !passes_on(vm, i))
             .filter_map(|i| vm.paused_frame(i))
             .map(|v| format!("  at {} ({}:{}:{})", readable(v.function), v.path, v.line, v.column))
             .collect();
@@ -378,7 +393,8 @@ impl Adapter {
                     .filter(|&n| n > 0)
                     .unwrap_or(256)
                     .min(256);
-                for i in (0..vm.frames().len()).rev().skip(start).take(count) {
+                let shown: Vec<usize> = (0..vm.frames().len()).rev().filter(|&i| !passes_on(vm, i)).collect();
+                for &i in shown.iter().skip(start).take(count) {
                     let f = vm.paused_frame(i).ok_or("bad frame")?;
                     let file = vm.program().mir().functions[f.frame.function].source;
                     let src = &vm.program().mir().files[file].text;
@@ -396,7 +412,7 @@ impl Adapter {
                         "source":{"name":name,"path":path,"sourceReference":file.0+1}}),
                     );
                 }
-                Ok(json!({"totalFrames":vm.frames().len(),"stackFrames":frames}))
+                Ok(json!({"totalFrames":shown.len(),"stackFrames":frames}))
             }
             "source" => {
                 let i = number(a, "sourceReference")?
