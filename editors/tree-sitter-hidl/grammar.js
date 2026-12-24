@@ -89,7 +89,7 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.type_params),
         "{",
-        repeat(choice(seq($.struct_field, optional(",")), $.function_decl)),
+        repeat(choice(seq($.struct_field, optional(",")), $.function_decl, $.computed_member)),
         optional("..."),
         "}"
       ),
@@ -192,7 +192,14 @@ module.exports = grammar({
       ),
 
     computed_member: ($) =>
-      seq(field("name", $.identifier), "=>", $.expression, optional(choice(",", ";"))),
+      seq(
+        repeat($.class_modifier),
+        field("name", $.identifier),
+        optional(seq(":", $.type_ref)),
+        "=>",
+        choice($.block, $.expression),
+        optional(choice(",", ";"))
+      ),
 
     component_decl: ($) =>
       seq(

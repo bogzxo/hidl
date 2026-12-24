@@ -274,7 +274,9 @@ impl Body<'_, '_, '_> {
             _ => None,
         };
         match (name, self.this_type()) {
-            (Some(name), Some(Type::Class(class))) => self.method_takes(class, &name),
+            (Some(name), Some(Type::Class(class))) => {
+                self.method_takes(class, &name).filter(|takes| !self.cx.is_computed(takes.target))
+            }
             _ => None,
         }
     }
@@ -463,7 +465,12 @@ impl Body<'_, '_, '_> {
         let key = self.cx.base_key(has, name);
         let receiver = self.this_value(span)?;
         let receiver = self.coerce(receiver, Type::Dynamic, span)?;
-        self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)
+        let function = self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)?;
+        let declared = self.cx.declared(has, name).and_then(|place| self.cx.owners.get(&place).copied());
+        match declared.filter(|&target| self.cx.is_computed(target)) {
+            Some(target) => self.worked_out(function, target, span),
+            None => Ok(function),
+        }
     }
 
     /// The class whose code this is.
@@ -895,6 +902,9 @@ impl Body<'_, '_, '_> {
             .ok_or("missing member name")?;
         let receiver = self.expr(member.children[0], None)?;
         let ty = self.builder.ty(receiver)?;
+        if self.host_type(member.children[0]).is_none() {
+            self.sets_computed(receiver, name, span)?;
+        }
         self.engine_member(member, true)?;
         self.known_member(ty, member)?;
         if matches!(ty, Type::Record(_)) {

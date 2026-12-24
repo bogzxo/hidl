@@ -23,23 +23,24 @@ pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' na
 function = [ 'thread' ] signature implementation ;
 signature = 'func' name [ generics ] parameters [ ':' type ] ;
 implementation = block | '=>' result ';' ;
+computed = name [ ':' type ] '=>' result ';' ;
 parameters = '(' [ parameter { ',' parameter } [ ',' ] ] ')' ;
 parameter = { annotation } name [ ':' type ] [ '=' expression ] ;
 generics = '<' generic { ',' generic } '>' ;
 generic = name [ ':' type ] ;
 
-struct = 'struct' name [ generics ] '{' { field ',' | [ 'thread' ] signature implementation } [ field ] [ '...' ] '}' ;
+struct = 'struct' name [ generics ] '{' { field ',' | [ 'thread' ] signature implementation | computed } [ field ] [ '...' ] '}' ;
 field = { annotation } name ':' type [ '=' expression ] ;
 enumeration = 'enum' name '{' name { ',' name } [ ',' ] '}' ;
 union = 'union' name [ generics ] '{' case { ',' case } [ ',' ] '}' ;
 case = name [ parameters ] ;
 
 class = [ 'open' | 'abstract' ] 'class' name [ generics ] [ parameters ] [ bases ] members ;
-interface = 'interface' name [ generics ] [ bases ] members ;
+interface = 'interface' name [ generics ] [ bases ] '{' { signature ';' | name ':' type ';' } '}' ;
 extension = 'extend' type members ;
 bases = ':' type [ arguments ] { ',' type } ;
 members = '{' { visibility ':' | member } '}' ;
-member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | 'event' name parameters ';' ) ;
+member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thread' ] signature ( implementation | ';' ) | { 'open' | 'override' } computed | 'event' name parameters ';' ) ;
 
 component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;

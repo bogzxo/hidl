@@ -322,3 +322,35 @@ func main(): int {
     assert_eq!(write["newValue"], "1", "{write}");
     assert!(write["previousStep"].is_null(), "{write}");
 }
+
+#[test]
+fn the_debugger_shows_what_is_worked_out() {
+    let source = "class Box { public: var side: int = 3; area: int => side * side; twice(n: int): int => n * 2; }
+struct Size { side: int, area: int => {
+  let two = 2;
+  return side * two;
+}; }
+func look(size: Size): int {
+  let box = Box();
+  let done = box.area + size.area;
+  return done;
+}
+extend Box { func more(): int {
+  let sum = this.area + 1;
+  return sum;
+} }
+func main(): int { return look(Size { side: 5 }) + Box().more(); }
+"
+    .replace("twice(n", "func twice(n");
+    let mut s = Session::launch(&source, &[3, 8, 12]);
+    s.stopped();
+    let shown = ["box.side", "box.area", "size.area", "box.area + size.area * 2", "box.twice(4)"].map(|asked| s.evaluate(asked));
+    assert_eq!(shown, ["3", "9", "10", "29", "8"]);
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(s.line(), 3);
+    assert_eq!(["side", "area", "Box().side", "Size { side: 1 }.area"].map(|asked| s.evaluate(asked)), ["5", "10", "3", "2"]);
+    s.request("continue", json!({"threadId":1}));
+    s.stopped();
+    assert_eq!(["area", "this.area", "twice(area)"].map(|asked| s.evaluate(asked)), ["9", "9", "18"]);
+}

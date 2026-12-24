@@ -471,3 +471,27 @@ fn default_values_can_come_and_change() {
         assert_eq!(tick(&mut vm), Value::Int(23));
     }
 }
+
+#[test]
+fn a_field_becomes_a_computed_member_and_back() {
+    let of = |area: &str, size: &str| {
+        format!(
+            "class Box {{ public: var side: int = 3; {area} }} struct Size {{ side: int, {size} }}
+            let one = Box(); let two = Size {{ side: 4 }};
+            func tick(): list<int> => [one.area, two.area];"
+        )
+    };
+    let shown = |vm: &mut Vm| {
+        let value = tick(vm);
+        vm.heap().show(&value)
+    };
+    let field = of("var area: int = 1;", "area: int = 2");
+    let mut vm = image(&field, Profile::Debug);
+    assert_eq!(shown(&mut vm), "[1, 2]");
+    save(&mut vm, &of("area: int => side * side;", "area: int => side * side;"));
+    assert_eq!(shown(&mut vm), "[9, 16]");
+    save(&mut vm, &of("area: int => side * 2;", "area: int => side * 2;"));
+    assert_eq!(shown(&mut vm), "[6, 8]");
+    save(&mut vm, &field);
+    assert_eq!(shown(&mut vm), "[1, 2]");
+}

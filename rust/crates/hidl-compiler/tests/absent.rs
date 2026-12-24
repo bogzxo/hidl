@@ -19,10 +19,7 @@ fn says(source: &str, place: &str, says: &str) {
 }
 
 #[test]
-fn computed_members_and_in() {
-    says("struct A { x: int, twice => this.x * 2 }", "twice", "Write a function, `func twice() => …`.");
-    let class = "class A { var x: int = 1; public: twice => x * 2; func more(): int => twice + 1; }";
-    says(class, "twice", "Write a function, `func twice() => …`.");
+fn asking_with_in() {
     for all in ["[1, 2]", "new { a: 1 }", "\"abc\"", "0..4"] {
         says(&format!("let all = {all}; let found = 1 in all;"), "in", "isn't there yet");
     }

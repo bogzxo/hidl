@@ -77,7 +77,7 @@ fn a_function_is_replaced_on_purpose() {
     refuses(&with("override func cry(loud: bool): int => 1;"), "cry", "'cry' gives back `text` in Enemy, and has to do the same here.");
     refuses(&with("var health: int = 4;"), "health", "Enemy has 'health' already. Give this one another name.");
     refuses(&with("func died() { }"), "died", "Enemy has 'died' already. Give this one another name.");
-    refuses(&with("override var other: int = 4;"), "other", "Only a function can be replaced. Leave out `override`.");
+    refuses(&with("override var other: int = 4;"), "other", "Only a function can be replaced, or a member that is worked out with `=>`. Leave out `override`.");
     refuses("interface I { func a(): int; } class C: I { override func a(): int => 1; }", "a", "An interface only asks for it, there is nothing to replace.");
     // An object of a class stands for one of the class below it, so a function can give back that.
     takes("open class A { open func same(): A => this; } class B: A { override func same(): B => this; }");

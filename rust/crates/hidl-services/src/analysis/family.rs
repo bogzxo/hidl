@@ -19,7 +19,7 @@ fn simple(ty: &str) -> &str {
 impl Analysis {
     /// `symbol`, and the functions of other classes that have to be called the same.
     pub(super) fn family(&self, symbol: Symbol) -> Vec<Symbol> {
-        if symbol.kind != N::Function {
+        if !matches!(symbol.kind, N::Function | N::Computed) {
             return vec![symbol];
         }
         let mut classes = vec![];

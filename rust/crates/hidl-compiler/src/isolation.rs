@@ -141,6 +141,8 @@ struct FnSummary {
     around: BTreeMap<String, Site>,
     /// Direct callees (resolved `Slot` pointing to a `N::Function` / `N::Lambda`).
     callees: BTreeSet<Slot>,
+    /// The functions of structs it names, as frames.
+    of_structs: BTreeSet<usize>,
 }
 
 /// Returns `true` if `name` is an `engine`-category call forbidden on workers.
@@ -527,16 +529,41 @@ fn analyze(res: &Resolution<'_>, extra_engine: &[&str]) -> (Vec<Diagnostic>, Vec
         }
     }
 
+    // Which struct a value is of isn't known here, so every function of that name counts.
+    let mut of_structs: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (file_idx, file) in files() {
+        let nodes = &file.ast.nodes;
+        for &id in nodes.iter().filter(|n| n.kind == N::Shape).flat_map(|n| &n.children) {
+            if let Some(&frame) = node_to_frame.get(&(file_idx, id))
+                && let Some(name) = nodes[id].name.and_then(|name| name.text(file.source))
+            {
+                of_structs.entry(name).or_default().push(frame);
+            }
+        }
+    }
+    for (file_idx, file) in files() {
+        for (nid, n) in file.ast.nodes.iter().enumerate() {
+            let name = match n.kind {
+                N::Member => n.name,
+                N::Name if ref_by_node.get(&(file_idx, nid)).and_then(|r| res.target(r)).is_none() => Some(n.span),
+                _ => None,
+            };
+            if let Some(frame_idx) = node_frame[file_idx][nid]
+                && let Some(named) = name.and_then(|name| name.text(file.source)).and_then(|name| of_structs.get(name))
+            {
+                summaries[frame_idx].of_structs.extend(named);
+            }
+        }
+    }
+
     // 5. Fixed-point transitive propagation over the call graph (zero annotations on helpers!).
     let mut changed = true;
     while changed {
         changed = false;
         for frame_idx in 0..summaries.len() {
-            let callees: Vec<Slot> = summaries[frame_idx].callees.iter().copied().collect();
-            for callee_slot in callees {
-                let Some(&callee_frame) = slot_to_fn_frame.get(&callee_slot) else {
-                    continue;
-                };
+            let named = summaries[frame_idx].callees.iter().filter_map(|slot| slot_to_fn_frame.get(slot));
+            let callees: Vec<usize> = named.chain(&summaries[frame_idx].of_structs).copied().collect();
+            for callee_frame in callees {
                 if callee_frame == frame_idx {
                     continue;
                 }

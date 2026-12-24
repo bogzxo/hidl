@@ -412,7 +412,7 @@ impl Walk<'_, '_> {
     fn declare(&mut self, id: NodeId) {
         let n = &self.file.ast.nodes[id];
         if names::declaration(n.kind)
-            || (self.package.is_some() && matches!(n.kind, N::Event | N::Field | N::Computed))
+            || (self.package.is_some() && matches!(n.kind, N::Event | N::Field))
             || (self.file.ast.nodes[self.frames[self.current].owner].kind == N::Class
                 && matches!(n.kind, N::Event | N::Field))
         {

@@ -94,7 +94,12 @@ impl Symbol {
             node: id,
             span,
             name,
-            kind: node.kind,
+            // It is read like a field, and shown like one.
+            kind: if node.is_computed(ast.source()) {
+                N::Computed
+            } else {
+                node.kind
+            },
             ty,
             required,
         }
@@ -118,6 +123,13 @@ impl Symbol {
             n.span.end
         };
         let text = ast.source()[n.span.start..end].trim();
+        // The body in braces of a computed member says nothing on one line.
+        let text = match self.kind {
+            N::Computed => text
+                .split_once("=> {")
+                .map_or(text, |(before, _)| before.trim_end()),
+            _ => text,
+        };
         let mut declaration = text.chars().take(240).collect::<String>();
         if declaration.len() < text.len() {
             declaration.push('…');

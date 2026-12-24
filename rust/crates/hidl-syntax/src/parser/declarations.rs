@@ -115,18 +115,39 @@ impl Parser<'_> {
         if !method || !self.eat(";") {
             self.in_function(|p| {
                 if p.eat("=>") {
-                    p.result();
-                    if !p.eof() && !p.at("}") {
-                        p.semi();
-                    } else {
-                        p.eat(";");
-                    }
+                    p.after_arrow();
                 } else {
                     p.block(false, true);
                 }
             });
         }
         self.finish(m, kind, name, operator);
+    }
+    fn after_arrow(&mut self) {
+        self.result();
+        if !self.eof() && !self.at("}") {
+            self.semi();
+        } else {
+            self.eat(";");
+        }
+    }
+    /// `area: float => width * height;`, a function without parameters that is read like a field. Its `=>` is the
+    /// operator of the node.
+    fn computed(&mut self, m: Mark, name: Option<Span>, shape: bool) {
+        let arrow = self.bump();
+        if shape {
+            self.in_function(|p| p.result());
+            if self.at(",") {
+                self.no_separator("What is worked out ends with `;`, only a field has a comma behind it");
+            } else if !self.eof() && !self.at("}") {
+                self.semi();
+            } else {
+                self.eat(";");
+            }
+        } else {
+            self.in_function(|p| p.after_arrow());
+        }
+        self.finish(m, N::Function, name, Some(arrow));
     }
     fn pattern(&mut self) {
         self.nested(|p| {
@@ -436,15 +457,17 @@ impl Parser<'_> {
             } else if !shape && self.from_habit(m, true) {
             } else if self.kind() == K::Word {
                 let name = self.ident();
-                let mut computed = self.eat("=>");
-                if computed {
-                    self.result();
-                } else if self.eat(":") {
+                let typed = !self.at("=>") && self.eat(":");
+                if typed {
                     self.ty();
-                    if self.eat("=>") {
-                        computed = true;
-                        self.result();
-                    } else if self.eat("=") {
+                }
+                if self.at("=>") {
+                    self.computed(m, name, shape);
+                    self.progress(pos);
+                    continue;
+                }
+                if typed {
+                    if self.eat("=") {
                         self.expr();
                     }
                 } else if shape {
@@ -456,10 +479,10 @@ impl Parser<'_> {
                 } else {
                     self.error(
                         "P004",
-                        "Expected a method, field binding or computed member",
+                        "Expected a function or a field",
                     );
                 }
-                self.named(m, if computed { N::Computed } else { N::Field }, name);
+                self.named(m, N::Field, name);
                 if shape {
                     if !self.at("}") && !self.comma("}") && !self.eof() {
                         self.missing(",", None);

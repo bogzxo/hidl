@@ -76,6 +76,8 @@ dear
 - A struct doesn't change. `with` makes another one. What changes is a class.
   A struct can have functions, `struct Rect { width: float, func half(): float => width / 2; }`,
   with nothing like `private:` in it.
+- `area: float => width * height;` in a struct or a class is worked out each time it is read, `rect.area`, without
+  brackets. Nobody can set it.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
   Without the type it is maps and lists. A duration in it is `"250ms"`, never a bare number.
 - `text?` may be null, `text` never. `?.` and `??` deal with it.

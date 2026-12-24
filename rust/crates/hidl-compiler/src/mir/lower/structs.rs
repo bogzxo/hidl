@@ -155,7 +155,7 @@ impl Context<'_, '_> {
 
 impl Body<'_, '_, '_> {
     /// A value of any type, or `null` for none.
-    fn any(&mut self, value: Value, s: Span) -> Result<Value> {
+    pub(super) fn any(&mut self, value: Value, s: Span) -> Result<Value> {
         let value = match self.builder.ty(value)? {
             Type::Unit => self.emit(Op::Null, &[], Type::Null, s)?,
             _ => value,
@@ -213,7 +213,7 @@ impl Body<'_, '_, '_> {
         let n = &self.file.ast.nodes[id];
         let text = |span: Span| span.text(self.file.source);
         let record = self.this_struct().filter(|_| self.receivers.is_empty())?;
-        match n.kind {
+        let target = match n.kind {
             N::Name => {
                 let (name, _) = self.cx.class_member(self.target(id).ok()?)?;
                 self.cx.struct_function(record, &name)
@@ -222,7 +222,9 @@ impl Body<'_, '_, '_> {
                 self.cx.struct_function(record, text(n.name?)?)
             }
             _ => None,
-        }
+        };
+        // What such a member gives can be called, and not the member.
+        target.filter(|&target| !self.cx.is_computed(target))
     }
 
     /// Call a function of a struct.
@@ -320,7 +322,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Run `then` if the value is this struct, and go on behind it if it isn't.
-    fn if_struct(
+    pub(super) fn if_struct(
         &mut self,
         value: Value,
         record: u32,

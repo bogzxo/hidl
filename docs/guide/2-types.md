@@ -58,6 +58,38 @@ Rect { width: 3, height: 4 }
 In a function of a struct the fields stand by their names, and `this` is the
 struct itself. It can't change them, it gives a new one back.
 
+What only says something about the fields needs no brackets. Write its name, its
+type and `=>`, and it is worked out each time somebody reads it:
+
+```hor run
+class Hero {
+public:
+    var health: int = 3;
+    var most: int = 4;
+
+    share: float => health as float / most;
+    status: text => {
+        if health <= 0 { return "down"; }
+        return if share < 0.5 { "hurt" } else { "fine" };
+    };
+}
+
+func main() {
+    let hero = Hero();
+    println($"{hero.share} {hero.status}");
+    hero.health = 1;
+    println($"{hero.share} {hero.status}");
+}
+```
+```text
+0.75 fine
+0.25 hurt
+```
+
+It looks like a field from outside, but nobody can set it. Change what it is
+made of. Structs, classes, behaviours and `extend` can have such members. What
+does something, or needs a value in brackets, stays a `func`.
+
 ## Enums and `match`
 
 An enum is one of a few names.

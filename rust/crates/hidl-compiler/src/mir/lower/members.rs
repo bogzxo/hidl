@@ -170,7 +170,7 @@ impl Body<'_, '_, '_> {
                     N::Parameter if behaviour => {
                         members.extend(nodes[child].name.and_then(|s| s.text(source.source)));
                     }
-                    N::Type | N::Parameter | N::TypeParameter | N::Annotation | N::Computed => {}
+                    N::Type | N::Parameter | N::TypeParameter | N::Annotation => {}
                     N::Argument | N::Access => {}
                     // A hook is for the host.
                     N::Function if nodes[child].operator.and_then(|s| s.text(source.source)) == Some("on") => {}

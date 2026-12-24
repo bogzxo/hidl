@@ -1,5 +1,6 @@
 mod classes;
 mod collections;
+mod computed;
 mod expr;
 mod given;
 mod host;
@@ -123,6 +124,8 @@ struct Context<'r, 's> {
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
+    /// The names of members that are worked out, each with the classes that say so first.
+    computed: BTreeMap<String, Vec<u32>>,
     /// The mistakes so far, if all of them are wanted.
     gathered: Option<Vec<LowerError>>,
     /// What has no value or no type because its declaration has a mistake.
@@ -195,6 +198,7 @@ impl<'r, 's> Context<'r, 's> {
             narrowings: BTreeMap::new(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
+            computed: BTreeMap::new(),
             gathered: None,
             broken: BTreeSet::new(),
             unclear: BTreeSet::new(),
@@ -914,6 +918,7 @@ impl Context<'_, '_> {
         }
         self.link_class_extensions();
         self.link_struct_functions();
+        self.link_computed();
         self.find_called();
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
@@ -1379,6 +1384,9 @@ impl Body<'_, '_, '_> {
             return Err(BROKEN);
         }
         if let Some((name, _)) = self.cx.class_member(slot) {
+            if let Some(value) = self.own_computed(&name, s)? {
+                return Ok(value);
+            }
             if self.cx.of_struct(slot)
                 && let Some(value) = self.own_struct_member(&name, s)?
             {
@@ -1807,6 +1815,10 @@ impl Body<'_, '_, '_> {
         let slot = self.target(lhs)?;
         if let Some((name, kind)) = self.cx.class_member(slot) {
             let op = n.operator.unwrap();
+            if self.cx.computed.contains_key(&name) {
+                let this = self.this_value(n.span)?;
+                self.sets_computed(this, &name, n.span)?;
+            }
             if self.cx.of_struct(slot) {
                 return self.keeps(&name, n.span);
             }

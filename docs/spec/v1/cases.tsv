@@ -52,6 +52,15 @@ types.md	Declarations	struct_private	script	parse	P004	private	says=Everybody se
 types.md	Declarations	struct_same_name	script	resolve	R003	x@24	-	struct P { x: int, func x(): int => 1; }
 types.md	Declarations	struct_default_calls	script	check	T010	twice@28	-	struct P { x: int, y: int = twice(), func twice(): int => x * 2; } let p = P { x: 1 };
 types.md	Declarations	struct_assign	script	check	T010	x = 3;@30	says=this with	struct P { x: int, func a() { x = 3; } } func f(p: P) { p.a(); }
+types.md	Declarations	computed	strict	pass	-	-	a=int:12|b=int:15|c=text:big|d=int:30	struct R { w: int, h: int, area: int => w * h; } open class A { public: var r = R { w: 3, h: 4 }; open area: int => r.area; name: text => { if area > 10 { return "big"; } return "small"; }; } class B: A { public: override area: int => base.area * 2; } let one = A(); let a = one.area; let changed = change(one); func change(it: A): int { it.r = R { w: 3, h: 5 }; return it.area; } let b = one.area; let c = one.name; func made(it: A): int { it.r = R { w: 3, h: 5 }; return it.area; } let d = made(B());
+types.md	Declarations	computed_dynamic	script	pass	-	-	a=int:2|b=int:9|c=int:4	struct A { n: int, go: int => n + 1; } struct B { go: int => 9; } class C { public: go => 4; } let all: list<dynamic> = [A { n: 1 }, B { }, C()]; let a = all[0].go; let b = all[1].go; let c = all[2].go;
+types.md	Declarations	computed_set	script	check	T010	x = 2;	says=can't be set	class A { x: int => 1; func f() { x = 2; } }
+types.md	Declarations	computed_called	script	check	T010	a.x()	says=Leave out the brackets	struct A { n: int, x: int => n; } func f(a: A): int => a.x();
+types.md	Declarations	computed_closed	script	check	T010	x@60	says=open x	open class A { public: x: int => 1; } class B: A { override x: int => 2; }
+types.md	Declarations	computed_or_function	script	check	T010	x@80	says=func x	open class A { public: open func x(): int => 1; } class B: A { public: override x: int => 2; }
+types.md	Declarations	computed_waits	script	check	T010	await 1fr	says=can't wait	class A { x: int => { await 1fr; return 1; }; }
+types.md	Declarations	computed_type	script	check	T010	"a"	-	class A { x: int => "a"; }
+types.md	Declarations	interface_reads	script	check	T010	n@50	says=n => …	interface N { n: int; } class A: N { public: func n(): int => 1; }
 evaluation.md	Names, control and calls	records	script	pass	-	-	first=int:1|second=int:3|cursor=int:3|result.first=int:1|result.second=int:3|result.last=int:3	@
 evaluation.md	Names, control and calls	shared_capture	script	pass	-	-	answer=int:7	func sample(): int { var n = 1; let inc = () => { n += 3; }; let read = () => n; inc(); inc(); read() } let answer = sample();
 evaluation.md	Names, control and calls	nested_capture	script	pass	-	-	answer=int:8	func test(x: int): int { let outer = () => () => x + 1; let read = outer(); read() } let answer = test(7);

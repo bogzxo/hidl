@@ -564,7 +564,10 @@ impl<'a> Reader<'a> {
                     }
                     self.spell(self.clone_expr(body)?)
                 });
-                return Some(Ty::Function(result));
+                return match node.is_computed(self.ast.source()) {
+                    true => result.map(Ty::Value),
+                    false => Some(Ty::Function(result)),
+                };
             }
             N::Pattern => {
                 let around = self.parents[id];
@@ -984,7 +987,13 @@ impl<'a> Reader<'a> {
             &Ty::Base(class) => {
                 let (file, id) = self.base(class)?;
                 Reader::new(self.app, file, self.steps).fields(id, From::Above, &mut out);
-                out.retain(|entry| entry.kind == CompletionKind::Function);
+                let computed = |entry: &Entry| {
+                    entry
+                        .symbol
+                        .as_ref()
+                        .is_some_and(|symbol| symbol.kind == N::Computed)
+                };
+                out.retain(|entry| entry.kind == CompletionKind::Function || computed(entry));
             }
             Ty::Name(name) if matches!(name.as_str(), "quat" | "mat4") => {
                 let table = if name == "quat" { QUAT } else { MAT4 };
@@ -1153,7 +1162,12 @@ impl<'a> Reader<'a> {
             Some(value) => self.spell(value.clone()),
             None => None,
         };
-        let kind = match node.kind {
+        let is = if node.is_computed(self.ast.source()) {
+            N::Computed
+        } else {
+            node.kind
+        };
+        let kind = match is {
             N::Function => CompletionKind::Function,
             N::Event => CompletionKind::Event,
             N::Const => CompletionKind::Constant,
@@ -1167,7 +1181,7 @@ impl<'a> Reader<'a> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let detail = match node.kind {
+        let detail = match is {
             N::Function => Some(match &ty {
                 Some(ty) => format!("({}) -> {ty}", parameters()),
                 None => format!("({})", parameters()),

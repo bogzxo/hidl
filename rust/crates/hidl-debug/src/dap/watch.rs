@@ -50,6 +50,25 @@ pub(super) fn of_host(vm: &Vm, frame: usize, name: &str) -> Option<V> {
     eval::field(vm, &world, name)
 }
 
+/// Whether an object has a field, a function or something it works out of this name.
+fn has_member(vm: &Vm, object: &V, name: &str) -> bool {
+    let V::Object(handle) = object else {
+        return false;
+    };
+    let function = vm
+        .heap()
+        .type_shown(*handle)
+        .map(|of| format!("{of}.{name}"));
+    eval::field(vm, object, name).is_some()
+        || function.is_some_and(|function| {
+            vm.program()
+                .mir()
+                .functions
+                .values()
+                .any(|known| known.name == function)
+        })
+}
+
 impl From<V> for Answer {
     fn from(value: V) -> Self {
         Self { value, of: None }
@@ -136,6 +155,9 @@ impl Stops {
             Some(_) => hidl_compiler::gameplay::words::in_part(ast),
             None => vec![],
         };
+        let own = vm.program().mir();
+        let function = vm.frames().get(frame).ok_or("frame ID")?.function;
+        let path = &own.files[own.functions[function].source].path;
         for id in used {
             let node = &ast.nodes[id];
             let at = node.span.start - prefix.len()..node.span.end - prefix.len();
@@ -146,6 +168,18 @@ impl Stops {
                 Some(value) => Some(value),
                 None => of_host(vm, frame, name),
             };
+            let this = || inspect::variable_of_frame(vm, frame, "this").ok().flatten();
+            let known = value.is_some() || inspect::variable(vm, frame, name).is_some();
+            let has = |this: &V| !known && !words.contains(&id) && has_member(vm, this, name);
+            // Something of the object, such as what it works out.
+            if let Some(this) = this().filter(has) {
+                text.replace_range(at, &format!("hidl_this.{name}"));
+                names.entry("hidl_this".to_owned()).or_insert_with(|| {
+                    args.push(this);
+                    args.len() - 1
+                });
+                continue;
+            }
             let Some(value) = value else {
                 // The tag in `world.query(coin)` stands for itself.
                 if words.contains(&id) && inspect::variable(vm, frame, name).is_none() {
@@ -172,9 +206,6 @@ impl Stops {
         let order: Vec<String> = order.into_iter().map(|(name, _)| name).collect();
         let function = format!("\nfunc {NAME}({}) {{ return {text}; }}\n", order.join(", "));
 
-        let id = vm.frames().get(frame).ok_or("frame ID")?.function;
-        let own = vm.program().mir();
-        let path = &own.files[own.functions[id].source].path;
         let prepared = self.compiled(vm, path, function)?;
         let limits = Limits {
             steps: STEPS,

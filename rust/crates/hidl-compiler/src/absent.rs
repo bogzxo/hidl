@@ -13,14 +13,14 @@ const COMPONENT_FUNCTION: &str =
     "A component only holds values. Write the function in a behaviour, or one that takes the component.";
 const STRUCT_WORD: &str = "Nothing builds on a struct, so its functions are written without this word.";
 const STRUCT_BASE: &str = "A struct can't build on another type. Write the fields in it.";
-const COMPUTED: &str = "Members that are computed aren't there yet. Write a function";
+const COMPUTED_WAITS: &str = "What is worked out when somebody reads it can't wait. Write a function, which is called with `await`.";
 const STATIC: &str = "Members without an instance aren't there yet. Write it outside.";
 const TRANSLATION: &str = "Texts in several languages aren't there yet. Write the text itself.";
 const BINDING: &str = "`<=>` ties a part of a layout to a value. In a script, write `name: value`.";
 const MEMBERSHIP: &str = "`in` only stands in a `for`. Asking whether something is in a list, a map, a text or a \
                           range isn't there yet.";
 
-/// The errors of a file. The ones that only follow from them are taken out of `errors`.
+/// The errors of a file.
 pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic>) {
     let ast = &files[file].ast;
     // Layouts, scenes and prefabs have checks of their own.
@@ -36,8 +36,6 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
     let mut found = vec![];
     let interfaces = ast.nodes.iter().filter(|node| node.kind == N::Interface);
     let in_interface: BTreeSet<NodeId> = interfaces.flat_map(|node| &node.children).copied().collect();
-    // Names that would be there, and where.
-    let mut names: Vec<(Span, BTreeSet<&str>)> = vec![];
     for (id, node) in ast.nodes.iter().enumerate() {
         let children = || node.children.iter().map(|&c| (c, &ast.nodes[c]));
         match node.kind {
@@ -113,23 +111,13 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                 found.push(site(child.name.unwrap_or(child.span)).error("T020", STATIC));
             }
         }
-        if matches!(node.kind, N::Shape | N::Class | N::Interface | N::Extend) {
-            for (_, child) in children().filter(|(_, c)| c.kind == N::Computed) {
-                let name = text(ast, child.name);
-                let message = format!("{COMPUTED}, `func {name}() => …`.");
-                found.push(site(child.name.unwrap_or(child.span)).error("T020", message));
-                names.push((node.span, BTreeSet::from([name])));
-            }
+        if node.is_computed(ast.source())
+            && let Some(span) = within(ast, id, |node| node.kind == N::Unary && text(ast, node.operator) == "await")
+        {
+            found.push(site(span).error("T010", COMPUTED_WAITS));
         }
     }
     found.extend(crate::chosen::mistakes(ast).map(|wrong| site(wrong.span).error("C005", wrong.message)));
-    errors.retain(|error| {
-        let at = error.site.span;
-        let named = |(span, names): &(Span, BTreeSet<&str>)| {
-            span.start <= at.start && at.end <= span.end && names.contains(text(ast, Some(at)))
-        };
-        !(error.site.file == file && error.code == "R001" && names.iter().any(named))
-    });
     for error in errors.iter_mut().filter(|error| error.site.file == file && error.code == "R001") {
         let name = text(ast, Some(error.site.span));
         if matches!(name, "target" | "profile" | "config") {
@@ -142,11 +130,19 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
 
 /// The first function that is written inside of a value.
 fn function_in(ast: &Ast, value: NodeId) -> Option<Span> {
+    within(ast, value, |node| node.kind == N::Lambda)
+}
+
+/// The first of these that is written inside of something, and not in a function there.
+fn within(ast: &Ast, value: NodeId, wanted: impl Fn(&hidl_syntax::Node) -> bool) -> Option<Span> {
     let mut open = vec![value];
     while let Some(id) = open.pop() {
         let node = &ast.nodes[id];
-        if node.kind == N::Lambda {
+        if wanted(node) {
             return Some(node.span);
+        }
+        if node.kind == N::Lambda {
+            continue;
         }
         open.extend(node.children.iter().rev());
     }

@@ -202,9 +202,9 @@ fn field(ast: &Ast, path: &str, id: NodeId) -> Option<(String, Member)> {
     let name = name(ast, id)?;
     let ty = annotation(ast, id).unwrap_or("dynamic");
     let (kind, ty) = match node.kind {
-        N::Function => (WorldKind::Method, format!("func → {ty}")),
+        N::Function if !node.is_computed(ast.source()) => (WorldKind::Method, format!("func → {ty}")),
         N::Event => (WorldKind::Event, "event".into()),
-        N::Field | N::Parameter | N::Let | N::Var | N::Const => (WorldKind::Field, ty.into()),
+        N::Field | N::Parameter | N::Let | N::Var | N::Const | N::Function => (WorldKind::Field, ty.into()),
         _ => return None,
     };
     Some((

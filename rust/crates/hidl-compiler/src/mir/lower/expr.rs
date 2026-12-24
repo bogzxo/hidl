@@ -1185,7 +1185,10 @@ impl Body<'_, '_, '_> {
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
                 v = match self.host_arguments(n) {
-                    None => self.call(v, &n.children[1..], takes.as_ref(), None, n.span)?,
+                    None => match self.call(v, &n.children[1..], takes.as_ref(), None, n.span) {
+                        Err("non-callable value") => return self.no_function(n),
+                        called => called?,
+                    },
                     Some(method) => self.host_call(v, &n.children[1..], method, n.span)?,
                 };
                 if join.is_none() {
@@ -1330,15 +1333,45 @@ impl Body<'_, '_, '_> {
                 self.field_present(v, cid, name);
                 continue;
             }
+            if let Type::Class(class) = recv_ty
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && self.cx.computed.contains_key(name)
+                && self.method_takes(class, name).is_some_and(|takes| self.cx.is_computed(takes.target))
+            {
+                if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
+                    let given = self.coerce(v, Type::Dynamic, n.span)?;
+                    self.skip_null(given, &mut join, n.span)?;
+                }
+                v = self.computed_of_class(v, class, name, n.span)?.ok_or("missing member")?;
+                continue;
+            }
             if let Type::Record(record) = recv_ty
                 && n.kind == N::Member
                 && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
                 && let Some(target) = self.cx.struct_function(record, name)
             {
+                if self.cx.is_computed(target) {
+                    v = self.call_struct(target, v, &[], n.span)?;
+                    continue;
+                }
                 v = match chain.next_if(|&next| ast.nodes[next].kind == N::Call) {
                     Some(next) => self.call_struct(target, v, &ast.nodes[next].children[1..], ast.nodes[next].span)?,
                     None => self.bound(target, v, n.span)?,
                 };
+                continue;
+            }
+            if recv_ty == Type::Dynamic
+                && n.kind == N::Member
+                && let Some(name) = n.name.and_then(|s| s.text(self.file.source))
+                && self.cx.computed.contains_key(name)
+                && self.host_type(n.children[0]).is_none()
+            {
+                if n.operator.and_then(|s| s.text(self.file.source)) == Some("?.") {
+                    self.skip_null(v, &mut join, n.span)?;
+                }
+                let structs = self.may_be_struct(v, n);
+                v = self.computed_of_any(v, name, &structs, n.span)?;
                 continue;
             }
             if recv_ty == Type::Dynamic
@@ -1593,7 +1626,9 @@ impl Body<'_, '_, '_> {
                 {
                     self.known_member(Type::Record(record), n)?;
                 }
-                if let Some(value) = self.own_struct_member(name, s)? {
+                if let Some(value) = self.own_computed(name, s)? {
+                    value
+                } else if let Some(value) = self.own_struct_member(name, s)? {
                     value
                 } else {
                     let receiver = self.this_value(s)?;

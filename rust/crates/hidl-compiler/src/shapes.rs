@@ -422,7 +422,10 @@ impl Analysis {
                 if let Some((key, at)) = field.dependencies.get(*next) {
                     *next += 1;
                     let Some(&j) = indices.get(key) else {
-                        self.errors.push(unknown(shape, *at, key));
+                        // Without a spread the declaration has said so.
+                        if shape.open {
+                            self.errors.push(unknown(shape, *at, key));
+                        }
                         return;
                     };
                     match seen[j] {

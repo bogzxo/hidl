@@ -1039,6 +1039,7 @@ impl Analysis {
             N::Interface => SymbolKind::Interface,
             N::Enum => SymbolKind::Enum,
             N::Shape => SymbolKind::Struct,
+            N::Function if n.is_computed(src) => SymbolKind::Property,
             N::Function => SymbolKind::Function,
             N::Field => SymbolKind::Field,
             N::Property | N::Computed => SymbolKind::Property,
@@ -1499,6 +1500,7 @@ impl Analysis {
             },
             detail,
             kind: match node.kind {
+                N::Function if node.is_computed(src) => SymbolKind::Property,
                 N::Function => SymbolKind::Function,
                 N::Handler => SymbolKind::Event,
                 _ => SymbolKind::Variable,
@@ -1826,6 +1828,7 @@ fn semantic_symbol(
         N::TypeParameter => "typeParameter",
         N::Variant => "enumMember",
         N::Event => "event",
+        N::Function if node.is_computed(ast.source()) => "property",
         N::Function => "function",
         N::Field | N::Property | N::Computed | N::Binding => "property",
         N::Parameter | N::Lambda => "parameter",

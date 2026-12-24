@@ -306,6 +306,14 @@ pub struct Ast {
     clean: bool,
 }
 
+impl Node {
+    /// Whether this is a member that is worked out when somebody reads it, `area: float => width * height;`. It is a
+    /// function that is never called with brackets.
+    pub fn is_computed(&self, source: &str) -> bool {
+        self.kind == NodeKind::Function
+            && self.operator.and_then(|op| op.text(source)) == Some("=>")
+    }
+}
 impl Ast {
     pub fn source(&self) -> &str {
         &self.source

@@ -164,8 +164,8 @@ made, and that value can use the other fields. A struct can't be changed; `with`
 makes another one. `...` at its end lets a value have more fields than those that
 are written.
 
-It can have functions, plain ones and `thread` ones. In them the fields and the
-other functions stand by their names, and `this` is the whole struct. Everybody
+It can have functions, plain ones and `thread` ones, and members that are worked
+out. In them the fields and the other functions stand by their names, and `this` is the whole struct. Everybody
 sees all of a struct, so `public:` and `private:` don't stand in one (P004), nor
 do `open` and `override`, because nothing builds on a struct. `extend` is for
 classes. A field and a function can't have the same name (R003), and what gives
@@ -272,11 +272,12 @@ now 10
 - `event` is a list of functions that are called in order when the class calls
   its name. `+=` adds one, `-=` takes the last one that is the same out again.
   While it runs, changes to the list wait for the next time.
-- `interface` has functions without a body and nothing else. A class that names
-  it behind `:` has to have them all. An `interface` is also a type, for every
-  class that names it.
-- `extend Counter { func … }` adds functions to a class of the project. In them
-  the members need `this.` in front.
+- `interface` has functions without a body, and with `name: text;` something to
+  read, which can be a field or worked out. A class that names it behind `:` has
+  to have them all. An `interface` is also a type, for every class that names
+  it.
+- `extend Counter { func … }` adds functions and members that are worked out to a
+  class of the project. In them the members need `this.` in front.
 - `this` is the object itself. `count` and `this.count` are the same.
 
 ```hor run
@@ -313,8 +314,8 @@ wanted.
   one that takes its place says `override` and has the same parameters and the
   same result. It has the default values of the function it replaces and writes
   none of its own. Every other name that is there twice is T010.
-- `base.name()` calls what the function did before. Only functions stand behind
-  `base.`.
+- `base.name()` calls what the function did before, and `base.area` works out what
+  `area` was before. Fields don't stand behind `base.`.
 - `abstract class` can have functions without a body, `abstract func name():
   text;`. Every class above that isn't abstract itself has to write them. No
   object is made of an abstract class.
@@ -380,6 +381,61 @@ func main() {
 ```
 ```text
 V002
+```
+
+**A member can be worked out** each time somebody reads it. It has a name, a type
+if you like, `=>` and what it gives, or a body in braces, and always a `;` at the
+end. A class, a struct, a behaviour and an `extend` can have them.
+
+- It is read without brackets, like a field, and nobody can set it (T010).
+  Nothing is kept: reading it twice works it out twice.
+- It is no field. It isn't printed or compared, `json.stringify` leaves it out,
+  and nothing gives it a value where a struct is made (T003).
+- `open` lets a class above replace it, and that one says `override`. A function
+  and a member that is worked out can't take each other's place, also not for an
+  interface (T010).
+- It can't wait. What needs `await` is a function (T010).
+- In a struct, what gives a field its value can't read it (T010).
+- With a type written, the value is checked as the result of a function is.
+  Without one, in a class, it is `dynamic`.
+
+```hor run
+struct Size {
+    width: float,
+    height: float,
+
+    area: float => width * height;
+}
+
+open class Shape {
+public:
+    var size = Size { width: 2, height: 3 };
+    open area: float => size.area;
+    name: text => {
+        if area > 10 { return "big"; }
+        return "small";
+    };
+}
+
+class Block: Shape {
+public:
+    override area: float => base.area * 6;
+}
+
+extend Shape { half: float => this.area / 2; }
+
+func main() {
+    println(Size { width: 2, height: 3 });
+    let shape = Shape();
+    shape.size = Size { width: 3, height: 3 };
+    println($"{shape.area} {shape.half} {shape.name}");
+    println($"{Block().area} {Block().name}");
+}
+```
+```text
+Size { width: 2, height: 3 }
+9 4.5 small
+36 big
 ```
 
 **An enum** is one of a few names, **a union** one of a few forms that carry

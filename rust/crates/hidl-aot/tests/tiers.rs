@@ -16,6 +16,8 @@ mod bases;
 mod behaviours;
 #[path = "tiers/cases.rs"]
 mod cases;
+#[path = "tiers/computed.rs"]
+mod computed;
 #[path = "tiers/debug.rs"]
 mod debug;
 #[path = "tiers/exits.rs"]
