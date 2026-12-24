@@ -454,7 +454,8 @@ stack hud {
   list or a field for text, tell the scripts what somebody does. In the next step the
   engine calls `func on_pressed(name)` or `func on_changed(name, value)` of every
   behaviour of the scene that has it and is switched on. The layout itself changes
-  nothing: what it shows is still what the game says.
+  nothing: what it shows is still what the game says. A key or a mouse button that did
+  something in a layout doesn't reach the actions until it is let go and pressed again.
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
 

@@ -680,6 +680,11 @@ A slider, a switch or a list has `on_changed` in place of `on_pressed`. For it t
 calls `func on_changed(name, value)`, with the number, `true` or `false`, or the text that
 the part has now.
 
+The arrows and Tab go from button to button, and Space or Enter presses the one that is
+chosen. A key that did something in a layout isn't given to the actions as well: with
+`Forget` chosen, Space forgets and doesn't play. The same goes for a click on a button and
+for what is typed into a field.
+
 ```hor file=scenes/Menu.scene.hor
 scene 2d
 settings {
