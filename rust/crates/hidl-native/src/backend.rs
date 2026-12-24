@@ -625,6 +625,10 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     /// Values without a type whose type was checked, with the block and the
     /// check.
     checked: Vec<(Value, Block, Inst)>,
+    /// What the host gave to the instance, where compiled code found it already.
+    given: Vec<named::Given>,
+    /// The blocks of each loop.
+    loops: Vec<BTreeSet<Block>>,
     /// See [`floats::loose_values`].
     loose: Vec<bool>,
     simd: bool,
@@ -698,8 +702,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             live: live_references(f, me, &order),
             dominator: dominators(f, &order),
             loose: floats::loose_values(program.mir(), f, me, &order, &preds),
+            loops: loops(f, &order, &preds),
             preds,
             checked: Vec::new(),
+            given: Vec::new(),
             simd: false,
         };
         let mut rest = &params[2..];
@@ -1330,7 +1336,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let mut val = match path {
                 Some(path) => match self.known_type(block, i, &path) {
                     Some(val) => val,
-                    None => self.route(i, &path),
+                    None => self.route(block, i, &path),
                 },
                 None if named => Val::NONE,
                 None if self.me.dynamic.contains(&i) => self.dynamic_inst(i, inst),
@@ -2525,23 +2531,25 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         let known = self.checked.iter().find(|&&(v, at, before)| {
             let before = &self.f.insts[before];
-            v == start && before.op == *op && self.kind(before.result) == kind && {
-                let mut below = block;
-                loop {
-                    let above = self.dominator.get(&below).copied();
-                    match above {
-                        _ if below == at => break true,
-                        Some(above) if above != below => below = above,
-                        _ => break false,
-                    }
-                }
-            }
+            v == start && before.op == *op && self.kind(before.result) == kind && self.always_after(at, block)
         });
         let Some(&(_, _, before)) = known else {
             self.checked.push((start, block, i));
             return None;
         };
         self.vals[self.f.insts[before].result.0 as usize].clone()
+    }
+    /// Whether every way to `block` leads through `at`.
+    fn always_after(&self, at: Block, block: Block) -> bool {
+        let mut below = block;
+        loop {
+            let above = self.dominator.get(&below).copied();
+            match above {
+                _ if below == at => return true,
+                Some(above) if above != below => below = above,
+                _ => return false,
+            }
+        }
     }
     /// The case a dominating branch proved for `v`.
     fn known_case(&self, block: Block, v: Value) -> Option<u32> {
@@ -3084,6 +3092,27 @@ fn predecessors(f: &Function, order: &[Block]) -> BTreeMap<Block, Vec<Block>> {
     out
 }
 
+/// The blocks of each loop, by its edge back to the start.
+fn loops(f: &Function, order: &[Block], preds: &BTreeMap<Block, Vec<Block>>) -> Vec<BTreeSet<Block>> {
+    let position: BTreeMap<Block, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let mut out = Vec::new();
+    for (i, &from) in order.iter().enumerate() {
+        for edge in f.blocks[from].end.as_ref().expect("planned").term.edges() {
+            let head = edge.target;
+            if position[&head] > i {
+                continue;
+            }
+            let (mut within, mut left) = (BTreeSet::from([head]), vec![from]);
+            while let Some(block) = left.pop() {
+                if within.insert(block) {
+                    left.extend(&preds[&block]);
+                }
+            }
+            out.push(within);
+        }
+    }
+    out
+}
 /// Immediate dominators by the usual iteration over reverse postorder.
 fn dominators(f: &Function, order: &[Block]) -> BTreeMap<Block, Block> {
     let position: BTreeMap<Block, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();

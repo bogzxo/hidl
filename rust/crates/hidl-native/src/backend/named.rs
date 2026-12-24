@@ -18,6 +18,17 @@ use hidl_compiler::gameplay::schema::may_be_read_only;
 use hidl_runtime::{OWN_TAG, ROOM_COUNT, vm::routes::{Hint, SLOT as HINT_SLOT}};
 use std::mem::{offset_of, size_of};
 
+/// The field of a behaviour's instance with all that the host gave to it.
+const WORLD: &str = "$hidl.world";
+/// The handle of something in it, once a route found it.
+pub(super) struct Given {
+    block: Block,
+    /// The register with the key of the instance.
+    instance: V,
+    name: &'static str,
+    handle: (Variable, Variable),
+}
+
 /// What becomes of the value at the end of the way.
 enum End {
     Take(Ty),
@@ -47,7 +58,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     /// Go a route in compiled code. Gives the block that goes on behind it with
     /// its result, and leaves the current block where the helper has to do it.
     /// Nothing is emitted for a route that always needs the helper.
-    pub(super) fn go_by_name(&mut self, path: &Path, result: Inst, hints: u32) -> Option<ClifBlock> {
+    pub(super) fn go_by_name(&mut self, block: Block, path: &Path, result: Inst, hints: u32) -> Option<ClifBlock> {
         let f = self.f;
         let start = path.start?;
         let &Kind::Val(Ty::Class(class), false) = self.kind(start) else {
@@ -106,7 +117,22 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let (key, branch, slots) = self.class_regs(start);
         let mut at = At::Instance(class, slots, (key, branch));
         let count = path.reads.len();
-        for (n, &read) in path.reads.iter().enumerate() {
+        let given = self.given_name(path);
+        let known = given.and_then(|name| self.find_given(block, key, name));
+        let mut note = None;
+        if let Some(handle) = known {
+            // Only an instance that is still there has its world.
+            let Op::Member(world) = &f.insts[path.reads[0]].op else { unreachable!("planned as such") };
+            let (base, offset) = self.named_slot(at, world, hints, miss);
+            let tag = self.tag_at(base, offset);
+            let other = self.b.ins().icmp_imm_s(IntCC::NotEqual, tag, i64::from(object_tag()));
+            self.or_miss(other, miss);
+            at = At::Object(handle.0, handle.1);
+        } else if let Some(name) = given {
+            note = Some(self.note_given(block, key, name));
+        }
+        let first = if known.is_some() { 2 } else { 0 };
+        for (n, &read) in path.reads.iter().enumerate().skip(first) {
             if n + 1 == count && matches!(end, End::Call(..)) {
                 break;
             }
@@ -122,6 +148,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             let (key, branch) = self.handle_at(base, offset, object_tag(), miss);
             at = At::Object(key, branch);
+            if n == 1
+                && let Some((key_var, branch_var)) = note
+            {
+                self.b.def_var(key_var, key);
+                self.b.def_var(branch_var, branch);
+            }
         }
         // Its handle, even if the slots are known: both of these need more of the entry.
         let (At::Object(key, branch) | At::Instance(_, _, (key, branch))) = at;
@@ -151,6 +183,52 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         self.b.switch_to_block(miss);
         Some(join)
+    }
+
+    /// The name of what the host gave to a behaviour, if a route goes on from
+    /// there: `me` of `me.at`.
+    fn given_name(&self, path: &Path) -> Option<&'static str> {
+        let f = self.f;
+        let [world, given, rest @ ..] = &path.reads[..] else {
+            return None;
+        };
+        let (Op::Member(world), Op::Member(name)) = (&f.insts[*world].op, &f.insts[*given].op) else {
+            return None;
+        };
+        // Without anything behind it the value itself is wanted.
+        if world != WORLD || rest.is_empty() && path.act.is_none() {
+            return None;
+        }
+        hidl_compiler::gameplay::WORLD_BINDINGS.iter().find(|known| *known == name).copied()
+    }
+    /// The handle of what the host gave to an instance, where a route found it
+    /// that ran before in any case. An instance keeps its world, and nothing
+    /// replaces what is in it, so it is still that one. One found before a loop
+    /// is not taken into it: if it wasn't in the table of known slots then, all
+    /// rounds would miss it.
+    fn find_given(&mut self, block: Block, instance: V, name: &str) -> Option<(V, V)> {
+        let instance = self.b.func.dfg.resolve_aliases(instance);
+        let found = self.given.iter().rev().find(|given| {
+            given.name == name
+                && given.instance == instance
+                && self.always_after(given.block, block)
+                && !self.loops.iter().any(|round| round.contains(&block) && !round.contains(&given.block))
+        });
+        let (key, branch) = found?.handle;
+        Some((self.b.use_var(key), self.b.use_var(branch)))
+    }
+    /// Remember what the host gave to an instance once it is found. Until then
+    /// it is a handle that nothing has.
+    fn note_given(&mut self, block: Block, instance: V, name: &'static str) -> (Variable, Variable) {
+        let nothing = self.iconst(-1);
+        let key = self.b.declare_var(types::I64);
+        self.b.def_var(key, nothing);
+        let nothing = self.b.ins().iconst(types::I32, -1);
+        let branch = self.b.declare_var(types::I32);
+        self.b.def_var(branch, nothing);
+        let instance = self.b.func.dfg.resolve_aliases(instance);
+        self.given.push(Given { block, instance, name, handle: (key, branch) });
+        (key, branch)
     }
 
     /// What compiled code calls directly for a method that `class` declares and

@@ -132,8 +132,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
     }
 
     /// Run the instructions of a route, the last of which is `last`.
-    pub(super) fn route(&mut self, last: Inst, path: &Path) -> Val {
-        let Some(join) = self.go_by_name(path, last, self.hints()) else {
+    pub(super) fn route(&mut self, block: Block, last: Inst, path: &Path) -> Val {
+        let Some(join) = self.go_by_name(block, path, last, self.hints()) else {
             return self.route_by_helper(last, path);
         };
         let regs = self.b.block_params(join).to_vec();

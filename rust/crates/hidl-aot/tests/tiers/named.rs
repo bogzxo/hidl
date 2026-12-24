@@ -56,12 +56,26 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     func instead() => this.target ?? 5;
     func hit() { this.hits += 1; }
     func pinged(): int { this.target ?? this.hit(); this.hits }
+    // What is found once has to be there on each way that leads on from it.
+    func rounds(): f32 {
+        var total: f32 = 0.0;
+        for (i in 0..4) {
+            if (i % 2 == 1) { me.at = me.at + vec3(1.0, 0.0, 0.0); }
+            let at: vec3 = me.at;
+            total += at.x;
+            let n: int = me.n;
+            if (n > 1000) return total;
+            total += input.axis("left") + input.axis("right");
+        }
+        let at: vec3 = me.at;
+        total + at.x
+    }
     func ping() => 1;
     func pong() => 2;
 }
 "#;
-const WAYS: [&str; 8] =
-    ["moves", "stays", "asks", "rooted", "drives", "lost", "instead", "pinged"];
+const WAYS: [&str; 9] =
+    ["moves", "stays", "asks", "rooted", "drives", "lost", "instead", "pinged", "rounds"];
 
 fn tiers() -> Tiers {
     let t = Tiers::new(NAMED);
