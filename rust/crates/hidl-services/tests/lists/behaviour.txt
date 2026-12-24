@@ -340,6 +340,83 @@ destroy(|)
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
 
+scenes.|
+  first  [Reference]  Scene
+
+change_scene(|)
+  scenes  [Module]
+  this  [Keyword]
+  me  [Module]
+  speed ?  [Variable]  speed: f32 = 290
+  dt ?  [Variable]
+  facing  [Variable]  var facing: f32 = 1.0;
+  nodes  [Module]
+  input  [Module]
+  prefabs  [Module]
+  world  [Module]
+  assets  [Module]
+  layers  [Module]
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): number
+  ceil  [Function]  func ceil(x: number): f32
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): number
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): f32
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): f32
+  sin  [Function]  func sin(x: number): number
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): f32
+  tan  [Function]  func tan(x: number): number
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  spawn  [Function]  func spawn(prefab, at)
+  tags  [Module]
+  destroy  [Function]  func destroy(target)
+  change_scene  [Function]  func change_scene(scene, fade)
+  quit  [Function]  func quit()
+  Stats ?  [Struct]  component Stats
+  Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  true  [Keyword]
+  actions  [Module]
+  false  [Keyword]
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  null  [Keyword]
+  await  [Keyword]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  pipeline  [Module]
+  physics3d ?  [Module]
+  pipeline3d ?  [Module]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
 await |
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
@@ -437,6 +514,67 @@ on |
   destroy  [Event]
   reload  [Event]
   quit  [Event]
+
+change_scene(scenes.first, |)
+  door: ?  [Variable]  text = "a"
+  fade:  [Variable]  time
+  level: ?  [Variable]  int = 1
+  change_scene  [Function]  func change_scene(scene, fade)
+  scenes  [Module]
+  go ?  [Function]  func go()
+  abs  [Function]  func abs(x: number): number
+  atan2  [Function]  func atan2(y: number, x: number): number
+  ceil  [Function]  func ceil(x: number): f32
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): number
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): f32
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  len  [Function]  func len(value): int
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): f32
+  sin  [Function]  func sin(x: number): number
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): f32
+  tan  [Function]  func tan(x: number): number
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  First ?  [Class]  behaviour First(/** Where from. */ door: text = "a", level: int = 1) for scenes.first
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  true  [Keyword]
+  false  [Keyword]
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
+
+scenes.| in a function of a file
+  first  [Reference]  Scene
 
 in the body of it
   on ready  [Event]

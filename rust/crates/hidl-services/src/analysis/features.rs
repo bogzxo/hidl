@@ -280,7 +280,24 @@ impl Analysis {
                     ty: Some(ty.to_owned()).filter(|ty| !ty.is_empty()),
                     default: default.map(str::to_owned),
                 });
-            let parameters: Vec<_> = parameters.collect();
+            let mut parameters: Vec<_> = parameters.collect();
+            if label == "change_scene" {
+                let behind = prefix.rfind("change_scene").map_or("", |at| &prefix[at..]);
+                let inside = behind.split_once('(').map_or("", |(_, inside)| inside);
+                let scene = super::catalogue::scene_given(&label, inside).unwrap_or_default();
+                let ws = self.workspace_index(path);
+                let taken = ws.functions.get(scene).into_iter().flatten();
+                let taken = taken.map(|(name, ty, default)| ParameterInfo {
+                    label: match (ty, default) {
+                        (Some(ty), Some(default)) => format!("{name}: {ty} = {default}"),
+                        (Some(ty), None) => format!("{name}: {ty}"),
+                        (None, _) => name.clone(),
+                    },
+                    ty: ty.clone(),
+                    default: default.clone(),
+                });
+                parameters.splice(1..1, taken);
+            }
             let labels: Vec<_> = parameters
                 .iter()
                 .map(|parameter| parameter.label.as_str())

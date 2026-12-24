@@ -217,7 +217,7 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
     ),
 ];
 /// The engine's functions for a behaviour.
-const IN_GAME: &[(&str, &str, &str)] = &[
+pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
         "(prefab, at)",
@@ -639,8 +639,39 @@ impl Analysis {
         byte: usize,
         order: &Order,
     ) -> Vec<(Candidate, i64)> {
-        if !order.in_behaviour || order.place == Place::After {
+        if order.place == Place::After {
             return Vec::new();
+        }
+        if !order.in_behaviour {
+            // These two work in every function of a game.
+            let scenes = self.world_namespace(path, byte, "scenes");
+            if !matches!(order.place, Place::Statement | Place::Value)
+                || scenes.is_none_or(|scenes| scenes.children().is_empty())
+            {
+                return Vec::new();
+            }
+            let row = |&(name, _, doc): &(&str, &str, &str), kind| {
+                let mut candidate = Candidate::new(name);
+                candidate.kind = kind;
+                candidate.documentation = Some(doc.to_owned());
+                candidate
+            };
+            let call = IN_GAME.iter().filter(|(name, ..)| *name == "change_scene");
+            let call = call.map(|function| {
+                let mut candidate = row(function, CompletionKind::Function);
+                candidate.detail = Some(function.1.to_owned());
+                (candidate, 4)
+            });
+            let root = ROOTS.iter().filter(|(name, _)| *name == "scenes");
+            let wanted =
+                matches!(&order.before[..], [call, open] if call == "change_scene" && open == "(");
+            let root = root.map(|&(name, doc)| {
+                (
+                    row(&(name, "", doc), CompletionKind::Module),
+                    if wanted { 80 } else { 0 },
+                )
+            });
+            return call.chain(root).collect();
         }
         let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
             let member = self.world_namespace(path, byte, name);

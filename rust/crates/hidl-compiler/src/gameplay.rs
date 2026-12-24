@@ -451,6 +451,52 @@ pub fn check_scenes<'a>(
     findings
 }
 
+/// The names in `change_scene(scenes.cave, door: "west")` that nothing in the scene takes. `takes` are the parameters
+/// of each behaviour `for` a scene. Their types are looked at when the script is compiled.
+pub fn check_values<'a>(
+    ast: &Ast,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
+    takes: &dyn Fn(&str) -> Vec<&'a [String]>,
+) -> Vec<Finding> {
+    let mut findings = vec![];
+    for call in ast.nodes.iter().filter(|node| node.kind == N::Call) {
+        let [callee, scene, given @ ..] = &call.children[..] else { continue };
+        let callee = ast.nodes[*callee].span;
+        if text(ast, Some(callee)) != Some("change_scene") || shadowed(callee.start).is_some() {
+            continue;
+        }
+        let scene = ast.nodes[*scene].children.last().map(|&scene| ast.nodes[scene].span);
+        let Some(scene) = text(ast, scene).and_then(|scene| scene.strip_prefix("scenes.")) else { continue };
+        let taking = takes(scene);
+        for name in given.iter().filter_map(|&value| ast.nodes[value].name) {
+            let Some(given) = text(ast, Some(name)).filter(|&name| name != "fade") else { continue };
+            if !taking.iter().any(|names| names.iter().any(|known| known == given)) {
+                let known: Vec<_> = taking.iter().flat_map(|names| names.iter().map(String::as_str)).collect();
+                let message = not_taken(scene, given, (!taking.is_empty()).then_some(&known[..]));
+                let suggestion = crate::names::typo(given, known.into_iter());
+                findings.push(Finding { span: name, code: "T010", message, suggestion });
+            }
+        }
+    }
+    findings
+}
+
+/// `known` are the parameters of the behaviours of the scene, if it has any.
+pub(crate) fn not_taken(scene: &str, name: &str, known: Option<&[&str]>) -> String {
+    match known {
+        None => format!(
+            "Nothing in the scene takes `{name}`. Write a behaviour `for scenes.{scene}` with a parameter `{name}`."
+        ),
+        Some(known) if known.is_empty() => {
+            format!("The behaviour `for scenes.{scene}` has no parameter `{name}`.")
+        }
+        Some(known) => format!(
+            "The behaviour `for scenes.{scene}` has no parameter `{name}`, only {}.",
+            known.join(", ")
+        ),
+    }
+}
+
 /// The members of a type of the engine, in a 3D project.
 pub(crate) fn members_of(ty: &str) -> Option<&'static [Member]> {
     D3.shape(ty).or_else(|| D2.shape(ty))

@@ -105,26 +105,13 @@ impl Body<'_, '_, '_> {
                 Some((target, place))
             });
             let Some((target, place)) = found else {
-                let message = match &taking[..] {
-                    [] => format!(
-                        "Nothing in the scene takes `{name}`. Write a behaviour `for scenes.{of}` with a parameter `{name}`."
-                    ),
-                    _ => {
-                        let names: Vec<_> = taking
-                            .iter()
-                            .flat_map(|&target| self.parameter_names(target))
-                            .collect();
-                        match names.is_empty() {
-                            true => format!(
-                                "The behaviour `for scenes.{of}` has no parameter `{name}`."
-                            ),
-                            false => format!(
-                                "The behaviour `for scenes.{of}` has no parameter `{name}`, only {}.",
-                                names.join(", ")
-                            ),
-                        }
-                    }
-                };
+                let names = taking
+                    .iter()
+                    .flat_map(|&target| self.parameter_names(target));
+                let names: Vec<String> = names.collect();
+                let names: Vec<_> = names.iter().map(String::as_str).collect();
+                let names = (!taking.is_empty()).then_some(names);
+                let message = crate::gameplay::not_taken(of, name, names.as_deref());
                 return self.refuse(span, message);
             };
             let frame = &self.cx.res.frames[target.0 as usize];

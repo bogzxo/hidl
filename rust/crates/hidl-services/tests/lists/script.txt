@@ -177,6 +177,7 @@ between declarations
   match  [Keyword]
   try  [Keyword]
   par  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -201,6 +202,7 @@ between declarations
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -220,6 +222,7 @@ let a = |;
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -244,6 +247,7 @@ let a = |;
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -299,6 +303,7 @@ let a: Mood = |;
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -323,6 +328,7 @@ let a: Mood = |;
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -374,6 +380,7 @@ total(|)
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
   extra: ?  [Variable]  int = 0
+  change_scene  [Function]  func change_scene(scene, fade)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
@@ -398,6 +405,7 @@ total(|)
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -454,6 +462,7 @@ total(items, |)
   items ?  [Variable]  items: list<Item>
   hero ?  [Variable]  hero: Hero
   items: ?  [Variable]  list<Item>
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
@@ -462,6 +471,7 @@ total(items, |)
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  scenes  [Module]
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -513,6 +523,7 @@ hero.hurt(|)
   tan  [Function]  func tan(x: number): number
   hero ?  [Variable]  hero: Hero
   items ?  [Variable]  items: list<Item>
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
@@ -521,6 +532,7 @@ hero.hurt(|)
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  scenes  [Module]
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -560,6 +572,7 @@ let a = Item { mood: | };
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -584,6 +597,7 @@ let a = Item { mood: | };
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -623,6 +637,7 @@ if (hero.health == 1 && |) { }
   hero ?  [Variable]  hero: Hero
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -647,6 +662,7 @@ if (hero.health == 1 && |) { }
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -682,6 +698,7 @@ for (item in |) { }
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -706,6 +723,7 @@ for (item in |) { }
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -783,6 +801,7 @@ if (count == 1) { } |
   match  [Keyword]
   try  [Keyword]
   par  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -807,6 +826,7 @@ if (count == 1) { } |
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -826,6 +846,7 @@ return |
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -850,6 +871,7 @@ return |
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32
@@ -896,6 +918,7 @@ await |
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
+  change_scene  [Function]  func change_scene(scene, fade)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
@@ -920,6 +943,7 @@ await |
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): f32
+  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): f32

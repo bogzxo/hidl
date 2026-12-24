@@ -142,7 +142,21 @@ impl Analysis {
                         }
                         idx.styles.insert(name.to_owned(), props);
                     }
-                    N::Function => {
+                    // What a behaviour `for scenes.cave` takes is what can go along in `change_scene(scenes.cave, …)`.
+                    N::Function | N::Class => {
+                        let target = n
+                            .children
+                            .iter()
+                            .find(|&&c| ast.nodes[c].kind == N::Reference);
+                        let target = target.and_then(|&c| {
+                            ast.nodes[ast.nodes[c].children.first().copied()?]
+                                .span
+                                .text(src)
+                        });
+                        let target = target.filter(|target| target.starts_with("scenes."));
+                        if n.kind == N::Class && target.is_none() {
+                            continue;
+                        }
                         let mut params = Vec::new();
                         for &c in &n.children {
                             let child = &ast.nodes[c];
@@ -160,7 +174,14 @@ impl Analysis {
                                 params.push((pname.to_owned(), pty, default));
                             }
                         }
-                        idx.functions.insert(name.to_owned(), params);
+                        match target {
+                            Some(scene) => idx
+                                .functions
+                                .entry(scene.to_owned())
+                                .or_default()
+                                .extend(params),
+                            None => drop(idx.functions.insert(name.to_owned(), params)),
+                        }
                     }
                     _ => {}
                 }
@@ -676,6 +697,16 @@ impl Analysis {
             }
             // IS13: Named arguments in function calls
             CatalogueContext::CallArg { callee, used } => {
+                if callee.starts_with("scenes.") && !used.contains("fade") {
+                    let mut c = Candidate::new("fade:");
+                    c.kind = CompletionKind::Variable;
+                    c.insert_text = Some("fade: ${1:0s}".into());
+                    c.snippet = true;
+                    c.detail = Some("time".into());
+                    c.documentation = Some("How long the change takes. `0s` is at once.".into());
+                    c.catalogue_id = Some("IS13");
+                    out.push(c);
+                }
                 if let Some(params) = ws_index.functions.get(callee) {
                     for (pname, pty, default) in params {
                         if used.contains(pname) {
@@ -1177,7 +1208,24 @@ fn detect_call_arg_context(trimmed: &str) -> Option<(String, BTreeSet<String>)> 
             }
         }
     }
-    Some((callee.to_owned(), used))
+    let callee = match scene_given(callee, inside) {
+        Some(scene) => scene.to_owned(),
+        None => callee.to_owned(),
+    };
+    Some((callee, used))
+}
+
+/// The scene in `change_scene(scenes.cave, …)`, behind which stand the parameters of a behaviour of that scene.
+/// `inside` is what is written behind the bracket. A scene that isn't named there is `scenes.`.
+pub(super) fn scene_given<'a>(callee: &str, inside: &'a str) -> Option<&'a str> {
+    let (scene, _) = inside
+        .split_once(',')
+        .filter(|_| callee == "change_scene")?;
+    Some(
+        Some(scene.trim())
+            .filter(|scene| scene.starts_with("scenes."))
+            .unwrap_or("scenes."),
+    )
 }
 
 fn infer_implicit_it_type(ast: &Ast, byte: usize, model: &Model) -> Option<String> {
