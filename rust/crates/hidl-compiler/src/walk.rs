@@ -91,7 +91,9 @@ pub(crate) const BUILTINS: &[&str] = &[
     "spawn",
     "destroy",
     "quit",
-    // The gameplay host imports it into the scripts that name it.
+    "change_scene",
+    // The gameplay host imports them into the scripts that name them.
+    "scenes",
     "pipeline",
     "abs",
     "sin",

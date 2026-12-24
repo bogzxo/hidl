@@ -84,6 +84,10 @@ The project's files, by kind and name.
 
 The project's prefabs, by name.
 
+### `scenes`
+
+The project's scenes, by name, for `change_scene`.
+
 ### `layers`
 
 The project's layers.
@@ -515,6 +519,10 @@ The project's files, by kind and name.
 ### `prefabs`
 
 The project's prefabs, by name.
+
+### `scenes`
+
+The project's scenes, by name, for `change_scene`.
 
 ### `layers`
 

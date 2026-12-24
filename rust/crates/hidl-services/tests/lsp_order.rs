@@ -141,5 +141,5 @@ fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
             );
         }
     }
-    assert_eq!(found, [2, 0, 7, 0]);
+    assert_eq!(found, [2, 0, 8, 0]);
 }

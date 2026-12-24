@@ -253,6 +253,8 @@ pub struct VmStats {
 pub struct Vm {
     #[cfg(feature = "debugger")]
     debug_fuel: Option<u8>,
+    /// See [`Self::last_steps`].
+    is_last: bool,
     #[cfg(feature = "debugger")]
     debug: debug::Debug,
     #[cfg(feature = "vm-stats")]
@@ -340,6 +342,7 @@ impl Vm {
         let mut vm = Self {
             #[cfg(feature = "debugger")]
             debug_fuel: None,
+            is_last: false,
             #[cfg(feature = "debugger")]
             debug: Default::default(),
             #[cfg(feature = "vm-stats")]
@@ -556,6 +559,14 @@ impl Vm {
     }
     pub fn last_collection(&self) -> Option<crate::Collection> {
         self.last_collection
+    }
+    /// The program ends soon. All that is called from now on together runs `steps` instructions at the most, also in
+    /// Release, where nothing else has a limit.
+    pub fn last_steps(&mut self, steps: u64) {
+        self.remove_native();
+        self.is_last = true;
+        self.steps = 0;
+        self.limits.steps = steps;
     }
     #[inline]
     pub fn finish_tick(&mut self) -> Host<()> {
@@ -1151,7 +1162,7 @@ impl Vm {
         let counting = self.counters.as_ref().is_some_and(|c| {
             Arc::ptr_eq(&c.program, &self.program) && std::ptr::eq(&*c.program, p)
         });
-        let result = match (p.profile() == Profile::Release, counting) {
+        let result = match (p.profile() == Profile::Release && !self.is_last, counting) {
             (true, false) => self.dispatch::<false, false>(p),
             (false, false) => self.dispatch::<true, false>(p),
             (true, true) => self.counted::<false>(p),

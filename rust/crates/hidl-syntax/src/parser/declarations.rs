@@ -389,10 +389,11 @@ impl Parser<'_> {
                             | "disable"
                             | "destroy"
                             | "reload"
+                            | "quit"
                     )
                 ) {
                     let name = name.and_then(|span| span.text(self.src)).unwrap_or("…");
-                    let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy` and `on reload(old)`";
+                    let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy`, `on reload(old)` and `on quit`";
                     self.error("P004", format!("There is no `on {name}`, only {hooks}"));
                 }
                 if self.at("(") {
