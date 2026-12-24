@@ -168,6 +168,8 @@ struct Behaviour {
     expects: Members,
     /// The names of its parameters.
     takes: Vec<String>,
+    /// Those of them that have no value of their own.
+    needs: Vec<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -249,6 +251,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     target_span: None,
                     expects: Members::new(),
                     takes: vec![],
+                    needs: vec![],
                 };
                 for &child in &node.children {
                     let part = &ast.nodes[child];
@@ -265,7 +268,12 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                             }
                         }
                     } else if part.kind == N::Parameter {
-                        behaviour.takes.extend(self::name(ast, child).map(str::to_owned));
+                        let name = self::name(ast, child).map(str::to_owned);
+                        let is_value = |&part: &NodeId| !matches!(ast.nodes[part].kind, N::Type | N::Annotation);
+                        if !part.children.iter().any(is_value) {
+                            behaviour.needs.extend(name.clone());
+                        }
+                        behaviour.takes.extend(name);
                     }
                 }
                 result.behaviours.push(behaviour);
@@ -388,6 +396,8 @@ pub struct ResolvedEntity {
     pub components: Members,
     pub children: BTreeMap<String, ResolvedEntity>,
     pub is_3d: bool,
+    /// The components and fields that have a value in a document. Without a component it can be a field of any.
+    given: BTreeSet<(Option<String>, String)>,
 }
 
 impl ResolvedEntity {
@@ -395,6 +405,42 @@ impl ResolvedEntity {
         let mut member = self.entity.clone();
         member.children.extend(self.members());
         member
+    }
+
+    /// Notes that a document gives a value to what `path` names from here.
+    fn give(&mut self, path: &[Segment]) {
+        match path {
+            [field] => drop(self.given.insert((None, field.name.clone()))),
+            [component, field] => drop(self.given.insert((Some(component.name.clone()), field.name.clone()))),
+            [child, rest @ ..] => {
+                if let Some(child) = self.children.get_mut(&child.name) {
+                    child.give(rest);
+                }
+            }
+            [] => {}
+        }
+    }
+
+    /// The parameters of the behaviours on this entity that nothing has a value for, with the component they are of.
+    fn needs<'a>(&self, behaviours: &[&'a Behaviour]) -> Vec<(String, &'a Behaviour, &'a str)> {
+        let mut needs = vec![];
+        for (name, component) in &self.components {
+            let ty = component.ty.rsplit('.').next().unwrap_or("");
+            let Some(&behaviour) = behaviours.iter().find(|behaviour| behaviour.name == ty) else { continue };
+            for need in &behaviour.needs {
+                let given = |of: Option<&String>| self.given.contains(&(of.cloned(), need.clone()));
+                if !given(None) && !given(Some(name)) {
+                    needs.push((name.clone(), behaviour, need.as_str()));
+                }
+            }
+        }
+        needs
+    }
+
+    /// The same of this entity and all below it.
+    fn all_needs<'a>(&self, behaviours: &[&'a Behaviour]) -> Vec<(String, &'a Behaviour, &'a str)> {
+        let below = self.children.values().flat_map(|child| child.all_needs(behaviours));
+        self.needs(behaviours).into_iter().chain(below).collect()
     }
 
     /// What the entity has itself wins over what is below it, as in the game.
@@ -619,6 +665,7 @@ impl Resolver<'_> {
                     components: Members::new(),
                     children: BTreeMap::new(),
                     is_3d: self.is_3d(path),
+                    given: BTreeSet::new(),
                 });
             } else {
                 unknown_base = true;
@@ -642,6 +689,7 @@ impl Resolver<'_> {
             components: Members::new(),
             children: BTreeMap::new(),
             is_3d: false,
+            given: BTreeSet::new(),
         });
         entity.is_3d = self.is_3d(path);
         // Without its prefab nobody knows what else it has.
@@ -683,11 +731,14 @@ impl Resolver<'_> {
                         .entry(name.clone())
                         .or_insert_with(|| inherited.clone());
                 }
+            } else {
+                entity.given.retain(|(of, _)| of.as_ref() != Some(&component.name.name));
             }
             for field in &component.fields {
                 let Some(key) = field.first() else {
                     continue;
                 };
+                entity.given.insert((Some(component.name.name.clone()), key.name.clone()));
                 let authored = Some(Anchor::new(path, key.span));
                 let item = member
                     .children
@@ -707,6 +758,9 @@ impl Resolver<'_> {
             entity
                 .children
                 .insert(child.name.name.clone(), self.entity(path, child, inherited));
+        }
+        for value in &raw.overrides {
+            entity.give(value);
         }
         self.hidden_children(path, raw, &entity);
         self.project.effective.insert(origin, entity.clone());
@@ -1477,7 +1531,8 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
                 Some((entity.name.span.start, Place { open, ..project.place(&resolved) }))
             })
             .collect();
-        return world::check_document(
+        let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
+        findings.extend(world::check_document(
             ast,
             &world::Surroundings {
                 declared: &project.declared,
@@ -1485,7 +1540,8 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
                 entity: &|name| places.get(&name.start),
                 missing: &|asset| missing_file(db, workspace, path, asset),
             },
-        );
+        ));
+        return findings;
     }
     if queries::is_document(path) {
         return vec![];
@@ -1512,14 +1568,23 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
     if project.declared.layers.is_some() {
         findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
-        if ast.source().contains("change_scene") {
-            let scripts = workspace.files(db).values().filter(|&&script| !queries::is_document(script.path(db)));
-            let all: Vec<_> = scripts.flat_map(|&script| &authored(db, script).behaviours).collect();
-            findings.extend(gameplay::check_values(ast, &shadowed, &|scene| {
-                let of = all.iter().filter(|behaviour| {
-                    matches!(&behaviour.target[..], [root, name] if root.name == "scenes" && name.name == scene)
+        if ast.source().contains("change_scene") || ast.source().contains("spawn") {
+            let all = all_behaviours(db, workspace);
+            findings.extend(gameplay::check_values(ast, &shadowed, &|root, of| {
+                let takes = all.iter().filter(|behaviour| is_for(behaviour, root, of));
+                let suffix = if root == "scenes" { ".scene.hor" } else { ".prefab.hor" };
+                let is_it = |path: &str| key(path, suffix).is_some_and(|name| name.eq_ignore_ascii_case(of));
+                let document = project.documents.iter().find(|(path, _)| is_it(path));
+                // A scene says itself what is missing in it.
+                let needs = document.into_iter().flat_map(|(_, entities)| entities.values());
+                let needs = needs.flat_map(|entity| entity.all_needs(&all));
+                let needs = needs.map(|(_, behaviour, need)| {
+                    (need.to_owned(), behaviour.name.clone(), is_for(behaviour, root, of))
                 });
-                of.map(|behaviour| &behaviour.takes[..]).collect()
+                gameplay::Taking {
+                    takes: takes.map(|behaviour| &behaviour.takes[..]).collect(),
+                    needs: needs.filter(|(.., along)| *along || root == "prefabs").collect(),
+                }
             }));
         }
     }
@@ -1530,6 +1595,52 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let world = |start| worlds.get(&start).unwrap_or(&engine);
     findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
     findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
+    findings
+}
+
+fn all_behaviours(db: &dyn Db, workspace: Workspace) -> Vec<&Behaviour> {
+    let scripts = workspace.files(db).values().filter(|&&script| !queries::is_document(script.path(db)));
+    scripts.flat_map(|&script| &authored(db, script).behaviours).collect()
+}
+
+/// Whether the behaviour is written `for scenes.cave`, whatever the capitals.
+fn is_for(behaviour: &Behaviour, root: &str, of: &str) -> bool {
+    matches!(&behaviour.target[..], [first, name] if first.name == root && name.name.eq_ignore_ascii_case(of))
+}
+
+/// The parameters in a scene that have no value, neither there nor in the prefab nor of their own. What the behaviours
+/// `for` this scene need comes with `change_scene`, and what a prefab needs comes with those who place it.
+fn missing_values(
+    db: &dyn Db,
+    workspace: Workspace,
+    path: &str,
+    tree: &DocumentTree,
+    project: &Project,
+    entities: &[&Entity],
+) -> Vec<Finding> {
+    let Some(("scenes", scene)) = doc_key(path, tree) else { return vec![] };
+    let behaviours = all_behaviours(db, workspace);
+    if behaviours.iter().all(|behaviour| behaviour.needs.is_empty()) {
+        return vec![];
+    }
+    let mut findings = vec![];
+    for raw in entities {
+        let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+        let unwritten = entity.children.iter().filter(|(name, _)| raw.children.iter().all(|child| child.name.name != **name));
+        let below = unwritten.flat_map(|(_, child)| child.all_needs(&behaviours));
+        for (component, behaviour, need) in entity.needs(&behaviours).into_iter().chain(below) {
+            if is_for(behaviour, "scenes", &scene) {
+                continue;
+            }
+            let written = raw.components.iter().find(|written| written.name.name == component);
+            findings.push(Finding {
+                span: written.map_or(raw.name.span, |written| written.name.span),
+                code: "T010",
+                message: format!("{} needs a value for `{need}`.", behaviour.name),
+                suggestion: None,
+            });
+        }
+    }
     findings
 }
 

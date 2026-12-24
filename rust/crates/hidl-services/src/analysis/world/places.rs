@@ -232,7 +232,8 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
         "(prefab, at)",
-        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.at)`.",
+        "Puts a copy of a prefab into the scene, as in `spawn(prefabs.coin, at: me.at)`. Values for the behaviour that \
+         is written `for prefabs.coin` stand behind it, as in `worth: 5`.",
     ),
     (
         "destroy",

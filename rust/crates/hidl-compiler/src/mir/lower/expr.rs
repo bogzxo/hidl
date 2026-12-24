@@ -766,6 +766,9 @@ impl Body<'_, '_, '_> {
         if self.is_of_engine(callee, "change_scene")? {
             return self.change_scene(callee, c, s);
         }
+        if self.is_of_engine(callee, "spawn")? {
+            return self.spawn(callee, c, s);
+        }
         if let Some(Op::Effect(name)) = self.builder.op(callee)
             && let Some(&(name, count)) = library::MATH.iter().find(|(known, _)| known == name)
         {
@@ -828,7 +831,6 @@ impl Body<'_, '_, '_> {
             (_, Some(method)) => Some(method.parameters.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
             // The functions of the engine that need nobody in front of them.
             _ => match self.builder.op(callee) {
-                Some(Op::Effect(name)) if name == "spawn" => Some(vec!["prefab".into(), "at".into()]),
                 Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
                 Some(Op::Effect(name)) if name == "quit" => Some(vec![]),
                 Some(Op::Effect(name)) if name == "save" => Some(vec!["name".into(), "value".into()]),
