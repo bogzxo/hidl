@@ -517,6 +517,22 @@ AudioSource3D
   echo  [Field]  float
   enabled  [Field]  bool
 
+Footsteps3D
+  audio  [Field]  asset
+  volume  [Field]  float
+  full_speed  [Field]  float
+  variation  [Field]  float
+  stride  [Field]  float
+  landing  [Field]  float
+  max_distance  [Field]  float
+  layer  [Field]  layers
+  enabled  [Field]  bool
+
+StepSound3D
+  ground  [Field]  text
+  audio  [Field]  asset
+  enabled  [Field]  bool
+
 AudioListener3D
   active  [Field]  bool
   enabled  [Field]  bool
