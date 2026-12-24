@@ -129,6 +129,13 @@ pub static D3: EngineSchema = EngineSchema {
                 field("visible", "bool", "true", "Whether it is drawn."),
                 field("lod_bias", "float", "0", "In powers of two: 1 allows twice the error, -1 half of it."),
                 field("tint", "color", "0xffffff", "Multiplied into the color of its materials."),
+                choice(
+                    "wind",
+                    &["none", "grass", "bush", "tree"],
+                    "none",
+                    "How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the `wind_strength` of WorldEnvironment3D is 0.",
+                ),
+                field("sway", "float", "1", "How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far."),
             ],
         },
         Component {
@@ -331,7 +338,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("white_tint", "float", "0", "How much greener that light is, from -1 to 1."),
                 choice("tonemap", &["none", "aces", "agx"], "aces", ""),
                 field("bloom", "bool", "true", "Whether bright things glow."),
-                field("bloom_intensity", "float", "0.25", "How strong that glow is."),
+                field("bloom_intensity", "float", "0.3", "How strong that glow is."),
                 field("bloom_threshold", "float", "1", "How bright something has to be to glow."),
                 field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings."),
                 field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to the renderer's settings."),

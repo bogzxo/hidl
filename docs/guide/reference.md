@@ -626,6 +626,8 @@ A mesh from a `.glb`, `.gltf` or `.obj`.
 | `visible` | bool | `true` | Whether it is drawn. |
 | `lod_bias` | float | `0` | In powers of two: 1 allows twice the error, -1 half of it. |
 | `tint` | color | `0xffffff` | Multiplied into the color of its materials. |
+| `wind` | none, grass, bush, tree | `none` | How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the `wind_strength` of WorldEnvironment3D is 0. |
+| `sway` | float | `1` | How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far. |
 
 ### `Animator3D`
 
@@ -769,7 +771,7 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `white_tint` | float | `0` | How much greener that light is, from -1 to 1. |
 | `tonemap` | none, aces, agx | `aces` |  |
 | `bloom` | bool | `true` | Whether bright things glow. |
-| `bloom_intensity` | float | `0.25` | How strong that glow is. |
+| `bloom_intensity` | float | `0.3` | How strong that glow is. |
 | `bloom_threshold` | float | `1` | How bright something has to be to glow. |
 | `detail_error` | float | `0` | How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings. |
 | `triangle_budget` | int | `0` | The triangles to draw at most. 0 leaves it to the renderer's settings. |
