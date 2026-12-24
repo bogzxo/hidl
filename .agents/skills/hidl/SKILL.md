@@ -387,7 +387,8 @@ nothing is wrong
 - In 2D one unit is a pixel, and y goes up. A `CharacterBody2D` walks by its `velocity` and falls by the `gravity` in
   the `settings` of the scene.
 - In 3D (`scene 3d`, `prefab 3d`) one unit is a metre, an entity looks along its -Z, `at` is a `vec3`, and `rotation`
-  is a `vec3` of pitch, yaw and roll in degrees. For one angle set `me.transform.orientation =
+  is a `vec3` of pitch, yaw and roll, three plain numbers of degrees. In 2D it is one angle, and every other angle has
+  its unit too, `fov: 60deg`. For one angle in 3D set `me.transform.orientation =
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A
   `CharacterBody3D` falls only as fast as the script says.
 - **Publish…** in Hex makes the finished game.

@@ -77,7 +77,8 @@ Ring
 - **A component** is written as its type, a name of your own and its values.
   Scripts reach it by that name, so an entity can have two of a type.
 - **Values** are plain ones: numbers, texts, `true`, `(1, 2)`, `[a, b]`, colours
-  such as `0xff8800`. A name from a fixed set, a layer, a tag and an action stand
+  such as `0xff8800`. An angle and a duration have their unit, `rotation: 90deg`
+  and `wait: 0.5s`, and a number alone is T010 there. A name from a fixed set, a layer, a tag and an action stand
   without quotes. What isn't written has its default.
 - **`entity Ada : prefabs.guest`** is everything the prefab has, with changes.
   `purse.coins` changes a value of a component, `Hand.at` one of an entity inside
@@ -484,10 +485,12 @@ has the code, the place and the reason.
 One unit is a metre, y goes up, and an entity looks along its -Z. In 2D y goes up
 as well, and `viewport` of the camera says how many units are in the picture.
 
-`me.rotation` is one angle in 2D. In 3D it is a `vec3` with pitch, yaw and roll as
-numbers of degrees, and so is `euler` of a `quat`. An angle goes into
-`me.transform.orientation` there, as in
-`quat.axis_angle(vec3(0, 1, 0), atan2(way.x, way.z))`.
+`me.rotation` is one angle in 2D, `90deg`. In 3D it is a `vec3` with pitch, yaw and
+roll as plain numbers of degrees, in scripts and in documents, and so is `euler`
+of a `quat`. An angle goes into `me.transform.orientation` there, as in
+`quat.axis_angle(vec3(0, 1, 0), atan2(way.x, way.z))`. All other angles have their
+unit, such as `fov: 60deg` of a camera. Only `min`, `max` and `motor_speed` of a
+`Joint3D` have none, because they are degrees for a hinge and metres for a slider.
 `me.transform` has `forward`, `right` and `up` there. `size` is a value of an
 entity only in 2D.
 

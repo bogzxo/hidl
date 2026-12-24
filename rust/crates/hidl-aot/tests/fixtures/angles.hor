@@ -19,6 +19,7 @@ func turned(which: int, y: f64, x: f32): angle {
   if (which == 14) { return move_toward(turn, other, 1deg); }
   if (which == 15) { return lerp(turn, other, x); }
   if (which == 16) { return ceil(turn); }
+  if (which == 17) { return turn % other; }
   floor(turn)
 }
 func number(which: int, y: f64, x: f32): f64 {

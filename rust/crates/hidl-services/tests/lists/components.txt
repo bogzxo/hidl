@@ -143,8 +143,8 @@ Light2D
   offset  [Field]  vec2
   radius  [Field]  float
   intensity  [Field]  float
-  direction  [Field]  float
-  aperture  [Field]  float
+  direction  [Field]  angle
+  aperture  [Field]  angle
   cone_softness  [Field]  float
   reach  [Field]  float
   height  [Field]  float
@@ -163,7 +163,7 @@ ParticleEmitter2D
   rate  [Field]  float
   lifetime  [Field]  float
   speed  [Field]  float
-  spread  [Field]  float
+  spread  [Field]  angle
   direction  [Field]  vec2
   gravity  [Field]  vec2
   particle_size  [Field]  float
@@ -275,7 +275,7 @@ PrototypeBlock3D
   opening_right  [Field]  vec4
   opening_floor  [Field]  vec4
   opening_ceiling  [Field]  vec4
-  angle  [Field]  float
+  angle  [Field]
   radius  [Field]  float
   csg  [Field]  choice
   enabled  [Field]  bool
@@ -332,7 +332,7 @@ GroundLayer3D
 DirectionalLight3D
   color  [Field]
   illuminance  [Field]  float
-  angular_size  [Field]  float
+  angular_size  [Field]  angle
   cast_shadows  [Field]  bool
   enabled  [Field]  bool
 
@@ -350,8 +350,8 @@ SpotLight3D
   range  [Field]  float
   source_radius  [Field]  float
   cast_shadows  [Field]  bool
-  inner_angle  [Field]  float
-  outer_angle  [Field]  float
+  inner_angle  [Field]  angle
+  outer_angle  [Field]  angle
   enabled  [Field]  bool
 
 WorldEnvironment3D
@@ -380,7 +380,7 @@ WorldEnvironment3D
   triangle_budget  [Field]  int
   detail_distance  [Field]  float
   wind_strength  [Field]  float
-  wind_direction  [Field]  float
+  wind_direction  [Field]  angle
   quality  [Field]  choice
   ambient_occlusion  [Field]  bool
   antialiasing  [Field]  bool
@@ -404,7 +404,7 @@ LightProbeVolume3D
 GrassField3D
   size  [Field]  vec3
   spacing  [Field]  float
-  slope_limit  [Field]  float
+  slope_limit  [Field]  angle
   layer  [Field]  layers
   grows_on  [Field]  choice
   density  [Field]  float
@@ -419,7 +419,7 @@ GrassField3D
   enabled  [Field]  bool
 
 Camera3D
-  fov  [Field]  float
+  fov  [Field]  angle
   near  [Field]  float
   active  [Field]  bool
   projection  [Field]  choice
@@ -464,7 +464,7 @@ RigidBody3D
   enabled  [Field]  bool
 
 CharacterBody3D
-  slope_limit  [Field]  float
+  slope_limit  [Field]  angle
   step_height  [Field]  float
   snap_distance  [Field]  float
   skin  [Field]  float
@@ -496,7 +496,7 @@ AudioSource3D
   max_distance  [Field]  float
   rolloff  [Field]  choice
   fade_in  [Field]  float
-  cone_angle  [Field]  float
+  cone_angle  [Field]  angle
   enabled  [Field]  bool
 
 AudioListener3D

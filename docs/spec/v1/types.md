@@ -669,7 +669,7 @@ error[V007]: json.parse: [1].name should be a text and is 4
   `250ms` and `1.5s`, **frames** `6fr`. Those of one kind can be added and
   compared, others not (T004). All can be multiplied and divided by a number, and
   one divided by another gives the number of times it goes into it: `3s / 500ms`
-  is `6.0`. `max`, `abs`,
+  is `6.0`. `%` gives what is left after that: `750deg % 360deg` is `30deg`. `max`, `abs`,
   `clamp`, `round` and the others that give back one of their values, or one
   between them, keep the unit of the first.
 - **Angles** always have their unit. A plain number where an angle is wanted is
@@ -691,6 +691,7 @@ let place: vec2 = (3, 4);
 func main() {
     println(turn);
     println(steps);
+    println(750deg % 360deg);
     println(atan2(1.0, 1.0));
     println(pause);
     println(longest);
@@ -701,6 +702,7 @@ func main() {
 ```text
 90deg
 6
+30deg
 45deg
 1250ms
 2000ms

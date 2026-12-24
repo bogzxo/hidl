@@ -23,7 +23,7 @@ entity Hero: prefabs.player {
   Hat  [Reference]  Entity
   at  [Field]  (0, 0)
   size  [Field]  (1, 1)
-  rotation  [Field]  0
+  rotation  [Field]  0deg
   scale  [Field]  (1, 1)
   origin  [Field]  center
   z_offset  [Field]  0
@@ -58,7 +58,7 @@ entity Hero: prefabs.player {
 an entity in 2d
   at  [Field]  (0, 0)
   size  [Field]  (1, 1)
-  rotation  [Field]  0
+  rotation  [Field]  0deg
   scale  [Field]  (1, 1)
   origin  [Field]  center
   z_offset  [Field]  0

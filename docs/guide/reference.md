@@ -74,7 +74,7 @@ The entity this behaviour is on.
 | --- | --- | --- |
 | `at` | vec2 | Where it is, relative to its parent. Y goes up. |
 | `world_position` | vec2 | Where it is in the world. |
-| `rotation` | angle | In degrees, counter-clockwise. |
+| `rotation` | angle | Counter-clockwise, such as `90deg`. |
 | `scale` | vec2 | Makes it and everything below it bigger or smaller. |
 | `enabled` | bool | Whether it and everything below it takes part in the game. |
 | `name` | text | What the document calls it. |
@@ -143,7 +143,7 @@ How the scene is lit and drawn, its `RenderPipeline2D`.
 | | Type | |
 | --- | --- | --- |
 | `at` | vec2 | Where it is, relative to its parent. Y goes up. |
-| `rotation` | angle | In degrees, counter-clockwise. |
+| `rotation` | angle | Counter-clockwise, such as `90deg`. |
 | `scale` | vec2 | Makes it and everything below it bigger or smaller. |
 
 ### `Hit2D`
@@ -326,7 +326,7 @@ What the player sees.
 | `at` | vec2 | `(0, 0)` | The middle of the picture in the world. Without it the camera starts at its entity. |
 | `offset` | vec2 | `(0, 0)` | How far it stays away from what it follows. |
 | `zoom` | float | `1` | Part of the view that is shown. `0.5` shows half of it, twice as big. |
-| `rotation` | angle | `0` | In degrees, counter-clockwise. |
+| `rotation` | angle | `0deg` | Counter-clockwise, such as `90deg`. |
 | `viewport` | vec2 | `(1280, 720)` | How much of the world is in the picture at a zoom of 1, in units. |
 | `world_bounds` | vec4 | `(0, 0, 0, 0)` | x, y, width and height of the part of the world it never leaves. `(0, 0, 0, 0)` is no limit. |
 | `pixel_snap` | float | `0` | Rounds the position to steps of this many units. `0` is off. |
@@ -370,8 +370,8 @@ A lamp.
 | `offset` | vec2 | `(0, 0)` | Where the lamp is, seen from the entity. |
 | `radius` | float | `128` | How far it shines, in units. |
 | `intensity` | float | `1` | How bright it is. |
-| `direction` | float | `-90` | Where a spot or a sun shines, in degrees. `0` is to the right and `-90` down. |
-| `aperture` | float | `90` | How wide the cone of a spot is, in degrees. |
+| `direction` | angle | `-90deg` | Where a spot or a sun shines. `0deg` is to the right and `-90deg` down. |
+| `aperture` | angle | `90deg` | How wide the cone of a spot is. |
 | `cone_softness` | float | `0.5` | How much of the edge of the cone fades, from `0` to `1`. |
 | `reach` | float | `400` | How long the shadows of a sun are at most, in units. |
 | `height` | float | `48` | How high it hangs over the picture. Low lamps bring out a normal map. |
@@ -396,7 +396,7 @@ Sparks, smoke, rain: many small things that are born here and fade.
 | `rate` | float | `0` | How many are born in a second. With `0` it only makes the bursts a script asks for. |
 | `lifetime` | float | `2.5` | How many seconds each lives. |
 | `speed` | float | `32` | In units a second. |
-| `spread` | float | `360` | How wide they spread around `direction`, in degrees. `360` is all around. |
+| `spread` | angle | `360deg` | How wide they spread around `direction`. `360deg` is all around. |
 | `direction` | vec2 | `(0, 1)` | Where they fly. |
 | `gravity` | vec2 | `(0, 0)` | What pulls them, in units a second in every second. |
 | `particle_size` | float | `1` | Half the width of each, in units. |
@@ -504,7 +504,7 @@ The pose of the entity. The same can be written right into the entity.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `at` | vec2 | `(0, 0)` | Where it is, relative to its parent. Y goes up. |
-| `rotation` | angle | `0` | In degrees, counter-clockwise. |
+| `rotation` | angle | `0deg` | Counter-clockwise, such as `90deg`. |
 | `scale` | vec2 | `(1, 1)` | Makes it and everything below it bigger or smaller. |
 | `size` | vec2 | `(1, 1)` | Width and height. |
 | `z_offset` | float | `0` | What is drawn first of two in one layer, without moving it. |
@@ -520,7 +520,7 @@ The entity this behaviour is on.
 | --- | --- | --- |
 | `at` | vec3 | Where it is, relative to its parent. Short for `transform.at`. |
 | `world_position` | vec3 | Where it is in the world. |
-| `rotation` | vec3 | Pitch, yaw and roll in degrees. Short for `transform.rotation`. |
+| `rotation` | vec3 | Three numbers: pitch, yaw and roll in degrees. Short for `transform.rotation`. To turn it by an angle, use `transform.orientation`. |
 | `scale` | vec3 | Short for `transform.scale`. |
 | `transform` | Transform3D | Its pose, relative to its parent. |
 | `pose` | Pose3D | The pose under the names that 2D scripts use. |
@@ -610,8 +610,8 @@ How the scene is rendered.
 | | Type | |
 | --- | --- | --- |
 | `at` | vec3 | Where it is, relative to its parent. |
-| `rotation` | vec3 | Pitch, yaw and roll in degrees. |
-| `orientation` | quat | The same rotation as a quaternion. |
+| `rotation` | vec3 | Three numbers: pitch, yaw and roll in degrees. To turn it by an angle, use `orientation`. |
+| `orientation` | quat | The same rotation as a quaternion, which angles go into, as in `quat.axis_angle(vec3(0, 1, 0), 90deg)`. |
 | `scale` | vec3 |  |
 | `forward` | vec3 | Only to read. Its -Z, of length 1. |
 | `right` | vec3 | Only to read. Its X, of length 1. |
@@ -718,7 +718,7 @@ A block of the prototype kit. A shape ignores the fields it has no use for.
 | `opening_right` | vec4 | `(0, 0, 0, 0)` | In its right wall. |
 | `opening_floor` | vec4 | `(0, 0, 0, 0)` | In its floor. x counts from the middle, and y from the front wall to the back. |
 | `opening_ceiling` | vec4 | `(0, 0, 0, 0)` | In its ceiling, measured as in the floor. |
-| `angle` | float | `90` | How far curved stairs turn, in degrees. |
+| `angle` | angle | `90deg` | How far curved stairs turn. |
 | `radius` | float | `1` | Inner radius of curved stairs. |
 | `csg` | none, subtract, union | `none` | What it does to the blocks it overlaps. |
 
@@ -795,7 +795,7 @@ Shines along the entity's -Z, like the sun.
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `color` | color | `0xffffff` | The color of its light. |
 | `illuminance` | float | `90000` | Lux. |
-| `angular_size` | float | `0.53` | How large it looks in the sky, in degrees, which softens its shadows. |
+| `angular_size` | angle | `0.53deg` | How large it looks in the sky, which softens its shadows. |
 | `cast_shadows` | bool | `true` | Whether it casts shadows. |
 
 ### `OmniLight3D`
@@ -823,8 +823,8 @@ Shines in a cone along the entity's -Z.
 | `range` | float | `10` | Metres its light reaches. |
 | `source_radius` | float | `0.05` | Metres. A larger lamp has softer shadows and a larger highlight. What glows within 30 cm of it counts as its shade and lights nothing itself. |
 | `cast_shadows` | bool | `false` | Whether it casts shadows. |
-| `inner_angle` | float | `20` | Degrees from the axis to where the light starts to fall off. |
-| `outer_angle` | float | `35` | Degrees from the axis to where it ends. |
+| `inner_angle` | angle | `20deg` | The angle from the axis to where the light starts to fall off. |
+| `outer_angle` | angle | `35deg` | The angle from the axis to where it ends. |
 
 ### `WorldEnvironment3D`
 
@@ -858,7 +858,7 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `triangle_budget` | int | `0` | The triangles to draw at most. 0 leaves it to the renderer's settings. |
 | `detail_distance` | float | `0` | Metres from which on meshes get coarser with the distance. 0 leaves it to the renderer's settings. |
 | `wind_strength` | float | `0` | How strong the wind is that plants sway in, from 0 for none to 1 for a storm. |
-| `wind_direction` | float | `0` | Where the wind blows to, in degrees around the y axis. 0 is along x, 90 along z. |
+| `wind_direction` | angle | `0deg` | Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z. |
 | `quality` | auto, performance, balanced, quality, cinematic | `auto` | How much of the graphics card the scene may use. `pipeline3d.set_preset` goes before it, and `auto` leaves it to the engine. |
 | `ambient_occlusion` | bool | `true` | Whether corners and gaps are darker. |
 | `antialiasing` | bool | `true` | Whether edges are smoothed. |
@@ -897,7 +897,7 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `size` | vec3 | `(20, 10, 20)` | Size of the box around the entity. The ground is looked for from its top to its bottom. |
 | `spacing` | float | `0.5` | Metres between the places where the ground is looked for. |
-| `slope_limit` | float | `40` | Nothing grows on ground that is steeper, in degrees. |
+| `slope_limit` | angle | `40deg` | Nothing grows on ground that is steeper. |
 | `layer` | layers | `all` | The layers of the colliders it grows on. |
 | `grows_on` | any, base, red, green, blue | `any` | The layer of a `Ground3D` it grows on, thinner where another one begins. With `any` it grows on all ground, also on what has no layers. |
 | `density` | float | `1` | How much there is where nothing was painted, from 0 to 1. |
@@ -917,7 +917,7 @@ Looks along the entity's -Z.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `fov` | float | `70` | Vertical, in degrees, for a perspective camera. |
+| `fov` | angle | `70deg` | Vertical, for a perspective camera. |
 | `near` | float | `0.05` | Metres. What is closer is not drawn. |
 | `active` | bool | `true` | Whether the game is seen through it. |
 | `projection` | perspective, orthographic | `perspective` |  |
@@ -948,9 +948,9 @@ Holds the body beside it to another one, or to the world, as the two stand in th
 | `anchor` | vec3 | `(0, 0, 0)` | Where the joint is, seen from its own entity. |
 | `axis` | vec3 | `(0, 1, 0)` | What a hinge turns about and a slider goes along. |
 | `limited` | bool | `false` | Stops at min and max. |
-| `min` | float | `-90` | Degrees of a hinge, metres of a slider, from where it stood at first. |
-| `max` | float | `90` | The other end, measured the same way. |
-| `motor_speed` | float | `0` | Degrees or metres a second. |
+| `min` | float | `-90` | A plain number from where it stood at first: degrees for a hinge, metres for a slider. |
+| `max` | float | `90` | The other end, in the same unit: degrees for a hinge, metres for a slider. |
+| `motor_speed` | float | `0` | A plain number: degrees a second for a hinge, metres a second for a slider. |
 | `motor_force` | float | `0` | The most the motor pushes with. Without any there is no motor. |
 | `spring` | float | `0` | How strongly it goes back to where it stood at first. |
 | `damping` | float | `0` | How strongly that is slowed down. |
@@ -983,7 +983,7 @@ Walks: slopes, steps, platforms and walls.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `slope_limit` | float | `46` | The steepest floor it can stand on, in degrees. |
+| `slope_limit` | angle | `46deg` | The steepest floor it can stand on. |
 | `step_height` | float | `0.35` | Metres. The highest step it walks up without a jump. |
 | `snap_distance` | float | `0.25` | Metres. How far below its feet the floor may be for it to stay on it, on stairs and slopes. |
 | `skin` | float | `0.02` | Metres of room it keeps to what it runs into. |
@@ -1031,7 +1031,7 @@ A sound with a place.
 | `max_distance` | float | `40` | Silent from here on. |
 | `rolloff` | linear, logarithmic | `linear` | How it fades between min_distance and max_distance. |
 | `fade_in` | float | `0` | Seconds a started sound takes to come up from silence. |
-| `cone_angle` | float | `360` | Whole angle of the cone along -Z it is heard in, in degrees. |
+| `cone_angle` | angle | `360deg` | Whole angle of the cone along -Z it is heard in. |
 | `play()` |  | | Starts the sound. |
 | `stop()` |  | | Stops the sound. |
 

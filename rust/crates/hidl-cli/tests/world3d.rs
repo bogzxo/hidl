@@ -126,6 +126,10 @@ fn misspelled_3d_member_is_an_error() {
     check(", this.stand_height - this.crouch_height, world)", ")", &["T010", "'distance'"]);
     check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
     check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
+    check("this.show_view();", "me.body.slope_limit = 50;", &["T010", "'slope_limit' is an angle", "Write `50deg`"]);
+    check("this.show_view();", "if (me.body.slope_limit > 50) this.show_view();", &["T010", "Write `50deg`"]);
+    project.accepts(SCRIPT, "this.show_view();", "me.body.slope_limit = 50deg;");
+    check("this.show_view();", "me.rotation = atan2(1, 2);", &["T010", "`transform.orientation = "]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
     check("this.show_view();", "pipeline3d.gi = probe;", &["T010", "Did you mean 'probes'"]);
     project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = probes;");
@@ -138,7 +142,11 @@ fn misspelled_3d_member_is_an_error() {
 fn documents_are_checked() {
     let project = Project::new("documents");
     let check = |old, new, parts: &[&str]| project.refuses(PREFAB, old, new, parts);
-    check("slope_limit: 46", "slope_limt: 46", &["T003", "Did you mean 'slope_limit'"]);
+    check("slope_limit: 46deg", "slope_limt: 46deg", &["T003", "Did you mean 'slope_limit'"]);
+    check("slope_limit: 46deg", "slope_limit: 46", &["T010", "'slope_limit' is an angle", "Write `46deg`"]);
+    check("slope_limit: 46deg", "slope_limit: 46s", &["T010", "this is a duration"]);
+    check("slope_limit: 46deg", "slope_limit: true", &["T010", "such as `90deg`"]);
+    check("walk_speed: 4.5", "walk_speed: 4.5deg", &["T010", "'walk_speed' is a number, and this is an angle"]);
     check("walk_speed: 4.5", "walk_sped: 4.5", &["T003", "Did you mean 'walk_speed'"]);
     check("Camera3D camera", "Camra3D camera", &["R001", "Did you mean 'Camera3D'"]);
     check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "Did you mean 'third_person'"]);
@@ -239,7 +247,7 @@ fn completes_and_hovers_3d_members() {
     assert!(raycast.candidate.documentation.is_some());
     let mut prefab =
         |old, new, expected: &[&str], absent: &[&str]| complete(&mut analysis, PREFAB, old, new, expected, absent);
-    prefab("slope_limit: 46", "|", &["slope_limit", "skin"], &["length", "on_floor", "push_force"]);
+    prefab("slope_limit: 46deg", "|", &["slope_limit", "skin"], &["length", "on_floor", "push_force"]);
     prefab("shape: capsule", "shape: |", &["capsule", "box", "mesh"], &["radius"]);
     prefab("camera_mode: third_person", "camera_mode: |", &["third_person", "first_person"], &[]);
 
@@ -302,7 +310,7 @@ fn a_name_that_several_entities_have_is_refused_with_the_ways_to_them() {
 
 entity Guard {
     Guard guard {},
-    entity Left { entity Hat { Camera3D eye { fov: 40 } } },
+    entity Left { entity Hat { Camera3D eye { fov: 40deg } } },
     entity Right { entity Hat {}, entity Belt { entity Gem {} } },
 }
 "#;
@@ -311,7 +319,7 @@ entity Guard {
 behaviour Guard for prefabs.guard {
     on ready {
         nodes.Gem.enabled = false;
-        me.Left.Hat.eye.fov = 50;
+        me.Left.Hat.eye.fov = 50deg;
         nodes.Right.Hat.enabled = false;
     }
 }

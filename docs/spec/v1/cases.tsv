@@ -16,6 +16,7 @@ types.md	Literals that depend on their place	angle_plain	script	check	T010	90	sa
 types.md	Literals that depend on their place	angle_counted	script	check	T010	n@62	says=Multiply it by `1deg`	func turned(n: float): quat => quat.axis_angle(vec3(0, 1, 0), n);
 types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide it by `1deg`	let x: f32 = atan2(1.0, 2.0);
 types.md	Literals that depend on their place	unit_by_unit	script	pass	-	-	angles=float:4|times=float:6|frames=float:1.5|lengths=float:2.5	let angles = 90deg / 22.5deg; let times = 3s / 500ms; let frames = 6fr / 4fr; let lengths = 10px / 4px;
+types.md	Literals that depend on their place	unit_rest	script	pass	-	-	turn=deg:30|back=deg:-90|time=bool:true|frames=frames:1	let turn = 750deg % 360deg; let back = -90deg % 360deg; let time = 1250ms % 500ms == 250ms; let frames = 7fr % 3fr;
 types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says=Invalid segment '0'	@
 types.md	Making values	moves	strict	pass	-	-	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
 types.md	Making values	settings	script	pass	-	-	effective.contrast=int:3|effective.owner=text:dev	@

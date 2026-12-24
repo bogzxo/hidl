@@ -147,7 +147,7 @@ impl Vm {
                     return math::binary(op, &Value::F64(*x as f64), &Value::F64(*y as f64), 0);
                 }
                 (Value::Frames(x), Value::Frames(y))
-                    if op.comparison() || matches!(op, Add | Sub) =>
+                    if op.comparison() || matches!(op, Add | Sub | Rem) =>
                 {
                     (*x, *y)
                 }
@@ -162,7 +162,7 @@ impl Vm {
         }
         let u = left.or(right).ok_or(Reason::Invalid)?;
         let (x, y) = match (left, right) {
-            (Some(l), Some(r)) if op.comparison() || matches!(op, Add | Sub | Div) => {
+            (Some(l), Some(r)) if op.comparison() || matches!(op, Add | Sub | Div | Rem) => {
                 let target = if (op.comparison() || op == Div) && l != r {
                     if l.time() { Unit::Ms } else { Unit::Px }
                 } else {

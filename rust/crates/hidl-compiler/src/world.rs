@@ -219,7 +219,7 @@ const ORIGINS: Values =
 const POSE_2D: &[(&str, &str, Values)] = &[
     ("at", "vec2", &[]),
     ("size", "vec2", &[]),
-    ("rotation", "float", &[]),
+    ("rotation", "angle", &[]),
     ("scale", "vec2", &[]),
     ("origin", "choice", ORIGINS),
     ("z_offset", "float", &[]),
@@ -503,7 +503,7 @@ impl Checker<'_> {
             match node.kind {
                 N::Name | N::Literal => true,
                 N::Tuple | N::List | N::Group | N::Member | N::Argument => all(&node.children),
-                N::Unary => kind(ast, node.children[0]) == "a number" && text(id).starts_with('-'),
+                N::Unary => is_number(kind(ast, node.children[0])) && text(id).starts_with('-'),
                 N::Object | N::Body => all(&node.children),
                 N::Property => node.children.last().is_some_and(|&value| plain(ast, value)),
                 _ => false,
@@ -644,7 +644,7 @@ impl Checker<'_> {
         let ty = ty.trim_end_matches('?');
         let found = match node.kind {
             N::Name | N::Literal | N::Tuple | N::List => kind(ast, id),
-            N::Unary => "a number",
+            N::Unary => kind(ast, node.children[0]),
             N::Group => "a vector",
             N::Member => "text",
             N::Object => "an object",
@@ -657,7 +657,28 @@ impl Checker<'_> {
         let list = matches!(found, "a vector" | "a list");
         let hex = ast.tokens_in(node.span).first().is_some_and(|t| t.kind == TokenKind::Hex);
         let wanted = match ty {
-            "float" | "angle" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" if found != "a number" => "a number",
+            "angle" | "duration" | "frames" if is_number(found) => {
+                let (what, unit) = match ty {
+                    "angle" => ("an angle", "deg"),
+                    "duration" => ("a duration", "s"),
+                    _ => ("a number of frames", "fr"),
+                };
+                if what == found {
+                    return;
+                }
+                let help = match (found, node.span.text(ast.source())) {
+                    ("a number", Some(number)) if !hex => format!(" Write `{number}{unit}`."),
+                    _ => String::new(),
+                };
+                let message = format!("'{name}' is {what}, and this is {found}.{help}");
+                return self.error(node.span, "T010", message);
+            }
+            "angle" => "an angle such as `90deg`",
+            "duration" => "a duration such as `0.5s`",
+            "frames" => "a number of frames such as `4fr`",
+            "length" if matches!(found, "a number" | "a length") => return,
+            "length" => "a length such as `8px`",
+            "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" if found != "a number" => "a number",
             "bool" if found != "a boolean" => "true or false",
             "text" | "tag" | "asset" if found != "text" => "text",
             "vec2" if !list || entries != 2 => "two numbers like (1, 2)",
@@ -744,15 +765,29 @@ impl Checker<'_> {
 }
 
 /// What a value of a document is, in the words Horizon has for it.
+/// Whether a [`kind`] is written with digits.
+fn is_number(kind: &str) -> bool {
+    matches!(kind, "a number" | "an angle" | "a duration" | "a number of frames" | "a length")
+}
+
 fn kind(ast: &Ast, id: NodeId) -> &'static str {
     let node = &ast.nodes[id];
     match node.kind {
         N::Tuple => "a vector",
         N::List => "a list",
         N::Name => "text",
+        N::Unary => kind(ast, node.children[0]),
         _ => match ast.tokens_in(node.span).first().map(|t| t.kind) {
             Some(TokenKind::String) => "text",
             Some(TokenKind::Decimal | TokenKind::Hex | TokenKind::Real) => "a number",
+            Some(TokenKind::Measure) => match node.span.text(ast.source()).unwrap_or("").trim_start_matches(|c: char| {
+                c.is_ascii_digit() || matches!(c, '-' | '.' | '_' | '+')
+            }) {
+                "deg" => "an angle",
+                "s" | "ms" => "a duration",
+                "fr" => "a number of frames",
+                _ => "a length",
+            },
             _ => match node.span.text(ast.source()) {
                 Some("true" | "false") => "a boolean",
                 Some("null") => "null",
