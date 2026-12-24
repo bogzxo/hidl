@@ -229,6 +229,7 @@ CanvasLayer
   layout  [Field]  asset
   order  [Field]  int
   visible  [Field]  bool
+  menu  [Field]  bool
   enabled  [Field]  bool
 
 Transform2D
