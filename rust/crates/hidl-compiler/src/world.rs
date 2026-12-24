@@ -4,7 +4,7 @@ use crate::gameplay::{
     schema::{self, D2, D3, EngineSchema},
     type_of, unknown_name,
 };
-use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind, spoken};
+use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, spoken};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,13 +292,34 @@ pub fn file_of(asset: &str) -> &str {
     hashes.find(|at| is_model(&asset[..*at])).map_or(asset, |at| &asset[..at])
 }
 
-/// Checks `@range`, `@color` and `@asset(kind)` on parameters and fields: that the default is in the range, the type, the
-/// kind, and that the default names a file `exists` knows.
+/// Whether something can have annotations that say more of its value.
+fn is_declared(kind: N) -> bool {
+    matches!(kind, N::Parameter | N::Field | N::Let | N::Var | N::Const)
+}
+
+/// Checks that what has a `@range` begins in it. That needs to know nothing of a project.
+pub fn check_ranges(ast: &Ast) -> Vec<Finding> {
+    let number = |id: NodeId| ast.nodes[id].span.text(ast.source())?.replace('_', "").parse::<f64>().ok();
+    let outside = |(id, node): (NodeId, &Node)| {
+        let range = annotation(ast, id, "range").filter(|_| is_declared(node.kind))?;
+        let ends: Vec<f64> = ast.nodes[range].children.iter().filter_map(|&end| number(end)).collect();
+        let [low, high] = ends[..] else { return None };
+        let default = *node.children.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation))?;
+        let value = number(default).filter(|value| *value < low || *value > high)?;
+        let name = node.name.and_then(|s| s.text(ast.source())).unwrap_or("");
+        let message = format!("'{name}' goes from {low} to {high}, and {value} is outside of that.");
+        Some(Finding { span: ast.nodes[default].span, code: "T010", message, suggestion: None })
+    };
+    ast.nodes.iter().enumerate().filter_map(outside).collect()
+}
+
+/// Checks `@color` and `@asset(kind)` on parameters and fields: the type, the kind, and that the default names a file
+/// `exists` knows.
 pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     let mut findings = Vec::new();
     let finding = |span, code, message| Finding { span, code, message, suggestion: None };
     for (id, node) in ast.nodes.iter().enumerate() {
-        if !matches!(node.kind, N::Parameter | N::Field | N::Let | N::Var | N::Const) {
+        if !is_declared(node.kind) {
             continue;
         }
         let name = node.name.and_then(|s| s.text(ast.source())).unwrap_or("");
@@ -308,17 +329,6 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
         {
             let message = format!("@color is for a vec3 or a vec4, and '{name}' is {ty}.");
             findings.push(finding(ast.nodes[color].span, "T010", message));
-        }
-        if let Some(range) = annotation(ast, id, "range") {
-            let number = |id: NodeId| ast.nodes[id].span.text(ast.source())?.replace('_', "").parse::<f64>().ok();
-            let ends: Vec<f64> = ast.nodes[range].children.iter().filter_map(|&end| number(end)).collect();
-            let default = node.children.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
-            if let ([low, high], Some(&default)) = (&ends[..], default)
-                && let Some(value) = number(default).filter(|value| value < low || value > high)
-            {
-                let message = format!("'{name}' goes from {low} to {high}, and {value} is outside of that.");
-                findings.push(finding(ast.nodes[default].span, "T010", message));
-            }
         }
         let Some(asset) = annotation(ast, id, "asset") else {
             continue;

@@ -1594,6 +1594,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
             }));
         }
     }
+    findings.extend(world::check_ranges(ast));
     if !in_3d {
         return findings;
     }

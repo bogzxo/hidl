@@ -33,6 +33,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
+        ("} } component Hop { @range(240, 620) speed: int = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
     ] {
         let (code, text) = check("refused", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
