@@ -829,12 +829,18 @@ impl Heap {
     /// those. `None` for what has no number, which nothing is told about. A
     /// restored heap tells nothing about what it was before.
     pub fn watch(&mut self, obj: Handle<Object>) -> Option<u64> {
-        let write = self.written(obj)?;
         let row = self.state.table.lookup(Kind::Object, obj.key).ok()?;
-        // Without copying a page that a snapshot shares.
-        if self.state.slabs.objects[row].data.4 & WATCHED == 0 {
-            self.state.slabs.objects[row].data.4 |= WATCHED;
+        let fields = &self.state.slabs.objects[row].data;
+        if fields.1.is_some() || fields.3 != OwnTag::NONE {
+            return None;
         }
+        let write = match fields.4 & !WATCHED {
+            0 => self.next_write(),
+            // Without copying a page that a snapshot shares.
+            write if fields.4 & WATCHED != 0 => return Some(write),
+            write => write,
+        };
+        self.state.slabs.objects[row].data.4 = write | WATCHED;
         Some(write)
     }
 
