@@ -86,6 +86,7 @@ pub struct TaskRecord {
     pub name: String,
     pub descriptor: Option<TaskDescriptor>,
     /// The program its function belongs to.
+    #[cfg(feature = "vm")]
     pub program: Option<Arc<hidl_compiler::bytecode::Program>>,
     pub owner: Option<u64>,
     pub cancel: Arc<AtomicBool>,
