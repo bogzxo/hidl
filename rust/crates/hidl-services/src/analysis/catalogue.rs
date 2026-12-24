@@ -142,7 +142,8 @@ impl Analysis {
                         }
                         idx.styles.insert(name.to_owned(), props);
                     }
-                    // What a behaviour `for scenes.cave` takes is what can go along in `change_scene(scenes.cave, …)`.
+                    // What a behaviour `for scenes.cave` takes is what can go along in `change_scene(scenes.cave, …)`,
+                    // and what one `for prefabs.bolt` takes in `spawn(prefabs.bolt, …)`.
                     N::Function | N::Class => {
                         let target = n
                             .children
@@ -153,7 +154,9 @@ impl Analysis {
                                 .span
                                 .text(src)
                         });
-                        let target = target.filter(|target| target.starts_with("scenes."));
+                        let target = target.filter(|target| {
+                            target.starts_with("scenes.") || target.starts_with("prefabs.")
+                        });
                         if n.kind == N::Class && target.is_none() {
                             continue;
                         }
@@ -707,6 +710,16 @@ impl Analysis {
                     c.catalogue_id = Some("IS13");
                     out.push(c);
                 }
+                if callee.starts_with("prefabs.") && !used.contains("at") {
+                    let mut c = Candidate::new("at:");
+                    c.kind = CompletionKind::Variable;
+                    c.insert_text = Some("at: ${1:me.at}".into());
+                    c.snippet = true;
+                    c.detail = Some("place".into());
+                    c.documentation = Some("Where the copy begins.".into());
+                    c.catalogue_id = Some("IS13");
+                    out.push(c);
+                }
                 if let Some(params) = ws_index.functions.get(callee) {
                     for (pname, pty, default) in params {
                         if used.contains(pname) {
@@ -1215,16 +1228,20 @@ fn detect_call_arg_context(trimmed: &str) -> Option<(String, BTreeSet<String>)> 
     Some((callee, used))
 }
 
-/// The scene in `change_scene(scenes.cave, …)`, behind which stand the parameters of a behaviour of that scene.
-/// `inside` is what is written behind the bracket. A scene that isn't named there is `scenes.`.
+/// The scene in `change_scene(scenes.cave, …)` and the prefab in `spawn(prefabs.bolt, …)`, behind which stand the
+/// parameters of the behaviours that are written `for` it. `inside` is what is written behind the bracket. One that
+/// isn't named there is `scenes.` or `prefabs.`.
 pub(super) fn scene_given<'a>(callee: &str, inside: &'a str) -> Option<&'a str> {
-    let (scene, _) = inside
-        .split_once(',')
-        .filter(|_| callee == "change_scene")?;
+    let root = match callee {
+        "change_scene" => "scenes.",
+        "spawn" => "prefabs.",
+        _ => return None,
+    };
+    let (target, _) = inside.split_once(',')?;
     Some(
-        Some(scene.trim())
-            .filter(|scene| scene.starts_with("scenes."))
-            .unwrap_or("scenes."),
+        Some(target.trim())
+            .filter(|target| target.starts_with(root))
+            .unwrap_or(root),
     )
 }
 

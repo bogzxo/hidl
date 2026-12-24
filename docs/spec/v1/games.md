@@ -110,8 +110,8 @@ object of it.
   a fixed set of them, and another name is an error.
 - **`for prefabs.guest`** behind the head says where it is meant to be. Then the
   checker knows all that is on that entity. W001 tells you if it is nowhere.
-  `for scenes.cave` says the same of a scene, and its parameters are what
-  [`change_scene`](#from-scene-to-scene) can bring along.
+  Its parameters are what `spawn` can bring along. `for scenes.cave` says the same
+  of a scene, with what [`change_scene`](#from-scene-to-scene) can bring along.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
   Without it the entity isn't right (W002).
 
@@ -244,7 +244,14 @@ leaf gone
 **`spawn(prefabs.leaf, at: place)`** puts a copy of a prefab at the top of the
 scene, at the end of the tick. It gives nothing back, as nothing is there yet, and
 `let leaf = spawn(…)` is an error (T010).
-What the copy has to know it finds out in its `on ready`. **`destroy(entity)`**
+What the copy has to know goes along: in `spawn(prefabs.leaf, at: place, way: up)`
+`way` is a parameter of a behaviour that is written `for prefabs.leaf`. Names and
+types are checked as in a call (T010), and so is a parameter that has a value
+neither here nor in the prefab nor in the behaviour. The value counts before that of
+the prefab. If the prefab isn't named in the call, as in `spawn(all[i], at: place)`,
+no values can go along.
+
+**`destroy(entity)`**
 takes an entity and all inside it out at the end of the tick. Until then
 everything in it still works. A script may hold an entity that is gone. Its
 `enabled` is `false` then, and setting something there does nothing.

@@ -458,47 +458,78 @@ pub fn check_scenes<'a>(
     findings
 }
 
-/// The names in `change_scene(scenes.cave, door: "west")` that nothing in the scene takes. `takes` are the parameters
-/// of each behaviour `for` a scene. Their types are looked at when the script is compiled.
+/// What the behaviours of a scene or a prefab get from `change_scene` or `spawn`.
+#[derive(Default)]
+pub struct Taking<'a> {
+    /// The parameters of each behaviour that is written `for` it.
+    pub takes: Vec<&'a [String]>,
+    /// The parameters that have no value yet, and whose they are. The last says whether the call can give it.
+    pub needs: Vec<(String, String, bool)>,
+}
+
+/// The names in `change_scene(scenes.cave, door: "west")` and `spawn(prefabs.bolt, at: me.at, way: up)` that nothing
+/// there takes, and those that are missing. Their types are looked at when the script is compiled.
 pub fn check_values<'a>(
     ast: &Ast,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    takes: &dyn Fn(&str) -> Vec<&'a [String]>,
+    taking: &dyn Fn(&str, &str) -> Taking<'a>,
 ) -> Vec<Finding> {
     let mut findings = vec![];
     for call in ast.nodes.iter().filter(|node| node.kind == N::Call) {
-        let [callee, scene, given @ ..] = &call.children[..] else { continue };
+        let [callee, target, given @ ..] = &call.children[..] else { continue };
         let callee = ast.nodes[*callee].span;
-        if text(ast, Some(callee)) != Some("change_scene") || shadowed(callee.start).is_some() {
+        let (root, own) = match text(ast, Some(callee)) {
+            Some("change_scene") => ("scenes", "fade"),
+            Some("spawn") => ("prefabs", "at"),
+            _ => continue,
+        };
+        if shadowed(callee.start).is_some() {
             continue;
         }
-        let scene = ast.nodes[*scene].children.last().map(|&scene| ast.nodes[scene].span);
-        let Some(scene) = text(ast, scene).and_then(|scene| scene.strip_prefix("scenes.")) else { continue };
-        let taking = takes(scene);
-        for name in given.iter().filter_map(|&value| ast.nodes[value].name) {
-            let Some(given) = text(ast, Some(name)).filter(|&name| name != "fade") else { continue };
-            if !taking.iter().any(|names| names.iter().any(|known| known == given)) {
-                let known: Vec<_> = taking.iter().flat_map(|names| names.iter().map(String::as_str)).collect();
-                let message = not_taken(scene, given, (!taking.is_empty()).then_some(&known[..]));
+        let target = ast.nodes[*target].children.last().map(|&target| ast.nodes[target].span);
+        let name = text(ast, target).and_then(|target| target.strip_prefix(root)?.strip_prefix('.'));
+        let Some(of) = name.filter(|name| plain_name(name)) else { continue };
+        let Taking { takes, needs } = taking(root, of);
+        let given = || given.iter().filter_map(|&value| ast.nodes[value].name);
+        for name in given() {
+            let Some(given) = text(ast, Some(name)).filter(|&name| name != own) else { continue };
+            if !takes.iter().any(|names| names.iter().any(|known| known == given)) {
+                let known: Vec<_> = takes.iter().flat_map(|names| names.iter().map(String::as_str)).collect();
+                let message = not_taken(root, of, given, (!takes.is_empty()).then_some(&known[..]));
                 let suggestion = crate::names::typo(given, known.into_iter());
                 findings.push(Finding { span: name, code: "T010", message, suggestion });
             }
+        }
+        for (name, whose, along) in needs {
+            if along && given().any(|given| text(ast, Some(given)) == Some(&name)) {
+                continue;
+            }
+            let what = &root[..root.len() - 1];
+            let message = match along {
+                true => format!("{whose} needs a value for `{name}`. Write `{name}: …` in this call or in the {what}."),
+                false => format!(
+                    "{whose} in `{root}.{of}` needs a value for `{name}`. Write it in the {what}, or write the behaviour \
+                     `for {root}.{of}` to give it here."
+                ),
+            };
+            findings.push(Finding { span: callee, code: "T010", message, suggestion: None });
         }
     }
     findings
 }
 
-/// `known` are the parameters of the behaviours of the scene, if it has any.
-pub(crate) fn not_taken(scene: &str, name: &str, known: Option<&[&str]>) -> String {
+/// `known` are the parameters of the behaviours of the scene or the prefab, if it has any.
+pub(crate) fn not_taken(root: &str, of: &str, name: &str, known: Option<&[&str]>) -> String {
+    let what = root.trim_end_matches('s');
     match known {
         None => format!(
-            "Nothing in the scene takes `{name}`. Write a behaviour `for scenes.{scene}` with a parameter `{name}`."
+            "Nothing in the {what} takes `{name}`. Write a behaviour `for {root}.{of}` with a parameter `{name}`."
         ),
         Some(known) if known.is_empty() => {
-            format!("The behaviour `for scenes.{scene}` has no parameter `{name}`.")
+            format!("The behaviour `for {root}.{of}` has no parameter `{name}`.")
         }
         Some(known) => format!(
-            "The behaviour `for scenes.{scene}` has no parameter `{name}`, only {}.",
+            "The behaviour `for {root}.{of}` has no parameter `{name}`, only {}.",
             known.join(", ")
         ),
     }
@@ -1088,7 +1119,7 @@ impl<'a> Checker<'a> {
         let spawns = callee.is_some_and(|&callee| self.ast.nodes[callee].kind == N::Name && self.spelled(callee) == "spawn");
         if spawns && self.local("spawn").is_none() && !self.declared.functions.contains_key("spawn") {
             let message = "`spawn` gives nothing back, as the copy comes into the game at the end of the tick. What it \
-                           has to know it finds out in its `on ready`.";
+                           has to know goes along, as in `spawn(prefabs.bolt, at: me.at, way: this.facing)`.";
             self.mistake(self.ast.nodes[value].span, "T010", message.into());
         }
     }

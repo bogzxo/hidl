@@ -411,11 +411,15 @@ behaviour Sky(
         while true {
             await (this.every * 1s);
             let x = random.float(-this.width, this.width);
-            spawn(prefabs.rock, at: vec2(x, 170));
+            spawn(prefabs.rock, at: vec2(x, 170), speed: random.float(110, 170));
         }
     }
 }
 ```
+
+What stands behind the place goes to the behaviour of the copy. `Rock` is written
+`for prefabs.rock`, so each rock gets a `speed` of its own here, and a name that
+`Rock` doesn't have is an error.
 
 A `while true` with an `await` in it is fine: it does one turn and waits. A time
 that is calculated stands in brackets.

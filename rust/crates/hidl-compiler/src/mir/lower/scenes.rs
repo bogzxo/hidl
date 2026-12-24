@@ -1,5 +1,6 @@
-//! `change_scene(scenes.cave, door: "west", fade: 0s)`. The names of the values are the parameters of the behaviour
-//! that is written `for scenes.cave`, so they are checked like those of any other call.
+//! `change_scene(scenes.cave, door: "west", fade: 0s)` and `spawn(prefabs.bolt, at: place, way: direction)`. The names
+//! of the values are the parameters of the behaviours that are written `for scenes.cave` and `for prefabs.bolt`, so
+//! they are checked like those of any other call.
 use super::*;
 
 const FADE: &str = "fade";
@@ -11,38 +12,18 @@ impl Body<'_, '_, '_> {
         given: &[NodeId],
         s: Span,
     ) -> Result<Value> {
-        let ast = &self.file.ast;
-        let written = |id: NodeId| {
-            ast.nodes[id]
-                .name
-                .and_then(|name| name.text(self.file.source))
-        };
-        let value = |id: NodeId| {
-            ast.nodes[id]
-                .children
-                .last()
-                .copied()
-                .ok_or("missing argument")
-        };
         let Some((&scene, given)) = given
             .split_first()
-            .filter(|(scene, _)| written(**scene).is_none())
+            .filter(|(scene, _)| self.said_name(**scene).is_none())
         else {
             return self.refuse(
                 s,
                 "Say first which scene it is, as in `change_scene(scenes.cave)`.".into(),
             );
         };
-        let scene = value(scene)?;
-        let named = ast.nodes[scene]
-            .span
-            .text(self.file.source)
-            .unwrap_or_default();
-        let named = named
-            .strip_prefix("scenes.")
-            .filter(|name| !name.contains(['.', '(', '[', ' ']));
-        let named = named.map(str::to_owned);
-        let place = ast.nodes[scene].span;
+        let scene = self.value_of(scene)?;
+        let named = self.named_in(scene, "scenes.");
+        let place = self.file.ast.nodes[scene].span;
         let scene = self.expr(scene, None)?;
         if !matches!(self.builder.ty(scene)?, Type::Dynamic) {
             return self.refuse(
@@ -54,17 +35,10 @@ impl Body<'_, '_, '_> {
         let values = self.emit(Op::Object, &[], Type::Dynamic, s)?;
         let mut seen: Vec<String> = vec![];
         for &argument in given {
-            let span = ast.nodes[argument].span;
-            let Some(name) = written(argument) else {
-                let message = "Say which value it is, as in `door: \"west\"`.";
-                return self.refuse(span, message.into());
-            };
-            if seen.iter().any(|before| before == name) {
-                return self.refuse(span, "This parameter already has a value.".into());
-            }
-            seen.push(name.to_owned());
+            let span = self.file.ast.nodes[argument].span;
+            let name = self.new_name(argument, &mut seen, "door: \"west\"")?;
             if name == FADE {
-                let time = self.expr(value(argument)?, None)?;
+                let time = self.expr(self.value_of(argument)?, None)?;
                 if !matches!(self.builder.ty(time)?, Type::Dynamic | Type::Measure(_)) {
                     return self.refuse(
                         span,
@@ -78,28 +52,133 @@ impl Body<'_, '_, '_> {
                 let message = "Values can go along only to a scene that is named here, as in `change_scene(scenes.cave, door: \"west\")`.";
                 return self.refuse(span, message.into());
             };
-            let taking = self.behaviours_for(&format!("scenes.{of}"));
-            let found = taking.iter().find_map(|&target| {
-                let place = self
-                    .parameter_names(target)
-                    .iter()
-                    .position(|known| known == name)?;
-                Some((target, place))
-            });
-            let Some((target, place)) = found else {
-                let names = taking
-                    .iter()
-                    .flat_map(|&target| self.parameter_names(target));
-                let names: Vec<String> = names.collect();
-                let names: Vec<_> = names.iter().map(String::as_str).collect();
-                let names = (!taking.is_empty()).then_some(names);
-                let message = crate::gameplay::not_taken(of, name, names.as_deref());
-                return self.refuse(span, message);
+            self.goes_along(values, "scenes", of, &name, argument)?;
+        }
+        let fade = match fade {
+            Some(fade) => fade,
+            None => {
+                let null = self.emit(Op::Null, &[], Type::Null, s)?;
+                self.coerce(null, Type::Dynamic, s)?
+            }
+        };
+        self.call_engine(callee, &[scene, values, fade], s)
+    }
+
+    pub(super) fn spawn(&mut self, callee: Value, given: &[NodeId], s: Span) -> Result<Value> {
+        let mut prefab = None;
+        let mut at = None;
+        let mut named = None;
+        let mut values = None;
+        let mut seen: Vec<String> = vec![];
+        for (place, &argument) in given.iter().enumerate() {
+            let span = self.file.ast.nodes[argument].span;
+            let name = match place {
+                0 | 1 if self.said_name(argument).is_none() => {
+                    seen.push(["prefab", "at"][place].into());
+                    seen[place].clone()
+                }
+                _ => self.new_name(argument, &mut seen, "way: this.facing")?,
+            };
+            let value = self.value_of(argument)?;
+            match name.as_str() {
+                "prefab" => {
+                    named = self.named_in(value, "prefabs.");
+                    prefab = Some(self.expr(value, Some(Type::Dynamic))?);
+                }
+                "at" => at = Some(self.expr(value, Some(Type::Dynamic))?),
+                name => {
+                    let Some(of) = &named else {
+                        let message = "Values can go along only to a prefab that is named here, as in `spawn(prefabs.bolt, at: me.at, way: this.facing)`.";
+                        return self.refuse(span, message.into());
+                    };
+                    let values = match values {
+                        Some(values) => values,
+                        None => *values.insert(self.emit(Op::Object, &[], Type::Dynamic, s)?),
+                    };
+                    self.goes_along(values, "prefabs", of, name, argument)?;
+                }
+            }
+        }
+        let Some(prefab) = prefab else {
+            let message =
+                "Say first which prefab it is, as in `spawn(prefabs.coin, at: me.at)`.";
+            return self.refuse(s, message.into());
+        };
+        let Some(at) = at else {
+            let message =
+                "Say where the copy begins, as in `spawn(prefabs.coin, at: me.at)`.";
+            return self.refuse(s, message.into());
+        };
+        let prefab = self.coerce(prefab, Type::Dynamic, s)?;
+        let at = self.coerce(at, Type::Dynamic, s)?;
+        let values = match values {
+            Some(values) => values,
+            None => {
+                let null = self.emit(Op::Null, &[], Type::Null, s)?;
+                self.coerce(null, Type::Dynamic, s)?
+            }
+        };
+        self.call_engine(callee, &[prefab, at, values], s)
+    }
+
+    fn said_name(&self, argument: NodeId) -> Option<&str> {
+        let name = self.file.ast.nodes[argument].name?;
+        name.text(self.file.source)
+    }
+
+    fn value_of(&self, argument: NodeId) -> Result<NodeId> {
+        let value = self.file.ast.nodes[argument].children.last();
+        value.copied().ok_or("missing argument")
+    }
+
+    /// The name of a value that goes along, which stands there once. `example` is what one looks like.
+    fn new_name(
+        &mut self,
+        argument: NodeId,
+        seen: &mut Vec<String>,
+        example: &str,
+    ) -> Result<String> {
+        let span = self.file.ast.nodes[argument].span;
+        let Some(name) = self.said_name(argument).map(str::to_owned) else {
+            let message = format!("Say which value it is, as in `{example}`.");
+            return self.refuse(span, message);
+        };
+        if seen.contains(&name) {
+            return self.refuse(span, "This parameter already has a value.".into());
+        }
+        seen.push(name.clone());
+        Ok(name)
+    }
+
+    /// `cave` of `scenes.cave`, if that is what stands there.
+    fn named_in(&self, value: NodeId, root: &str) -> Option<String> {
+        let written = self.file.ast.nodes[value].span.text(self.file.source)?;
+        let name = written.strip_prefix(root)?;
+        let is_name = !name.contains(['.', '(', '[', ' ']);
+        is_name.then(|| name.to_owned())
+    }
+
+    /// Puts what is given for `name` into `values`, with the type that the behaviours `for scenes.cave` have for it.
+    fn goes_along(
+        &mut self,
+        values: Value,
+        root: &str,
+        of: &str,
+        name: &str,
+        argument: NodeId,
+    ) -> Result<()> {
+        let span = self.file.ast.nodes[argument].span;
+        let taking = self.behaviours_for(&format!("{root}.{of}"));
+        let mut found: Option<(Type, (usize, NodeId), FnId)> = None;
+        for &target in &taking {
+            let known = self.parameter_names(target);
+            let Some(place) = known.iter().position(|known| known == name) else {
+                continue;
             };
             let frame = &self.cx.res.frames[target.0 as usize];
-            let file = frame.file;
+            let (file, owner) = (frame.file, frame.owner);
             let source = &self.cx.res.files[file];
-            let node = classes::parameters(source, frame.owner)[place];
+            let node = classes::parameters(source, owner)[place];
             let ty = annotation(
                 &mut self.cx.module,
                 self.cx.shapes,
@@ -109,21 +188,47 @@ impl Body<'_, '_, '_> {
                 node,
             )?;
             let ty = ty.unwrap_or(Type::Dynamic);
-            self.at(span);
-            let given = self.lent(value(argument)?, Some(ty), (file, node))?;
-            let given = self.coerce(given, ty, span)?;
-            let given = self.coerce(given, Type::Dynamic, span)?;
-            let key = self.emit(Op::Str(name.to_owned()), &[], Type::Str, span)?;
-            let key = self.coerce(key, Type::Dynamic, span)?;
-            self.emit(Op::Put, &[values, key, given], Type::Unit, span)?;
-        }
-        let fade = match fade {
-            Some(fade) => fade,
-            None => {
-                let null = self.emit(Op::Null, &[], Type::Null, s)?;
-                self.coerce(null, Type::Dynamic, s)?
+            match found {
+                None => found = Some((ty, (file, node), target)),
+                Some((first, _, other)) if first != ty => {
+                    let name_of = |target: FnId| {
+                        let frame = &self.cx.res.frames[target.0 as usize];
+                        let source = &self.cx.res.files[frame.file];
+                        let name = source.ast.nodes[frame.owner].name;
+                        name.and_then(|name| name.text(source.source)).unwrap_or("")
+                    };
+                    let message = format!(
+                        "`{name}` has one type in {} and another in {}. Both get this value, so give them the same type.",
+                        name_of(other),
+                        name_of(target)
+                    );
+                    return self.refuse(span, message);
+                }
+                Some(_) => {}
             }
+        }
+        let Some((ty, node, _)) = found else {
+            let names = taking
+                .iter()
+                .flat_map(|&target| self.parameter_names(target));
+            let names: Vec<String> = names.collect();
+            let names: Vec<_> = names.iter().map(String::as_str).collect();
+            let names = (!taking.is_empty()).then_some(names);
+            let message = crate::gameplay::not_taken(root, of, name, names.as_deref());
+            return self.refuse(span, message);
         };
+        self.at(span);
+        let given = self.lent(self.value_of(argument)?, Some(ty), node)?;
+        let given = self.coerce(given, ty, span)?;
+        let given = self.coerce(given, Type::Dynamic, span)?;
+        let key = self.emit(Op::Str(name.to_owned()), &[], Type::Str, span)?;
+        let key = self.coerce(key, Type::Dynamic, span)?;
+        self.emit(Op::Put, &[values, key, given], Type::Unit, span)?;
+        Ok(())
+    }
+
+    /// Calls what the engine has for it.
+    fn call_engine(&mut self, callee: Value, given: &[Value], s: Span) -> Result<Value> {
         let (op, result) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if !self.cx.known.contains(&target) {
@@ -134,14 +239,17 @@ impl Body<'_, '_, '_> {
             }
             _ => (Op::CallDyn, Type::Dynamic),
         };
-        self.emit(op, &[callee, scene, values, fade], result, s)
+        let given: Vec<Value> = std::iter::once(callee)
+            .chain(given.iter().copied())
+            .collect();
+        self.emit(op, &given, result, s)
     }
 
-    /// The constructors of the behaviours that are written `for` this scene.
-    fn behaviours_for(&self, scene: &str) -> Vec<FnId> {
+    /// The constructors of the behaviours that are written `for` this scene or prefab.
+    fn behaviours_for(&self, wanted: &str) -> Vec<FnId> {
         let files = &self.cx.res.files;
         let frames = self.cx.res.frames.iter().enumerate();
-        let wanted = frames.filter(|(_, frame)| {
+        let found = frames.filter(|(_, frame)| {
             let file = &files[frame.file];
             let node = &file.ast.nodes[frame.owner];
             node.kind == N::Class && classes::is_behaviour(file, frame.owner) && {
@@ -152,11 +260,13 @@ impl Body<'_, '_, '_> {
                 targets.any(|&id| {
                     let path = file.ast.nodes[id].children.first();
                     path.is_some_and(|&path| {
-                        crate::shapes::spelling(file, file.ast.nodes[path].span) == scene
+                        // A prefab with capitals has a second name without.
+                        crate::shapes::spelling(file, file.ast.nodes[path].span)
+                            .eq_ignore_ascii_case(wanted)
                     })
                 })
             }
         });
-        wanted.map(|(index, _)| FnId(index as u32)).collect()
+        found.map(|(index, _)| FnId(index as u32)).collect()
     }
 }

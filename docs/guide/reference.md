@@ -637,6 +637,16 @@ What a ray or a sweep hit.
 | `distance` | float | Only to read. Metres from the start. |
 | `entity` | Entity | Only to read. What was hit. |
 
+### `GroundUnder`
+
+What lies at a place of a ground.
+
+| | Type | |
+| --- | --- | --- |
+| `name` | text | Only to read. The name of the `GroundLayer3D` that there is most of. Empty where the base has none. |
+| `paint` | base, red, green, blue | Only to read. The `paint` of that layer. |
+| `share` | float | Only to read. How much of it there is, up to 1. |
+
 ### `Contact3D`
 
 What `on_contact` is told.
@@ -765,6 +775,7 @@ Lays up to four materials over the mesh beside it, each a `GroundLayer3D` of the
 | `center` | vec2 | `(0, 0)` | Where the middle of the mask is, in metres from the entity along its x and z. So several pieces can share one mask. |
 | `sharpness` | float | `0.7` | How hard the edge between two layers is, from 0 for soft to 1. |
 | `vertex_colors` | bool | `false` | Takes the colours of the vertices in place of the mask, for a model that was painted in another program. A game can't ask then which layer lies under a foot. |
+| `under(place: vec3): GroundUnder?` |  | | Which layer lies at a place in the world, as for the sound of a step at `hit.point`. `null` until the mask is read. |
 
 ### `GroundLayer3D`
 

@@ -281,8 +281,8 @@ impl Analysis {
                     default: default.map(str::to_owned),
                 });
             let mut parameters: Vec<_> = parameters.collect();
-            if label == "change_scene" {
-                let behind = prefix.rfind("change_scene").map_or("", |at| &prefix[at..]);
+            if matches!(&*label, "change_scene" | "spawn") {
+                let behind = prefix.rfind(&*label).map_or("", |at| &prefix[at..]);
                 let inside = behind.split_once('(').map_or("", |(_, inside)| inside);
                 let scene = super::catalogue::scene_given(&label, inside).unwrap_or_default();
                 let ws = self.workspace_index(path);
@@ -296,7 +296,9 @@ impl Analysis {
                     ty: ty.clone(),
                     default: default.clone(),
                 });
-                parameters.splice(1..1, taken);
+                // Before the `fade` of the one and behind the `at` of the other.
+                let place = if label == "spawn" { 2 } else { 1 };
+                parameters.splice(place..place, taken);
             }
             let labels: Vec<_> = parameters
                 .iter()
