@@ -261,10 +261,16 @@ impl Fit<'_> {
             match entries.iter().find(|(key, _)| *key == field.name) {
                 Some((_, value)) => {
                     let value = self.value(value, &field.ty, path)?;
-                    if let (Some((low, high)), V::Int(n) | V::Frames(n)) = (field.range, &value)
-                        && !(low..=high).contains(n)
-                    {
-                        return wrong(path, format!("is {n}, and it goes from {low} to {high}"));
+                    if let Some((low, high)) = field.range {
+                        let outside = match &value {
+                            V::Int(n) | V::Frames(n) => (!(low..=high).contains(n)).then(|| n.to_string()),
+                            V::F32(n) => (!(low as f32..=high as f32).contains(n)).then(|| n.to_string()),
+                            V::F64(n) => (!(low as f64..=high as f64).contains(n)).then(|| n.to_string()),
+                            _ => None,
+                        };
+                        if let Some(n) = outside {
+                            return wrong(path, format!("is {n}, and it goes from {low} to {high}"));
+                        }
                     }
                     self.heap.set_field(out, &field.name, value)?;
                 }

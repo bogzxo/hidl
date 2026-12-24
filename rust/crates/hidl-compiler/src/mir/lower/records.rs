@@ -315,16 +315,13 @@ impl Body<'_, '_, '_> {
     fn check_range(&mut self, field: Option<&Field>, value: Value, span: Span) -> Result<()> {
         if let Some((lo, hi)) = field.and_then(|f| f.range) {
             for (op, bound) in [(">=", lo), ("<=", hi)] {
-                let b = if self.builder.ty(value)? == Type::Measure(Unit::Frames) {
-                    self.emit(
-                        Op::Measure(bound as u64),
-                        &[],
-                        Type::Measure(Unit::Frames),
-                        span,
-                    )?
-                } else {
-                    self.emit(Op::Int(bound), &[], Type::Int, span)?
+                let (constant, ty) = match self.builder.ty(value)? {
+                    ty @ Type::Measure(Unit::Frames) => (Op::Measure(bound as u64), ty),
+                    ty @ Type::F32 => (Op::F32((bound as f32).to_bits()), ty),
+                    ty @ Type::F64 => (Op::F64((bound as f64).to_bits()), ty),
+                    _ => (Op::Int(bound), Type::Int),
                 };
+                let b = self.emit(constant, &[], ty, span)?;
                 let ok = self.binary(op, value, b, span)?;
                 let good = self.builder.block();
                 let bad = self.builder.block();

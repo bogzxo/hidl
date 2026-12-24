@@ -260,8 +260,9 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
                 }
             }
         }
-        if info.range.is_some() && !matches!(info.ty.as_str(), "int" | "frames" | "fr") {
-            errors.push(site.error("T010", "Integer range requires int or frames"));
+        let of = info.ty.as_str();
+        if info.range.is_some() && !matches!(of, "int" | "frames" | "fr" | "float" | "f32" | "f64") {
+            errors.push(site.error("T010", "Only a number or frames can have a range"));
         }
         shape.fields.push(info);
     }
@@ -311,10 +312,10 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
             .strip_suffix("fr")
             .unwrap_or(&raw)
             .replace('_', "")
-            .parse::<i64>()
-        && !(lo..=hi).contains(&v)
+            .parse::<f64>()
+        && !(lo as f64..=hi as f64).contains(&v)
     {
-        site.error("T010", format!("{} must be in {lo}..={hi}", field.name))
+        site.error("T010", format!("'{}' goes from {lo} to {hi}, and {v} is outside of that.", field.name))
     } else {
         return None;
     };

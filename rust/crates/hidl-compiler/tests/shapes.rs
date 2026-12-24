@@ -89,6 +89,8 @@ fn diagnostics_keep_source_keys_and_constraints() {
         ("struct P{x:int=\"wrong\"}", "T010"),
         ("struct P{@range(0,2) x:int} let p=P{x:3};", "T010"),
         ("struct P{@range(2,0) x:int}", "T010"),
+        ("struct P{@range(0,2) x:f32} let p=P{x:2.5};", "T010"),
+        ("struct P{@range(0,2) x:text}", "T010"),
         ("struct P{x:int} let p:int=P{x:1};", "T010"),
         ("struct P{x:int} struct Q{x:int} let p:Q=P{x:1};", "T010"),
         (

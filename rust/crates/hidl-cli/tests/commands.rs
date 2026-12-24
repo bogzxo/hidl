@@ -62,7 +62,8 @@ fn a_number_outside_of_its_range_is_an_error_in_a_single_file() {
     std::fs::remove_file(&file).unwrap();
     assert_eq!(inside.0, Some(0), "{}", inside.1);
     assert_eq!(outside.0, Some(1), "{}", outside.1);
-    assert!(outside.1.contains("T010") && outside.1.contains("'speed' goes from 240 to 1000, and 4560 is outside"), "{}", outside.1);
+    assert_eq!(outside.1.matches("T010").count(), 1, "{}", outside.1);
+    assert!(outside.1.contains("'speed' goes from 240 to 1000, and 4560 is outside"), "{}", outside.1);
 }
 #[test]
 fn imports_unicode_arguments_and_initialization() {
