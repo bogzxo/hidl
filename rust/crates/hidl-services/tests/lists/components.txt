@@ -434,6 +434,50 @@ GrassField3D
   painted  [Field]  text
   enabled  [Field]  bool
 
+ParticleEmitter3D
+  emitting  [Field]  bool
+  rate  [Field]  float
+  thrown  [Field]  int
+  duration  [Field]  float
+  lifetime  [Field]  float
+  lifetime_spread  [Field]  float
+  warm  [Field]  bool
+  shape  [Field]  choice
+  size  [Field]  vec3
+  direction  [Field]  vec3
+  spread  [Field]  angle
+  speed  [Field]  float
+  speed_spread  [Field]  float
+  gravity  [Field]  vec3
+  drag  [Field]  float
+  wind  [Field]  float
+  turbulence  [Field]  float
+  turbulence_size  [Field]  float
+  look  [Field]  choice
+  asset  [Field]  asset
+  start_size  [Field]  float
+  end_size  [Field]  float
+  size_spread  [Field]  float
+  stretch  [Field]  float
+  turn  [Field]  angle
+  start_color  [Field]  color
+  end_color  [Field]  color
+  start_emissive_strength  [Field]  float
+  end_emissive_strength  [Field]  float
+  fade_in  [Field]  float
+  fade_out  [Field]  float
+  lit  [Field]  float
+  blend_mode  [Field]  choice
+  softness  [Field]  float
+  lands  [Field]  choice
+  bounce  [Field]  float
+  layer  [Field]  layers
+  space  [Field]  choice
+  follows_camera  [Field]  bool
+  maximum  [Field]  int
+  seed  [Field]  int
+  enabled  [Field]  bool
+
 Camera3D
   fov  [Field]  angle
   near  [Field]  float
