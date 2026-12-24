@@ -1,0 +1,4 @@
+layout
+stack hud {
+    label title { text: "The hall" },
+}

@@ -19,6 +19,9 @@ fn hidl(folder: &Path, args: &[&str]) -> (i32, String) {
     (output.status.code().unwrap(), String::from_utf8(text).unwrap().replace("\r\n", "\n"))
 }
 
+/// What is said of the fixture.
+const CLEAN: &str = "Checked 6 files, nothing is wrong\n";
+
 fn copy(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -80,7 +83,7 @@ impl Project {
 
 #[test]
 fn default_controller_checks_clean() {
-    assert_eq!(hidl(Path::new(ROOT), &["check", "."]), (0, "Checked 2 modules\n".into()));
+    assert_eq!(hidl(Path::new(ROOT), &["check", "."]), (0, CLEAN.into()));
     assert_eq!(hidl(Path::new(ROOT), &["check", "--message-format", "json", "."]), (0, String::new()));
 }
 
@@ -91,7 +94,7 @@ fn default_controller_is_fast_enough_for_a_project_that_asks() {
     let project = Project::new("strict");
     let settings = fs::read_to_string(project.0.join("project.hor")).unwrap();
     project.write("project.hor", &settings.replace("typing: checked", "typing: strict, lints: { P001: deny }"));
-    assert_eq!(hidl(&project.0, &["check", "."]), (0, "Checked 2 modules\n".into()));
+    assert_eq!(hidl(&project.0, &["check", "."]), (0, CLEAN.into()));
     let (code, text) =
         project.with(SCRIPT, "let velocity = me.body.velocity;", "let velocity: dynamic = me.body.velocity;");
     assert!(code == 1 && text.contains("error[P001]"), "{text}");
@@ -102,29 +105,29 @@ fn misspelled_3d_member_is_an_error() {
     let project = Project::new("misspelled");
     let check = |old, new, parts: &[&str]| project.refuses(SCRIPT, old, new, parts);
     // A field of a component, a sibling, a node, and a function of the engine.
-    check("me.hull.offset", "me.hull.ofset", &["T019", "suggestion offset"]);
-    check("me.body.on_floor()", "me.bdy.on_floor()", &["T019", "suggestion body"]);
-    check("nodes.Pivot.arm", "nodes.Pivt.arm", &["T019", "suggestion Pivot"]);
-    check("nodes.Pivot.arm.length", "nodes.Pivot.arm.lenght", &["T019", "suggestion length"]);
-    check("physics3d.raycast", "physics3d.raycst", &["T019", "suggestion raycast"]);
-    check("me.transform.at", "me.transform.att", &["T019", "suggestion at"]);
-    check("input.capture_mouse", "input.capture_mous", &["T019", "suggestion capture_mouse"]);
+    check("me.hull.offset", "me.hull.ofset", &["T019", "Did you mean 'offset'"]);
+    check("me.body.on_floor()", "me.bdy.on_floor()", &["T019", "Did you mean 'body'"]);
+    check("nodes.Pivot.arm", "nodes.Pivt.arm", &["T019", "Did you mean 'Pivot'"]);
+    check("nodes.Pivot.arm.length", "nodes.Pivot.arm.lenght", &["T019", "Did you mean 'length'"]);
+    check("physics3d.raycast", "physics3d.raycst", &["T019", "Did you mean 'raycast'"]);
+    check("me.transform.at", "me.transform.att", &["T019", "It has at,"]);
+    check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
     // What may be `null`, if the project is strict about that.
     let strict = |hit| {
         project.with_args(SCRIPT, "if (hit != null) wanted = true;", hit, &["check", "--typing", "strict", "."])
     };
     let guarded = strict("if (hit != null) wanted = hit.distance > 0.1;");
-    assert_eq!(guarded, (0, "Checked 2 modules\n".into()));
+    assert_eq!(guarded, (0, CLEAN.into()));
     let (code, text) = strict("wanted = hit.distance > 0.1;");
     assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
     // Calls, values and names.
-    check(", world)", ", wrld)", &["T019", "suggestion world"]);
-    check(", world)", ", \"world\")", &["P007", "suggestion world"]);
+    check(", world)", ", wrld)", &["T019", "Did you mean 'world'"]);
+    check(", world)", ", \"world\")", &["P007", "`world`"]);
     check(", this.stand_height - this.crouch_height, world)", ")", &["T010", "'distance'"]);
     check("me.hull.height = height", "me.hull.height = vec3(1.0, 1.0, 1.0)", &["T010", "'height' is float"]);
     check("this.yaw = me.transform.rotation.y", "me.transform.forward = vec3(1.0, 0.0, 0.0)", &["T010", "only be read"]);
     check("me.body.on_floor()", "me.body.on_floor", &["T010", "Call it"]);
-    check("this.show_view();", "pipeline3d.gi = probe;", &["T010", "suggestion probes"]);
+    check("this.show_view();", "pipeline3d.gi = probe;", &["T010", "Did you mean 'probes'"]);
     project.accepts(SCRIPT, "this.show_view();", "pipeline3d.gi = probes;");
 
     let json = hidl(&project.0, &["check", "--message-format", "json", "."]);
@@ -135,17 +138,17 @@ fn misspelled_3d_member_is_an_error() {
 fn documents_are_checked() {
     let project = Project::new("documents");
     let check = |old, new, parts: &[&str]| project.refuses(PREFAB, old, new, parts);
-    check("slope_limit: 46", "slope_limt: 46", &["T003", "suggestion slope_limit"]);
-    check("walk_speed: 4.5", "walk_sped: 4.5", &["T003", "suggestion walk_speed"]);
-    check("Camera3D camera", "Camra3D camera", &["R001", "suggestion Camera3D"]);
-    check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "suggestion third_person"]);
+    check("slope_limit: 46", "slope_limt: 46", &["T003", "Did you mean 'slope_limit'"]);
+    check("walk_speed: 4.5", "walk_sped: 4.5", &["T003", "Did you mean 'walk_speed'"]);
+    check("Camera3D camera", "Camra3D camera", &["R001", "Did you mean 'Camera3D'"]);
+    check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "Did you mean 'third_person'"]);
     check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
-    check("tag: player", "tag: playr", &["T019", "suggestion player"]);
-    check("layer: actors", "layer: actor", &["T019", "suggestion actors"]);
+    check("tag: player", "tag: playr", &["T019", "Did you mean 'player'"]);
+    check("layer: actors", "layer: actor", &["T019", "Did you mean 'actors'"]);
     let blockers = "layer: camera_blockers";
-    check(blockers, "layer: \"camera_blockers\"", &["P007", "suggestion camera_blockers"]);
-    check(blockers, "layer: camera_blocker", &["T019", "suggestion camera_blockers"]);
-    check(blockers, "layer: [world, actor]", &["T019", "suggestion actors"]);
+    check(blockers, "layer: \"camera_blockers\"", &["P007", "`camera_blockers`"]);
+    check(blockers, "layer: camera_blocker", &["T019", "Did you mean 'camera_blockers'"]);
+    check(blockers, "layer: [world, actor]", &["T019", "Did you mean 'actors'"]);
     check(blockers, "layer: [33]", &["T010", "33"]);
     check(blockers, "layer: [world, all]", &["T010", "all is neither"]);
     check(blockers, "layer: true", &["T010", "by name or by number"]);
@@ -159,13 +162,13 @@ fn documents_are_checked() {
     check("AudioListener3D ears", "AudioListener3D", &["P004", "needs a name"]);
     project.accepts(PREFAB, "at: (0, 1.65, 0)", "at: (0, 1.65, 0)");
     let check = |old, new, parts: &[&str]| project.refuses(HALL, old, new, parts);
-    check("controller.sprint_speed", "controller.sprint_sped", &["T003", "suggestion sprint_speed"]);
-    check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "suggestion length"]);
+    check("controller.sprint_speed", "controller.sprint_sped", &["T003", "Did you mean 'sprint_speed'"]);
+    check("controller.sprint_speed: 8", "Pivot.arm.lenght: 8", &["T003", "Did you mean 'length'"]);
     check("controller.sprint_speed: 8", "remove hul", &["T019", "'hul'"]);
-    check("refresh: once", "refresh: onse", &["T010", "suggestion once"]);
+    check("refresh: once", "refresh: onse", &["T010", "Did you mean 'once'"]);
     check("prefabs.character_controller_3d", "prefabs.charactr", &["W003"]);
     project.accepts(HALL, "controller.sprint_speed: 8", "Pivot.arm.length: 8,\n  remove Mannequin");
-    project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "hull: Collider3D"]);
+    project.refuses(HALL, "controller.sprint_speed: 8", "remove hull", &["W002", "`Collider3D hull {},`"]);
     for layers in ["all", "[3]", "camera_blockers", "[world, actors, 3]", "5"] {
         project.accepts(PREFAB, blockers, &format!("layer: {layers}"));
     }
@@ -187,7 +190,7 @@ fn unreadable_documents_are_reported() {
 /// The fixture as an editor has it open.
 fn editor() -> Analysis {
     let mut analysis = Analysis::new();
-    for path in ["project.hor", SCRIPT, "scripts/Game.hor", PREFAB, HALL] {
+    for path in ["project.hor", SCRIPT, "scripts/Game.hor", PREFAB, HALL, "layouts/hud.layout.hor"] {
         analysis.set_file(path, fs::read_to_string(Path::new(ROOT).join(path)).unwrap()).unwrap();
     }
     analysis.set_package_roots(&[""]).unwrap();
@@ -411,7 +414,7 @@ fn asset_annotation_finds_a_missing_file() {
     accepts("@color tint: vec3 = vec3(1.0, 1.0, 1.0)");
     refuses("@asset(\"model\") mesh: text = \"assets/gard.glb\"", &["T019", "no file 'assets/gard.glb'"]);
     refuses("@asset(\"sound\") mesh: text = \"assets/guard.glb\"", &["T010", "is no sound"]);
-    refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "suggestion model"]);
+    refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
     refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
     refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
 }
@@ -424,6 +427,8 @@ fn only_a_3d_project_has_the_3d_names() {
         fs::remove_dir_all(project.0.join(folder)).unwrap();
         fs::create_dir(project.0.join(folder)).unwrap();
     }
+    let settings = fs::read_to_string(project.0.join("project.hor")).unwrap();
+    project.write("project.hor", &settings.replace("entry_scene: \"scenes/Hall.scene.hor\",", ""));
     let script = |body: &str| project.write("scripts/Game.hor", &format!("namespace SolsticeCitadel.Game;\n{body}\n"));
     let check = || hidl(&project.0, &["check", "."]);
     let used = "func f() { physics3d.overlap(vec3(0.0, 0.0, 0.0), 1.0); }\nfunc main(args: list<text>): int => 0;";
@@ -437,7 +442,7 @@ fn only_a_3d_project_has_the_3d_names() {
     assert_eq!(check().0, 1);
     script("func main(args: list<text>): int => 0;");
     let (code, text) = check();
-    assert!(code == 1 && text.contains("suggestion Sprite2D"), "{text}");
+    assert!(code == 1 && text.contains("Did you mean 'Sprite2D'"), "{text}");
     project.write("scenes/Flat.scene.hor", "scene 2d\nentity A { Sprite2D b { flip_x: true } }");
     assert_eq!(check().0, 0);
 
@@ -449,7 +454,7 @@ fn only_a_3d_project_has_the_3d_names() {
         assert_eq!(code, 0, "{command}: {text}");
     }
     script("func f(hull: Collider3D, hit: Hit3D) {}\nfunc main(args: list<text>): int => 0;");
-    assert_eq!(check(), (0, "Checked 1 modules\n".into()));
+    assert_eq!(check(), (0, "Checked 5 files, nothing is wrong\n".into()));
 
     let own = "let physics3d = { raycst: 7 };\nfunc pipeline3d(): int => 1;\n\
                func main(args: list<text>): int => physics3d.raycst + pipeline3d();";
@@ -498,7 +503,7 @@ fn entities_can_have_quoted_names_and_the_file_of_their_prefab() {
     let written = quoted(&hall);
     assert!(written.contains("entity \"Hero\" : \"prefabs/character_controller_3d.prefab.hor\" {"), "{written}");
     project.write(HALL, &written);
-    assert_eq!(hidl(&project.0, &["check", "."]), (0, "Checked 2 modules\n".into()));
+    assert_eq!(hidl(&project.0, &["check", "."]), (0, CLEAN.into()));
 
     let hero = "\"prefabs/character_controller_3d.prefab.hor\"";
     // Beside the scene first, then from the project.
@@ -515,7 +520,7 @@ fn entities_can_have_quoted_names_and_the_file_of_their_prefab() {
 #[test]
 fn every_2d_sample_checks_as_before() {
     let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../hex/samples");
-    for (name, modules) in [("rad_horizon_racer", 4), ("solstice_dungeon", 5), ("super_solstice", 4)] {
+    for name in ["rad_horizon_racer", "solstice_dungeon", "super_solstice"] {
         let root = samples.join(name);
         if !root.join("project.hor").is_file() {
             continue;
@@ -527,7 +532,7 @@ fn every_2d_sample_checks_as_before() {
             assert_eq!(errors, [""; 0], "{name} {how}");
             // Without commas in the scenes, or with them: what is said about that isn't about the scripts.
             let said = text.lines().filter(|l| l.contains("]: ") && !l.contains("hint[P002]"));
-            let clean = text.starts_with(&format!("Checked {modules} modules\n")) && said.count() == 0;
+            let clean = text.contains(", nothing is wrong\n") && said.count() == 0;
             assert!(code == 1 && text.contains("'order'") || clean, "{text}");
         };
         expected(hidl(&root, &["check", "."]), "as it is");

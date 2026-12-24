@@ -104,6 +104,6 @@ for i in 0..10
 2. `hidl test .` runs all functions `test_…(): bool`.
 3. `hidl run .` for a program, `horizon-player --project . --headless-ticks 600` for a game. A script that fails says
    its code, its file and its line.
-4. `hidl fmt --check FILE` for a script. Without `--check` it prints the formatted one.
+4. `hidl fmt FILE` lays a script out anew, `hidl fmt --check FILE` only asks.
 
 `typing: strict` in `project.hor` asks for a type everywhere, and is best for something new.

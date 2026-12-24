@@ -26,11 +26,11 @@ fn check_scene(name: &str, line: &str, scene: &str) -> (i32, String) {
 #[test]
 fn a_member_that_a_2d_component_does_not_have_is_an_error() {
     for (line, parts) in [
-        ("me.look.order = 3;", ["'me.look' (Sprite2D) has no member 'order'", "suggestion order_in_layer"]),
+        ("me.look.order = 3;", ["'me.look' (Sprite2D) has no member 'order'", "Did you mean 'order_in_layer'"]),
         ("me.look.flip_z = true;", ["no member 'flip_z'", "error[T019]"]),
-        ("this.seen = me.look.asse;", ["no member 'asse'", "suggestion asset"]),
-        ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "suggestion radius"]),
-        ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "suggestion velocity"]),
+        ("this.seen = me.look.asse;", ["no member 'asse'", "Did you mean 'asset'"]),
+        ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "Did you mean 'radius'"]),
+        ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
     ] {
@@ -58,8 +58,8 @@ fn everything_else_in_2d_is_left_alone() {
 fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
     let script = "} } component Purse { coins: int = 0 } behaviour Shop { expects { purse: Purse } on ready {";
     for (entity, parts) in [
-        ("entity A { Shop shop {} }", ["error[W002]", "purse: Purse"]),
-        ("entity A : prefabs.gone {}", ["error[W003]", "prefabs.gone"]),
+        ("entity A { Shop shop {} }", ["error[W002]", "Purse purse"]),
+        ("entity A : prefabs.gone {}", ["error[W003]", "no prefab 'gone'"]),
     ] {
         let (code, text) = check_scene("missing", script, &format!("{SCENE}\n{entity}"));
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{entity} {text}");
@@ -72,7 +72,7 @@ fn a_neighbour_or_a_prefab_that_is_missing_is_an_error() {
 #[test]
 fn a_hook_that_does_not_exist_names_the_ones_that_do() {
     for (hook, said) in [
-        ("on start {", "There is no `on start`, only `on ready`"),
+        ("on start {", "There is no `on start`. Write `on ready`"),
         ("on ready(dt) {", "`on ready` takes nothing"),
         ("on tick {", "`on tick` takes one value"),
     ] {
@@ -100,7 +100,7 @@ fn old_names_say_the_new_one() {
     ] {
         let (code, text) = check("old_script", line);
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{line} {text}");
-        assert!(text.contains(&format!("suggestion {new}")), "{line} {text}");
+        assert!((text.contains(&format!("'{new}'")) || text.contains(&format!("`{new}`"))), "{line} {text}");
     }
     for (field, new) in [
         ("tag: \"sign\"", "sign"),
@@ -117,7 +117,7 @@ fn old_names_say_the_new_one() {
     ] {
         let (code, text) = check_scene("old_scene", "", &format!("scene 2d\nentity A {{ {field} }}"));
         assert_eq!((code, text.matches(": error[P007]").count()), (1, 1), "{field} {text}");
-        assert!(text.contains(&format!("suggestion {new}")), "{field} {text}");
+        assert!((text.contains(&format!("'{new}'")) || text.contains(&format!("`{new}`"))), "{field} {text}");
     }
 }
 
@@ -138,9 +138,9 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
         ("let sign = 3; for one in world.query(sign) { one.enabled = false; }", "`tags.sign`"),
         ("let front = 2.5; me.layer = front;", "`layers.front`"),
         ("let additive = true; me.look.blend_mode = additive;", "another name"),
-        ("this.seen = input.pressed(jmup);", "suggestion jump"),
-        ("me.look.blend_mode = aditive;", "suggestion additive"),
-        ("me.layer = frnt;", "suggestion front"),
+        ("this.seen = input.pressed(jmup);", "Did you mean 'jump'"),
+        ("me.look.blend_mode = aditive;", "Did you mean 'additive'"),
+        ("me.layer = frnt;", "Did you mean 'front'"),
     ] {
         let (code, text) = check("own_does_not_fit", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
@@ -216,7 +216,7 @@ fn a_field_of_the_project_that_nothing_reads_is_refused() {
         let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
         let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         let name = field.split(':').next().unwrap();
-        assert!(!output.status.success() && said.contains(&format!("unknown project field {name}")), "{said}");
+        assert!(!output.status.success() && said.contains(&format!("A project has no field '{name}'")), "{said}");
         assert!(said.contains("project.hor:1"), "{said}");
     }
 }

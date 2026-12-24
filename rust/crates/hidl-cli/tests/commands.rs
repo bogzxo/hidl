@@ -28,11 +28,14 @@ fn typed_project_and_args() {
         );
         assert_eq!(
             cmd(".", &["test", root, "library"], 0).0,
-            "ok tool/start.hor::test_external\nok tool/start.hor::test_text\n2 passed, 0 failed\n"
+            "ok tool/start.hor test_external\nok tool/start.hor test_text\n2 passed\n"
         );
     }
-    assert_eq!(cmd("library", &["check"], 0).0, "Checked 1 modules\n");
-    bad(&["run", "library"], "missing entry reference");
+    assert_eq!(
+        cmd("library", &["check"], 0).0,
+        "Checked 2 files, nothing is wrong\n"
+    );
+    bad(&["run", "library"], "doesn't say where to begin");
 }
 #[test]
 fn invalid_references_and_missing_dependency() {
@@ -65,7 +68,7 @@ fn tests_keep_running_with_fresh_globals() {
     let (out, err) = cmd(".", &["test", "scripts/tests.hor"], 1);
     assert_eq!(
         out,
-        "ok tests.hor::test_one\nok tests.hor::test_two\nok tests.hor::test_after\n3 passed, 2 failed\n"
+        "ok scripts/tests.hor test_one\nok scripts/tests.hor test_two\nok scripts/tests.hor test_after\n3 passed, 2 failed\n"
     );
     assert!(
         err.contains("test_false: returned false")
@@ -74,22 +77,30 @@ fn tests_keep_running_with_fresh_globals() {
         "{err}"
     );
     bad(&["test", "scripts/bad_test.hor"], "T007");
-    bad(&["test", "scripts/trap.hor"], "no test_");
+    bad(&["test", "scripts/trap.hor"], "There is no test in");
 }
 #[test]
-fn formatter_is_non_destructive() {
-    let path = Path::new(ROOT).join("scripts/format.hor");
-    let before = std::fs::read(&path).unwrap();
+fn the_formatter_writes_a_file_or_a_folder() {
+    let folder = std::env::temp_dir().join(format!("hidl-fmt-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    let file = folder.join("scripts/format.hor");
+    let before = std::fs::read_to_string(Path::new(ROOT).join("scripts/format.hor")).unwrap();
+    std::fs::write(&file, &before).unwrap();
+    let folder = folder.to_str().unwrap();
+    // `--check` only asks.
+    let (out, _) = cmd(folder, &["fmt", "--check", "."], 1);
     assert_eq!(
-        cmd(".", &["fmt", "scripts/format.hor"], 0).0,
-        "// preserve me\nfunc main(): int => 1 + 2;\n"
+        out,
+        "scripts/format.hor is laid out in another way\n1 of 1 file to change\n"
     );
-    bad(
-        &["fmt", "--check", "scripts/format.hor"],
-        "needs formatting",
-    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    let (out, _) = cmd(folder, &["fmt", "."], 0);
+    assert_eq!(out, "scripts/format.hor\n1 of 1 file changed\n");
+    let laid_out = "// preserve me\nfunc main(): int => 1 + 2;\n";
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), laid_out);
+    cmd(folder, &["fmt", "--check", "scripts/format.hor"], 0);
+    std::fs::remove_dir_all(folder).unwrap();
     bad(&["fmt", "scripts/wrong.hor"], "wrong.hor:");
-    assert_eq!(before, std::fs::read(&path).unwrap());
 }
 #[test]
 fn help_and_argument_errors() {

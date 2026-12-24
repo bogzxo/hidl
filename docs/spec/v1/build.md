@@ -74,7 +74,7 @@ func main(args: list<text>): int {
 ```
 
 ```sh
-hidl run -D cheats=true .
+hidl run -D cheats=true
 ```
 ```text
 on a computer
@@ -100,11 +100,11 @@ folder you are in. Behind it stand the folders of the dependencies.
 
 | | |
 | --- | --- |
-| `hidl run` | Runs it. What stands behind `--` are its `args` |
+| `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them |
 | `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow |
 | `hidl test` | Runs its tests |
-| `hidl build` | Makes one file of it that runs without HIDL. `-o` is its name. With `--aot` it is machine code for this machine with no source in it, else the sources are in it. `--profile release` and `--target macos-arm64` say what `@if` sees |
-| `hidl fmt` | Writes a script the way all are written. `--check` only asks |
+| `hidl build` | Makes one file of it that runs without HIDL, machine code for this kind of computer with no source in it. `-o` is its name. `profile.debug` is `false` in it. A game with scenes is published in Hex |
+| `hidl fmt` | Writes a script, or all in a folder, the way all are written. `--check` only asks |
 | `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
 
 `hidl --help` has them all. A program ends with the number that `main` gives,
@@ -115,7 +115,9 @@ and `--vm`, which goes through it step by step, give the same results.
 
 **A test** is a function without parameters whose name begins with `test_` and
 that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
-and the others still run. Each starts with fresh `var`s of the file.
+and the others still run. Each starts with fresh `var`s of the file. No game runs
+beside a test. A value of a file that needs one, such as `let first =
+scenes.Main;`, is a fault only for a test that reads it.
 
 ```hor file=tests.hor
 namespace Shop;
@@ -124,9 +126,9 @@ func test_a_rope_has_its_name(): bool => Item { name: "rope" }.name == "rope";
 ```
 
 ```sh
-hidl test .
+hidl test
 ```
 ```text
-ok shop/tests.hor::test_a_rope_has_its_name
-1 passed, 0 failed
+ok tests.hor test_a_rope_has_its_name
+1 passed
 ```

@@ -28,7 +28,6 @@ pub struct Flags {
     pub message_format: MessageFormat,
     pub perf_report: bool,
     pub emit_mir: bool,
-    pub release: bool,
     pub aot: bool,
     pub force_vm: bool,
     pub emit_hni: Option<PathBuf>,
@@ -51,7 +50,6 @@ impl Default for Flags {
             message_format: MessageFormat::Human,
             perf_report: false,
             emit_mir: false,
-            release: false,
             aot: false,
             force_vm: false,
             emit_hni: None,
@@ -68,7 +66,7 @@ pub fn help(root: &Path) -> Result<u8, String> {
     } else {
         root.join("project.hor")
     };
-    println!("{HELP}");
+    println!("{}", terminal::help("build"));
     if path.is_symlink() {
         return Err("symlink manifest".into());
     }

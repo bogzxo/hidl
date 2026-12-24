@@ -54,11 +54,15 @@ boundary, then re-runs each tick from its snapshot and compares the state.
 `hidl replay verify run.rec game.hor` replays a saved recording strictly and
 checks it the same way. See [replay](../runtime/replay.md).
 
-`hidl fmt scripts/format.hor` writes the formatted file to standard output.
-`hidl fmt --check scripts/format.hor` exits with 1 on differences.
-Malformed input reports a syntax error and produces no replacement.
+`hidl fmt scripts/format.hor` lays the file out anew, and all of a folder if it
+gets one. `hidl fmt --check scripts/format.hor` changes nothing and exits with
+1 on differences. Malformed input reports a syntax error and stays as it is.
 `hidl migrate ../legacy/old.hor` writes migrated source to standard output
-and review notes to standard error. Neither command edits the input.
+and review notes to standard error, and doesn't edit the input.
+
+Paths in messages begin at the current folder, so a terminal can open them.
+`src/terminal.rs` has the help, one line for each command, and the options of
+each behind `hidl COMMAND --help`.
 
 Run `cargo test -p hidl-cli`.
 The tests compare the fragments above with the executed fixtures.

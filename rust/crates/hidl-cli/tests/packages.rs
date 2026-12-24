@@ -32,6 +32,6 @@ fn stable_visibility_diagnostic() {
     assert_eq!(bad.stderr, check(&["library", "bad"]).stderr);
     assert_eq!(
         String::from_utf8(bad.stderr).unwrap().replace("\r\n", "\n"),
-        "bad/bad.hor:1:19: error[R002]: Inaccessible declaration 'hidden'\n1 | using Core.Items.{hidden};\n  |                   ^^^^^^\n  related lib/items.hor:1:36\n"
+        "bad/bad.hor:1:19: error[R002]: Inaccessible declaration 'hidden'\n1 | using Core.Items.{hidden};\n  |                   ^^^^^^\n  related library/items.hor:1:36\n"
     );
 }

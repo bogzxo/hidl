@@ -48,54 +48,44 @@ fn printed_text_is_shown_in_every_mode() {
 }
 
 #[test]
-fn standalone_executables_print_the_same_with_and_without_aot() {
+fn a_built_program_prints_what_the_script_does() {
     let dir = copies("standalone", &["output"]);
     let project = dir.join("output");
-    let mut seen = vec![];
-    for (name, flags) in [("vm.exe", &[][..]), ("aot.exe", &["--aot"])] {
-        let exe = dir.join(name);
-        let args = [
-            &["build", "--release"],
-            flags,
-            &["-o", exe.to_str().unwrap(), project.to_str().unwrap()],
-        ]
-        .concat();
-        let (code, _, err) = run(Path::new(HIDL), &args);
-        assert_eq!(code, Some(0), "{err}");
-        seen.push((run(&exe, &["a", "b"]), run(&exe, &[])));
-    }
+    let exe = dir.join("program.exe");
+    let args = [
+        "build",
+        "-o",
+        exe.to_str().unwrap(),
+        project.to_str().unwrap(),
+    ];
+    let (code, _, err) = run(Path::new(HIDL), &args);
+    assert_eq!(code, Some(0), "{err}");
+    let (good, bad) = (run(&exe, &["a", "b"]), run(&exe, &[]));
+    // Whoever gets it doesn't get the script.
+    let program = std::fs::read(&exe).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    let (good, bad) = &seen[0];
-    assert_eq!(
-        good,
-        &(Some(7), "total 328350\ntenth 5\n".into(), "".into())
-    );
+    assert_eq!(good, (Some(7), "total 328350\ntenth 5\n".into(), "".into()));
     assert_eq!((bad.0, &*bad.1), (Some(1), "total 328350\n"));
-    assert_eq!(seen[0], seen[1]);
+    let source = b"println($\"total {";
+    assert!(!program.windows(source.len()).any(|part| part == source));
 }
 
 /// Files that name each other with `using`, across packages too.
 #[test]
-fn standalone_executables_link_projects_and_their_dependencies() {
+fn a_built_program_links_projects_and_their_dependencies() {
     let dir = copies("linked", &["tool", "library"]);
     let (tool, library) = (dir.join("tool"), dir.join("library"));
-    let mut seen = vec![];
-    for (name, flags) in [("vm.exe", &[][..]), ("aot.exe", &["--aot"])] {
-        let exe = dir.join(name);
-        let roots = [tool.to_str().unwrap(), library.to_str().unwrap()];
-        let args = [
-            &["build", "--release"],
-            flags,
-            &["-o", exe.to_str().unwrap()],
-            &roots,
-        ]
-        .concat();
-        let (code, _, err) = run(Path::new(HIDL), &args);
-        assert_eq!(code, Some(0), "{err}");
-        seen.push(run(&exe, &["a", "--flag"]));
-    }
+    let exe = dir.join("program.exe");
+    let args = [
+        "build",
+        "-o",
+        exe.to_str().unwrap(),
+        tool.to_str().unwrap(),
+        library.to_str().unwrap(),
+    ];
+    let (code, _, err) = run(Path::new(HIDL), &args);
+    assert_eq!(code, Some(0), "{err}");
+    let done = run(&exe, &["a", "--flag"]);
     std::fs::remove_dir_all(&dir).unwrap();
-    for done in seen {
-        assert_eq!(done, (Some(4), "".into(), "".into()));
-    }
+    assert_eq!(done, (Some(4), "".into(), "".into()));
 }

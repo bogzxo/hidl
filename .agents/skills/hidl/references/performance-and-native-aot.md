@@ -1,7 +1,7 @@
 # Speed
 
 `hidl run` and Horizon turn functions into machine code while they run. A published game and
-`hidl build --aot` have it from the start. A function is machine code as a whole or not at all. The
+`hidl build` have it from the start. A function is machine code as a whole or not at all. The
 results are the same either way.
 
 ## What stays with the interpreter

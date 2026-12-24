@@ -1,0 +1,268 @@
+//! What somebody meets who has never seen HIDL: the words of other languages, a terminal in the wrong folder, a game
+//! whose files aren't there. Each message says what to write.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn hidl(folder: &Path, args: &[&str]) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_hidl"))
+        .current_dir(folder)
+        .args(args)
+        .output()
+        .unwrap();
+    let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    (output.status.success(), said.replace("\r\n", "\n"))
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("newcomers_{name}"));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        Self(root)
+    }
+
+    fn put(&self, file: &str, text: &str) {
+        let path = self.0.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn refuses(&self, args: &[&str], why: &str) {
+        let (well, said) = hidl(&self.0, args);
+        assert!(
+            !well && said.contains(why),
+            "{args:?} should say {why:?}\n{said}"
+        );
+    }
+}
+
+#[test]
+fn words_of_other_languages_are_answered_with_those_of_hidl() {
+    let folder = Folder::new("words");
+    for (line, why) in [
+        (
+            "let x: string = \"a\";",
+            "2:12: error[R001]: Unknown name 'string'. Did you mean 'text'?",
+        ),
+        ("x = 3;", "Write 'let x = …'"),
+        ("x: int = 3;", "Write 'let x: …'"),
+        ("if 1 > 2 and 2 > 3 { }", "'and' is written '&&'"),
+        ("if not true { }", "'not' is written '!'"),
+        ("throw \"x\";", "There is no 'throw'"),
+        ("println(3 ** 2);", "math.pow"),
+        ("# hi", "A comment starts with '//'"),
+        ("for i in range(3) { }", "`for i in 0..10` counts"),
+        ("println(math.PI);", "There is no name for pi"),
+        ("println(random(1, 6));", "`random.int(1, 6)`"),
+        ("println(math.random());", "`random.float(0, 1)`"),
+        ("println(int(\"5\"));", "`core.text.int(value)`"),
+        ("println(text(5));", "`$\"{value}\"`"),
+        ("println(math(5));", "'math' is no function"),
+        ("await 2;", "Write `await 2s`"),
+        ("await 2 s;", "Write '2s'"),
+        ("await 2.0 * 30fr;", "Put the time in brackets"),
+        ("let l: list<int> = [1]; l.add(3);", "Did you mean 'push'?"),
+    ] {
+        folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
+        folder.refuses(&["check", "hello.hor"], why);
+    }
+    // What only shows when it runs.
+    for (line, why) in [
+        (
+            "let l = [1]; l.add(3);",
+            "hello.hor:2:18: error[V004]: A list has no member 'add'. It is called 'push'.",
+        ),
+        (
+            "var l = []; while true { l.push(\"a\" + \"b\"); }",
+            "without an `await`?",
+        ),
+    ] {
+        folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
+        folder.refuses(&["run", "hello.hor"], why);
+    }
+}
+
+#[test]
+fn an_angle_has_its_unit() {
+    let folder = Folder::new("angle");
+    folder.put(
+        "hello.hor",
+        "println(round(sin(90deg) * 100));\nprintln(sin(0));\n",
+    );
+    assert_eq!(
+        hidl(&folder.0, &["run", "hello.hor"]),
+        (true, "100\n0\n".into())
+    );
+}
+
+#[test]
+fn a_command_line_that_is_wrong_says_how_it_is_written() {
+    let folder = Folder::new("terminal");
+    folder.put("scripts/a.hor", "println(1);\n");
+    folder.refuses(
+        &["chekc"],
+        "There is no command 'chekc'. Did you mean 'check'?",
+    );
+    folder.refuses(&["scripts/a.hor"], "`hidl run scripts/a.hor`");
+    folder.refuses(&["check", "--foo"], "has no option '--foo'");
+    folder.refuses(
+        &["run", "none.hor"],
+        "There is no file or folder 'none.hor'",
+    );
+    folder.refuses(
+        &["run", "scripts"],
+        "'scripts' is no project, it has no file project.hor",
+    );
+    folder.refuses(&["run", "scripts"], "`hidl run scripts/a.hor`");
+    folder.refuses(
+        &["test", "scripts/a.hor"],
+        "There is no test in 'scripts/a.hor'",
+    );
+    let elsewhere = if cfg!(windows) {
+        "macos-arm64"
+    } else {
+        "windows-x64"
+    };
+    folder.refuses(
+        &["build", "scripts/a.hor", "--target", elsewhere],
+        "is built on such a computer",
+    );
+    let project = "project { name: \"Shop\", namespace: Shop, versoin: 1.0.0 }";
+    folder.put("project.hor", project);
+    folder.refuses(
+        &["check"],
+        "project.hor:1:51: error[C005]: A project has no field 'versoin'. Did you mean 'version'?",
+    );
+}
+
+const SCRIPT: &str = "namespace Coins;
+let levels = [scenes.Main];
+behaviour Coin() for prefabs.coin {
+    func on_finish() { }
+    on fixed_tick(dt) { me.at += vec2(1, 0); }
+}
+func worth(coins: int): int => coins * 2;
+";
+
+/// A game with one coin.
+fn game(name: &str) -> Folder {
+    let folder = Folder::new(name);
+    let project = "project {
+    name: \"Coins\",
+    namespace: Coins,
+    version: 0.1.0,
+    typing: checked,
+    entry_scene: \"scenes/Main.scene.hor\",
+}";
+    folder.put("project.hor", project);
+    folder.put("coin.png", "");
+    folder.put("scripts/Coin.hor", SCRIPT);
+    folder.put(
+        "prefabs/coin.prefab.hor",
+        "prefab 2d\nentity Coin {\n    Sprite2D sprite { asset: \"coin.png\" },\n    Coin coin {},\n}\n",
+    );
+    folder.put(
+        "scenes/Main.scene.hor",
+        "scene 2d\nentity One: prefabs.coin {\n    CanvasLayer hud { layout: \"hud.layout.hor\" },\n}\n",
+    );
+    folder.put(
+        "hud.layout.hor",
+        "layout\nstack hud {\n    label title { text: \"Coins\" },\n}\n",
+    );
+    folder
+}
+
+#[test]
+fn files_that_are_missing_are_found_before_the_game_runs() {
+    let game = game("files");
+    let (well, said) = hidl(&game.0, &["check"]);
+    assert!(well, "{said}");
+    fs::remove_file(game.0.join("coin.png")).unwrap();
+    game.put("coins.png", "");
+    game.refuses(
+        &["check"],
+        "The project has no file 'coin.png'. Did you mean 'coins.png'?",
+    );
+    game.put("coin.png", "");
+    game.put(
+        "hud.layout.hor",
+        "layout\nstack hud {\n    image coin { file: \"cion.png\" },\n}\n",
+    );
+    game.refuses(
+        &["check"],
+        "hud.layout.hor:3:24: error[T019]: The project has no file 'cion.png'.",
+    );
+    game.put(
+        "hud.layout.hor",
+        "layout\nstack hud {\n    include bar { file: \"bar.layout.hor\" },\n}\n",
+    );
+    game.refuses(&["check"], "The project has no file 'bar.layout.hor'.");
+    game.put(
+        "hud.layout.hor",
+        "layout\nstack hud {\n    div bar {},\n}\n",
+    );
+    game.refuses(
+        &["check"],
+        "A layout has no part 'div'. It is called 'stack'",
+    );
+}
+
+/// No game runs beside a test, so only a test that needs one fails.
+#[test]
+fn the_tests_of_a_game_run_without_the_game() {
+    let game = game("tests");
+    let tests = "namespace Coins;\nfunc test_worth(): bool => worth(2) == 4;\n";
+    game.put("scripts/Tests.hor", tests);
+    let (well, said) = hidl(&game.0, &["test"]);
+    assert_eq!(
+        (well, said.as_str()),
+        (true, "ok scripts/Tests.hor test_worth\n1 passed\n")
+    );
+    game.put(
+        "scripts/Tests.hor",
+        &format!("{tests}func test_levels(): bool => levels.length == 1;\n"),
+    );
+    game.refuses(
+        &["test"],
+        "There is no 'scenes' here. It comes from a running game",
+    );
+    game.refuses(&["test"], "1 passed, 1 failed");
+    game.refuses(&["build"], "Publish… in Hex");
+}
+
+#[test]
+fn what_the_engine_would_never_call_is_reported() {
+    let game = game("calls");
+    let with = |line: &str| SCRIPT.replace("func on_finish() { }", line);
+    for (line, why) in [
+        (
+            "func on_hitt(hit) { }",
+            "Nothing calls 'on_hitt'. The engine calls `on_hit`.",
+        ),
+        ("func fixed_tick(dt) { }", "Write 'on' in place of 'func'"),
+        (
+            "func on_hit(hit) { println(hit.amount); }",
+            "'hit' (Hit2D) has no member 'amount'",
+        ),
+        ("func go() { destroy(); }", "`destroy(me)`"),
+        (
+            "func go() { spawn(\"coin\", at: me.at); }",
+            "`spawn(prefabs.coin, …)`",
+        ),
+    ] {
+        game.put("scripts/Coin.hor", &with(line));
+        game.refuses(&["check"], why);
+    }
+    // One that the script calls itself has a name of its own.
+    game.put(
+        "scripts/Coin.hor",
+        &with("func on_hitt() { }\n    func go() { on_hitt(); }"),
+    );
+    let (well, said) = hidl(&game.0, &["check"]);
+    assert!(well, "{said}");
+}
