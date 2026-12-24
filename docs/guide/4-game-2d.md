@@ -8,7 +8,7 @@ In Hex choose **New Project** and **2D Game**, and call it `CoinRun`. You get a
 project that already runs with F5, with three pictures in `assets/sprites`. We
 keep the pictures and write the rest ourselves, file by file. If you want to
 start with an empty folder instead, put pictures of these names there:
-`player_idle.png`, `coin.png` and `tiles.png`.
+`player_idle.png`, `coin.png` and `tiles.png`. Without them nothing is there to see.
 
 ## A world with something to stand on
 
@@ -129,12 +129,13 @@ Read it from the top:
   knows what `me` has. `expects` names the components it can't do without.
 - `on fixed_tick(dt)` runs sixty times a second, and `dt` is the time that has
   passed. Everything that moves belongs there.
-- `me` is the entity, and `this` is this behaviour on it.
+- `me` is the entity, and `this` is this behaviour on it, with what stands in its
+  brackets.
 - `input.axis(move_x)` is -1, 0 or 1. `input.pressed(jump)` is true only in the
   tick the key goes down.
 - `quit()` ends the game, as closing its window does.
 
-Press F5 and walk. Then change `420` to `600` **while the game runs** and save.
+Press F5 and walk, or write `hidl run` in the folder of the game. Then change `420` to `600` **while the game runs** and save.
 The next jump is higher. You never have to start again for a change like that.
 
 ## Coins

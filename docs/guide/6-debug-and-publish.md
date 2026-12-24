@@ -62,7 +62,8 @@ again.
 
 Rules that must hold can stand in tests, as in
 [chapter 3](3-time-and-files.md#tests). Keep what a rule needs in functions that
-only take values, then a test doesn't need a game:
+only take values, then a test doesn't need a game. `hidl test` runs those of a
+game too:
 
 ```hor run
 func hurt(lives: int, damage: int): int => max(lives - damage, 0);
@@ -115,10 +116,11 @@ that is named after the game and you, such as `Coin Run (Ann Lee)`. Before you g
 a published game another name, write the folder down in `project.hor`, or everybody
 begins anew: `save_folder: "Coin Run (Ann Lee)"`.
 
-A program without a scene becomes one file:
+A program without a scene becomes one file, for the kind of computer you build it
+on:
 
 ```
-hidl build . --aot -o shop
+hidl build -o shop
 ```
 
 ## Where to go from here

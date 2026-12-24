@@ -653,7 +653,7 @@ func main() {
 }
 ```
 ```text
-V007 json.parse: [1].name should be a text and is 4
+error[V007]: json.parse: [1].name should be a text and is 4
 ```
 
 ## Literals that depend on their place

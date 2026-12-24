@@ -8,7 +8,7 @@ func main() {
 }
 ```
 
-Run it with `hidl run hello.hor`, or press F5 in Hex. It prints
+Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. It prints
 
 ```text
 Hello!
@@ -275,7 +275,7 @@ func main() {
 }
 ```
 ```text
-3:13: V003
+3:13: error[V003]
 ```
 
 The script stops there and says why. In a game only the function stops that

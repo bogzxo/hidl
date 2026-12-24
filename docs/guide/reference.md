@@ -124,11 +124,21 @@ How the scene is lit and drawn, its `RenderPipeline2D`.
 | `rotation` | angle | In degrees, counter-clockwise. |
 | `scale` | vec2 | Makes it and everything below it bigger or smaller. |
 
+### `Hit2D`
+
+What `on_hit` is told.
+
+| | Type | |
+| --- | --- | --- |
+| `damage` | int | Only to read. What the `Hitbox2D` has as its `damage`. |
+| `knockback` | vec2 | Only to read. Which way and how hard it pushes. |
+| `source` | Entity? | Only to read. Who hits. `null` if it has left the game. |
+
 ### Functions of a behaviour that the engine calls
 
 | | Type | |
 | --- | --- | --- |
-| `on_hit(hit: dynamic)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
+| `on_hit(hit: Hit2D)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
 
 ## 2D: components
 
@@ -605,11 +615,23 @@ What a ray or a sweep hit.
 | `distance` | float | Only to read. Metres from the start. |
 | `entity` | Entity | Only to read. What was hit. |
 
+### `Contact3D`
+
+What `on_contact` is told.
+
+| | Type | |
+| --- | --- | --- |
+| `entity` | Entity | Only to read. The other one. `null` if they let go because it left the game. |
+| `began` | bool | Only to read. Whether they touch from now on. Off when they let go. |
+| `sensor` | bool | Only to read. Whether one of the two only notices the other. |
+| `point` | vec3 | Only to read. Where they touch, in the world. |
+| `normal` | vec3 | Only to read. Away from the other one, of length 1. |
+
 ### Functions of a behaviour that the engine calls
 
 | | Type | |
 | --- | --- | --- |
-| `on_contact(contact: dynamic)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
+| `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
 
 ## 3D: components

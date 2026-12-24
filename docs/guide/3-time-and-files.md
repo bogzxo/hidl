@@ -186,7 +186,7 @@ func main(args: list<text>): int {
 ```
 
 ```sh
-hidl run .
+hidl run
 ```
 ```text
 2 things for 13 coins
@@ -199,12 +199,13 @@ hidl run .
 - `@range` is a rule. A price of 2000 is refused, and in Hex the field gets a
   slider.
 
-`hidl build . -o shop` makes a program out of it that runs without HIDL.
+`hidl build -o shop` makes a program out of it that runs without HIDL. A command
+without a folder takes the one you are in. `hidl help` lists the commands.
 
 ## Tests
 
 A function whose name begins with `test_` and that gives a `bool` is a test.
-`hidl test .` runs them all.
+`hidl test` runs them all.
 
 ```hor file=scripts/Tests.hor
 namespace Shop.Tests;
@@ -219,9 +220,11 @@ func test_prices_add_up(): bool {
 ```
 
 ```sh
-hidl test .
+hidl test
 ```
 ```text
+ok scripts/Tests.hor test_nothing_costs_nothing
+ok scripts/Tests.hor test_prices_add_up
 2 passed
 ```
 
