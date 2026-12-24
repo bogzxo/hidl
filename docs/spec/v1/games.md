@@ -241,7 +241,8 @@ leaf gone
 ```
 
 **`spawn(prefabs.leaf, at: place)`** puts a copy of a prefab at the top of the
-scene, at the end of the tick. It gives nothing back, as nothing is there yet.
+scene, at the end of the tick. It gives nothing back, as nothing is there yet, and
+`let leaf = spawn(…)` is an error (T010).
 What the copy has to know it finds out in its `on ready`. **`destroy(entity)`**
 takes an entity and all inside it out at the end of the tick. Until then
 everything in it still works. A script may hold an entity that is gone. Its
@@ -430,7 +431,8 @@ stack hud {
 ```
 
 - **It reads** `scene`, and what it shows follows the game by itself. It can't
-  change anything, and it calls no functions of scripts.
+  change anything, and it calls no functions of scripts. So it reads no member that
+  a script works out with `=>`, but it can calculate by itself.
 - **An element** is its kind, a name if you like, and what it has: values, and
   other elements in kinds that hold some, such as `stack`, `panel` and `grid`. A
   value without a colon, such as `bold`, is `true`.

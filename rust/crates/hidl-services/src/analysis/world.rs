@@ -1297,7 +1297,11 @@ impl Project {
                     place.writable = true;
                     place.open = own.open;
                     let fields = member.children.iter().filter(|(_, field)| field.ty != "authored");
-                    place.children = fields.map(|(name, field)| (name.clone(), self.place(field))).collect();
+                    let worked_out = |name: &String, field| Place {
+                        worked_out: !own.open && !own.children.contains_key(name),
+                        ..self.place(field)
+                    };
+                    place.children = fields.map(|(name, field)| (name.clone(), worked_out(name, field))).collect();
                 } else {
                     place.open = D3.component(ty).or_else(|| D2.component(ty)).is_none();
                 }

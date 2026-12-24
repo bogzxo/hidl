@@ -255,6 +255,10 @@ fn what_the_engine_would_never_call_is_reported() {
             "func go() { spawn(\"coin\", at: me.at); }",
             "`spawn(prefabs.coin, …)`",
         ),
+        (
+            "func go() { let one = spawn(prefabs.coin, at: me.at); one.at = me.at; }",
+            "`spawn` gives nothing back",
+        ),
     ] {
         game.put("scripts/Coin.hor", &with(line));
         game.refuses(&["check"], why);

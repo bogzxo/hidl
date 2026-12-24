@@ -287,6 +287,8 @@ pub struct Place {
     pub writable: bool,
     /// Why this name alone can't be used, if it can't.
     pub refused: Option<String>,
+    /// Whether a script works it out each time it is read, so that it is kept nowhere.
+    pub worked_out: bool,
 }
 
 /// What to say when `nodes` is asked for a `name` that several entities have. `ways` are the ways down to them.
@@ -408,6 +410,14 @@ pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usiz
             let members = shape(of).unwrap_or(&[]);
             let children = place.map(|place| &place.children);
             if let Some(child) = children.and_then(|children| children.get(name)) {
+                if child.worked_out {
+                    let message = format!(
+                        "'{name}' is worked out by the script, and a layout only reads what is kept. Work it out here \
+                         from the values it is made of, or keep it in a `var`."
+                    );
+                    findings.push(Finding { span, code: "T011", message, suggestion: None });
+                    continue 'chains;
+                }
                 place = Some(child);
             } else if let Some(member) = members.iter().find(|m| m.name == name && m.kind != MemberKind::Method) {
                 (place, ty) = (None, Some(member.ty));
@@ -868,11 +878,13 @@ impl<'a> Checker<'a> {
                 None
             }
             N::Assignment => {
+                self.takes_from_spawn(c.last().copied());
                 self.assignment(id);
                 None
             }
             N::Let | N::Var | N::Const => {
                 let value = c.iter().rev().find(|&&c| !matches!(ast.nodes[c].kind, N::Type | N::Annotation));
+                self.takes_from_spawn(value.copied());
                 let got = value.and_then(|&value| self.expr(value));
                 let name = text(ast, node.name)?;
                 let Some(written) = type_of(ast, id) else {
@@ -1062,6 +1074,18 @@ impl<'a> Checker<'a> {
             None => Finding::unknown(span, "T019", message, name, names),
         });
         None
+    }
+
+    /// Whether somebody waits for what `spawn` doesn't give.
+    fn takes_from_spawn(&mut self, value: Option<NodeId>) {
+        let Some(value) = value.filter(|&value| self.ast.nodes[value].kind == N::Call) else { return };
+        let callee = self.ast.nodes[value].children.first();
+        let spawns = callee.is_some_and(|&callee| self.ast.nodes[callee].kind == N::Name && self.spelled(callee) == "spawn");
+        if spawns && self.local("spawn").is_none() && !self.declared.functions.contains_key("spawn") {
+            let message = "`spawn` gives nothing back, as the copy comes into the game at the end of the tick. What it \
+                           has to know it finds out in its `on ready`.";
+            self.mistake(self.ast.nodes[value].span, "T010", message.into());
+        }
     }
 
     fn call(&mut self, id: NodeId) -> Option<Ty<'a>> {

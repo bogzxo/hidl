@@ -155,8 +155,9 @@ fn the_top_of_a_layout_and_its_styles() {
     );
 }
 
-const PLAYER: &str = "component Stats { coins: int = 0, lives: int = 3 }";
-const LEVEL: &str = "scene 2d\nentity Hero { at: (0, 0), Stats stats { } }\n\
+const PLAYER: &str = "component Stats { coins: int = 0, lives: int = 3 }\n\
+                      behaviour Mind() { var fear: int = 0; calm: bool => fear == 0; }";
+const LEVEL: &str = "scene 2d\nentity Hero { at: (0, 0), Stats stats { }, Mind mind { } }\n\
                      entity Hud { CanvasLayer layer { layout: \"layouts/a.layout.hor\" } }";
 const OTHER: &str = "scene 2d\nentity Boss { at: (0, 0) }";
 
@@ -233,6 +234,10 @@ fn what_a_layout_reads_has_to_be_there() {
     assert_eq!(
         one("text: scene.Boss.name"),
         "T019 'scene' has no member 'Boss'. It has Hero, Hud."
+    );
+    assert_eq!(found("text: scene.Hero.mind.fear"), [""; 0]);
+    assert!(
+        one("text: scene.Hero.mind.calm").starts_with("T011 'calm' is worked out by the script")
     );
     assert_eq!(
         one("txt: \"a\""),
