@@ -382,9 +382,12 @@ WorldEnvironment3D
   wind_strength  [Field]  float
   wind_direction  [Field]  angle
   quality  [Field]  choice
-  ambient_occlusion  [Field]  bool
+  shadows  [Field]  choice
+  textures  [Field]  choice
+  grass  [Field]  choice
+  ambient_occlusion  [Field]  choice
   antialiasing  [Field]  bool
-  reflections  [Field]  bool
+  reflections  [Field]  choice
   enabled  [Field]  bool
 
 ReflectionProbe3D
@@ -415,6 +418,7 @@ GrassField3D
   reach  [Field]  float
   root  [Field]  color
   tip  [Field]  color
+  ground_color  [Field]  float
   painted  [Field]  text
   enabled  [Field]  bool
 

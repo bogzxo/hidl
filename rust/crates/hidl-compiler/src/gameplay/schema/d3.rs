@@ -88,7 +88,9 @@ const PHYSICS: &[Member] = &[
     ),
 ];
 
-const GI: &[&str] = &["off", "sky", "probes", "radiance_cache"];
+const GI: &[&str] = &["auto", "off", "sky", "probes"];
+const QUALITIES: &[&str] = &["auto", "performance", "balanced", "quality", "cinematic"];
+const SWITCH: &[&str] = &["auto", "on", "off"];
 
 const PIPELINE: &[Member] = &[
     Member { default: "", ..choice("gi", GI, "", "How light that bounced is worked out.") },
@@ -420,7 +422,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("sky_intensity", "float", "1", "How bright the sky is."),
                 field("ambient", "color", "0x000000", "Light from everywhere, for a scene without bounced light."),
                 field("ambient_intensity", "float", "10000", "In lux. The sun has 90000."),
-                choice("gi", GI, "probes", "How light that bounced is worked out."),
+                choice("gi", GI, "auto", "How light that bounced is worked out. `auto` leaves it to `quality`."),
                 field("gi_intensity", "float", "1", "How strong bounced light is."),
                 field("fog_density", "float", "0", "0 for no fog."),
                 field("fog_height", "float", "0", "Up to here the fog is as dense as `fog_density` says."),
@@ -441,20 +443,23 @@ pub static D3: EngineSchema = EngineSchema {
                 field("bloom", "bool", "true", "Whether bright things glow."),
                 field("bloom_intensity", "float", "0.3", "How strong that glow is."),
                 field("bloom_threshold", "float", "1", "How bright something has to be to glow."),
-                field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to the renderer's settings."),
-                field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to the renderer's settings."),
-                field("detail_distance", "float", "0", "Metres from which on meshes get coarser with the distance. 0 leaves it to the renderer's settings."),
+                field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to `quality`."),
+                field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to `quality`."),
+                field("detail_distance", "float", "0", "Metres from which on meshes get coarser with the distance. 0 leaves it to `quality`."),
                 field("wind_strength", "float", "0", "How strong the wind is that plants sway in, from 0 for none to 1 for a storm."),
                 field("wind_direction", "angle", "0deg", "Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z."),
                 choice(
                     "quality",
-                    &["auto", "performance", "balanced", "quality", "cinematic"],
+                    QUALITIES,
                     "auto",
-                    "How much of the graphics card the scene may use. `pipeline3d.set_preset` goes before it, and `auto` leaves it to the engine.",
+                    "How much of the graphics card the scene may use. `auto` takes what suits the card. The other fields go before it, and `pipeline3d.set_preset` before all of them.",
                 ),
-                field("ambient_occlusion", "bool", "true", "Whether corners and gaps are darker."),
+                choice("shadows", QUALITIES, "auto", "Shadows as this quality has them. `auto` for that of the scene."),
+                choice("textures", QUALITIES, "auto", "How sharp textures are, in the same way."),
+                choice("grass", QUALITIES, "auto", "How much grass is drawn, in the same way."),
+                choice("ambient_occlusion", SWITCH, "auto", "Whether corners and gaps are darker. `auto` leaves it to `quality`."),
                 field("antialiasing", "bool", "true", "Whether edges are smoothed."),
-                field("reflections", "bool", "true", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky."),
+                choice("reflections", SWITCH, "auto", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`."),
             ],
         },
         Component {
@@ -506,8 +511,9 @@ pub static D3: EngineSchema = EngineSchema {
                 field("blade_width", "float", "0.010", "Width of a blade in metres."),
                 field("full", "float", "8", "Metres up to which every blade is there."),
                 field("reach", "float", "80", "Metres to the last blade."),
-                field("root", "color", "0x30421f", "The colour of a blade at the ground."),
-                field("tip", "color", "0x597335", "The colour of a blade at its tip."),
+                field("root", "color", "0x30421f", "The colour of a blade at the ground. Without it a blade has the colour of the ground there."),
+                field("tip", "color", "0x597335", "The colour of a blade at its tip. Without it `ground_color` mixes that of the ground into it."),
+                field("ground_color", "float", "0.7", "How much of the ground's colour goes up to the tips, from 0 to 1."),
                 field("painted", "text", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
             ],
         },
