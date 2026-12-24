@@ -403,6 +403,7 @@ GrassField3D
   spacing  [Field]  float
   slope_limit  [Field]  float
   layer  [Field]  layers
+  grows_on  [Field]  choice
   density  [Field]  float
   blades  [Field]  float
   blade_height  [Field]  float
