@@ -220,3 +220,58 @@ fn a_field_of_the_project_that_nothing_reads_is_refused() {
         assert!(said.contains("project.hor:1"), "{said}");
     }
 }
+
+#[test]
+fn what_goes_along_to_another_scene_is_checked() {
+    let sent = |line: &str| {
+        let script = format!(
+            "}} }} behaviour Cave(door: text = \"start\", level: int = 1) for scenes.Main {{ on ready {{ {line} }} }} behaviour Other {{ on ready {{"
+        );
+        check_scene("scenes", &script, &format!("{SCENE}\nentity Hole {{ Cave cave {{}} }}"))
+    };
+    for line in [
+        "change_scene(scenes.Main);",
+        "change_scene(scenes.Main, door: \"west\", level: 3, fade: 0s);",
+        "let all = [scenes.Main]; change_scene(all[0], fade: 500ms);",
+    ] {
+        let (code, text) = sent(line);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+    for (line, said) in [
+        ("change_scene(scenes.Mian);", "The project has no scene 'Mian'."),
+        ("change_scene(scenes.Main, dor: \"west\");", "has no parameter `dor`, only door, level."),
+        ("change_scene(scenes.Main, level: \"x\");", "Expected int, found text."),
+        ("change_scene(scenes.Main, 3);", "Say which value it is"),
+        ("change_scene();", "Say first which scene it is"),
+        ("change_scene(\"Main\");", "This is no scene."),
+        ("change_scene(scenes.Main, fade: 3);", "`fade` is a time"),
+        ("let all = [scenes.Main]; change_scene(all[0], level: 2);", "only to a scene that is named here"),
+    ] {
+        let (code, text) = sent(line);
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(said), "{line} {text}");
+    }
+}
+
+#[test]
+fn what_a_game_keeps_is_checked() {
+    for line in [
+        "save(\"place\", me.at); save(\"list\", [1, 2]); save(\"gone\", null);",
+        "let best: int = load(\"best\") ?? 0; let place: vec2? = load(\"place\"); save(\"best\", best + 1);",
+    ] {
+        let (code, text) = check("kept", line);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+    for (line, said) in [
+        ("save(\"a\", me);", "`save` can't keep an entity"),
+        ("save(\"a\", me.look);", "`save` can't keep an entity"),
+        ("save(\"a\", scene.Player);", "`save` can't keep an entity"),
+        ("save(\"a\", this);", "`save` can't keep an object of a class"),
+        ("save(\"a\", (x: int) => x);", "`save` can't keep a function"),
+        ("let best: int = load(\"best\");", "`load` gives `null` if nothing was saved, so the type is `int?`"),
+    ] {
+        let (code, text) = check("kept", line);
+        assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
+        assert!(text.contains(said), "{line} {text}");
+    }
+}

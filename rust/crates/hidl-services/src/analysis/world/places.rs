@@ -217,7 +217,7 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
     ),
 ];
 /// The engine's functions for a behaviour.
-const IN_GAME: &[(&str, &str, &str)] = &[
+pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     (
         "spawn",
         "(prefab, at)",
@@ -239,6 +239,17 @@ const IN_GAME: &[(&str, &str, &str)] = &[
         "Goes to another scene after this tick, as in `change_scene(scenes.cave)`. Values for the behaviour that is \
          written `for scenes.cave` stand behind it, as in `door: \"west\"`. `fade` is how long the change takes, `0s` for \
          at once.",
+    ),
+    (
+        "save",
+        "(name: text, value)",
+        "Keeps a value for the next time the game is played, as in `save(\"progress\", progress)`: a number, a text, a \
+         list, a map or a struct. `null` takes it away.",
+    ),
+    (
+        "load",
+        "(name: text) -> dynamic",
+        "What `save` kept under this name, or `null`, as in `let best: int = load(\"best\") ?? 0;`.",
     ),
 ];
 /// The names a behaviour has from the engine.
@@ -639,8 +650,41 @@ impl Analysis {
         byte: usize,
         order: &Order,
     ) -> Vec<(Candidate, i64)> {
-        if !order.in_behaviour || order.place == Place::After {
+        if order.place == Place::After {
             return Vec::new();
+        }
+        if !order.in_behaviour {
+            // These two work in every function of a game.
+            let scenes = self.world_namespace(path, byte, "scenes");
+            if !matches!(order.place, Place::Statement | Place::Value)
+                || scenes.is_none_or(|scenes| scenes.children().is_empty())
+            {
+                return Vec::new();
+            }
+            let row = |&(name, _, doc): &(&str, &str, &str), kind| {
+                let mut candidate = Candidate::new(name);
+                candidate.kind = kind;
+                candidate.documentation = Some(doc.to_owned());
+                candidate
+            };
+            let call = IN_GAME
+                .iter()
+                .filter(|(name, ..)| matches!(*name, "change_scene" | "save" | "load"));
+            let call = call.map(|function| {
+                let mut candidate = row(function, CompletionKind::Function);
+                candidate.detail = Some(function.1.to_owned());
+                (candidate, 4)
+            });
+            let root = ROOTS.iter().filter(|(name, _)| *name == "scenes");
+            let wanted =
+                matches!(&order.before[..], [call, open] if call == "change_scene" && open == "(");
+            let root = root.map(|&(name, doc)| {
+                (
+                    row(&(name, "", doc), CompletionKind::Module),
+                    if wanted { 80 } else { 0 },
+                )
+            });
+            return call.chain(root).collect();
         }
         let there = ROOTS.iter().enumerate().filter_map(|(at, &(name, doc))| {
             let member = self.world_namespace(path, byte, name);

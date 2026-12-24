@@ -18,6 +18,9 @@ const READS: [(&str, bool); 6] = [
     ("toml.try_parse", true),
 ];
 
+/// The engine's function, which reads what `save` kept.
+const LOAD: (&str, bool) = ("load", true);
+
 /// A type that data can be read into.
 #[derive(Clone)]
 pub(super) enum Wanted {
@@ -503,13 +506,16 @@ impl Body<'_, '_, '_> {
         value: Value,
         expected: Option<Type>,
     ) -> Result<Value> {
-        let Some((Op::CallDyn, args)) = self.builder.made(value) else {
+        let Some((Op::CallDyn | Op::Call, args)) = self.builder.made(value) else {
             return Ok(value);
         };
-        let Some((path, _)) = self.library_function(args[0]) else {
-            return Ok(value);
+        let callee = args[0];
+        let read = match self.library_function(callee) {
+            Some((path, _)) => READS.iter().find(|(known, _)| *known == path),
+            None if self.is_of_engine(callee, LOAD.0)? => Some(&LOAD),
+            None => None,
         };
-        let Some(&(name, quiet)) = READS.iter().find(|(known, _)| *known == path) else {
+        let Some(&(name, quiet)) = read else {
             return Ok(value);
         };
         let s = self.file.ast.nodes[id].span;
@@ -529,8 +535,13 @@ impl Body<'_, '_, '_> {
         if let Some((_, text, false)) =
             said.filter(|_| quiet && !matches!(wanted, Wanted::Optional(_)))
         {
+            let when = if name == LOAD.0 {
+                "if nothing was saved"
+            } else {
+                "for data that doesn't fit"
+            };
             let message = format!(
-                "`{name}` gives `null` for data that doesn't fit, so the type is `{text}?`, or a value for that case stands behind it, `?? …`."
+                "`{name}` gives `null` {when}, so the type is `{text}?`, or a value for that case stands behind it, `?? …`."
             );
             return self.refuse(s, message);
         }

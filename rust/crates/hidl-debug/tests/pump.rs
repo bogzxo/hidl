@@ -201,3 +201,49 @@ fn a_function_with_default_values_is_one_function_in_a_debugger() {
     // The value is worked out in the function, and the line of the function counts once.
     assert_eq!(seen, ["more:3 hurt:5 frame:7", "hurt:5 frame:7", "frame:8"]);
 }
+
+/// The ways of a `?.` or a `?:` meet again on the line, and that is no second run of it. Each turn of a loop is one.
+#[test]
+fn a_line_counts_once_however_it_goes_through() {
+    let source = "class Unit { public: var x: int = 1; var next: Unit? = null; }
+var log: int = 0;
+func look(n: int): int {
+    let unit: Unit? = n > 0 ? Unit() : null;
+    let near = (unit?.next?.x ?? unit?.x ?? 0) + (unit == null ? 1 : 2);
+    near
+}
+func turns(n: int): int {
+    for i in 0..n { if i % 2 == 0 { log += 1; } else { log += look(0); } }
+    log
+}";
+    let compiled = compile_debug(&resolve(&[Module {
+        path: "tick.hor",
+        source,
+    }]))
+    .unwrap();
+    for (function, n, line, stops) in [
+        ("look", 0, 4, 1),
+        ("look", 0, 5, 1),
+        ("look", 1, 5, 1),
+        ("turns", 4, 5, 2),
+        ("turns", 4, 9, 5),
+    ] {
+        let mut p = Pump::new(Vm::load(compiled.clone()).unwrap());
+        let f = p.vm().program().lookup("tick.hor", function).unwrap();
+        req(&mut p, "initialize", json!({}));
+        req(&mut p, "attach", json!({}));
+        let points = json!({"source":{"path":"tick.hor"},"breakpoints":[{"line":line}]});
+        req(&mut p, "setBreakpoints", points);
+        req(&mut p, "configurationDone", json!({}));
+        p.begin(f, &[Value::Int(n)]).unwrap();
+        let mut seen = 0;
+        while run(&mut p)
+            .iter()
+            .any(|row| row["body"]["reason"] == "breakpoint")
+        {
+            seen += 1;
+            req(&mut p, "continue", json!({}));
+        }
+        assert_eq!(seen, stops, "{function}({n}), line {line}");
+    }
+}

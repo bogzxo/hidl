@@ -95,6 +95,40 @@ pub(super) fn position(vm: &Vm, lines: &[Vec<usize>]) -> Option<Point> {
     })
 }
 
+/// Whether a jump back from `from` to `here`, on one line, is a loop's. The ways of an `a?.b` or a `?:` may stand in
+/// any order and meet again further up, but only in a loop does the line lead from there to `from`.
+fn loops(vm: &Vm, function: FnId, here: Point, from: u32, lines: &[usize]) -> bool {
+    let program = vm.program();
+    let Some(entry) = program.entry(function) else { return true };
+    let blocks = &program.mir().functions[function].blocks;
+    let mut starts = vec![];
+    let mut pc = 0;
+    for data in blocks.values() {
+        starts.push(pc);
+        pc += data.insts.len() as u32 + 1;
+    }
+    let block_of = |pc: u32| starts.partition_point(|&start| start <= pc) - 1;
+    let on_line = |block: usize| {
+        let site = entry.debug_info.get(starts[block] as usize);
+        site.is_some_and(|site| lines.partition_point(|&b| b <= site.span.start) == here.line)
+    };
+    let (first, wanted) = (block_of(here.pc), block_of(from));
+    let mut seen = vec![false; starts.len()];
+    let mut left = vec![first];
+    while let Some(block) = left.pop() {
+        if block == wanted {
+            return true;
+        }
+        if std::mem::replace(&mut seen[block], true) || block != first && !on_line(block) {
+            continue;
+        }
+        let data = blocks.values().nth(block);
+        let edges = data.and_then(|data| data.end.as_ref()).map_or(&[][..], |end| end.term.edges());
+        left.extend(edges.iter().map(|edge| edge.target.0 as usize));
+    }
+    false
+}
+
 impl Stops {
     /// Forget the entry before.
     pub(super) fn begin(&mut self) {
@@ -210,7 +244,7 @@ impl Stops {
                 p.file != here.file
                     || p.line != here.line
                     || p.depth != here.depth
-                    || p.pc >= here.pc
+                    || p.pc >= here.pc && loops(vm, function, here, p.pc, &self.lines[here.file])
             });
         // A call can end the line. Returning onto the call's own line does
         // not run it again.
