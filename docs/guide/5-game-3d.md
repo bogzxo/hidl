@@ -623,6 +623,8 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
   where it lies. A ray that hits a limp figure finds the entity with the `Ragdoll3D`.
 - When `limp` goes off, the animation takes over within `fade` seconds. `face_up` says from which side it gets up.
 - `muscles` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
+- `tone` is how much somebody still holds themselves up at first, and `tone_fade` how soon that is over. With 0 they drop
+  at once.
 
 ## Pointing at things
 

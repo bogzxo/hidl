@@ -274,6 +274,10 @@ Ragdoll3D
   fade  [Field]  float
   mass  [Field]  float
   muscles  [Field]  float
+  tone  [Field]  float
+  tone_fade  [Field]  float
+  damping  [Field]  float
+  most_spin  [Field]  float
   friction  [Field]  float
   layer  [Field]  layers
   mask  [Field]  layers
