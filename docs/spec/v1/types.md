@@ -666,9 +666,14 @@ error[V007]: json.parse: [1].name should be a text and is 4
 - **Vectors.** `(1, 2)` is a tuple, and a `vec2` where one is wanted.
 - **Lengths** are `12px`, `9pt`, `1.5em` and `50%`, **angles** `90deg`, **times**
   `250ms` and `1.5s`, **frames** `6fr`. Those of one kind can be added and
-  compared, others not (T004). All can be multiplied by a number. `max`, `abs`,
+  compared, others not (T004). All can be multiplied and divided by a number, and
+  one divided by another gives the number of times it goes into it: `3s / 500ms`
+  is `6.0`. `max`, `abs`,
   `clamp`, `round` and the others that give back one of their values, or one
   between them, keep the unit of the first.
+- **Angles** always have their unit. A plain number where an angle is wanted is
+  T010, and `n * 1deg` makes one of a number of degrees. `turn / 1deg` is that
+  number again. Only `sin`, `cos` and `tan` take a plain number too, in radians.
 - **Sizes** are `320x240`.
 - **Motions**, for games where one presses buttons in a row: a text with the
   directions 1 to 9 as they lie on a number pad and then buttons, `"236P"`. It is
@@ -676,6 +681,7 @@ error[V007]: json.parse: [1].name should be a text and is 4
 
 ```hor run
 let turn: angle = 45deg * 2;
+let steps = turn / 15deg;
 let pause: duration = 1s + 250ms;
 let longest = max(pause, 2s);
 let window: size = 320x240;
@@ -683,6 +689,8 @@ let place: vec2 = (3, 4);
 
 func main() {
     println(turn);
+    println(steps);
+    println(atan2(1.0, 1.0));
     println(pause);
     println(longest);
     println(window);
@@ -691,6 +699,8 @@ func main() {
 ```
 ```text
 90deg
+6
+45deg
 1250ms
 2000ms
 vec2(320, 240)

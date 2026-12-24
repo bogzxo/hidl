@@ -61,9 +61,6 @@ fn below(heap: &mut Heap, count: u128) -> u128 {
 }
 
 pub(super) const FUNCTIONS: &[Export] = exports! {
-    "math.asin"(x:"float")->"float"=>unary!(asin),
-    "math.acos"(x:"float")->"float"=>unary!(acos),
-    "math.atan"(x:"float")->"float"=>unary!(atan),
     "math.exp"(x:"float")->"float"=>unary!(exp),
     "math.exp2"(x:"float")->"float"=>unary!(exp2),
     "math.log"(x:"float")->"float"=>unary!(log),

@@ -241,6 +241,8 @@ impl Unit {
             (T::Measure(a), T::Measure(b)) if a.compatible(b) && matches!(op, B::Add | B::Sub) => {
                 Some(l)
             }
+            // How many times the one goes into the other.
+            (T::Measure(a), T::Measure(b)) if a.compatible(b) && op == B::Div => Some(T::F64),
             (T::Measure(u), n)
                 if n.number()
                     && (u != Self::Frames || n == T::Int)

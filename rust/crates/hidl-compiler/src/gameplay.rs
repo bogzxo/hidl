@@ -505,9 +505,17 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
-        ty @ ("bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
+        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
         _ => return None,
     })
+}
+
+/// How a number becomes an angle.
+pub(crate) fn in_degrees(number: &str) -> String {
+    match number.replace('_', "").parse::<f64>() {
+        Ok(_) => format!(" Write `{number}deg`."),
+        Err(_) => " Multiply it by `1deg` if it is in degrees.".into(),
+    }
 }
 
 /// Whether a value of type `got` can stand where `want` is asked for. Unknown types fit everywhere.
@@ -1139,7 +1147,8 @@ impl<'a> Checker<'a> {
             "quat.from_euler" | "quat.axis_angle" | "quat.look_at" | "quat.rotate_toward" => "quat",
             "mat4.trs" | "mat4.perspective" => "mat4",
             "rotate_vec3" | "transform_point" | "transform_vector" | "cross" => "vec3",
-            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" | "atan2" | "move_toward" => "float",
+            "asin" | "acos" | "atan" | "atan2" => "angle",
+            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" | "move_toward" => "float",
             "slerp" | "nlerp" | "normalize" | "inverse" | "transpose" => {
                 return first.filter(|ty| spatial(ty)).map(Ty::Value);
             }
@@ -1199,8 +1208,17 @@ impl<'a> Checker<'a> {
         if !fits(want, got) {
             let message = if got == "null" {
                 format!("'{name}' is {want} and can't be null.")
+            } else if got == "angle" && want.trim_end_matches('?') == "vec3" && name == "rotation" {
+                "A `rotation` in 3D is pitch, yaw and roll in degrees, and this is one angle. Write \
+                 `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
+                    .into()
             } else {
-                format!("'{name}' is {}, and this is {got}.", want.trim_end_matches('?'))
+                let help = match (family(want), family(got)) {
+                    (Some("number"), Some("angle")) => " Divide it by `1deg` for the number of degrees.".into(),
+                    (Some("angle"), Some("number")) => in_degrees(span.text(self.ast.source()).unwrap_or("")),
+                    _ => String::new(),
+                };
+                format!("'{name}' is {}, and this is {got}.{help}", want.trim_end_matches('?'))
             };
             self.error(span, "T010", message);
         }
@@ -1351,6 +1369,8 @@ impl<'a> Checker<'a> {
         match (op, x, y) {
             ("*", "quat", "quat" | "vec3") => value(y),
             ("*", "mat4", "mat4" | "vec4") => value(y),
+            ("/", "angle", "angle") => value("float"),
+            ("+" | "-", "angle", "angle") | ("*" | "/", "angle", "number") | ("*", "number", "angle") => value("angle"),
             (_, "quat", _) | (_, _, "quat") if matches!(op, "+" | "-" | "*" | "/") => {
                 let message = format!("{} {op} {} has no meaning. Rotations are put together with '*'.", x, y);
                 self.error(self.ast.nodes[id].span, "T010", message);

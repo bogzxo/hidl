@@ -8,6 +8,7 @@
 //!
 //! The result has the type of the operands, as with an operator: an `f32` among them
 //! makes it one, integers stay integers where that is exact, and all else is a `float`.
+//! `atan2` and the other three that find an angle give one.
 use crate::{
     Value,
     bindings::{Bindings, Error, Export, Kind, Result},
@@ -31,6 +32,9 @@ pub enum Math {
     Sin,
     Cos,
     Tan,
+    Asin,
+    Acos,
+    Atan,
     Atan2,
 }
 
@@ -46,11 +50,11 @@ const X: &[(&str, &str)] = &[("x", "f64")];
 const PAIR: &[(&str, &str)] = &[("a", "f64"), ("b", "f64")];
 
 macro_rules! functions {
-    ($($which:ident $name:literal $params:expr;)*) => {
+    ($($which:ident $name:literal $params:expr, $result:literal;)*) => {
         const ALL: &[(&str, Math, Export)] = &[$((
             $name,
             Math::$which,
-            Export::new($name, Kind::Effect, $params, "f64", |_, _, args| {
+            Export::new($name, Kind::Effect, $params, $result, |_, _, args| {
                 if args.iter().any(|value| value.unit().is_some()) {
                     return Math::$which.measured(args);
                 }
@@ -63,20 +67,23 @@ macro_rules! functions {
     };
 }
 functions! {
-    Sqrt "sqrt" X;
-    Abs "abs" X;
-    Floor "floor" X;
-    Ceil "ceil" X;
-    Round "round" X;
-    Min "min" PAIR;
-    Max "max" PAIR;
-    Clamp "clamp" &[("x", "f64"), ("lo", "f64"), ("hi", "f64")];
-    Lerp "lerp" &[("a", "f64"), ("b", "f64"), ("t", "f64")];
-    MoveToward "move_toward" &[("current", "f64"), ("target", "f64"), ("delta", "f64")];
-    Sin "sin" X;
-    Cos "cos" X;
-    Tan "tan" X;
-    Atan2 "atan2" &[("y", "f64"), ("x", "f64")];
+    Sqrt "sqrt" X, "f64";
+    Abs "abs" X, "f64";
+    Floor "floor" X, "f64";
+    Ceil "ceil" X, "f64";
+    Round "round" X, "f64";
+    Min "min" PAIR, "f64";
+    Max "max" PAIR, "f64";
+    Clamp "clamp" &[("x", "f64"), ("lo", "f64"), ("hi", "f64")], "f64";
+    Lerp "lerp" &[("a", "f64"), ("b", "f64"), ("t", "f64")], "f64";
+    MoveToward "move_toward" &[("current", "f64"), ("target", "f64"), ("delta", "f64")], "f64";
+    Sin "sin" X, "f64";
+    Cos "cos" X, "f64";
+    Tan "tan" X, "f64";
+    Asin "asin" X, "angle";
+    Acos "acos" X, "angle";
+    Atan "atan" X, "angle";
+    Atan2 "atan2" &[("y", "f64"), ("x", "f64")], "angle";
 }
 
 impl Math {
@@ -89,8 +96,10 @@ impl Math {
         use Math::*;
         let count = match self {
             Sqrt | Abs | Floor | Ceil | Round | Sin | Cos | Tan => 1,
-            Min | Max | Atan2 => 2,
+            Min | Max => 2,
             Clamp | Lerp | MoveToward => 3,
+            // They give an angle.
+            Asin | Acos | Atan | Atan2 => return None,
         };
         let whole = args.iter().all(|&a| a == Width::Int);
         (args.len() == count).then_some(match self {
@@ -109,7 +118,7 @@ impl Math {
             (Sin | Cos | Tan, [Value::Degrees(angle)]) => {
                 return Ok(self.apply(&[Value::F64(angle.to_radians())]));
             }
-            (Sin | Cos | Tan | Sqrt | Atan2, _) => {
+            (Sin | Cos | Tan | Asin | Acos | Atan | Atan2 | Sqrt, _) => {
                 let wrong = args.iter().position(|value| value.unit().is_some());
                 return Err(Error::Argument(wrong.unwrap_or(0)));
             }
@@ -163,14 +172,15 @@ impl Math {
             true => Value::F32(canonical_f32(short(a as f32))),
             false => Value::F64(canonical_f64(wide(a))),
         };
+        let turn = |radians: f64| Value::Degrees(canonical_f64(radians.to_degrees()));
         let out = match self {
             Sin => return pinned(libm::sin, libm::sinf),
             Cos => return pinned(libm::cos, libm::cosf),
             Tan => return pinned(libm::tan, libm::tanf),
-            Atan2 if narrow => {
-                return Value::F32(canonical_f32(libm::atan2f(a as f32, b as f32)));
-            }
-            Atan2 => return Value::F64(canonical_f64(libm::atan2(a, b))),
+            Asin => return turn(libm::asin(a)),
+            Acos => return turn(libm::acos(a)),
+            Atan => return turn(libm::atan(a)),
+            Atan2 => return turn(libm::atan2(a, b)),
             _ => self.exact(a, b, c),
         };
         match narrow {
@@ -192,7 +202,7 @@ impl Math {
             Clamp => clamp(a, b, c),
             Lerp => a + (b - a) * c,
             MoveToward => move_toward(a, b, c),
-            Sin | Cos | Tan | Atan2 => unreachable!("calculated by `libm`"),
+            Sin | Cos | Tan | Asin | Acos | Atan | Atan2 => unreachable!("calculated by `libm`"),
         }
     }
 }

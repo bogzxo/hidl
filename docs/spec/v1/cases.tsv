@@ -11,7 +11,11 @@ types.md	Literals that depend on their place	units	script	pass	-	-	equal=bool:tr
 types.md	Literals that depend on their place	unit_mix	script	check	T004	12fr + 1s	-	@
 types.md	Literals that depend on their place	unit_kept	script	pass	-	-	angle=bool:true|time=bool:true|between=bool:true|sine=float:1.0|late=float:1.0	let angle = max(10deg, 20deg) == 20deg; let time = max(250ms, 1s) == 1s && min(1s, 250ms) == 250ms; let between = clamp(9fr, 1fr, 4fr) == 4fr && lerp(0deg, 90deg, 0.5) == 45deg && abs(-3px) == 3px; let sine = sin(max(10deg, 90deg)); let turn: dynamic = -90deg; let late = sin(abs(turn));
 types.md	Literals that depend on their place	unit_lost	script	check	T004	max(10deg, 20)	-	let mixed = max(10deg, 20);
-types.md	Literals that depend on their place	unit_unwanted	script	check	T010	250ms	says=Expected angle or number of radians, found ms	let x = sin(250ms);
+types.md	Literals that depend on their place	unit_unwanted	script	check	T010	250ms	says=Expected angle or number of radians, found duration	let x = sin(250ms);
+types.md	Literals that depend on their place	angle_plain	script	check	T010	90	says=Write `90deg`.	let turn: angle = 90;
+types.md	Literals that depend on their place	angle_counted	script	check	T010	n@62	says=Multiply it by `1deg`	func turned(n: float): quat => quat.axis_angle(vec3(0, 1, 0), n);
+types.md	Literals that depend on their place	angle_as_number	script	check	T010	atan2(1.0, 2.0)	says=Divide it by `1deg`	let x: f32 = atan2(1.0, 2.0);
+types.md	Literals that depend on their place	unit_by_unit	script	pass	-	-	angles=float:4|times=float:6|frames=float:1.5|lengths=float:2.5	let angles = 90deg / 22.5deg; let times = 3s / 500ms; let frames = 6fr / 4fr; let lengths = 10px / 4px;
 types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says=Invalid segment '0'	@
 types.md	Making values	moves	strict	pass	-	-	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
 types.md	Making values	settings	script	pass	-	-	effective.contrast=int:3|effective.owner=text:dev	@
@@ -115,7 +119,9 @@ evaluation.md	Numbers	math_of_both_floats	script	pass	-	-	most=float:0.1|held=fl
 evaluation.md	Numbers	pi	script	pass	-	-	turn=float:6.283185307179586|short=f32:3.1415927|half=float:1.0|own=int:3	let turn = 2 * pi; let short: f32 = pi; let half = sin(pi / 2); func inside(): int { let pi = 3; pi } let own = inside();
 evaluation.md	Numbers	pi_in_math	script	check	P007	math.pi	says=Write `pi`, without	let x = math.pi;
 evaluation.md	Numbers	sine_in_math	script	check	P007	math.sin	says=Write `sin(…)`, without	let x = math.sin(1.0);
-evaluation.md	Numbers	asin_alone	script	resolve	R001	asin	says=Unknown name 'asin'|suggest=math.asin	let x = asin(1.0);
+evaluation.md	Numbers	pow_alone	script	resolve	R001	pow	says=Unknown name 'pow'|suggest=math.pow	let x = pow(2.0, 3.0);
+evaluation.md	Numbers	asin_in_math	script	check	P007	math.asin	says=Write `asin(…)`, without	let x = math.asin(1.0);
+evaluation.md	Numbers	angles_found	script	pass	-	-	up=deg:90|half=deg:45|least=deg:-90|most=deg:180	let y: f32 = 1.0; let up = atan2(y, 0); let half = atan(1); let least = asin(-1.0); let most = acos(-1.0);
 evaluation.md	Numbers	late_into_float	script	pass	-	-	whole=float:2.0|late=float:2.0|short=float:0.25|last=float:4.0	func half(x: float): float => x * 0.5; let n = 4; let raw: dynamic = 4; let small: f32 = 0.5; let any: dynamic = half; let whole = half(n); let late = half(raw); let short = any(small); let kept: list<float> = [n, raw]; let last = kept[1];
 evaluation.md	Operators and values	paths	script	pass	-	-	sum([1,4,5,8])=int:9|keys=sequence:b,a	@
 evaluation.md	Operators and values	pipeline	script	pass	-	-	labels.length=int:2|labels[0].caption=text:[A]|labels[1].caption=text:[B]	@

@@ -8,15 +8,6 @@ use std::sync::OnceLock;
 
 /// What functions do that the library itself says nothing about.
 const TEXTS: &[(&str, &str)] = &[
-    (
-        "math.asin",
-        "The angle in radians that has this sine. Takes -1 to 1.",
-    ),
-    (
-        "math.acos",
-        "The angle in radians that has this cosine. Takes -1 to 1.",
-    ),
-    ("math.atan", "The angle in radians that has this tangent."),
     ("math.exp", "e to the power of the number."),
     ("math.exp2", "2 to the power of the number."),
     ("math.log", "The natural logarithm."),
@@ -138,11 +129,11 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "color.oklch",
-        "A color from its lightness (0 to 1), its strength (from 0) and its hue in degrees.",
+        "A color from its lightness (0 to 1), its strength (from 0) and its hue as an angle.",
     ),
     (
         "color.to_oklch",
-        "The lightness, the strength and the hue of a color, and its opacity.",
+        "The lightness, the strength, the hue in degrees and the opacity of a color.",
     ),
     (
         "color.lighter",

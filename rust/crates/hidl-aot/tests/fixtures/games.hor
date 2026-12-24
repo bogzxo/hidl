@@ -33,9 +33,9 @@ func angles(a: float): list<float> {
   let turn = a * 1deg;
   [sin(turn), cos(turn), tan(turn), sin(clamp(turn, 0deg, 90deg)), sin(abs(turn))]
 }
-func turned(x: int): list<f64> => [sin(x), cos(x), atan2(x, 2)];
-func two(x: f32, y: f32): list<f32> => [min(x, y), max(x, y), atan2(x, y), min(max(x, 0.0), y)];
-func both(x: f64, y: f32): list<f64> => [min(x, y), max(y, x), atan2(x, y), lerp(y, x, 0.25)];
+func turned(x: int): list<f64> => [sin(x), cos(x)];
+func two(x: f32, y: f32): list<f32> => [min(x, y), max(x, y), min(max(x, 0.0), y)];
+func both(x: f64, y: f32): list<f64> => [min(x, y), max(y, x), lerp(y, x, 0.25)];
 func three(x: f32, y: f32, z: f32): list<f32> =>
   [clamp(x, y, z), lerp(x, y, z), move_toward(x, y, z)];
 func mixed(x: f64, y: f64, z: f64): list<f64> =>

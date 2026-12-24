@@ -141,16 +141,15 @@ const QUAT: &[Builtin] = &[
     field("identity", "quat", "The rotation that turns nothing."),
     method(
         "from_euler",
-        "(degrees: vec3)",
+        "(pitch: angle, yaw: angle, roll: angle)",
         "quat",
-        "The rotation with these angles in degrees, given as pitch, yaw and roll. `euler` gives them back.\n\n```hidl\n\
-         let half_turn = quat.from_euler(vec3(0.0, 180.0, 0.0));\n```",
+        "The rotation with these three angles.\n\n```hidl\nlet half_turn = quat.from_euler(0deg, 180deg, 0deg);\n```",
     ),
     method(
         "axis_angle",
-        "(axis: vec3, degrees: float)",
+        "(axis: vec3, turn: angle)",
         "quat",
-        "A turn about an axis by an angle in degrees. The axis can have any length. If it is zero nothing is turned.",
+        "A turn about an axis by an angle. The axis can have any length. If it is zero nothing is turned.",
     ),
     method(
         "look_at",
@@ -161,9 +160,9 @@ const QUAT: &[Builtin] = &[
     ),
     method(
         "rotate_toward",
-        "(from: quat, to: quat, max_degrees: float)",
+        "(from: quat, to: quat, most: angle)",
         "quat",
-        "Turns the first rotation towards the second by at most this many degrees, and stops exactly there.",
+        "Turns the first rotation towards the second by at most this angle, and stops exactly there.",
     ),
 ];
 const MAT4: &[Builtin] = &[
@@ -175,13 +174,17 @@ const MAT4: &[Builtin] = &[
     ),
     method(
         "perspective",
-        "(fov: float, aspect: float, near: float)",
+        "(fov: angle, aspect: float, near: float)",
         "mat4",
-        "The projection of a camera that looks along -Z. `fov` is the whole vertical angle in degrees and `aspect` \
+        "The projection of a camera that looks along -Z. `fov` is the whole vertical angle and `aspect` \
          the width over the height. The depth is one at `near` and falls to zero far away.",
     ),
 ];
-const EULER: Builtin = field("euler", "vec3", "The same rotation as pitch, yaw and roll.");
+const EULER: Builtin = field(
+    "euler",
+    "vec3",
+    "The same rotation as pitch, yaw and roll in degrees.",
+);
 
 /// The functions that are there without a module, as `(name, parameters, result, help)`.
 pub(crate) fn globals() -> impl Iterator<Item = [&'static str; 4]> {
@@ -261,10 +264,28 @@ const GLOBALS: &[Builtin] = &[
         "The tangent of an angle such as `90deg`. A number without a unit is in radians.",
     ),
     method(
+        "asin",
+        "(x: number)",
+        "angle",
+        "The angle that has this sine, from `-90deg` to `90deg`. Takes -1 to 1.",
+    ),
+    method(
+        "acos",
+        "(x: number)",
+        "angle",
+        "The angle that has this cosine, from `0deg` to `180deg`. Takes -1 to 1.",
+    ),
+    method(
+        "atan",
+        "(x: number)",
+        "angle",
+        "The angle that has this tangent, from `-90deg` to `90deg`.",
+    ),
+    method(
         "atan2",
         "(y: number, x: number)",
-        "number",
-        "The angle in radians of the direction `(x, y)`. `y` comes first.",
+        "angle",
+        "The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first.\n\n```hidl\nlet to = target - me.at;\nme.rotation = atan2(to.y, to.x);\n```",
     ),
     field(
         "pi",

@@ -15,6 +15,12 @@ fn float_arg(a: &[V], i: usize) -> Result<f64> {
         V::F32(x) if x.is_finite() => Ok(x as f64),
         V::Int(x) => Ok(x as f64),
         V::Percent(x) if x.is_finite() => Ok(x / 100.0),
+        _ => Err(Error::Argument(i)),
+    }
+}
+
+fn angle_arg(a: &[V], i: usize) -> Result<f64> {
+    match a[i] {
         V::Degrees(x) if x.is_finite() => Ok(x),
         _ => Err(Error::Argument(i)),
     }
@@ -128,10 +134,10 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let rgba = from_hex_int(int(a,0)?);
         Ok(V::Vec4(Rc::new(rgba)))
     },
-    "color.oklch"(l:"float",c:"float",h:"float")->"vec4"=>|_,a|{
+    "color.oklch"(l:"float",c:"float",h:"angle")->"vec4"=>|_,a|{
         let l = clamp01(float_arg(a,0)?);
         let c = float_arg(a,1)?.max(0.0);
-        let h = float_arg(a,2)?;
+        let h = angle_arg(a,2)?;
         let [r,g,b] = oklch_to_srgb(l,c,h);
         Ok(V::Vec4(Rc::new([r,g,b,1.0])))
     },

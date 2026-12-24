@@ -146,7 +146,7 @@ fn static_diagnostics_carry_the_whole_operation_or_literal() {
 #[test]
 fn unit_arithmetic_keeps_dimensions_uses_explicit_context_and_preserves_tuple_order() {
     let src = r#"
-    func distances():(px,frames,deg,ms) => (3, 4, -12, 0.5s);
+    func distances():(px,frames,deg,ms) => (3, 4, -12deg, 0.5s);
     func time():bool => 0.5s == 500ms;
     func add():ms => 50ms+1s;
     func mul():frames=> 3*4fr;

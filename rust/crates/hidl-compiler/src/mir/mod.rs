@@ -327,7 +327,13 @@ impl Module {
             Type::Mat4 => "mat4".into(),
             Type::Dynamic => "dynamic".into(),
             Type::Motion => "motion".into(),
-            Type::Measure(unit) => unit.suffix().into(),
+            Type::Measure(unit) => match unit {
+                Unit::Deg => "angle".into(),
+                Unit::Frames => "frames".into(),
+                Unit::Percent => "percent".into(),
+                unit if unit.time() => "duration".into(),
+                _ => "length".into(),
+            },
             Type::Class(id) => self.classes[id as usize].name.clone(),
             Type::Enum(id) => self.enums[id as usize].name.clone(),
             Type::Record(id) => {

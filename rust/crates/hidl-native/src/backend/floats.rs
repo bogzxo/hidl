@@ -20,7 +20,10 @@ pub(super) fn loose_values(
     preds: &BTreeMap<Block, Vec<Block>>,
 ) -> Vec<bool> {
     let ty = |v: Value| match me.kinds[v.0 as usize] {
-        Kind::Val(t @ (Ty::F32 | Ty::F64 | Ty::Vec(_) | Ty::Quat | Ty::Mat4), false) => Some(t),
+        Kind::Val(
+            t @ (Ty::F32 | Ty::F64 | Ty::Angle | Ty::Vec(_) | Ty::Quat | Ty::Mat4),
+            false,
+        ) => Some(t),
         _ => None,
     };
     // Already canonical: a constant, or the result of a conversion.
@@ -28,7 +31,7 @@ pub(super) fn loose_values(
         Def::Inst(i) => match f.insts[i].op {
             Op::F32(bits) => !f32::from_bits(bits).is_nan(),
             Op::F64(bits) => !f64::from_bits(bits).is_nan(),
-            Op::CastNum | Op::Widen => true,
+            Op::CastNum | Op::Widen | Op::Measure(_) => true,
             _ => false,
         },
         Def::Param(..) => false,

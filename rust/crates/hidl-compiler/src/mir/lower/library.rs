@@ -5,11 +5,14 @@ use super::*;
 use crate::library::{self, Signature};
 
 /// The functions without a module that calculate with any numbers, and how many.
-pub(super) const MATH: [(&str, usize); 14] = [
+pub(super) const MATH: [(&str, usize); 17] = [
     ("abs", 1),
     ("sin", 1),
     ("cos", 1),
     ("tan", 1),
+    ("asin", 1),
+    ("acos", 1),
+    ("atan", 1),
     ("sqrt", 1),
     ("floor", 1),
     ("ceil", 1),
@@ -30,8 +33,16 @@ fn plain(word: &str) -> Option<Type> {
         "text" => Type::Str,
         "bool" => Type::Bool,
         "vec4" => Type::Vec4,
+        "angle" => ANGLE,
         _ => return None,
     })
+}
+
+pub(super) const ANGLE: Type = Type::Measure(Unit::Deg);
+
+/// Whether the function gives an angle.
+fn turns(name: &str) -> bool {
+    matches!(name, "asin" | "acos" | "atan" | "atan2")
 }
 
 impl Body<'_, '_, '_> {
@@ -186,6 +197,7 @@ impl Body<'_, '_, '_> {
             }
             Some(ty)
         };
+        let result = if turns(name) { Some(ANGLE) } else { result };
         let mut args = Args::new();
         args.push(callee);
         for (i, value) in values.into_iter().enumerate() {
@@ -213,10 +225,10 @@ impl Body<'_, '_, '_> {
         let (first, unit) = first.ok_or("incompatible units")?;
         match name {
             "sin" | "cos" | "tan" if unit == Unit::Deg => return Ok(Some(Type::F64)),
-            "sin" | "cos" | "tan" | "atan2" | "sqrt" => {
+            "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "sqrt" => {
                 let wanted = match name {
-                    "sqrt" | "atan2" => "number",
-                    _ => "angle or number of radians",
+                    "sin" | "cos" | "tan" => "angle or number of radians",
+                    _ => "number",
                 };
                 let message = format!("Expected {wanted}, found {}.", self.spelled(types[first]));
                 let span = self.file.ast.nodes[c[first]].span;

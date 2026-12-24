@@ -51,10 +51,9 @@ assert_eq!(vm.call(main, &[]), Ok(Value::Text("A/SS".into())));
   or output, 65,536 data nodes, 4,096 fields per data object, 48 nested
   containers and the host heap budget. Failed reads can leave unreachable
   allocations for the ordinary tick sweep.
-- `core.math` accepts float or f32, preserving width, with both arguments
-  the same width for `atan2`, `pow` and `hypot`. Unary operations are
-  `sin cos tan asin acos atan exp exp2 log log2 log10 sqrt cbrt floor ceil
-  round trunc abs`. Angles are radians. NaNs are canonicalized. The pinned
+- `core.math` has `exp exp2 log log2 log10 cbrt trunc pow hypot`, which give a
+  float. The common functions need no module, see [bindings](bindings.md).
+  NaNs are canonicalized. The pinned
   Rust libm 0.2.16 force-soft-floats feature overrides transitive arch
   defaults. The golden for exp(1) records the implementation's one-ULP
   difference from correctly rounded e.

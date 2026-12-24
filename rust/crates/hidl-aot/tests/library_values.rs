@@ -72,6 +72,7 @@ fn whole_and_short_numbers_become_floats() {
         let given = |number: &str| {
             let of = |ty: &&str| match *ty {
                 "float" => number.to_owned(),
+                "angle" => "40deg".into(),
                 "vec4" => "vec4(0.2, 0.4, 0.6, 1.0)".into(),
                 other => panic!("{name} takes {other}"),
             };
@@ -106,7 +107,7 @@ fn whole_and_short_numbers_become_floats() {
             ));
         }
     }
-    assert!(names.len() > 12, "{names:?}");
+    assert!(names.len() > 11, "{names:?}");
     for profile in [Profile::Dev, Profile::Release] {
         let machines = machines(&source, profile);
         for (mut vm, kind) in machines.into_iter().zip(["interpreter", "JIT", "image"]) {

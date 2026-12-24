@@ -182,6 +182,7 @@ pub(crate) fn inline_layout(ty: Ty) -> Option<(u8, i32)> {
         Ty::Int => (tag_of(&Value::Int(0)), 8),
         Ty::F32 => (tag_of(&Value::F32(0.0)), 4),
         Ty::F64 => (tag_of(&Value::F64(0.0)), 8),
+        Ty::Angle => (tag_of(&Value::Degrees(0.0)), 8),
         Ty::Vec(2) => (tag_of(&Value::Vec2([0.0; 2])), 4),
         Ty::Vec(3) => (tag_of(&Value::Vec3([0.0; 3])), 4),
         _ => return None,
@@ -201,8 +202,9 @@ pub(crate) fn object_tag() -> u8 {
 /// lists, tables and helpers. Version 3 adds values without a type, version 4
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
-/// version 9 the debugger, version 10 the counts, version 13 the shared cases.
-pub const ABI_VERSION: u32 = 13;
+/// version 9 the debugger, version 10 the counts, version 13 the shared cases,
+/// version 14 the angles.
+pub const ABI_VERSION: u32 = 14;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -228,7 +230,7 @@ pub fn fingerprint(version: u32) -> u64 {
         HANDLE,
         usize::from(object_tag()),
     ];
-    for ty in [Ty::Bool, Ty::Int, Ty::F32, Ty::F64, Ty::Vec(2), Ty::Vec(3)] {
+    for ty in [Ty::Bool, Ty::Int, Ty::F32, Ty::F64, Ty::Angle, Ty::Vec(2), Ty::Vec(3)] {
         let (tag, offset) = inline_layout(ty).expect("inline type");
         parts.extend([usize::from(tag), offset as usize]);
     }
@@ -509,6 +511,7 @@ fn ty_code(ty: Ty) -> (u8, u32) {
         Ty::Quat => (10, 0),
         Ty::Mat4 => (11, 0),
         Ty::Any => (12, 0),
+        Ty::Angle => (13, 0),
         Ty::List(e) => {
             let (code, n) = element_code(e);
             (16 + code, n)
@@ -537,6 +540,7 @@ fn ty_of(code: u8, n: u32) -> Option<Ty> {
         10 => Ty::Quat,
         11 => Ty::Mat4,
         12 => Ty::Any,
+        13 => Ty::Angle,
         16..=31 => Ty::List(element_of(code - 16, n)?),
         _ => return None,
     })
@@ -1438,6 +1442,7 @@ impl Layouts {
             Ty::Bool => Value::Bool(take() & 0xff != 0),
             Ty::F32 => Value::F32(f32::from_bits(take() as u32)),
             Ty::F64 => Value::F64(f64::from_bits(take())),
+            Ty::Angle => Value::Degrees(f64::from_bits(take())),
             Ty::Vec(2) => {
                 let (x, y) = split(take());
                 Value::Vec2([x, y])
@@ -1579,7 +1584,7 @@ fn read_variant(vm: &Vm, plan: &EnumPlan, v: &Value, out: &mut [u64]) -> bool {
             (Ty::Int, Value::Int(n)) => word[0] = *n as u64,
             (Ty::Bool, Value::Bool(b)) => word[0] = u64::from(*b),
             (Ty::F32, Value::F32(x)) => word[0] = u64::from(x.to_bits()),
-            (Ty::F64, Value::F64(x)) => word[0] = x.to_bits(),
+            (Ty::F64, Value::F64(x)) | (Ty::Angle, Value::Degrees(x)) => word[0] = x.to_bits(),
             (Ty::Vec(2), Value::Vec2([x, y])) => word[0] = pack(*x, *y),
             (Ty::Vec(3), Value::Vec3([x, y, z])) => {
                 word[0] = pack(*x, *y);
@@ -1612,6 +1617,7 @@ fn make_variant(vm: &mut Vm, id: u32, plan: &EnumPlan, words: &[u64]) -> Result<
             Ty::Bool => Value::Bool(w & 0xff != 0),
             Ty::F32 => Value::F32(f32::from_bits(w as u32)),
             Ty::F64 => Value::F64(f64::from_bits(w)),
+            Ty::Angle => Value::Degrees(f64::from_bits(w)),
             Ty::Vec(2) => {
                 let (x, y) = split(w);
                 Value::Vec2([x, y])
@@ -2507,7 +2513,7 @@ fn write_plain(v: &Value, ty: Ty, out: &mut [u64], at: &mut usize) -> bool {
         (Ty::Int, Value::Int(n)) => put(*n as u64),
         (Ty::Bool, Value::Bool(b)) => put(u64::from(*b)),
         (Ty::F32, Value::F32(x)) => put(u64::from(x.to_bits())),
-        (Ty::F64, Value::F64(x)) => put(x.to_bits()),
+        (Ty::F64, Value::F64(x)) | (Ty::Angle, Value::Degrees(x)) => put(x.to_bits()),
         (Ty::Vec(2), Value::Vec2([x, y])) => put(pack(*x, *y)),
         (Ty::Vec(3), Value::Vec3([x, y, z])) => {
             put(pack(*x, *y));
@@ -2952,6 +2958,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
             Ty::Bool => matches!(v, Value::Bool(_)),
             Ty::F32 => matches!(v, Value::F32(_)),
             Ty::F64 => matches!(v, Value::F64(_)),
+            Ty::Angle => matches!(v, Value::Degrees(_)),
             Ty::Vec(2) => matches!(v, Value::Vec2(_)),
             Ty::Vec(3) => matches!(v, Value::Vec3(_)),
             Ty::Vec(_) => matches!(v, Value::Vec4(_)),
@@ -3237,14 +3244,27 @@ macro_rules! binary {
         )*
     };
 }
+macro_rules! turn {
+    ($($name:ident $of:ident($($x:ident),*);)*) => {
+        $(
+            /// An angle in degrees, as the prelude gives it.
+            pub extern "C" fn $name($($x: f64),*) -> f64 {
+                hidl_runtime::canonical_f64(libm::$of($($x),*).to_degrees())
+            }
+        )*
+    };
+}
+turn! {
+    hidl_rt_asin asin(x);
+    hidl_rt_acos acos(x);
+    hidl_rt_atan atan(x);
+    hidl_rt_atan2 atan2(y, x);
+}
 // The same pinned software implementations `core.math` uses.
 unary! {
     hidl_rt_sin sin hidl_rt_sinf sinf;
     hidl_rt_cos cos hidl_rt_cosf cosf;
     hidl_rt_tan tan hidl_rt_tanf tanf;
-    hidl_rt_asin asin hidl_rt_asinf asinf;
-    hidl_rt_acos acos hidl_rt_acosf acosf;
-    hidl_rt_atan atan hidl_rt_atanf atanf;
     hidl_rt_exp exp hidl_rt_expf expf;
     hidl_rt_exp2 exp2 hidl_rt_exp2f exp2f;
     hidl_rt_log log hidl_rt_logf logf;
@@ -3254,7 +3274,6 @@ unary! {
     hidl_rt_round round hidl_rt_roundf roundf;
 }
 binary! {
-    hidl_rt_atan2 atan2 hidl_rt_atan2f atan2f;
     hidl_rt_pow pow hidl_rt_powf powf;
     hidl_rt_hypot hypot hidl_rt_hypotf hypotf;
 }
@@ -3339,10 +3358,10 @@ pub fn runtime_symbol_table() -> Vec<(&'static str, *const u8)> {
         hidl_rt_route hidl_rt_host hidl_rt_admit
         hidl_rt_call hidl_rt_rem hidl_rt_remf hidl_rt_cmp_int hidl_rt_spatial
         hidl_rt_sin hidl_rt_sinf hidl_rt_cos hidl_rt_cosf hidl_rt_tan hidl_rt_tanf
-        hidl_rt_asin hidl_rt_asinf hidl_rt_acos hidl_rt_acosf hidl_rt_atan hidl_rt_atanf
+        hidl_rt_asin hidl_rt_acos hidl_rt_atan
         hidl_rt_exp hidl_rt_expf hidl_rt_exp2 hidl_rt_exp2f hidl_rt_log hidl_rt_logf
         hidl_rt_log2 hidl_rt_log2f hidl_rt_log10 hidl_rt_log10f hidl_rt_cbrt hidl_rt_cbrtf
-        hidl_rt_round hidl_rt_roundf hidl_rt_atan2 hidl_rt_atan2f hidl_rt_pow hidl_rt_powf
+        hidl_rt_round hidl_rt_roundf hidl_rt_atan2 hidl_rt_pow hidl_rt_powf
         hidl_rt_hypot hidl_rt_hypotf
     }
 }

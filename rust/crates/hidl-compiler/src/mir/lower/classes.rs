@@ -13,13 +13,13 @@ pub(super) fn is_behaviour(file: &File<'_>, id: NodeId) -> bool {
 pub(super) const HIDDEN: [&str; 2] = ["$hidl.lifecycle", "$hidl.world"];
 
 /// Whether a behaviour's field keeps its declared type. Lists, maps, records
-/// and measures stay `dynamic`, with the checks they make themselves.
+/// and measures other than an angle stay `dynamic`, with the checks they make themselves.
 pub(super) fn fixed(ty: Type) -> bool {
     ty.number()
         || ty.is_vec()
         || matches!(
             ty,
-            Type::Bool | Type::Str | Type::Quat | Type::Mat4 | Type::Class(_) | Type::Enum(_)
+            Type::Bool | Type::Str | Type::Quat | Type::Mat4 | Type::Class(_) | Type::Enum(_) | Type::Measure(Unit::Deg)
         )
 }
 
@@ -989,7 +989,8 @@ impl Body<'_, '_, '_> {
                     )?;
                     value = self.binary(&op_str[..1], old, value, span)?;
                 }
-                self.keep(value, field_ty, span)?
+                let of = if op_str == "=" { self.file.ast.nodes[rhs].span } else { span };
+                self.keep(value, field_ty, of)?
             } else if op_str == "=" {
                 match self.field_node(cid, name) {
                     Some(node) => self.lent(rhs, Some(field_ty), node)?,

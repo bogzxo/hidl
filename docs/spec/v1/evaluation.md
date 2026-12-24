@@ -174,7 +174,8 @@ is printed with its name alone.
 - **`sqrt`, `sin`, `clamp`** and the others without a module take every number, and
   what they give has the type that adding the numbers would give: `sqrt(x)` is an
   `f32` if `x` is one and a `float` for a `float`. Whole numbers stay whole in `abs`,
-  `min`, `max` and `clamp`, and the others make a `float` of them.
+  `min`, `max` and `clamp`, and the others make a `float` of them. `atan2`, `asin`,
+  `acos` and `atan` give an [angle](types.md#literals-that-depend-on-their-place).
 - **`pi`** is the number, and as good as one that is written out.
 
 ```hor run

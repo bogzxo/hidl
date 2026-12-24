@@ -15,7 +15,7 @@ color.darker(vec4, float) vec4
 color.from_hex(int) vec4
 color.gradient(vec4, vec4, int) list
 color.lighter(vec4, float) vec4
-color.oklch(float, float, float) vec4
+color.oklch(float, float, angle) vec4
 color.to_oklch(vec4) vec4
 compress.deflate(dynamic, int?, ..) Buffer<u8>
 compress.gunzip(Buffer<u8>) Buffer<u8>
@@ -140,9 +140,6 @@ map.keys(map) list
 map.values(map) list
 map.with(map, text, dynamic) map
 map.without(map, text) map
-math.acos(float) float
-math.asin(float) float
-math.atan(float) float
 math.cbrt(float) float
 math.exp(float) float
 math.exp2(float) float

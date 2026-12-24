@@ -481,7 +481,10 @@ has the code, the place and the reason.
 One unit is a metre, y goes up, and an entity looks along its -Z. In 2D y goes up
 as well, and `viewport` of the camera says how many units are in the picture.
 
-`me.rotation` is one angle in 2D, and in 3D pitch, yaw and roll in degrees.
+`me.rotation` is one angle in 2D. In 3D it is a `vec3` with pitch, yaw and roll as
+numbers of degrees, and so is `euler` of a `quat`. An angle goes into
+`me.transform.orientation` there, as in
+`quat.axis_angle(vec3(0, 1, 0), atan2(way.x, way.z))`.
 `me.transform` has `forward`, `right` and `up` there. `size` is a value of an
 entity only in 2D.
 

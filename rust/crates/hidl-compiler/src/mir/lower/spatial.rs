@@ -5,6 +5,7 @@
 //! `normalize`, `dot`, `cross`, `length` and `distance` take several types.
 //! They choose at run time when nothing here says which one is meant.
 
+use super::library::ANGLE;
 use super::*;
 use std::iter::Peekable;
 
@@ -58,9 +59,16 @@ impl Body<'_, '_, '_> {
             (Type::Quat, Type::Vec4) => {
                 " Four numbers are not a rotation: quat(x, y, z, w) makes one from its lanes."
             }
-            (Type::Quat, Type::Vec3) => " quat.from_euler(degrees) makes one from three angles.",
-            (Type::F32, Type::Measure(Unit::Deg)) => " Angles here are plain numbers of degrees.",
+            (Type::Quat, Type::Vec3) => " quat.from_euler(pitch, yaw, roll) makes one from three angles.",
+            (Type::Measure(Unit::Deg), from) if from.number() => {
+                &crate::gameplay::in_degrees(s.text(self.file.source).unwrap_or(""))
+            }
+            (from, Type::Measure(Unit::Deg)) if from.number() => " Divide it by `1deg` for the number of degrees.",
             (Type::Vec3, Type::Quat) => " '.euler' has its angles in degrees.",
+            (Type::Vec3, Type::Measure(Unit::Deg)) => {
+                " A `rotation` in 3D is pitch, yaw and roll in degrees. For an angle write `transform.orientation = \
+                 quat.axis_angle(vec3(0, 1, 0), angle)`."
+            }
             (Type::Class(id), Type::Class(base)) if self.cx.module.is_a(id, base) => {
                 " Where it is one, write `as` and the name of the class behind it."
             }
@@ -175,6 +183,37 @@ impl Body<'_, '_, '_> {
         }
     }
 
+    /// An argument that has to be an angle, as the number of degrees the engine counts in.
+    fn spatial_angle(&mut self, name: &str, arg: NodeId) -> Result<Value> {
+        let id = self.spatial_argument(name, arg)?;
+        let s = self.file.ast.nodes[id].span;
+        let value = self.expr(id, None)?;
+        let value = self.coerce(value, ANGLE, s)?;
+        // Those that are written out and `n * 1deg` have the number already.
+        let of = |v: Value| match self.builder.made(v) {
+            Some((Op::Measure(bits), _)) => Some(f64::from_bits(*bits)),
+            _ => None,
+        };
+        if let Some(degrees) = of(value) {
+            return self.emit(Op::F32((degrees as f32).to_bits()), &[], Type::F32, s);
+        }
+        let plain = match self.builder.made(value) {
+            Some((Op::Binary(Binary::Mul), args)) => match args[..] {
+                [n, unit] | [unit, n] if of(unit) == Some(1.0) => Some(n),
+                _ => None,
+            },
+            _ => None,
+        };
+        let degrees = match plain {
+            Some(n) => n,
+            None => {
+                let one = self.emit(Op::Measure(1.0_f64.to_bits()), &[], ANGLE, s)?;
+                self.emit(Op::Binary(Binary::Div), &[value, one], Type::F64, s)?
+            }
+        };
+        self.as_float(degrees, Type::F32, s)
+    }
+
     /// `quat…`, `mat4…` or one of the functions, from the name at `id` to the
     /// end of its call.
     pub(super) fn spatial(
@@ -251,12 +290,37 @@ impl Body<'_, '_, '_> {
         let Some(types) = op.operands() else {
             return self.spatial_overload(&name, op, args, s);
         };
+        if op == SpatialOp::FromEuler {
+            if let [arg] = args[..] {
+                let id = self.spatial_argument(&name, arg)?;
+                let value = self.expr(id, None)?;
+                if self.builder.ty(value)? == Type::Vec3 {
+                    let message = "quat.from_euler takes three angles, as in `quat.from_euler(0deg, 90deg, 0deg)`. A vec3 \
+                                   of degrees goes into `transform.rotation`.";
+                    return self.refuse(ast.nodes[id].span, message.into());
+                }
+            }
+            self.spatial_count(&name, args, 3, 3, s)?;
+            let angles = args.iter().map(|&arg| self.spatial_angle(&name, arg)).collect::<Result<Args>>()?;
+            let angles = self.emit(Op::Vec3, &angles, Type::Vec3, s)?;
+            return self.emit(Op::Spatial(op), &[angles], Type::Quat, s);
+        }
+        let angle = match op {
+            SpatialOp::RotateToward => Some(2),
+            SpatialOp::AxisAngle => Some(1),
+            SpatialOp::Perspective => Some(0),
+            _ => None,
+        };
         let fewest = types.len() - usize::from(op == SpatialOp::LookAt);
         self.spatial_count(&name, args, fewest, types.len(), s)?;
         let mut values = args
             .iter()
             .zip(types)
-            .map(|(&arg, &ty)| self.spatial_operand(&name, arg, ty))
+            .enumerate()
+            .map(|(i, (&arg, &ty))| match angle == Some(i) {
+                true => self.spatial_angle(&name, arg),
+                false => self.spatial_operand(&name, arg, ty),
+            })
             .collect::<Result<Args>>()?;
         if values.len() < types.len() {
             let up = self.numbers([0.0, 1.0, 0.0, 0.0], 3, s)?;

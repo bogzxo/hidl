@@ -128,6 +128,7 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
         let Some(path) = paths.get(&called).filter(|path| !names().any(|line| line == *path)) else { continue };
         let message = match path.as_str() {
             "random" => RANDOM.into(),
+            "log" => "'log' is no function. Write `math.log(x)` for a logarithm, or `log.info(text)` for a message".into(),
             _ => match names().find(|line| line.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('.'))) {
                 Some(one) => format!("'{path}' is no function. It has some, such as `{path}{}`", &one[path.len()..]),
                 None => continue,

@@ -49,7 +49,7 @@ behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int 
         var wish = vec3(input.axis("move_x"), 0.0, -input.axis("move_y"));
         let asked = length(wish);
         if (asked > 1.0) wish = wish / asked;
-        wish = quat.from_euler(vec3(0.0, this.yaw, 0.0)) * wish;
+        wish = quat.from_euler(0deg, this.yaw * 1deg, 0deg) * wish;
         var speed = this.speed;
         if (input.held("sprint")) speed = speed * 2.0;
         let grounded = me.body.on_floor();
@@ -66,7 +66,7 @@ behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int 
             vy -= 22.0 * dt;
         }
         me.body.velocity = vec3(vx, vy, wish.z);
-        me.place.facing = quat.rotate_toward(me.place.facing, quat.look_at(vec3(0.0, 0.0, 0.0), wish), 90.0 * dt);
+        me.place.facing = quat.rotate_toward(me.place.facing, quat.look_at(vec3(0.0, 0.0, 0.0), wish), 90.0 * dt * 1deg);
         this.count += 1;
     }
 

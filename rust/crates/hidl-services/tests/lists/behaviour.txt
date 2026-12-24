@@ -37,7 +37,10 @@
   assets  [Module]
   layers  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -209,7 +212,10 @@ spawn(|)
   assets  [Module]
   layers  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -286,7 +292,10 @@ destroy(|)
   assets  [Module]
   layers  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -366,7 +375,10 @@ change_scene(|)
   assets  [Module]
   layers  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -446,7 +458,10 @@ await |
   assets  [Module]
   layers  [Module]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -541,7 +556,10 @@ change_scene(scenes.first, |)
   scenes  [Module]
   go ?  [Function]  func go()
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number

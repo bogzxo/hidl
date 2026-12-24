@@ -48,7 +48,10 @@ a new file
   open  [Keyword]
   abstract  [Keyword]
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -111,7 +114,10 @@ between declarations
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -188,7 +194,10 @@ between declarations
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -236,7 +245,10 @@ let a = |;
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -320,7 +332,10 @@ let a: Mood = |;
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -400,7 +415,10 @@ total(|)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -459,7 +477,6 @@ total(items, |)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   len  [Function]  func len(value): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -483,6 +500,10 @@ total(items, |)
   save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
@@ -524,7 +545,6 @@ hero.hurt(|)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   len  [Function]  func len(value): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -547,6 +567,10 @@ hero.hurt(|)
   save  [Function]  func save(name: text, value)
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
@@ -601,7 +625,10 @@ let a = Item { mood: | };
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -669,7 +696,10 @@ if (hero.health == 1 && |) { }
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -733,7 +763,10 @@ for (item in |) { }
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -840,7 +873,10 @@ if (count == 1) { } |
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -888,7 +924,10 @@ return |
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -963,7 +1002,10 @@ await |
   play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
-  atan2  [Function]  func atan2(y: number, x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
@@ -1013,9 +1055,6 @@ await |
   Walker  [Class]  behaviour Walker for prefabs.player
 
 math.|
-  acos  [Function]  func acos(x: float): float
-  asin  [Function]  func asin(x: float): float
-  atan  [Function]  func atan(x: float): float
   cbrt  [Function]  func cbrt(x: float): float
   exp  [Function]  func exp(x: float): float
   exp2  [Function]  func exp2(x: float): float

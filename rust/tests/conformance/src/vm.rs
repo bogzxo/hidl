@@ -52,6 +52,10 @@ fn scalar(s: &str) -> (Type, Scalar) {
             Type::Measure(hidl_compiler::types::Unit::Frames),
             Scalar::Measure(format!("{value}fr")),
         ),
+        "deg" => (
+            Type::Measure(hidl_compiler::types::Unit::Deg),
+            Scalar::Measure(format!("{value}deg")),
+        ),
         "sequence" => (
             Type::List(mir::Element::Text),
             Scalar::Sequence(value.split(',').map(str::to_owned).collect()),
@@ -412,7 +416,7 @@ impl Plan {
                 Value::Bool(v) => Scalar::Bool(*v),
                 Value::Text(t) => Scalar::Text(t.as_str().into()),
                 Value::Version(v) => Scalar::Version(*v),
-                v @ Value::Frames(_) => Scalar::Measure(v.measure_text().unwrap()),
+                v @ (Value::Frames(_) | Value::Degrees(_)) => Scalar::Measure(v.measure_text().unwrap()),
                 Value::Tuple(h) => Scalar::Sequence(
                     vm.heap()
                         .list(*h)

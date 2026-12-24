@@ -40,7 +40,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variab
 use cranelift_module::{FuncId, Linkage, Module as CraneliftModule};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Edge, Element, FnId, Function, Inst, InstData, Module, Op,
-    SpatialOp, Term, Type as MirType, Value,
+    SpatialOp, Term, Type as MirType, Unit, Value,
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{Known, RECORD_TAG, SharedCase, vm::CLASS_TAG};
@@ -155,7 +155,7 @@ fn abi(ty: Ty, nullable: bool, plan: &ModulePlan, out: &mut Vec<ClifType>) {
         Ty::Int | Ty::Any => out.push(types::I64),
         Ty::Bool => out.push(types::I8),
         Ty::F32 => out.push(types::F32),
-        Ty::F64 => out.push(types::F64),
+        Ty::F64 | Ty::Angle => out.push(types::F64),
         Ty::Vec(n) => out.extend(std::iter::repeat_n(types::F32, n.into())),
         Ty::Quat => out.push(types::F32X4),
         Ty::Mat4 => out.extend([types::F32X4; 4]),
@@ -930,7 +930,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             (None, regs)
         };
         let regs = match ty {
-            Ty::Int | Ty::Bool | Ty::F32 | Ty::F64 | Ty::Quat | Ty::Any => Regs::One(regs[0]),
+            Ty::Int | Ty::Bool | Ty::F32 | Ty::F64 | Ty::Angle | Ty::Quat | Ty::Any => Regs::One(regs[0]),
             Ty::Vec(_) | Ty::Mat4 | Ty::Enum(_) => Regs::Many(regs.into()),
             Ty::Buf(_) | Ty::List(_) => Regs::Buf {
                 key: regs[0],
@@ -1097,7 +1097,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         match ty {
             Ty::Bool => smallvec![b.ins().uextend(types::I64, val.reg())],
             Ty::F32 => smallvec![bits(b, val.reg())],
-            Ty::F64 => {
+            Ty::F64 | Ty::Angle => {
                 smallvec![b.ins().bitcast(types::I64, MemFlagsData::new(), val.reg())]
             }
             Ty::Quat => {
@@ -1132,7 +1132,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         Val::one(match ty {
             Ty::Bool => b.ins().ireduce(types::I8, words[0]),
             Ty::F32 => float(b, words[0]),
-            Ty::F64 => b.ins().bitcast(types::F64, MemFlagsData::new(), words[0]),
+            Ty::F64 | Ty::Angle => b.ins().bitcast(types::F64, MemFlagsData::new(), words[0]),
             Ty::Quat => {
                 let low = b.ins().scalar_to_vector(types::I64X2, words[0]);
                 let pairs = b.ins().insertlane(low, words[1], 1);
@@ -1456,7 +1456,8 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Op::Int(n) => Val::one(self.iconst(*n)),
             Op::Bool(v) => Val::one(self.b.ins().iconst(types::I8, i64::from(*v))),
             Op::F32(bits) => Val::one(self.b.ins().f32const(f32::from_bits(*bits))),
-            Op::F64(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
+            // Only an angle is planned.
+            Op::F64(bits) | Op::Measure(bits) => Val::one(self.b.ins().f64const(f64::from_bits(*bits))),
             Op::Null | Op::Function(_) | Op::Core | Op::Effect(_) | Op::Str(_) => Val::NONE,
             Op::Box | Op::Literal(..) | Op::Copy => self.raw(arg(0)),
             Op::Yield => {
@@ -1718,7 +1719,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 .collect();
             return Val::many(out);
         }
-        let (x, y) = (a.reg(), b.reg());
+        let (mut x, mut y) = (a.reg(), b.reg());
+        let (mut lt, mut rt) = (lt, rt);
+        if lt == Ty::Angle || rt == Ty::Angle {
+            (x, y) = (self.convert_raw(x, lt, Ty::F64), self.convert_raw(y, rt, Ty::F64));
+            (lt, rt) = (Ty::F64, Ty::F64);
+        }
         if op.comparison() {
             return Val::one(self.compare(op, lt, rt, x, y));
         }
@@ -3020,13 +3026,18 @@ fn symbol(stem: &str, narrow: bool) -> &'static str {
             }
         };
     }
+    // They give degrees.
+    match stem {
+        "asin" => return "hidl_rt_asin",
+        "acos" => return "hidl_rt_acos",
+        "atan" => return "hidl_rt_atan",
+        "atan2" => return "hidl_rt_atan2",
+        _ => {}
+    }
     names! {
         "sin" "hidl_rt_sin" "hidl_rt_sinf";
         "cos" "hidl_rt_cos" "hidl_rt_cosf";
         "tan" "hidl_rt_tan" "hidl_rt_tanf";
-        "asin" "hidl_rt_asin" "hidl_rt_asinf";
-        "acos" "hidl_rt_acos" "hidl_rt_acosf";
-        "atan" "hidl_rt_atan" "hidl_rt_atanf";
         "exp" "hidl_rt_exp" "hidl_rt_expf";
         "exp2" "hidl_rt_exp2" "hidl_rt_exp2f";
         "log" "hidl_rt_log" "hidl_rt_logf";
@@ -3034,7 +3045,6 @@ fn symbol(stem: &str, narrow: bool) -> &'static str {
         "log10" "hidl_rt_log10" "hidl_rt_log10f";
         "cbrt" "hidl_rt_cbrt" "hidl_rt_cbrtf";
         "round" "hidl_rt_round" "hidl_rt_roundf";
-        "atan2" "hidl_rt_atan2" "hidl_rt_atan2f";
         "pow" "hidl_rt_pow" "hidl_rt_powf";
         "hypot" "hidl_rt_hypot" "hidl_rt_hypotf";
     }

@@ -22,7 +22,7 @@ use crate::routes::reads;
 use crate::rt::{BOUND_WORDS, MAX_SLOT, WORDS};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Element, FnId, Function, Global, Inst, InstData, Module, Op,
-    SpatialOp, Term, Type as MirType, Value,
+    SpatialOp, Term, Type as MirType, Unit, Value,
 };
 use hidl_compiler::{Profile, Program};
 use hidl_runtime::prelude::{Math, Width};
@@ -36,6 +36,8 @@ pub enum Ty {
     Bool,
     F32,
     F64,
+    /// An angle, as the `f64` that counts its degrees.
+    Angle,
     /// Two to four `f32` lanes.
     Vec(u8),
     /// One vector register: `x, y, z, w`.
@@ -59,7 +61,7 @@ impl Ty {
     }
     /// Whether its words are the value itself, wherever that is.
     pub fn plain(self) -> bool {
-        self.number() || matches!(self, Ty::Bool | Ty::Vec(_) | Ty::Quat | Ty::Mat4)
+        self.number() || matches!(self, Ty::Bool | Ty::Angle | Ty::Vec(_) | Ty::Quat | Ty::Mat4)
     }
     pub fn mir(self) -> MirType {
         match self {
@@ -67,6 +69,7 @@ impl Ty {
             Ty::Bool => MirType::Bool,
             Ty::F32 => MirType::F32,
             Ty::F64 => MirType::F64,
+            Ty::Angle => MirType::Measure(Unit::Deg),
             Ty::Vec(2) => MirType::Vec2,
             Ty::Vec(3) => MirType::Vec3,
             Ty::Vec(_) => MirType::Vec4,
@@ -342,7 +345,7 @@ impl Layouts {
     /// measures stay with the interpreter.
     pub fn element(&self, el: Element) -> Option<Ty> {
         match el {
-            Element::U8 => None,
+            Element::U8 | Element::Measure(_) => None,
             el => self.ty(el.ty()),
         }
     }
@@ -385,6 +388,7 @@ fn scalar(ty: MirType) -> Option<Ty> {
         MirType::Bool => Ty::Bool,
         MirType::F32 => Ty::F32,
         MirType::F64 => Ty::F64,
+        MirType::Measure(Unit::Deg) => Ty::Angle,
         MirType::Vec2 => Ty::Vec(2),
         MirType::Vec3 => Ty::Vec(3),
         MirType::Vec4 => Ty::Vec(4),
@@ -775,9 +779,6 @@ pub fn intrinsic(path: &str) -> Option<Intrinsic> {
     use Intrinsic::*;
     Some(match path {
         "math.trunc" => Trunc,
-        "math.asin" => Unary("asin"),
-        "math.acos" => Unary("acos"),
-        "math.atan" => Unary("atan"),
         "math.exp" => Unary("exp"),
         "math.exp2" => Unary("exp2"),
         "math.log" => Unary("log"),
@@ -1677,6 +1678,7 @@ impl Shared<'_> {
             Op::Bool(_) => of(Ty::Bool),
             Op::F32(_) => of(Ty::F32),
             Op::F64(_) => of(Ty::F64),
+            Op::Measure(_) if declared == MirType::Measure(Unit::Deg) => of(Ty::Angle),
             Op::Null => Ok(Null),
             Op::Str(s) => Ok(Text(s.clone())),
             Op::Function(t) => Ok(Func(*t)),
@@ -1696,7 +1698,10 @@ impl Shared<'_> {
                 Val(..) | Null => of(Ty::Bool),
                 k => Err(format!("null test of {}", describe(k))),
             },
-            Op::Neg => number(0, "negation").and_then(of),
+            Op::Neg => match kind(0) {
+                Val(Ty::Angle, false) => of(Ty::Angle),
+                _ => number(0, "negation").and_then(of),
+            },
             Op::Not => exactly(0, Ty::Bool, "`!`").and(of(Ty::Bool)),
             Op::Binary(op) => self.binary(*op, kind(0), kind(1)),
             Op::Vec2 | Op::Vec3 | Op::Vec4 => {
@@ -1944,16 +1949,13 @@ impl Shared<'_> {
             // The call has the name as well.
             Op::Effect(name) if Math::of(name).is_some() && !read(f, inst.result) && !plan.shown.contains(&inst.result) => Ok(Null),
             Op::CallHost(host) => {
-                let width = |i: usize| match kind(i) {
-                    Val(ty, false) => width(*ty),
+                let ty = |i: usize| match kind(i) {
+                    Val(ty, false) => Some(*ty),
                     _ => None,
                 };
-                let widths: Option<Vec<Width>> = (0..inst.args.len()).map(width).collect();
-                let result = math(self.mir, *host).zip(widths);
-                match result.and_then(|(which, widths)| which.result(&widths)) {
-                    Some(Width::Int) => of(Ty::Int),
-                    Some(Width::F32) => of(Ty::F32),
-                    Some(Width::F64) => of(Ty::F64),
+                let types: Option<Vec<Ty>> = (0..inst.args.len()).map(ty).collect();
+                match math(self.mir, *host).zip(types).and_then(|(which, types)| math_result(which, &types)) {
+                    Some(ty) => of(ty),
                     None => Err("a call of the host".into()),
                 }
             }
@@ -2051,6 +2053,15 @@ impl Shared<'_> {
                     arithmetic(*a, *b).expect("numbers")
                 }
             }
+            (Val(Ty::Angle, false), Val(Ty::Angle, false)) => match op {
+                Binary::Add | Binary::Sub => Ty::Angle,
+                // How many times the one goes into the other.
+                Binary::Div => Ty::F64,
+                op if op.comparison() => Ty::Bool,
+                _ => return none(),
+            },
+            (Val(Ty::Angle, false), Val(n, false)) if n.number() && matches!(op, Binary::Mul | Binary::Div) => Ty::Angle,
+            (Val(n, false), Val(Ty::Angle, false)) if n.number() && op == Binary::Mul => Ty::Angle,
             (Val(Ty::Bool, false), Val(Ty::Bool, false)) if equality => Ty::Bool,
             // Cases compare by content; without payloads that is the tag.
             (Val(Ty::Enum(a), _), Val(Ty::Enum(b), _))
@@ -2116,6 +2127,35 @@ impl Shared<'_> {
 pub fn kept_in_words(f: &FnPlan) -> bool {
     let count: usize = f.captured.iter().map(|&ty| words(ty)).sum();
     count <= BOUND_WORDS && !f.captured.contains(&Ty::Any)
+}
+
+/// What a function of the prelude gives for operands of these types.
+pub(crate) fn math_result(which: Math, types: &[Ty]) -> Option<Ty> {
+    use Math::*;
+    let widths: Option<Vec<Width>> = types.iter().map(|&ty| width(ty)).collect();
+    let angle = |ty: &Ty| *ty == Ty::Angle;
+    match which {
+        Asin | Acos | Atan | Atan2 => {
+            let count = if which == Atan2 { 2 } else { 1 };
+            (widths?.len() == count).then_some(Ty::Angle)
+        }
+        Sin | Cos | Tan if types == [Ty::Angle] => Some(Ty::F64),
+        Lerp => match types {
+            [Ty::Angle, Ty::Angle, t] if t.number() => Some(Ty::Angle),
+            _ => which.result(&widths?).map(number),
+        },
+        Abs | Floor | Ceil | Round if types == [Ty::Angle] => Some(Ty::Angle),
+        Min | Max if types.len() == 2 && types.iter().all(angle) => Some(Ty::Angle),
+        Clamp | MoveToward if types.len() == 3 && types.iter().all(angle) => Some(Ty::Angle),
+        _ => which.result(&widths?).map(number),
+    }
+}
+fn number(width: Width) -> Ty {
+    match width {
+        Width::Int => Ty::Int,
+        Width::F32 => Ty::F32,
+        Width::F64 => Ty::F64,
+    }
 }
 
 /// The function of the prelude a host call reaches.

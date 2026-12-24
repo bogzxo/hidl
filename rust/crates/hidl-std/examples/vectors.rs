@@ -51,7 +51,8 @@ fn main() {
         ("log", 0.0, None, 0xfff0000000000000),
     ] {
         let plain = [
-            "sin", "cos", "tan", "sqrt", "atan2", "round", "abs", "ceil", "floor",
+            "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sqrt", "round", "abs", "ceil",
+            "floor",
         ]
         .contains(&name);
         let key = if plain {
@@ -61,7 +62,16 @@ fn main() {
         };
         let inputs = [x, y.unwrap_or_default()];
         let args = &inputs[..1 + usize::from(y.is_some())];
-        let V::F64(v) = call(&key, &args.iter().copied().map(V::F64).collect::<Vec<_>>()) else {
+        // What finds an angle gives one, in degrees.
+        let turn = name.starts_with('a') && name != "abs";
+        let wide = if turn {
+            f64::from_bits(wide).to_degrees().to_bits()
+        } else {
+            wide
+        };
+        let (V::F64(v) | V::Degrees(v)) =
+            call(&key, &args.iter().copied().map(V::F64).collect::<Vec<_>>())
+        else {
             panic!()
         };
         assert_eq!(v.to_bits(), wide, "{name} f64 {x}");
@@ -73,6 +83,7 @@ fn main() {
                 assert!(v == near || v.is_nan() && near.is_nan(), "{name} f32 {x}");
             }
             V::F32(_) if plain => {}
+            V::Degrees(v) if turn => assert_eq!(v.to_bits(), wide, "{name} f32 {x}"),
             V::F64(v) if !plain => assert_eq!(v.to_bits(), wide, "{name} f32 {x}"),
             other => panic!("{name} {other:?}"),
         }

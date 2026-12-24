@@ -69,7 +69,7 @@ impl Body<'_, '_, '_> {
             let of = self.builder.ty(*lane)?;
             if of != Type::F32 {
                 if !of.number() && of != Type::Dynamic {
-                    return Err("expected a numeric lane");
+                    return self.not_a(Type::F32, of, s);
                 }
                 *lane = self.emit(Op::CastNum, &[*lane], Type::F32, s)?;
             }
@@ -119,7 +119,8 @@ impl Body<'_, '_, '_> {
                 (Op::Motion(text), Type::Motion)
             }
             _ if kind == K::Measure
-                || matches!(expected, Some(Type::Measure(_)))
+                // An angle says that it counts degrees.
+                || matches!(expected, Some(Type::Measure(unit)) if unit != Unit::Deg)
                     && matches!(kind, K::Decimal | K::Real) =>
             {
                 let (raw, unit) = if kind == K::Measure {
@@ -1031,7 +1032,7 @@ impl Body<'_, '_, '_> {
                 } else if ty.number() || ty == Type::Dynamic {
                     self.emit(Op::CastNum, &[lane], Type::Int, arg.span)?
                 } else {
-                    return Err("expected a numeric lane");
+                    return self.not_a(Type::Int, ty, arg.span);
                 };
                 lanes.push(lane);
             }
@@ -1066,7 +1067,7 @@ impl Body<'_, '_, '_> {
                 } else if ty.number() || ty == Type::Dynamic {
                     self.emit(Op::CastNum, &[lane], Type::F32, arg.span)?
                 } else {
-                    return Err("expected a numeric lane");
+                    return self.not_a(Type::F32, ty, arg.span);
                 };
                 lanes.push(lane);
             }

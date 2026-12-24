@@ -48,11 +48,11 @@ vec2(1, 2).|
   y  [Field]  y: float
 
 quat.|
-  axis_angle  [Function]  func axis_angle(axis: vec3, degrees: float): quat
-  from_euler  [Function]  func from_euler(degrees: vec3): quat
+  axis_angle  [Function]  func axis_angle(axis: vec3, turn: angle): quat
+  from_euler  [Function]  func from_euler(pitch: angle, yaw: angle, roll: angle): quat
   identity  [Field]  identity: quat
   look_at  [Function]  func look_at(from: vec3, to: vec3, up: vec3): quat
-  rotate_toward  [Function]  func rotate_toward(from: quat, to: quat, max_degrees: float): quat
+  rotate_toward  [Function]  func rotate_toward(from: quat, to: quat, most: angle): quat
 
 this.| in a class
   age  [Field]  var age: int = 1;

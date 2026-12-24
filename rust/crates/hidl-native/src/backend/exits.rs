@@ -481,6 +481,9 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 Op::Bool(b) => (Ty::Bool, u64::from(b)),
                 Op::F32(bits) => (Ty::F32, u64::from(bits)),
                 Op::F64(bits) => (Ty::F64, bits),
+                Op::Measure(bits) if f.values[v].ty == MirType::Measure(Unit::Deg) => {
+                    (Ty::Angle, bits)
+                }
                 _ => return None,
             }),
             Def::Param(..) => None,

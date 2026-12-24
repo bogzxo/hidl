@@ -11,9 +11,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `math.asin(x: float)` | float | The angle in radians that has this sine. Takes -1 to 1. |
-| `math.acos(x: float)` | float | The angle in radians that has this cosine. Takes -1 to 1. |
-| `math.atan(x: float)` | float | The angle in radians that has this tangent. |
 | `math.exp(x: float)` | float | e to the power of the number. |
 | `math.exp2(x: float)` | float | 2 to the power of the number. |
 | `math.log(x: float)` | float | The natural logarithm. |
@@ -90,8 +87,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `core.color.from_hex(hex: int)` | vec4 | The color of a number like `0xRRGGBB`, or `0xRRGGBBAA` with its opacity. |
-| `core.color.oklch(l: float, c: float, h: float)` | vec4 | A color from its lightness (0 to 1), its strength (from 0) and its hue in degrees. |
-| `core.color.to_oklch(color: vec4)` | vec4 | The lightness, the strength and the hue of a color, and its opacity. |
+| `core.color.oklch(l: float, c: float, h: angle)` | vec4 | A color from its lightness (0 to 1), its strength (from 0) and its hue as an angle. |
+| `core.color.to_oklch(color: vec4)` | vec4 | The lightness, the strength, the hue in degrees and the opacity of a color. |
 | `core.color.lighter(color: vec4, amount: float)` | vec4 | The color with this much more lightness, 0 to 1. |
 | `core.color.darker(color: vec4, amount: float)` | vec4 | The color with this much less lightness, 0 to 1. |
 | `core.color.gradient(from: vec4, to: vec4, steps: int)` | list | A list of `steps` colors that go evenly from one to the other. At least 2. |
@@ -432,7 +429,10 @@ These need no module either. What these give for a `number` has the type that ad
 | `sin(x: number)` | number | The sine of an angle such as `90deg`. A number without a unit is in radians. |
 | `cos(x: number)` | number | The cosine of an angle such as `90deg`. A number without a unit is in radians. |
 | `tan(x: number)` | number | The tangent of an angle such as `90deg`. A number without a unit is in radians. |
-| `atan2(y: number, x: number)` | number | The angle in radians of the direction `(x, y)`. `y` comes first. |
+| `asin(x: number)` | angle | The angle that has this sine, from `-90deg` to `90deg`. Takes -1 to 1. |
+| `acos(x: number)` | angle | The angle that has this cosine, from `0deg` to `180deg`. Takes -1 to 1. |
+| `atan(x: number)` | angle | The angle that has this tangent, from `-90deg` to `90deg`. |
+| `atan2(y: number, x: number)` | angle | The angle of the direction `(x, y)`, from `-180deg` to `180deg`. `y` comes first. |
 | `pi` | float | Half a turn in radians, 3.14159265. An angle such as `180deg` needs none. |
 | `vec2(x: float, y: float)` | vec2 | A vector of two numbers. |
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |

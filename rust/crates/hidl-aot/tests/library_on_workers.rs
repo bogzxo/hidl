@@ -10,9 +10,6 @@ use std::rc::Rc;
 /// A call of each function. `DIR` is a folder and `WEB` a server. What changes from call to call is made a thing that
 /// doesn't, such as its type.
 const CALLS: &str = r#"
-math.asin | math.asin(0.5)
-math.acos | math.acos(0.5)
-math.atan | math.atan(0.5)
 math.exp | math.exp(0.5)
 math.exp2 | math.exp2(0.5)
 math.log | math.log(5.0)
@@ -54,7 +51,7 @@ map.values | core.map.values({"a": 1, "b": 2})
 map.with | core.map.with({"a": 1}, "b", 2)
 map.without | core.map.without({"a": 1, "b": 2}, "a")
 color.from_hex | core.color.from_hex(0xff8800)
-color.oklch | core.color.oklch(0.7, 0.1, 40.0)
+color.oklch | core.color.oklch(0.7, 0.1, 40deg)
 color.to_oklch | core.color.to_oklch(core.color.from_hex(0xff8800))
 color.lighter | core.color.lighter(core.color.from_hex(0xff8800), 0.1)
 color.darker | core.color.darker(core.color.from_hex(0xff8800), 0.1)

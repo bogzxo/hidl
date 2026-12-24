@@ -142,7 +142,7 @@ behaviour Hero(
 
         let sideways = input.axis(move_x);
         let forwards = input.axis(move_y);
-        var way = quat.from_euler(vec3(0, this.yaw, 0)) * vec3(sideways, 0, -forwards);
+        var way = quat.from_euler(0deg, this.yaw * 1deg, 0deg) * vec3(sideways, 0, -forwards);
         if length(way) > 1 { way = normalize(way); }
         let speed = input.held(sprint) ? this.speed * 1.6 : this.speed;
 

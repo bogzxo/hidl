@@ -11,13 +11,13 @@ const PATH: &str = "spatial.hor";
 const SOURCE: &str = r#"
 class Craft(turned: f32) {
     var at: vec3 = vec3(turned, 2.0, 3.0);
-    var orientation: quat = quat.axis_angle(vec3(0.0, 1.0, 0.0), turned);
+    var orientation: quat = quat.axis_angle(vec3(0.0, 1.0, 0.0), turned * 1deg);
     var places: list<mat4> = [mat4.identity];
     var speed: f32 = turned * 0.5;
     func forward(): vec3 => orientation * vec3(0.0, 0.0, -1.0);
     func step(dt: f32) {
         at = at + forward() * (speed * dt);
-        orientation = orientation * quat.from_euler(vec3(dt, 2.0 * dt, 0.0));
+        orientation = orientation * quat.from_euler(dt * 1deg, 2.0 * dt * 1deg, 0deg);
         places.push(mat4.trs(at, orientation, vec3(1.0, 1.0, 1.0)));
     }
 }
@@ -30,7 +30,7 @@ var visits: int = 0;
 // Plain numbers, below and above functions that are not native
 func mix(a: f32, b: f32): f32 => a * 0.25 + b * 0.75;
 func angle(n: int): f32 => mix(n as f32, 90.0) * 3.0;
-func turned(n: int): quat => quat.axis_angle(vec3(1.0, 2.0, 3.0), angle(n));
+func turned(n: int): quat => quat.axis_angle(vec3(1.0, 2.0, 3.0), angle(n) * 1deg);
 func weight(n: int): f32 { let q = turned(n); mix(q.x, q.w) }
 func total(n: int): f32 {
     var sum: f32 = 0.0;
