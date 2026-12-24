@@ -426,6 +426,9 @@ fn asset_annotation_finds_a_missing_file() {
     refuses("@asset(\"modle\") mesh: text = \"\"", &["T010", "Did you mean 'model'"]);
     refuses("@asset(\"model\") mesh: int = 1", &["T010", "for a text"]);
     refuses("@color tint: f32 = 1.0", &["T010", "vec3 or a vec4"]);
+    accepts("@range(240, 1_000) jump: f32 = 420.5");
+    accepts("@range(-5, 5) lean: f32 = -5");
+    refuses("@range(240, 1_000) jump: f32 = 4560", &["T010", "'jump' goes from 240 to 1000, and 4560 is outside"]);
 }
 
 /// A model with many meshes stands in a scene as one entity for each, which names its mesh behind a `#`.
