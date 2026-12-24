@@ -623,7 +623,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("start_size", "float", "0.1", "Metres from side to side when they are born."),
                 field("end_size", "float", "0.1", "Metres from side to side when they fade."),
                 field("size_spread", "float", "0.2", "How much smaller or larger some of them are, from 0 to 1."),
-                field("stretch", "float", "0", "Draws them longer the faster they are, by this many seconds of their way."),
+                field("stretch", "float", "0", "Draws them longer the faster they are, by this many seconds of their way. Smoke becomes tongues then, as of a fire."),
                 field("turn", "angle", "0deg", "How far they turn in a second at most, one way or the other."),
                 field("start_color", "color", "0xffffff", "When they are born."),
                 field("end_color", "color", "0xffffff", "When they fade."),

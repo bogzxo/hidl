@@ -1013,7 +1013,7 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `start_size` | float | `0.1` | Metres from side to side when they are born. |
 | `end_size` | float | `0.1` | Metres from side to side when they fade. |
 | `size_spread` | float | `0.2` | How much smaller or larger some of them are, from 0 to 1. |
-| `stretch` | float | `0` | Draws them longer the faster they are, by this many seconds of their way. |
+| `stretch` | float | `0` | Draws them longer the faster they are, by this many seconds of their way. Smoke becomes tongues then, as of a fire. |
 | `turn` | angle | `0deg` | How far they turn in a second at most, one way or the other. |
 | `start_color` | color | `0xffffff` | When they are born. |
 | `end_color` | color | `0xffffff` | When they fade. |

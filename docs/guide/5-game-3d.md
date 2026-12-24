@@ -669,20 +669,28 @@ entity Campfire {
     at: (0, 0, 0),
     Campfire fire {},
     ParticleEmitter3D flames {
-        rate: 60,
-        lifetime: 0.8,
+        rate: 46,
+        lifetime: 0.6,
+        lifetime_spread: 0.5,
         shape: disc,
-        size: (0.5, 0, 0.5),
+        size: (0.42, 0, 0.42),
+        spread: 20deg,
         speed: 0.9,
-        start_size: 0.35,
-        end_size: 0.05,
-        start_color: 0xffb060,
-        end_color: 0xc02808,
-        start_emissive_strength: 6000,
-        end_emissive_strength: 1500,
-        lit: 0,
+        gravity: (0, 1.3, 0),
+        turbulence: 0.5,
+        turbulence_size: 0.8,
         look: smoke,
-        blend_mode: additive,
+        start_size: 0.28,
+        end_size: 0.08,
+        size_spread: 0.35,
+        stretch: 0.18,
+        start_color: (1, 0.69, 0.25, 0.8),
+        end_color: (0.94, 0.25, 0.03, 0.4),
+        start_emissive_strength: 30000,
+        end_emissive_strength: 8000,
+        fade_in: 0.1,
+        fade_out: 0.5,
+        lit: 0,
     },
     ParticleEmitter3D sparks {
         rate: 6,
@@ -704,7 +712,7 @@ entity Campfire {
         lands: bounces,
     },
     entity Smoke {
-        at: (0, 0.6, 0),
+        at: (0, 0.7, 0),
         ParticleEmitter3D smoke {
             rate: 8,
             lifetime: 6,
@@ -725,7 +733,9 @@ entity Campfire {
 }
 ```
 
-Smoke and dust are lit by the sun, the lamps and the light probes. What glows by itself has `lit: 0`. `softness` keeps
+Smoke and dust are lit by the sun, the lamps and the light probes. What glows by itself has `lit: 0`. Smoke with a `stretch`
+becomes tongues that point where they fly, and that is what flames are. They hide what is behind them, so they stay orange
+before a bright ground, where `blend_mode: additive` would make them pale. `softness` keeps
 an edge from showing where a cloud touches the ground.
 
 A script throws some at once with `thrown`, and turns the rest on and off with `emitting`:
