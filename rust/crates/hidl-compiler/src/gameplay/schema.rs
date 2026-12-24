@@ -182,6 +182,7 @@ pub const ACTIONS: &[&str] = &[
     "turbo",
     "sunset_toggle",
     "render_toggle",
+    "quit",
 ];
 
 /// Those of a 3D project besides, which the default character controller asks for.

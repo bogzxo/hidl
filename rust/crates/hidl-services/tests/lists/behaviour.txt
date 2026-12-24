@@ -16,14 +16,15 @@
   destroy  [Function]  func destroy(target)
   return  [Keyword]
   break  [Keyword]
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   continue  [Keyword]
+  println  [Function]  func println(value)
   print  [Function]  func print(value)
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  race  [Function]  func race(tasks): Task
   world  [Module]
   await  [Keyword]
+  race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
@@ -166,6 +167,7 @@ input.pressed(|)
   turbo  [Constant]
   sunset_toggle  [Constant]
   render_toggle  [Constant]
+  quit  [Constant]
   look_x  [Constant]
   look_y  [Constant]
   sprint  [Constant]
@@ -237,19 +239,20 @@ spawn(|)
   spawn  [Function]  func spawn(prefab, at)
   actions  [Module]
   destroy  [Function]  func destroy(target)
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  print  [Function]  func print(value)
+  println  [Function]  func println(value)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  print  [Function]  func print(value)
+  true  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  true  [Keyword]
   false  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   pipeline  [Module]
+  race  [Function]  func race(tasks): Task
   await  [Keyword]
+  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -308,19 +311,20 @@ destroy(|)
   actions  [Module]
   destroy  [Function]  func destroy(target)
   spawn  [Function]  func spawn(prefab, at)
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  print  [Function]  func print(value)
+  println  [Function]  func println(value)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  print  [Function]  func print(value)
+  true  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  true  [Keyword]
   false  [Keyword]
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   pipeline  [Module]
+  race  [Function]  func race(tasks): Task
   await  [Keyword]
+  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
@@ -382,16 +386,17 @@ await |
   actions  [Module]
   spawn  [Function]  func spawn(prefab, at)
   destroy  [Function]  func destroy(target)
-  println  [Function]  func println(value)
+  quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
-  print  [Function]  func print(value)
+  println  [Function]  func println(value)
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  print  [Function]  func print(value)
   true  [Keyword]
   false  [Keyword]
-  freeze  [Function]  func freeze(value)
   null  [Keyword]
   pipeline  [Module]
   await  [Keyword]
+  freeze  [Function]  func freeze(value)
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]

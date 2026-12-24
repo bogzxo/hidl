@@ -228,6 +228,11 @@ const IN_GAME: &[(&str, &str, &str)] = &[
         "(target)",
         "Takes an entity out of the scene at the end of the tick. `destroy(me)` is this one.",
     ),
+    (
+        "quit",
+        "()",
+        "Ends the game after this tick, as in `if input.pressed(quit) { quit(); }`.",
+    ),
 ];
 /// The names a behaviour has from the engine.
 const ROOTS: &[(&str, &str)] = &[

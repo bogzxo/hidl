@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const ENGINE_EXACT: &[&str] = &[
     "spawn",
     "destroy",
+    "quit",
     "instantiate",
     "despawn",
     "add_child",

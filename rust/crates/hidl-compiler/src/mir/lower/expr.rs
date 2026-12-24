@@ -802,6 +802,7 @@ impl Body<'_, '_, '_> {
             _ => match self.builder.op(callee) {
                 Some(Op::Effect(name)) if name == "spawn" => Some(vec!["prefab".into(), "at".into()]),
                 Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
+                Some(Op::Effect(name)) if name == "quit" => Some(vec![]),
                 _ => None,
             },
         };

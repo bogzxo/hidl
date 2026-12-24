@@ -226,6 +226,11 @@ takes an entity and all inside it out at the end of the tick. Until then
 everything in it still works. A script may hold an entity that is gone. Its
 `enabled` is `false` then, and setting something there does nothing.
 
+**`quit()`** ends the game. The tick runs to its end first, and what was printed
+is there. It is the same as closing the window: no `on destroy` runs. In Hex the
+running game stops, and a game in a web page shows its last page. When somebody
+goes back in time over that tick, nothing ends.
+
 **Waiting.** Every function of a behaviour may `await`, and only this function
 waits. If `on fixed_tick` waits, the next tick begins another one all the same.
 A function that waits ends when its entity is destroyed. If the entity is only

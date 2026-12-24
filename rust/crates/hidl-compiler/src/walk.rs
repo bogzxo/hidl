@@ -90,6 +90,7 @@ pub(crate) const BUILTINS: &[&str] = &[
     "ivec2",
     "spawn",
     "destroy",
+    "quit",
     // The gameplay host imports it into the scripts that name it.
     "pipeline",
     "abs",
@@ -464,7 +465,8 @@ impl Walk<'_, '_> {
         // A function is no name of anything. The `crouch` in `input.held(crouch)` is the action.
         let function = matches!(found, Some(Found::One(slot)) if {
             let binding = &self.frames[slot.frame].slots[slot.index];
-            binding.site.file == self.index && self.file.ast.nodes[binding.node].kind == N::Function
+            let file = self.files.get(binding.site.file);
+            file.and_then(|file| file.ast.nodes.get(binding.node)).is_some_and(|node| node.kind == N::Function)
         });
         let word = (found.is_none() || pending || function) && self.words().contains_key(&node);
         if word {
