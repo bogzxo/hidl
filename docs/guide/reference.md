@@ -1016,7 +1016,7 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `turn` | angle | `0deg` | How far they turn in a second at most, one way or the other. |
 | `start_color` | color | `0xffffff` | When they are born. |
 | `end_color` | color | `0xffffff` | When they fade. |
-| `start_emissive_strength` | float | `0` | How much light they give off when they are born. |
+| `start_emissive_strength` | float | `0` | How much light they give off when they are born. Flames that show by day need some thousand. |
 | `end_emissive_strength` | float | `0` | How much light they give off when they fade. |
 | `fade_in` | float | `0.05` | The part of their life in which they come out of nothing, from 0 to 1. |
 | `fade_out` | float | `0.3` | The part of their life in which they fade, from 0 to 1. |

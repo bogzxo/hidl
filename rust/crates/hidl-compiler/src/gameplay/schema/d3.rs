@@ -627,7 +627,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("turn", "angle", "0deg", "How far they turn in a second at most, one way or the other."),
                 field("start_color", "color", "0xffffff", "When they are born."),
                 field("end_color", "color", "0xffffff", "When they fade."),
-                field("start_emissive_strength", "float", "0", "How much light they give off when they are born."),
+                field("start_emissive_strength", "float", "0", "How much light they give off when they are born. Flames that show by day need some thousand."),
                 field("end_emissive_strength", "float", "0", "How much light they give off when they fade."),
                 field("fade_in", "float", "0.05", "The part of their life in which they come out of nothing, from 0 to 1."),
                 field("fade_out", "float", "0.3", "The part of their life in which they fade, from 0 to 1."),
