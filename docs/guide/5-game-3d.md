@@ -598,8 +598,31 @@ other way: it says where in the picture a place is, such as for a name over a he
 
 ## Steps that sound like the ground
 
-A floor with a `Ground3D` can be stone, gravel and grass in one piece. Its
-`under` tells which layer lies at a place, by the name of the `GroundLayer3D`:
+`Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
+of the model comes down, louder the faster it goes, and so is the landing after
+a jump. Each `StepSound3D` beside it is for one kind of ground:
+
+```hor part=prefabs/walker.prefab.hor
+prefab 3d
+entity Walker {
+    at: (0, 0, 0),
+    CharacterBody3D body {},
+    Footsteps3D steps { audio: "sounds/stone.ogg" },
+    StepSound3D gravel { ground: "gravel", audio: "sounds/gravel.ogg" },
+    entity Model {
+        NaniteMesh3D mesh { asset: "models/guard.glb" },
+        Animator3D animator { clip: "Walk" },
+    },
+}
+```
+
+On a floor with a `Ground3D` the name of the `GroundLayer3D` under the foot has
+to have the word `gravel` in it. Anything else is known by its tag or its name,
+so a bridge called `GravelBridge` sounds like gravel too. Several sounds for the
+same ground take turns.
+
+A script can do the same by hand. A floor with a `Ground3D` can be stone, gravel
+and grass in one piece, and its `under` tells which layer lies at a place:
 
 ```hor part=scripts/Steps.hor
 namespace Lamps;

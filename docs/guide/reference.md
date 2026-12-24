@@ -1093,6 +1093,32 @@ A sound with a place.
 | `play()` |  | | Starts the sound. |
 | `stop()` |  | | Stops the sound. |
 
+### `Footsteps3D`
+
+The sounds of steps, beside a `CharacterBody3D` or on anything else that moves over the ground. With an `Animator3D` below it a step is heard when a foot of the model comes down, and without one by the way it goes. The `StepSound3D` beside it say what each ground sounds like.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `audio` | asset | `""` | The sound of a step wherever no `StepSound3D` beside it fits. |
+| `volume` | float | `0.6` | How loud a step at full speed is, from 0 for silent to 1. |
+| `full_speed` | float | `6` | Metres a second from which on steps are as loud as they get. Slower ones are quieter. |
+| `variation` | float | `0.08` | How much higher or lower each step sounds than the one before, from 0 to 0.5. |
+| `stride` | float | `1` | How long a step is where no model shows its feet, against what is usual at that speed. |
+| `landing` | float | `1.3` | How loud a landing after a jump or a fall is, against a step at full speed. 0 for none. |
+| `max_distance` | float | `25` | Silent from here on. |
+| `layer` | layers | `all` | The layers of the colliders it walks on. |
+
+### `StepSound3D`
+
+The sound of `Footsteps3D` for one kind of ground. Several for the same ground take turns, so that not every step is the same.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `ground` | text | `""` | The ground it is for, such as `gravel`. It fits when the name of the `GroundLayer3D` has this word in it, and where nothing is painted the tag, the name or the block material of what is walked on. Empty for wherever nothing else fits. |
+| `audio` | asset | `""` | The sound of a step on it. |
+
 ### `AudioListener3D`
 
 The ears of the player.
