@@ -18,6 +18,8 @@ fn main() {
             hidl_bench::count_lines();
         } else if arg == "--compiled" {
             hidl_bench::only_compiled();
+        } else if arg == "--why" {
+            hidl_bench::say_why();
         } else if arg == "--smoke" {
             cfg = BenchConfig::smoke();
         } else if !arg.starts_with('-') {

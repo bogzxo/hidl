@@ -5,7 +5,7 @@ use super::*;
 
 /// Measures `run(n)` of a script and its twin in Rust, plain and with the NaNs
 /// of HIDL.
-fn game(
+pub(super) fn game(
     name: &'static str,
     cfg: &BenchConfig,
     source: &str,
@@ -39,16 +39,16 @@ fn game(
     )
 }
 
-enum Score {
+pub(super) enum Score {
     Int(i64),
     Float(f32),
 }
-fn plain(x: f32) -> f32 {
+pub(super) fn plain(x: f32) -> f32 {
     x
 }
 
 /// The numbers every script and twin here draws from.
-fn next(seed: i64) -> i64 {
+pub(super) fn next(seed: i64) -> i64 {
     (seed * 1_103_515_245 + 12_345) % 2_147_483_648
 }
 
