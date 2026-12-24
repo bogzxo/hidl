@@ -587,7 +587,8 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
         let ray = me.camera.ray(input.pointer());
         if ray == null { return; }
         let hit = physics3d.raycast(ray.from, ray.direction, 100, world);
-        hit?.entity?.body?.push(ray.direction * this.force, hit.point);
+        if hit == null { return; }
+        hit.entity.body?.push(ray.direction * this.force, hit.point);
     }
 }
 ```

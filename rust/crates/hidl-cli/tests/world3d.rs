@@ -402,7 +402,7 @@ fn an_animator_is_checked_and_has_help() {
         assert!(item.documentation.is_some(), "{name}");
     }
     let play = found.iter().find(|item| item.label == "play").unwrap();
-    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float) -> void"));
+    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float, in_step?: bool) -> void"));
     let (found, _) = at(GUARD, GUARD_PREFAB, "speed: 1,", "|");
     let found = labels(&found);
     assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
