@@ -143,3 +143,78 @@ fn a_space_or_a_bracket_asks_for_a_value_or_an_event_and_nothing_else() {
     }
     assert_eq!(found, [2, 0, 8, 0]);
 }
+
+/// A mistake about a type shows while the script is written, without anything being saved or run.
+#[test]
+fn a_wrong_type_shows_after_a_pause_and_goes_when_it_is_right() {
+    let folder = std::env::temp_dir().join(format!("hidl types {}", std::process::id()));
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    let project = "project { name: \"Types\", namespace: Types, version: 1.0.0, typing: checked }";
+    std::fs::write(folder.join("project.hor"), project).unwrap();
+    let hero = "class Hero {\npublic:\n    var hp: int = 3;\n}\n";
+    std::fs::write(folder.join("scripts/Hero.hor"), hero).unwrap();
+    let uri = |path: &str| hidl_services::lsp::uri::path_to_file_uri(&folder.join(path));
+
+    let mut editor = server();
+    let mut answers = BufReader::new(editor.try_clone().unwrap());
+    let mut send = |text: String| write_message(&mut editor, &message(&text)).unwrap();
+    // The errors of the next answer about a file that has `count` of them.
+    let mut errors = |path: &str, count: usize| loop {
+        let answer = read_message(&mut answers)
+            .unwrap()
+            .expect("the server stays");
+        let Some(params) = answer.get("params") else {
+            continue;
+        };
+        let all = params.get("diagnostics").and_then(Json::as_array).unwrap();
+        if params.get("uri").and_then(Json::as_str) == Some(uri(path).as_str())
+            && all.len() == count
+        {
+            let of = |d: &Json| {
+                let line = d.get("range")?.get("start")?.get("line")?.as_i64()?;
+                Some((line, d.get("message")?.as_str()?.to_owned()))
+            };
+            break all.iter().map(|d| of(d).unwrap()).collect::<Vec<_>>();
+        }
+    };
+    let change = |path: &str, line: usize, from: usize, to: usize, text: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{}","version":2}},"contentChanges":[{{"range":{{"start":{{"line":{line},"character":{from}}},"end":{{"line":{line},"character":{to}}}}},"text":"{text}"}}]}}}}"#,
+            uri(path)
+        )
+    };
+    let open = |path: &str, text: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"hidl","version":1,"text":"{}"}}}}}}"#,
+            uri(path),
+            text.replace('\n', "\\n").replace('"', "\\\"")
+        )
+    };
+    let root = hidl_services::lsp::uri::path_to_file_uri(&folder);
+    send(format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"rootUri":"{root}"}}}}"#
+    ));
+    send(r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_owned());
+    send(open("scripts/Hero.hor", hero));
+    let main = "func main(args: list<text>): int {\n    let x: int = \"a\";\n    let hero = Hero();\n    let hp: int = hero.hp;\n    return true;\n}\n";
+    send(open("scripts/Main.hor", main));
+    let found = errors("scripts/Main.hor", 2);
+    assert_eq!(
+        found.iter().map(|(line, _)| *line).collect::<Vec<_>>(),
+        [1, 4],
+        "{found:?}"
+    );
+    assert!(found[0].1.contains("Expected int, found text"), "{found:?}");
+    // The one that is written at is gone at once, and the other one moves with its line.
+    send(change("scripts/Main.hor", 1, 17, 20, "1;\\n    //"));
+    assert_eq!(errors("scripts/Main.hor", 1)[0].0, 5);
+    // Another script makes something wrong in this one.
+    send(change("scripts/Hero.hor", 2, 12, 19, "text = \\\"3\\\""));
+    let found = errors("scripts/Main.hor", 2);
+    assert_eq!(
+        found.iter().map(|(line, _)| *line).collect::<Vec<_>>(),
+        [4, 5],
+        "{found:?}"
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+}

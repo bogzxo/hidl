@@ -275,3 +275,10 @@ fn what_a_game_keeps_is_checked() {
         assert!(text.contains(said), "{line} {text}");
     }
 }
+
+/// Compiling ends with the first mistake about a type. Whoever asks what is wrong hears about each of them.
+#[test]
+fn every_mistake_about_a_type_is_said() {
+    let (code, text) = check("types", "let a: int = \"a\"; let b: text = 5; let c: int = a; let d: bool = b; } on ready { let e: int = 1.5;");
+    assert_eq!((code, text.matches(": error[T0").count()), (1, 4), "{text}");
+}

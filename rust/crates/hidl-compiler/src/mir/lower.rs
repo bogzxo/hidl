@@ -123,9 +123,110 @@ struct Context<'r, 's> {
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
+    /// The mistakes so far, if all of them are wanted.
+    gathered: Option<Vec<LowerError>>,
+    /// What has no value or no type because its declaration has a mistake.
+    broken: BTreeSet<Slot>,
+    /// The functions without a declared result that have a mistake.
+    unclear: BTreeSet<FnId>,
+}
+
+impl<'r, 's> Context<'r, 's> {
+    fn new(
+        res: &'r Resolution<'s>,
+        shapes: &'r crate::shapes::Analysis,
+        buttons: &[&str],
+        mode: crate::types::TypingMode,
+        world: Option<&'r crate::gameplay::WorldSchema>,
+    ) -> Self {
+        let strictly = mode != crate::types::TypingMode::Loose;
+        let mut cx = Self {
+            items: Items {
+                typed: res
+                    .files
+                    .iter()
+                    .map(|f| strictly && !crate::types::has_loose_header(f.source))
+                    .collect(),
+                classes: BTreeSet::new(),
+            },
+            mismatch: None,
+            code: "T010",
+            suggestion: None,
+            starts: vec![],
+            constructors: vec![],
+            symbols: None,
+            shapes,
+            res,
+            world,
+            module: Module::default(),
+            site: Site {
+                file: 0,
+                span: Span::default(),
+            },
+            owners: BTreeMap::new(),
+            slots: BTreeMap::new(),
+            refs: BTreeMap::new(),
+            builtins: BTreeMap::new(),
+            words: BTreeSet::new(),
+            functions: BTreeMap::new(),
+            globals: BTreeMap::new(),
+            cells: BTreeMap::new(),
+            known: BTreeSet::new(),
+            inferring: BTreeSet::new(),
+            class_cells: BTreeMap::new(),
+            begins: BTreeMap::new(),
+            called: BTreeSet::new(),
+            extensions: BTreeMap::new(),
+            extension_receivers: BTreeMap::new(),
+            struct_functions: BTreeMap::new(),
+            struct_members: BTreeSet::new(),
+            active_defaults: BTreeSet::new(),
+            expanded_fields: 0,
+            conversions: BTreeMap::new(),
+            reading: reading::Reading::default(),
+            filled: vec![],
+            fronts: vec![],
+            thread_functions: BTreeSet::new(),
+            par_loop_id: 0,
+            class_ids: BTreeMap::new(),
+            class_fn_to_id: BTreeMap::new(),
+            class_events: BTreeMap::new(),
+            present: BTreeMap::new(),
+            narrowings: BTreeMap::new(),
+            behaviours: BTreeSet::new(),
+            enum_ids: BTreeMap::new(),
+            gathered: None,
+            broken: BTreeSet::new(),
+            unclear: BTreeSet::new(),
+        };
+        cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
+        cx.module.records = shapes
+            .shapes
+            .iter()
+            .map(crate::shapes::Shape::identity)
+            .collect();
+        cx
+    }
 }
 
 impl Context<'_, '_> {
+    /// What went wrong, for the one who asked for the scripts to be lowered.
+    fn error(&mut self, reason: &'static str) -> LowerError {
+        match self.mismatch.take() {
+            Some(message) => LowerError::Element(self.site, message, self.suggestion.take(), self.code),
+            None => LowerError::Unsupported(self.site, reason),
+        }
+    }
+
+    /// Keeps a mistake, where all of them are wanted.
+    fn note(&mut self, reason: &'static str) {
+        let error = self.error(reason);
+        self.code = "T010";
+        self.active_defaults.clear();
+        if reason != BROKEN && let Some(gathered) = &mut self.gathered {
+            gathered.push(error);
+        }
+    }
     pub(super) fn register_host_function(&mut self, name: &str) {
         if !name.is_empty() && !self.module.host_functions.iter().any(|n| n == name) {
             self.module.host_functions.push(name.to_owned());
@@ -376,6 +477,20 @@ pub(crate) fn lower_with_buttons(
     let mode = crate::bytecode::effective_typing_mode(res, None);
     Ok(lower_symbols(res, shapes, buttons, mode, false, false, None)?.0)
 }
+/// Everything lowering has to say about the scripts, where [`lower_symbols`] says the first of it. After a mistake
+/// it goes on with the next statement. What only fails because something else did is left out.
+pub(crate) fn all_errors(
+    res: &Resolution<'_>,
+    shapes: &crate::shapes::Analysis,
+    mode: crate::types::TypingMode,
+) -> Vec<LowerError> {
+    let mut cx = Context::new(res, shapes, &[], mode, None);
+    cx.gathered = Some(vec![]);
+    if let Err(reason) = cx.build() {
+        cx.note(reason);
+    }
+    cx.gathered.unwrap_or_default()
+}
 pub(crate) fn lower_symbols(
     res: &Resolution<'_>,
     shapes: &crate::shapes::Analysis,
@@ -406,74 +521,10 @@ pub(crate) fn lower_symbols(
     if let Some(e) = shapes.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Unsupported(e.site, e.code));
     }
-    let strictly = mode != crate::types::TypingMode::Loose;
-    let mut cx = Context {
-        items: Items {
-            typed: res
-                .files
-                .iter()
-                .map(|f| strictly && !crate::types::has_loose_header(f.source))
-                .collect(),
-            classes: BTreeSet::new(),
-        },
-        mismatch: None,
-        code: "T010",
-        suggestion: None,
-        starts: vec![],
-        constructors: vec![],
-        symbols: debug.then(Default::default),
-        shapes,
-        res,
-        world,
-        module: Module::default(),
-        site: Site {
-            file: 0,
-            span: Span::default(),
-        },
-        owners: BTreeMap::new(),
-        slots: BTreeMap::new(),
-        refs: BTreeMap::new(),
-        builtins: BTreeMap::new(),
-        words: BTreeSet::new(),
-        functions: BTreeMap::new(),
-        globals: BTreeMap::new(),
-        cells: BTreeMap::new(),
-        known: BTreeSet::new(),
-        inferring: BTreeSet::new(),
-        class_cells: BTreeMap::new(),
-        begins: BTreeMap::new(),
-        called: BTreeSet::new(),
-        extensions: BTreeMap::new(),
-        extension_receivers: BTreeMap::new(),
-        struct_functions: BTreeMap::new(),
-        struct_members: BTreeSet::new(),
-        active_defaults: BTreeSet::new(),
-        expanded_fields: 0,
-        conversions: BTreeMap::new(),
-        reading: reading::Reading::default(),
-        filled: vec![],
-        fronts: vec![],
-        thread_functions: BTreeSet::new(),
-        par_loop_id: 0,
-        class_ids: BTreeMap::new(),
-        class_fn_to_id: BTreeMap::new(),
-        class_events: BTreeMap::new(),
-        present: BTreeMap::new(),
-        narrowings: BTreeMap::new(),
-        behaviours: BTreeSet::new(),
-        enum_ids: BTreeMap::new(),
-    };
-    cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
-    cx.module.records = shapes
-        .shapes
-        .iter()
-        .map(crate::shapes::Shape::identity)
-        .collect();
+    let mut cx = Context::new(res, shapes, buttons, mode, world);
+    cx.symbols = debug.then(Default::default);
     if let Err(reason) = cx.build() {
-        return Err(match cx.mismatch.take() {
-            Some(message) => LowerError::Element(cx.site, message, cx.suggestion.take(), cx.code),
-            None => LowerError::Unsupported(cx.site, reason),
-        });
+        return Err(cx.error(reason));
     }
     cx.module.thread_functions = cx.thread_functions.iter().copied().collect();
     if reload {
@@ -867,13 +918,13 @@ impl Context<'_, '_> {
         for &index in self.res.groups.iter().flatten() {
             let id = FnId(index as u32);
             self.module.initializers.push(id);
-            self.compile(id)?;
+            self.compile_one(id)?;
         }
         for id in self.functions.values().copied().collect::<Vec<_>>() {
-            self.compile(id)?;
+            self.compile_one(id)?;
         }
         for (_, id) in self.struct_functions.values().flatten().copied().collect::<Vec<_>>() {
-            self.compile(id)?;
+            self.compile_one(id)?;
         }
         // Each of them can ask for more of the others.
         loop {
@@ -907,13 +958,50 @@ impl Context<'_, '_> {
         }
         Ok(())
     }
+    /// [`Self::compile`] for whoever needs nothing of the function.
+    fn compile_one(&mut self, id: FnId) -> Result<()> {
+        match self.compile(id) {
+            Err(BROKEN) => Ok(()),
+            done => done,
+        }
+    }
     fn compile(&mut self, id: FnId) -> Result<()> {
         if !self.module.functions[id].blocks.is_empty() {
-            return Ok(());
+            return match self.unclear.contains(&id) {
+                true => Err(BROKEN),
+                false => Ok(()),
+            };
         }
         if self.inferring.len() >= 32 || !self.inferring.insert(id) {
             return Err("call needs a result annotation before inference");
         }
+        let failed = match self.compile_body(id) {
+            Err(reason) if self.gathered.is_some() => {
+                self.note(reason);
+                true
+            }
+            done => done?,
+        };
+        if !failed {
+            return Ok(());
+        }
+        // Nobody runs it. The others only have to see that it was looked at.
+        let f = &mut self.module.functions[id];
+        f.blocks = PrimaryMap::new();
+        f.blocks.push(BlockData {
+            params: vec![],
+            insts: vec![],
+            end: None,
+        });
+        self.inferring.remove(&id);
+        if self.known.contains(&id) {
+            return Ok(());
+        }
+        self.unclear.insert(id);
+        Err(BROKEN)
+    }
+    /// Whether there were mistakes, where all of them are wanted.
+    fn compile_body(&mut self, id: FnId) -> Result<bool> {
         let frame = &self.res.frames[id.0 as usize];
         let file = &self.res.files[frame.file];
         let node = &file.ast.nodes[frame.owner];
@@ -955,6 +1043,7 @@ impl Context<'_, '_> {
             result,
             present: BTreeMap::new(),
             tuples: BTreeMap::new(),
+            failed: false,
         };
         let params = body.builder.function().blocks[Block(0)].params.clone();
         if node.kind != N::Class {
@@ -1012,6 +1101,9 @@ impl Context<'_, '_> {
                 body.arrived(value)?
             }
         };
+        if body.failed {
+            return Ok(true);
+        }
         if body.current.is_some() {
             let mut exit = node.span;
             if body.cx.symbols.is_some()
@@ -1047,12 +1139,14 @@ impl Context<'_, '_> {
         self.known.insert(id);
         self.inferring.remove(&id);
         self.shorten(id);
-        Ok(())
+        Ok(false)
     }
 }
 
 /// What lowering an expression ends with if none of its ways gets to its end.
 const LEFT: &str = "nothing gets to the end of this expression";
+/// What it ends with if it needs something that has a mistake itself. Nobody is told about it.
+const BROKEN: &str = "something this needs has a mistake";
 
 #[derive(Clone, Copy)]
 enum Place {
@@ -1077,6 +1171,8 @@ struct Body<'a, 'r, 's> {
     present: BTreeMap<Value, Type>,
     /// What is in the tuples this body writes, which are vectors where one is expected.
     tuples: BTreeMap<Value, Args>,
+    /// Whether there was a mistake and the others are wanted too.
+    failed: bool,
 }
 impl Body<'_, '_, '_> {
     fn position(&self) -> Result<(Block, usize)> {
@@ -1279,6 +1375,9 @@ impl Body<'_, '_, '_> {
         Ok(value)
     }
     fn read_slot(&mut self, slot: Slot, s: Span) -> Result<Value> {
+        if self.cx.broken.contains(&slot) {
+            return Err(BROKEN);
+        }
         if let Some((name, _)) = self.cx.class_member(slot) {
             if self.cx.of_struct(slot)
                 && let Some(value) = self.own_struct_member(&name, s)?
@@ -1344,6 +1443,7 @@ impl Body<'_, '_, '_> {
     }
     fn statements(&mut self, list: &[NodeId], result_context: bool) -> Result<Option<Value>> {
         let mut tail = None;
+        let around = self.around();
         for (at, &id) in list.iter().enumerate() {
             // Nobody gets here, as behind a `return` that somebody put in to try something.
             if self.current.is_none() {
@@ -1352,13 +1452,15 @@ impl Body<'_, '_, '_> {
             let node = &self.file.ast.nodes[id];
             if result_context && at + 1 == list.len() && self.gives(id) {
                 let value = self.given_back(id);
-                tail = self.arrived(value)?;
+                let value = self.arrived(value);
+                tail = self.go_on(value, id, around)?.flatten();
             } else if node.kind == N::Tail {
                 let value = match result_context {
                     true => self.given_back(node.children[0]),
                     false => self.expr(node.children[0], None),
                 };
-                let value = self.arrived(value)?;
+                let value = self.arrived(value);
+                let value = self.go_on(value, id, around)?.flatten();
                 if result_context {
                     tail = value;
                 }
@@ -1425,8 +1527,55 @@ impl Body<'_, '_, '_> {
         nodes[pattern].span.text(self.file.source).map(str::trim) == Some("_")
     }
     fn statement(&mut self, id: NodeId) -> Result<()> {
+        let around = self.around();
         let done = self.lower_statement(id);
-        self.arrived(done).map(|_| ())
+        let done = self.arrived(done);
+        self.go_on(done, id, around).map(|_| ())
+    }
+    /// What a statement is in: the item of a list, and the numbers of receivers and of loops.
+    fn around(&self) -> (Option<Value>, usize, usize) {
+        (self.implicit, self.receivers.len(), self.loops.len())
+    }
+    /// Keeps the mistake in a statement or a member where all of them are wanted, so that whatever comes next is
+    /// looked at too.
+    fn go_on<T>(&mut self, done: Result<T>, id: NodeId, around: (Option<Value>, usize, usize)) -> Result<Option<T>> {
+        let reason = match done {
+            Err(reason) if self.cx.gathered.is_some() => reason,
+            done => return done.map(Some),
+        };
+        self.cx.note(reason);
+        self.failed = true;
+        self.implicit = around.0;
+        self.receivers.truncate(around.1);
+        self.loops.truncate(around.2);
+        if self.current.is_some_and(|block| self.builder.function().blocks[block].end.is_some()) {
+            self.current = None;
+        }
+        // What it declares has at least a type if one is written there.
+        let node = &self.file.ast.nodes[id];
+        if matches!(node.kind, N::Let | N::Var | N::Const)
+            && let Some(&slot) = self.cx.slots.get(&(self.index, id))
+        {
+            let (shapes, items) = (self.cx.shapes, &self.cx.items);
+            let ty = annotation(&mut self.cx.module, shapes, items, self.index, self.file, id);
+            let value = match (ty, self.current) {
+                (Ok(Some(ty)), Some(_)) => self.emit(Op::Null, &[], ty, node.span),
+                _ => Err(BROKEN),
+            };
+            if value.and_then(|value| self.bind(slot, value, node.span)).is_ok() {
+                return Ok(None);
+            }
+        }
+        let mut within = vec![id];
+        while let Some(id) = within.pop() {
+            within.extend(&self.file.ast.nodes[id].children);
+            if let Some(&slot) = self.cx.slots.get(&(self.index, id))
+                && !self.cx.functions.contains_key(&slot)
+            {
+                self.cx.broken.insert(slot);
+            }
+        }
+        Ok(None)
     }
     fn lower_statement(&mut self, id: NodeId) -> Result<()> {
         let ast = &self.file.ast;
@@ -1677,6 +1826,9 @@ impl Body<'_, '_, '_> {
         } else {
             None
         };
+        if self.cx.broken.contains(&slot) {
+            return Err(BROKEN);
+        }
         let ty = self.slot_type(slot).ok_or("missing slot type")?;
         let v = if let Some(old) = old {
             let mut rhs = self.operand(rhs, ty)?;

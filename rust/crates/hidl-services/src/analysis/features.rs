@@ -734,7 +734,7 @@ impl Analysis {
 
     /// Quick fixes and refactorings for diagnostics and code in `range`.
     pub fn code_actions(&self, path: &str, range: Range) -> Result<Vec<CodeAction>> {
-        let diags = self.diagnostics(path)?;
+        let diags = self.all_diagnostics(path)?;
         let ws = self.workspace_index(path);
         let file = self.source(path)?;
         let ast = &queries::parse(&self.db, file).ast;
@@ -744,7 +744,7 @@ impl Analysis {
         // Collect all non-overlapping MachineApplicable fixes across the file for `source.fixAll.hidl`.
         let mut fix_all_raw: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
 
-        for d in diags {
+        for d in &diags {
             for fix in &d.fixes {
                 if fix.applicability == Applicability::MachineApplicable {
                     for (loc, new_text) in &fix.edits {

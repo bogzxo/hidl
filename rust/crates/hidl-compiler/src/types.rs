@@ -303,6 +303,31 @@ pub enum CheckError {
     Diagnostics(Vec<Diagnostic>),
     Lower(mir::LowerError),
 }
+/// Everything about types that is wrong in scripts whose names are all known, where compiling them says the first
+/// of it. `mode` is the one of their project if nothing is given.
+pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnostic> {
+    let is_error = |d: &Diagnostic| d.severity.is_error();
+    if res.errors.iter().any(is_error) {
+        return vec![];
+    }
+    let mode = crate::bytecode::effective_typing_mode(res, mode);
+    let mut result: Vec<_> = check_with_mode(res, mode, &[])
+        .into_iter()
+        .map(|report| report.diagnostic)
+        .collect();
+    let shapes = crate::shapes::analyze(res);
+    if !shapes.errors.iter().any(is_error) {
+        for error in mir::all_errors(res, &shapes, mode) {
+            if let CheckError::Diagnostics(errors) = classify(res, error, &[]) {
+                result.extend(errors);
+            }
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
+    result
+}
+
 pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&str]) -> CheckError {
     if let mir::LowerError::Element(site, message, suggestion, code) = err {
         let mut diagnostic = site.error(code, message);
