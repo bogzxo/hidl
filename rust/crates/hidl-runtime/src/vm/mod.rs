@@ -307,7 +307,7 @@ pub struct Vm {
     #[cfg(feature = "bindings")]
     hosts: host::Functions,
     core: Option<crate::Root<crate::Object>>,
-    /// The library, in a worker.
+    /// What of the library is in the `core` of a worker.
     #[cfg(feature = "bindings")]
     library: Arc<[crate::bindings::Export]>,
     /// What a worker does before it runs anything of this machine.
