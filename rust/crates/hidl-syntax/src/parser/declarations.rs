@@ -431,7 +431,7 @@ impl Parser<'_> {
                             format!("There is no `on {name}`. Write `on fixed_tick(dt)`")
                         }
                         "start" | "awake" | "init" | "spawn" => format!("There is no `on {name}`. Write `on ready`"),
-                        "hit" | "contact" | "finished" => {
+                        "hit" | "contact" | "finished" | "pressed" | "changed" => {
                             format!("The engine calls that as a function. Write `func on_{name}(…)`")
                         }
                         "collision" | "collide" | "trigger" => {

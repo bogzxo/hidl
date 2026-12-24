@@ -161,6 +161,8 @@ What `on_hit` is told.
 | | Type | |
 | --- | --- | --- |
 | `on_hit(hit: Hit2D)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
+| `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
+| `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
 ## 2D: components
 
@@ -665,6 +667,8 @@ What `on_contact` is told.
 | --- | --- | --- |
 | `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
+| `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
+| `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
 ## 3D: components
 
@@ -774,7 +778,7 @@ Lays up to four materials over the mesh beside it, each a `GroundLayer3D` of the
 | `size` | vec2 | `(20, 20)` | Metres that the mask covers along x and z of the entity. It turns with the entity, but doesn't grow with its scale. |
 | `center` | vec2 | `(0, 0)` | Where the middle of the mask is, in metres from the entity along its x and z. So several pieces can share one mask. |
 | `sharpness` | float | `0.7` | How hard the edge between two layers is, from 0 for soft to 1. |
-| `vertex_colors` | bool | `false` | Takes the colours of the vertices in place of the mask, for a model that was painted in another program. A game can't ask then which layer lies under a foot. |
+| `vertex_colors` | bool | `false` | Takes the colours of the vertices in place of the mask, for a model that was painted in another program. |
 | `under(place: vec3): GroundUnder?` |  | | Which layer lies at a place in the world, as for the sound of a step at `hit.point`. `null` until the mask is read. |
 
 ### `GroundLayer3D`

@@ -1651,7 +1651,7 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let folder = queries::package_root(db, workspace, path);
     let whole = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
-    // Hex publishes from a copy that has no pictures and no layouts.
+    // Hex publishes from a copy that has no pictures, and an editor may have told of no layout yet.
     let untold = match asset.ends_with(".hor") {
         true => queries::is_layout(asset) && !files.keys().any(|file| queries::is_layout(file)),
         false => assets.is_empty(),

@@ -942,17 +942,19 @@ impl<'a> Checker<'a> {
                 if let (N::Lambda, Some(name)) = (node.kind, text(ast, node.name)) {
                     self.bind(name, None);
                 }
+                let mut parameters = 0;
                 for &child in c {
                     let part = &ast.nodes[child];
                     if part.kind == N::Parameter {
                         self.all(&part.children);
+                        parameters += 1;
                         let hook = node.kind == N::Function && self.operator(id) == "on";
                         let ty = type_of(ast, child).or(hook.then_some("float").filter(|_| {
                             matches!(text(ast, node.name), Some("tick" | "fixed_tick"))
                         }));
                         let name = text(ast, part.name);
                         let called = text(ast, node.name).filter(|_| node.kind == N::Function && !hook);
-                        let ty = ty.or_else(|| schema::handed(called?, name?, !self.flat));
+                        let ty = ty.or_else(|| schema::handed(called?, name?, parameters - 1, !self.flat));
                         if let Some(name) = name {
                             self.bind(name, ty.map(|ty| Ty::Value(ty.into())));
                         }
@@ -1309,6 +1311,7 @@ impl<'a> Checker<'a> {
         let meant = match hidl_syntax::layouts::nearest(name, calls.iter().map(|call| call.name)) {
             Some(near) => near,
             None if touch && !self.flat => "on_contact",
+            None if matches!(name, "on_click" | "on_clicked" | "on_button" | "on_button_pressed") => "on_pressed",
             None => return,
         };
         // Then the script calls it on its own.

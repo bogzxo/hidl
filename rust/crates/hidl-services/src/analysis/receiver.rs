@@ -645,7 +645,9 @@ impl<'a> Reader<'a> {
                 return Some(Ty::Value("float".into()));
             }
             let (called, own) = (self.name(around)?, self.name(id)?);
-            let of = |is_3d| schema::handed(called, own, is_3d);
+            let mut params = self.children(around).filter(|&(_, kind)| kind == N::Parameter);
+            let at = params.position(|(param, _)| param == id)?;
+            let of = |is_3d| schema::handed(called, own, at, is_3d);
             return of(false)
                 .or_else(|| of(true))
                 .map(|ty| Ty::Value(ty.into()));
