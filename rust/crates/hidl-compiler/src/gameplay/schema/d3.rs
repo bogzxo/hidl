@@ -43,6 +43,16 @@ const CONTACT: &[Member] = &[
     read_only("normal", "vec3", "Away from the other one, of length 1."),
 ];
 
+const UNDER: &[Member] = &[
+    read_only("name", "text", "The name of the `GroundLayer3D` that there is most of. Empty where the base has none."),
+    {
+        let mut paint = choice("paint", &["base", "red", "green", "blue"], "", "The `paint` of that layer.");
+        paint.writable = false;
+        paint
+    },
+    read_only("share", "float", "How much of it there is, up to 1."),
+];
+
 const PHYSICS: &[Member] = &[
     method(
         "raycast",
@@ -325,6 +335,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "false",
                     "Takes the colours of the vertices in place of the mask, for a model that was painted in another \
                      program. A game can't ask then which layer lies under a foot.",
+                ),
+                method(
+                    "under",
+                    &[param("place", "vec3")],
+                    "GroundUnder?",
+                    "Which layer lies at a place in the world, as for the sound of a step at `hit.point`. `null` until the \
+                     mask is read.",
                 ),
             ],
         },
@@ -720,6 +737,7 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "",
         },
         Shape { name: "Hit3D", members: HIT, doc: "What a ray or a sweep hit." },
+        Shape { name: "GroundUnder", members: UNDER, doc: "What lies at a place of a ground." },
         Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
     ],
     types: &[],
