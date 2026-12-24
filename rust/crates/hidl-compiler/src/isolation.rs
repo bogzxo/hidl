@@ -24,6 +24,7 @@ const ENGINE_EXACT: &[&str] = &[
     "spawn",
     "destroy",
     "quit",
+    "change_scene",
     "instantiate",
     "despawn",
     "add_child",

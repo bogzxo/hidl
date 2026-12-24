@@ -233,6 +233,13 @@ const IN_GAME: &[(&str, &str, &str)] = &[
         "()",
         "Ends the game after this tick, as in `if input.pressed(quit) { quit(); }`.",
     ),
+    (
+        "change_scene",
+        "(scene, fade)",
+        "Goes to another scene after this tick, as in `change_scene(scenes.cave)`. Values for the behaviour that is \
+         written `for scenes.cave` stand behind it, as in `door: \"west\"`. `fade` is how long the change takes, `0s` for \
+         at once.",
+    ),
 ];
 /// The names a behaviour has from the engine.
 const ROOTS: &[(&str, &str)] = &[
@@ -250,6 +257,7 @@ const ROOTS: &[(&str, &str)] = &[
     ),
     ("prefabs", "The prefabs of the project, for `spawn`."),
     ("scene", "The entities of the scene, by their names."),
+    ("scenes", "The scenes of the project, for `change_scene`."),
     ("world", "Finds entities, as in `world.query(\"enemy\")`."),
     ("assets", "The files of the project."),
     ("layers", "The layers of `project.hor`."),
@@ -296,6 +304,11 @@ const EVENTS: &[(&str, &str, &str)] = &[
         "reload",
         "reload(old) {\n\t$0\n}",
         "After the script was changed while the game runs. `old` has the values from before.",
+    ),
+    (
+        "quit",
+        "quit {\n\t$0\n}",
+        "When the game ends, also when its window is closed. Here a game can save. All of them together have one second.",
     ),
 ];
 /// Words behind which a value starts, and not a word that goes on with one.
@@ -645,7 +658,9 @@ impl Analysis {
                 .filter(|doc| !doc.is_empty());
             let wanted = match order.before.as_slice() {
                 [call, open] if open == "(" => {
-                    call == "spawn" && name == "prefabs" || call == "destroy" && name == "me"
+                    call == "spawn" && name == "prefabs"
+                        || call == "change_scene" && name == "scenes"
+                        || call == "destroy" && name == "me"
                 }
                 _ => false,
             };

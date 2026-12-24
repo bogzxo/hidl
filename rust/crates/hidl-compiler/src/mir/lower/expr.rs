@@ -743,6 +743,9 @@ impl Body<'_, '_, '_> {
         object: Option<Value>,
         s: Span,
     ) -> Result<Value> {
+        if self.changes_scene(callee)? {
+            return self.change_scene(callee, c, s);
+        }
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if self.cx.class_cells.contains_key(&target) {
