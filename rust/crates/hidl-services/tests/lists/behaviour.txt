@@ -155,7 +155,6 @@ nodes.Hat.|
 input.pressed(|)
   jump  [Constant]
   left  [Constant]
-  accept  [Constant]
   move_x  [Constant]
   move_y  [Constant]
   steer  [Constant]

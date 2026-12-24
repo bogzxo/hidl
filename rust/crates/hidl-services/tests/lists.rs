@@ -10,7 +10,7 @@ const PROJECT: &str = "project {
     namespace: Try,
     layers: [sky, ground, actors],
     tags: [player, enemy],
-    actions: [jump, left],
+    actions: { jump: [J], left: [Q] },
     options: {
         /// Report each step.
         trace: false,

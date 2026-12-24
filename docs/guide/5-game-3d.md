@@ -20,7 +20,6 @@ project {
     entry_scene: "scenes/Main.scene.hor",
     layers: [world, actors],
     tags: [player, lamp],
-    actions: [move_x, move_y, look_x, look_y, jump, sprint, interact, quit],
 }
 ```
 

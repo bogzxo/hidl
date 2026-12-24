@@ -150,8 +150,8 @@ const PROJECT: &[Key] = &[
     ("tags", "[]", "What entities can be told apart by."),
     (
         "actions",
-        "[]",
-        "What a player can do, such as `jump`. Scripts ask `input` for it.",
+        "{}",
+        "What a player can do and with which keys, as in `map: [M, Pad.Y]`. Scripts ask `input` for it.",
     ),
     ("dependencies", "{}", "Packages this one needs."),
     (
@@ -265,16 +265,86 @@ pub(super) fn project_names(analysis: &Analysis, project: &Project, group: &str)
     own.into_iter().chain(engine).collect()
 }
 
-fn engine_actions() -> impl Iterator<Item = &'static &'static str> {
-    schema::ACTIONS.iter().chain(schema::ACTIONS_3D)
+/// What can stand in the braces of `actions` of a `project.hor`, which are the frame `at` of `place`.
+fn action_keys(place: &Spot<'_>, at: usize, used: &BTreeSet<&str>, is_3d: bool) -> Vec<Offer> {
+    let key = |name: String, doc| row(name, CompletionKind::Constant, "", doc);
+    let inside = place.frames.len() - 1 - at;
+    let behind = place
+        .tokens
+        .len()
+        .checked_sub(2)
+        .map(|from| place.words(from..place.tokens.len()));
+    let group = match behind.as_deref() {
+        Some(["Mouse", "."]) => Some(schema::MOUSE),
+        Some(["Pad", "."]) => Some(schema::PAD),
+        Some([_, "."]) => return Vec::new(),
+        _ => None,
+    };
+    if let Some(names) = group {
+        return names.iter().map(|&name| key(name.into(), "")).collect();
+    }
+    if place.frame().opener == b'[' {
+        let taken: BTreeSet<_> = place
+            .words(place.frame().header.end + 1..place.tokens.len())
+            .into_iter()
+            .collect();
+        let keys = schema::KEYS
+            .iter()
+            .filter(|name| !taken.contains(*name))
+            .map(|&name| key(name.into(), ""));
+        let mouse = schema::MOUSE
+            .iter()
+            .map(|name| key(format!("Mouse.{name}"), "A button of the mouse."));
+        let pad = schema::PAD
+            .iter()
+            .map(|name| key(format!("Pad.{name}"), "A button of a gamepad."));
+        return keys.chain(mouse).chain(pad).collect();
+    }
+    match (inside, place.entry().as_slice()) {
+        (0, []) => schema::actions(is_3d)
+            .filter(|(name, keys)| !keys.is_empty() && !used.contains(name))
+            .map(|(name, keys)| {
+                let doc = "The engine has these keys for it. Write others to change them.";
+                row(name, CompletionKind::Constant, "", doc).inserts(format!("{name}: {keys}"))
+            })
+            .collect(),
+        (0, [_, ":"]) => vec![
+            row(
+                "[ ]",
+                CompletionKind::Snippet,
+                "",
+                "Every key that does it.",
+            )
+            .snippet("[$0]"),
+            row(
+                "{ minus, plus }",
+                CompletionKind::Snippet,
+                "",
+                "The keys for both ways of an axis.",
+            )
+            .snippet("{ minus: [$1], plus: [$2] }"),
+        ],
+        (1, []) => [
+            ("minus", "The keys that make the axis negative."),
+            ("plus", "The keys that make it positive."),
+        ]
+        .into_iter()
+        .filter(|(name, _)| !used.contains(name))
+        .map(|(name, doc)| {
+            row(name, CompletionKind::Field, "", doc).snippet(format!("{name}: [$0]"))
+        })
+        .collect(),
+        _ => Vec::new(),
+    }
 }
 
 pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
     let project = project_world(&analysis.db, analysis.workspace);
     let own = project.namespaces.get("actions");
-    let mut own: Vec<_> = own.iter().flat_map(|own| own.children().iter()).collect();
-    // Every project has this one, for its menus.
-    own.sort_by_key(|(name, _)| *name == "accept");
+    let known = own.iter().flat_map(|own| own.children().iter());
+    let own: Vec<_> = known
+        .filter(|(_, action)| action.origin.is_some())
+        .collect();
     let mut rows: Vec<_> = own
         .iter()
         .map(|(name, action)| {
@@ -288,8 +358,10 @@ pub(super) fn project_actions(analysis: &Analysis) -> Vec<Offer> {
             row
         })
         .collect();
-    let more = engine_actions().filter(|name| !own.iter().any(|(there, _)| there == *name));
-    rows.extend(more.map(|&name| {
+    let more = schema::actions(project.is_3d)
+        .map(|(name, _)| name)
+        .filter(|name| !own.iter().any(|(there, _)| there == name));
+    rows.extend(more.map(|name| {
         row(
             name,
             CompletionKind::Constant,
@@ -1326,6 +1398,17 @@ impl Analysis {
         let (quoted, start, end) =
             between_quotes(ast, byte).map_or((false, start, byte), |(from, to)| (true, from, to));
         let place = Spot::read(ast, if quoted { start - 1 } else { start });
+        let words = |frame: &Frame| place.words(frame.header.clone());
+        if manifest
+            && let Some(at) = place
+                .frames
+                .iter()
+                .position(|frame| words(frame) == ["actions", ":"])
+        {
+            let is_3d = project_world(&self.db, self.workspace).is_3d;
+            let offers = action_keys(&place, at, &place.used(ast, byte), is_3d);
+            return Some(Offers { start, end, offers });
+        }
         if !quoted
             && (text[..start].ends_with('@')
                 || place
@@ -1351,7 +1434,7 @@ impl Analysis {
         if place.frames[depth].opener == b'[' {
             let header = place.words(place.frames[depth].header.clone());
             let [
-                "layers" | "tags" | "actions" | "uses" | "allow_loose" | "layer" | "mask",
+                "layers" | "tags" | "uses" | "allow_loose" | "layer" | "mask",
                 ":",
             ] = header.as_slice()
             else {
@@ -1401,16 +1484,6 @@ impl Analysis {
             }
             Block::Settings => desk.settings(&entry, &used),
             Block::Project if in_list => match entry.first() {
-                Some(&"actions") => engine_actions()
-                    .map(|&name| {
-                        row(
-                            name,
-                            CompletionKind::Constant,
-                            "",
-                            "The engine has keys for it.",
-                        )
-                    })
-                    .collect(),
                 Some(&"uses") => desk.manifest(&["uses", ":"], &used),
                 _ => Vec::new(),
             },

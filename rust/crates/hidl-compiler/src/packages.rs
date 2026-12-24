@@ -5,8 +5,10 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 pub use hidl_syntax::files;
+mod actions;
 pub(crate) mod manifest;
 mod visibility;
+pub use actions::{Action, Button, action, actions, engine_actions};
 pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
 pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};

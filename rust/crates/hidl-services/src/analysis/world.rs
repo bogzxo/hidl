@@ -1148,6 +1148,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
             project.engine.insert(root.into(), member);
         }
     }
+    let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
     for root in [
         "assets", "prefabs", "scenes", "layouts", "layers", "tags", "actions",
@@ -1157,13 +1158,18 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     for (key, fallback) in [
         ("layers", "default"),
         ("tags", "untagged"),
-        ("actions", "accept"),
     ] {
         namespaces
             .get_mut(key)
             .unwrap()
             .children
             .insert(fallback.into(), Member::new(key, WorldKind::Field, None));
+    }
+    let actions = &mut namespaces.get_mut("actions").unwrap().children;
+    for (name, keys) in schema::actions(is_3d) {
+        let mut action = Member::new("actions", WorldKind::Field, None);
+        action.doc = if keys.is_empty() { "It follows the mouse." } else { keys };
+        actions.insert(name.into(), action);
     }
     for (path, source) in &sources {
         resolver.project.types.extend(source.types.clone());
@@ -1259,12 +1265,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         let names = |of: &str| Some(project.namespaces.get(of)?.children.keys().cloned().collect());
         project.declared.layers = names("layers");
         project.declared.tags = names("tags");
-        let mut actions = names("actions").unwrap_or_default();
-        actions.extend(schema::ACTIONS.iter().map(|&name| name.to_owned()));
-        if project.is_3d {
-            actions.extend(schema::ACTIONS_3D.iter().map(|&name| name.to_owned()));
-        }
-        project.declared.actions = Some(actions);
+        project.declared.actions = names("actions");
     }
 }
 
@@ -1340,12 +1341,6 @@ impl Project {
             if name == "prefabs" {
                 for prefab in schema::ENGINE_PREFABS {
                     children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
-                }
-            }
-            if name == "actions" {
-                let of_the_engine = schema::ACTIONS.iter().chain(schema::ACTIONS_3D.iter().filter(|_| self.is_3d));
-                for action in of_the_engine {
-                    children.entry((*action).into()).or_default();
                 }
             }
             // Which files are assets isn't known well enough to call one missing.

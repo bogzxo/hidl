@@ -86,6 +86,13 @@ fn valid_folder(name: &str) -> bool {
         && !numbered("lpt")
 }
 
+/// The braces of the first `project` of a file.
+pub(super) fn project(f: &File<'_>) -> Option<NodeId> {
+    let nodes = &f.ast.nodes;
+    let mut all = nodes[f.ast.root].children.iter().map(|&id| &nodes[id]);
+    all.find(|node| node.kind == N::Project)?.children.last().copied()
+}
+
 pub(crate) fn fields(
     f: &File<'_>,
     body: NodeId,
@@ -386,6 +393,11 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         })
     });
     let save_folder = save_folder.transpose()?;
+    if let Some(&id) = props.get("actions")
+        && let Some((span, message)) = super::actions::read(&f, id).1
+    {
+        return Err(error(input.path, span, "R001", message));
+    }
     let build_hook = nodes[f.ast.root]
         .children
         .iter()

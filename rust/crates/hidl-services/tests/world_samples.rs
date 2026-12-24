@@ -139,7 +139,7 @@ fn super_solstice_definitions_jump_into_documents() {
     assert!(line.starts_with("entity Hero"), "{line}");
     let (path, line) = definition(&mut app, MARIO, "actions.ju|mp");
     assert_eq!(path, "project.hor");
-    assert!(line.starts_with("actions:"), "{line}");
+    assert!(line.starts_with("jump:"), "{line}");
 
     let position = probe(&mut app, MARIO, "me.world_posi|tion");
     let hover = app.hover(PROBE, position).unwrap().unwrap();

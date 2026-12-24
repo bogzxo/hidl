@@ -145,6 +145,23 @@ as for an entity from a query, the line fails when it runs (V004). Both name the
 closest one: `'me.transform' has no 'position', it is called 'at'.` The same goes
 for objects of a class. Only `new { … }` takes new names.
 
+### Keys
+
+`input.axis`, `input.held` and `input.pressed` take an action. The
+[engine has some](../../guide/reference.md#actions) with their keys, and `actions`
+of `project.hor` adds others or gives those of the engine other keys:
+
+- **`open_map: [M, Tab, Mouse.Middle, Pad.Y]`** is done by any of them. A key has
+  its bare name, `Mouse.` stands in front of a button of the mouse and `Pad.` in
+  front of one of a gamepad. Its axis is 1 while one of them is held. For a trigger
+  or a stick it is between 0 and 1.
+- **`zoom: { minus: [Q], plus: [E] }`** has keys for two ways, and its axis goes from
+  -1 to 1.
+
+What the project writes takes the place of all the keys of the engine. `look_x` and
+`look_y` follow the mouse and have none. A key that doesn't exist is an error (R001),
+and so is an action in a script that neither has (T019).
+
 ## A tick
 
 The game goes in steps, sixty in a second or as many as `tick_rate` says. In each

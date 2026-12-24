@@ -2,31 +2,52 @@
 
 ## Actions
 
-What stands in `actions` of `project.hor` can be asked for with `input.axis`,
-`input.held` and `input.pressed`. These names have keys:
+Scripts ask for them with `input.axis`, `input.held` and `input.pressed`. The
+engine has keys for these. A `project.hor` can give them others and can have more
+of its own, in the same form:
+
+```hor
+project {
+    // …
+    actions: {
+        open_map: [M, Pad.Y],
+        zoom: { minus: [Q], plus: [E] },
+    },
+}
+```
 
 | Action | Keys |
 | --- | --- |
-| `move_x`, `steer` | A, D, Left, Right |
-| `move_y` | W, S, Up, Down |
-| `look_x`, `look_y` | The mouse, in 3D |
-| `jump` | Space, W, Up, Z, K. In 3D only Space |
-| `sprint` | ShiftLeft, ShiftRight |
-| `run` | ShiftLeft, ShiftRight, X, J |
-| `crouch` | ControlLeft, C |
-| `dash` | Space, ShiftLeft, ShiftRight |
-| `fire`, `shoot` | J, Z, ControlLeft, and the left mouse button |
-| `attack` | J, Z, K, X, and the left mouse button |
-| `interact` | E, Enter, F, and the right mouse button |
-| `throttle`, `accelerate` | W, Up |
-| `brake` | S, Down |
-| `turbo` | Space, ShiftLeft, ShiftRight, Z, X |
-| `toggle_view` | V |
-| `sunset_toggle` | Tab, T |
-| `render_toggle`, `pipeline_toggle` | P |
-| `quit` | Escape |
+| `move_x`, `steer` | `{ minus: [A, Left], plus: [D, Right] }` |
+| `move_y` | `{ minus: [S, Down], plus: [W, Up] }` |
+| `look_x`, `look_y` | The mouse and the right stick, in 3D |
+| `jump` | `[Space, W, Up, Z, K]`, in 3D `[Space]` |
+| `sprint` | `[ShiftLeft, ShiftRight]`, in 3D |
+| `run` | `[ShiftLeft, ShiftRight, X, J]` |
+| `crouch` | `[ControlLeft, C]`, in 3D |
+| `dash` | `[Space, ShiftLeft, ShiftRight]` |
+| `fire`, `shoot` | `[J, Z, ControlLeft, Mouse.Left]` |
+| `attack` | `[J, Z, K, X, Mouse.Left]` |
+| `interact` | `[E, Enter, F, Mouse.Right]` |
+| `throttle`, `accelerate` | `[W, Up]` |
+| `brake` | `[S, Down]` |
+| `turbo` | `[Space, ShiftLeft, ShiftRight, Z, X]` |
+| `toggle_view` | `[V]`, in 3D |
+| `sunset_toggle` | `[Tab, T]` |
+| `render_toggle` | `[P]` |
+| `quit` | `[Escape]` |
 
-Another name is allowed, but no key belongs to it yet.
+- Any key of a list is enough, and what the project writes takes the place of all
+  the keys the engine has for that action.
+- Keys are named by where they are on an American keyboard: `A` to `Z`, `Number0`
+  to `Number9`, `F1` to `F25`, `Space`, `Enter`, `Tab`, `Escape`, `Left`, `Right`,
+  `Up`, `Down`, `ShiftLeft`, `ControlLeft`, `AltLeft` and so on.
+- `Mouse.Left`, `Mouse.Right`, `Mouse.Middle`, `Mouse.Button4` and
+  `Mouse.Button5` are the buttons of a mouse.
+- `Pad.A`, `Pad.B`, `Pad.X`, `Pad.Y`, `Pad.Start`, `Pad.Back`, `Pad.LeftBumper`,
+  `Pad.DPadUp`, `Pad.LeftTrigger`, `Pad.LeftStickUp` and so on are those of a
+  gamepad, as an Xbox has them. For a trigger or a stick `input.axis` says how far
+  it is pushed, and `input.held` is true from the middle on.
 
 ## What the engine calls
 

@@ -33,7 +33,8 @@ project {
 | `lints` | How loud a hint about speed is, `{ P007: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P007)` does it for one line |
 | `uses` | What it may use of the computer: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`. What isn't named isn't there. Without this field all of it is |
 | `rust_plugins` | The plugins written in Rust that it loads |
-| `layers`, `tags`, `actions` | The names a [game](games.md) has for them |
+| `layers`, `tags` | The names a [game](games.md) has for them |
+| `actions` | What a player can do and [with which keys](games.md#keys), `{ open_map: [M, Pad.Y] }` |
 | `keep` | Files a game is published with although nothing names them |
 | `authors` | Who made it, a text |
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |

@@ -164,29 +164,71 @@ const BUTTONS: [Member; 3] = [
 
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
-/// The input actions every project has, besides those of its `project.hor`.
-pub const ACTIONS: &[&str] = &[
-    "move_x",
-    "move_y",
-    "steer",
-    "jump",
-    "run",
-    "fire",
-    "shoot",
-    "attack",
-    "dash",
-    "interact",
-    "throttle",
-    "accelerate",
-    "brake",
-    "turbo",
-    "sunset_toggle",
-    "render_toggle",
-    "quit",
+/// The input actions every project has, with the keys that do them as a `project.hor` would write it, which can give
+/// them others. Those without any follow the mouse.
+pub const ACTIONS: &[(&str, &str)] = &[
+    ("move_x", "{ minus: [A, Left], plus: [D, Right] }"),
+    ("move_y", "{ minus: [S, Down], plus: [W, Up] }"),
+    ("steer", "{ minus: [A, Left], plus: [D, Right] }"),
+    ("jump", "[Space, W, Up, Z, K]"),
+    ("run", "[ShiftLeft, ShiftRight, X, J]"),
+    ("fire", "[J, Z, ControlLeft, Mouse.Left]"),
+    ("shoot", "[J, Z, ControlLeft, Mouse.Left]"),
+    ("attack", "[J, Z, K, X, Mouse.Left]"),
+    ("dash", "[Space, ShiftLeft, ShiftRight]"),
+    ("interact", "[E, Enter, F, Mouse.Right]"),
+    ("throttle", "[W, Up]"),
+    ("accelerate", "[W, Up]"),
+    ("brake", "[S, Down]"),
+    ("turbo", "[Space, ShiftLeft, ShiftRight, Z, X]"),
+    ("sunset_toggle", "[Tab, T]"),
+    ("render_toggle", "[P]"),
+    ("quit", "[Escape]"),
 ];
 
-/// Those of a 3D project besides, which the default character controller asks for.
-pub const ACTIONS_3D: &[&str] = &["look_x", "look_y", "sprint", "crouch", "toggle_view"];
+/// Those of a 3D project besides, which the default character controller asks for, and what is different there: W walks.
+pub const ACTIONS_3D: &[(&str, &str)] = &[
+    ("jump", "[Space]"),
+    ("look_x", ""),
+    ("look_y", ""),
+    ("sprint", "[ShiftLeft, ShiftRight]"),
+    ("crouch", "[ControlLeft, C]"),
+    ("toggle_view", "[V]"),
+];
+
+/// [`ACTIONS`], in 3D with what [`ACTIONS_3D`] has besides or instead.
+pub fn actions(is_3d: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let more = if is_3d { ACTIONS_3D } else { &[] };
+    let flat = ACTIONS.iter().filter(|(name, _)| !more.iter().any(|(other, _)| other == name));
+    flat.chain(more).copied()
+}
+
+/// What keys are called in `actions` of a `project.hor`, by where they are on an American keyboard.
+#[rustfmt::skip]
+pub const KEYS: &[&str] = &[
+    "Space", "Apostrophe", "Comma", "Minus", "Period", "Slash", "Number0", "Number1", "Number2",
+    "Number3", "Number4", "Number5", "Number6", "Number7", "Number8", "Number9", "Semicolon",
+    "Equal", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q",
+    "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "LeftBracket", "BackSlash", "RightBracket",
+    "GraveAccent", "World1", "World2", "Escape", "Enter", "Tab", "Backspace", "Insert", "Delete",
+    "Right", "Left", "Down", "Up", "PageUp", "PageDown", "Home", "End", "CapsLock", "ScrollLock",
+    "NumLock", "PrintScreen", "Pause", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10",
+    "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23",
+    "F24", "F25", "Keypad0", "Keypad1", "Keypad2", "Keypad3", "Keypad4", "Keypad5", "Keypad6",
+    "Keypad7", "Keypad8", "Keypad9", "KeypadDecimal", "KeypadDivide", "KeypadMultiply",
+    "KeypadSubtract", "KeypadAdd", "KeypadEnter", "KeypadEqual", "ShiftLeft", "ControlLeft",
+    "AltLeft", "SuperLeft", "ShiftRight", "ControlRight", "AltRight", "SuperRight", "Menu",
+];
+/// The buttons of a mouse, behind `Mouse.`.
+pub const MOUSE: &[&str] = &["Left", "Right", "Middle", "Button4", "Button5"];
+/// The buttons of a gamepad as an Xbox has them, behind `Pad.`. A trigger or a stick counts for how far it is pushed.
+#[rustfmt::skip]
+pub const PAD: &[&str] = &[
+    "A", "B", "X", "Y", "LeftBumper", "RightBumper", "Back", "Start", "Home", "LeftStick",
+    "RightStick", "DPadUp", "DPadRight", "DPadDown", "DPadLeft", "LeftTrigger", "RightTrigger",
+    "LeftStickUp", "LeftStickRight", "LeftStickDown", "LeftStickLeft", "RightStickUp",
+    "RightStickRight", "RightStickDown", "RightStickLeft",
+];
 
 /// A field that had another name once: the component, if it is about one alone, the old name and the new one.
 const RENAMED: &[(&str, &str, &str)] = &[

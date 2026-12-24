@@ -7,7 +7,7 @@ use hidl_services::{
 };
 
 const PROJECT: &str = "project {\n    name: \"Try\",\n    namespace: Try,\n    layers: [sky, ground, actors],\n    \
-                       tags: [player, enemy],\n    actions: [jump],\n}\n";
+                       tags: [player, enemy],\n    actions: { open_map: [M] },\n}\n";
 const SCRIPT: &str = "namespace Try.Game;\nenum Mood { Calm, Angry }\nbehaviour Walker for prefabs.player {\n    \
                       /// How fast it walks.\n    var speed: float = 2;\n    var mood: Mood = Mood.Calm;\n    var home: vec2 = (0, 0);\n    \
                       var asleep: bool = false;\n    func wake() { asleep = false; }\n}\nfunc main() { }\n";
@@ -386,11 +386,19 @@ fn a_project_file_offers_its_keys_and_their_values() {
     assert_eq!(project("typing: |"), ["checked", "strict", "loose"]);
     assert_eq!(project("entry_scene: \"|\""), ["scenes/first.scene.hor"]);
     assert_eq!(project("entry: |"), ["Try.Game.main"]);
-    let actions = project("actions: [jump, |]");
+    let has = |names: &[String], name: &str| names.iter().any(|known| known == name);
+    let actions = project("actions: { jump: [Space], | }");
     assert!(
-        actions.iter().any(|name| name == "move_x") && !actions.iter().any(|name| name == "jump"),
+        has(&actions, "move_x") && !has(&actions, "jump") && !has(&actions, "look_x"),
         "{actions:?}"
     );
+    let keys = project("actions: { map: [M, |] }");
+    assert!(
+        has(&keys, "Tab") && has(&keys, "Mouse.Left") && has(&keys, "Pad.A") && !has(&keys, "M"),
+        "{keys:?}"
+    );
+    assert_eq!(project("actions: { map: [Pad.|] }")[..2], ["A", "B"]);
+    assert_eq!(project("actions: { zoom: { minus: [Q], | } }"), ["plus"]);
     assert!(project("version: |").is_empty());
 }
 

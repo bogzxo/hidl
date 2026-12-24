@@ -221,6 +221,48 @@ fn a_field_of_the_project_that_nothing_reads_is_refused() {
     }
 }
 
+/// What `hidl check` says to a game with these `actions` whose behaviour does `line`.
+fn check_actions(actions: &str, line: &str) -> (bool, String) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_actions");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::create_dir_all(root.join("scenes")).unwrap();
+    fs::write(root.join("scenes/Main.scene.hor"), "scene 2d\nentity A { at: (0, 0) }\n").unwrap();
+    let project = format!("project {{ name: \"Flat\", namespace: Flat, version: 1.0.0,\n{actions} }}");
+    fs::write(root.join("project.hor"), project).unwrap();
+    fs::write(root.join("scripts/Sign.hor"), format!("behaviour Sign {{ on ready {{ {line} }} }}")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
+    (output.status.success(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
+}
+
+#[test]
+fn a_game_has_keys_of_its_own() {
+    let own = "actions: { open_map: [M, Mouse.Middle, Pad.Y], jump: [J], move_x: { minus: [Q], plus: [E, Pad.LeftStickRight] } }";
+    let line = "print(input.pressed(open_map)); print(input.held(jump)); print(input.axis(move_x)); print(input.pressed(fire));";
+    assert_eq!(check_actions(own, line).0, true, "{}", check_actions(own, line).1);
+    for (line, wanted) in [
+        ("print(input.pressed(open_mpa));", "error[T019]: project.hor has no action 'open_mpa'. Did you mean 'open_map'?"),
+        ("print(input.pressed(\"accept\"));", "error[T019]: project.hor has no action 'accept'"),
+    ] {
+        let (fine, said) = check_actions(own, line);
+        assert!(!fine && said.contains(wanted), "{said}");
+    }
+    for (actions, wanted) in [
+        ("actions: [move_x, jump]", "2:10: error[R001]: Actions stand here with their keys, as in `actions: { map: [M, Tab] }`"),
+        ("actions: { map: [M, Spcae] }", "2:21: error[R001]: There is no key 'Spcae'. Did you mean 'Space'?"),
+        ("actions: { map: [Mouse.Lft] }", "2:18: error[R001]: The mouse has no button 'Lft'. Did you mean 'Mouse.Left'?"),
+        ("actions: { map: [Pad.Strat] }", "2:18: error[R001]: A gamepad has no button 'Strat'. Did you mean 'Pad.Start'?"),
+        ("actions: { map: M }", "2:17: error[R001]: The keys of `map` stand in a list, as in `[M, Pad.Y]`"),
+        ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` has keys for both ways"),
+        ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` has keys for both ways"),
+        ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is how far the mouse went, so it has no keys"),
+        ("actions: { map: [M], map: [N] }", "error[R001]: Duplicate project property 'map'"),
+    ] {
+        let (fine, said) = check_actions(actions, "");
+        assert!(!fine && said.contains(wanted), "{actions}\n{said}");
+    }
+}
+
 #[test]
 fn what_goes_along_to_another_scene_is_checked() {
     let sent = |line: &str| {

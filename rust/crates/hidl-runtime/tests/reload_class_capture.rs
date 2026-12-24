@@ -21,7 +21,7 @@ project {
     entry_scene: "scenes/Dungeon1.scene.hor",
     layers: [floor, walls, actors, projectiles, triggers],
     tags: [player, enemy, pickup, door, chest, torch],
-    actions: [move_x, move_y, attack, dash, interact],
+    actions: { open_map: [M, Pad.Y] },
 }
 "#;
     let parsed = parse_manifest(Module {
