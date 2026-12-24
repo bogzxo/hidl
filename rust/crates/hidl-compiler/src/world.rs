@@ -728,6 +728,11 @@ impl Checker<'_> {
             "color" if !(hex || list && matches!(entries, 3 | 4)) => {
                 "a colour like 0xffb46b or (1, 0.7, 0.4)"
             }
+            // Layouts read how much of it is seen from two more digits. Scenes have only the value, which doesn't tell them apart.
+            "color" if hex && node.span.text(ast.source()).is_some_and(|text| text.trim_start_matches("0x").len() > 6) => {
+                let message = format!("'{name}' has six digits, 0xrrggbb. How much of it is seen is the last of four numbers, as in (1, 0.7, 0.4, 0.5).");
+                return self.error(node.span, "T010", message);
+            }
             "layers" => return self.layers(id, name, found),
             "layer" if !matches!(found, "a number" | "text") => "a layer",
             "choice" if found != "text" => "one of its names",
