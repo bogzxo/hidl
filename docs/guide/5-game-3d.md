@@ -41,7 +41,7 @@ entity Yard {
         at: (0, -0.1, 0),
         layer: world,
         PrototypeBlock3D block {
-            size: (20, 0.2, 20),
+            size: (120, 0.2, 120),
             material: "slate",
         },
     },
@@ -73,7 +73,8 @@ entity Hero: prefabs.hero {
 ```
 
 Entities can stand in each other. `Yard` has no components, it only holds its
-parts together: move it and everything moves.
+parts together: move it and everything moves. The floor goes on behind the walls,
+because one of them gets a door later.
 
 The hero is a capsule that collides, a capsule that is seen, and a camera on an
 arm:
@@ -193,7 +194,7 @@ entity Lamp {
     PrototypeBlock3D ball {
         shape: sphere,
         size: (0.4, 0.4, 0.4),
-        material: "glass",
+        material: "orange",
         collide: false,
     },
     Collider3D touch {
@@ -350,7 +351,7 @@ entity Yard {
         at: (0, -0.1, 0),
         layer: world,
         PrototypeBlock3D block {
-            size: (20, 0.2, 20),
+            size: (120, 0.2, 120),
             material: "slate",
         },
     },
