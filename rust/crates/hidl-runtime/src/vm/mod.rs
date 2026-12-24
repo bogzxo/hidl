@@ -928,6 +928,11 @@ impl Vm {
             return Ok(Value::Null);
         }
         match self.program.profile() {
+            #[cfg(feature = "debugger")]
+            _ if self.debug.holds => {
+                self.status = Status::Paused;
+                Err(Trap::Fault)
+            }
             Profile::Debug => {
                 self.status = Status::Paused;
                 Err(Trap::Fault)
