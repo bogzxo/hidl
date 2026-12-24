@@ -109,7 +109,9 @@ style |
   suppress_selected_fill  [Field]  bool
   tinted  [Field]  bool
   tone  [Field]
+  on_pressed  [Field]  text
   state  [Field]  bool
+  on_changed  [Field]  text
   fill_color  [Field]  color
   ghost  [Field]  number
   ghost_color  [Field]  color
@@ -373,6 +375,7 @@ button
   slide_time  [Field]  number
   tooltip  [Field]  text
   z  [Field]  number
+  on_pressed  [Field]  text
   when  [Keyword]
 
 label
@@ -465,6 +468,7 @@ textbox
   slide_time  [Field]  number
   tooltip  [Field]  text
   z  [Field]  number
+  on_changed  [Field]  text
   when  [Keyword]
 
 grid

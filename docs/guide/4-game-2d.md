@@ -670,9 +670,9 @@ stack menu {
     spacing: 12,
     label title { text: scene.Menu.menu.title, color: 0xffd24a, bold },
     label news { text: scene.Menu.menu.news },
-    button play { text: "Play (Space)", on_pressed: "play" },
-    button forget { text: "Forget (Delete)", on_pressed: "forget" },
-    button leave { text: "Leave (Escape)", on_pressed: "leave" },
+    button play { label: "Play (Space)", on_pressed: "play" },
+    button forget { label: "Forget (Delete)", on_pressed: "forget" },
+    button leave { label: "Leave (Escape)", on_pressed: "leave" },
 }
 ```
 
