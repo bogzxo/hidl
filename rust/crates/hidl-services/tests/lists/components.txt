@@ -302,6 +302,28 @@ Material3D
   emissive_map  [Field]  asset
   enabled  [Field]  bool
 
+Ground3D
+  slot  [Field]  text
+  mask  [Field]  asset
+  size  [Field]  vec2
+  center  [Field]  vec2
+  sharpness  [Field]  float
+  vertex_colors  [Field]  bool
+  enabled  [Field]  bool
+
+GroundLayer3D
+  paint  [Field]  choice
+  base_color  [Field]  color
+  roughness  [Field]  float
+  normal_strength  [Field]  float
+  metres  [Field]  float
+  height  [Field]  float
+  base_color_map  [Field]  asset
+  normal_map  [Field]  asset
+  orm_map  [Field]  asset
+  height_map  [Field]  asset
+  enabled  [Field]  bool
+
 DirectionalLight3D
   color  [Field]
   illuminance  [Field]  float
