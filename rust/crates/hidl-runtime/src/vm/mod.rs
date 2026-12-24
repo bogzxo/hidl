@@ -14,7 +14,7 @@ pub use checkpoint::Checkpoint;
 mod gameplay;
 pub mod hooks;
 mod math;
-mod measures;
+pub(crate) mod measures;
 pub mod native;
 mod reach;
 pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier};

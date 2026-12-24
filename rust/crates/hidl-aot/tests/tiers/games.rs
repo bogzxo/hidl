@@ -49,6 +49,7 @@ fn numbers() -> Vec<(&'static str, Vec<Arg>)> {
             }
         }
         calls.push(("handed", vec![short(x)]));
+        calls.push(("angles", vec![f64(x)]));
         calls.push(("loose", vec![f64(x)]));
     }
     let whole = [0, 1, -1, 7, i64::MAX, i64::MIN, 1 << 53 | 1];

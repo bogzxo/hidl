@@ -9,6 +9,9 @@ syntax.md	Characters and words	bad_escape	script	lex	L003	\q	-	@
 syntax.md	Characters and words	old_directive	script	lex	L001	#	-	@
 types.md	Literals that depend on their place	units	script	pass	-	-	equal=bool:true|measures=sequence:12px,50%,2em,10pt,90deg,12fr,0.2ms,1s	@
 types.md	Literals that depend on their place	unit_mix	script	check	T004	12fr + 1s	-	@
+types.md	Literals that depend on their place	unit_kept	script	pass	-	-	angle=bool:true|time=bool:true|between=bool:true|sine=float:1.0|late=float:1.0	let angle = max(10deg, 20deg) == 20deg; let time = max(250ms, 1s) == 1s && min(1s, 250ms) == 250ms; let between = clamp(9fr, 1fr, 4fr) == 4fr && lerp(0deg, 90deg, 0.5) == 45deg && abs(-3px) == 3px; let sine = sin(max(10deg, 90deg)); let turn: dynamic = -90deg; let late = sin(abs(turn));
+types.md	Literals that depend on their place	unit_lost	script	check	T004	max(10deg, 20)	-	let mixed = max(10deg, 20);
+types.md	Literals that depend on their place	unit_unwanted	script	check	T010	250ms	says=Expected angle or number of radians, found ms	let x = sin(250ms);
 types.md	Literals that depend on their place	bad_motion	script	check	T005	"0P"	says=Invalid segment '0'	@
 types.md	Making values	moves	strict	pass	-	-	jab.active=frames:3|frames_by_move.length=int:2|frames_by_move[0].startup=frames:3|frames_by_move[1].startup=frames:8|fast.startup=frames:2	@
 types.md	Making values	settings	script	pass	-	-	effective.contrast=int:3|effective.owner=text:dev	@

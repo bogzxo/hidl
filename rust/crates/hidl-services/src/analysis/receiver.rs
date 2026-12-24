@@ -241,19 +241,19 @@ const GLOBALS: &[Builtin] = &[
         "sin",
         "(x: number)",
         "number",
-        "The sine of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
+        "The sine of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "cos",
         "(x: number)",
         "number",
-        "The cosine of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
+        "The cosine of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "tan",
         "(x: number)",
         "number",
-        "The tangent of an angle in radians. An `f32` gives an `f32`, any other number a `float`.",
+        "The tangent of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`.",
     ),
     method(
         "atan2",

@@ -439,9 +439,9 @@ These need no module either.
 | `ceil(x: number)` | f32 | The next whole number up. |
 | `round(x: number)` | f32 | The nearest whole number. A half goes away from zero. |
 | `sqrt(x: number)` | f32 | The square root. |
-| `sin(x: number)` | number | The sine of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `cos(x: number)` | number | The cosine of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `tan(x: number)` | number | The tangent of an angle in radians. An `f32` gives an `f32`, any other number a `float`. |
+| `sin(x: number)` | number | The sine of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`. |
+| `cos(x: number)` | number | The cosine of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`. |
+| `tan(x: number)` | number | The tangent of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`. |
 | `atan2(y: number, x: number)` | number | The angle in radians of the direction `(x, y)`. `y` comes first. An `f32` gives an `f32`, any other number a `float`. |
 | `vec2(x: float, y: float)` | vec2 | A vector of two numbers. |
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |

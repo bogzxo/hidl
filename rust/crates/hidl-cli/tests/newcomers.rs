@@ -92,11 +92,12 @@ fn an_angle_has_its_unit() {
     let folder = Folder::new("angle");
     folder.put(
         "hello.hor",
-        "println(round(sin(90deg) * 100));\nprintln(sin(0));\n",
+        "println(round(sin(90deg) * 100));\nprintln(sin(0));\nprintln(cos(180deg));\n\
+         println(round(tan(45deg)));\nprintln(sin(max(10deg, 90deg)));\nprintln(max(250ms, 1s));\n",
     );
     assert_eq!(
         hidl(&folder.0, &["run", "hello.hor"]),
-        (true, "100\n0\n".into())
+        (true, "100\n0\n-1\n1\n1\n1000ms\n".into())
     );
 }
 

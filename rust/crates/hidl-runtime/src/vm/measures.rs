@@ -48,7 +48,7 @@ impl Value {
     }
 }
 
-fn from_float(u: Unit, x: f64) -> Result<Value> {
+pub(crate) fn from_float(u: Unit, x: f64) -> Result<Value> {
     Ok(match u {
         Unit::Px => Value::Px(x),
         Unit::Pt => Value::Pt(x),

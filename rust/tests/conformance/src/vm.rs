@@ -361,6 +361,7 @@ impl Plan {
             },
         )
         .unwrap();
+        vm.bindings_mut().install_math().unwrap();
         let mut result = vm.initialize();
         let mut values = vec![];
         for action in &self.actions {

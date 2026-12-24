@@ -867,10 +867,14 @@ impl Body<'_, '_, '_> {
         let mut args = Args::new();
         args.push(callee);
         args.extend(values.into_iter().flatten().chain(object));
-        if effect {
-            self.math_values(&args, c)?;
-        }
+        let known = match effect {
+            true => self.math_result(&args, c, s)?,
+            false => None,
+        };
         let given = self.emit(op, &args, result, s)?;
+        if let Some(ty) = known {
+            return self.coerce(given, ty, s);
+        }
         if let Type::Func(target) = written
             && result == Type::Dynamic
         {

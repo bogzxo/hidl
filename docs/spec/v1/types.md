@@ -666,7 +666,9 @@ error[V007]: json.parse: [1].name should be a text and is 4
 - **Vectors.** `(1, 2)` is a tuple, and a `vec2` where one is wanted.
 - **Lengths** are `12px`, `9pt`, `1.5em` and `50%`, **angles** `90deg`, **times**
   `250ms` and `1.5s`, **frames** `6fr`. Those of one kind can be added and
-  compared, others not (T004). All can be multiplied by a number.
+  compared, others not (T004). All can be multiplied by a number. `max`, `abs`,
+  `clamp`, `round` and the others that give back one of their values, or one
+  between them, keep the unit of the first.
 - **Sizes** are `320x240`.
 - **Motions**, for games where one presses buttons in a row: a text with the
   directions 1 to 9 as they lie on a number pad and then buttons, `"236P"`. It is
@@ -675,12 +677,14 @@ error[V007]: json.parse: [1].name should be a text and is 4
 ```hor run
 let turn: angle = 45deg * 2;
 let pause: duration = 1s + 250ms;
+let longest = max(pause, 2s);
 let window: size = 320x240;
 let place: vec2 = (3, 4);
 
 func main() {
     println(turn);
     println(pause);
+    println(longest);
     println(window);
     println(place);
 }
@@ -688,6 +692,7 @@ func main() {
 ```text
 90deg
 1250ms
+2000ms
 vec2(320, 240)
 vec2(3, 4)
 ```

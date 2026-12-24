@@ -12,7 +12,9 @@ use crate::{
     Value,
     bindings::{Bindings, Error, Export, Kind, Result},
     canonical_f32, canonical_f64,
+    vm::measures,
 };
+use hidl_compiler::mir::Unit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Math {
@@ -49,6 +51,9 @@ macro_rules! functions {
             $name,
             Math::$which,
             Export::new($name, Kind::Effect, $params, "f64", |_, _, args| {
+                if args.iter().any(|value| value.unit().is_some()) {
+                    return Math::$which.measured(args);
+                }
                 match args.iter().position(|value| number(value).is_none()) {
                     Some(i) => Err(Error::Argument(i)),
                     None => Ok(Math::$which.apply(args)),
@@ -95,6 +100,47 @@ impl Math {
         })
     }
 
+    /// The same for values with a unit. An angle becomes radians, which is what a
+    /// bare number is. What gives one of its values back, or one between them, gives
+    /// it with the unit of the first.
+    fn measured(self, args: &[Value]) -> Result<Value> {
+        use Math::*;
+        match (self, args) {
+            (Sin | Cos | Tan, [Value::Degrees(angle)]) => {
+                return Ok(self.apply(&[Value::F64(angle.to_radians())]));
+            }
+            (Sin | Cos | Tan | Sqrt | Atan2, _) => {
+                let wrong = args.iter().position(|value| value.unit().is_some());
+                return Err(Error::Argument(wrong.unwrap_or(0)));
+            }
+            _ => {}
+        }
+        let unit = args[0].unit().ok_or(Error::Argument(0))?;
+        let mut plain = [0.0; 3];
+        for (i, (slot, arg)) in plain.iter_mut().zip(args).enumerate() {
+            let x = number(arg).ok_or(Error::Argument(i))?;
+            *slot = match arg.unit() {
+                // How far it is from the one to the other.
+                None if self == Lerp && i == 2 => x,
+                _ if self == Lerp && i == 2 => return Err(Error::Argument(i)),
+                Some(own) if own == unit => x,
+                Some(Unit::Seconds) if unit == Unit::Ms => x * 1000.0,
+                Some(Unit::Ms) if unit == Unit::Seconds => x / 1000.0,
+                _ => return Err(Error::Argument(i)),
+            };
+        }
+        let [a, b, c] = plain;
+        let out = self.exact(a, b, c);
+        if unit == Unit::Frames {
+            // There is no half one.
+            let whole = self != Lerp;
+            return whole
+                .then_some(Value::Frames(out as i64))
+                .ok_or(Error::Argument(0));
+        }
+        measures::from_float(unit, out).map_err(|_| Error::Argument(0))
+    }
+
     fn apply(self, args: &[Value]) -> Value {
         use Math::*;
         if let Some(whole) = whole(args) {
@@ -108,11 +154,7 @@ impl Math {
             }
         }
         let at = |i: usize| args.get(i).and_then(number);
-        let [mut a, b] = [0, 1].map(|i| at(i).unwrap_or(0.0));
-        // An angle has its unit. A bare number is in radians.
-        if matches!((self, args), (Sin | Cos | Tan, [Value::Degrees(_)])) {
-            a = a.to_radians();
-        }
+        let [a, b, c] = [0, 1, 2].map(|i| at(i).unwrap_or(0.0));
         let narrow = args.iter().any(|v| matches!(v, Value::F32(_)));
         // The software `libm` the standard library uses, at the width of the
         // operand. The platform's own differ in the last bits between systems, and
@@ -129,6 +171,14 @@ impl Math {
                 return Value::F32(canonical_f32(libm::atan2f(a as f32, b as f32)));
             }
             Atan2 => return Value::F64(canonical_f64(libm::atan2(a, b))),
+            _ => self.exact(a, b, c),
+        };
+        Value::F32(canonical_f32(out as f32))
+    }
+    /// What gives the same on every processor without `libm`.
+    fn exact(self, a: f64, b: f64, c: f64) -> f64 {
+        use Math::*;
+        match self {
             Sqrt => a.sqrt(),
             Abs => a.abs(),
             Floor => a.floor(),
@@ -136,11 +186,11 @@ impl Math {
             Round => a.round(),
             Min => min(a, b),
             Max => max(a, b),
-            Clamp => clamp(a, b, at(2).unwrap_or(1.0)),
-            Lerp => a + (b - a) * at(2).unwrap_or(0.0),
-            MoveToward => move_toward(a, b, at(2).unwrap_or(0.0)),
-        };
-        Value::F32(canonical_f32(out as f32))
+            Clamp => clamp(a, b, c),
+            Lerp => a + (b - a) * c,
+            MoveToward => move_toward(a, b, c),
+            Sin | Cos | Tan | Atan2 => unreachable!("calculated by `libm`"),
+        }
     }
 }
 

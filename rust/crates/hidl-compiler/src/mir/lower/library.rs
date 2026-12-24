@@ -126,17 +126,23 @@ impl Body<'_, '_, '_> {
     }
 
     /// Look at the values of a call of `sqrt`, `clamp` and the like. `args` begins
-    /// with the function.
-    pub(super) fn math_values(&mut self, args: &Args, c: &[NodeId]) -> Result<()> {
+    /// with the function. Gives the type of the result, if one with a unit is known.
+    pub(super) fn math_result(
+        &mut self,
+        args: &Args,
+        c: &[NodeId],
+        s: Span,
+    ) -> Result<Option<Type>> {
         let Some(Op::Effect(name)) = self.builder.op(args[0]) else {
-            return Ok(());
+            return Ok(None);
         };
-        let Some(&(_, count)) = MATH.iter().find(|(known, _)| known == name) else {
-            return Ok(());
+        let Some(&(name, count)) = MATH.iter().find(|(known, _)| known == name) else {
+            return Ok(None);
         };
         if c.len() != count {
             return Err("wrong argument count");
         }
+        let mut types = Vec::with_capacity(count);
         for (&value, &node) in args[1..].iter().zip(c) {
             let from = match self.builder.made(value) {
                 Some((Op::Box, of)) => self.builder.ty(of[0])?,
@@ -147,7 +153,38 @@ impl Body<'_, '_, '_> {
                 let span = self.file.ast.nodes[node].span;
                 return self.refuse(span, message);
             }
+            types.push(from);
         }
-        Ok(())
+        let united = |ty: &Type| matches!(ty, Type::Measure(_));
+        let Some(first) = types.iter().position(united) else {
+            return Ok(None);
+        };
+        let Type::Measure(unit) = types[first] else {
+            unreachable!("just found");
+        };
+        match name {
+            "sin" | "cos" | "tan" if unit == Unit::Deg => return Ok(Some(Type::F64)),
+            "sin" | "cos" | "tan" | "atan2" | "sqrt" => {
+                let wanted = match name {
+                    "sqrt" | "atan2" => "number",
+                    _ => "angle or number of radians",
+                };
+                let message = format!("Expected {wanted}, found {}.", self.spelled(types[first]));
+                let span = self.file.ast.nodes[c[first]].span;
+                return self.refuse(span, message);
+            }
+            _ => {}
+        }
+        // They compare and are added together as with an operator.
+        let share = |(i, ty): (usize, &Type)| match ty {
+            Type::Dynamic => true,
+            Type::Measure(other) => (name != "lerp" || i < 2) && unit.compatible(*other),
+            _ => name == "lerp" && i == 2,
+        };
+        if !types.iter().enumerate().all(share) || name == "lerp" && unit == Unit::Frames {
+            self.at(s);
+            return Err("incompatible units");
+        }
+        Ok((first == 0).then_some(types[0]))
     }
 }
