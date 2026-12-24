@@ -660,7 +660,7 @@ fn file_kind(component: &str, field: &str) -> Option<&'static str> {
     Some(match field {
         "asset" => match component {
             "Tilemap2D" => "maps",
-            "Sprite2D" | "ParticleEmitter2D" => "sprites",
+            "Sprite2D" | "ParticleEmitter2D" | "ParticleEmitter3D" => "sprites",
             _ => "models",
         },
         "audio" => "audio",

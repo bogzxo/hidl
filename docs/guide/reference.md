@@ -964,6 +964,55 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `ground_color` | float | `0.7` | How much of the ground's colour goes up to the tips, from 0 to 1. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
+### `ParticleEmitter3D`
+
+Smoke, sparks, dust, rain: many small things that are born here and fade.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `emitting` | bool | `true` | Whether it makes particles by its rate. What `thrown` throws does not depend on it. |
+| `rate` | float | `20` | How many are born in a second. |
+| `thrown` | int | `0` | How many were thrown at once so far. `thrown += 30` in a script throws thirty, and a scene that has a number here throws that many as the entity appears. |
+| `duration` | float | `0` | Seconds for which it makes particles by its rate. With `0` it goes on for ever. |
+| `lifetime` | float | `2` | How many seconds each lives. |
+| `lifetime_spread` | float | `0.2` | How much shorter or longer some of them live, from 0 to 1. |
+| `warm` | bool | `false` | Whether it begins as if it had been there for long, with all its particles in the air. |
+| `shape` | point, box, ball, disc | `point` | Where they are born: at the place of the entity, or anywhere in a shape around it. A `disc` lies flat. |
+| `size` | vec3 | `(1, 1, 1)` | Metres of the shape from side to side. |
+| `direction` | vec3 | `(0, 1, 0)` | Where they fly, as seen from the entity. |
+| `spread` | angle | `30deg` | How wide they spread around `direction`. `360deg` is all around. |
+| `speed` | float | `1` | Metres a second. |
+| `speed_spread` | float | `0.3` | How much slower or faster some of them are, from 0 to 1. |
+| `gravity` | vec3 | `(0, 0, 0)` | What pulls them, in metres a second in every second. `(0, -9.81, 0)` is what things fall with, and warm smoke rises by a little. |
+| `drag` | float | `0` | How fast the air slows them down. `1` takes about two thirds of their speed in a second. |
+| `wind` | float | `0` | How much of the wind of the scene they feel, from 0 to 1. It needs some `drag`. |
+| `turbulence` | float | `0` | Metres a second in which the air turns around them. |
+| `turbulence_size` | float | `1` | Metres from one turn of the air to the next. |
+| `look` | dot, smoke, spark, drop | `dot` | How each looks as long as it has no picture. |
+| `asset` | asset | `""` | A picture for each. |
+| `start_size` | float | `0.1` | Metres from side to side when they are born. |
+| `end_size` | float | `0.1` | Metres from side to side when they fade. |
+| `size_spread` | float | `0.2` | How much smaller or larger some of them are, from 0 to 1. |
+| `stretch` | float | `0` | Draws them longer the faster they are, by this many seconds of their way. |
+| `turn` | angle | `0deg` | How far they turn in a second at most, one way or the other. |
+| `start_color` | color | `0xffffff` | When they are born. |
+| `end_color` | color | `0xffffff` | When they fade. |
+| `start_emissive_strength` | float | `0` | How much light they give off when they are born. |
+| `end_emissive_strength` | float | `0` | How much light they give off when they fade. |
+| `fade_in` | float | `0.05` | The part of their life in which they come out of nothing, from 0 to 1. |
+| `fade_out` | float | `0.3` | The part of their life in which they fade, from 0 to 1. |
+| `lit` | float | `1` | How much of the light around them falls on them, from 0 to 1. Fire and sparks take `0`. |
+| `blend_mode` | alpha, additive | `alpha` | How they are put over what is behind them. `additive` is good for fire and sparks. |
+| `softness` | float | `0.2` | Metres in front of a surface in which they get thinner, so that no edge shows where they touch it. |
+| `lands` | passes, ends, bounces, stays, splashes | `passes` | What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. |
+| `bounce` | float | `0.4` | How high they hop with `lands: bounces`, from 0 to 1. |
+| `layer` | layers | `all` | The layers of the colliders they land on. |
+| `space` | world, local | `world` | In `world` they stay behind when the entity moves, in `local` they come along. |
+| `follows_camera` | bool | `false` | Takes the shape along with the camera, for rain and dust that are everywhere. The place of the entity is counted from the camera then. |
+| `maximum` | int | `1024` | How many there can be at once. |
+| `seed` | int | `1` | The same number gives the same particles. |
+
 ### `Camera3D`
 
 Looks along the entity's -Z.

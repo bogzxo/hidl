@@ -596,6 +596,127 @@ behaviour Pointing(force: f32 = 40) for prefabs.overview {
 `input.pointer()` counts from the middle of the picture, and 1 is its upper edge. `me.camera.project(place)` goes the
 other way: it says where in the picture a place is, such as for a name over a head.
 
+## Smoke, sparks and rain
+
+A `ParticleEmitter3D` makes many small things that are born, fly and fade. The graphics card counts and moves them, so
+thousands of them cost the game nothing. A fire has one for its flames and one for its smoke:
+
+```hor part=prefabs/campfire.prefab.hor
+prefab 3d
+entity Campfire {
+    at: (0, 0, 0),
+    Campfire fire {},
+    ParticleEmitter3D flames {
+        rate: 60,
+        lifetime: 0.8,
+        shape: disc,
+        size: (0.5, 0, 0.5),
+        speed: 0.9,
+        start_size: 0.35,
+        end_size: 0.05,
+        start_color: 0xffb060,
+        end_color: 0xc02808,
+        start_emissive_strength: 12,
+        end_emissive_strength: 3,
+        lit: 0,
+        look: smoke,
+        blend_mode: additive,
+    },
+    ParticleEmitter3D sparks {
+        rate: 6,
+        lifetime: 1.6,
+        spread: 60deg,
+        speed: 2.5,
+        gravity: (0, -2, 0),
+        drag: 0.6,
+        turbulence: 0.8,
+        look: spark,
+        start_size: 0.02,
+        end_size: 0.01,
+        stretch: 0.04,
+        start_color: 0xffc070,
+        end_color: 0xff5010,
+        start_emissive_strength: 40,
+        lit: 0,
+        blend_mode: additive,
+        lands: bounces,
+    },
+    entity Smoke {
+        at: (0, 0.6, 0),
+        ParticleEmitter3D smoke {
+            rate: 8,
+            lifetime: 6,
+            warm: true,
+            speed: 0.6,
+            gravity: (0, 0.15, 0),
+            drag: 0.4,
+            wind: 1,
+            turbulence: 0.3,
+            look: smoke,
+            start_size: 0.3,
+            end_size: 1.8,
+            turn: 20deg,
+            start_color: 0x40404080,
+            end_color: 0x70707000,
+        },
+    },
+}
+```
+
+Smoke and dust are lit by the sun, the lamps and the light probes. What glows by itself has `lit: 0`. `softness` keeps
+an edge from showing where a cloud touches the ground.
+
+A script throws some at once with `thrown`, and turns the rest on and off with `emitting`:
+
+```hor part=scripts/Campfire.hor
+namespace Lamps;
+
+/// Throws sparks now and then.
+behaviour Campfire(pause: f32 = 4) {
+    expects { sparks: ParticleEmitter3D }
+
+    var left: f32 = 2;
+
+    on tick(dt) {
+        this.left -= dt;
+        if this.left > 0 { return; }
+        this.left = this.pause;
+        me.sparks.thrown += 40;
+    }
+}
+```
+
+Rain belongs to nobody in the scene. With `follows_camera: true` its place is counted from the camera, so the box it
+falls from stays above whoever looks. With `lands: splashes` it ends on roofs and on the ground:
+
+```hor part=prefabs/rain.prefab.hor
+prefab 3d
+entity Rain {
+    at: (0, 9, 0),
+    ParticleEmitter3D rain {
+        rate: 3000,
+        lifetime: 1.6,
+        warm: true,
+        shape: box,
+        size: (30, 2, 30),
+        direction: (0, -1, 0),
+        spread: 2deg,
+        speed: 9,
+        look: drop,
+        start_size: 0.012,
+        end_size: 0.012,
+        stretch: 0.03,
+        start_color: 0xc0d0e080,
+        end_color: 0xc0d0e080,
+        lands: splashes,
+        follows_camera: true,
+        maximum: 6000,
+    },
+}
+```
+
+In Hex the menu for new entities has fire, smoke, sparks, dust, rain and snow to begin with, as `Particles: Fire`.
+
 ## Steps that sound like the ground
 
 `Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
