@@ -472,7 +472,8 @@ stack hud {
 
 A layout reads the game and never changes it. `when` changes a part while
 something is true. The values in `@preview` are for Hex, which shows the layout
-without a running game.
+without a running game. A script can't hear a click on a part of a layout yet, so a menu
+is worked with keys.
 
 Now the whole scene:
 
