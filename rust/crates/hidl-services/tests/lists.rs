@@ -270,6 +270,8 @@ fn lists_in_a_behaviour() {
         "prefabs.|",
         "spawn(|)",
         "destroy(|)",
+        "scenes.|",
+        "change_scene(|)",
         "await |",
         "let a = await wait(1fr) |",
     ]
@@ -280,6 +282,16 @@ fn lists_in_a_behaviour() {
         "behaviour A for prefabs.player {\n    on |\n\n    on ready { }\n}\n".to_owned(),
     ));
     places.push(("on |", put(BEHAVIOUR, "$member", "on |")));
+    places.push((
+        "change_scene(scenes.first, |)",
+        "behaviour First(/** Where from. */ door: text = \"a\", level: int = 1) for scenes.first { }\nfunc go() { \
+         change_scene(scenes.first, |); }\n"
+            .to_owned(),
+    ));
+    places.push((
+        "scenes.| in a function of a file",
+        "func go() { change_scene(scenes.|); }\n".to_owned(),
+    ));
     places.push(("in the body of it", put(BEHAVIOUR, "$member", "|")));
     places.push((
         "expects { | }",

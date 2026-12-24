@@ -1,8 +1,8 @@
 # 4. A small 2D game
 
 We build a jump and run: a hero, coins, a slime that hurts, falling rocks, a
-display of the coins, and a gate that opens when the last coin is taken. After
-each section the game runs.
+display of the coins, a gate that opens when the last coin is taken, and at the
+end a menu, a second level and a save. After each section the game runs.
 
 In Hex choose **New Project** and **2D Game**, and call it `CoinRun`. You get a
 project that already runs with F5, with three pictures in `assets/sprites`. We
@@ -554,6 +554,202 @@ That is a game. Things to try, all of them while it runs:
 - Give the hero a second jump in the air. You need a `var` that counts.
 - Let a slime disappear when the hero lands on it. `scene.Hero.body.velocity.y`
   is below 0 while the hero falls.
-- Make a second scene.
+- Let the slime rest for three seconds.
+
+## A menu and a second level
+
+A game has more than one scene. `change_scene` goes to another one, and what
+stands in a file outside of a behaviour stays: **a file belongs to the game, a
+behaviour belongs to its scene.** So the progress of the player goes into a file:
+
+```hor file=scripts/Game.hor
+namespace CoinRun;
+
+struct Progress { level: int = 0, coins: int = 0, seconds: float = 0 }
+
+let levels = [scenes.Main, scenes.Cave];
+public var progress: Progress = load("progress") ?? Progress { };
+
+public func play() { change_scene(levels[progress.level]); }
+
+/// The hero is through the gate.
+public func level_done(coins: int) {
+    let next = progress.level + 1;
+    let was_last = next == levels.length;
+    progress = progress with { level: was_last ? 0 : next, coins: progress.coins + coins };
+    save("progress", progress);
+    if was_last { change_scene(scenes.Menu, won: true, fade: 1s); } else { play(); }
+}
+
+behaviour Menu(won: bool = false) for scenes.Menu {
+    var title: text = "COIN RUN";
+    var news: text = "";
+
+    on ready {
+        if this.won { this.title = "YOU MADE IT!"; }
+        this.news = $"{progress.coins} coins in {floor(progress.seconds)} seconds";
+    }
+    on fixed_tick(dt) {
+        if input.pressed(jump) { play(); }
+        if input.pressed(quit) { quit(); }
+    }
+}
+```
+
+- `scenes` has all scenes of the project by name, and a wrong name is an error
+  while you type. A scene is a value, so a list of them is a list of levels.
+- What has a name in the call goes along: `won: true` is the parameter of the
+  behaviour that is written `for scenes.Menu`. When the game starts with the menu,
+  it is `false`, its default.
+- `fade` is how long the picture takes to change. Without it, it is a moment, and
+  with `0s` it is at once.
+- `save` keeps a value for the next time the game is played, and `load` gives it
+  back, or `null` if there is none. The type in front says what it is.
+
+The gate tells it when the level is done:
+
+```hor file=scripts/Gate.hor
+namespace CoinRun;
+
+/// Rises when no coin is left.
+behaviour Gate(height: f32 = 96) {
+    var won: bool = false;
+
+    on ready {
+        while world.query(pickup).length > 0 { await 10fr; }
+        for i in 0..60 {
+            me.at += vec2(0, this.height / 60);
+            await 1fr;
+        }
+        while scene.Hero.at.x < me.at.x { await 1fr; }
+        this.won = true;
+        await 2s;
+        level_done(scene.Hero.purse.coins);
+    }
+    on fixed_tick(dt) { progress = progress with { seconds: progress.seconds + dt }; }
+    on quit { save("progress", progress); }
+}
+```
+
+`on quit` runs when the game ends, also when somebody closes the window. It has
+one second. A web page that is closed may not give it any, and a computer that
+goes off gives none. So the game saves after every level as well, and here only
+the seconds since then.
+
+Now the menu, the second level, and a project that begins with the menu:
+
+```hor file=layouts/menu.layout.hor
+layout
+@preview {
+    scene.Menu.menu.title: "COIN RUN",
+    scene.Menu.menu.news: "3 coins in 40 seconds",
+}
+stack menu {
+    anchor: center,
+    padding: 24,
+    spacing: 12,
+    label title { text: scene.Menu.menu.title, color: 0xffd24a, bold },
+    label news { text: scene.Menu.menu.news },
+    label help { text: "Space to play, Escape to leave" },
+}
+```
+
+```hor file=scenes/Menu.scene.hor
+scene 2d
+settings {
+    clear: 0x14131b,
+}
+entity Menu {
+    at: (0, 0),
+    Camera2D view {
+        viewport: (640, 360),
+    },
+    CanvasLayer page {
+        layout: "layouts/menu.layout.hor",
+    },
+    Menu menu {},
+}
+```
+
+```hor file=scenes/Cave.scene.hor
+scene 2d
+settings {
+    gravity: (0, -900),
+    clear: 0x0b1016,
+    tick_rate: 60,
+}
+entity Camera {
+    at: (0, 0),
+    Camera2D view {
+        viewport: (640, 360),
+    },
+    CanvasLayer hud {
+        layout: "layouts/hud.layout.hor",
+    },
+    Sky sky {
+        every: 1,
+    },
+}
+entity Ground {
+    at: (0, -96),
+    size: (640, 32),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tint: 0x7788aa,
+        tiled: true,
+    },
+    Collider2D body {
+        size: (640, 32),
+    },
+}
+entity Gate {
+    at: (240, -16),
+    size: (16, 128),
+    layer: ground,
+    Sprite2D sprite {
+        asset: "assets/sprites/tiles.png",
+        tint: 0x8899ff,
+        tiled: true,
+    },
+    Collider2D body {
+        size: (16, 128),
+    },
+    Gate gate {},
+}
+entity Hero: prefabs.player {
+    at: (-200, -40),
+}
+entity CoinLeft: prefabs.coin {
+    at: (-100, -64),
+}
+entity CoinRight: prefabs.coin {
+    at: (100, -64),
+}
+entity Slime: prefabs.slime {
+    at: (0, -72),
+    mind.speed: 90,
+}
+```
+
+```hor file=project.hor
+project {
+    name: "CoinRun",
+    namespace: CoinRun,
+    version: 0.1.0,
+    typing: checked,
+    entry_scene: "scenes/Menu.scene.hor",
+    layers: [ground, actors, pickups],
+    tags: [player, pickup, hazard],
+    actions: [move_x, jump, quit],
+}
+```
+
+Things to try:
+
+- Go back to the menu when the hero has no lives left, with
+  `change_scene(scenes.Menu)`.
+- Make a third level and put it into the list.
+- `save("progress", null)` forgets everything. Which key should do that?
 
 Next: [a small 3D game](5-game-3d.md).

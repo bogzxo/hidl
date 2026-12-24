@@ -36,7 +36,8 @@ Another name is allowed, but no key belongs to it yet.
 | `on fixed_tick(dt)` | In every step of the game, sixty times a second unless the scene says otherwise |
 | `on tick(dt)` | Once for each picture that is drawn. For what is only seen |
 | `on enable`, `on disable` | When the entity or the behaviour is switched on or off |
-| `on destroy` | Before it leaves the game |
+| `on destroy` | Before it leaves the game, also when the scene changes |
+| `on quit` | Before the game ends, for all of them together at most a second |
 | `on reload(old)` | After its script was changed in the running game. `old` has the values from before |
 
 <!-- What follows is written by a test from the table that the checker and the editor use. -->

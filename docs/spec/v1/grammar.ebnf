@@ -44,7 +44,7 @@ member = { annotation } ( binding | { 'open' | 'abstract' | 'override' } [ 'thre
 component = 'component' name '{' [ field { ',' field } [ ',' ] ] '}' ;
 behaviour = 'behaviour' name [ parameters ] [ 'for' path ] '{' { visibility ':' | member | hook | expects } '}' ;
 expects = 'expects' '{' field { ',' field } [ ',' ] '}' ;
-hook = 'on' ( 'ready' | 'enable' | 'disable' | 'destroy' | ( 'tick' | 'fixed_tick' | 'reload' ) parameters ) block ;
+hook = 'on' ( 'ready' | 'enable' | 'disable' | 'destroy' | 'quit' | ( 'tick' | 'fixed_tick' | 'reload' ) parameters ) block ;
 
 (* Types *)
 type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { ',' type } ')' | 'func' '(' [ type { ',' type } ] ')' [ ':' type ] ) [ '?' ] ;

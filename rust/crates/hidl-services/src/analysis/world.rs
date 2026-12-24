@@ -166,6 +166,8 @@ struct Behaviour {
     target: Vec<Segment>,
     target_span: Option<Span>,
     expects: Members,
+    /// The names of its parameters.
+    takes: Vec<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -246,6 +248,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     target: vec![],
                     target_span: None,
                     expects: Members::new(),
+                    takes: vec![],
                 };
                 for &child in &node.children {
                     let part = &ast.nodes[child];
@@ -261,6 +264,8 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                                 behaviour.expects.insert(name, requirement);
                             }
                         }
+                    } else if part.kind == N::Parameter {
+                        behaviour.takes.extend(self::name(ast, child).map(str::to_owned));
                     }
                 }
                 result.behaviours.push(behaviour);
@@ -1407,6 +1412,16 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
     if project.declared.layers.is_some() {
         findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
+        if ast.source().contains("change_scene") {
+            let scripts = workspace.files(db).values().filter(|&&script| !queries::is_document(script.path(db)));
+            let all: Vec<_> = scripts.flat_map(|&script| &authored(db, script).behaviours).collect();
+            findings.extend(gameplay::check_values(ast, &shadowed, &|scene| {
+                let of = all.iter().filter(|behaviour| {
+                    matches!(&behaviour.target[..], [root, name] if root.name == "scenes" && name.name == scene)
+                });
+                of.map(|behaviour| &behaviour.takes[..]).collect()
+            }));
+        }
     }
     if !in_3d {
         return findings;

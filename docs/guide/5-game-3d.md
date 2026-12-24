@@ -20,7 +20,7 @@ project {
     entry_scene: "scenes/Main.scene.hor",
     layers: [world, actors],
     tags: [player, lamp],
-    actions: [move_x, move_y, look_x, look_y, jump, sprint, interact],
+    actions: [move_x, move_y, look_x, look_y, jump, sprint, interact, quit],
 }
 ```
 
@@ -123,7 +123,7 @@ in between.
 ```hor file=scripts/Hero.hor
 namespace Lamps;
 
-/// Walks where the camera looks, with W, A, S and D. Shift runs, Space jumps.
+/// Walks where the camera looks, with W, A, S and D. Shift runs, Space jumps, Escape ends the game.
 behaviour Hero(
     @range(1, 12) speed: f32 = 4.5,
     @range(0, 4) jump_height: f32 = 1.2,
@@ -155,6 +155,7 @@ behaviour Hero(
             }
         }
         me.body.velocity = vec3(way.x * speed, up, way.z * speed);
+        if input.pressed(quit) { quit(); }
     }
 
     func look() {
@@ -167,6 +168,8 @@ behaviour Hero(
 
 - `vec3(sideways, 0, -forwards)` is where the keys point, and the rotation in
   front of it turns that to where the camera looks.
+- `input.capture_mouse(true)` takes the mouse for looking around. While the game
+  holds the mouse, Escape gives it back first. Pressed again it ends the game.
 - A `CharacterBody3D` goes up steps and slopes by itself, but it falls only as
   fast as the script says. That is why gravity stands here.
 - `nodes.Pivot` is an entity somewhere below `me`, by its name. If two have the
@@ -448,6 +451,11 @@ entity Hero: prefabs.hero {
 
 The door is a body too, one of the kind `kinematic`: a script moves it, and
 what it meets makes way.
+
+A menu and more levels work as in [the 2D game](4-game-2d.md#a-menu-and-a-second-level):
+`change_scene(scenes.Cave)`, `save` and `load` are the same here, and a menu may even
+be a `scene 2d`. The old picture stays until all models of the new scene are
+there.
 
 ## Models that move
 

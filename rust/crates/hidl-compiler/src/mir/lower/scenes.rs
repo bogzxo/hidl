@@ -2,27 +2,9 @@
 //! that is written `for scenes.cave`, so they are checked like those of any other call.
 use super::*;
 
-/// The file of the engine's own functions, as the gameplay host names it.
-const ENGINE: &str = "horizon.hor";
-const NAME: &str = "change_scene";
 const FADE: &str = "fade";
 
 impl Body<'_, '_, '_> {
-    /// Whether this is the engine's function, which a plain check of the project knows by its name only.
-    pub(super) fn changes_scene(&self, callee: Value) -> Result<bool> {
-        Ok(match self.builder.ty(callee)? {
-            Type::Func(target) => {
-                let frame = &self.cx.res.frames[target.0 as usize];
-                let file = &self.cx.res.files[frame.file];
-                let name = file.ast.nodes[frame.owner]
-                    .name
-                    .and_then(|name| name.text(file.source));
-                file.path == ENGINE && name == Some(NAME)
-            }
-            _ => matches!(self.builder.op(callee), Some(Op::Effect(name)) if name == NAME),
-        })
-    }
-
     pub(super) fn change_scene(
         &mut self,
         callee: Value,
@@ -105,26 +87,13 @@ impl Body<'_, '_, '_> {
                 Some((target, place))
             });
             let Some((target, place)) = found else {
-                let message = match &taking[..] {
-                    [] => format!(
-                        "Nothing in the scene takes `{name}`. Write a behaviour `for scenes.{of}` with a parameter `{name}`."
-                    ),
-                    _ => {
-                        let names: Vec<_> = taking
-                            .iter()
-                            .flat_map(|&target| self.parameter_names(target))
-                            .collect();
-                        match names.is_empty() {
-                            true => format!(
-                                "The behaviour `for scenes.{of}` has no parameter `{name}`."
-                            ),
-                            false => format!(
-                                "The behaviour `for scenes.{of}` has no parameter `{name}`, only {}.",
-                                names.join(", ")
-                            ),
-                        }
-                    }
-                };
+                let names = taking
+                    .iter()
+                    .flat_map(|&target| self.parameter_names(target));
+                let names: Vec<String> = names.collect();
+                let names: Vec<_> = names.iter().map(String::as_str).collect();
+                let names = (!taking.is_empty()).then_some(names);
+                let message = crate::gameplay::not_taken(of, name, names.as_deref());
                 return self.refuse(span, message);
             };
             let frame = &self.cx.res.frames[target.0 as usize];

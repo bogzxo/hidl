@@ -923,7 +923,7 @@ impl<'a> Reader<'a> {
         } else {
             match self.declaration(label, self.ast.nodes[id].span.start) {
                 Some(id) => self.entry(id),
-                None => global(label),
+                None => global(label).or_else(|| engine_function(label)),
             }
         }
     }
@@ -1273,6 +1273,23 @@ fn candidate(entry: Entry) -> (Candidate, Option<Symbol>, Option<Location>) {
 fn global(name: &str) -> Option<Entry> {
     let found = GLOBALS.iter().find(|global| global.name == name)?;
     Some(builtin_entry(found, ""))
+}
+
+/// A function of the engine that every script of a game has, such as `spawn`.
+fn engine_function(name: &str) -> Option<Entry> {
+    let &(name, params, doc) = world::places::IN_GAME
+        .iter()
+        .find(|(known, ..)| *known == name)?;
+    Some(Entry {
+        label: name.to_owned(),
+        kind: CompletionKind::Function,
+        detail: Some(params.to_owned()),
+        documentation: Some(doc.to_owned()),
+        symbol: None,
+        definition: None,
+        value: Some(Ty::Function(None)),
+        ty: None,
+    })
 }
 
 fn engine_entry(member: &'static EngineMember) -> Entry {
