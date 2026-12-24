@@ -17,9 +17,10 @@ project {
   options  [Field]
   lints  [Field]
   keep  [Field]
+  authors  [Field]
+  save_folder  [Field]
   uses  [Field]
   rust_plugins  [Field]
-  authors  [Field]
   icon  [Field]
   theme  [Field]
   profile  [Field]  debug_vm

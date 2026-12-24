@@ -1,0 +1,281 @@
+//! Mistakes about types in the scripts of packages. Finding them takes compiling all of them, so that happens on
+//! another thread with a copy of the texts, while the editor goes on. What was found stays where it is until the
+//! next time, unless its own source changes.
+use super::{
+    Analysis, Diagnostic, DiagnosticFix, Location,
+    queries::{self, Source},
+};
+use hidl_compiler::{
+    Module, Site,
+    build::{self, Target},
+    packages::{Package, resolve_packages_with_effects},
+    types::all_errors,
+};
+use hidl_syntax::Span;
+use std::collections::BTreeMap;
+
+/// The scripts of a workspace at one moment.
+pub(crate) struct Scripts {
+    packages: Vec<Scripted>,
+    names: &'static [&'static str],
+}
+struct Scripted {
+    name: String,
+    /// The path and the text of its `project.hor`.
+    manifest: (String, String),
+    scripts: Vec<Script>,
+}
+struct Script {
+    /// In its package.
+    path: String,
+    /// In the workspace.
+    place: String,
+    text: String,
+}
+/// What is wrong with them.
+#[derive(Default)]
+pub(crate) struct Mistakes {
+    /// The scripts that something is wrong with, or that something wrong elsewhere has to do with.
+    files: BTreeMap<usize, Text>,
+    found: Vec<hidl_compiler::Diagnostic>,
+}
+struct Text {
+    path: String,
+    text: String,
+}
+
+impl Scripts {
+    /// Nothing if they can't be compiled because of something else. That is reported anyway.
+    pub(crate) fn check(self) -> Option<Mistakes> {
+        // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
+        let target = Target::default();
+        let chosen = |script: &Script| build::choose(&script.text, &target).unwrap_or(None);
+        let chosen: Vec<Vec<_>> = self
+            .packages
+            .iter()
+            .map(|package| package.scripts.iter().map(chosen).collect())
+            .collect();
+        let modules: Vec<Vec<_>> = (self.packages.iter().zip(&chosen))
+            .map(|(package, chosen)| {
+                let module = |(script, chosen)| {
+                    let (script, chosen): (&Script, &Option<_>) = (script, chosen);
+                    Module {
+                        path: &script.path,
+                        source: chosen.as_deref().unwrap_or(&script.text),
+                    }
+                };
+                package.scripts.iter().zip(chosen).map(module).collect()
+            })
+            .collect();
+        let packages: Vec<_> = (self.packages.iter().zip(&modules))
+            .map(|(package, modules)| {
+                let (path, source) = &package.manifest;
+                Package {
+                    manifest: Module { path, source },
+                    modules,
+                }
+            })
+            .collect();
+        let res = resolve_packages_with_effects(&packages, self.names).ok()?;
+        if res.errors.iter().any(|d| d.severity.is_error()) {
+            return None;
+        }
+        let found = all_errors(&res, None);
+        let mut files = BTreeMap::new();
+        for Site { file, .. } in found.iter().flat_map(sites) {
+            let of = |package: &'_ Scripted| {
+                let path = res.files[file]
+                    .path
+                    .strip_prefix(&package.name)?
+                    .strip_prefix('/')?;
+                let script = package.scripts.iter().find(|script| script.path == path)?;
+                Some(Text {
+                    path: script.place.clone(),
+                    text: script.text.clone(),
+                })
+            };
+            if !files.contains_key(&file)
+                && let Some(text) = self.packages.iter().find_map(of)
+            {
+                files.insert(file, text);
+            }
+        }
+        Some(Mistakes { files, found })
+    }
+}
+
+/// Every place that a mistake is about.
+fn sites(d: &hidl_compiler::Diagnostic) -> impl Iterator<Item = Site> + '_ {
+    let related = d.related_messages.iter().map(|(site, _)| *site);
+    let edits = d
+        .fixes
+        .iter()
+        .flat_map(|fix| &fix.edits)
+        .map(|(site, _)| *site);
+    std::iter::once(d.site)
+        .chain(d.related.iter().copied())
+        .chain(related)
+        .chain(edits)
+}
+
+/// Where something in the text `before` is in the text `now`. Nothing if something in it or right at it changed.
+fn moved(before: &str, now: &str, span: Span) -> Option<Span> {
+    let (a, b) = (before.as_bytes(), now.as_bytes());
+    let same = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    if a.len() == b.len() && same == a.len() || span.end < same {
+        return Some(span);
+    }
+    let rest = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    if span.start <= a.len() - rest {
+        return None;
+    }
+    let shift = |at: usize| (at + b.len()).checked_sub(a.len());
+    Some(Span {
+        start: shift(span.start)?,
+        end: shift(span.end)?,
+    })
+}
+
+impl Analysis {
+    /// Changes whenever a file does.
+    pub(crate) fn revision(&self) -> u64 {
+        self.rev
+    }
+
+    /// The scripts of all packages, if there are packages.
+    pub(crate) fn scripts(&self) -> Option<Scripts> {
+        queries::scripts(&self.db, self.workspace, |packages, names| {
+            let packages = packages.iter().map(|(name, manifest, scripts)| {
+                let of = |file: &Source| {
+                    (
+                        file.path(&self.db).to_owned(),
+                        file.text(&self.db).to_owned(),
+                    )
+                };
+                let script = |(path, file): &(String, Source)| {
+                    let (place, text) = of(file);
+                    Script {
+                        path: path.clone(),
+                        place,
+                        text,
+                    }
+                };
+                let scripts = scripts.iter().map(script).collect();
+                Scripted {
+                    name: (*name).to_owned(),
+                    manifest: of(manifest),
+                    scripts,
+                }
+            });
+            Scripts {
+                packages: packages.collect(),
+                names,
+            }
+        })
+    }
+
+    pub(crate) fn set_mistakes(&mut self, mistakes: Mistakes) {
+        self.mistakes = mistakes;
+    }
+
+    /// Compiles the scripts of all packages now. An editor that is typed into does that on another thread.
+    pub fn check_types(&mut self) {
+        if let Some(mistakes) = self.scripts().and_then(Scripts::check) {
+            self.set_mistakes(mistakes);
+        }
+    }
+
+    /// The mistakes about types in a script that were found last and are still there.
+    pub fn type_mistakes(&self, path: &str) -> Vec<Diagnostic> {
+        let Mistakes { files, found } = &self.mistakes;
+        let place = |site: &Site| -> Option<Location> {
+            let Text { path, text } = files.get(&site.file)?;
+            let file = self.source(path).ok()?;
+            let span = moved(text, file.text(&self.db), site.span)?;
+            Some(queries::location(&self.db, file, span))
+        };
+        let own = |d: &&hidl_compiler::Diagnostic| {
+            files
+                .get(&d.site.file)
+                .is_some_and(|text| text.path == path)
+        };
+        let found = found.iter().filter(own).filter_map(|d| {
+            let edits = |edits: &[(Site, String)]| {
+                let edits = edits
+                    .iter()
+                    .map(|(site, text)| Some((place(site)?, text.clone())));
+                edits.collect::<Option<Vec<_>>>()
+            };
+            let fixes = d.fixes.iter().filter_map(|fix| {
+                Some(DiagnosticFix {
+                    title: fix.title.clone(),
+                    edits: edits(&fix.edits)?,
+                    applicability: fix.applicability,
+                })
+            });
+            Some(Diagnostic {
+                code: d.code,
+                severity: d.severity,
+                location: place(&d.site)?,
+                message: d.message.clone(),
+                related: d.related.iter().filter_map(place).collect(),
+                related_messages: edits(&d.related_messages).unwrap_or_default(),
+                suggestion: d.suggestion.clone(),
+                help: d.help.clone(),
+                fixes: fixes.collect(),
+                cost: d.cost.clone(),
+                hot: d.hot,
+            })
+        });
+        found.collect()
+    }
+
+    /// Everything known to be wrong in a file.
+    pub(crate) fn all_diagnostics(&self, path: &str) -> super::Result<Vec<Diagnostic>> {
+        let mut result = self.diagnostics(path)?.to_vec();
+        let known: Vec<_> = result.iter().map(|d| d.location.range).collect();
+        let new = self.type_mistakes(path).into_iter();
+        result.extend(new.filter(|d| !known.contains(&d.location.range)));
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_moves_with_what_is_written_around_it() {
+        let span = |text: &str| {
+            let start = text.find("bad").unwrap();
+            Span {
+                start,
+                end: start + 3,
+            }
+        };
+        let of = |before: &str, now: &str| moved(before, now, span(before));
+        for now in [
+            "let a = bad;",
+            "let abc = bad;",
+            "l = bad;",
+            "let a = bad; more",
+            "\nlet a = bad;",
+        ] {
+            assert_eq!(of("let a = bad;", now), Some(span(now)), "{now}");
+        }
+        for now in [
+            "let a = ba;",
+            "let a = badly;",
+            "let a = xbad;",
+            "let a = ;",
+            "",
+        ] {
+            assert_eq!(of("let a = bad;", now), None, "{now}");
+        }
+    }
+}

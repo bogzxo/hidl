@@ -1763,7 +1763,7 @@ impl Analysis {
     /// What is wrong in a file while the line `written` is being written. In a scene a comma that is missing there is
     /// still to come, and an error about it would come and go.
     pub(crate) fn diagnostics_while_writing(&self, path: &str, written: Option<usize>) -> Result<Vec<Diagnostic>> {
-        let mut result = self.diagnostics(path)?.to_vec();
+        let mut result = self.all_diagnostics(path)?;
         if let Some(line) = written.filter(|_| queries::is_document(path)) {
             result.retain(|d| d.code != "P002" || d.location.range.start.line != line);
         }

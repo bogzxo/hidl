@@ -506,6 +506,33 @@ fn with_packages<R>(
     then(&entries, &map, names)
 }
 
+/// Hands over the name of each package with its `project.hor` and its scripts by their paths in it, and what the host of the
+/// game adds. Nothing without packages, or if a `project.hor` has a mistake.
+pub(super) fn scripts<R>(
+    db: &dyn Db,
+    ws: Workspace,
+    then: impl FnOnce(&[(&str, Source, Vec<(String, Source)>)], &'static [&'static str]) -> R,
+) -> Option<R> {
+    let config = project(db, ws);
+    if config.manifests.is_empty() || !config.errors.is_empty() {
+        return None;
+    }
+    let mut packages: BTreeMap<&str, Vec<(String, Source)>> = BTreeMap::new();
+    for &file in ws.files(db).values().filter(|&&file| is_script_of_package(db, ws, file)) {
+        let path = file.path(db);
+        let dir = package_root(db, ws, path);
+        let own = path[dir.len()..].trim_start_matches('/');
+        packages.entry(dir).or_default().push((own.to_owned(), file));
+    }
+    let of = |(dir, &manifest): (&String, &Source)| {
+        let scripts = packages.remove(dir.as_str()).unwrap_or_default();
+        (config.identities[dir].0.as_str(), manifest, scripts)
+    };
+    let packages: Vec<_> = config.manifests.iter().map(of).collect();
+    let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, ws));
+    Some(then(&packages, names))
+}
+
 /// Whether a file is a script of a package, which can use the others without an import.
 fn is_script_of_package(db: &dyn Db, ws: Workspace, file: Source) -> bool {
     let path = file.path(db);

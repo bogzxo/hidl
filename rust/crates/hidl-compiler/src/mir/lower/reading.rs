@@ -483,6 +483,7 @@ impl Context<'_, '_> {
                 result: Some(result),
                 present: BTreeMap::new(),
                 tuples: BTreeMap::new(),
+                failed: false,
                 receivers: vec![BTreeMap::new()],
             };
             match &body.cx.reading.made[&key] {

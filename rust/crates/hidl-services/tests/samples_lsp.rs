@@ -73,6 +73,7 @@ fn pos_of(analysis: &Analysis, path: &str, needle: &str, offset: usize) -> Posit
 /// What is said about a file, but for the hint that a scene has no commas yet. The games are read without them too.
 fn said(analysis: &Analysis, path: &str) -> Vec<hidl_services::analysis::Diagnostic> {
     let mut said = analysis.diagnostics(path).expect("diagnostics").to_vec();
+    said.extend(analysis.type_mistakes(path));
     said.retain(|d| (d.code, d.severity) != ("P002", hidl_services::analysis::Severity::Hint));
     said
 }
@@ -171,7 +172,10 @@ fn all_bundled_samples_have_zero_lsp_diagnostics() {
             continue;
         }
         let temp = TempCopy::from_sample(&sample, slug);
-        let analysis = index_sample(&temp.0);
+        let mut analysis = index_sample(&temp.0);
+        let start = std::time::Instant::now();
+        analysis.check_types();
+        println!("{slug}: {:?} for all types", start.elapsed());
         for path in analysis.file_paths() {
             let diags = said(&analysis, &path);
             assert!(
@@ -179,5 +183,12 @@ fn all_bundled_samples_have_zero_lsp_diagnostics() {
                 "sample {slug}: expected 0 diagnostics in {path}, got: {diags:#?}"
             );
         }
+        // The types were looked at, and nothing else kept them from it.
+        let wrong = "scripts/Wrong.hor";
+        analysis
+            .set_file(wrong, "func wrong(): int { let a: text = 1; return true; }")
+            .unwrap();
+        analysis.check_types();
+        assert_eq!(analysis.type_mistakes(wrong).len(), 2, "sample {slug}");
     }
 }

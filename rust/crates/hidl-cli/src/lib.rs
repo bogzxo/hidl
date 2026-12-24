@@ -867,7 +867,18 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 if project::check_world(trees, typing_mode, &flags)? {
                     return Ok(1);
                 }
-                let launch = execute::link(res, root, mode, hidl_compiler::Profile::Dev)?;
+                let launch = match execute::link(res, root, mode, hidl_compiler::Profile::Dev) {
+                    Ok(launch) => launch,
+                    Err(said) => {
+                        // Compiling stops at the first mistake. Whoever checks wants all of them.
+                        let mut all = hidl_compiler::types::all_errors(res, None);
+                        all.retain(|d| d.severity.is_error());
+                        return match emit_diagnostics(res, &all, &flags, true)? {
+                            true => Ok(1),
+                            false => Err(said),
+                        };
+                    }
+                };
                 let mut extra = extra;
                 if flags.perf_report {
                     // The performance lints come with the compiled program,

@@ -12,6 +12,7 @@ pub mod designer;
 mod family;
 pub mod features;
 pub mod knowledge;
+mod mistakes;
 pub mod preview;
 mod queries;
 mod receiver;
@@ -37,6 +38,7 @@ pub use knowledge::{
     AssetEntry, BlameInfo, ComponentKindMeta, HostBindingKind, HostBindingMeta, HostContractMeta,
     Knowledge, LiveTelemetry, LiveValue, LocaleEntry, MoveInfo, ThemeColor,
 };
+pub(crate) use mistakes::{Mistakes, Scripts};
 pub use preview::{Preview, PreviewNode, PreviewOptions, PreviewProperty};
 use queries::{Database, Source, Workspace};
 
@@ -136,6 +138,8 @@ pub struct Analysis {
     providers: Vec<Box<dyn Provider>>,
     ranking: Ranking,
     knowledge: Knowledge,
+    /// What compiling the scripts said last.
+    mistakes: Mistakes,
 }
 
 impl Default for Analysis {
@@ -151,6 +155,7 @@ impl Default for Analysis {
             providers: completion::defaults(),
             ranking: Ranking::default(),
             knowledge: Knowledge::default(),
+            mistakes: Mistakes::default(),
         }
     }
 }

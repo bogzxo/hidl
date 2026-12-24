@@ -110,6 +110,7 @@ impl Recipe {
                     | "keep"
                     | "uses"
                     | "rust_plugins"
+                    | "save_folder"
                     // What an editor keeps with the project, for its own windows.
                     | "authors"
                     | "icon"

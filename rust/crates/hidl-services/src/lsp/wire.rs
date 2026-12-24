@@ -1,8 +1,10 @@
 //! LSP `Content-Length` wire framing over stdio, generic `Read`/`Write`, and loopback TCP (WP-3.7).
 use super::{LspServer, json::Json};
+use crate::analysis::{Mistakes, Scripts};
 use std::{
     io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
     net::{SocketAddr, TcpListener},
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
@@ -13,6 +15,54 @@ use std::{
 const REST: Duration = Duration::from_millis(30);
 /// After this long they are checked even if something always comes in.
 const LONGEST_WAIT: Duration = Duration::from_millis(400);
+/// How long no file may change before the types in all scripts are checked. What is half written has mistakes that
+/// nobody wants to hear about.
+const TYPES_REST: Duration = Duration::from_millis(300);
+
+/// What the server is woken for.
+enum Incoming {
+    Message(io::Result<Json>),
+    /// Nobody will ask for anything any more.
+    End,
+    Types(Option<Mistakes>),
+}
+
+/// When the types of all scripts are checked.
+struct TypeCheck {
+    /// The files as they were last seen, and since when.
+    seen: (u64, Instant),
+    /// The files that were checked last.
+    checked: u64,
+    running: bool,
+}
+
+impl TypeCheck {
+    /// How long until the next check. Nothing while one runs, or if the last one was about the same files.
+    fn wait(&mut self, server: &LspServer) -> Option<Duration> {
+        let now = server.analysis.revision();
+        if self.seen.0 != now {
+            self.seen = (now, Instant::now());
+        }
+        let wanted = !self.running && self.checked != now && !server.open_docs.is_empty();
+        wanted.then(|| TYPES_REST.saturating_sub(self.seen.1.elapsed()))
+    }
+
+    fn start(&mut self, scripts: Option<Scripts>, found: mpsc::Sender<Incoming>) -> io::Result<()> {
+        self.checked = self.seen.0;
+        let Some(scripts) = scripts else {
+            return Ok(());
+        };
+        self.running = true;
+        // What the compiler goes into may be deeper than what a thread has room for otherwise.
+        let thread = thread::Builder::new().name("lsp types".into()).stack_size(16 << 20);
+        thread.spawn(move || {
+            // Without an answer there would be no check any more.
+            let mistakes = catch_unwind(AssertUnwindSafe(|| scripts.check()));
+            let _ = found.send(Incoming::Types(mistakes.ok().flatten()));
+        })?;
+        Ok(())
+    }
+}
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_HEADER_BYTES: u64 = 8192;
@@ -94,6 +144,7 @@ pub fn serve_lsp() -> io::Result<()> {
 /// input, so that questions are answered before changed files are checked.
 pub fn serve_lsp_io(input: impl Read + Send + 'static, mut output: impl Write) -> io::Result<()> {
     let (sender, messages) = mpsc::channel();
+    let found = sender.clone();
     // It ends with the input, or at the next message once nobody listens any more.
     thread::Builder::new()
         .name("lsp input".into())
@@ -101,32 +152,47 @@ pub fn serve_lsp_io(input: impl Read + Send + 'static, mut output: impl Write) -
             let mut reader = BufReader::new(input);
             while let Some(message) = read_message(&mut reader).transpose() {
                 let failed = message.is_err();
-                if sender.send(message).is_err() || failed {
-                    break;
+                if sender.send(Incoming::Message(message)).is_err() || failed {
+                    return;
                 }
             }
+            let _ = sender.send(Incoming::End);
         })?;
     let mut server = LspServer::new();
     server.checks_later = true;
+    let mut types = TypeCheck { seen: (0, Instant::now()), checked: 0, running: false };
     let mut waiting_since = None;
     loop {
-        let message = if server.unchecked.is_empty() {
+        let wait = if server.unchecked.is_empty() {
             waiting_since = None;
-            messages.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            types.wait(&server)
         } else {
             let since = *waiting_since.get_or_insert_with(Instant::now);
-            messages.recv_timeout(REST.min(LONGEST_WAIT.saturating_sub(since.elapsed())))
+            Some(REST.min(LONGEST_WAIT.saturating_sub(since.elapsed())))
+        };
+        let message = match wait {
+            Some(wait) => messages.recv_timeout(wait),
+            None => messages.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match message {
-            Ok(message) => {
+            Ok(Incoming::Message(message)) => {
                 if server.handle_message(message?, &mut output)? {
                     return server.check_changed(&mut output);
                 }
             }
+            Ok(Incoming::Types(mistakes)) => {
+                types.running = false;
+                if let Some(mistakes) = mistakes {
+                    server.show_mistakes(mistakes, &mut output)?;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) if server.unchecked.is_empty() => {
+                types.start(server.analysis.scripts(), found.clone())?;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 server.check_changed(&mut output)?;
             }
-            Err(RecvTimeoutError::Disconnected) => return server.check_changed(&mut output),
+            Ok(Incoming::End) | Err(RecvTimeoutError::Disconnected) => return server.check_changed(&mut output),
         }
     }
 }

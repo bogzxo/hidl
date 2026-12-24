@@ -17,7 +17,7 @@ use crate::{
     analysis::{
         AssetEntry, CallHierarchyItem, CodeAction, Completion, CompletionKind, ComponentKindMeta,
         Context, DocumentSymbol, Edit, HostBindingKind, HostBindingMeta, HostContractMeta,
-        InlayHintKind, Knowledge, LocaleEntry, Location, Position, Range, RgbaColor,
+        InlayHintKind, Knowledge, LocaleEntry, Location, Mistakes, Position, Range, RgbaColor,
         SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES, SelectionRange, SymbolKind, ThemeColor,
         WorkspaceEdit, color_presentations,
     },
@@ -682,6 +682,18 @@ impl LspServer {
     fn check_changed(&mut self, output: &mut impl Write) -> io::Result<()> {
         for path in std::mem::take(&mut self.unchecked) {
             self.publish_diagnostics(&path, output)?;
+        }
+        Ok(())
+    }
+
+    /// Says which mistakes about types there are now, for the open files where they changed.
+    fn show_mistakes(&mut self, mistakes: Mistakes, output: &mut impl Write) -> io::Result<()> {
+        let before: Vec<_> = self.open_docs.iter().map(|path| self.analysis.type_mistakes(path)).collect();
+        self.analysis.set_mistakes(mistakes);
+        for (path, before) in self.open_docs.iter().zip(before) {
+            if self.analysis.type_mistakes(path) != before {
+                self.publish_diagnostics(path, output)?;
+            }
         }
         Ok(())
     }

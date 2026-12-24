@@ -591,6 +591,7 @@ impl Body<'_, '_, '_> {
             parts.push(self.part(parameter, PartKind::Parameter(input, flag), start)?);
         }
         parts.extend(self.begin(id, object)?);
+        let around = self.around();
         // The functions come first, so that a field can start with what one of them says.
         for &id in &ast.nodes[id].children {
             let member = &ast.nodes[id];
@@ -607,7 +608,10 @@ impl Body<'_, '_, '_> {
                         )
                     }) =>
                 {
-                    let method = self.closure(id, member.span)?;
+                    let method = self.closure(id, member.span);
+                    let Some(method) = self.go_on(method, id, around)? else {
+                        continue;
+                    };
                     // A class above replaces it and still calls it.
                     let mut kept = None;
                     if let Some(&cid) = self.cx.class_fn_to_id.get(&self.id)
@@ -663,11 +667,14 @@ impl Body<'_, '_, '_> {
                 id,
             )?;
             let value = if let Some(init) = default_value(self.file, id) {
-                self.expr(init, ty)?
+                self.expr(init, ty)
             } else {
-                self.emit(Op::Null, &[], Type::Null, member.span)?
+                self.emit(Op::Null, &[], Type::Null, member.span)
             };
-            self.put_case_field(object, name.into(), value, member.span)?;
+            let value = value.and_then(|value| self.put_case_field(object, name.into(), value, member.span));
+            if self.go_on(value, id, around)?.is_none() {
+                continue;
+            }
             parts.push(self.part(id, PartKind::Field, start)?);
         }
         for method in self
@@ -759,6 +766,7 @@ impl Body<'_, '_, '_> {
             result: Some(result),
             present: BTreeMap::new(),
             tuples: BTreeMap::new(),
+            failed: false,
         };
         let receiver = dispatch.this_value(span)?;
         let receiver = dispatch.coerce(receiver, receiver_ty, span)?;
@@ -833,6 +841,7 @@ impl Body<'_, '_, '_> {
             result: Some(Type::Unit),
             present: BTreeMap::new(),
             tuples: BTreeMap::new(),
+            failed: false,
         };
         let params = dispatch.builder.function().blocks[Block(0)].params.clone();
         let handlers = dispatch.emit(Op::ReadCell, &[params[arity]], Type::Dynamic, span)?;

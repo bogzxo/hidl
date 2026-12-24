@@ -37,6 +37,10 @@ pub struct Manifest {
     pub uses: Option<Vec<String>>,
     /// `rust_plugins: [..]`: the plugin crates under `plugins/` the project needs.
     pub rust_plugins: Vec<String>,
+    /// Who made it, or the first of them.
+    pub author: Option<String>,
+    /// `save_folder: ".."`: where a game keeps what its players reach, whatever its name is by now.
+    pub save_folder: Option<String>,
     sites: BTreeMap<String, Span>,
     dependency_sites: BTreeMap<String, Span>,
 }
@@ -65,6 +69,21 @@ fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' '))
+}
+
+/// Whether every system takes this for a folder.
+fn valid_folder(name: &str) -> bool {
+    let ends = |c: char| c == ' ' || c == '.';
+    let device = name.split('.').next().unwrap_or_default().trim_end().to_ascii_lowercase();
+    let numbered = |of: &str| device.strip_prefix(of).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    !name.is_empty()
+        && name.chars().count() <= 120
+        && !name.starts_with(ends)
+        && !name.ends_with(ends)
+        && !name.contains(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c))
+        && !["con", "prn", "aux", "nul"].contains(&device.as_str())
+        && !numbered("com")
+        && !numbered("lpt")
 }
 
 pub(crate) fn fields(
@@ -314,6 +333,19 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         .map(|&id| names_list(&f, id, "plugin"))
         .transpose()?
         .unwrap_or_default();
+    let author = props.get("authors").and_then(|&id| {
+        let mut texts = f.ast.tokens_in(nodes[id].span).iter().filter(|t| t.kind == K::String);
+        graph::decode(texts.next()?.span.text(f.source)?)
+    });
+    let save_folder = props.get("save_folder").map(|&id| {
+        let span = nodes[id].span;
+        let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
+        text.and_then(graph::decode).filter(|name| valid_folder(name)).ok_or_else(|| {
+            let message = "Expected the name of one folder that every system can have, such as \"coin-run\"";
+            error(input.path, span, "R001", message)
+        })
+    });
+    let save_folder = save_folder.transpose()?;
     let build_hook = nodes[f.ast.root]
         .children
         .iter()
@@ -328,6 +360,8 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         lints,
         uses,
         rust_plugins,
+        author,
+        save_folder,
         path: f.path.clone(),
         name,
         namespace: shapes::spelling(&f, ns),
