@@ -137,6 +137,12 @@ fn super_solstice_definitions_jump_into_documents() {
     let (path, line) = definition(&mut app, MARIO, "scene.He|ro");
     assert_eq!(path, "scenes/World1_1.scene.hor");
     assert!(line.starts_with("entity Hero"), "{line}");
+    // The game leaves the keys to the engine. One it gives itself has a place to jump to.
+    let project = app.text("project.hor").unwrap().replace(
+        "    tags:",
+        "    actions: {\n        jump: [J],\n    },\n    tags:",
+    );
+    app.set_file("project.hor", project).unwrap();
     let (path, line) = definition(&mut app, MARIO, "actions.ju|mp");
     assert_eq!(path, "project.hor");
     assert!(line.starts_with("jump:"), "{line}");

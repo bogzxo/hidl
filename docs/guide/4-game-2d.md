@@ -749,8 +749,7 @@ project {
     layers: [ground, actors, pickups],
     tags: [player, pickup, hazard],
     actions: {
-        forget: [Delete, Pad.Back],
-        jump: [Space, W, Up, Pad.A],
+        forget: [Delete, Pad.Y],
     },
 }
 ```
@@ -759,18 +758,22 @@ project {
 
 `actions` say what the player can do and with which keys. Any of them is enough.
 `Mouse.Left` is a button of the mouse and `Pad.A` one of a gamepad, and in Hex
-the names are offered while you type. `forget` is new, and `jump` would have keys
-without this line, but no button of a gamepad. A script can ask for nothing that
-has no keys: `input.pressed(forgt)` is an error with the name you meant.
+the names are offered while you type. A script can ask for nothing that has no
+keys: `input.pressed(forgt)` is an error with the name you meant.
+
+`move_x` and `jump` need no line, since the engine has
+[keys and buttons for them](reference.md#actions). So this game is played with a
+gamepad already, with the left stick and `Pad.A`. A line for one of them takes the
+place of all it has.
 
 What goes two ways has keys for both, and a stick of a gamepad says how far it is
 pushed:
 
 ```hor
     actions: {
-        move_x: {
-            minus: [A, Left, Pad.LeftStickLeft],
-            plus: [D, Right, Pad.LeftStickRight],
+        zoom: {
+            minus: [Q, Pad.RightStickDown],
+            plus: [E, Pad.RightStickUp],
         },
     },
 ```
@@ -780,6 +783,6 @@ Things to try:
 - Go back to the menu when the hero has no lives left, with
   `change_scene(scenes.Menu)`.
 - Make a third level and put it into the list.
-- Let the hero walk with a gamepad as well.
+- Let the hero jump with a key of your own choice.
 
 Next: [a small 3D game](5-game-3d.md).

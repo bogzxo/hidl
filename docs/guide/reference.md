@@ -3,8 +3,8 @@
 ## Actions
 
 Scripts ask for them with `input.axis`, `input.held` and `input.pressed`. The
-engine has keys for these. A `project.hor` can give them others and can have more
-of its own, in the same form:
+engine has keys and buttons of a gamepad for these. A `project.hor` can give them
+others and can have more of its own, in the same form:
 
 ```hor
 project {
@@ -18,24 +18,24 @@ project {
 
 | Action | Keys |
 | --- | --- |
-| `move_x`, `steer` | `{ minus: [A, Left], plus: [D, Right] }` |
-| `move_y` | `{ minus: [S, Down], plus: [W, Up] }` |
+| `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
+| `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
 | `look_x`, `look_y` | The mouse and the right stick, in 3D |
-| `jump` | `[Space, W, Up, Z, K]`, in 3D `[Space]` |
-| `sprint` | `[ShiftLeft, ShiftRight]`, in 3D |
-| `run` | `[ShiftLeft, ShiftRight, X, J]` |
-| `crouch` | `[ControlLeft, C]`, in 3D |
-| `dash` | `[Space, ShiftLeft, ShiftRight]` |
-| `fire`, `shoot` | `[J, Z, ControlLeft, Mouse.Left]` |
-| `attack` | `[J, Z, K, X, Mouse.Left]` |
-| `interact` | `[E, Enter, F, Mouse.Right]` |
-| `throttle`, `accelerate` | `[W, Up]` |
-| `brake` | `[S, Down]` |
-| `turbo` | `[Space, ShiftLeft, ShiftRight, Z, X]` |
-| `toggle_view` | `[V]`, in 3D |
+| `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
+| `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
+| `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |
+| `crouch` | `[ControlLeft, C, Pad.B]`, in 3D |
+| `dash` | `[Space, ShiftLeft, ShiftRight, Pad.B]` |
+| `fire`, `shoot` | `[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]` |
+| `attack` | `[J, Z, K, X, Mouse.Left, Pad.X]` |
+| `interact` | `[E, Enter, F, Mouse.Right, Pad.Y]` |
+| `throttle`, `accelerate` | `[W, Up, Pad.RightTrigger]` |
+| `brake` | `[S, Down, Pad.LeftTrigger]` |
+| `turbo` | `[Space, ShiftLeft, ShiftRight, Z, X, Pad.A]` |
+| `toggle_view` | `[V, Pad.RightStick]`, in 3D |
 | `sunset_toggle` | `[Tab, T]` |
 | `render_toggle` | `[P]` |
-| `quit` | `[Escape]` |
+| `quit` | `[Escape, Pad.Back]` |
 
 - Any key of a list is enough, and what the project writes takes the place of all
   the keys the engine has for that action.
@@ -47,7 +47,8 @@ project {
 - `Pad.A`, `Pad.B`, `Pad.X`, `Pad.Y`, `Pad.Start`, `Pad.Back`, `Pad.LeftBumper`,
   `Pad.DPadUp`, `Pad.LeftTrigger`, `Pad.LeftStickUp` and so on are those of a
   gamepad, as an Xbox has them. For a trigger or a stick `input.axis` says how far
-  it is pushed, and `input.held` is true from the middle on.
+  it is pushed, and `input.held` is true from the middle on. `Pad.LeftStick` is the
+  left stick pressed down like a button.
 
 ## What the engine calls
 

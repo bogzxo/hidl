@@ -164,36 +164,43 @@ const BUTTONS: [Member; 3] = [
 
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
-/// The input actions every project has, with the keys that do them as a `project.hor` would write it, which can give
-/// them others. Those without any follow the mouse.
+/// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
+/// others. Keyboard and gamepad alike, so a game is played with either from the start. Those without any follow the
+/// mouse and the right stick.
 pub const ACTIONS: &[(&str, &str)] = &[
-    ("move_x", "{ minus: [A, Left], plus: [D, Right] }"),
-    ("move_y", "{ minus: [S, Down], plus: [W, Up] }"),
-    ("steer", "{ minus: [A, Left], plus: [D, Right] }"),
-    ("jump", "[Space, W, Up, Z, K]"),
-    ("run", "[ShiftLeft, ShiftRight, X, J]"),
-    ("fire", "[J, Z, ControlLeft, Mouse.Left]"),
-    ("shoot", "[J, Z, ControlLeft, Mouse.Left]"),
-    ("attack", "[J, Z, K, X, Mouse.Left]"),
-    ("dash", "[Space, ShiftLeft, ShiftRight]"),
-    ("interact", "[E, Enter, F, Mouse.Right]"),
-    ("throttle", "[W, Up]"),
-    ("accelerate", "[W, Up]"),
-    ("brake", "[S, Down]"),
-    ("turbo", "[Space, ShiftLeft, ShiftRight, Z, X]"),
+    (
+        "move_x",
+        "{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }",
+    ),
+    ("move_y", "{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }"),
+    (
+        "steer",
+        "{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }",
+    ),
+    ("jump", "[Space, W, Up, Z, K, Pad.A]"),
+    ("run", "[ShiftLeft, ShiftRight, X, J, Pad.B]"),
+    ("fire", "[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]"),
+    ("shoot", "[J, Z, ControlLeft, Mouse.Left, Pad.X, Pad.RightTrigger]"),
+    ("attack", "[J, Z, K, X, Mouse.Left, Pad.X]"),
+    ("dash", "[Space, ShiftLeft, ShiftRight, Pad.B]"),
+    ("interact", "[E, Enter, F, Mouse.Right, Pad.Y]"),
+    ("throttle", "[W, Up, Pad.RightTrigger]"),
+    ("accelerate", "[W, Up, Pad.RightTrigger]"),
+    ("brake", "[S, Down, Pad.LeftTrigger]"),
+    ("turbo", "[Space, ShiftLeft, ShiftRight, Z, X, Pad.A]"),
     ("sunset_toggle", "[Tab, T]"),
     ("render_toggle", "[P]"),
-    ("quit", "[Escape]"),
+    ("quit", "[Escape, Pad.Back]"),
 ];
 
 /// Those of a 3D project besides, which the default character controller asks for, and what is different there: W walks.
 pub const ACTIONS_3D: &[(&str, &str)] = &[
-    ("jump", "[Space]"),
+    ("jump", "[Space, Pad.A]"),
     ("look_x", ""),
     ("look_y", ""),
-    ("sprint", "[ShiftLeft, ShiftRight]"),
-    ("crouch", "[ControlLeft, C]"),
-    ("toggle_view", "[V]"),
+    ("sprint", "[ShiftLeft, ShiftRight, Pad.LeftStick]"),
+    ("crouch", "[ControlLeft, C, Pad.B]"),
+    ("toggle_view", "[V, Pad.RightStick]"),
 ];
 
 /// [`ACTIONS`], in 3D with what [`ACTIONS_3D`] has besides or instead.

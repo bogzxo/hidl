@@ -148,8 +148,9 @@ for objects of a class. Only `new { … }` takes new names.
 ### Keys
 
 `input.axis`, `input.held` and `input.pressed` take an action. The
-[engine has some](../../guide/reference.md#actions) with their keys, and `actions`
-of `project.hor` adds others or gives those of the engine other keys:
+[engine has some](../../guide/reference.md#actions) with their keys and buttons of a
+gamepad, and `actions` of `project.hor` adds others or gives those of the engine
+other keys:
 
 - **`open_map: [M, Tab, Mouse.Middle, Pad.Y]`** is done by any of them. A key has
   its bare name, `Mouse.` stands in front of a button of the mouse and `Pad.` in
@@ -159,7 +160,7 @@ of `project.hor` adds others or gives those of the engine other keys:
   -1 to 1.
 
 What the project writes takes the place of all the keys of the engine. `look_x` and
-`look_y` follow the mouse and have none. A key that doesn't exist is an error (R001),
+`look_y` follow the mouse and the right stick and have none. A key that doesn't exist is an error (R001),
 and so is an action in a script that neither has (T019).
 
 ## A tick
