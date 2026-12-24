@@ -491,7 +491,7 @@ impl Plan {
                     index: index.try_into().unwrap(),
                     length,
                 },
-                Reason::Member(name) => Detail::Member(name),
+                Reason::Member(name) | Reason::Missing { name, .. } => Detail::Member(name),
                 Reason::Depth(limit) => Detail::Depth {
                     limit,
                     consumed: trace.len(),
