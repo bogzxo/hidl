@@ -103,15 +103,36 @@ fn read(chapter: &str, name: &str) {
                 let (well, said) = folder.hidl(&["run", "hello.hor"]);
                 assert!(!well && said.contains(below().trim()), "{at}\n{said}");
             }
+            "hor report" => {
+                folder.put("hello.hor", &fence.text);
+                let (well, said) =
+                    folder.hidl(&["check", "--typing", "checked", "--perf-report", "hello.hor"]);
+                assert!(well, "{at}\n{said}");
+                for line in below().lines() {
+                    assert!(said.contains(line), "{at}, {line}\n{said}");
+                }
+            }
             "sh" => {
-                check(".");
+                // The projects of a page lie beside each other if it has several.
+                let own = folder.0.join("project.hor").exists();
+                let inside = fs::read_dir(&folder.0).unwrap().map(|e| e.unwrap());
+                let inside = inside.filter(|e| e.path().join("project.hor").exists());
+                let inside = inside.map(|e| e.file_name().into_string().unwrap());
+                let roots = if own {
+                    vec![".".to_owned()]
+                } else {
+                    inside.collect()
+                };
+                assert!(!roots.is_empty(), "{at} has no project");
+                roots.iter().for_each(|root| check(root));
                 let args: Vec<_> = fence.text.trim().split(' ').collect();
                 assert_eq!(args[0], "hidl", "{at}");
                 let (well, said) = folder.hidl(&args[1..]);
                 assert!(well, "{at}\n{said}");
                 assert!(said.contains(below().trim()), "{at}\n{said}");
             }
-            "text" | "" => continue,
+            // The Rust of a plugin has the form that `hidl plugin new` writes, which is built by a test of its own.
+            "text" | "rust" | "" => continue,
             kind => match kind.strip_prefix("hor file=") {
                 Some(file) => folder.put(file, &fence.text),
                 None => panic!("{at} is of no known kind, {kind:?}"),
@@ -119,7 +140,7 @@ fn read(chapter: &str, name: &str) {
         }
         examples += 1;
     }
-    assert!(examples > 1, "{chapter} has {examples} examples");
+    assert!(examples > 0, "{chapter} has no examples");
 }
 
 #[test]
@@ -144,7 +165,10 @@ fn mistakes() {
 
 #[test]
 fn what_an_agent_reads() {
-    read("../../.agents/skills/hidl/SKILL.md", "skill");
+    let page = "../../.agents/skills/hidl";
+    read(&format!("{page}/SKILL.md"), "skill");
+    read(&format!("{page}/references/speed.md"), "skill-speed");
+    read(&format!("{page}/references/plugins.md"), "skill-plugins");
 }
 
 #[test]

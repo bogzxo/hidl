@@ -13,7 +13,7 @@ hidl plugin list
 
 Add the plugin to the manifest, and `ffi` to `uses` if `uses` is present:
 
-```hor
+```hor file=app/project.hor
 project {
     name: "app",
     namespace: App,
@@ -49,11 +49,21 @@ hidl_plugin! {
 
 Call it through the generated module (`using App.Plugins.textkit;`) or directly:
 
-```hor
+```hor file=app/scripts/Main.hor
+namespace App.Main;
+
 func main(args: list<text>): int {
     println(ffi.plugin("textkit").call("slugify", ["Hello, World!"]));
     0
 }
 ```
 
-The boundary is `HidlPluginV1`, ABI version 1. Values cross as JSON, so do not call a plugin in a tight loop: batch the work into one call. A plugin is native code with the full rights of the process. On Windows, a very deep project path can make the link step fail (`LNK1104`).
+```sh
+hidl check app
+```
+```text
+nothing is wrong
+```
+
+Values cross as JSON, so don't call a plugin in a tight loop. Give it all the work in one call. A plugin is native code
+and may do all that the program may. On Windows a very deep project path can make the link step fail (`LNK1104`).
