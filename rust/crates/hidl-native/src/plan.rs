@@ -2054,7 +2054,7 @@ impl Shared<'_> {
                 }
             }
             (Val(Ty::Angle, false), Val(Ty::Angle, false)) => match op {
-                Binary::Add | Binary::Sub => Ty::Angle,
+                Binary::Add | Binary::Sub | Binary::Rem => Ty::Angle,
                 // How many times the one goes into the other.
                 Binary::Div => Ty::F64,
                 op if op.comparison() => Ty::Bool,

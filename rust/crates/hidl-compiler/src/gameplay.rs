@@ -657,14 +657,18 @@ fn check<'a>(
         let node = &ast.nodes[id];
         let Some(world) = world(node.span.start) else { continue };
         let mut this = Place { open: true, ..Place::default() };
+        let mut parameters = Scope::new();
         for &child in &node.children {
             if matches!(ast.nodes[child].kind, N::Parameter | N::Let | N::Var | N::Const | N::Field)
                 && let (Some(name), Some(ty)) = (text(ast, ast.nodes[child].name), type_of(ast, child))
             {
                 this.children.insert(name.into(), Place { ty: ty.into(), writable: true, ..Place::default() });
+                if ast.nodes[child].kind == N::Parameter {
+                    parameters.insert(name.into(), Some(Ty::Value(ty.into())));
+                }
             }
         }
-        let scopes = vec![Scope::new()];
+        let scopes = vec![parameters];
         let mut checker = Checker { ast, world, shadowed, declared, strict, flat, game, this, scopes, findings };
         checker.expr(id);
         findings = checker.findings;
@@ -806,6 +810,7 @@ impl<'a> Checker<'a> {
                     TokenKind::Decimal | TokenKind::Hex => "int",
                     TokenKind::Real => "float",
                     TokenKind::String => "text",
+                    TokenKind::Measure if self.spelled(id).ends_with("deg") => "angle",
                     _ => match self.spelled(id) {
                         "true" | "false" => "bool",
                         "null" => "null",
@@ -1172,7 +1177,9 @@ impl<'a> Checker<'a> {
             "mat4.trs" | "mat4.perspective" => "mat4",
             "rotate_vec3" | "transform_point" | "transform_vector" | "cross" => "vec3",
             "asin" | "acos" | "atan" | "atan2" => "angle",
-            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" | "move_toward" => "float",
+            "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" => "float",
+            "move_toward" if first.as_deref() == Some("angle") => "angle",
+            "move_toward" => "float",
             "slerp" | "nlerp" | "normalize" | "inverse" | "transpose" => {
                 return first.filter(|ty| spatial(ty)).map(Ty::Value);
             }
@@ -1230,6 +1237,18 @@ impl<'a> Checker<'a> {
 
     fn fits(&mut self, want: &str, got: &str, name: &str, span: Span) {
         if !fits(want, got) {
+            // Mixing these up is a mistake in 2D as well.
+            match (family(want), family(got)) {
+                (Some("angle"), Some("number")) => {
+                    let help = in_degrees(span.text(self.ast.source()).unwrap_or(""));
+                    return self.mistake(span, "T010", format!("'{name}' is an angle, and this is a number.{help}"));
+                }
+                (Some("number"), Some("angle")) => {
+                    let help = "Divide it by `1deg` for the number of degrees.";
+                    return self.mistake(span, "T010", format!("'{name}' is a number, and this is an angle. {help}"));
+                }
+                _ => {}
+            }
             let message = if got == "null" {
                 format!("'{name}' is {want} and can't be null.")
             } else if got == "angle" && want.trim_end_matches('?') == "vec3" && name == "rotation" {
@@ -1237,12 +1256,7 @@ impl<'a> Checker<'a> {
                  `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
                     .into()
             } else {
-                let help = match (family(want), family(got)) {
-                    (Some("number"), Some("angle")) => " Divide it by `1deg` for the number of degrees.".into(),
-                    (Some("angle"), Some("number")) => in_degrees(span.text(self.ast.source()).unwrap_or("")),
-                    _ => String::new(),
-                };
-                format!("'{name}' is {}, and this is {got}.{help}", want.trim_end_matches('?'))
+                format!("'{name}' is {}, and this is {got}.", want.trim_end_matches('?'))
             };
             self.error(span, "T010", message);
         }
@@ -1327,9 +1341,13 @@ impl<'a> Checker<'a> {
             && let (Some(want), Some(got)) = (&found.ty, &got)
             && let (Some(x), Some(y)) = (family(want.name()), family(got.name()))
             && x != y
-            && [x, y].iter().any(|ty| matches!(*ty, "vec2" | "vec3" | "vec4"))
         {
-            return self.error(node.span, "T010", format!("'{name}' is {x}, and this is {y}."));
+            if matches!((x, y), ("angle", "number") | ("number", "angle")) {
+                return self.fits(want.name(), got.name(), name, ast.nodes[value].span);
+            }
+            if [x, y].iter().any(|ty| matches!(*ty, "vec2" | "vec3" | "vec4")) {
+                return self.error(node.span, "T010", format!("'{name}' is {x}, and this is {y}."));
+            }
         }
         if plain
             && let Some(want) = &found.ty
@@ -1378,6 +1396,17 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+        }
+        if matches!(op, "+" | "-" | "%" | "==" | "!=" | "<" | ">" | "<=" | ">=")
+            && let (Some(x), Some(y)) = (&a, &b)
+            && let Some(number) = match (family(x.name()), family(y.name())) {
+                (Some("angle"), Some("number")) => Some(right),
+                (Some("number"), Some("angle")) => Some(left),
+                _ => None,
+            }
+        {
+            let help = in_degrees(self.spelled(number));
+            self.mistake(self.ast.nodes[number].span, "T010", format!("This is a number, and next to it stands an angle.{help}"));
         }
         if matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "in") {
             return value("bool");

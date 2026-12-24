@@ -30,7 +30,7 @@ const ENTITY_2D: &[Key] = &[
         "(1, 1)",
         "Width and height, in world units. A sprite is drawn this big.",
     ),
-    ("rotation", "0", "In degrees, counter-clockwise."),
+    ("rotation", "0deg", "Counter-clockwise, such as `90deg`."),
     (
         "scale",
         "(1, 1)",
@@ -49,7 +49,11 @@ const ENTITY_3D: &[Key] = &[
         "(0, 0, 0)",
         "Where it is, relative to its parent, in metres. Y goes up and -Z is forward.",
     ),
-    ("rotation", "(0, 0, 0)", "Pitch, yaw and roll in degrees."),
+    (
+        "rotation",
+        "(0, 0, 0)",
+        "Three plain numbers: pitch, yaw and roll in degrees.",
+    ),
     (
         "scale",
         "(1, 1, 1)",

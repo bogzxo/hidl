@@ -241,6 +241,8 @@ impl Unit {
             (T::Measure(a), T::Measure(b)) if a.compatible(b) && matches!(op, B::Add | B::Sub) => {
                 Some(l)
             }
+            // What is left of it after the other went into it as often as it can.
+            (T::Measure(a), T::Measure(b)) if a.compatible(b) && op == B::Rem => Some(l),
             // How many times the one goes into the other.
             (T::Measure(a), T::Measure(b)) if a.compatible(b) && op == B::Div => Some(T::F64),
             (T::Measure(u), n)

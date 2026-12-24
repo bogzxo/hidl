@@ -6,9 +6,6 @@
 use super::*;
 use crate::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind, NAMES_3D};
 
-/// Functions of the engine's prelude that give an `f32` for any numbers.
-const FLOATS: [&str; 3] = ["sqrt", "lerp", "move_toward"];
-
 fn named(members: &'static [Member], name: &str) -> Option<&'static Member> {
     members.iter().find(|m| m.name == name)
 }
@@ -47,10 +44,6 @@ impl Body<'_, '_, '_> {
             N::Call => {
                 let callee = node.children[0];
                 let target = &ast.nodes[callee];
-                if target.kind == N::Name {
-                    let known = self.cx.builtins.get(&(self.index, callee))?;
-                    return FLOATS.contains(known).then_some("float");
-                }
                 if target.kind != N::Member || text(target.operator) != Some(".") {
                     return None;
                 }
@@ -188,6 +181,7 @@ impl Body<'_, '_, '_> {
             Some("vec4") => Type::Vec4,
             Some("quat") => Type::Quat,
             Some("mat4") => Type::Mat4,
+            Some("angle") => Type::Measure(Unit::Deg),
             _ => return Ok(value),
         };
         let span = self.file.ast.nodes[id].span;

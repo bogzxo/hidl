@@ -159,6 +159,11 @@ fn a_2d_document_is_checked() {
         ("origin: middle", "no 'middle'"),
         ("layer: sky", "no layer 'sky'"),
         ("size: 3", "two numbers"),
+        ("rotation: 90", "'rotation' is an angle, and this is a number. Write `90deg`."),
+        ("rotation: -12.5", "Write `-12.5deg`."),
+        ("rotation: (0, 90, 0)", "an angle such as `90deg`"),
+        ("Light2D lamp { aperture: 45 }", "Write `45deg`."),
+        ("Light2D lamp { radius: 45deg }", "'radius' is a number, and this is an angle."),
         ("sprite2d look {}", "'sprite2d' is called 'Sprite2D'"),
         ("Sprite2D look { SortingLayer: back }", "'SortingLayer' is called 'sorting_layer'"),
         ("At: (0, 0)", "'At' is called 'at'"),
@@ -170,10 +175,10 @@ fn a_2d_document_is_checked() {
     let fine = "scene 2d
 settings { clear: 0x203040 }
 entity A {
-    at: (0, 1), origin: top_left, size: (2, 2), z_offset: 1, layer: front, tag: sign, locked: true,
+    at: (0, 1), origin: top_left, rotation: -12.5deg, size: (2, 2), z_offset: 1, layer: front, tag: sign, locked: true,
     Sprite2D look { asset: \"a.png\", sorting_layer: back, emissive: 0xffffff, emissive_strength: 0.5 },
     RigidBody2D body { kind: static, layer: [front, 2], mask: all },
-    Light2D lamp { type: spot, direction: -90, aperture: 45, color: (1, 0.5, 0.2) },
+    Light2D lamp { type: spot, direction: -90deg, aperture: 45deg, color: (1, 0.5, 0.2) },
 }";
     let (code, text) = check_scene("good_scene", "", fine);
     assert_eq!(code, 0, "{text}");

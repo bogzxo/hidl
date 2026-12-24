@@ -198,6 +198,14 @@ impl Body<'_, '_, '_> {
             Some(ty)
         };
         let result = if turns(name) { Some(ANGLE) } else { result };
+        // What a behaviour works with is an `f32`. Two values without a known type may be angles.
+        let plain = match name {
+            "sqrt" => true,
+            "lerp" => types[..2].iter().any(|ty| ty.number()),
+            "move_toward" => types.iter().any(|ty| ty.number()),
+            _ => false,
+        };
+        let narrow = result.is_none() && plain && self.behaves();
         let mut args = Args::new();
         args.push(callee);
         for (i, value) in values.into_iter().enumerate() {
@@ -206,6 +214,7 @@ impl Body<'_, '_, '_> {
         let given = self.emit(Op::CallDyn, &args, Type::Dynamic, s)?;
         match result {
             Some(ty) => self.coerce(given, ty, s),
+            None if narrow => self.emit(Op::CastNum, &[given], Type::F32, s),
             None => Ok(given),
         }
     }

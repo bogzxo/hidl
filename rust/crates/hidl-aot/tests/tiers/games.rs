@@ -294,7 +294,7 @@ fn angles_are_compiled_and_agree() {
     let mut calls = Vec::new();
     for x in floats() {
         for y in floats() {
-            for which in 0..18 {
+            for which in 0..19 {
                 calls.push(("turned", vec![int(which), f64(x), f32(y as f32)]));
             }
             for which in 0..6 {
