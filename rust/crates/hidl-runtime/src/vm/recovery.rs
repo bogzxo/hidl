@@ -35,7 +35,8 @@ impl Vm {
         let prefix = file.text.get(..site.span.start)?;
         Some(FrameView {
             frame,
-            registers: self.registers(index)?,
+            // Compiled code keeps its own in the machine's.
+            registers: self.registers(index).unwrap_or_default(),
             function: &entry.name,
             path: &file.path,
             line: 1 + prefix.matches('\n').count(),

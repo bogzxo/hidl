@@ -34,9 +34,17 @@ pub(super) struct Debug {
     sight: Option<Sight>,
     /// Whether the machine should pause where it can.
     attention: Arc<AtomicBool>,
+    /// See [`Vm::hold_faults`].
+    pub(super) holds: bool,
 }
 
 impl Vm {
+    /// Only a program of Debug stands still where it fails, others end the call
+    /// there. With this they do so too, and somebody can look at it before
+    /// [`Self::abandon`]. It costs nothing until something fails.
+    pub fn hold_faults(&mut self, on: bool) {
+        self.debug.holds = on;
+    }
     /// Stop before the first instruction of the next entry, including
     /// initializers. Debug stops never consume or replenish the tick budget.
     pub fn debug_arm(&mut self) -> Host<()> {
