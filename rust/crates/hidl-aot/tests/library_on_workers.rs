@@ -270,6 +270,37 @@ fn run(vm: &mut Vm, name: &str) -> String {
     format!("{shown} {:?}", vm.take_output())
 }
 
+/// A worker only gets the functions that the program can reach, however it comes to them.
+#[test]
+fn a_worker_finds_the_library_on_every_way_to_it() {
+    for body in [
+        "core.text.upper(\"a\")",
+        "let t = core.text; t.upper(\"a\")",
+        "let c = core; c.text.upper(\"a\")",
+        "let up = core.text.upper; up(\"a\")",
+        "let t = if core.value.len([1]) == 1 { core.text } else { core.list }; t.upper(\"a\")",
+        "[core.text][0].upper(\"a\")",
+        "core.value.typeof(core)",
+        "core.value.typeof(core.text)",
+        "print(\"a\"); 1",
+    ] {
+        let source = format!(
+            "func here(): dynamic {{ {body} }}\n\
+             thread func work(): dynamic {{ {body} }}\n\
+             func there(): dynamic => await work();\n"
+        );
+        let program = Rc::new(compiled(&source, Profile::Dev));
+        assert!(program.error().is_none(), "{body}: {:?}", program.error());
+        let mut vm = machine(&program, 1);
+        let here = run(&mut vm, "here");
+        assert!(!here.contains("fault"), "{body}: {here}");
+        // The second one gets a worker that was used before.
+        for _ in 0..2 {
+            assert_eq!(run(&mut vm, "there"), here, "{body}");
+        }
+    }
+}
+
 #[test]
 fn every_function_of_the_library_runs_in_a_thread_or_is_refused() {
     let dir = std::env::temp_dir().join(format!("hidl-workers-{}", std::process::id()));

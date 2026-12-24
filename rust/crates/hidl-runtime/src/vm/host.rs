@@ -118,12 +118,19 @@ impl Vm {
         Ok(())
     }
 
-    /// Give a worker the library of the machine it works for.
+    /// Give a worker the library of the machine it works for. Its `core` only has what the program can get at, because
+    /// to make all of it takes longer than most tasks.
     pub(crate) fn lend_library(&mut self, exports: Arc<[bindings::Export]>) -> bindings::Result<()> {
         for &export in exports.iter() {
             self.bindings.install(export)?;
         }
-        self.library = exports;
+        if let Some(reached) = hidl_compiler::library::Reached::of(self.program.mir()) {
+            let names: Vec<&str> = exports.iter().map(|export| &export.name()[5..]).collect();
+            let chosen = reached.choose(&names);
+            self.library = exports.iter().filter(|export| chosen.contains(&export.name()[5..])).copied().collect();
+        } else {
+            self.library = exports;
+        }
         Ok(())
     }
 

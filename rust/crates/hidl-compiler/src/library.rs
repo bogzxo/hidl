@@ -1,5 +1,6 @@
 //! What the standard library has. The library itself stands on top of the compiler, so its names stand here once more,
 //! and a test of hidl-std keeps them the same.
+use crate::mir::{Def, InstData, Module, Op, Term, Value};
 use crate::{Access, Diagnostic, Reference, STD_MODULES, Site, names};
 use hidl_syntax::{Ast, NodeKind as N};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,6 +40,82 @@ pub fn beside(module: &str, name: &str) -> Option<String> {
     let own = names::typo(&name.replace("to_", "").replace("Case", ""), names().filter_map(of));
     let own = names::typo(name, names().filter_map(of)).or(own)?;
     (own != "length").then(|| format!("core.{module}.{own}"))
+}
+
+/// What of the library a program can get at.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Reached {
+    /// Modules, and functions that belong to none, that are looked up in `core`.
+    looked_up: BTreeSet<String>,
+    /// Functions as `math.pow`, and modules that the program does more with than to look up a function.
+    used: BTreeSet<String>,
+}
+
+impl Reached {
+    /// `None` if the program does more with `core` than to look something up in it, and so could reach everything.
+    pub fn of(module: &Module) -> Option<Self> {
+        let mut found = Self::default();
+        for f in module.functions.values() {
+            let made = |value: Value| match f.values[value].def {
+                Def::Inst(inst) => Some(&f.insts[inst]),
+                Def::Param(..) => None,
+            };
+            let is_core = |value| made(value).is_some_and(|inst| inst.op == Op::Core);
+            // The module or function that was looked up in `core`.
+            let part = |value| match made(value) {
+                Some(InstData { op: Op::Member(name), args, .. }) if is_core(args[0]) => Some(name.as_str()),
+                _ => None,
+            };
+            for inst in f.insts.values() {
+                for (place, &arg) in inst.args.iter().enumerate() {
+                    let member = match &inst.op {
+                        Op::Member(name) if place == 0 => Some(name),
+                        _ => None,
+                    };
+                    match (is_core(arg), part(arg), member) {
+                        (true, _, None) => return None,
+                        (true, _, Some(name)) => {
+                            found.looked_up.insert(name.to_string());
+                        }
+                        (_, Some(module), Some(name)) => {
+                            found.used.insert(format!("{module}.{name}"));
+                        }
+                        (_, Some(module), None) => {
+                            found.used.insert(module.to_owned());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            for end in f.blocks.values().filter_map(|block| block.end.as_ref()) {
+                let edges = end.term.edges().iter().flat_map(|edge| edge.args.iter().copied());
+                let own = match end.term {
+                    Term::Branch(value, _) | Term::Return(Some(value)) => Some(value),
+                    _ => None,
+                };
+                for value in edges.chain(own) {
+                    if is_core(value) {
+                        return None;
+                    }
+                    found.used.extend(part(value).map(str::to_owned));
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// Those of these functions, named without `core.`, that a program needs. It finds the same as with all of them,
+    /// also where it looks for one that isn't there.
+    pub fn choose<'a>(&self, all: &[&'a str]) -> BTreeSet<&'a str> {
+        let module = |path: &'a str| path.split_once('.').map_or(path, |(module, _)| module);
+        let is_used = |path: &str| self.used.contains(path);
+        let mut chosen: BTreeSet<&str> =
+            all.iter().copied().filter(|path| is_used(path) || is_used(module(path))).collect();
+        let known: BTreeSet<&str> = chosen.iter().map(|path| module(path)).collect();
+        let bare = |path: &&'a str| self.looked_up.contains(module(path)) && !known.contains(module(path));
+        chosen.extend(all.iter().copied().filter(bare));
+        chosen
+    }
 }
 
 /// Calls into the library that nothing in it answers.
@@ -141,3 +218,30 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
 
 const IN_TEXT: &str = "a number that stands in a text";
 const RANDOM: &str = "Write `random.int(1, 6)` for a whole number, or `random.float(0, 1)` for any between";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Profile, compile};
+
+    const ALL: [&str; 6] = ["list.sort", "math.pow", "print", "text.length", "text.lower", "text.upper"];
+
+    fn chosen(body: &str) -> Option<Vec<&'static str>> {
+        let source = format!("func f(name: dynamic): dynamic {{ {body} }}");
+        let program = compile(&[crate::Module { path: "a.hor", source: &source }], Profile::Dev);
+        assert!(program.error().is_none(), "{body}: {:?}", program.error());
+        Some(Reached::of(program.mir())?.choose(&ALL).into_iter().collect())
+    }
+
+    #[test]
+    fn a_program_reaches_what_it_names() {
+        assert_eq!(chosen("1"), Some(vec![]));
+        assert_eq!(chosen("core.text.upper(name)"), Some(vec!["text.upper"]));
+        assert_eq!(chosen("print(name); core.text.lower(name)"), Some(vec!["print", "text.lower"]));
+        assert_eq!(chosen("core.value.typeof(core.text)"), Some(vec!["text.length", "text.lower", "text.upper"]));
+        assert_eq!(chosen("core.value.typeof(core)"), None);
+        // To look for one that isn't there fails as it does beside all the others.
+        let typo = Reached { looked_up: ["text".into()].into(), used: ["text.uper".into()].into() };
+        assert_eq!(typo.choose(&ALL).into_iter().collect::<Vec<_>>(), ["text.length", "text.lower", "text.upper"]);
+    }
+}
