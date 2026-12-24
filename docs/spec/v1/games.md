@@ -236,7 +236,8 @@ last page. When somebody goes back in time over that tick, nothing ends.
 
 **`on quit`** is the last thing a behaviour does before the game ends, whether by
 `quit()`, by a closed window or by Stop in Hex. It runs on everything that is
-switched on, in the order of the scene. All of them together have one second.
+switched on, in the order of the scene. All of them together have one second,
+which stands still while a breakpoint holds one of them.
 Whoever takes longer is stopped, and an `await` ends the function. A web page
 that is closed gives less time or none, so save where something is reached, and
 not only here.
