@@ -11,7 +11,7 @@ use std::rc::Rc;
 fn all_bench_suites_match_digests_across_tiers() {
     let cfg = BenchConfig::smoke();
     let results = run_all(&cfg);
-    assert_eq!(results.len(), 26);
+    assert_eq!(results.len(), 28);
     for r in &results {
         assert!(r.vm_t0.median_ns >= 0.0);
         assert!(r.rust_r1.median_ns >= 0.0);

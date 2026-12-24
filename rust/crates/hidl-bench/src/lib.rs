@@ -37,7 +37,7 @@ pub use daily::{
     bench_asks, bench_calls, bench_crowd, bench_makes, bench_maps, bench_swarm, bench_texts, bench_views,
 };
 mod games;
-pub use games::{bench_battle, bench_enemies, bench_particles, bench_paths, bench_patrol, bench_tiles, bench_watch};
+pub use games::{bench_battle, bench_bodies, bench_enemies, bench_particles, bench_party, bench_paths, bench_patrol, bench_tiles, bench_watch};
 
 /// Canonical positive quiet NaN bit patterns matching HIDL VM & Cranelift (H1).
 pub const CANONICAL_NAN_F32_BITS: u32 = 0x7fc0_0000;
@@ -1764,6 +1764,8 @@ pub const SUITES: &[(&str, Suite)] = &[
     ("par_map_sum", bench_par_map_sum),
     ("await_timer_1k", bench_await_timer_1k),
     ("game_particles", bench_particles),
+    ("game_bodies", bench_bodies),
+    ("game_party", bench_party),
     ("game_paths", bench_paths),
     ("game_enemies", bench_enemies),
     ("game_tiles", bench_tiles),
