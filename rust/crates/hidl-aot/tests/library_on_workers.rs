@@ -10,9 +10,6 @@ use std::rc::Rc;
 /// A call of each function. `DIR` is a folder and `WEB` a server. What changes from call to call is made a thing that
 /// doesn't, such as its type.
 const CALLS: &str = r#"
-math.sin | math.sin(0.5)
-math.cos | math.cos(0.5)
-math.tan | math.tan(0.5)
 math.asin | math.asin(0.5)
 math.acos | math.acos(0.5)
 math.atan | math.atan(0.5)
@@ -21,15 +18,8 @@ math.exp2 | math.exp2(0.5)
 math.log | math.log(5.0)
 math.log2 | math.log2(5.0)
 math.log10 | math.log10(5.0)
-math.sqrt | math.sqrt(2.0)
 math.cbrt | math.cbrt(2.0)
-math.floor | math.floor(2.5)
-math.ceil | math.ceil(2.5)
-math.round | math.round(2.4)
 math.trunc | math.trunc(-2.5)
-math.abs | math.abs(-3)
-math.pick | math.pick([4, 4, 4])
-math.atan2 | math.atan2(1.0, 2.0)
 math.pow | math.pow(2.0, 0.5)
 math.hypot | math.hypot(3.0, 4.0)
 random.int | let n = random.int(1, 6); n >= 1 && n <= 6
@@ -421,8 +411,8 @@ func apart(): dynamic { let all = seven(); [all[0] != all[1], all[2][0] != all[3
 #[test]
 #[ignore = "a measurement"]
 fn cost_of_the_library_in_a_task() {
-    let source = "thread func plain(): int => 1; thread func asks(): dynamic { let m = core.math; m.sin(0.5) }
-        thread func calls(): float => math.sin(0.5);
+    let source = "thread func plain(): int => 1; thread func asks(): dynamic { let m = core.math; m.exp(0.5) }
+        thread func calls(): float => math.exp(0.5);
         func many_plain() { for i in 0..2000 { await plain(); } } func many_asks() { for i in 0..2000 { await asks(); } }
         func many_calls() { for i in 0..2000 { await calls(); } }";
     let program = Rc::new(compiled(source, Profile::Release));

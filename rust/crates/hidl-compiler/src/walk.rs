@@ -111,6 +111,7 @@ pub(crate) const BUILTINS: &[&str] = &[
     "lerp",
     "move_toward",
     "atan2",
+    "pi",
     "plural",
 ];
 

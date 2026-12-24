@@ -2951,24 +2951,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if math::any_nan(self.mir, self.me, inst) {
             let (ty, x) = self.any_number(inst.args[1], inst.span);
             let x = self.convert_raw(x, ty, Ty::F64);
-            let b = &mut self.b;
-            return Val::one(match which {
-                Intrinsic::Sqrt => b.ins().sqrt(x),
-                Intrinsic::Floor => b.ins().floor(x),
-                Intrinsic::Ceil => b.ins().ceil(x),
-                _ => b.ins().trunc(x),
-            });
+            return Val::one(self.b.ins().trunc(x));
         }
         let (ty, x) = self.number(inst.args[1], inst.span);
-        let b = &mut self.b;
         Val::one(match which {
-            Intrinsic::Abs if ty == Ty::Int => {
-                // Wraps on MIN like `wrapping_abs`.
-                let neg = b.ins().ineg(x);
-                let below = b.ins().icmp_imm_s(IntCC::SignedLessThan, x, 0);
-                b.ins().select(below, neg, x)
-            }
-            Intrinsic::Abs => b.ins().fabs(x),
             Intrinsic::Unary(stem) => {
                 let x = self.convert(x, ty, Ty::F64);
                 self.helper(symbol(stem, false), &[types::F64], types::F64, &[x])
@@ -2979,9 +2965,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 let y = self.convert(y, other, Ty::F64);
                 self.helper(symbol(stem, false), &[types::F64; 2], types::F64, &[x, y])
             }
-            Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc => {
-                unreachable!("lowered above")
-            }
+            Intrinsic::Trunc => unreachable!("lowered above"),
             Intrinsic::RandomBits | Intrinsic::RandomUnit => {
                 let (_, y) = self.number(inst.args[2], inst.span);
                 let bits = self.sample(x, y);

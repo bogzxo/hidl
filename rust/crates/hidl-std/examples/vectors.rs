@@ -11,9 +11,16 @@ fn main() {
     for f in hidl_std::exports() {
         bindings.install(f).unwrap()
     }
+    bindings.install_math().unwrap();
+    // The functions without a module are effects, those of the library are not.
     let mut call = |name: &str, a: &[V]| {
+        let kind = if name.contains('.') {
+            Kind::Engine
+        } else {
+            Kind::Effect
+        };
         bindings
-            .invoke_mut(&mut h, Kind::Engine, name, black_box(a))
+            .invoke_mut(&mut h, kind, name, black_box(a))
             .unwrap()
     };
     for (name, x, y, wide) in [
@@ -43,27 +50,39 @@ fn main() {
         ("floor", -0.5, None, 0xbff0000000000000),
         ("log", 0.0, None, 0xfff0000000000000),
     ] {
-        let key = format!("core.math.{name}");
+        let plain = [
+            "sin", "cos", "tan", "sqrt", "atan2", "round", "abs", "ceil", "floor",
+        ]
+        .contains(&name);
+        let key = if plain {
+            name.into()
+        } else {
+            format!("core.math.{name}")
+        };
         let inputs = [x, y.unwrap_or_default()];
         let args = &inputs[..1 + usize::from(y.is_some())];
         let V::F64(v) = call(&key, &args.iter().copied().map(V::F64).collect::<Vec<_>>()) else {
             panic!()
         };
         assert_eq!(v.to_bits(), wide, "{name} f64 {x}");
-        // `abs` keeps the type of its number, the others calculate as `float`.
+        // Those without a module keep the type of their numbers, the others calculate as `float`.
         let narrow: Vec<_> = args.iter().map(|n| V::F32(*n as f32)).collect();
         match call(&key, &narrow) {
-            V::F32(v) if name == "abs" => assert_eq!(v.to_bits(), 0),
-            V::F64(v) if name != "abs" => assert_eq!(v.to_bits(), wide, "{name} f32 {x}"),
+            V::F32(v) if plain && x.fract() == 0.0 && name != "sin" && name != "cos" => {
+                let near = f64::from_bits(wide) as f32;
+                assert!(v == near || v.is_nan() && near.is_nan(), "{name} f32 {x}");
+            }
+            V::F32(_) if plain => {}
+            V::F64(v) if !plain => assert_eq!(v.to_bits(), wide, "{name} f32 {x}"),
             other => panic!("{name} {other:?}"),
         }
     }
     let least = f32::from_bits(1);
     for (x, same) in [
-        (V::F64(f64::from_bits(1)), f64::from_bits(1)),
-        (V::F32(least), f64::from(least)),
+        (V::F64(f64::from_bits(1)), V::F64(f64::from_bits(1))),
+        (V::F32(least), V::F32(least)),
     ] {
-        assert_eq!(call("core.math.sin", &[x]), V::F64(same));
+        assert_eq!(call("sin", &[x]), same);
     }
     for (index, want) in [
         0xe220a8397b1dcdafu64,

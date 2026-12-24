@@ -50,7 +50,7 @@ copy only, both interpreters consume the same two substitutions.
 
 - Replace the unseeded pick of A, B, X or Y with the input `view.pick`.
   This supplies a deterministic button for every tick.
-- Replace `math.abs(view.dx) > 0` with `view.dx != 0`. All dx inputs
+- Replace `abs(view.dx) > 0` with `view.dx != 0`. All dx inputs
   are finite integers exactly representable by both interpreters.
 
 The reference uses the current C# HIDL interpreter source compiled in

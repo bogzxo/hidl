@@ -11,9 +11,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `math.sin(x: float)` | float | The sine of an angle in radians. |
-| `math.cos(x: float)` | float | The cosine of an angle in radians. |
-| `math.tan(x: float)` | float | The tangent of an angle in radians. |
 | `math.asin(x: float)` | float | The angle in radians that has this sine. Takes -1 to 1. |
 | `math.acos(x: float)` | float | The angle in radians that has this cosine. Takes -1 to 1. |
 | `math.atan(x: float)` | float | The angle in radians that has this tangent. |
@@ -22,15 +19,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `math.log(x: float)` | float | The natural logarithm. |
 | `math.log2(x: float)` | float | The logarithm to the base 2. |
 | `math.log10(x: float)` | float | The logarithm to the base 10. |
-| `math.sqrt(x: float)` | float | The square root. |
 | `math.cbrt(x: float)` | float | The cube root. |
-| `math.floor(x: float)` | float | The whole number below. |
-| `math.ceil(x: float)` | float | The whole number above. |
-| `math.round(x: float)` | float | The nearest whole number. A half goes away from zero. |
 | `math.trunc(x: float)` | float | The number without what is behind its point. |
-| `math.abs(x: number)` | number | The number without its sign. An `int` stays an `int`. |
-| `math.pick(items: list)` | dynamic | One item of the list by chance. An empty list is an error. |
-| `math.atan2(y: float, x: float)` | float | The angle in radians of the direction `(x, y)`. The first argument is Y. |
 | `math.pow(x: float, y: float)` | float | The first number to the power of the second. |
 | `math.hypot(x: float, y: float)` | float | How long the line from `(0, 0)` to `(x, y)` is. |
 
@@ -425,24 +415,25 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 ## Numbers, vectors and rotations
 
-These need no module either.
+These need no module either. What these give for a `number` has the type that adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in `abs`, `min`, `max` and `clamp`, and the others make a `float` of them. A unit is kept, as in `max(10deg, turn)`.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
 | `abs(x: number)` | number | The number without its sign. An `int` stays an `int`. |
-| `min(a: number, b: number)` | number | The smaller of two numbers. Two `int` give an `int`. |
-| `max(a: number, b: number)` | number | The larger of two numbers. Two `int` give an `int`. |
+| `min(a: number, b: number)` | number | The smaller of two numbers. |
+| `max(a: number, b: number)` | number | The larger of two numbers. |
 | `clamp(x: number, lo: number, hi: number)` | number | The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped. |
-| `lerp(a: number, b: number, t: number)` | f32 | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
-| `move_toward(current: number, target: number, delta: number)` | f32 | A step from `current` to `target` by at most `delta`, which stops exactly there. |
-| `floor(x: number)` | f32 | The next whole number down. |
-| `ceil(x: number)` | f32 | The next whole number up. |
-| `round(x: number)` | f32 | The nearest whole number. A half goes away from zero. |
-| `sqrt(x: number)` | f32 | The square root. |
-| `sin(x: number)` | number | The sine of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `cos(x: number)` | number | The cosine of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `tan(x: number)` | number | The tangent of an angle such as `90deg`. A number without a unit is in radians. An `f32` gives an `f32`, any other number a `float`. |
-| `atan2(y: number, x: number)` | number | The angle in radians of the direction `(x, y)`. `y` comes first. An `f32` gives an `f32`, any other number a `float`. |
+| `lerp(a: number, b: number, t: number)` | number | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
+| `move_toward(current: number, target: number, delta: number)` | number | A step from `current` to `target` by at most `delta`, which stops exactly there. |
+| `floor(x: number)` | number | The next whole number down. |
+| `ceil(x: number)` | number | The next whole number up. |
+| `round(x: number)` | number | The nearest whole number. A half goes away from zero. |
+| `sqrt(x: number)` | number | The square root. |
+| `sin(x: number)` | number | The sine of an angle such as `90deg`. A number without a unit is in radians. |
+| `cos(x: number)` | number | The cosine of an angle such as `90deg`. A number without a unit is in radians. |
+| `tan(x: number)` | number | The tangent of an angle such as `90deg`. A number without a unit is in radians. |
+| `atan2(y: number, x: number)` | number | The angle in radians of the direction `(x, y)`. `y` comes first. |
+| `pi` | float | Half a turn in radians, 3.14159265. An angle such as `180deg` needs none. |
 | `vec2(x: float, y: float)` | vec2 | A vector of two numbers. |
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |
 | `vec4(x: float, y: float, z: float, w: float)` | vec4 | A vector of four numbers. |

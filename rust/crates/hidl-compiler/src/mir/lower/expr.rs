@@ -199,10 +199,15 @@ impl Body<'_, '_, '_> {
     fn real(&self, id: NodeId) -> bool {
         let n = &self.file.ast.nodes[id];
         match n.kind {
+            N::Name => self.is_pi(id),
             N::Literal => self.file.ast.tokens_in(n.span)[0].kind == K::Real,
             N::Group | N::Unary => self.real(n.children[0]),
             _ => false,
         }
+    }
+    /// Whether it is the name of the number, which is as good as written out.
+    fn is_pi(&self, id: NodeId) -> bool {
+        self.cx.builtins.get(&(self.index, id)) == Some(&"pi")
     }
     // Only peek at established types. Never run a right-hand expression
     // early to discover its type.
@@ -222,6 +227,7 @@ impl Body<'_, '_, '_> {
             {
                 self.own_field(n.name?.text(self.file.source)?)
             }
+            N::Name if self.is_pi(id) => Some(Type::F64),
             N::Literal => match self.file.ast.tokens_in(n.span)[0].kind {
                 K::Real => Some(Type::F64),
                 K::Decimal | K::Hex => Some(Type::Int),
@@ -339,28 +345,29 @@ impl Body<'_, '_, '_> {
         } else if l.number() && r.number() {
             if l == r {
                 l
-            } else if (l == Type::F32 || r == Type::F32) && self.behaves() {
-                // The rule of dynamic arithmetic. A behaviour counts in `f32`
-                // like the engine, so its fields keep giving the same numbers
-                // now that they are typed.
-                a = self.narrow(a, s)?;
-                b = self.narrow(b, s)?;
-                Type::F32
             } else {
-                a = self.coerce(a, Type::F64, s)?;
-                b = self.coerce(b, Type::F64, s)?;
-                Type::F64
+                let ty = self.joined(&[l, r]);
+                a = self.as_float(a, ty, s)?;
+                b = self.as_float(b, ty, s)?;
+                ty
             }
         } else {
             return Err("unsupported arithmetic types");
         };
         self.emit(Op::Binary(bin), &[a, b], ty, s)
     }
-    fn narrow(&mut self, v: Value, s: Span) -> Result<Value> {
-        if self.builder.ty(v)? == Type::F32 {
-            return Ok(v);
+    /// The kind of float in which numbers of these types come together.
+    pub(super) fn joined(&self, types: &[Type]) -> Type {
+        // The rule of dynamic arithmetic. A behaviour counts in `f32` like the
+        // engine, so its fields keep giving the same numbers now that they are typed.
+        let narrow = types.iter().all(|&ty| ty == Type::F32) || types.contains(&Type::F32) && self.behaves();
+        if narrow { Type::F32 } else { Type::F64 }
+    }
+    pub(super) fn as_float(&mut self, v: Value, ty: Type, s: Span) -> Result<Value> {
+        if ty == Type::F32 && self.builder.ty(v)? != ty {
+            return self.emit(Op::CastNum, &[v], ty, s);
         }
-        self.emit(Op::CastNum, &[v], Type::F32, s)
+        self.coerce(v, ty, s)
     }
     /// Note what a value read from the declaration at `node` is unless null.
     pub(super) fn declared_present(&mut self, value: Value, file: usize, node: NodeId) {
@@ -535,10 +542,10 @@ impl Body<'_, '_, '_> {
             && self.behaves()
             && (ty == Type::F32 && other.number() || other == Type::F32 && ty.number())
         {
-            b = self.narrow(b, s)?;
+            b = self.as_float(b, Type::F32, s)?;
             let refused = self.current.take();
             self.current = chosen;
-            let a = self.narrow(a, s)?;
+            let a = self.as_float(a, Type::F32, s)?;
             self.builder.retype(v, Type::F32)?;
             self.jump(join, &[a], s)?;
             self.current = refused;
@@ -674,6 +681,7 @@ impl Body<'_, '_, '_> {
     pub(super) fn number(&self, id: NodeId) -> Option<(f32, f64)> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
+            N::Name if self.is_pi(id) => Some((std::f32::consts::PI, std::f64::consts::PI)),
             N::Literal if self.number_literal(id) => {
                 let digits = n.span.text(self.file.source)?.trim().replace('_', "");
                 let short = digits.parse::<f32>().ok().filter(|x| x.is_finite())?;
@@ -688,9 +696,10 @@ impl Body<'_, '_, '_> {
         }
     }
     /// Whether an argument is written out as a number.
-    fn number_literal(&self, id: NodeId) -> bool {
+    pub(super) fn number_literal(&self, id: NodeId) -> bool {
         let n = &self.file.ast.nodes[id];
         match n.kind {
+            N::Name => self.is_pi(id),
             N::Literal => matches!(self.file.ast.tokens_in(n.span)[0].kind, K::Real | K::Decimal),
             N::Group | N::Unary => n.children.iter().all(|&c| self.number_literal(c)),
             _ => false,
@@ -748,6 +757,11 @@ impl Body<'_, '_, '_> {
     ) -> Result<Value> {
         if self.is_of_engine(callee, "change_scene")? {
             return self.change_scene(callee, c, s);
+        }
+        if let Some(Op::Effect(name)) = self.builder.op(callee)
+            && let Some(&(name, count)) = library::MATH.iter().find(|(known, _)| known == name)
+        {
+            return self.call_math(callee, name, count, c, s);
         }
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
@@ -867,14 +881,7 @@ impl Body<'_, '_, '_> {
         let mut args = Args::new();
         args.push(callee);
         args.extend(values.into_iter().flatten().chain(object));
-        let known = match effect {
-            true => self.math_result(&args, c, s)?,
-            false => None,
-        };
         let given = self.emit(op, &args, result, s)?;
-        if let Some(ty) = known {
-            return self.coerce(given, ty, s);
-        }
         if let Type::Func(target) = written
             && result == Type::Dynamic
         {
@@ -1842,6 +1849,10 @@ impl Body<'_, '_, '_> {
                 let delay = self.coerce(one, Type::Dynamic, s)?;
                 self.emit(Op::Wait, &[delay], Type::Dynamic, s)?
             }
+            N::Name if self.is_pi(id) => match expected {
+                Some(Type::F32) => self.emit(Op::F32(std::f32::consts::PI.to_bits()), &[], Type::F32, s)?,
+                _ => self.emit(Op::F64(std::f64::consts::PI.to_bits()), &[], Type::F64, s)?,
+            },
             N::Name if let Some(name) = self.spatial_name(id) => {
                 return self.refuse(s, format!("'{name}' is built in and has to be called here."));
             }

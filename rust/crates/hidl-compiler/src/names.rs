@@ -165,6 +165,8 @@ pub(crate) fn unknown<'a>(
             true => err.suggestion = Some(own.to_owned()),
             false => err.message.push_str(&format!(". {own}")),
         }
+    } else if crate::library::signature(&format!("math.{name}")).is_some() {
+        err.suggestion = Some(format!("math.{name}"));
     } else {
         err.suggestion = typo(name, candidates.iter().copied());
     }

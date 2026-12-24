@@ -47,7 +47,7 @@ func order(a: f64, b: f64): int {
 func widen(a: int, b: f32): f64 => (a as f64) + (b as f64);
 func narrow(a: f64): f32 => a as f32;
 func truncate(a: f64): int => a as int;
-func math(a: f64, b: f64): f64 => core.math.sin(a) + core.math.atan2(a, b) + core.math.floor(b) * core.math.sqrt(b);
+func math(a: f64, b: f64): f64 => core.math.exp(a) + core.math.hypot(a, b) + core.math.trunc(b) * core.math.cbrt(b);
 
 func lanes(n: int): f32 {
     var p: vec3 = vec3(1.0, 2.0, 3.0);

@@ -4,6 +4,7 @@
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
+  pi  [Field]  float
   let  [Keyword]
   var  [Keyword]
   nodes  [Module]
@@ -37,28 +38,28 @@
   layers  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
-  ceil  [Function]  func ceil(x: number): f32
+  ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): f32
+  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): f32
+  round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): f32
+  sqrt  [Function]  func sqrt(x: number): number
   tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -200,6 +201,7 @@ spawn(|)
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
+  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   scenes  [Module]
@@ -208,28 +210,28 @@ spawn(|)
   layers  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
-  ceil  [Function]  func ceil(x: number): f32
+  ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): f32
+  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): f32
+  round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): f32
+  sqrt  [Function]  func sqrt(x: number): number
   tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -275,6 +277,7 @@ destroy(|)
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
+  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
@@ -284,28 +287,28 @@ destroy(|)
   layers  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
-  ceil  [Function]  func ceil(x: number): f32
+  ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): f32
+  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): f32
+  round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): f32
+  sqrt  [Function]  func sqrt(x: number): number
   tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -355,6 +358,7 @@ change_scene(|)
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
+  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
@@ -363,28 +367,28 @@ change_scene(|)
   layers  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
-  ceil  [Function]  func ceil(x: number): f32
+  ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): f32
+  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): f32
+  round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): f32
+  sqrt  [Function]  func sqrt(x: number): number
   tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -433,6 +437,7 @@ await |
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
+  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
@@ -442,28 +447,28 @@ await |
   layers  [Module]
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
-  ceil  [Function]  func ceil(x: number): f32
+  ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): f32
+  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): f32
+  round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): f32
+  sqrt  [Function]  func sqrt(x: number): number
   tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
@@ -529,6 +534,7 @@ change_scene(scenes.first, |)
   door: ?  [Variable]  text = "a"
   fade:  [Variable]  time
   level: ?  [Variable]  int = 1
+  pi  [Field]  float
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
@@ -536,28 +542,28 @@ change_scene(scenes.first, |)
   go ?  [Function]  func go()
   abs  [Function]  func abs(x: number): number
   atan2  [Function]  func atan2(y: number, x: number): number
-  ceil  [Function]  func ceil(x: number): f32
+  ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
   cross  [Function]  func cross(a: vec3, b: vec3): vec3
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): f32
+  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
   len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): f32
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): f32
+  round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): f32
+  sqrt  [Function]  func sqrt(x: number): number
   tan  [Function]  func tan(x: number): number
   transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
   transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3

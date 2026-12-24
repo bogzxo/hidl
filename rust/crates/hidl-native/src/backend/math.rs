@@ -13,10 +13,7 @@ pub(super) fn any_nan(mir: &Module, me: &FnPlan, inst: &InstData) -> bool {
     match &inst.op {
         Op::CallHost(host) => math_of(mir, *host).is_some_and(|which| !called(which)),
         Op::Call | Op::CallDyn => match &me.kinds[inst.args[0].0 as usize] {
-            Kind::Core(path) => matches!(
-                intrinsic(path),
-                Some(Intrinsic::Sqrt | Intrinsic::Floor | Intrinsic::Ceil | Intrinsic::Trunc)
-            ),
+            Kind::Core(path) => intrinsic(path) == Some(Intrinsic::Trunc),
             _ => false,
         },
         _ => false,
@@ -68,7 +65,12 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             return Val::one(out);
         }
         // See `any_nan`.
-        Val::one(self.convert_raw(out, ty, Ty::F32))
+        let wanted = if result == Width::F32 {
+            Ty::F32
+        } else {
+            Ty::F64
+        };
+        Val::one(self.convert_raw(out, ty, wanted))
     }
 
     /// The value of a constant that 32 bits hold as well.

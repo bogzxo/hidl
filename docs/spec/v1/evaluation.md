@@ -168,10 +168,14 @@ is printed with its name alone.
   `x as int` or `x as f32`. Without it that is T010, or V002 if the type shows
   late. A number that is written out takes the type of its place, if it fits
   (T009). A list stays what it is: one of `int` is none of `float`.
-- **The library** takes its values as any function does, so `math.sqrt(n)` works
+- **The library** takes its values as any function does, so `math.pow(n, 2)` works
   with an `int` and `core.text.upper(n)` is T010. What it gives has the type its
-  table says. `sqrt`, `clamp` and the others without a module take every number,
-  and most of them give an `f32`.
+  table says.
+- **`sqrt`, `sin`, `clamp`** and the others without a module take every number, and
+  what they give has the type that adding the numbers would give: `sqrt(x)` is an
+  `f32` if `x` is one and a `float` for a `float`. Whole numbers stay whole in `abs`,
+  `min`, `max` and `clamp`, and the others make a `float` of them.
+- **`pi`** is the number, and as good as one that is written out.
 
 ```hor run
 func main() {
@@ -182,9 +186,9 @@ func main() {
     println(half * 3);
     println(3.9 as int);
     let count = 16;
-    let roots: list<float> = [math.sqrt(count), sqrt(count), half, count];
+    let roots: list<float> = [sqrt(count), pi, half, count];
     println(roots);
-    let short = math.sqrt(count) as f32;
+    let short = math.pow(count, 0.5) as f32;
     println(short * half);
 }
 ```
@@ -194,7 +198,7 @@ func main() {
 Infinity
 1.5
 3
-[4, 4, 0.5, 16]
+[4, 3.141592653589793, 0.5, 16]
 2
 ```
 

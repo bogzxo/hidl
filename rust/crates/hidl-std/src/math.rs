@@ -4,9 +4,6 @@ use super::*;
 fn f64_value(n: f64) -> V {
     V::F64(hidl_runtime::canonical_f64(n))
 }
-fn f32_value(n: f32) -> V {
-    V::F32(hidl_runtime::canonical_f32(n))
-}
 
 // What isn't called by its name comes here as it is, so these take what the compiler
 // makes a `float` of too.
@@ -64,9 +61,6 @@ fn below(heap: &mut Heap, count: u128) -> u128 {
 }
 
 pub(super) const FUNCTIONS: &[Export] = exports! {
-    "math.sin"(x:"float")->"float"=>unary!(sin),
-    "math.cos"(x:"float")->"float"=>unary!(cos),
-    "math.tan"(x:"float")->"float"=>unary!(tan),
     "math.asin"(x:"float")->"float"=>unary!(asin),
     "math.acos"(x:"float")->"float"=>unary!(acos),
     "math.atan"(x:"float")->"float"=>unary!(atan),
@@ -75,26 +69,8 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
     "math.log"(x:"float")->"float"=>unary!(log),
     "math.log2"(x:"float")->"float"=>unary!(log2),
     "math.log10"(x:"float")->"float"=>unary!(log10),
-    "math.sqrt"(x:"float")->"float"=>unary_hw!(sqrt),
     "math.cbrt"(x:"float")->"float"=>unary!(cbrt),
-    "math.floor"(x:"float")->"float"=>unary_hw!(floor),
-    "math.ceil"(x:"float")->"float"=>unary_hw!(ceil),
-    "math.round"(x:"float")->"float"=>unary!(round),
     "math.trunc"(x:"float")->"float"=>unary_hw!(trunc),
-    "math.abs"(x:"number")->"number"=>|_,a|match a[0]{
-        V::Int(n)=>Ok(V::Int(n.wrapping_abs())),
-        V::F32(n)=>Ok(f32_value(n.abs())),
-        V::F64(n)=>Ok(f64_value(n.abs())),
-        _=>Err(Error::Argument(0))
-    },
-    "math.pick"(items:"list")->"dynamic"=>|heap,a|{
-        let V::List(h)=a[0] else{return Err(Error::Argument(0))};
-        let len=heap.list(h)?.len();
-        if len==0{return Err(Error::Data("empty pick"))}
-        let index=below(heap,len as u128) as usize;
-        Ok(heap.list(h)?[index].clone())
-    },
-    "math.atan2"(y:"float",x:"float")->"float"=>binary!(atan2),
     "math.pow"(x:"float",y:"float")->"float"=>binary!(pow),
     "math.hypot"(x:"float",y:"float")->"float"=>binary!(hypot),
     "random.int"(from:"int",to:"int")->"int"=>|heap,a|{

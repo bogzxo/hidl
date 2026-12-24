@@ -57,7 +57,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("println(3 ** 2);", "math.pow"),
         ("# hi", "A comment starts with '//'"),
         ("for i in range(3) { }", "`for i in 0..10` counts"),
-        ("println(math.PI);", "There is no name for pi"),
+        ("println(math.PI);", "Write `pi`, without `math.`"),
         ("println(random(1, 6));", "`random.int(1, 6)`"),
         ("println(math.random());", "`random.float(0, 1)`"),
         ("println(int(\"5\"));", "`core.text.int(value)`"),

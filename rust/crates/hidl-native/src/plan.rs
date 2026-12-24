@@ -1,7 +1,7 @@
 //! What compiled code may assume about each MIR value.
 //!
 //! MIR keeps `dynamic` wherever the source has no annotation: a method looked
-//! up on an instance, the result of `core.math.sqrt`, the join of a `switch`.
+//! up on an instance, the result of `core.math.pow`, the join of a `switch`.
 //! Most of those have one possible type. This pass finds it, so the backend
 //! can keep the value in registers, and names the first construct that has
 //! none. A function either compiles whole or stays with the interpreter; no
@@ -764,11 +764,7 @@ fn join(a: &Kind, b: &Kind) -> Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intrinsic {
     /// A machine instruction.
-    Sqrt,
-    Floor,
-    Ceil,
     Trunc,
-    Abs,
     /// The software implementation `core` uses, by symbol stem.
     Unary(&'static str),
     Binary(&'static str),
@@ -778,14 +774,7 @@ pub enum Intrinsic {
 pub fn intrinsic(path: &str) -> Option<Intrinsic> {
     use Intrinsic::*;
     Some(match path {
-        "math.sqrt" => Sqrt,
-        "math.floor" => Floor,
-        "math.ceil" => Ceil,
         "math.trunc" => Trunc,
-        "math.abs" => Abs,
-        "math.sin" => Unary("sin"),
-        "math.cos" => Unary("cos"),
-        "math.tan" => Unary("tan"),
         "math.asin" => Unary("asin"),
         "math.acos" => Unary("acos"),
         "math.atan" => Unary("atan"),
@@ -795,8 +784,6 @@ pub fn intrinsic(path: &str) -> Option<Intrinsic> {
         "math.log2" => Unary("log2"),
         "math.log10" => Unary("log10"),
         "math.cbrt" => Unary("cbrt"),
-        "math.round" => Unary("round"),
-        "math.atan2" => Binary("atan2"),
         "math.pow" => Binary("pow"),
         "math.hypot" => Binary("hypot"),
         "random.bits" => RandomBits,
@@ -2108,7 +2095,6 @@ impl Shared<'_> {
         // They calculate in 64 bits and take every number, as the library does.
         let float = |t: Option<Ty>| t.filter(|t| t.number()).map(|_| Ty::F64);
         let result = match (intrinsic(path), args.len()) {
-            (Some(Intrinsic::Abs), 1) => arg(0).filter(|t| t.number()),
             (Some(Intrinsic::Binary(_)), 2) => float(arg(0)).and(float(arg(1))),
             (Some(Intrinsic::RandomBits), 2) if [arg(0), arg(1)] == [Some(Ty::Int); 2] => {
                 Some(Ty::Int)

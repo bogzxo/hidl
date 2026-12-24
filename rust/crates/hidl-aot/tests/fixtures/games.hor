@@ -28,17 +28,17 @@ func wide(which: int, x: f64): f64 {
 }
 func whole(x: int, y: int, z: int): list<int> =>
   [abs(x), min(x, y), max(x, y), clamp(x, y, z)];
-func rounded(x: int): list<f32> => [sqrt(x), floor(x), round(x), lerp(x, 1, 2)];
+func rounded(x: int): list<f64> => [sqrt(x), floor(x), round(x), lerp(x, 1, 2)];
 func angles(a: float): list<float> {
   let turn = a * 1deg;
   [sin(turn), cos(turn), tan(turn), sin(clamp(turn, 0deg, 90deg)), sin(abs(turn))]
 }
 func turned(x: int): list<f64> => [sin(x), cos(x), atan2(x, 2)];
 func two(x: f32, y: f32): list<f32> => [min(x, y), max(x, y), atan2(x, y), min(max(x, 0.0), y)];
-func both(x: f64, y: f32): list<f32> => [min(x, y), max(y, x), atan2(x, y), lerp(y, x, 0.25)];
+func both(x: f64, y: f32): list<f64> => [min(x, y), max(y, x), atan2(x, y), lerp(y, x, 0.25)];
 func three(x: f32, y: f32, z: f32): list<f32> =>
   [clamp(x, y, z), lerp(x, y, z), move_toward(x, y, z)];
-func mixed(x: f64, y: f64, z: f64): list<f32> =>
+func mixed(x: f64, y: f64, z: f64): list<f64> =>
   [clamp(x, y, z), lerp(x, y, z), move_toward(x, y, z)];
 func loose(x: dynamic): dynamic => max(x, 2) + abs(x);
 func handed(x: f32): dynamic { let f: dynamic = sqrt; f(x) }

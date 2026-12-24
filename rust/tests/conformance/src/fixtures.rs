@@ -112,7 +112,7 @@ pub(crate) fn cases(files: &Inputs) -> Vec<Case<'_>> {
         };
         assert!(
             code.starts_with(letter)
-                || matches!(code, "C003" | "C004" | "C005") && phase == "check",
+                || matches!(code, "C003" | "C004" | "C005" | "P007") && phase == "check",
             "{id}"
         );
         assert_eq!(phase == "pass", location == "-", "{id}");

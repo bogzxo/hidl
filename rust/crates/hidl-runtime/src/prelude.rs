@@ -6,8 +6,8 @@
 //! code calculates them itself. They depend on nothing but their operands, and a
 //! recording leaves them out.
 //!
-//! Operands of any width go through 64 bits. The result is an `f32`, which is what
-//! positions and speeds are; integers stay integers where that is exact.
+//! The result has the type of the operands, as with an operator: an `f32` among them
+//! makes it one, integers stay integers where that is exact, and all else is a `float`.
 use crate::{
     Value,
     bindings::{Bindings, Error, Export, Kind, Result},
@@ -95,8 +95,8 @@ impl Math {
         let whole = args.iter().all(|&a| a == Width::Int);
         (args.len() == count).then_some(match self {
             Abs | Min | Max | Clamp if whole => Width::Int,
-            Sin | Cos | Tan | Atan2 if !args.contains(&Width::F32) => Width::F64,
-            _ => Width::F32,
+            _ if args.contains(&Width::F32) => Width::F32,
+            _ => Width::F64,
         })
     }
 
@@ -173,7 +173,10 @@ impl Math {
             Atan2 => return Value::F64(canonical_f64(libm::atan2(a, b))),
             _ => self.exact(a, b, c),
         };
-        Value::F32(canonical_f32(out as f32))
+        match narrow {
+            true => Value::F32(canonical_f32(out as f32)),
+            false => Value::F64(canonical_f64(out)),
+        }
     }
     /// What gives the same on every processor without `libm`.
     fn exact(self, a: f64, b: f64, c: f64) -> f64 {

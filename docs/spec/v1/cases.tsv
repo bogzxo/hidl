@@ -104,12 +104,18 @@ evaluation.md	Numbers	late_value	script	trap	V002	any.small(half)	entry=init|exp
 evaluation.md	Numbers	late_field	script	pass	-	-	small=f32:16777216.0|wide=float:3.0|sum=f32:0.75	class Gauge { var small: f32 = 0.0; var wide: float = 0.0; var rows: list<f32> = [0.5]; } let gauge = Gauge(); let any: dynamic = gauge; func fill(): f32 { any.small = 16777217; any.wide = 3; let rows: dynamic = gauge.rows; rows.push(-1); rows[0] = 1.75; gauge.rows[0] + gauge.rows[1] } let sum = fill(); let small = gauge.small; let wide = gauge.wide;
 evaluation.md	Numbers	late_misfit	script	trap	V002	any.small = half;	entry=init|expected=f32|actual=float	class Gauge { var small: f32 = 0.0; } let any: dynamic = Gauge(); let half = 1.0 / 2.0; let done = true; func fill(): bool { any.small = half; true } let filled = fill();
 evaluation.md	Numbers	float_to_int	script	check	T010	x@61	says=Write `as int`	func whole(n: int): int => n; func f(x: float): int => whole(x);
-evaluation.md	Numbers	float_to_f32	script	check	T010	math.sin(x)	says=Write `as f32`	func f(x: f32) { let y: f32 = math.sin(x); }
+evaluation.md	Numbers	float_to_f32	script	check	T010	math.exp(x)	says=Write `as f32`	func f(x: f32) { let y: f32 = math.exp(x); }
 evaluation.md	Numbers	late_float_to_int	script	trap	V002	n@96	entry=init|expected=int|actual=float	func whole(n: int): int => n; func any(): dynamic => 2.5; let n: dynamic = any(); let x = whole(n);
-evaluation.md	Numbers	text_into_library	script	check	T010	"a"	says=Expected float, found text	let x = math.sin("a");
-evaluation.md	Numbers	too_many_for_library	script	check	T010	math.sin(1, 2)	says=another number of values	let x = math.sin(1, 2);
+evaluation.md	Numbers	text_into_library	script	check	T010	"a"	says=Expected float, found text	let x = math.exp("a");
+evaluation.md	Numbers	too_many_for_library	script	check	T010	math.exp(1, 2)	says=another number of values	let x = math.exp(1, 2);
 evaluation.md	Numbers	text_as_number	script	check	T010	"a"	says=Expected number, found text	let x = sqrt("a");
-evaluation.md	Numbers	float_as_index	script	check	T010	math.floor(x)	says=Write `as int`	func f(l: list<int>, x: float): int => l[math.floor(x)];
+evaluation.md	Numbers	float_as_index	script	check	T010	floor(x)	says=Write `as int`	func f(l: list<int>, x: float): int => l[floor(x)];
+evaluation.md	Numbers	math_keeps_type	script	pass	-	-	long=float:0.1|short=f32:0.5|whole=int:3|both=float:0.2|root=float:1.4142135623730951|written=f32:0.25	let x = 0.1; let y: f32 = 0.5; let n = 3; let long = max(x, 0.0); let short = min(y, 1); let whole = clamp(n, 0, 9); let z: float = 0.2; let both = min(y, z); let root = sqrt(2); let written = lerp(0.0, y, 0.5);
+evaluation.md	Numbers	math_of_both_floats	script	pass	-	-	most=float:0.1|held=float:0.1|part=float:0.30000000000000004	func larger(x: f64, y: f32): float => max(y, x); func within(x: f64, y: f32): float => clamp(x, y, 0.1); func between(x: f32, y: f64): float => lerp(x, y, 1.0); let most = larger(0.1, 0.0); let held = within(5.0, 0.0); let part = between(1.0, 0.1 + 0.2);
+evaluation.md	Numbers	pi	script	pass	-	-	turn=float:6.283185307179586|short=f32:3.1415927|half=float:1.0|own=int:3	let turn = 2 * pi; let short: f32 = pi; let half = sin(pi / 2); func inside(): int { let pi = 3; pi } let own = inside();
+evaluation.md	Numbers	pi_in_math	script	check	P007	math.pi	says=Write `pi`, without	let x = math.pi;
+evaluation.md	Numbers	sine_in_math	script	check	P007	math.sin	says=Write `sin(…)`, without	let x = math.sin(1.0);
+evaluation.md	Numbers	asin_alone	script	resolve	R001	asin	says=Unknown name 'asin'|suggest=math.asin	let x = asin(1.0);
 evaluation.md	Numbers	late_into_float	script	pass	-	-	whole=float:2.0|late=float:2.0|short=float:0.25|last=float:4.0	func half(x: float): float => x * 0.5; let n = 4; let raw: dynamic = 4; let small: f32 = 0.5; let any: dynamic = half; let whole = half(n); let late = half(raw); let short = any(small); let kept: list<float> = [n, raw]; let last = kept[1];
 evaluation.md	Operators and values	paths	script	pass	-	-	sum([1,4,5,8])=int:9|keys=sequence:b,a	@
 evaluation.md	Operators and values	pipeline	script	pass	-	-	labels.length=int:2|labels[0].caption=text:[A]|labels[1].caption=text:[B]	@

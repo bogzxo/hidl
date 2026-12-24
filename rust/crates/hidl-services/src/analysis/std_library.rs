@@ -8,9 +8,6 @@ use std::sync::OnceLock;
 
 /// What functions do that the library itself says nothing about.
 const TEXTS: &[(&str, &str)] = &[
-    ("math.sin", "The sine of an angle in radians."),
-    ("math.cos", "The cosine of an angle in radians."),
-    ("math.tan", "The tangent of an angle in radians."),
     (
         "math.asin",
         "The angle in radians that has this sine. Takes -1 to 1.",
@@ -25,27 +22,8 @@ const TEXTS: &[(&str, &str)] = &[
     ("math.log", "The natural logarithm."),
     ("math.log2", "The logarithm to the base 2."),
     ("math.log10", "The logarithm to the base 10."),
-    ("math.sqrt", "The square root."),
     ("math.cbrt", "The cube root."),
-    ("math.floor", "The whole number below."),
-    ("math.ceil", "The whole number above."),
-    (
-        "math.round",
-        "The nearest whole number. A half goes away from zero.",
-    ),
     ("math.trunc", "The number without what is behind its point."),
-    (
-        "math.abs",
-        "The number without its sign. An `int` stays an `int`.",
-    ),
-    (
-        "math.pick",
-        "One item of the list by chance. An empty list is an error.",
-    ),
-    (
-        "math.atan2",
-        "The angle in radians of the direction `(x, y)`. The first argument is Y.",
-    ),
     ("math.pow", "The first number to the power of the second."),
     (
         "math.hypot",
@@ -454,7 +432,10 @@ mod tests {
             }
             page += &format!("| `{core}{name}({params})` | {} | {doc} |\n", entry.result);
         }
-        page += "\n## Numbers, vectors and rotations\n\nThese need no module either.\n\n\
+        page += "\n## Numbers, vectors and rotations\n\nThese need no module either. What these give for a `number` has the type that \
+                 adding the numbers would give, so a `float` stays one and an `f32` too. Whole numbers stay whole in \
+                 `abs`, `min`, `max` and `clamp`, and the others make a `float` of them. A unit is kept, as in \
+                 `max(10deg, turn)`.\n\n\
                  | Call | Gives | What it does |\n| --- | --- | --- |\n";
         for [name, params, gives, doc] in crate::analysis::receiver::globals() {
             // An example has no room in a cell.

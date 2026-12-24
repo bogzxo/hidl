@@ -66,7 +66,7 @@ assert_eq!(vm.call(main, &[]), Ok(Value::Text("A/SS".into())));
   components, swizzles, equal-width addition or subtraction and right-hand
   scalar multiplication or division. `len` and `typeof` use `core.value`.
   The `math` alias names `core.math`. Integer abs wraps at the minimum.
-  `math.pick(list)` advances a deterministic heap stream. The host may
+  `random.pick(list)` advances a deterministic heap stream. The host may
   call `Heap::seed_random`. Snapshots preserve this stream as VM state.
 
 ## Cargo features

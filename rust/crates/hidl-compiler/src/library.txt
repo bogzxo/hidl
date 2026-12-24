@@ -140,27 +140,17 @@ map.keys(map) list
 map.values(map) list
 map.with(map, text, dynamic) map
 map.without(map, text) map
-math.abs(number) number
 math.acos(float) float
 math.asin(float) float
 math.atan(float) float
-math.atan2(float, float) float
 math.cbrt(float) float
-math.ceil(float) float
-math.cos(float) float
 math.exp(float) float
 math.exp2(float) float
-math.floor(float) float
 math.hypot(float, float) float
 math.log(float) float
 math.log10(float) float
 math.log2(float) float
-math.pick(list) dynamic
 math.pow(float, float) float
-math.round(float) float
-math.sin(float) float
-math.sqrt(float) float
-math.tan(float) float
 math.trunc(float) float
 net.resolve(text) list<text>
 net.tcp_close(TcpStream) unit

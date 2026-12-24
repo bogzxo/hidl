@@ -105,11 +105,11 @@ behaviour Walker(a: int = 1, b: int = 2, c: int = 3) {
     }
 
     // Functions of the host.
-    func host(x: f32): f32 { this.hits += 1; let y = clamp(x, 0.0, 1.0); this.hits += 1; y + sqrt(4.0) }
+    func host(x: f32): f32 { this.hits += 1; let y = clamp(x, 0.0, 1.0); this.hits += 1; y + sqrt(y) }
     func host_fails(x: f32): f32 { this.hits += 1; let y: f32 = sqrt(x); this.hits += 1; y }
     func host_lies(n: int): f32 {
         var sum: f32 = 0.0;
-        for (i in 0..n) { this.hits += 1; let y: f32 = sqrt(i == 5 ? -2.0 : 4.0); sum += y; }
+        for (i in 0..n) { this.hits += 1; let y: f32 = sqrt(i == 5 ? -2.0 : 4.0) as f32; sum += y; }
         sum
     }
     func host_changes(): int {

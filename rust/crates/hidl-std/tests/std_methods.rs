@@ -75,7 +75,7 @@ fn modules_have_short_and_qualified_names() {
             std.path.stem("a.txt"),
             path.stem("b.txt"),
             core.path.stem("c.txt"),
-            std.math.sqrt(4.0) == math.sqrt(4.0),
+            std.math.exp(4.0) == math.exp(4.0),
         ]);
         func output() {
             print("a");

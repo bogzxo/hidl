@@ -19,7 +19,7 @@ pub(crate) struct Signature {
     /// It takes any number of further values.
     pub open: bool,
 }
-/// The function with this name without `core.`, such as `math.sin`.
+/// The function with this name without `core.`, such as `math.pow`.
 pub(crate) fn signature(path: &str) -> Option<Signature> {
     let of = |line: &'static str| line.strip_prefix(path)?.strip_prefix('(');
     let (params, result) = FUNCTIONS.lines().find_map(of)?.rsplit_once(") ")?;
@@ -94,20 +94,22 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
             continue;
         }
         let module = of.trim_end_matches('.');
-        let message = if module == "math" && name.eq_ignore_ascii_case("pi") {
-            "There is no name for pi. Write `3.14159265`, or an angle as `180deg`".into()
-        } else if module.is_empty() {
+        let message = if module.is_empty() {
             format!("The library has no '{name}'")
         } else {
             format!("`{module}` has no function '{name}'")
         };
-        if module == "math" && name == "random" {
-            found.push(Site { file, span: node.span }.error("R001", RANDOM));
+        if module == "math" && matches!(name, "random" | "pick") {
+            let message = if name == "pick" { "Write `random.pick(items)`" } else { RANDOM };
+            found.push(Site { file, span: node.span }.error("R001", message));
             continue;
         }
         // `clamp`, `min` and the like need no module.
-        if module == "math" && crate::walk::BUILTINS.contains(&name) {
-            let message = format!("Write `{name}(…)`, without `math.`");
+        if module == "math" && crate::walk::BUILTINS.contains(&&*name.to_ascii_lowercase()) {
+            let message = match name.to_ascii_lowercase().as_str() {
+                "pi" => "Write `pi`, without `math.`".into(),
+                name => format!("Write `{name}(…)`, without `math.`"),
+            };
             found.push(Site { file, span: node.span }.error("P007", message));
             continue;
         }

@@ -39,7 +39,7 @@ fn profile_rows() {
             ("arrays", s("[4,3,2]")),
             ("data", s(r#"new {z:1,a:["🐾",null]}"#)),
             ("seed", V::Int(0xe220a8397b1dcdafu64 as i64)),
-            ("root", V::F64(f64::from_bits(0x3ff6a09e667f3bcd))),
+            ("root", V::F64(f64::from_bits(0x3ff428a2f98d728b))),
             ("shadow", V::Int(7)),
         ] {
             let actual = call(&mut v, name, &[]);
@@ -180,7 +180,7 @@ fn core_is_sealed_and_survives_collection() {
         panic!()
     };
     assert_eq!(
-        v.heap_mut().set_field(h, "sin", V::Null),
+        v.heap_mut().set_field(h, "exp", V::Null),
         Err(Trap::ReadOnlyRecord)
     );
     v.heap_mut().set_gc_interval(std::num::NonZeroU64::MIN);
@@ -189,7 +189,7 @@ fn core_is_sealed_and_survives_collection() {
 }
 #[test]
 fn explicit_installation_contract() {
-    let src = "func run()=>core.math.sin(1.0);";
+    let src = "func run()=>core.math.exp(1.0);";
     let p = try_compile(
         &[Module {
             path: "core.hor",
@@ -210,7 +210,7 @@ fn explicit_installation_contract() {
         install(&mut v, Capabilities::default()),
         Err(Error::Heap(Trap::HeapLimit))
     );
-    assert!(v.bindings.lookup("core.math.sin").is_none());
+    assert!(v.bindings.lookup("core.math.exp").is_none());
     assert_eq!(call(&mut v, "run", &[]), Err(Trap::Fault));
 }
 #[test]
@@ -219,7 +219,7 @@ fn range_arity_and_type_failures() {
         "core.text.slice(\"a\",0,2)",
         "core.format.render(\"{}\",[])",
         "core.text.split(\"bad\",\"\")",
-        "core.json.stringify(core.math.sqrt(-1.0))",
+        "core.json.stringify(core.math.log(-1.0))",
     ] {
         let mut v = vm(&format!("func run()=>{expr};"), Profile::Debug);
         assert_eq!(call(&mut v, "run", &[]), Err(Trap::Fault), "{expr}");
