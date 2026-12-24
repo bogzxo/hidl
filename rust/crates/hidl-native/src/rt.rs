@@ -16,6 +16,8 @@
 //! The host can write any value into a list a script typed, so compiled code
 //! compares the tag of every element it touches and never trusts the type.
 
+mod ahead;
+pub use ahead::fetch;
 mod hooks;
 
 use crate::getters::{Getter, getter};
@@ -1069,6 +1071,8 @@ pub struct NativeCode {
     entries: Vec<Option<(Entry, Signature)>>,
     /// The functions among them that a call need not enter.
     getters: Vec<Option<Getter>>,
+    /// By function, the routes that lead away from the instance of a hook.
+    trails: Vec<Box<[u32]>>,
     sites: BTreeMap<FnId, Vec<FaultSite>>,
     uses_core: bool,
     counts: bool,
@@ -1138,6 +1142,7 @@ impl NativeCode {
         });
         Self {
             getters: getters.collect(),
+            trails: ahead::trails(program.mir(), &layouts),
             layouts,
             entries,
             sites: tables.sites,

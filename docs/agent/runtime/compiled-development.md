@@ -391,6 +391,12 @@ leads from an instance to its function and its captured values is noted once
 that a script changes. The rows are made again when the code, the timeline or a
 captured value changed, the last by a debugger or a host.
 
+A small hook mostly waits for memory: from the instance to its world, to `me`
+and to a component, each of which says where the next one is. A row also notes
+where all of that lies (`rt/ahead.rs`), and the loop has the processor fetch it
+two instances ahead. These addresses are hints that nothing is read through, so
+one that is no longer right does no harm.
+
 It ends early with a call that waits or fails, and the host goes on behind it.
 An instance that cannot be noted, that has no code or for which the budget may
 not be enough gets the call it always got. With counters or a debugger every

@@ -18,6 +18,9 @@ pub struct HookRow {
     pub function: u32,
     /// The first of its words in [`HookRows::words`].
     pub words: u32,
+    /// The first of those in [`HookRows::words`] that say what memory the hook
+    /// will read.
+    pub ahead: u32,
 }
 /// When rows were made. They say nothing about any other time.
 #[doc(hidden)]

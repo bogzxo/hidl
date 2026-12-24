@@ -1153,6 +1153,12 @@ impl Heap {
     pub fn write_count(&mut self) -> *mut u64 {
         &raw mut self.writes
     }
+    /// Where an object keeps the number of the last write to it. Its tag is
+    /// beside it.
+    #[doc(hidden)]
+    pub fn write_mark(&self, obj: Handle<Object>) -> Option<&u64> {
+        Some(&self.object(obj).ok()?.4)
+    }
     /// Compiled code changes a field of a watched object, see [`Self::watch`].
     #[doc(hidden)]
     pub fn touch_slot(&mut self, slot: u32) {
