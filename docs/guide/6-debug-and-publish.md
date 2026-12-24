@@ -110,6 +110,11 @@ In Hex open the scene and press **Publish…**. You choose the systems and get a
 folder for each, with the game, its files and nothing of Hex. Scripts are turned
 into machine code on the way.
 
+What your players [save](4-game-2d.md#a-menu-and-a-second-level) lies in a folder
+that is named after the game and you, such as `Coin Run (Ann Lee)`. Before you give
+a published game another name, write the folder down in `project.hor`, or everybody
+begins anew: `save_folder: "Coin Run (Ann Lee)"`.
+
 A program without a scene becomes one file:
 
 ```

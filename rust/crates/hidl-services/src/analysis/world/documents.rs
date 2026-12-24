@@ -169,6 +169,12 @@ const PROJECT: &[Key] = &[
         "[]",
         "Files that are published although no script or scene names them.",
     ),
+    ("authors", "\"\"", "Who made it."),
+    (
+        "save_folder",
+        "\"\"",
+        "The folder that keeps what players have reached. Without it `name` and `authors` decide, so set it before one of them changes.",
+    ),
     ("uses", "[]", "What the program does outside of itself."),
     (
         "rust_plugins",
@@ -176,11 +182,6 @@ const PROJECT: &[Key] = &[
         "Parts of the project that are written in Rust.",
     ),
     // What Hex writes for its own window.
-    (
-        "authors",
-        "\"\"",
-        "Only the project window of Hex reads it. Who made it.",
-    ),
     (
         "icon",
         "\"\"",

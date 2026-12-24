@@ -35,6 +35,8 @@ project {
 | `rust_plugins` | The plugins written in Rust that it loads |
 | `layers`, `tags`, `actions` | The names a [game](games.md) has for them |
 | `keep` | Files a game is published with although nothing names them |
+| `authors` | Who made it, a text |
+| `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
 
 `name`, `namespace` and `version` have to be there. The file is only read, so
 nothing in it can be worked out, and a function in it is an error. A few more

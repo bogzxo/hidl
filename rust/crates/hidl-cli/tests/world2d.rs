@@ -282,3 +282,27 @@ fn every_mistake_about_a_type_is_said() {
     let (code, text) = check("types", "let a: int = \"a\"; let b: text = 5; let c: int = a; let d: bool = b; } on ready { let e: int = 1.5;");
     assert_eq!((code, text.matches(": error[T0").count()), (1, 4), "{text}");
 }
+
+#[test]
+fn the_folder_for_saves_is_one_that_every_system_takes() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_save_folder");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("main.hor"), "namespace A;\nfunc main(args: list<text>): int { return 0; }").unwrap();
+    for (folder, right) in [
+        ("\"Coin Run (Ann Lee)\"", true),
+        ("\"münzen.2\"", true),
+        ("\"\"", false),
+        ("\"a/b\"", false),
+        ("\"..\"", false),
+        ("\"Con.old\"", false),
+        ("\"lpt1\"", false),
+        ("coins", false),
+        ("[\"a\"]", false),
+    ] {
+        let manifest = format!("project {{ name: \"A\", namespace: A, version: 1.0.0, save_folder: {folder} }}");
+        fs::write(root.join("project.hor"), manifest).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&root).args(["check", "."]).output().unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!((output.status.success(), said.contains("Expected the name of one folder")), (right, !right), "{folder} {said}");
+    }
+}

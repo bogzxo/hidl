@@ -345,9 +345,13 @@ none.
 - **It is written** after the tick, while the game goes on, and at most once a
   second. When the game ends, it waits for that, within the second of `on quit`.
   An old save stays whole until the new one is.
-- **Where:** in the folder of the user, under `name` and `authors` of `project.hor`,
-  so another version of the game finds it. Another name is another game. In a web
-  page it is the storage of the browser. A game that Hex starts has its own.
+- **Where:** in the folder of the user, in one that is named after `name` and
+  `authors` of `project.hor`, such as `Coin Run (Ann Lee)`, so another version of the
+  game finds it. In a web page it is the storage of the browser. A game that Hex
+  starts has its own.
+- **Before a game or its maker gets another name,** say in `project.hor` where its
+  players have their progress, with `save_folder: "Coin Run (Ann Lee)"`. Without it
+  they begin anew. Without `authors` the folder is `Coin Run (game)`.
 - **If it goes wrong,** the game goes on and the console says so. A damaged file is
   put aside under another name, and the game begins without it.
 - **Going back in time** gives what was saved then, and writes nothing.
