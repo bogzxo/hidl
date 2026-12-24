@@ -831,14 +831,19 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     .collect();
                 let out =
                     hidl_compiler::compile_report(&views, hidl_compiler::Profile::Dev, typing_mode);
-                if emit_diagnostics(res, &out.diagnostics, &flags, true)? {
+                let mut said = out.diagnostics;
+                for (number, file) in res.files.iter().enumerate() {
+                    let outside = hidl_compiler::world::check_ranges(&file.ast);
+                    said.extend(outside.into_iter().map(|finding| finding.diagnostic(number)));
+                }
+                if emit_diagnostics(res, &said, &flags, true)? {
                     return Ok(1);
                 }
                 let Some(program) = out.program else {
                     return Ok(1);
                 };
                 let launch = execute::link_program(res, root, mode, std::sync::Arc::new(program))?;
-                (launch, out.diagnostics)
+                (launch, said)
             } else {
                 let extra = collect_project_diagnostics(res, typing_mode, &allow_loose);
                 if emit_diagnostics(res, &extra, &flags, true)? {
