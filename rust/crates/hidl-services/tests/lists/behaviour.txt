@@ -627,6 +627,8 @@ in the body of it
   static  [Keyword]
   func on_contact  [Snippet]
   func on_finished  [Snippet]
+  func on_pressed  [Snippet]
+  func on_changed  [Snippet]
 
 expects { | }
   body  [Struct]  CharacterBody2D
