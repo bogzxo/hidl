@@ -95,6 +95,11 @@ impl<T> Slab<T> {
     pub fn entry(&self, i: usize) -> &Entry<T> {
         &self.pages[i / PAGE][i % PAGE]
     }
+    /// Whether a write to this row copies its page first, so that what is in it is somewhere else from then on.
+    #[inline]
+    pub fn is_shared(&self, i: usize) -> bool {
+        Rc::strong_count(&self.pages[i / PAGE]) != 1
+    }
     /// Visit each page once with its sharing identity and shallow size.
     /// The identity is only meaningful while the page is alive and is never
     /// exposed to scripts (I13).

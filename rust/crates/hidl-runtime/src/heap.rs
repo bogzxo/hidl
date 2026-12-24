@@ -1040,11 +1040,16 @@ impl Heap {
     }
 
     /// Have compiled code find a case of an enum or a record in the table of
-    /// [`Self::known_slots`] from now on. Neither changes.
+    /// [`Self::known_slots`] from now on. Neither changes. Nothing is noted while
+    /// a snapshot has the page as well: the next write to a row beside it copies
+    /// the page, and the slots noted would be gone with the snapshot.
     #[doc(hidden)]
     #[inline]
     pub fn learn_sealed(&self, obj: Handle<Object>, tag: u32, slots: *const (Text, Value)) {
-        self.known.learn(obj, tag, slots.cast_mut());
+        let row = self.state.table.lookup(Kind::Object, obj.key);
+        if row.is_ok_and(|row| !self.state.slabs.objects.is_shared(row)) {
+            self.known.learn(obj, tag, slots.cast_mut());
+        }
     }
     /// Empty that table, because the program and with it all tags are others.
     #[cfg(feature = "vm")]

@@ -87,3 +87,27 @@ impl KnownSlots {
             .get(slot as usize & self.entries.len().wrapping_sub(1))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Heap, Value};
+
+    /// A page both have is copied by the next write, and what was in it goes with the snapshot.
+    #[test]
+    fn a_page_that_a_snapshot_shares_is_not_known() {
+        let mut heap = Heap::with_limit(1 << 20).unwrap();
+        let [a, b] = [(); 2].map(|()| heap.alloc_object().unwrap());
+        for h in [a, b] {
+            heap.set_field(h, "x", Value::Int(1)).unwrap();
+        }
+        heap.seal_object(a, "Point", None).unwrap();
+        heap.known_slots();
+        let before = heap.snapshot();
+        let slots = heap.object(a).unwrap().slots().as_ptr();
+        heap.learn_sealed(a, 5, slots);
+        heap.set_field(b, "x", Value::Int(2)).unwrap();
+        drop(before);
+        let entry = heap.known.at(a.to_bits().0 as u32).unwrap().get();
+        assert!(entry.key == 0 || entry.slots.cast_const() == heap.object(a).unwrap().slots().as_ptr());
+    }
+}
