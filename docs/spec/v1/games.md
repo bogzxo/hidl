@@ -109,6 +109,8 @@ object of it.
   a fixed set of them, and another name is an error.
 - **`for prefabs.guest`** behind the head says where it is meant to be. Then the
   checker knows all that is on that entity. W001 tells you if it is nowhere.
+  `for scenes.cave` says the same of a scene, and its parameters are what
+  [`change_scene`](#from-scene-to-scene) can bring along.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
   Without it the entity isn't right (W002).
 
@@ -121,11 +123,12 @@ object of it.
 | `scene` | The entities at the top of the scene |
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
 | `input` | What the player presses, for the actions of the project |
-| `prefabs`, `assets`, `layers`, `tags`, `actions` | What the project has, by name |
+| `prefabs`, `scenes`, `assets`, `layers`, `tags`, `actions` | What the project has, by name |
 | `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
 
 Functions of a file and of classes have only what they are given. `me` and
-`nodes` exist in behaviours alone.
+`nodes` exist in behaviours alone. `spawn`, `destroy`, `change_scene`, `quit`,
+`save` and `load` can be called everywhere.
 
 `nodes.Ring` works if one entity below `me` has that name. If several have it,
 the error names the ways to them, such as `me.Hand.Ring`, and this is the way to
@@ -227,9 +230,16 @@ everything in it still works. A script may hold an entity that is gone. Its
 `enabled` is `false` then, and setting something there does nothing.
 
 **`quit()`** ends the game. The tick runs to its end first, and what was printed
-is there. It is the same as closing the window: no `on destroy` runs. In Hex the
-running game stops, and a game in a web page shows its last page. When somebody
-goes back in time over that tick, nothing ends.
+is there. It is the same as closing the window: `on quit` runs, and no
+`on destroy`. In Hex the running game stops, and a game in a web page shows its
+last page. When somebody goes back in time over that tick, nothing ends.
+
+**`on quit`** is the last thing a behaviour does before the game ends, whether by
+`quit()`, by a closed window or by Stop in Hex. It runs on everything that is
+switched on, in the order of the scene. All of them together have one second.
+Whoever takes longer is stopped, and an `await` ends the function. A web page
+that is closed gives less time or none, so save where something is reached, and
+not only here.
 
 **Waiting.** Every function of a behaviour may `await`, and only this function
 waits. If `on fixed_tick` waits, the next tick begins another one all the same.
@@ -237,6 +247,138 @@ A function that waits ends when its entity is destroyed. If the entity is only
 switched off, it goes on.
 
 **When a script fails**, see [there](#when-a-script-fails).
+
+## From scene to scene
+
+**`change_scene(scenes.cave)`** goes to another scene of the project. A name that
+no scene has is an error before the game runs (T019).
+
+- **The tick runs to its end first.** Of several calls in a tick the last one
+  counts, and `quit()` counts more than any of them. Then `on disable` and
+  `on destroy` run for all entities, and everything of the scene ends: what
+  waits, tasks, sounds and the physics.
+- **The new scene begins** as the first one did, with new entities and `on ready`.
+  To go to the scene one is in is to start it again.
+- **A file belongs to the game, a behaviour to the scene.** What a file has
+  outside of a behaviour stays: its variables, and also the numbers by chance.
+  This is the place for the score and for settings. An entity of the old scene in
+  such a variable is gone, and its `enabled` is `false`.
+- **The old picture stays** until the new scene is whole. If it can't be read, the
+  console says why, and the old scene goes on.
+- **`fade: 500ms`** is how long the picture takes to change. `fade: 0s` is at once.
+  Without it the player takes a short one.
+- **Values can go along.** Whatever else has a name in the call, as in
+  `change_scene(scenes.cave, door: "west")`, is a parameter of a behaviour that is
+  written `for scenes.cave`. Names and types are checked as in a call (T010).
+  Without them, also when the game starts with this scene, the parameters have
+  what the scene or the default says.
+- **A scene is a value.** `let levels = [scenes.first, scenes.second];` is a list
+  of them, for `change_scene(levels[i])`. Then nobody knows which one it is, and
+  no values can go along.
+
+A game that is published has every scene that a script names and the first one.
+
+```hor file=scenes/cave.scene.hor
+scene 2d
+entity Cave { Cave cave {} }
+```
+
+```hor file=scenes/Main.scene.hor
+scene 2d
+entity House { House house {} }
+```
+
+```hor file=scripts/House.hor
+namespace Rules;
+
+public var gold = 0;
+
+behaviour House() {
+    on ready {
+        println($"home with {gold} gold");
+        if gold > 0 {
+            quit();
+            return;
+        }
+        change_scene(scenes.cave, door: "west");
+        println("the tick goes on");
+        await 1fr;
+        println("this never comes");
+    }
+    on destroy { println("the house is gone"); }
+    on quit { println("good night"); }
+}
+
+behaviour Cave(door: text = "middle", deep: int = 1) for scenes.cave {
+    on ready {
+        println($"cave {this.deep}, by the {this.door} door");
+        gold += 5;
+        change_scene(scenes.Main, fade: 0s);
+    }
+}
+```
+```text
+home with 0 gold
+the tick goes on
+the house is gone
+cave 1, by the west door
+home with 5 gold
+good night
+```
+
+## What a game keeps
+
+**`save("progress", value)`** keeps a value under a name, also for the next time
+the game is played. **`load("progress")`** gives it back, or `null` if there is
+none.
+
+- **What can be kept** is a number, a text, a `bool`, a time or another measure, a
+  vector, and lists, maps and structs of them. An entity, a part of one, a
+  function, a task and an object of a class can't (T010, or a fault where nobody
+  knew the type).
+- **The type it goes to** says what `load` gives, as with `json.parse`. `null` has to
+  be allowed for, with `Progress?` or with `?? Progress { }` behind it. A field
+  that a struct got later has its default value. Data that doesn't fit the type
+  is `null` too. Without a type a vector is a list and a struct an object.
+- **`load` knows at once** what `save` was given, and it works in a variable of a
+  file as well. `save("progress", null)` takes the name away.
+- **It is written** after the tick, while the game goes on, and at most once a
+  second. When the game ends, it waits for that, within the second of `on quit`.
+  An old save stays whole until the new one is.
+- **Where:** in the folder of the user, under `name` and `authors` of `project.hor`,
+  so another version of the game finds it. Another name is another game. In a web
+  page it is the storage of the browser. A game that Hex starts has its own.
+- **If it goes wrong,** the game goes on and the console says so. A damaged file is
+  put aside under another name, and the game begins without it.
+- **Going back in time** gives what was saved then, and writes nothing.
+
+```hor file=scenes/Main.scene.hor
+scene 2d
+entity Book { Book book {} }
+```
+
+```hor file=scripts/Book.hor
+namespace Rules;
+
+struct Progress { level: int = 1, found: list<text> = [] }
+
+behaviour Book() {
+    on ready {
+        let progress: Progress = load("progress") ?? Progress { };
+        println(progress.level);
+        save("progress", progress with { level: 2, found: ["rope"] });
+        let now: Progress? = load("progress");
+        println(now?.found);
+        save("progress", null);
+        println(load("progress"));
+    }
+}
+```
+```text
+1
+["rope"]
+null
+```
 
 ## Numbers by chance
 

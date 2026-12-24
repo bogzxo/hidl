@@ -80,6 +80,9 @@ dear
   Without the type it is maps and lists. A duration in it is `"250ms"`, never a bare number.
 - `text?` may be null, `text` never. `?.` and `??` deal with it.
 - In a game names that are known have no quotes: tags, layers, actions, the values of a field.
+- `change_scene(scenes.cave, door: "west")` goes to another scene and gives a value to its `behaviour Cave(door: text = "start") for scenes.cave`.
+  A variable of a file outlives the scene, one of a behaviour doesn't. `save("best", best)` and
+  `let best: int = load("best") ?? 0;` keep a value for the next time, and `on quit { … }` runs before the game ends.
 - An old or foreign form gets P007, and the message has the right one. Do what it says:
 
 ```hor wrong

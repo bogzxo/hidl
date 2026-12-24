@@ -595,6 +595,7 @@ impl Analysis {
                         Some(
                             "me" | "nodes"
                                 | "scene"
+                                | "scenes"
                                 | "world"
                                 | "assets"
                                 | "prefabs"
