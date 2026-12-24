@@ -737,6 +737,24 @@ Puts the feet of the animated model beside it on the ground that is there: each 
 | `tilt` | float | `1` | How much a foot is laid on a slope, from 0 to 1. |
 | `layer` | layers | `all` | The layers of the colliders it stands on. |
 
+### `Ragdoll3D`
+
+Lets the model beside it go limp and fall, with the bones it has. It goes on from the pose and the speed of the `Animator3D`. A `CharacterBody3D` on it or above it goes along on the ground.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `limp` | bool | `false` | Whether it falls or lies. Off, the animation takes over again from the way it lies. |
+| `fade` | float | `0.4` | Seconds in which the animation takes over. |
+| `mass` | float | `70` | Kilograms of all of it. |
+| `muscles` | float | `0` | How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff. |
+| `friction` | float | `0.6` | How much it holds on to what it lies on. 0 slides like on ice. |
+| `layer` | layers | `[1]` | The layers its parts are on while it is limp. |
+| `mask` | layers | `all` | The layers its parts touch. |
+| `still` | bool | | Only to read. Whether it is limp and has been lying still for a moment. |
+| `face_up` | bool | | Only to read. Whether it is limp with its front to the sky, for the animation with which it gets up. |
+| `push(impulse: vec3, at?: vec3)` |  | | Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. It counts only while it is limp. |
+
 ### `BoneAttachment3D`
 
 Lets its entity follow a bone of the model on an entity above it, as a hat follows the head.

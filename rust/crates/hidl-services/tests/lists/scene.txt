@@ -119,6 +119,7 @@ an entity in 3d
   OmniLight3D  [Struct]  component
   ParticleEmitter3D  [Struct]  component
   PrototypeBlock3D  [Struct]  component
+  Ragdoll3D  [Struct]  component
   ReflectionProbe3D  [Struct]  component
   RigidBody3D  [Struct]  component
   SpotLight3D  [Struct]  component

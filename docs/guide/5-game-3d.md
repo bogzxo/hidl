@@ -561,6 +561,68 @@ behaviour Guard(sees: f32 = 5) for prefabs.guard {
 - `look_at` turns a head, `reach` puts a hand somewhere, and `play_on` plays an animation on a part of the body, such as
   a wave with one arm while walking.
 
+## Somebody who falls
+
+With a `Ragdoll3D` beside its animator a model goes limp when a script says so. Its bones become bodies that hang
+together and fall over whatever is there, from the pose and at the speed they have:
+
+```hor part=prefabs/thief.prefab.hor
+prefab 3d
+entity Thief {
+    at: (0, 0, 0),
+    CharacterBody3D body {},
+    Collider3D hull {
+        shape: capsule,
+        radius: 0.35,
+        height: 1.8,
+        offset: (0, 0.9, 0),
+    },
+    Thief thief {},
+    entity Model {
+        NaniteMesh3D mesh {
+            asset: "models/thief.glb",
+        },
+        Animator3D animator {
+            clip: "Idle",
+        },
+        Ragdoll3D ragdoll {},
+    },
+}
+```
+
+```hor part=scripts/Thief.hor
+namespace Lamps;
+
+/// Falls when it is hit, lies there for a while and gets up again.
+behaviour Thief(rests: f32 = 2) for prefabs.thief {
+    var lies: f32 = 0;
+
+    func hit(impulse: vec3, place: vec3) {
+        let ragdoll = nodes.Model.ragdoll;
+        ragdoll.limp = true;
+        ragdoll.push(impulse, place);
+        this.lies = 0;
+    }
+
+    on fixed_tick(dt) {
+        let ragdoll = nodes.Model.ragdoll;
+        if !ragdoll.still { return; }
+        this.lies += dt;
+        if this.lies > this.rests {
+            nodes.Model.animator.play(ragdoll.face_up ? "GetUpFromBack" : "GetUpFromFront");
+            ragdoll.limp = false;
+        }
+    }
+}
+```
+
+- The bones are found by the names that Mixamo, Blender and most other tools give them. Knees and elbows bend one way
+  only, and hair, fingers and clothes go with what they hang on.
+- The character of a limp figure doesn't walk and stands in nobody's way. It goes along on the ground below, so it gets up
+  where it lies. A ray that hits a limp figure finds the entity with the `Ragdoll3D`.
+- When `limp` goes off, the animation takes over within `fade` seconds. `face_up` says from which side it gets up.
+- `muscles` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
+
 ## Pointing at things
 
 Without `input.capture_mouse(true)` the pointer is free, for a game that is played from above. A ray from the camera

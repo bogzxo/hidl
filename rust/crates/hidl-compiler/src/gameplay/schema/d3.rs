@@ -229,6 +229,28 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "Ragdoll3D",
+            doc: "Lets the model beside it go limp and fall, with the bones it has. It goes on from the pose and the speed of the `Animator3D`. A `CharacterBody3D` on it or above it goes along on the ground.",
+            members: &[
+                ENABLED,
+                field("limp", "bool", "false", "Whether it falls or lies. Off, the animation takes over again from the way it lies."),
+                field("fade", "float", "0.4", "Seconds in which the animation takes over."),
+                field("mass", "float", "70", "Kilograms of all of it."),
+                field("muscles", "float", "0", "How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff."),
+                field("friction", "float", "0.6", "How much it holds on to what it lies on. 0 slides like on ice."),
+                field("layer", "layers", "[1]", "The layers its parts are on while it is limp."),
+                field("mask", "layers", "all", "The layers its parts touch."),
+                read_only("still", "bool", "Whether it is limp and has been lying still for a moment."),
+                read_only("face_up", "bool", "Whether it is limp with its front to the sky, for the animation with which it gets up."),
+                method(
+                    "push",
+                    &[param("impulse", "vec3"), optional("at", "vec3")],
+                    "void",
+                    "Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. It counts only while it is limp.",
+                ),
+            ],
+        },
+        Component {
             name: "BoneAttachment3D",
             doc: "Lets its entity follow a bone of the model on an entity above it, as a hat follows the head.",
             members: &[
