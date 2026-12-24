@@ -328,6 +328,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("layout", "asset", "\"\"", "The layout, a file such as `layouts/hud.layout.hor`."),
                 field("order", "int", "0", "A higher one is drawn over a lower one."),
                 field("visible", "bool", "true", "Whether it is drawn."),
+                field("menu", "bool", "false", "Whether the arrows, Enter, Space and the gamepad are for it and not for the game while it is visible."),
             ],
         },
         Component {

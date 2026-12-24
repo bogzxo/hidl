@@ -457,6 +457,13 @@ stack hud {
   nothing: what it shows is still what the game says. A key or a mouse button that did
   something in a layout doesn't reach the actions until it is let go and pressed again.
   Tab chooses something in it. While nothing is chosen, the other keys are the game's.
+- **`menu: true`** at the `CanvasLayer` is for a menu. While it is visible, something in it
+  is always chosen, at first what comes first. The arrows, Enter, Space, and the arrows, the
+  left stick and `A` of a gamepad are for it and reach no action, whether they do something
+  in it or not. All other keys are still the game's while nothing in it wants them. With
+  several visible menus the one with the highest `order` has all this, no other layout gets a
+  key, and when it goes, the one below goes on with what was chosen there. The mouse works in
+  each of them.
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
 

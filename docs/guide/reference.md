@@ -499,6 +499,7 @@ A layout drawn over the game, such as a HUD.
 | `layout` | asset | `""` | The layout, a file such as `layouts/hud.layout.hor`. |
 | `order` | int | `0` | A higher one is drawn over a lower one. |
 | `visible` | bool | `true` | Whether it is drawn. |
+| `menu` | bool | `false` | Whether the arrows, Enter, Space and the gamepad are for it and not for the game while it is visible. |
 
 ### `Transform2D`
 

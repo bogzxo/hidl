@@ -595,7 +595,6 @@ behaviour Menu(won: bool = false) for scenes.Menu {
         this.news = $"{progress.coins} coins in {floor(progress.seconds)} seconds";
     }
     on fixed_tick(dt) {
-        if input.pressed(jump) { play(); }
         if input.pressed(forget) { this.start_over(); }
         if input.pressed(quit) { quit(); }
     }
@@ -670,7 +669,7 @@ stack menu {
     spacing: 12,
     label title { text: scene.Menu.menu.title, color: 0xffd24a, bold },
     label news { text: scene.Menu.menu.news },
-    button play { label: "Play (Space)", on_pressed: "play" },
+    button play { label: "Play", on_pressed: "play" },
     button forget { label: "Forget (Delete)", on_pressed: "forget" },
     button leave { label: "Leave (Escape)", on_pressed: "leave" },
 }
@@ -680,11 +679,16 @@ A slider, a switch or a list has `on_changed` in place of `on_pressed`. For it t
 calls `func on_changed(name, value)`, with the number, `true` or `false`, or the text that
 the part has now.
 
-Tab chooses the first button. From then on the arrows and Tab go from button to button,
-Space or Enter presses the one that is chosen, and Escape lets go of it. While nothing is
-chosen all keys but Tab are the game's, so a button over a level doesn't keep the arrows from
-the hero, and a click on one leaves nothing chosen. A key that did something in a layout isn't
-given to the actions as well: with `Forget` chosen, Space forgets and doesn't play. The same
+`menu: true` in the scene below makes it a menu. The first button is chosen from the start,
+the arrows go from button to button, and Space or Enter presses the one that is chosen. On a
+gamepad the arrows or the left stick and `A` do the same. As long as a menu is visible these
+keys are for it and not for the actions. With two of them the upper one has the keys, such as
+a question over the menu, and when it goes they are for the lower one again.
+
+Without `menu: true`, as in the level, the keys are the game's, so a button over it doesn't
+keep the arrows from the hero. Tab chooses the first button there. From then on the arrows
+and Tab go from button to button, and Escape lets go of it. A click on a button leaves nothing
+chosen. A key that did something in a layout isn't given to the actions as well, and the same
 goes for a click on a button and for what is typed into a field.
 
 ```hor file=scenes/Menu.scene.hor
@@ -699,6 +703,7 @@ entity Menu {
     },
     CanvasLayer page {
         layout: "layouts/menu.layout.hor",
+        menu: true,
     },
     Menu menu {},
 }
