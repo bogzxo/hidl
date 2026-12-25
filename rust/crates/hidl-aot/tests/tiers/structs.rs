@@ -105,3 +105,37 @@ fn code_with_functions_of_structs_is_native() {
         assert_eq!(t.jit.unsupported(id), None, "{name}");
     }
 }
+
+const BOUNDS: &str = r#"
+struct Tune { name: text, @range(0, 0.5) rate: f32 = 0.25, @range(0.5, 3.5) lives: int = 2 }
+func rate(of: f32): f32 => Tune { name: "a", rate: of }.rate;
+func lives(of: int): int => Tune { name: "a", lives: of }.lives;
+func taken(raw: dynamic): Tune => raw;
+func whole(): text => taken({ name: "b", rate: 0.5f32 }).name;
+func nameless(): text => taken({ rate: 0.5f32 }).name;
+"#;
+
+#[test]
+fn what_does_not_fit_in_a_struct_is_told_by_its_name() {
+    let t = Tiers::new(BOUNDS);
+    let said = t.check(&[
+        ("rate", vec![f32(0.5)]),
+        ("lives", vec![int(3)]),
+        ("whole", vec![]),
+        ("rate", vec![f32(0.75)]),
+        ("rate", vec![f32(-0.25)]),
+        ("lives", vec![int(0)]),
+        ("lives", vec![int(4)]),
+        ("nameless", vec![]),
+    ]);
+    let texts: Vec<String> = said.iter().map(|outcome| format!("{outcome:?}")).collect();
+    for fits in &texts[..3] {
+        assert!(fits.contains("Ok("), "{fits}");
+    }
+    let rate = "'rate' goes from 0 to 0.5, and this is outside of that.";
+    let lives = "'lives' goes from 0.5 to 3.5, and this is outside of that.";
+    let name = "'name' is missing, and Tune has no value for it to start with.";
+    for (wrong, why) in texts[3..].iter().zip([rate, rate, lives, lives, name]) {
+        assert!(wrong.contains(why), "{wrong}");
+    }
+}

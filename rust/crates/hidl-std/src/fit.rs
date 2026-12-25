@@ -50,7 +50,7 @@ struct Field {
     given: bool,
     #[serde(rename = "type")]
     ty: Type,
-    range: Option<(i64, i64)>,
+    range: Option<(f64, f64)>,
 }
 
 #[derive(Deserialize)]
@@ -299,9 +299,9 @@ impl Fit<'_> {
                     let value = self.value(value, &field.ty, path)?;
                     if let Some((low, high)) = field.range {
                         let outside = match &value {
-                            V::Int(n) | V::Frames(n) => (!(low..=high).contains(n)).then(|| n.to_string()),
+                            V::Int(n) | V::Frames(n) => (!(low..=high).contains(&(*n as f64))).then(|| n.to_string()),
                             V::F32(n) => (!(low as f32..=high as f32).contains(n)).then(|| n.to_string()),
-                            V::F64(n) => (!(low as f64..=high as f64).contains(n)).then(|| n.to_string()),
+                            V::F64(n) => (!(low..=high).contains(n)).then(|| n.to_string()),
                             _ => None,
                         };
                         if let Some(n) = outside {

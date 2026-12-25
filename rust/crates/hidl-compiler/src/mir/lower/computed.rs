@@ -213,7 +213,7 @@ impl Body<'_, '_, '_> {
             Type::Dynamic => {
                 for class in self.cx.computed[name].clone() {
                     self.if_object(value, class, s, |body| {
-                        body.end(Term::Trap(TrapKind::Member), s)
+                        body.refused(worked_out(name), s)
                     })?;
                 }
                 None
@@ -221,11 +221,13 @@ impl Body<'_, '_, '_> {
             _ => None,
         };
         if target.is_some_and(|target| self.cx.is_computed(target)) {
-            let message = format!(
-                "'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of."
-            );
-            return self.refuse(s, message);
+            return self.refuse(s, worked_out(name));
         }
         Ok(())
     }
+}
+
+/// Why the computed member `name` can't be set.
+fn worked_out(name: &str) -> String {
+    format!("'{name}' is worked out each time somebody reads it, so it can't be set. Change what it is made of.")
 }

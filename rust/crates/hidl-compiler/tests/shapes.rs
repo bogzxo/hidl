@@ -57,7 +57,7 @@ fn documentation_layout_and_default_order() {
     assert_eq!(shape.documentation.as_deref(), Some("A move"));
     let field = shape.field("cancel").unwrap();
     assert_eq!(field.documentation.as_deref(), Some("Frames"));
-    assert_eq!(field.range, Some((0, 100)));
+    assert_eq!(field.range, Some((0., 100.)));
     assert_eq!(shape.offset("commit"), Some(1));
     assert!(shape.field("name").unwrap().primary);
     let p = a.constructions.values().next().unwrap();
@@ -91,6 +91,8 @@ fn diagnostics_keep_source_keys_and_constraints() {
         ("struct P{@range(2,0) x:int}", "T010"),
         ("struct P{@range(0,2) x:f32} let p=P{x:2.5};", "T010"),
         ("struct P{@range(0,2) x:text}", "T010"),
+        ("struct P{@range(0,0.5) x:f32} let p=P{x:0.7};", "T010"),
+        ("struct P{@range(0.5,2.5) x:int} let p=P{x:3};", "T010"),
         ("struct P{x:int} let p:int=P{x:1};", "T010"),
         ("struct P{x:int} struct Q{x:int} let p:Q=P{x:1};", "T010"),
         (

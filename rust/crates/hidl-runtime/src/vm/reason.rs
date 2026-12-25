@@ -241,7 +241,7 @@ impl std::fmt::Display for Reason {
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } => format!("Host function {name} failed: {error:?}"),
             Reason::Explicit(TrapKind::ZeroDivisor) => "Division by zero".into(),
-            Reason::Explicit(TrapKind::TypeCheck) => "Type check failed".into(),
+            Reason::Explicit(TrapKind::TypeCheck | TrapKind::Said(_)) => "Type check failed".into(),
             Reason::Explicit(TrapKind::Index) => "Index out of bounds".into(),
             Reason::Explicit(TrapKind::Member) => "No such member".into(),
         })

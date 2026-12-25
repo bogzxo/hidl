@@ -40,7 +40,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variab
 use cranelift_module::{FuncId, Linkage, Module as CraneliftModule};
 use hidl_compiler::mir::{
     Binary, Block, BufferElem, Def, Edge, Element, FnId, Function, Inst, InstData, Module, Op,
-    SpatialOp, Term, Type as MirType, Unit, Value,
+    SpatialOp, Term, TrapKind, Type as MirType, Unit, Value,
 };
 use hidl_compiler::{Program, Site};
 use hidl_runtime::{
@@ -1446,6 +1446,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 self.close_window();
                 self.b.ins().return_(&out);
             }
+            Term::Trap(TrapKind::Said(at)) => self.fault(Why::Said(self.mir.sentences[*at as usize].clone()), end.span),
             Term::Trap(kind) => self.fault(Why::Explicit(*kind), end.span),
         }
         Ok(())

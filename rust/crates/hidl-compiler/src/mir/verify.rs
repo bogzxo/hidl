@@ -62,6 +62,12 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid shape identity",
             )?;
         }
+        let sentences = m.sentences.len();
+        let ends = m.functions.iter().flat_map(|(_, function)| function.blocks.values()).filter_map(|block| block.end.as_ref());
+        check(
+            ends.into_iter().all(|end| !matches!(end.term, Term::Trap(TrapKind::Said(at)) if at as usize >= sentences)),
+            "a trap without its sentence",
+        )?;
         let mut hosts = BTreeSet::new();
         for name in &m.host_functions {
             check(

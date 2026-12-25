@@ -167,7 +167,7 @@ impl Reason {
             | Self::Object { .. }
             | Self::Struct { .. }
             | Self::Field { .. }
-            | Self::Explicit(TrapKind::TypeCheck) => "V002",
+            | Self::Explicit(TrapKind::TypeCheck | TrapKind::Said(_)) => "V002",
             Self::Bounds { .. } | Self::Explicit(TrapKind::Index) => "V003",
             Self::Member(_) | Self::Missing { .. } | Self::Explicit(TrapKind::Member) => "V004",
             Self::Stale => "V005",
@@ -1432,6 +1432,10 @@ impl Vm {
                         pc = edge.pc;
                         backedge!(from);
                         continue;
+                    }
+                    Code::Trap(TrapKind::Said(at)) => {
+                        let sentence = self.program.mir().sentences.get(*at as usize);
+                        stop!(Reason::Unfit(sentence.cloned().unwrap_or_default()))
                     }
                     Code::Trap(reason) => stop!(Reason::Explicit(*reason)),
                     Code::Return(r) => {

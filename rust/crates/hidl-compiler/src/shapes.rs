@@ -11,7 +11,7 @@ pub struct Field {
     pub ty: String,
     pub documentation: Option<String>,
     pub primary: bool,
-    pub range: Option<(i64, i64)>,
+    pub range: Option<(f64, f64)>,
     pub default: Option<NodeId>,
     pub dependencies: Vec<(String, Site)>,
     pub(crate) node: NodeId,
@@ -289,7 +289,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
                             .filter_map(|&i| {
                                 spelling(f, f.ast.nodes[i].span)
                                     .replace('_', "")
-                                    .parse::<i64>()
+                                    .parse::<f64>()
                                     .ok()
                             })
                             .collect::<Vec<_>>();
@@ -300,7 +300,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
                         {
                             info.range = Some((lo, hi));
                         } else {
-                            errors.push(site.error("T010", "Expected one inclusive integer range"));
+                            errors.push(site.error("T010", "`@range` takes the smallest and the largest number, as in `@range(0, 10)`."));
                         }
                     }
                     _ => shape.complex = true,
@@ -314,7 +314,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
         let of = info.ty.as_str();
         info.is_open = parameters.contains(&of);
         if info.range.is_some() && !matches!(of, "int" | "frames" | "fr" | "float" | "f32" | "f64") {
-            errors.push(site.error("T010", "Only a number or frames can have a range"));
+            errors.push(site.error("T010", format!("`@range` is for a number, and '{}' is {of}.", info.name)));
         }
         shape.fields.push(info);
     }
@@ -365,7 +365,7 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
             .unwrap_or(&raw)
             .replace('_', "")
             .parse::<f64>()
-        && !(lo as f64..=hi as f64).contains(&v)
+        && !(lo..=hi).contains(&v)
     {
         site.error("T010", format!("'{}' goes from {lo} to {hi}, and {v} is outside of that.", field.name))
     } else {
