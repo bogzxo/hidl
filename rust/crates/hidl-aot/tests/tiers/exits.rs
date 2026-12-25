@@ -399,9 +399,13 @@ fn a_flag_raised_before_a_loop_stops_its_first_turn() {
                     .unwrap();
             }
             let seen = vms.each_mut().map(|vm| Seen::of(vm, "go", &[int(10)]));
-            t.compare(&vms, &seen, &format!("cancelled in turn {at}"));
-            let fault = seen[0].fault.as_ref().expect("it was cancelled");
-            assert!(matches!(fault.reason, Reason::Cancelled), "{fault:?}");
+            for (tier, one) in ["interpreted", "T1", "T2-S", "T1 counting"].into_iter().zip(&seen) {
+                let fault = one.fault.as_ref().unwrap_or_else(|| panic!("{tier} went on after turn {at}"));
+                assert!(matches!(fault.reason, Reason::Cancelled), "{tier} {fault:?}");
+                // The interpreter looks after the call already, and compiled code at the end of the turn that follows.
+                let more = one.steps - seen[0].steps;
+                assert!(more < 8, "{tier} ran {more} steps more, cancelled in turn {at}");
+            }
         }
     }
 }
