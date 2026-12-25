@@ -659,6 +659,9 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
         assert_eq!(at, place, "{body} {message}");
         assert!(message.contains(says), "{body} {message}");
     }
+    // What it isn't says nothing about what it is.
+    let found = check("if (!(animal is Pug)) println(animal.hp);");
+    assert!(matches!(&found[..], [(at, message)] if at == "hp" && !message.contains("Ask for each")), "{found:?}");
     for body in [
         "all[0].name = \"b\"; println(by[\"a\"].name); println(two.x.name); println(sales[0].price);",
         "println(seen.call()); println(seen.look());",

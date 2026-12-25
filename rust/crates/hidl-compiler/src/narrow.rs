@@ -83,8 +83,13 @@ pub(crate) fn advice(ast: &Ast, object: NodeId) -> Option<String> {
     });
     let question = around.find_map(|node| {
         let (condition, then) = (ast.nodes[*node.children.first()?].span, ast.nodes[*node.children.get(1)?].span);
+        // Behind a `!` it says what the name isn't.
+        let is_denied = |of: Span| {
+            let denies = |node: &hidl_syntax::Node| node.kind == N::Unary && operator(ast, node) == "!";
+            ast.nodes.iter().any(|node| denies(node) && holds(condition, node.span) && holds(node.span, of))
+        };
         let about = |one: &&hidl_syntax::Node| one.kind == N::Is && holds(condition, one.span) && text(one.children[0]) == Some(own);
-        ast.nodes.iter().filter(|_| holds(then, span)).find(about)
+        ast.nodes.iter().filter(|_| holds(then, span)).filter(about).find(|one| !is_denied(one.span))
     })?;
     if ast.nodes[object].kind != N::Name {
         let class = question.children.get(1).and_then(|&class| text(class))?;
