@@ -9,6 +9,7 @@ class Foe(h: int) {
     var speed: f32 = 1.5;
     var slow: f32? = null;
     var next: Foe? = null;
+    var marks: list<f32> = [2.0];
     func rest(): f32? { this.slow }
 }
 func nobody(): Foe? { null }
@@ -20,6 +21,7 @@ func pick(x: f32?, n: int): f32 { let y = x ?? match n { 2 => { return 9.0; }, _
 
 func through_a_chain(): f32 { nobody()?.speed ?? 0.5 }
 func through_two(): f32 { Foe(1)?.next?.speed ?? 0.5 }
+func through_a_part(): f32 { if (nobody()?.marks[0..1] == null && Foe(1).marks[0..1].length == 1) { return 0.5; } 2.0 }
 func of_a_map(): f32 { let m: map<text, f32> = {}; m["a"] ?? 0.5 }
 func of_a_parameter(): f32 { half(null) }
 func of_a_variable(): f32 { let x: f32? = null; let y = x ?? 0.5; y }
@@ -53,7 +55,7 @@ fn a_number_behind_coalescing_has_the_type_of_what_is_missing() {
             .split("func ")
             .filter_map(|f| f.split_once("(): f32 ").map(|(name, _)| name))
             .collect();
-        assert_eq!(names.len(), 18);
+        assert_eq!(names.len(), 19);
         let mut vm = Vm::load(program).unwrap();
         let mut wrong = Vec::new();
         for name in names {

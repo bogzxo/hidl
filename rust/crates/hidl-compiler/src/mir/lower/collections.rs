@@ -104,9 +104,9 @@ impl Body<'_, '_, '_> {
         }
         Ok(obj)
     }
-    pub(super) fn slice(&mut self, c: &[NodeId], s: Span) -> Result<Value> {
+    /// `target[a..b]`, where `c` has the target and what stands in the brackets.
+    pub(super) fn slice(&mut self, target: Value, c: &[NodeId], s: Span) -> Result<Value> {
         let ast = &self.file.ast;
-        let target = self.expr(c[0], Some(Type::Dynamic))?;
         let mut from_end = [false; 2];
         let mut args = Args::new();
         args.push(target);
