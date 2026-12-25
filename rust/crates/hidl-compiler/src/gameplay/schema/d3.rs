@@ -178,13 +178,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "Begins again at its end. Off, it keeps the last pose and `on_finished` is called.",
                 ),
                 field("playing", "bool", "true", "Off, it holds the pose it has."),
-                value("time", "float", "Seconds since the animation began. Setting it jumps there."),
+                value("time", "float", "Seconds since the animation began. Setting it jumps there, and `0` begins again."),
                 method(
                     "play",
                     &[param("clip", "text"), optional("fade", "float"), optional("in_step", "bool")],
                     "void",
-                    "Starts an animation from its beginning. It takes over from the one before within `fade` seconds, \
-                     or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
+                    "Changes to an animation. The one it has already goes on, so a script may say this in each tick. \
+                     Another one takes over within `fade` seconds, or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
                      walk to a run.",
                 ),
                 method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),

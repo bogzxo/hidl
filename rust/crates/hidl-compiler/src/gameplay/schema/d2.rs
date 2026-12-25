@@ -47,11 +47,16 @@ pub static D2: EngineSchema = EngineSchema {
         },
         Component {
             name: "Animator2D",
-            doc: "Plays the animations of a sprite.",
+            doc: "Plays the animations of the sheet or the Aseprite file that the `Sprite2D` beside it shows.",
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
+                field("clip", "text", "\"\"", "The animation, by its name in the file. Without one it is that of the picture the sprite shows, if it has several frames. Setting it changes the animation at once."),
                 field("speed", "float", "1", "`2` plays twice as fast."),
-                field("playing", "bool", "true", "Whether the animation goes on."),
+                field("loop", "bool", "true", "Begins again at its end. Off, it keeps the last picture and `on_finished` is called."),
+                field("playing", "bool", "true", "Off, it holds the picture it has."),
+                value("time", "float", "Seconds since the animation began. Setting it jumps there, and `0` begins again."),
+                method("play", &[param("clip", "text")], "void", "Changes to an animation. The one it has already goes on, so a script may say this in each tick."),
+                method("stop", &[], "void", "Holds the picture it has. `playing = true` goes on from there."),
             ],
         },
         Component {
@@ -411,6 +416,12 @@ pub static D2: EngineSchema = EngineSchema {
             &[param("hit", "Hit2D")],
             "void",
             "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
+        ),
+        method(
+            "on_finished",
+            &[param("clip", "text")],
+            "void",
+            "Called once when an animation with `loop` off reaches its end, with its name. The `Animator2D` is on this entity or on one below it.",
         ),
         ON_PRESSED,
         ON_CHANGED,
