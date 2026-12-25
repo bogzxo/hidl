@@ -1012,7 +1012,8 @@ impl Vm {
             .first()
             .is_some_and(|f| self.is_initializer(f.function))
         {
-            return self.fail(Reason::Invalid);
+            let why = "This waits, and it was called from outside of a function, where nothing can wait. Call it in `func main() { … }`.";
+            return self.fail(Reason::Unfit(why.into()));
         }
         let (function, version, pc) = (top.function.0, top.version, top.pc);
         match self

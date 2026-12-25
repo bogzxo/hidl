@@ -292,8 +292,11 @@ impl<'a> Parser<'a> {
         is_reserved(self.word())
     }
     fn declaration_name(&mut self) -> Option<Span> {
-        if self.reserved() {
-            self.error("P003", "Expected an identifier, found a reserved word");
+        if self.at("new") {
+            let form = "What an object is made with stands behind the name of its class, as in 'class Counter(step: int) { }'";
+            self.old_word(None, form);
+        } else if self.reserved() {
+            self.error("P003", format!("'{}' is a word of the language and can't be a name", self.word()));
         }
         self.ident()
     }
@@ -359,6 +362,7 @@ impl<'a> Parser<'a> {
         self.old(self.span(), new, msg);
     }
     fn semi(&mut self) {
+        self.choice_from_habit();
         if self.eat(";") {
             return;
         }
@@ -487,7 +491,17 @@ impl<'a> Parser<'a> {
                     p.named(m, N::Name, n);
                 });
             } else if selection {
-                self.error("P003", "Expected import selection");
+                let form = match using {
+                    true => "The names stand in braces, as in 'using Game.{ Hero };'",
+                    false => "The names from the file stand in braces, as in 'import { Hero } from \"hero.hor\";'",
+                };
+                self.error("P003", form);
+                if self.kind() == K::String {
+                    self.bump();
+                    self.eat(";");
+                    self.end(m, N::Import);
+                    continue;
+                }
             }
             if !using {
                 self.require("from");

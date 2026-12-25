@@ -1428,7 +1428,9 @@ impl Body<'_, '_, '_> {
                 value = Some(self.coerce(v, expected, s)?);
                 ty = expected;
             } else {
-                return Err("missing result");
+                self.at(s);
+                let is_written = s.text(self.file.source).is_some_and(|text| text.starts_with("return"));
+                return Err(if is_written { "return without a value" } else { "missing result" });
             }
         }
         self.result = Some(ty);

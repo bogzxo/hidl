@@ -131,13 +131,8 @@ pub(crate) fn static_name(class: &str, member: &str) -> String {
 }
 
 pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
-    let mut e = site.error(
-        "R003",
-        format!(
-            "Duplicate binding '{}'",
-            prev.name.rsplit('.').next().unwrap_or_default()
-        ),
-    );
+    let name = prev.name.rsplit('.').next().unwrap_or_default();
+    let mut e = site.error("R003", format!("'{name}' is there twice"));
     e.related.push(prev.site);
     e
 }
@@ -285,6 +280,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("nullptr", "null"),
     ("undefined", "null"),
     ("self", "this"),
+    ("super", "base"),
     ("console", "`println(value);` prints a line"),
     ("Console", "`println(value);` prints a line"),
     ("Debug", "`println(value);` prints a line"),

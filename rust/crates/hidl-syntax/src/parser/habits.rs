@@ -25,6 +25,30 @@ impl Parser<'_> {
         );
         known && self.token(at + 1).kind == K::Word
     }
+    /// `int[]` for a list. The type begins at `start`.
+    pub(super) fn list_from_habit(&mut self, start: usize) {
+        while self.at("[") && self.look(1) == "]" {
+            let form = format!("A list is written 'list<{}>'", &self.src[start..self.last]);
+            let span = Span::new(start, self.token(1).span().end);
+            self.old(span, None, form);
+            self.bump();
+            self.bump();
+        }
+    }
+    /// `a if b else c`, as Python has it.
+    pub(super) fn choice_from_habit(&mut self) {
+        if !self.at("if") || self.src[self.last..self.span().start].contains(['\n', '\r']) {
+            return;
+        }
+        let rest = &self.src[self.span().start..];
+        if !rest.lines().next().is_some_and(|line| line.contains(" else ") && !line.contains('{')) {
+            return;
+        }
+        self.old_word(None, "Write 'condition ? a : b' to choose between two values");
+        while !self.boundary() {
+            self.bump();
+        }
+    }
     /// `void main() { }`, `int x = 1;` and `function f() { }`.
     pub(super) fn from_habit(&mut self, m: Mark, method: bool) -> bool {
         let word = self.word();

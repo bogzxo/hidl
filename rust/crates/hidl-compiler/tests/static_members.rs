@@ -170,12 +170,12 @@ fn what_it_can_be() {
     refuses(
         "class A { static let n = 1; var n = 2; }",
         "n",
-        "R003 Duplicate binding 'n'",
+        "R003 'n' is there twice",
     );
     refuses(
         "class A(n: int) { static let n = 1; }",
         "n",
-        "R003 Duplicate binding 'n'",
+        "R003 'n' is there twice",
     );
     refuses(
         "let n = A.n; class A { public: static let n = 1; }",

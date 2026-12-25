@@ -490,7 +490,11 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             ("The two sides have a different number of values", true)
         }
         "immutable target" => ("Only a `var` can be changed", true),
-        "missing result" => ("Not every way through this gives a result", true),
+        "missing result" => (
+            "The function can get here without a result. Its last value without a `;` is one, or a `return` with a value",
+            false,
+        ),
+        "return without a value" => ("The function has a type behind it, so `return` needs a value", false),
         "non-callable value" => ("This is no function", true),
         "nested pattern" => (
             "One pattern in another isn't there yet. Take the outer value apart first, then the inner one",
