@@ -4,11 +4,12 @@ We build a jump and run: a hero, coins, a slime that hurts, falling rocks, a
 display of the coins, a gate that opens when the last coin is taken, and at the
 end a menu, a second level and a save. After each section the game runs.
 
-In Hex choose **New Project** and **2D Game**, and call it `CoinRun`. You get a
-project that already runs with F5, with three pictures in `assets/sprites`. We
-keep the pictures and write the rest ourselves, file by file. If you want to
-start with an empty folder instead, put pictures of these names there:
-`player_idle.png`, `coin.png` and `tiles.png`. Without them nothing is there to see.
+In Hex choose **New Project** and **2D Game**, and call it `CoinRun`, or write
+`hidl new CoinRun --2d` in a terminal. You get a project that already runs with
+F5 or `hidl run`, with three pictures in `assets/sprites`. We keep the pictures
+and write the rest ourselves, file by file. If you want to start with an empty
+folder instead, put pictures of these names there: `player_idle.png`, `coin.png`
+and `tiles.png`. Without them nothing is there to see.
 
 ## A world with something to stand on
 

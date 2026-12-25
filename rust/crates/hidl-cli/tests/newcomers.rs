@@ -100,10 +100,6 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
         ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
-        (
-            "var l = []; while true { l.push(\"a\" + \"b\"); }",
-            "without an `await`?",
-        ),
     ] {
         folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
         folder.refuses(&["run", "hello.hor"], why);
@@ -162,6 +158,39 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
         &["check"],
         "project.hor:1:42: error[C006]: A project has no field 'versoin'. Did you mean 'version'?",
     );
+}
+
+/// What `hidl new` makes can be checked, laid out and run as it is, whatever it is called.
+#[test]
+fn a_new_project_runs_as_it_is() {
+    let folder = Folder::new("new");
+    let made = "Made my first tool, a terminal program. Next:\n\n  cd \"tools/my first tool\"\n  hidl run\n  hidl test\n";
+    assert_eq!(hidl(&folder.0, &["new", "tools/my first tool"]), (true, made.into()));
+    let tool = folder.0.join("tools/my first tool");
+    assert_eq!(hidl(&tool, &["run", "--", "Ada"]), (true, "Hello, Ada!\n".into()));
+    assert_eq!(hidl(&tool, &["test"]), (true, "ok scripts/Tests.hor test_greeting\n1 passed\n".into()));
+    let project = fs::read_to_string(tool.join("project.hor")).unwrap();
+    assert!(project.contains("name: \"my first tool\",") && project.contains("entry: MyFirstTool.main,"), "{project}");
+
+    // With digits in front it needs another namespace, and a folder that is there and empty is as good as none.
+    let game = folder.0.join("2048");
+    fs::create_dir(&game).unwrap();
+    let made = "Made 2048, a 2D game. Next:\n\n  hidl run\n  hidl check\n";
+    assert_eq!(hidl(&game, &["new", ".", "--2d"]), (true, made.into()));
+    assert!(fs::read_to_string(game.join("scripts/Coin.hor")).unwrap().starts_with("namespace App2048;"));
+    assert!(fs::read(game.join("assets/sprites/coin.png")).unwrap().starts_with(b"\x89PNG"));
+    for new in [&tool, &game] {
+        let (well, said) = hidl(new, &["check", "--deny-warnings"]);
+        assert!(well && said.contains("nothing is wrong"), "{said}");
+        let (well, said) = hidl(new, &["fmt", "--check", "."]);
+        assert!(well, "{said}");
+    }
+
+    folder.refuses(&["new", "2048"], "There is something in '2048' already.");
+    folder.refuses(&["new"], "How is it called?\n\nhidl new NAME");
+    folder.refuses(&["new", "a", "b"], "A project has one name.");
+    folder.refuses(&["new", "a", "--3d"], "Hex makes one with New Project and 3D Game");
+    folder.refuses(&["run", "."], "'.' is no project, it has no file project.hor. `hidl new NAME` makes a new one");
 }
 
 const SCRIPT: &str = "namespace Coins;

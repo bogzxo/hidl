@@ -144,6 +144,11 @@ fn read(chapter: &str, name: &str) {
 }
 
 #[test]
+fn the_first_page() {
+    read("../../README.md", "readme");
+}
+
+#[test]
 fn the_first_script() {
     read("1-first-script.md", "first");
 }
