@@ -46,6 +46,24 @@ fn a_name_that_nobody_knows_hides_no_other_mistake() {
     assert_eq!(all_errors(&resolve(&modules), None), []);
 }
 
+/// An editor sees what stands behind an `@if` as well, whatever it is for.
+#[test]
+fn a_statement_behind_a_condition_is_looked_at_as_any_other() {
+    let source = r#"
+func main(): int {
+    var sum = 1;
+    @if(target.os == "web") sum += 1;
+    @if(target.os == "web") sum = "a";
+    @if(target.os == "web") for (i in 0..3) { let b: int = "b"; }
+    @if(target.os == "web") return "c";
+    return sum;
+}
+"#;
+    let found = found(source);
+    let places: Vec<_> = found.iter().map(|(place, _)| *place).collect();
+    assert_eq!(places, ["\"b\"", "\"c\""], "{found:?}");
+}
+
 #[test]
 fn each_statement_with_a_mistake_is_reported() {
     let source = r#"

@@ -667,12 +667,16 @@ impl<'r, 's> Fits<'r, 's> {
             }
             N::Return => {
                 let result = self.results.last().cloned().unwrap_or(Any);
-                if let Some(&value) = node.children.first() {
+                let is_value = |&&c: &&NodeId| self.node(c).kind != N::Annotation;
+                if let Some(&value) = node.children.iter().find(is_value) {
                     self.fits(value, &result);
                 }
             }
-            N::Assignment if node.children.len() == 2 => {
-                let (to, value) = (node.children[0], node.children[1]);
+            // In an editor an `@if` may stand in front of these two.
+            N::Assignment => {
+                let [.., to, value] = node.children[..] else {
+                    return self.all(&node.children);
+                };
                 let want = self.expr(to, None);
                 let plain = self.text(node.operator) == "=";
                 match plain {
@@ -682,16 +686,19 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                 }
             }
-            N::For if node.children.len() == 3 => {
-                let of = match self.node(node.children[1]).kind {
+            N::For => {
+                let [.., names, items, body] = node.children[..] else {
+                    return self.all(&node.children);
+                };
+                let of = match self.node(items).kind {
                     N::Range => {
-                        self.expr(node.children[1], None);
+                        self.expr(items, None);
                         List(INT.into())
                     }
-                    _ => self.expr(node.children[1], None),
+                    _ => self.expr(items, None),
                 };
-                self.each(node.children[0], &of);
-                self.visit(node.children[2]);
+                self.each(names, &of);
+                self.visit(body);
             }
             N::Class
             | N::Shape
@@ -704,6 +711,7 @@ impl<'r, 's> Fits<'r, 's> {
             | N::Continue => {
                 self.all(&node.children);
             }
+            // `expr` gives what stands above back to this function, so each of these has to end here.
             _ => {
                 self.expr(id, None);
             }
