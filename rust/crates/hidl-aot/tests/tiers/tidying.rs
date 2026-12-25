@@ -183,19 +183,22 @@ fn a_loop_tidies_in_the_middle_of_a_collection() {
         }
         // All but the first one are as they were made.
         assert_eq!(number(vm, "sum", &[]), (2..=200).sum::<i64>() + 6, "{what}");
-        let mut ticks = 0;
-        while vm.heap().gc_phase() != GcPhase::Freeing {
-            swap(vm, 10);
+        // The host fills it up, and no loop has seen to it when the tick ends. All of it goes, not just what was dead when
+        // the search began or ended.
+        for phase in [GcPhase::Marking, GcPhase::Freeing] {
+            let mut ticks = 0;
+            while vm.heap().gc_phase() != phase {
+                swap(vm, 10);
+                vm.finish_tick().unwrap();
+                ticks += 1;
+                assert!(ticks < 5000, "{what} never got to {phase:?} again");
+            }
+            while vm.heap().used_bytes() < 3_700_000 {
+                vm.heap_mut().list_from(vec![Value::Int(1); 2000]).unwrap();
+            }
             vm.finish_tick().unwrap();
-            ticks += 1;
-            assert!(ticks < 5000, "{what} never gave anything back");
+            assert_eq!(vm.heap().gc_phase(), GcPhase::Idle, "{what}");
+            assert!(vm.heap().used_bytes() < 1 << 20, "{what} has {} after {phase:?}", vm.heap().used_bytes());
         }
-        // The host fills it up, and no loop has seen to it when the tick ends. All of it goes, not just what was dead
-        // when the search ended.
-        while vm.heap().used_bytes() < 3_700_000 {
-            vm.heap_mut().list_from(vec![Value::Int(1); 2000]).unwrap();
-        }
-        vm.finish_tick().unwrap();
-        assert!(vm.heap().used_bytes() < 1 << 20, "{what} has {}", vm.heap().used_bytes());
     });
 }
