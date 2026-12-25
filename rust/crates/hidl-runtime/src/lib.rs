@@ -29,7 +29,7 @@ mod value;
 #[cfg(feature = "vm")]
 pub mod vm;
 #[cfg(feature = "vm")]
-pub use vm::{CLASS_TAG, Fault, Vm};
+pub use vm::{CLASS_TAG, Fault, TaskEnds, Vm};
 
 pub use arena::Handle;
 pub use buffer::{BufferData, BufferSlot};

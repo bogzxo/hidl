@@ -20,6 +20,12 @@ use web_time::Instant;
 /// Length of one frame for runs that have no host frame loop (60 Hz).
 const UNHOSTED_FRAME: Duration = Duration::from_nanos(16_666_667);
 
+/// How long a tick waits for work that another run had done by then.
+const LATEST: Duration = Duration::from_secs(30);
+
+/// For each task the tick in which it ended, and whether it had a result then.
+pub type TaskEnds = BTreeMap<TaskId, (u64, bool)>;
+
 /// Runtime concurrency state owned by the simulation [`Vm`] (excluded from worker isolates).
 pub(super) struct ConcurrencyState {
     pub(super) pool: Option<WorkerPool>,
@@ -36,6 +42,8 @@ pub(super) struct ConcurrencyState {
     /// When `Some`, `drain_completed_tasks` delivers strictly from this replay log
     /// on the exact recorded `completion_tick`, ignoring wall-clock worker order.
     pub(super) replay_mode: Option<Vec<TaskReplayEntry>>,
+    /// See [`Vm::set_task_ends`].
+    ends: Option<TaskEnds>,
     /// Per-task pending deadline attached by `await task within deadline`.
     pub(super) is_worker_isolate: bool,
     /// Whether the pool has the library, which doesn't change.
@@ -80,6 +88,7 @@ impl Default for ConcurrencyState {
             recording: true,
             replay_log: Vec::new(),
             replay_mode: None,
+            ends: None,
             is_worker_isolate: false,
             library_given: false,
             worker_hits: Vec::new(),
@@ -94,6 +103,12 @@ impl Default for ConcurrencyState {
 }
 
 impl ConcurrencyState {
+    fn is_early(&self, tick: u64, id: TaskId) -> bool {
+        let by_ends = self.ends.as_ref().is_some_and(|ends| {
+            ends.get(&id).is_none_or(|&(end, computed)| tick < end || (tick == end && !computed))
+        });
+        by_ends || self.known.is_early(tick, id)
+    }
     fn task_mut(&mut self, id: &TaskId) -> Option<&mut TaskRecord> {
         self.tasks.get_mut(id).map(Arc::make_mut)
     }
@@ -229,6 +244,38 @@ impl Vm {
     /// `completion_tick`, even if worker threads are throttled `10×`.
     pub fn set_task_replay_log(&mut self, log: Vec<TaskReplayEntry>) {
         self.concurrency.replay_mode = Some(log);
+    }
+
+    /// Takes what [`Self::task_replay_log`] has so far, which would forget the oldest of a long run.
+    pub fn take_task_replay_log(&mut self) -> Vec<TaskReplayEntry> {
+        std::mem::take(&mut self.concurrency.replay_log)
+    }
+
+    /// Let every task end in the tick in which it ended in another run, given by its id, and not at all if that run
+    /// had not seen its end. The workers do the work again, and a tick waits for one that is late. `false` beside a
+    /// tick is for a task that was stopped in it, so its result comes too late.
+    pub fn set_task_ends(&mut self, ends: Option<TaskEnds>) {
+        self.concurrency.ends = ends;
+    }
+
+    /// Waits for the results that another run had by now.
+    fn wait_for_ends(&mut self, tick: u64) {
+        let start = Instant::now();
+        while start.elapsed() < LATEST {
+            let state = &self.concurrency;
+            let Some(ends) = &state.ends else { return };
+            let is_late = |record: &TaskRecord| {
+                matches!(record.status, TaskStatus::Running)
+                    && record.descriptor.is_some()
+                    && ends.get(&record.id).is_some_and(|&(end, computed)| computed && end <= tick)
+                    && !state.pending.iter().any(|done| done.task_id == record.id)
+            };
+            if !state.tasks.values().any(|record| is_late(record)) {
+                return;
+            }
+            self.rest();
+            self.collect_worker_telemetry();
+        }
     }
 
     /// Leave replay mode and return to live worker completion delivery.
@@ -676,6 +723,32 @@ impl Vm {
         false
     }
 
+    /// Makes an `all()` without any parts a task of the host, which goes on until [`Self::end_task`] or until a script
+    /// cancels it, whatever becomes of the entity that asked for it. A script gets its `Task` from the prelude this way
+    /// and the host needs no function that sees the VM. `false` if it isn't one, or has ended already.
+    pub fn hold_task(&mut self, task_id: TaskId) -> bool {
+        let Some(rec) = self.concurrency.task_mut(&task_id) else {
+            return false;
+        };
+        let is_empty = matches!(&rec.combinator, Some(TaskCombinator::All(parts)) if parts.is_empty());
+        if !is_empty || rec.is_done() {
+            return false;
+        }
+        rec.name = "host".into();
+        rec.combinator = None;
+        rec.owner = None;
+        true
+    }
+
+    /// Ends a task that [`Self::hold_task`] took, with this value. Who awaits it goes on when tasks are next delivered.
+    pub fn end_task(&mut self, task_id: TaskId, value: PortableValue) {
+        if let Some(rec) = self.concurrency.task_mut(&task_id)
+            && matches!(rec.status, TaskStatus::Running)
+        {
+            rec.status = TaskStatus::Completed(value);
+        }
+    }
+
     /// Detach a task from its owning entity so destroying the owner won't cancel it.
     pub fn detach_task(&mut self, task_id: TaskId) -> bool {
         if let Some(rec) = self.concurrency.task_mut(&task_id) {
@@ -982,11 +1055,12 @@ impl Vm {
         } else {
             // Drain finished worker pool completions and merge worker telemetry.
             self.collect_worker_telemetry();
+            self.wait_for_ends(current_tick);
             // After going back, a task ends in the tick it ended in before.
             let state = &mut self.concurrency;
             state.known.repeat(current_tick, &mut state.tasks);
             for c in std::mem::take(&mut self.concurrency.pending) {
-                if self.concurrency.known.is_early(current_tick, c.task_id) {
+                if self.concurrency.is_early(current_tick, c.task_id) {
                     self.concurrency.pending.push(c);
                     continue;
                 }

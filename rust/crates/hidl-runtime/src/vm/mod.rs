@@ -2,6 +2,7 @@
 pub mod closed;
 mod collections;
 mod concurrency;
+pub use concurrency::TaskEnds;
 mod known_tasks;
 mod counters;
 #[cfg(feature = "debugger")]
