@@ -425,7 +425,7 @@ impl Parser<'_> {
                     let hooks = "`on ready`, `on fixed_tick(dt)`, `on tick(dt)`, `on enable`, `on disable`, `on destroy`, `on reload(old)` and `on quit`";
                     let message = match name {
                         "update" | "frame" | "process" | "late_update" => {
-                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`, or `on tick(dt)` for what is only seen")
+                            format!("There is no `on {name}`. Write `on fixed_tick(dt)`, or `on tick(dt)` for what comes after the physics")
                         }
                         "fixed_update" | "physics_process" | "step" => {
                             format!("There is no `on {name}`. Write `on fixed_tick(dt)`")

@@ -180,9 +180,11 @@ one happens this, in this order:
 5. What was spawned comes into the game, and its `on ready` runs. What was
    destroyed gets `on disable` and `on destroy`, and is gone.
 6. The physics and the animations move.
-7. `on tick(dt)`, once for each picture. If the computer is slow, there are
-   several steps for one picture, or several pictures for one step. So this is
-   for what one sees, and rules belong in `on fixed_tick`.
+7. `on tick(dt)`, with the same `dt`. Everything is where it has come to in this
+   step, so this is for what follows it, such as a camera or a bar over a head.
+
+A step isn't a picture. A slow computer does several steps for one picture, and
+a fast one draws several pictures for one step.
 
 Behaviours run in the order of the scene, from top to bottom, and an entity
 before what is inside it. All see at once what another one has changed.

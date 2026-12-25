@@ -306,7 +306,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
     (
         "tick",
         "tick(dt) {\n\t$0\n}",
-        "Once for each picture that is drawn. `dt` are the seconds since the last one.",
+        "As often as `fixed_tick`, after the physics and the animations. For what follows them, such as a camera.",
     ),
     (
         "enable",

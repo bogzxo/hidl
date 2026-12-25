@@ -371,7 +371,7 @@ nothing is wrong
   `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
   `me`, `world.query(star)` all with that tag. These names have no quotes.
-- What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` is for what is only seen.
+- What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
 - `spawn` gives nothing back, and `destroy(me)` ends an entity. Both happen at the end of the tick.

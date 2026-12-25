@@ -57,7 +57,7 @@ project {
 | --- | --- |
 | `on ready` | Once, when the entity is in the game |
 | `on fixed_tick(dt)` | In every step of the game, sixty times a second unless the scene says otherwise |
-| `on tick(dt)` | Once for each picture that is drawn. For what is only seen |
+| `on tick(dt)` | As often as `on fixed_tick`, after the physics and the animations. For what follows them, such as a camera |
 | `on enable`, `on disable` | When the entity or the behaviour is switched on or off |
 | `on destroy` | Before it leaves the game, also when the scene changes |
 | `on quit` | Before the game ends, for all of them together at most a second |
