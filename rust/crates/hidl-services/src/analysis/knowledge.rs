@@ -151,72 +151,47 @@ pub struct ComponentKindMeta {
     pub doc: Option<String>,
 }
 
-/// Standard HIDL v1 annotations (SD27, IS17).
+/// The annotations of a script, each with how it is written and what it is for.
 pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
     (
         "range",
         "range(${1:0}, ${2:100})",
-        "Restrict an integer or frame field to an inclusive range",
+        "The number in front of which it stands has to be from the first to the last. Hex shows a slider for it.",
     ),
     (
         "color",
         "color",
-        "Show a vec3 or vec4 as a colour, in the Inspector and in documents",
+        "The `vec3` or `vec4` is a colour, and Hex shows it as one.",
     ),
     (
         "asset",
         "asset(\"${1|model,texture,sound,prefab,material|}\")",
-        "Let a text name a file of the project. Its default has to exist",
-    ),
-    (
-        "command",
-        "command(\"${1:Sort lines}\")",
-        "Put a function of an extension into the palette of Hex. `shortcut: \"Ctrl+Alt+S\"` behind the name gives it keys",
+        "The text names a file of the project. The one it begins with has to exist.",
     ),
     (
         "group",
         "group(\"${1:Jump}\")",
-        "Begin a group in the inspector of Hex. It goes on until the next one",
+        "A group begins here in the inspector of Hex. It goes on until the next one.",
     ),
     (
         "when",
         "when(${1:jumps})",
-        "Show it in the inspector of Hex only while another value is so, as in `@when(kind == ranged)`",
+        "Hex shows the value only while another one is so, as in `@when(kind == ranged)`.",
+    ),
+    (
+        "command",
+        "command(\"${1:Sort lines}\")",
+        "The function of an extension is in the palette of Hex by this name. `shortcut: \"Ctrl+Alt+S\"` behind the name gives it keys.",
     ),
     (
         "primary",
         "primary",
-        "Mark the unnamed primary field of a struct (SD32)",
-    ),
-    (
-        "budget",
-        "budget(${1:0.2ms})",
-        "Declare a per-tick execution time budget (F29)",
-    ),
-    (
-        "example",
-        "example ${1:expr} == ${2:expected}",
-        "Inline runnable documentation example (F22)",
+        "The field of a struct whose value can stand in a literal without its name.",
     ),
     (
         "if",
         "if(${1:debug})",
-        "Conditional compilation guard over a compile-time expression (SD10)",
-    ),
-    (
-        "owner",
-        "owner(\"${1:team}\")",
-        "Declare data ownership metadata (SC17)",
-    ),
-    (
-        "preview",
-        "preview { ${1:} }",
-        "Supply sample data for layout designer preview (SD46)",
-    ),
-    (
-        "reflect",
-        "reflect",
-        "Retain field metadata and docs for opt-in runtime reflection",
+        "What follows is only there when this is true while the program is made.",
     ),
 ];
 

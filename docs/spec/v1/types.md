@@ -177,10 +177,13 @@ which type it has. If it has another one, that is V002.
 | `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `motion` | See [below](#literals-that-depend-on-their-place) |
 | `func(A, B): R` | A function |
 | `Task<T>` | Work that goes on, see [waiting](evaluation.md#waiting-and-faults) |
-| `Buffer<T>` | Numbers in a row that can be moved to another thread |
+| `Buffer<T>` | Numbers in a row that can be moved to another thread, of `int`, `f32`, `float` or `u8`, which is a byte |
 | `frozen T` | A list or an object that nobody can change any more |
 | `T?` | `T` or `null` |
 | `dynamic` | Any value |
+| `Entity`, `CharacterBody2D`, `Hit3D` | In a [game](games.md), what the engine has |
+
+The units of a number are no types. A time is a `duration`, in `ms` or in `s`.
 
 A map finds what it holds by a text and by nothing else, so another type in the
 place of `text` is T010. `prices[$"{number}"]` makes a text of a number. A type
@@ -568,8 +571,8 @@ func main() {
 Pair { first: "one", second: 1 }
 ```
 
-**Annotations** stand in front of a parameter, a field or a function. The editor shows them,
-and all but `@primary` are checked.
+**Annotations** stand in front of a parameter, a field or a function. The editor shows them.
+One that doesn't exist is R001, and one that can do nothing where it stands is P004.
 
 | | |
 | --- | --- |
