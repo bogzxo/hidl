@@ -1349,6 +1349,20 @@ impl Project {
         parts
     }
 
+    /// The names of all entities of all documents. `None` when one of them has parts that nobody here knows.
+    fn names(&self) -> Option<BTreeSet<&str>> {
+        let mut names = BTreeSet::new();
+        let mut todo: Vec<_> = self.documents.values().flatten().collect();
+        while let Some((name, entity)) = todo.pop() {
+            if entity.entity.partial {
+                return None;
+            }
+            names.insert(name.as_str());
+            todo.extend(&entity.children);
+        }
+        Some(names)
+    }
+
     /// What the checker of the compiler knows of a member.
     fn place(&self, member: &Member) -> Place {
         let ty = member.ty.rsplit('.').next().unwrap_or("");
@@ -1621,6 +1635,7 @@ pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
                 types: &project.fields,
                 entity: &|name| places.get(&name.start),
                 missing: &|asset| missing_file(db, workspace, path, asset),
+                names: project.names().as_ref(),
             },
         ));
         return findings;

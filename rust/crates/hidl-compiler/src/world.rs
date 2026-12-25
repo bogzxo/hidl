@@ -5,7 +5,7 @@ use crate::gameplay::{
     type_of, unknown_name,
 };
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentKind {
@@ -208,7 +208,12 @@ pub struct Surroundings<'a> {
     pub entity: &'a dyn Fn(Span) -> Option<&'a Place>,
     /// What to say about a file the project does not have.
     pub missing: &'a dyn Fn(&str) -> Option<String>,
+    /// The names of all entities in the scenes and prefabs of the project. `None` when some of them aren't known.
+    pub names: Option<&'a BTreeSet<&'a str>>,
 }
+
+/// The fields that hold the name of an entity. Without a name they mean something else or nothing.
+const NAMES_AN_ENTITY: &[(&str, &str)] = &[("Camera2D", "follow"), ("Joint3D", "to")];
 
 type Values = &'static [&'static str];
 
@@ -663,9 +668,23 @@ impl Checker<'_> {
         for (child, key) in &fields {
             if let Some(field) = self.field(key, name) {
                 self.property(*child, &key.name, field);
+                if NAMES_AN_ENTITY.contains(&(name, &key.name)) && !own.contains_key(name) {
+                    self.names_an_entity(*child);
+                }
             }
         }
         self.left_over(&fields, name);
+    }
+
+    /// Nothing gives an entity a name but a scene or a prefab, so one that none of them has is never found in the game.
+    fn names_an_entity(&mut self, property: NodeId) {
+        let Some(&value) = self.ast.nodes[property].children.last() else { return };
+        let Some(name) = literal_text(self.ast, value).filter(|name| !name.is_empty()) else { return };
+        let Some(known) = self.around.names else { return };
+        if !known.contains(&*name) {
+            let message = format!("The project has no entity '{name}'.");
+            self.findings.push(Finding::unknown(self.ast.nodes[value].span, "T019", message, &name, known.iter().copied()));
+        }
     }
 
     /// The field of a component called `key`, or a finding.

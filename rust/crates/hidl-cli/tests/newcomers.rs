@@ -331,6 +331,9 @@ fn what_the_engine_would_never_call_is_reported() {
             "Nothing calls 'on_hitt'. The engine calls `on_hit`.",
         ),
         ("func fixed_tick(dt) { }", "Write 'on' in place of 'func'"),
+        ("func update(dt: float) { }", "Nothing calls 'update'. The engine calls `on tick(dt)`."),
+        ("func _physics_process(delta: float) { }", "Nothing calls '_physics_process'. The engine calls `on fixed_tick(dt)`."),
+        ("func on_ready() { }", "Nothing calls 'on_ready'. The engine calls `on ready`."),
         (
             "func on_hit(hit) { println(hit.amount); }",
             "'hit' (Strike2D) has no member 'amount'",
@@ -357,8 +360,15 @@ fn what_the_engine_would_never_call_is_reported() {
     // One that the script calls itself has a name of its own.
     game.put(
         "scripts/Coin.hor",
-        &with("func on_hitt() { }\n    func go() { on_hitt(); println(json.stringify([1])); }"),
+        &with("func on_hitt() { }\n    func update(by: int) { }\n    func go() { on_hitt(); println(json.stringify([1])); }"),
     );
+    // A camera finds what it follows by its name.
+    let main = |name: &str| {
+        format!("scene 2d\nentity One: prefabs.coin {{\n    Camera2D view {{ follow: \"{name}\" }},\n}}\n")
+    };
+    game.put("scenes/Main.scene.hor", &main("Con"));
+    game.refuses(&["check"], "error[T019]: The project has no entity 'Con'. Did you mean 'Coin'?");
+    game.put("scenes/Main.scene.hor", &main("Coin"));
     // Tests run without the engine and have the whole library.
     game.put("scripts/Tests.hor", "namespace Coins;\nfunc test_clock(): bool => time.now_ms() > 0;\n");
     let (well, said) = hidl(&game.0, &["check"]);

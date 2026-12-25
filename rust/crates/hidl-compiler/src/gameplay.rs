@@ -1549,9 +1549,17 @@ impl<'a> Checker<'a> {
     /// A function that somebody thinks the engine calls, such as `on_collision`. It would do nothing, and say nothing.
     fn nearly_called(&mut self, id: NodeId) {
         let node = &self.ast.nodes[id];
-        let Some(name) = text(self.ast, node.name).filter(|name| name.starts_with("on_")) else { return };
+        let Some(name) = text(self.ast, node.name) else { return };
         let calls = if self.flat { D2.calls } else { D3.calls };
         if self.operator(id) == "on" || calls.iter().any(|call| call.name == name) {
+            return;
+        }
+        let mut takes = node.children.iter().map(|&child| &self.ast.nodes[child]).filter(|child| child.kind == N::Parameter);
+        let takes = takes.next().map_or("", |first| text(self.ast, first.name).unwrap_or(""));
+        if let Some(meant) = other_engines_hook(name, takes) {
+            return self.nobody_calls(node, name, meant);
+        }
+        if !name.starts_with("on_") {
             return;
         }
         let touch = matches!(
@@ -1565,6 +1573,11 @@ impl<'a> Checker<'a> {
             None if matches!(name, "on_click" | "on_clicked" | "on_button" | "on_button_pressed") => "on_pressed",
             None => return,
         };
+        self.nobody_calls(node, name, meant);
+    }
+
+    /// Says that only the engine could call the function `name`, and that it calls `meant`.
+    fn nobody_calls(&mut self, node: &hidl_syntax::Node, name: &str, meant: &str) {
         // Then the script calls it on its own.
         let source = self.ast.source();
         let words = source.match_indices(name).filter(|(at, _)| {
@@ -1744,6 +1757,25 @@ impl<'a> Checker<'a> {
             _ => None,
         }
     }
+}
+
+/// What the engine calls in place of a function that another engine calls. `takes` is the name of its first value. A name
+/// that a game could call from another script as well, such as `start()`, isn't among them.
+fn other_engines_hook(name: &str, takes: &str) -> Option<&'static str> {
+    let of_a_frame = matches!(takes, "dt" | "delta" | "delta_time" | "deltaTime" | "elapsed");
+    Some(match name {
+        "update" | "late_update" | "process" | "_process" | "on_update" | "on_tick" | "tick" if of_a_frame => "on tick(dt)",
+        "fixed_update" | "physics_process" | "_physics_process" | "on_fixed_update" | "on_fixed_tick" | "physics_update"
+            if of_a_frame =>
+        {
+            "on fixed_tick(dt)"
+        }
+        "_process" => "on tick(dt)",
+        "_physics_process" => "on fixed_tick(dt)",
+        "_ready" | "awake" | "on_ready" | "on_start" | "on_enable" | "on_spawn" if takes.is_empty() => "on ready",
+        "on_destroy" | "on_destroyed" | "_exit_tree" if takes.is_empty() => "on destroy",
+        _ => return None,
+    })
 }
 
 /// Whether `name` can stand without quotes.
