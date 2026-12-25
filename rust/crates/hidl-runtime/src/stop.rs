@@ -14,6 +14,11 @@ impl StopFlag {
     pub fn cancel(&self) {
         self.0.fetch_or(CANCELLED, Ordering::Release);
     }
+    /// Takes [`Self::cancel`] back. The one who calls the script does it before the next function, since the time of the last
+    /// one may have run out just as it ended.
+    pub fn take_back(&self) {
+        self.0.fetch_and(!CANCELLED, Ordering::Relaxed);
+    }
     #[inline]
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed) & CANCELLED != 0
@@ -36,5 +41,20 @@ impl StopFlag {
     /// The byte, for compiled code.
     pub(crate) fn byte(&self) -> *const u8 {
         self.0.as_ptr()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taking_back_an_end_leaves_the_wish_to_tidy() {
+        let flag = StopFlag::default();
+        flag.ask_to_tidy();
+        flag.cancel();
+        assert!(flag.is_cancelled());
+        flag.take_back();
+        assert!(!flag.is_cancelled() && flag.is_full());
     }
 }
