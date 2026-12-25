@@ -1,6 +1,6 @@
 use crate::{
     Buffer, Cell, Closure, Coroutine, Frozen, Handle, List, Map, Object, Task, Text, Trap, Value,
-    arena::{Key, Row, Slab, Slot, Table, fresh_branch},
+    arena::{Key, Location, Row, Slab, Slot, Table, fresh_branch},
     buffer::{BufferData, BufferSlot},
     frozen::FrozenRef,
     known::{Known, KnownSlots},

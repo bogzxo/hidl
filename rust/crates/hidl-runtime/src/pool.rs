@@ -2,7 +2,7 @@
 //! cancellation, worker execution telemetry, and deterministic `par` chunking (C2, C5).
 
 use crate::{
-    Vm,
+    StopFlag, Vm,
     portable::PortableValue,
     task::{PAR_CHUNK_SIZE, TaskId, par_random_u64},
     vm::{Limits, Reason, native::NativeTier},
