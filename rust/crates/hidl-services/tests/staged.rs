@@ -150,17 +150,48 @@ fn a_used_project_has_no_say_in_the_typing() {
     assert_eq!(found("", "typing: loose,"), ["T009"]);
 }
 
+/// The editor has them together, and yet each one is as `hidl check` has it by itself, whatever the other one says.
 #[test]
 fn two_projects_that_are_open_together_are_checked_as_each_one_says() {
+    let script = "namespace Game;\nfunc f() { let xs = [1, 2]; xs.push(0.5); }";
+    let library = "project { name: \"lib\", namespace: Lib, version: 1.0.0 }";
+    for own in ["", "namespace: Game,", "dependencies: { lib: 1.0.0 },"] {
+        // Those that use the same library are linked together, so there they need words of their own.
+        let space = |dir: &str| if own.contains("lib") { format!("Game{dir}") } else { "Game".into() };
+        let mut analysis = Analysis::new();
+        analysis.set_package_roots(&["one", "two", "lib"]).unwrap();
+        analysis.set_file("lib/project.hor", library.to_owned()).unwrap();
+        for (dir, typing) in [("one", ""), ("two", "typing: loose")] {
+            analysis.set_file(&format!("{dir}/project.hor"), format!("project {{ name: \"{dir}\", {own} {typing} }}")).unwrap();
+            analysis.set_file(&format!("{dir}/a.hor"), script.replace("Game", &space(dir))).unwrap();
+        }
+        analysis.check_types();
+        let found = |path: &str| analysis.type_mistakes(path).into_iter().map(|found| found.code).collect::<Vec<_>>();
+        assert_eq!(found("one/a.hor"), ["T009"], "{own}");
+        assert_eq!(found("two/a.hor"), Vec::<&str>::new(), "{own}");
+        for path in ["one/a.hor", "two/a.hor"] {
+            let names: Vec<_> = analysis.diagnostics(path).unwrap().iter().filter(|d| d.code.starts_with('R')).collect();
+            assert!(names.is_empty(), "{own} {path} {names:?}");
+        }
+    }
+}
+
+/// While a name is missing in one project, what was found in the others goes on being new.
+#[test]
+fn a_missing_name_holds_up_only_its_own_project() {
     let mut analysis = Analysis::new();
     analysis.set_package_roots(&["one", "two"]).unwrap();
-    for (dir, space, typing) in [("one", "One", ""), ("two", "Two", "typing: loose")] {
-        analysis.set_file(&format!("{dir}/project.hor"), format!("project {{ name: \"{dir}\", namespace: {space}, {typing} }}")).unwrap();
-        let script = format!("namespace {space};\nfunc f() {{ let xs = [1, 2]; xs.push(0.5); }}");
-        analysis.set_file(&format!("{dir}/a.hor"), script).unwrap();
+    let bad = "namespace Game;\nfunc f() { let xs = [1, 2]; xs.push(0.5); }";
+    for dir in ["one", "two"] {
+        analysis.set_file(&format!("{dir}/project.hor"), format!("project {{ name: \"{dir}\" }}")).unwrap();
+        analysis.set_file(&format!("{dir}/a.hor"), bad.to_owned()).unwrap();
     }
+    analysis.set_file("two/b.hor", "namespace Game;\nlet n = 1;".to_owned()).unwrap();
+    analysis.check_types();
+    analysis.set_file("one/a.hor", bad.replace("0.5", "3")).unwrap();
+    analysis.set_file("two/b.hor", "namespace Game;\nlet n = missing;".to_owned()).unwrap();
     analysis.check_types();
     let found = |path: &str| analysis.type_mistakes(path).into_iter().map(|found| found.code).collect::<Vec<_>>();
-    assert_eq!(found("one/a.hor"), ["T009"]);
-    assert_eq!(found("two/a.hor"), Vec::<&str>::new());
+    assert_eq!(found("one/a.hor"), Vec::<&str>::new());
+    assert_eq!(found("two/a.hor"), ["T009"]);
 }

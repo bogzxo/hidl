@@ -21,6 +21,8 @@ pub(crate) struct Scripts {
 }
 struct Scripted {
     name: String,
+    /// What it has in common with those it has to do with.
+    group: usize,
     /// The path and the text of its `project.hor`.
     manifest: (String, String),
     scripts: Vec<Script>,
@@ -32,14 +34,32 @@ struct Script {
     place: String,
     text: String,
 }
-/// What is wrong with them.
+/// What is wrong with them, by the projects that have to do with each other.
 #[derive(Default)]
-pub(crate) struct Mistakes {
+pub(crate) struct Mistakes(Vec<Group>);
+struct Group {
+    /// Where the `project.hor` of each one is.
+    projects: Vec<String>,
+    seen: Seen,
     /// The scripts that something is wrong with, or that something wrong elsewhere has to do with.
     files: BTreeMap<usize, Text>,
     found: Vec<hidl_compiler::Diagnostic>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    All,
     /// Some names aren't known, so there may be more.
-    partial: bool,
+    Partly,
+    /// The parser can't read all of them, which is reported anyway.
+    Nothing,
+}
+
+impl Mistakes {
+    /// Keeps the projects of which `newer` has seen no more than `most`.
+    fn keep(&mut self, newer: &Mistakes, most: &[Seen]) {
+        let is_same = |new: &Group, old: &Group| new.projects.iter().any(|path| old.projects.contains(path));
+        self.0.retain(|old| newer.0.iter().any(|new| most.contains(&new.seen) && is_same(new, old)));
+    }
 }
 struct Text {
     path: String,
@@ -64,8 +84,23 @@ impl Scripted {
 }
 
 impl Scripts {
-    /// Nothing if the parser can't read all of them. That is reported anyway.
-    pub(crate) fn check(self) -> Option<Mistakes> {
+    pub(crate) fn check(self) -> Mistakes {
+        let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for package in self.packages {
+            groups.entry(package.group).or_default().push(package);
+        }
+        let of = |packages: Vec<Scripted>| {
+            let projects = packages.iter().map(|package| package.manifest.0.clone()).collect();
+            let (seen, files, found) = Self { packages, names: self.names }
+                .check_group()
+                .unwrap_or_else(|| (Seen::Nothing, BTreeMap::new(), vec![]));
+            Group { projects, seen, files, found }
+        };
+        Mistakes(groups.into_values().map(of).collect())
+    }
+
+    /// Nothing if the parser can't read all of them.
+    fn check_group(&self) -> Option<(Seen, BTreeMap<usize, Text>, Vec<hidl_compiler::Diagnostic>)> {
         // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
         let mut unknown = BTreeMap::new();
         let mut chosen: Vec<Vec<_>> = vec![];
@@ -104,7 +139,7 @@ impl Scripts {
             .collect();
         let res = resolve_packages_with_effects(&packages, self.names).ok()?;
         let mut early = res.errors.iter().filter(|d| d.severity.is_error());
-        let partial = early.clone().next().is_some();
+        let seen = if early.clone().next().is_some() { Seen::Partly } else { Seen::All };
         if early.any(|d| d.code.starts_with(['L', 'P'])) {
             return None;
         }
@@ -135,11 +170,7 @@ impl Scripts {
                 files.insert(file, text);
             }
         }
-        Some(Mistakes {
-            files,
-            found,
-            partial,
-        })
+        Some((seen, files, found))
     }
 }
 
@@ -202,7 +233,7 @@ impl Analysis {
     /// The scripts of all packages, if there are packages.
     pub(crate) fn scripts(&self) -> Option<Scripts> {
         queries::scripts(&self.db, self.workspace, |packages, names| {
-            let packages = packages.iter().map(|(name, manifest, scripts)| {
+            let packages = packages.iter().map(|package| {
                 let of = |file: &Source| {
                     (
                         file.path(&self.db).to_owned(),
@@ -217,11 +248,11 @@ impl Analysis {
                         text,
                     }
                 };
-                let scripts = scripts.iter().map(script).collect();
                 Scripted {
-                    name: (*name).to_owned(),
-                    manifest: of(manifest),
-                    scripts,
+                    name: package.name.to_owned(),
+                    group: package.group,
+                    manifest: of(&package.manifest),
+                    scripts: package.scripts.iter().map(script).collect(),
                 }
             });
             Scripts {
@@ -233,17 +264,20 @@ impl Analysis {
 
     pub(crate) fn set_mistakes(&mut self, mistakes: Mistakes) {
         // What was found before a name got lost stays beside it.
-        if mistakes.partial {
-            self.first_mistakes = mistakes;
-        } else {
-            self.first_mistakes = Mistakes::default();
-            self.mistakes = mistakes;
+        self.mistakes.keep(&mistakes, &[Seen::Partly, Seen::Nothing]);
+        self.first_mistakes.keep(&mistakes, &[Seen::Nothing]);
+        for group in mistakes.0 {
+            match group.seen {
+                Seen::All => self.mistakes.0.push(group),
+                Seen::Partly => self.first_mistakes.0.push(group),
+                Seen::Nothing => {}
+            }
         }
     }
 
     /// Compiles the scripts of all packages now. An editor that is typed into does that on another thread.
     pub fn check_types(&mut self) {
-        if let Some(mistakes) = self.scripts().and_then(Scripts::check) {
+        if let Some(mistakes) = self.scripts().map(Scripts::check) {
             self.set_mistakes(mistakes);
         }
     }
@@ -263,7 +297,11 @@ impl Analysis {
     }
 
     fn those_of(&self, mistakes: &Mistakes, path: &str) -> Vec<Diagnostic> {
-        let Mistakes { files, found, .. } = mistakes;
+        mistakes.0.iter().flat_map(|group| self.those_in(group, path)).collect()
+    }
+
+    fn those_in(&self, group: &Group, path: &str) -> Vec<Diagnostic> {
+        let Group { files, found, .. } = group;
         let place = |site: &Site| -> Option<Location> {
             let Text { path, text } = files.get(&site.file)?;
             let file = self.source(path).ok()?;

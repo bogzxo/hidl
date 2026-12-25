@@ -58,7 +58,7 @@ impl TypeCheck {
         thread.spawn(move || {
             // Without an answer there would be no check any more.
             let mistakes = catch_unwind(AssertUnwindSafe(|| scripts.check()));
-            let _ = found.send(Incoming::Types(mistakes.ok().flatten()));
+            let _ = found.send(Incoming::Types(mistakes.ok()));
         })?;
         Ok(())
     }
