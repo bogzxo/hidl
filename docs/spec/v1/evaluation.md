@@ -46,8 +46,9 @@ same mistake at the same place.
   `0, 1 => "few"`, fits if one of them does. Those of a union can't name what
   they hold then, only `circle(_), box(_, _) => …` (P004).
   Where a type is wanted that can't be `null`, every arm has to give a value of
-  it (T010), and there has to be an arm for each value that can come (T006). Only
-  a `null` that is left out is first noticed while the script runs.
+  it (T010), and there has to be an arm for each value that can come (T006). A
+  strict script needs one for `null` too if the value may be that. Elsewhere a
+  `null` that is left out is first noticed while the script runs.
 
 ```hor run
 func less(a: int, b: int): int => a - b;
@@ -252,7 +253,8 @@ The functions for sines, roots and random numbers are in the
 for steps of a game such as `await 30fr`, or for a task. A function that waits
 needs no word for it. Whoever calls it waits with it, so two such functions
 don't run side by side. If something is behind `await` that is there already,
-nothing waits.
+nothing waits. Outside of a function nothing can wait, neither with `await` nor
+by calling a function that does. That is T010.
 
 **`thread func`** runs on another core. A call of one gives a `Task` at once.
 

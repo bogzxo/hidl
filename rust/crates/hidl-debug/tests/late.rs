@@ -1,6 +1,6 @@
 //! A function that waits stays in its program over every reload, and what it makes goes to scripts that only know the
 //! classes and structs of today. So it has to have all that those have gained since.
-use hidl_compiler::{Module, Profile, try_compile};
+use hidl_compiler::{Module, Profile, resolve, try_compile};
 use hidl_debug::{describe_missed, reload::prepare};
 use hidl_runtime::{
     Coroutine, Handle, Trap, Value, Vm,
@@ -187,6 +187,48 @@ fn a_debugger_does_not_stop_while_it_gets_them() {
     vm.abandon();
     vm.finish_tick().unwrap();
     assert!(look(&mut vm).contains("1 1 8 1 2 7 "));
+}
+
+/// Gives the program that runs what a debugger needs or takes it away, as a host does when one comes and leaves.
+fn swap_symbols(vm: &mut Vm, symbols: bool, compiled: bool) {
+    let program = vm.shared_program().clone();
+    let modules: Vec<_> = program.mir().files.values().map(|file| Module { path: &file.path, source: &file.text }).collect();
+    vm.apply_reload(vm.prepare_symbols(&resolve(&modules), symbols).unwrap()).unwrap();
+    assert_eq!(vm.program().symbols().is_some(), symbols);
+    assert!(!compiled || vm.await_native(Duration::from_secs(60)));
+}
+
+/// The save puts a class and a struct before the others, so a program made anew from the same text has other numbers.
+#[test]
+fn a_debugger_that_comes_and_leaves_moves_no_class() {
+    let moved = "class Early { public: var a: int = 1; }\nstruct Soon { a: int }\n".to_owned() + &second();
+    let seen = |debugged: bool, compiled: bool| {
+        let mut vm = start(Profile::Dev, compiled);
+        let mut waiting = vec![breed(&mut vm, 0)];
+        goes_on(&mut vm, &mut waiting[0]);
+        vm.finish_tick().unwrap();
+        save_and_give(&mut vm, &moved, compiled);
+        waiting.push(breed(&mut vm, 10));
+        let mut all = vec![];
+        for symbols in [true, false] {
+            for waits in &mut waiting {
+                goes_on(&mut vm, waits);
+            }
+            vm.finish_tick().unwrap();
+            if debugged {
+                swap_symbols(&mut vm, symbols, compiled);
+            }
+            all.push(look(&mut vm));
+            vm.finish_tick().unwrap();
+        }
+        assert!(vm.take_missed().is_empty());
+        all
+    };
+    let alone = seen(false, false);
+    assert!(alone[1].contains("1 1 8 1 2 7 "), "{alone:?}");
+    for (debugged, compiled) in [(true, false), (false, true), (true, true)] {
+        assert_eq!(seen(debugged, compiled), alone, "{debugged} {compiled}");
+    }
 }
 
 #[test]

@@ -606,10 +606,10 @@ fn compile_inner(
         timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.as_ref().map(|before| before.program.numbers()), world)).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
-                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors)),
+                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors, mode)),
             }
         })?;
-    let unfit = timed("fits", || crate::fits::check(res));
+    let unfit = timed("fits", || crate::fits::check(res, mode));
     if !unfit.is_empty() {
         return Err(CompileError::Type(unfit));
     }

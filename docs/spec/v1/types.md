@@ -97,7 +97,7 @@ How much has to be written down is up to the project, or to the command with
 | A parameter, a result or a variable whose type nobody knows | allowed | warning T014 | error T014 |
 | A member that the class, the struct or the interface of a value doesn't have | error | error | error |
 | `dynamic`, written down | allowed | allowed | allowed |
-| A member of a value that may be `null` | checked when it runs | checked when it runs | error T016 |
+| A value that may be `null` where it has to be something | checked when it runs | checked when it runs | error T016 |
 | `new { a: 1 }` where a struct could stand | allowed | allowed | error T015 |
 
 `checked` is the usual one, for a script on its own and for a project that says
@@ -138,7 +138,10 @@ V002
 ```
 
 **`T?`** is a `T` or `null`. A comparison with `null` in front of it, or a
-`return` behind one, is enough for HIDL to know which of the two it is.
+`return` behind one, is enough for HIDL to know which of the two it is. That goes
+for a name and for a path like `this.target`, until it gets another value. In a
+strict file everything that needs a `T` asks for that. An entry a map doesn't
+have is `null` too, without a `?` in its type, so write `scores["Ann"] ?? 0`.
 
 ```hor run
 struct Hero { name: text, friend: Hero? }
@@ -181,6 +184,11 @@ which type it has. If it has another one, that is V002.
 | `frozen T` | A list or an object that nobody can change any more |
 | `T?` | `T` or `null` |
 | `dynamic` | Any value |
+
+A map finds what it holds by a text and by nothing else, so another type in the
+place of `text` is T010. `prices[$"{number}"]` makes a text of a number. A type
+with more or fewer types in its brackets than it has is T010 as well. Without
+brackets, `list` and `map` hold any value.
 
 ## Declarations
 
@@ -229,8 +237,8 @@ func main() {
 a parameter can have a default value for calls that leave it out. No parameter
 without one stands behind it. Functions with a name, functions of a class or an
 `extend` and a `thread func` can have them. Lambdas, events, handlers and
-interfaces can't, and no function can be written inside of a default value. All
-of that is T010.
+interfaces can't, and no function can be written inside of a default value, also
+in that of a struct's field. All of that is T010.
 
 ```hor run
 func damage(by: int, armor: int = 2, least: int = by / 2): int {

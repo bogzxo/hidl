@@ -940,9 +940,6 @@ impl Context<'_, '_> {
                 file: i,
                 span: ast.nodes[ast.root].span,
             };
-            if file.source.is_empty() {
-                return Err("empty file has no instruction span");
-            }
             self.module.files.push(SourceData {
                 path: file.path.clone(),
                 text: file.source.into(),

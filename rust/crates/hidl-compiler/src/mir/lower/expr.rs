@@ -937,7 +937,7 @@ impl Body<'_, '_, '_> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
-        while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Call) && !self.held.contains_key(&id) {
+        while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Slice | N::Call) && !self.held.contains_key(&id) {
             if (ast.nodes[id].kind == N::Call
                 && self.variant_member(ast.nodes[id].children[0]).is_some())
                 || self.variant_member(id).is_some()
@@ -1206,6 +1206,10 @@ impl Body<'_, '_, '_> {
         };
         while let Some(step) = chain.next() {
             let n = &ast.nodes[step];
+            if n.kind == N::Slice {
+                v = self.slice(v, &n.children, n.span)?;
+                continue;
+            }
             self.at(n.span);
             let takes = std::mem::take(&mut method);
             if n.kind == N::Call {
@@ -2062,7 +2066,6 @@ impl Body<'_, '_, '_> {
                 s,
             )?,
             N::Object => self.object(c[0], expected, s)?,
-            N::Slice => self.slice(c, s)?,
             N::Is => {
                 let written = ast.nodes[c[1]].span.text(self.file.source).unwrap_or("").trim().to_owned();
                 if written == "null" {
@@ -2303,10 +2306,14 @@ impl Body<'_, '_, '_> {
             N::CompareChain => self.comparisons(id)?,
             N::Conditional => self.choose(c, s, expected)?,
             N::Call => {
+                if self.cx.module.initializers.contains(&self.id) && self.surely_waits(id) {
+                    self.at(s);
+                    return Err("suspending initializer");
+                }
                 let value = self.chain(id)?;
                 self.read_into(id, value, expected)?
             }
-            N::Member | N::Index => self.chain(id)?,
+            N::Member | N::Index | N::Slice => self.chain(id)?,
             _ => return Err("unsupported expression"),
         };
         Ok(value)

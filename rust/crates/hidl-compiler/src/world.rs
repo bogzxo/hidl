@@ -705,7 +705,7 @@ impl Checker<'_> {
     fn value(&mut self, id: NodeId, name: &str, ty: &str, values: &'static [&'static str]) {
         let ast = self.ast;
         let node = &ast.nodes[id];
-        let ty = ty.trim_end_matches('?');
+        let (ty, may_miss) = (ty.trim_end_matches('?'), ty.ends_with('?'));
         let found = match node.kind {
             N::Name | N::Literal | N::Tuple | N::List => kind(ast, id),
             N::Unary => kind(ast, node.children[0]),
@@ -714,6 +714,10 @@ impl Checker<'_> {
             N::Object => "an object",
             _ => return,
         };
+        // An entity can take back what its prefab says.
+        if may_miss && found == "null" {
+            return;
+        }
         let text = literal_text(ast, id).or_else(|| {
             matches!(node.kind, N::Name | N::Member).then(|| node.span.text(ast.source()).map(str::to_owned)).flatten()
         });

@@ -96,6 +96,28 @@ fn what_people_try_first_gets_a_sentence() {
     ] {
         says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, "waits with it");
     }
+    // Nothing can wait before the program runs, and whoever calls something that waits does.
+    let few = "func few(): int { await 1s; return 1; } func more(): int => few(); func asks(): dynamic => () => few();";
+    for (call, at) in [("let a = few();", "few()"), ("var b = 1 + more();", "more()"), ("more();", "more()"), ("await 1s;", "await 1s")] {
+        says(&format!("{few} {call}"), at, "Nothing can wait outside of a function");
+    }
+    assert_eq!(errors(&format!("{few} let a = asks(); func f() {{ let b = more(); }}"), TypingMode::Checked), []);
+    // The brackets of a type.
+    let pair = "struct Pair<A, B> { a: A, b: B } struct Spot { x: int }";
+    for (ty, says_it) in [
+        ("map<int, text>", "so write `map<text, text>`"),
+        ("map<int>", "so write `map<text, int>`"),
+        ("list<int, int>", "list has one type in its brackets"),
+        ("int<text>", "int has no types in brackets"),
+        ("Spot<int>", "Spot has no types in brackets"),
+        ("Pair<int>", "Pair has 2 types in its brackets, and here is one"),
+        ("Pair<int, int, int>", "and here are 3"),
+    ] {
+        says(&format!("{pair} func f(given: {ty}) {{ }}"), ty, says_it);
+        says(&format!("{pair} func f(given: list<{ty}?>) {{ }}"), &format!("{ty}?"), says_it);
+    }
+    let fine = "func f(a: list, b: map, c: map<text, list<Pair<int, Spot>>>, d: Pair, e: Task<int>, g: func(map<text, int>): list<int>) { }";
+    assert_eq!(errors(&format!("{pair} {fine}"), TypingMode::Checked), []);
     let hands_on = "thread func one(): int => 1; func both(): dynamic { return race(one(), one()); } func later(): dynamic => () => { await 1s; };
         func f(given: dynamic) { let a: dynamic = await both() within 2s; let b: dynamic = await given within 2s; let c: dynamic = await race(one(), both()); let d: dynamic = later(); }";
     assert_eq!(errors(hands_on, TypingMode::Checked), []);

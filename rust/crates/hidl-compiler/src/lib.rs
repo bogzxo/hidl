@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
 mod absent;
+mod arguments;
 pub(crate) mod bases;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
 pub mod build;

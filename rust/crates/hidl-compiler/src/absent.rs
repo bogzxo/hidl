@@ -78,6 +78,9 @@ pub(crate) fn check(files: &[File<'_>], file: usize, errors: &mut Vec<Diagnostic
                             (child.name.unwrap_or(child.span), STRUCT_WORD)
                         }
                         N::Type => (child.span, STRUCT_BASE),
+                        N::Field if let Some(span) = child.children.last().and_then(|&last| function_in(ast, last)) => {
+                            (span, FUNCTION_DEFAULT)
+                        }
                         _ => continue,
                     };
                     found.push(site(span).error("T010", message));

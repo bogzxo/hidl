@@ -5,7 +5,7 @@ use hidl_compiler::{Module, Profile, TypingMode, compile_report};
 const TYPES: &str = "
 struct Pair<A, B> { a: A, b: B }
 struct Sale { item: text, price: float }
-struct Holds { one: int? = null, all: list<list<int>> = [], work: func(int): int = x => x }
+struct Holds { one: int? = null, all: list<list<int>> = [], work: func(int): int = as_it_is }
 open class Stack<T> { public: var items: list<T> = []; func push(item: T) { items.push(item); } func pop(): T { return items.pop(); } }
 class Counted<T>: Stack<T> { public: var count: int = 0; }
 class Box<T>(start: T) { public: var value: T = start; }
@@ -17,11 +17,16 @@ class Cat { public: var name: text = \"x\"; }
 func first<T>(xs: list<T>): T { return xs[0]; }
 func each<T, U>(xs: list<T>, f: func(T): U): list<U> { let out: list<U> = []; for (x in xs) { out.push(f(x)); } return out; }
 func larger<T>(a: T, b: T): T { return a; }
+func as_it_is(x: int): int { return x; }
 func twice(f: func(int): int): int { return f(f(1)); }
 thread func work(): int { return 1; }
 ";
 
 fn errors(rest: &str) -> Vec<(String, String)> {
+    errors_in(rest, TypingMode::Loose)
+}
+
+fn errors_in(rest: &str, mode: TypingMode) -> Vec<(String, String)> {
     let source = format!("{TYPES}{rest}");
     let output = compile_report(
         &[Module {
@@ -29,7 +34,7 @@ fn errors(rest: &str) -> Vec<(String, String)> {
             source: &source,
         }],
         Profile::Debug,
-        TypingMode::Loose,
+        mode,
     );
     let errors = output
         .diagnostics
@@ -106,6 +111,146 @@ fn the_type_parameters_of_a_class() {
     );
     takes("let s = Stack(); s.push(1); s.push(\"a\"); let t: Stack<int> = s;");
     takes("let s: Stack<dynamic> = Stack(); s.push(1); s.push(\"a\"); let b: Box<float> = Box(1);");
+}
+
+const MAY_BE_NULL: &str = "
+struct Bag { items: list<int> = [], inner: Bag? = null, name: text? = null, marks: list<int>? = null, works: list<func(int): int> = [] }
+class Hero { public: var bag: Bag? = null; func full(): bool { return this.bag != null && this.bag.items.length > 3; } }
+func find(): int? => null;
+func bag(): Bag? => null;
+func add(a: int, b: int = 1): int => a + b;
+";
+
+/// Where a strict script uses something that may be `null` as if it were there.
+fn missing(body: &str) -> Vec<String> {
+    let found = errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    assert!(found.iter().all(|(_, message)| message.starts_with("T016 ")), "{body}\n{found:?}");
+    found.into_iter().map(|(at, _)| at).collect()
+}
+
+#[test]
+fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
+    let n = "let n = find(); ";
+    for (use_, at) in [
+        ("let x = n + 1;", "n"),
+        ("let x = 1 - n;", "n"),
+        ("let x = -n;", "n"),
+        ("let x = n < 3;", "n"),
+        ("let x = 0 < n < 3;", "n"),
+        ("let x: int = n;", "n"),
+        ("let x = add(n);", "n"),
+        ("let x = add(1, b: n);", "n"),
+        ("let x = [1][n];", "n"),
+        ("let x: list<int> = [1, n];", "n"),
+        ("for (i in 0..n) { print(i); }", "n"),
+        ("let x = sqrt(n);", "n"),
+        ("let x = math.pow(n, 2);", "n"),
+        ("let x = vec2(1, n);", "n"),
+        ("let x: int = n ?? find();", "find()"),
+        ("let x: int = 3 > 2 ? n : 1;", "n"),
+        ("var x = 1; x = n;", "n"),
+        ("var x = 1; x += n;", "n"),
+        ("let x = Bag { items: [1] } with { items: [n] };", "n"),
+        ("let b: bool? = null; if (b) { print(1); }", "b"),
+        ("let b: bool? = null; while (b) { print(1); }", "b"),
+        ("let b: bool? = null; let x = !b;", "b"),
+        ("let b: bool? = null; let x = b && true;", "b"),
+        ("let t: text? = null; let x = \"a\" + t;", "t"),
+        ("let xs: list<int>? = null; let x = xs[0];", "xs"),
+        ("let xs: list<int>? = null; let x = xs[0..1];", "xs"),
+        ("let xs: list<int>? = null; for (x in xs) { print(x); }", "xs"),
+        ("let b = bag(); let x = b.items;", "b.items"),
+        ("let x = bag().items;", "bag().items"),
+        ("let b = bag(); let c = b with { items: [] };", "b"),
+        ("let h = Hero(); let x = h.bag.items;", "h.bag.items"),
+        // What isn't there can't be taken out or found.
+        ("let m: map<text, int> = {}; let x: int = m.remove(\"a\");", "m.remove(\"a\")"),
+        ("let m: map<text, int> = {}; let x = m.remove(\"a\") + 1;", "m.remove(\"a\")"),
+        ("let xs = [1]; let x: int = xs.find(y => y > 1);", "xs.find(y => y > 1)"),
+    ] {
+        assert_eq!(missing(&format!("{n}{use_}")), [at], "{use_}");
+    }
+    let results = |function: &str| errors_in(&format!("{MAY_BE_NULL}{function}"), TypingMode::Strict);
+    let [(at, message)] = &results("func g(): int { let n = find(); return n; }")[..] else { panic!() };
+    assert_eq!(at, "n");
+    assert_eq!(message, "T016 'n' may be null here. Ask `if (n != null)` first, or write `n ?? 0`.");
+    assert_eq!(results("func g(): int => find();").len(), 1);
+    assert_eq!(results("func g(): int? => find();"), []);
+    // Only strict scripts are asked for it.
+    takes("let n: int? = null; let x = n + 1;");
+}
+
+#[test]
+fn what_was_asked_for_can_be_used() {
+    for fine in [
+        "let n = find(); if (n != null) { let x: int = n + 1; }",
+        "let n = find(); if (n == null) return; let x: int = n;",
+        "let n = find(); let x = n != null ? n + 1 : 0;",
+        "let n = find(); let x = n != null && n > 3;",
+        "let n = find() ?? 0; let x: int = n + 1;",
+        "let n: int? = 3; let x = n + 1;",
+        "var n = find(); if (n == null) { n = 3; } let x: int = n;",
+        "var n: int? = null; n = add(1); let x = n + 1;",
+        "var n = find(); while (n != null) { print(n + 1); n = find(); }",
+        "let n = find(); print(n); let x = $\"{n}\"; let y = n == 3; let z: int? = n; let l = [n];",
+        "let n = find(); let x = match n { null => 0, _ => n + 1 };",
+        "let n = find(); let x: int = match n { 1, 2 => n + 1, _ => 0 };",
+        "let xs: list<int?> = [1, null]; for (x in xs) { if (x == null) continue; print(x + 1); }",
+        "let b = bag(); if (b?.inner != null) { print(b.inner.items); }",
+        "let h = Hero(); if (h.bag != null) { print(h.bag.items[0]); }",
+        "let h = Hero(); h.bag = Bag { }; print(h.bag.items);",
+        "let b = bag(); let x = b?.items.length; let y = b?.items[0]; let z = b?.items[0..1]; print(x);",
+        "let b = bag(); let x: int = b?.items.length ?? 0; let y: list<int> = b?.items[0..1] ?? [];",
+        "let d: dynamic = null; let x: int = d; let y = d + 1;",
+        "var n: int? = null; let d: dynamic = 1; n = d; let x = n + 1;",
+        "let b = bag(); let x: int = b?.works[0](1) ?? 0; if (b != null) { let y: int = b.works[0](1); }",
+        "let b = bag(); print(b?.inner?.items); print(b?.marks?.length);",
+        "let b = bag(); if (b?.inner != null) { print(b?.inner.items); }",
+        "let n = find(); let k = 1; let x: int = match k { 1 when n != null => n + 1, _ => 0 };",
+    ] {
+        assert_eq!(missing(fine), [""; 0], "{fine}");
+    }
+    for (gone, at) in [
+        ("var n = find(); if (n != null) { n = find(); print(n + 1); }", "n"),
+        ("let h = Hero(); if (h.bag != null) { h.bag = null; print(h.bag.items); }", "h.bag.items"),
+        ("var h = Hero(); if (h.bag != null) { h = Hero(); print(h.bag.items); }", "h.bag.items"),
+        ("var n: int? = 3; for (i in 0..2) { print(n + 1); n = find(); }", "n"),
+        ("let n = find(); if (n != null) { let n = find(); print(n + 1); }", "n"),
+        ("let b = bag(); print((b?.items).length);", "(b?.items).length"),
+        ("let n = find(); let x: int = match n { 1 => 0, null, 2 => n + 1, _ => 0 };", "n"),
+        ("let n = find(); let x: int = match n { 1 => 0, _ => n + 1 };", "n"),
+        ("let n = find(); let k = 1; let x: int = match k { 1 when n != null => 1, _ => n + 1 };", "n"),
+        ("let b = bag(); print(b?.inner.items);", "b?.inner.items"),
+        ("let b = bag(); if (b != null) { print(b?.inner.items); }", "b?.inner.items"),
+        ("let b = bag(); let x: int = b?.works[0](1);", "b?.works[0](1)"),
+        ("let b = bag(); print(b?.marks[0]);", "b?.marks"),
+        ("let b = bag(); print(b?.marks[0..1]);", "b?.marks"),
+    ] {
+        assert_eq!(missing(gone), [at], "{gone}");
+    }
+}
+
+#[test]
+fn a_match_has_an_arm_for_null() {
+    let strict = |body: &str| errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    let left_out = "T006 There is no arm for `null`, which has to give int too. Write `null => …`.";
+    for lacks in [
+        "let w: Color? = null; let x: int = match w { red => 1, green => 2 };",
+        "let b: bool? = null; let x: int = match b { true => 1, false => 2 };",
+    ] {
+        assert_eq!(strict(lacks), [("match".to_owned(), left_out.to_owned())], "{lacks}");
+        takes(lacks);
+    }
+    for fine in [
+        "let w: Color? = null; let x: int = match w { red => 1, green => 2, null => 3 };",
+        "let w: Color? = null; let x: int = match w { red => 1, _ => 2 };",
+        "let w: Color? = null; if (w == null) return; let x: int = match w { red => 1, green => 2 };",
+        "let w: Color? = null; let x: int? = match w { red => 1, green => 2 };",
+        "let w: Color = Color.red; let x: int = match w { red => 1, green => 2 };",
+        "let w: Color? = null; match w { red => print(1), green => print(2) };",
+    ] {
+        assert_eq!(strict(fine), [], "{fine}");
+    }
 }
 
 #[test]

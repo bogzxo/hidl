@@ -126,15 +126,15 @@ impl Body<'_, '_, '_> {
         }
         Ok(obj)
     }
-    pub(super) fn slice(&mut self, c: &[NodeId], s: Span) -> Result<Value> {
+    /// `target[a..b]`, where `c` has the target and what stands in the brackets.
+    pub(super) fn slice(&mut self, target: Value, c: &[NodeId], s: Span) -> Result<Value> {
         let ast = &self.file.ast;
-        let whole = self.expr(c[0], None)?;
         // A part of a list holds what the list holds.
-        let gives = match self.builder.ty(whole)? {
+        let gives = match self.builder.ty(target)? {
             Type::List(el) if self.typed() => Type::List(el),
             _ => Type::Dynamic,
         };
-        let target = self.coerce(whole, Type::Dynamic, ast.nodes[c[0]].span)?;
+        let target = self.coerce(target, Type::Dynamic, ast.nodes[c[0]].span)?;
         let mut from_end = [false; 2];
         let mut args = Args::new();
         args.push(target);

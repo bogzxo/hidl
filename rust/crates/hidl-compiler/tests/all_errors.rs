@@ -80,6 +80,18 @@ func main(): int {
     assert_eq!(places, ["\"a\"", "\"b\"", "\"c\""], "{found:?}");
 }
 
+/// The same for a statement that has a condition of its own, which counts for its body.
+#[test]
+fn a_question_behind_a_condition_counts() {
+    let source = "func find(): int? => null;
+        func f(): int { let n: int? = find(); @if(target.os == \"web\") if (n != null) { return n + 1; }
+        @if(target.os == \"web\") while (n != null) { return n + 2; } return n + 3; }";
+    let modules = [Module { path: "t.hor", source }];
+    let errors = all_errors(&resolve(&modules), Some(TypingMode::Strict));
+    let places: Vec<_> = errors.iter().map(|d| (d.code, d.site.span.start)).collect();
+    assert_eq!(places, [("T016", source.find("n + 3").unwrap())], "{errors:?}");
+}
+
 #[test]
 fn each_statement_with_a_mistake_is_reported() {
     let source = r#"

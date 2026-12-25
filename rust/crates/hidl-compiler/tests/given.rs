@@ -79,6 +79,11 @@ fn a_named_function_has_default_values_behind_the_others() {
         "x => x",
         "A default value can't have a function in it.",
     );
+    refuses(
+        "struct A { x: int, f: func(int): int = x => x } func f(): A => A { x: 1 };",
+        "x => x",
+        "A default value can't have a function in it.",
+    );
     refuses("func f(a: int = \"one\"): int => a;", "\"one\"", "");
     refuses("func f(a: int = null): int => a;", "null", "");
     let later = errors(

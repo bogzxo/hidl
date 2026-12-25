@@ -106,9 +106,9 @@ fn handed(f: &crate::File<'_>, is_dynamic: impl Fn(usize) -> bool) -> std::colle
 ///
 /// - `loose`: no extra diagnostics.
 /// - `checked`: warns on implicit `dynamic` bindings/parameters without annotations.
-/// - `strict`: errors on implicit `dynamic`, requires known target shapes on object
-///   literals, and flags unguarded nullable (`T?`) member/call uses unless narrowed by
-///   flow typing (`if (x != null)` / `if (x == null) return;`).
+/// - `strict`: errors on implicit `dynamic` and requires known target shapes on object
+///   literals. What may be `null` where it has to be something is found with the types,
+///   see `fits`.
 pub fn check_with_mode(
     res: &Resolution<'_>,
     mode: TypingMode,
@@ -136,21 +136,6 @@ pub fn check_with_mode(
         }
         let nodes = &f.ast.nodes;
         let handed = handed(f, |byte| dynamic.contains(&(file_idx, byte)));
-        if mode == TypingMode::Strict {
-            for (id, name) in crate::nulls::unchecked(&f.ast) {
-                let span = nodes[id].span;
-                let message =
-                    format!("Nullable value '{name}' must be null-checked before member access");
-                reports.push(TypeReport {
-                    severity: TypeSeverity::Error,
-                    diagnostic: crate::Site {
-                        file: file_idx,
-                        span,
-                    }
-                    .error("T016", message),
-                });
-            }
-        }
         for (id, n) in nodes.iter().enumerate() {
             let site = crate::Site {
                 file: file_idx,
@@ -355,7 +340,7 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         if early.clone().any(|d| d.code.starts_with(['L', 'P'])) {
             return vec![];
         }
-        let mut found = crate::fits::check(res);
+        let mut found = crate::fits::check(res, crate::bytecode::effective_typing_mode(res, mode));
         found.retain(|d| !early.clone().any(|known| overlap(d, known)));
         return found;
     }
@@ -371,7 +356,7 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
                 result.extend(errors);
             }
         }
-        result = with_unfit(res, result);
+        result = with_unfit(res, result, mode);
     }
     // A number that is written out is told of once, with what is wrong about the number.
     let numbers: Vec<_> = result.iter().filter(|d| d.code == "T009").map(|d| d.site).collect();
@@ -388,8 +373,8 @@ fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
 
 /// What lowering found, and what [`crate::fits`] knows besides. Where both say something, lowering has more to say
 /// about it, except about how many values a call gives.
-pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    let mut unfit = crate::fits::check(res);
+pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>, mode: TypingMode) -> Vec<Diagnostic> {
+    let mut unfit = crate::fits::check(res, mode);
     let counts = |known: &Diagnostic| known.message.contains(" another number of values");
     found.retain(|known| !counts(known) || !unfit.iter().any(|d| overlap(d, known)));
     unfit.retain(|d| {
@@ -521,7 +506,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             false,
         ),
         "suspending initializer" => (
-            "A variable outside of a function can't wait for its value. Wait in a function",
+            "Nothing can wait outside of a function. Do this in one",
             false,
         ),
         "only single-binding integer range iteration is supported" => (
