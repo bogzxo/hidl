@@ -1759,7 +1759,7 @@ impl Shared<'_> {
                         None => Err(format!("dynamic field `{name}`")),
                     }
                 }
-                Val(Ty::Buf(_), false) if matches!(name.as_str(), "len" | "length") => of(Ty::Int),
+                Val(Ty::Buf(_), false) if name == "length" => of(Ty::Int),
                 Val(Ty::Vec(n), false) => match lanes(name, *n) {
                     Some(l) if l.len() == 1 => of(Ty::F32),
                     Some(l) => of(Ty::Vec(l.len() as u8)),

@@ -76,7 +76,7 @@ pub fn bench_particles(cfg: &BenchConfig) -> PairedComparison {
                     all.push(Particle(x, y, 20 + seed / 65536 % 40));
                 }
                 var i: int = 0;
-                while (i < all.len()) {
+                while (i < all.length) {
                     let p = all[i];
                     p.velocity = p.velocity - vec2(0.0, 400.0 * dt);
                     p.at = p.at + p.velocity * dt;
@@ -88,13 +88,13 @@ pub fn bench_particles(cfg: &BenchConfig) -> PairedComparison {
                     if (p.life <= 0) {
                         sum = sum * 0.5 + p.at.x + p.at.y;
                         let last = all.pop();
-                        if (i < all.len()) { all[i] = last; }
+                        if (i < all.length) { all[i] = last; }
                     } else {
                         i += 1;
                     }
                 }
             }
-            sum + all.len() as f32
+            sum + all.length as f32
         }
     "#;
     struct Particle {
@@ -155,11 +155,11 @@ pub fn bench_paths(cfg: &BenchConfig) -> PairedComparison {
         func next(seed: int): int => (seed * 1103515245 + 12345) % 2147483648;
         func search(walls: list<int>, cost: list<int>, open: list<int>, from: int, to: int): int {
             for (i in 0..1024) { cost[i] = -1; }
-            while (open.len() > 0) { open.pop(); }
+            while (open.length > 0) { open.pop(); }
             cost[from] = 0;
             open.push(from);
             var head: int = 0;
-            while (head < open.len()) {
+            while (head < open.length) {
                 let at = open[head];
                 head += 1;
                 if (at == to) { return cost[at]; }

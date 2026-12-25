@@ -107,9 +107,8 @@ fn elements_keep_their_type_when_read() {
         "xs.pop()",
         "{ var y: int = 0; for (x in xs) { y = x; } y }",
         "{ var y: int = 0; for (i, x in xs) { y = x + i; } y }",
-        "xs.len()",
         "xs.length",
-        "xs.filter(x => x > 1).len()",
+        "xs.filter(x => x > 1).length",
     ];
     for expr in uses {
         let _ = accept(&format!("func f(xs: list<int>): int => {expr};"));
@@ -138,7 +137,7 @@ fn an_empty_literal_fits_every_list() {
         "func f(): list<T> => [];",
         "func f(): list<T> { return []; }",
         "func f(flip: bool): list<T> => if (flip) { [] } else { [] };",
-        "func g(xs: list<T>): int => xs.len(); func f(): int => g([]);",
+        "func g(xs: list<T>): int => xs.length; func f(): int => g([]);",
         "class Bag(xs: list<T> = []) { var held: list<T> = xs; } func f(): Bag => Bag();",
         "class Bag { var xs: list<T> = []; func clear() { this.xs = []; } }",
         "struct Bag { xs: list<T> = [] } func f(): Bag => Bag {};",
@@ -195,7 +194,7 @@ fn loose_files_and_bare_lists_stay_dynamic() {
             for (x in xs) { s += x; }
             xs.push(s); xs[i] = 3;
             let ys = [1, 2, 3];
-            s + xs[i] + ys.len()
+            s + xs[i] + ys.length
         }
     "#;
     let source = [Module {
@@ -231,7 +230,7 @@ fn typed_lists_survive_the_text_form() {
                     let out: list<{t}> = [];
                     for (x in xs) {{ out.push(x); }}
                     out[n] = xs.pop();
-                    out[0] = xs[xs.len() - 1];
+                    out[0] = xs[xs.length - 1];
                     out
                 }}\n"
         ))
@@ -282,7 +281,7 @@ fn a_bounds_check_goes_only_with_a_proof() {
     // The loop cannot leave the list, and nothing in it changes the length.
     for source in [
         "func f(xs: list<int>): int { var s: int = 0; for (x in xs) { s += x; } s }",
-        "func f(xs: list<f32>) { for (i in 0..xs.len()) { xs[i] = xs[i] * 2.0; } }",
+        "func f(xs: list<f32>) { for (i in 0..xs.length) { xs[i] = xs[i] * 2.0; } }",
         "func f(xs: list<int>): int { var s: int = 0; for (x in xs) { if (x > 3) { continue; } s += x; } s }",
     ] {
         let checks = unchecked(source);
@@ -291,10 +290,10 @@ fn a_bounds_check_goes_only_with_a_proof() {
     for source in [
         "func f(xs: list<int>, i: int): int => xs[i];",
         "func f(xs: list<int>, n: int) { for (i in 0..n) { xs[i] = 1; } }",
-        "func f(xs: list<int>) { for (i in 0..xs.len()) { xs[i] = 1; xs.pop(); } }",
-        "func g(xs: list<int>) { xs.pop(); } func f(xs: list<int>) { for (i in 0..xs.len()) { xs[i] = 1; g(xs); } }",
-        "func f(xs: list<int>, ys: list<int>) { for (i in 0..xs.len()) { ys[i] = 1; } }",
-        "func f(xs: list<int>, g: dynamic) { for (i in 0..xs.len()) { xs[i] = 1; g(); } }",
+        "func f(xs: list<int>) { for (i in 0..xs.length) { xs[i] = 1; xs.pop(); } }",
+        "func g(xs: list<int>) { xs.pop(); } func f(xs: list<int>) { for (i in 0..xs.length) { xs[i] = 1; g(xs); } }",
+        "func f(xs: list<int>, ys: list<int>) { for (i in 0..xs.length) { ys[i] = 1; } }",
+        "func f(xs: list<int>, g: dynamic) { for (i in 0..xs.length) { xs[i] = 1; g(); } }",
     ] {
         assert!(unchecked(source).iter().any(|&u| !u), "{source}");
     }

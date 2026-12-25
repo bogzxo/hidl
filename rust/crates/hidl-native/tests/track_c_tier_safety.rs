@@ -17,7 +17,7 @@ func scalar_add(a: int, b: int): int {
 thread func worker_buf(n: int): int {
     let b = Buffer<u8>(64);
     b[0] = n;
-    return b[0] + b.len;
+    return b[0] + b.length;
 }
 
 func make_tasks(n: int): dynamic {

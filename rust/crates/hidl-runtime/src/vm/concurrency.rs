@@ -1253,7 +1253,7 @@ impl Vm {
     pub(super) fn frozen_member(&mut self, h: Handle<crate::Frozen>, name: &str) -> Result<Value> {
         let nested = {
             let fr = self.heap.frozen(h)?;
-            if matches!(name, "len" | "length")
+            if name == "length"
                 && let Some(len) = fr.len()
                 && !matches!(
                     fr.segment.node(fr.root),

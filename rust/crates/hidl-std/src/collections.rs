@@ -292,15 +292,6 @@ pub(super) const PADS: &[Export] = &[
 ];
 pub(super) const FUNCTIONS: &[Export] = exports! {
     "value.$part"(value:"dynamic",part:"text",to:"dynamic")->"dynamic"=>with_part,
-    "value.len"(value:"dynamic")->"int"=>|heap,a|{
-        let n=match &a[0]{
-            V::Text(s)=>s.as_str().chars().count(),
-            V::List(h)|V::Tuple(h)=>heap.list(*h)?.len(),
-            V::Object(_)|V::Map(_)=>fields(heap,&a[0])?.iter().len(),
-            _=>return Err(Error::Argument(0)),
-        };
-        Ok(V::Int(n as i64))
-    },
     "value.typeof"(value:"dynamic")->"text"=>|_,a|{
         let name=match &a[0]{
             V::Null=>"null",V::Int(_)=>"int",V::F32(_)=>"f32",V::F64(_)=>"float",V::Text(_)=>"text",V::Bool(_)=>"bool",
@@ -311,7 +302,6 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         Ok(V::Text(name.into()))
     },
     "format.render"(template:"text",values:"list")->"text"=>format,
-    "text.length"(value:"text")->"int"=>|_,a|Ok(V::Int(text(a,0)?.chars().count() as i64)),
     "text.trim"(value:"text")->"text"=>|_,a|Ok(V::Text(text(a,0)?.trim().into())),
     "text.upper"(value:"text")->"text"=>|_,a|string(text(a,0)?.to_uppercase()),
     "text.lower"(value:"text")->"text"=>|_,a|string(text(a,0)?.to_lowercase()),

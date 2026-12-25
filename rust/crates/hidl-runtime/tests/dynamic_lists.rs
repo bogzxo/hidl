@@ -62,7 +62,7 @@ fn a_list_of_vectors_takes_push_pop_and_remove() {
     p.push(vec2(5, 6));
     let first = p.remove(0);
     let last = p.pop();
-    (first.x as int) * 100 + (last.x as int) * 10 + p.len()
+    (first.x as int) * 100 + (last.x as int) * 10 + p.length
 }
 ";
     assert_eq!(run(source), Ok(Value::Int(151)));
@@ -88,7 +88,7 @@ fn a_thread_func_builds_and_returns_vector_lists() {
 func main(): int {
     let r = await points();
     let a = r[0];
-    r.len() * 100 + (a.x as int) * 10 + (a.y as int)
+    r.length * 100 + (a.x as int) * 10 + (a.y as int)
 }
 ";
     assert_eq!(run(source), Ok(Value::Int(156)));
@@ -108,7 +108,7 @@ func main(): int {
     var seen = 0;
     for point in path { seen += 1; }
     let first = path[0];
-    path.len() * 100 + seen * 10 + (first.y as int)
+    path.length * 100 + seen * 10 + (first.y as int)
 }
 ";
     assert_eq!(run(source), Ok(Value::Int(222)));

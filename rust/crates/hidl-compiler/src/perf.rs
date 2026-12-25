@@ -474,7 +474,7 @@ fn emit_hot_fn_diags(
                         .mark_hot()
                         .with_cost("per-iteration bounds check on hot buffer loop")
                         .with_help(
-                            "Rewrite the loop as `for i in 0..buf.len` so bounds-check elimination can prove index safety.",
+                            "Rewrite the loop as `for i in 0..buf.length` so bounds-check elimination can prove index safety.",
                         ),
                     );
                 }

@@ -73,11 +73,6 @@ const fn method(
 
 const LIST: &[Builtin] = &[
     field("length", "int", "How many items the list has."),
-    field(
-        "len",
-        "int",
-        "How many items the list has. The same as `length`.",
-    ),
     method(
         "push",
         "(item: T)",
@@ -139,19 +134,9 @@ const LIST: &[Builtin] = &[
 ];
 const TEXT: &[Builtin] = &[
     field("length", "int", "How many characters the text has."),
-    field(
-        "len",
-        "int",
-        "How many characters the text has. The same as `length`.",
-    ),
 ];
 const BUFFER: &[Builtin] = &[
     field("length", "int", "How many numbers the buffer holds."),
-    field(
-        "len",
-        "int",
-        "How many numbers the buffer holds. The same as `length`.",
-    ),
 ];
 const LANES: &[Builtin] = &[
     field("x", "float", "The first number."),
@@ -341,12 +326,6 @@ const GLOBALS: &[Builtin] = &[
         "(x: int, y: int)",
         "ivec2",
         "A vector of two whole numbers.",
-    ),
-    method(
-        "len",
-        "(value)",
-        "int",
-        "How many items a list has, or characters a text.",
     ),
     method(
         "slerp",

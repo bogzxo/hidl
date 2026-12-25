@@ -36,7 +36,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `core.value.len(value: dynamic)` | int | How many letters a text has, items a list or fields an object. |
 | `core.value.typeof(value: dynamic)` | text | The name of the type a value has now, such as `"int"` or `"list"`. |
 
 ## format
@@ -49,7 +48,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `core.text.length(value: text)` | int | How many letters the text has. |
 | `core.text.trim(value: text)` | text | The text without the blanks at its start and end. |
 | `core.text.upper(value: text)` | text | The text in capital letters. |
 | `core.text.lower(value: text)` | text | The text in small letters. |
@@ -442,7 +440,6 @@ These need no module either. What these give for a `number` has the type that ad
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |
 | `vec4(x: float, y: float, z: float, w: float)` | vec4 | A vector of four numbers. |
 | `ivec2(x: int, y: int)` | ivec2 | A vector of two whole numbers. |
-| `len(value)` | int | How many items a list has, or characters a text. |
 | `slerp(from: quat, to: quat, t: float)` | quat | The rotation between two at `t`, which turns at an even speed. |
 | `nlerp(from: quat, to: quat, t: float)` | quat | The rotation between two at `t`. It costs less than `slerp`, and its speed isn't quite even. |
 | `rotate_vec3(rotation: quat, v: vec3)` | vec3 | The vector turned by a rotation. The same as `rotation * v`. |

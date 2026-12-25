@@ -57,6 +57,8 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
         ("list<int>", "contains", "it_is.contains(1)", None),
         ("list<int>", "first", "it_is.first = 1", None),
         ("text", "size", "it_is.size", Some("length")),
+        ("list<int>", "len", "it_is.len", Some("length")),
+        ("text", "len", "it_is.len", Some("length")),
         ("Buffer<f32>", "count", "it_is.count", Some("length")),
         ("vec3", "w", "it_is.w", None),
         ("vec2", "xz", "it_is.xz", None),
@@ -125,13 +127,25 @@ fn an_inferred_type_counts() {
     }
 }
 
+/// There is one way to ask how many there are.
+#[test]
+fn length_has_no_brackets_and_no_function() {
+    for ty in ["list<int>", "text", "Buffer<f32>", "dynamic"] {
+        let found = errors(&format!("func test(it_is: {ty}) {{ let n = it_is.length(); }}"), TypingMode::Loose).1;
+        assert!(found.iter().any(|e| e.message.contains("Write `it_is.length`")), "{ty} {found:?}");
+    }
+    let own = "class Rope { public: func length(): int => 3; }\nfunc test(it_is: dynamic): dynamic => it_is.length();";
+    let found = errors(own, TypingMode::Loose).1;
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn members_that_exist_and_values_not_fully_known_are_accepted() {
     for (ty, expression) in [
-        ("list<int>", "it_is.remove(0) + it_is.pop() + it_is.len + it_is.length"),
+        ("list<int>", "it_is.remove(0) + it_is.pop() + it_is.length"),
         ("list<int>", "it_is.push(1); it_is.map(it + 1).filter(it > 2)"),
-        ("text", "it_is.length + it_is.len"),
-        ("Buffer<f32>", "it_is.length + it_is.len"),
+        ("text", "it_is.length"),
+        ("Buffer<f32>", "it_is.length"),
         ("vec4", "it_is.wzyx.xy.x + it_is.r + it_is.a"),
         ("(int, int)", "it_is.x + it_is.y + it_is.length"),
         ("Task<int>", "it_is.done; it_is.detach(); it_is.cancel(); it_is.deliver_after(2fr)"),

@@ -156,7 +156,7 @@ impl Body<'_, '_, '_> {
         let arguments = call.map_or(0, |call| call.children.len() - 1);
         let site = call.map_or(n.span, |call| call.span);
         let value = match (name, call) {
-            ("len" | "length", _) if arguments == 0 => {
+            ("length", None) => {
                 self.emit(Op::ListLen, &[list], Type::Int, site)?
             }
             ("pop", Some(_)) if arguments == 0 => self.emit(Op::ListPop, &[list], el.ty(), site)?,
@@ -168,7 +168,7 @@ impl Body<'_, '_, '_> {
                 let item = self.element(argument.children[0], el)?;
                 self.emit(Op::ListPush, &[list, item], Type::Unit, site)?
             }
-            ("len" | "length" | "pop" | "push", Some(_)) => {
+            ("pop" | "push", Some(_)) => {
                 self.at(site);
                 return Err("wrong argument count");
             }

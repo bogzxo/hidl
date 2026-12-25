@@ -45,10 +45,6 @@ const TEXTS: &[(&str, &str)] = &[
         "A number from 0 up to 1 that looks like chance. The same `seed` and `index` always give the same one.",
     ),
     (
-        "value.len",
-        "How many letters a text has, items a list or fields an object.",
-    ),
-    (
         "value.typeof",
         "The name of the type a value has now, such as `\"int\"` or `\"list\"`.",
     ),
@@ -64,7 +60,6 @@ const TEXTS: &[(&str, &str)] = &[
         "text.float",
         "The number written in the text, with or without a point.",
     ),
-    ("text.length", "How many letters the text has."),
     (
         "text.trim",
         "The text without the blanks at its start and end.",

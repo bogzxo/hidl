@@ -186,7 +186,7 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "some" | "exists" | "Any" => "any",
         "every" | "All" => "all",
         "pop_back" => "pop",
-        "size" | "count" | "Count" | "Length" => "length",
+        "size" | "len" | "count" | "Count" | "Length" => "length",
         _ => return None,
     })
 }
@@ -239,6 +239,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Debug", "`println(value);` prints a line"),
     ("printf", "`println(value);` prints a line"),
     ("puts", "`println(value);` prints a line"),
+    ("len", "`items.length` is how many items a list has, or letters a text"),
     ("readline", "read_line"),
     ("ReadLine", "read_line"),
     ("readLine", "read_line"),

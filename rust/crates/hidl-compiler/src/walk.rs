@@ -28,7 +28,6 @@ pub(crate) const BUILTINS: &[&str] = &[
     "layer",
     "core",
     "math",
-    "len",
     "typeof",
     "color",
     "oklch",

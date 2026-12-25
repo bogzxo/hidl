@@ -1094,32 +1094,6 @@ impl Body<'_, '_, '_> {
             self.emit(op, &lanes, ty, call.span)?
         } else if let Some(name) = self.spatial_name(id) {
             self.spatial(name, id, &mut chain)?
-        } else if ast.nodes[id].span.text(self.file.source) == Some("len")
-            && self.target(id).is_err()
-            && chain
-                .peek()
-                .is_some_and(|&c| ast.nodes[c].kind == N::Call && ast.nodes[c].children.len() == 2)
-        {
-            let call = &ast.nodes[chain.next().unwrap()];
-            let arg = &ast.nodes[call.children[1]];
-            let val = self.expr(*arg.children.last().ok_or("missing len argument")?, None)?;
-            if matches!(self.builder.ty(val)?, Type::Buffer(_)) {
-                self.emit(Op::BufLen, &[val], Type::Int, call.span)?
-            } else if self.typed() && matches!(self.builder.ty(val)?, Type::List(_)) {
-                self.emit(Op::ListLen, &[val], Type::Int, call.span)?
-            } else {
-                let root = self.emit(Op::Core, &[], Type::Dynamic, call.span)?;
-                let value_mod =
-                    self.emit(Op::Member("value".into()), &[root], Type::Dynamic, call.span)?;
-                let len_fn = self.emit(
-                    Op::Member("len".into()),
-                    &[value_mod],
-                    Type::Dynamic,
-                    call.span,
-                )?;
-                let val_dyn = self.coerce(val, Type::Dynamic, call.span)?;
-                self.emit(Op::CallDyn, &[len_fn, val_dyn], Type::Dynamic, call.span)?
-            }
         } else if ast.nodes[id].span.text(self.file.source) == Some("layer")
             && self.target(id).is_err()
         {
@@ -1268,6 +1242,18 @@ impl Body<'_, '_, '_> {
                 chain.next();
                 continue;
             }
+            let receiver = self.builder.ty(v)?;
+            if n.kind == N::Member
+                && n.name.and_then(|s| s.text(self.file.source)) == Some("length")
+                && let Some(&next) = chain.peek()
+                && ast.nodes[next].kind == N::Call
+                && ast.nodes[next].children.len() == 1
+                && (matches!(receiver, Type::List(_) | Type::Str | Type::Buffer(_))
+                    || receiver == Type::Dynamic && !self.cx.named_function("length"))
+            {
+                let shown = n.span.text(self.file.source).unwrap_or("length");
+                return self.refuse(ast.nodes[next].span, format!("`length` is a number and no function. Write `{shown}`."));
+            }
             // A list whose type is not written down. An object of a class of
             // this program may have a function of that name.
             if self.builder.ty(v)? == Type::Dynamic
@@ -1318,7 +1304,7 @@ impl Body<'_, '_, '_> {
                     && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                     && matches!(
                         n.name.and_then(|s| s.text(self.file.source)),
-                        Some("len" | "length")
+                        Some("length")
                     )
                 {
                     v = self.emit(Op::BufLen, &[v], Type::Int, n.span)?;
@@ -1830,7 +1816,7 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Core, &[], Type::Dynamic, s)?
             }
             N::Name
-                if matches!(s.text(self.file.source), Some("math" | "len" | "typeof"))
+                if matches!(s.text(self.file.source), Some("math" | "typeof"))
                     && self.target(id).is_err() =>
             {
                 let name = s.text(self.file.source).unwrap();

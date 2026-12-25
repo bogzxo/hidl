@@ -1403,7 +1403,7 @@ impl<'r, 's> Fits<'r, 's> {
         };
         let name = self.text(node.name);
         let ty = match (&of, name) {
-            (List(_) | One("text"), "len" | "length") => INT,
+            (List(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
             _ => match self.member(&of, name) {
                 Some((member, given)) => Self::with(&self.member_type(member), &given),

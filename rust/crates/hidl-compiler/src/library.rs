@@ -245,7 +245,7 @@ mod tests {
     use super::*;
     use crate::{Profile, compile};
 
-    const ALL: [&str; 6] = ["list.sort", "math.pow", "print", "text.length", "text.lower", "text.upper"];
+    const ALL: [&str; 6] = ["list.sort", "math.pow", "print", "text.lower", "text.slice", "text.upper"];
 
     fn chosen(body: &str) -> Option<Vec<&'static str>> {
         let source = format!("func f(name: dynamic): dynamic {{ {body} }}");
@@ -259,10 +259,10 @@ mod tests {
         assert_eq!(chosen("1"), Some(vec![]));
         assert_eq!(chosen("core.text.upper(name)"), Some(vec!["text.upper"]));
         assert_eq!(chosen("print(name); core.text.lower(name)"), Some(vec!["print", "text.lower"]));
-        assert_eq!(chosen("core.value.typeof(core.text)"), Some(vec!["text.length", "text.lower", "text.upper"]));
+        assert_eq!(chosen("core.value.typeof(core.text)"), Some(vec!["text.lower", "text.slice", "text.upper"]));
         assert_eq!(chosen("core.value.typeof(core)"), None);
         // To look for one that isn't there fails as it does beside all the others.
         let typo = Reached { looked_up: ["text".into()].into(), used: ["text.uper".into()].into() };
-        assert_eq!(typo.choose(&ALL).into_iter().collect::<Vec<_>>(), ["text.length", "text.lower", "text.upper"]);
+        assert_eq!(typo.choose(&ALL).into_iter().collect::<Vec<_>>(), ["text.lower", "text.slice", "text.upper"]);
     }
 }

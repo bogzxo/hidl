@@ -791,7 +791,7 @@ impl Body<'_, '_, '_> {
 
     /// Takes the newest of the handlers in `list` away that is `value`, and goes on in `after` if none is.
     fn unsubscribe(&mut self, list: Value, value: Value, after: Block, span: Span) -> Result<()> {
-        let length = self.emit(Op::Member("len".into()), &[list], Type::Dynamic, span)?;
+        let length = self.emit(Op::Member("length".into()), &[list], Type::Dynamic, span)?;
         let length = self.coerce(length, Type::Int, span)?;
         let [header, body, found, again] = std::array::from_fn(|_| self.builder.block());
         let left = self.builder.param(header, Type::Int)?;
@@ -858,7 +858,7 @@ impl Body<'_, '_, '_> {
         let whole = Op::Slice { lower_end: false, upper_end: false };
         let open = dispatch.emit(Op::Null, &[], Type::Null, span)?;
         let handlers = dispatch.emit(whole, &[handlers, open, open], Type::Dynamic, span)?;
-        let length = dispatch.emit(Op::Member("len".into()), &[handlers], Type::Dynamic, span)?;
+        let length = dispatch.emit(Op::Member("length".into()), &[handlers], Type::Dynamic, span)?;
         let length = dispatch.coerce(length, Type::Int, span)?;
         let start = dispatch.emit(Op::Int(0), &[], Type::Int, span)?;
         let header = dispatch.builder.block();

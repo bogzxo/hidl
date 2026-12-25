@@ -5,7 +5,7 @@ func fixed_tick(n: int): int {
     var total = 0;
     for i in 0..n {
         let pair = [i, i];
-        total += pair.len();
+        total += pair.length;
     }
     total
 }

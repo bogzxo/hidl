@@ -213,7 +213,6 @@ text.float(text) float
 text.index_of(text, text) int
 text.int(text) int
 text.join(list, text) text
-text.length(text) int
 text.lower(text) text
 text.pad_end(text, int, text?, ..) text
 text.pad_start(text, int, text?, ..) text
@@ -253,7 +252,6 @@ ui.style(dynamic, dynamic) dynamic
 ui.textbox(dynamic) dynamic
 ui.theme(dynamic) dynamic
 ui.window(dynamic) dynamic
-value.len(dynamic) int
 value.typeof(dynamic) text
 ws.close(WebSocket) unit
 ws.connect(text, map?, ..) WebSocket

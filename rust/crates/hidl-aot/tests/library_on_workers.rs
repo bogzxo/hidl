@@ -25,10 +25,8 @@ random.pick | random.pick(["a", "a"])
 random.seed | random.seed(7); [random.int(0, 1000), random.int(0, 1000)]
 random.bits | random.bits(7, 3)
 random.unit | random.unit(7, 3)
-value.len | core.value.len([1, 2])
 value.typeof | core.value.typeof("a")
 format.render | core.format.render("{} of {}", [1, 2])
-text.length | core.text.length("häuser")
 text.trim | core.text.trim("  a ")
 text.upper | core.text.upper("ab")
 text.lower | core.text.lower("AB")
@@ -282,7 +280,7 @@ fn a_worker_finds_the_library_on_every_way_to_it() {
         "let t = core.text; t.upper(\"a\")",
         "let c = core; c.text.upper(\"a\")",
         "let up = core.text.upper; up(\"a\")",
-        "let t = if core.value.len([1]) == 1 { core.text } else { core.list }; t.upper(\"a\")",
+        "let t = if [1].length == 1 { core.text } else { core.list }; t.upper(\"a\")",
         "[core.text][0].upper(\"a\")",
         "core.value.typeof(core)",
         "core.value.typeof(core.text)",
