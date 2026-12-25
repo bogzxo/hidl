@@ -252,6 +252,18 @@ impl<'r, 's> Context<'r, 's> {
         self.class_places.get(class as usize).copied()
     }
 
+    /// What a function says it gives back. One that replaces another and leaves it out gives back what that one does.
+    fn gives_back(&mut self, (index, function): crate::bases::Place, parent: Option<usize>) -> Result<Option<Type>> {
+        let files = &self.res.files;
+        let said = annotation(&mut self.module, self.shapes, &self.items, index, &files[index], function)?;
+        let class = parent.map(|parent| &self.res.frames[parent]).map(|frame| (frame.file, frame.owner));
+        let class = class.filter(|&(file, owner)| said.is_none() && files[file].ast.nodes[owner].kind == N::Class);
+        match class.and_then(|class| crate::bases::left_out(files, class, function)) {
+            Some((file, ty)) => written_type(&mut self.module, self.shapes, &self.items, file, &files[file], ty),
+            None => Ok(said),
+        }
+    }
+
     /// The member of this name that a class declares, or the nearest one below it.
     pub(super) fn declared(&self, class: u32, name: &str) -> Option<(usize, NodeId)> {
         self.module.line(class).find_map(|class| {
@@ -877,9 +889,7 @@ impl Context<'_, '_> {
                             _ => {}
                         }
                     }
-                    if let Some(ty) =
-                        annotation(&mut self.module, self.shapes, &self.items, frame.file, file, frame.owner)?
-                    {
+                    if let Some(ty) = self.gives_back((frame.file, frame.owner), frame.parent)? {
                         f.result = ty;
                         self.known.insert(id);
                     }

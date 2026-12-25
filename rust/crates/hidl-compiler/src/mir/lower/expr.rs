@@ -902,7 +902,13 @@ impl Body<'_, '_, '_> {
             let frame = &self.cx.res.frames[target.0 as usize];
             self.declared_present(given, frame.file, frame.owner);
         }
-        Ok(given)
+        // One that replaces the method gives back the same, but may leave out what that is.
+        let known = self.builder.ty(given)? != Type::Dynamic;
+        match method.and_then(|method| method.gives).filter(|_| !known) {
+            Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s),
+            Some(ty) => self.coerce(given, ty, s),
+            None => Ok(given),
+        }
     }
     pub(super) fn parameter_names(&self, target: FnId) -> Vec<String> {
         let frame = &self.cx.res.frames[target.0 as usize];

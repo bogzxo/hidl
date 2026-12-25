@@ -312,8 +312,9 @@ wanted.
 - Only a class with `open` or `abstract` in front can be built on, and only a
   function with `open`, `abstract` or `override` in front can be replaced. The
   one that takes its place says `override` and has the same parameters and the
-  same result. It has the default values of the function it replaces and writes
-  none of its own. Every other name that is there twice is T010.
+  same result. Where it leaves out the type of a number, a text or a `bool`, that
+  is the one below. It has the default values of the function it replaces and
+  writes none of its own. Every other name that is there twice is T010.
 - `base.name()` calls what the function did before, and `base.area` works out what
   `area` was before. Fields don't stand behind `base.`.
 - `abstract class` can have functions without a body, `abstract func name():

@@ -393,7 +393,12 @@ impl<'r, 's> Fits<'r, 's> {
 
     fn written(&self, (file, id): Place) -> Option<Ty> {
         let ast = &self.of(file).ast;
-        Some(self.read(file, children(ast, id, N::Type).next()?))
+        if let Some(ty) = children(ast, id, N::Type).next() {
+            return Some(self.read(file, ty));
+        }
+        let class = *self.replacing.get(&(file, id))?;
+        let (file, ty) = bases::left_out(&self.res.files, class, id)?;
+        Some(self.read(file, ty))
     }
 
     /// The value a declaration has from the start.
