@@ -9,7 +9,7 @@ use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
-    packages::{Linked, Package, resolve_packages_with_effects},
+    packages::{Code, Linked, Package, Purpose, resolve_packages_with_effects},
     phases::timed,
     resolve,
 };
@@ -400,7 +400,11 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         // Precompiled `HZNI0001` NativeAOT image: 0 ms source parsing/compiling at launch.
         let loaded = hidl_aot::LoadedAotImage::from_bytes(&image_bytes)?;
         let entry = embedded_entry(loaded.program(), &embedded.entry_file, &embedded.entry_fn)?;
-        let value = execute::invoke_loaded_aot(&loaded, entry, &args, &mut std::io::stdout())?;
+        let out = &mut std::io::stdout();
+        let value = match embedded.interpreted {
+            true => execute::interpret(loaded.program(), entry, &args, out)?,
+            false => execute::invoke_loaded_aot(&loaded, entry, &args, out)?,
+        };
         return exit_code_from_value(value);
     }
     let views: Vec<Module<'_>> = embedded
@@ -436,12 +440,8 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         execute::compile(&res, false, hidl_compiler::Profile::Release)?
     });
     let entry = embedded_entry(&program, &embedded.entry_file, &embedded.entry_fn)?;
-    exit_code_from_value(execute::invoke(
-        &program,
-        entry,
-        &args,
-        &mut std::io::stdout(),
-    )?)
+    let run = if embedded.interpreted { execute::interpret } else { execute::invoke };
+    exit_code_from_value(run(&program, entry, &args, &mut std::io::stdout())?)
 }
 
 pub use bundle::{BUNDLE_MAGIC, Bundle, load_embedded, write_self_contained};
@@ -618,8 +618,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     let mut inputs = vec![];
     let mut flags = project::Flags {
         build_plugins: matches!(mode, "run" | "test" | "debug" | "build"),
-        // What is given away knows that it is.
-        profile: if mode == "build" { hidl_compiler::Profile::Release } else { hidl_compiler::Profile::Debug },
+        purpose: if mode == "build" { Purpose::Build } else { Purpose::Run },
         ..Default::default()
     };
     let mut help = false;
@@ -654,16 +653,13 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.emit_mir = true;
             continue;
         }
-        if arg == "--release" && mode == "build" {
-            flags.profile = hidl_compiler::Profile::Release;
-            continue;
-        }
         if arg == "--aot" && mode == "run" {
             flags.aot = true;
             continue;
         }
-        if arg == "--vm" && mode == "run" {
-            flags.force_vm = true;
+        if arg == "--code" && matches!(mode, "run" | "debug" | "build") {
+            let code = args.next().as_deref().and_then(|s| s.to_str()).and_then(Code::parse);
+            flags.said.code = Some(code.ok_or("C005 `--code` is machine or interpreted")?);
             continue;
         }
         if mode == "build" && arg == "--emit-hni" {
@@ -679,8 +675,16 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.typing = Some(hidl_compiler::TypingMode::Strict);
             continue;
         }
-        if arg == "--deny-warnings" {
-            flags.deny_warnings = true;
+        if matches!(mode, "check" | "build")
+            && let Some(yes) = switch(&arg, "--deny-warnings")?
+        {
+            flags.said.deny_warnings = Some(yes);
+            continue;
+        }
+        if mode == "build"
+            && let Some(yes) = switch(&arg, "--debug")?
+        {
+            flags.said.debug = Some(yes);
             continue;
         }
         if mode == "check" && arg == "--perf-report" {
@@ -738,16 +742,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.target = Some(target);
             continue;
         }
-        if mode == "build" && arg == "--profile" {
-            use hidl_compiler::Profile;
-            flags.profile = match args.next().as_deref().and_then(|s| s.to_str()) {
-                Some("debug") => Profile::Debug,
-                Some("dev") => Profile::Dev,
-                Some("release") => Profile::Release,
-                _ => return Err("C005 expected debug, dev or release".into()),
-            };
-            continue;
-        }
         if arg == "--" && matches!(mode, "run" | "debug") {
             inputs = args
                 .map(|a| a.into_string().map_err(|_| "Expected UTF-8 argument"))
@@ -765,7 +759,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         if let [path] = &paths[..]
             && let Some((name, folder)) = debug::game(path)
         {
-            return play(&name, &folder, &["--dap".into()]);
+            let told = told_to_player(&flags, vec!["--dap".into()])?;
+            return play(&name, &folder, &told);
         }
         let paths = paths
             .into_iter()
@@ -786,6 +781,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         println!("{}", terminal::help(mode));
         return Ok(0);
     }
+    flags.settle(&paths[0]);
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
             let mut all = res.errors.clone();
@@ -815,7 +811,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if let Some(name) = game.filter(|_| mode == "run") {
             let folder = folder_of(Path::new(root));
-            return play(name, folder, &inputs);
+            return play(name, folder, &told_to_player(&flags, inputs)?);
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
@@ -1036,6 +1032,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         entry_file,
                         entry_fn,
                         target_name: target.name().to_owned(),
+                        interpreted: flags.force_vm,
                         modules: Vec::new(),
                         packages: Vec::new(),
                         mir_text: Vec::new(),
@@ -1065,6 +1062,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         entry_file,
                         entry_fn,
                         target_name: target.name().to_owned(),
+                        interpreted: flags.force_vm,
                         modules,
                         packages: res.project.as_ref().map_or_else(Vec::new, bundled_packages),
                         mir_text: text.as_bytes().to_vec(),
@@ -1254,6 +1252,29 @@ fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+/// Whether `arg` is the switch `name`, and what it says. `--debug=false` is for a project that says otherwise.
+fn switch(arg: &std::ffi::OsStr, name: &str) -> Result<Option<bool>, String> {
+    let Some(rest) = arg.to_str().and_then(|arg| arg.strip_prefix(name)) else { return Ok(None) };
+    match rest {
+        "" | "=true" => Ok(Some(true)),
+        "=false" => Ok(Some(false)),
+        _ if rest.starts_with('=') => Err(format!("C005 `{name}` is true or false, as in `{name}=false`")),
+        _ => Ok(None),
+    }
+}
+/// What the player gets to know of the command line, behind `args`. It reads `project.hor` itself.
+fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
+    if let Some(define) = flags.defines.first() {
+        let (name, value) = define.split_once('=').unwrap_or((define, "true"));
+        return Err(format!(
+            "A game with scenes takes its options from project.hor. Write `run: {{ options: {{ {name}: {value} }} }}` there"
+        ));
+    }
+    if let Some(code) = flags.said.code {
+        args.extend(["--code".into(), code.name().into()]);
+    }
+    Ok(args)
 }
 /// Runs a game in the player, which has the input and output of this program. Gives what it ended with.
 fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {

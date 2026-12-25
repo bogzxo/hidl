@@ -28,6 +28,8 @@ pub struct Bundle {
     pub entry_file: Option<String>,
     pub entry_fn: Option<String>,
     pub target_name: String,
+    /// The scripts are read step by step, although there may be machine code.
+    pub interpreted: bool,
     pub modules: Vec<(String, String)>,
     /// Empty for a standalone script.
     pub packages: Vec<BundledPackage>,
@@ -108,6 +110,7 @@ impl Bundle {
         push_opt_str(&mut out, &self.entry_file);
         push_opt_str(&mut out, &self.entry_fn);
         push_str(&mut out, &self.target_name);
+        out.push(self.interpreted.into());
         out.extend_from_slice(&(self.modules.len() as u32).to_le_bytes());
         for (path, source) in &self.modules {
             push_str(&mut out, path);
@@ -146,6 +149,9 @@ impl Bundle {
         let entry_file = read_opt_str(&mut bytes)?;
         let entry_fn = read_opt_str(&mut bytes)?;
         let target_name = read_str(&mut bytes)?;
+        let (&how, rest) = bytes.split_first().ok_or("truncated bundle")?;
+        let interpreted = how != 0;
+        bytes = rest;
         let mod_count = le_u32(bytes).ok_or("truncated bundle module count")? as usize;
         bytes = &bytes[4..];
         // Each module needs at least two 4-byte lengths: do not trust the
@@ -212,6 +218,7 @@ impl Bundle {
             entry_file,
             entry_fn,
             target_name,
+            interpreted,
             modules,
             packages,
             mir_text,
@@ -341,6 +348,7 @@ mod tests {
             entry_file: Some("main.hor".into()),
             entry_fn: None,
             target_name: "windows-x64".into(),
+            interpreted: false,
             modules: vec![("main.hor".into(), "func main(): int => 3;".into())],
             packages: vec![BundledPackage {
                 manifest_path: "project.hor".into(),
@@ -362,6 +370,7 @@ mod tests {
             entry_file: Some("main.hor".into()),
             entry_fn: Some("main".into()),
             target_name: "windows-x64".into(),
+            interpreted: true,
             modules: vec![],
             packages: vec![],
             mir_text: vec![],
@@ -380,6 +389,7 @@ mod tests {
         // A forged module count must not allocate gigabytes.
         let mut forged = vec![0, 0];
         push_str(&mut forged, "t");
+        forged.push(0);
         forged.extend_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(
             Bundle::decode(&forged),

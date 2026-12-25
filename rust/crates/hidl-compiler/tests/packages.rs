@@ -26,6 +26,53 @@ fn codes(r: &Resolution<'_>) -> Vec<&'static str> {
     r.errors.iter().map(|e| e.code).collect()
 }
 
+/// A project with these fields behind the ones that every project has.
+fn with(fields: &str) -> String {
+    format!("project {{ name: \"a\", namespace: A, version: 1.0.0, {fields} }}")
+}
+
+#[test]
+fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
+    let read = |fields: &str| parse_manifest(file("project.hor", &with(fields))).map_err(|e| (e.code, e.message));
+    let usual = read("").unwrap();
+    assert_eq!((usual.run.history.as_secs(), usual.build.history.as_secs()), (30, 0));
+    assert_eq!((usual.run.debug, usual.build.debug, usual.run.states, usual.build.states), (true, false, true, false));
+    assert_eq!((usual.run.history_memory, usual.run.code), (256, Code::Machine));
+
+    let own = read(
+        "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
+        run: { history: 1500ms, history_memory: 64, code: interpreted, options: { cheats: true, speed: 3, name: \"y z\" } },
+        build: { debug: true, deny_warnings: true, states: true, history: 5s }",
+    );
+    let own = own.unwrap();
+    assert_eq!((own.run.history.as_millis(), own.run.history_memory, own.run.code), (1500, 64, Code::Interpreted));
+    assert_eq!(own.run.options, ["cheats=true", "name=y z", "speed=3"]);
+    assert_eq!(own.settings(Purpose::Build).code, Code::Machine);
+    assert!(own.build.debug && own.build.deny_warnings && own.build.states && own.build.options.is_empty());
+
+    for (fields, said) in [
+        ("run: { history: 30 }", "`history` is a time, such as `30s`"),
+        ("run: { history: -5s }", "`history` is a time, such as `30s`"),
+        ("run: { history: 20000s }", "`history` is at most 600s"),
+        ("run: { history_memory: 0 }", "`history_memory` is a number of megabytes from 1 to 65536, such as 256"),
+        ("run: { debug: true }", "`debug` belongs in `build`. A project that is run from here always has it"),
+        ("run: { deny_warnings: true }", "`deny_warnings` belongs in `build`. Warnings keep nobody from running it"),
+        ("run: { code: vm }", "`code` is machine or interpreted, and not 'vm'"),
+        ("run: { histroy: 30s }", "`run` has no field 'histroy'. Did you mean 'history'?"),
+        ("build: { debug: yes }", "`debug` is true or false, and not 'yes'"),
+        ("build: true", "`build` has fields in braces, such as `build: { debug: true }`"),
+        ("options: { cheats: false }, run: { options: { cheets: true } }", "The project has no option 'cheets'. Did you mean 'cheats'?"),
+        ("options: { cheats: false }, run: { options: { cheats: 1 } }", "The option 'cheats' is of type bool, and '1' isn't"),
+        ("run: { options: { cheats: true } }", "The project has no option 'cheats'"),
+    ] {
+        assert_eq!(read(fields).unwrap_err(), ("C005", said.to_owned()), "{fields}");
+    }
+    // These were for a window of Hex, and no game knew of them.
+    for gone in ["profile: debug_vm", "timeline_ticks: 1200", "digest_every: 1"] {
+        assert!(read(gone).is_err(), "{gone}");
+    }
+}
+
 #[test]
 fn static_manifest() {
     let m = parse_manifest(file(

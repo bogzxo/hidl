@@ -207,8 +207,8 @@ fn a_project_perf_report_lints_every_module() {
 
 #[test]
 fn for_walks_a_frozen_list_on_the_caller_and_on_a_worker() {
-    for mode in ["--vm", "--aot"] {
-        cmd(".", &["run", "scripts/frozen.hor", mode], 36);
+    for how in [&["--code", "interpreted"][..], &["--aot"]] {
+        cmd(".", &[&["run", "scripts/frozen.hor"], how].concat(), 36);
     }
 }
 

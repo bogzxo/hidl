@@ -163,6 +163,8 @@ const PROJECT: &[Key] = &[
         "{}",
         "Values a build can be started with. `@if(config.name)` asks for them.",
     ),
+    ("run", "{}", "How the project is played, run and debugged from here."),
+    ("build", "{}", "How it is made to be given away."),
     (
         "lints",
         "{}",
@@ -197,21 +199,6 @@ const PROJECT: &[Key] = &[
         "Only the project window of Hex reads it. The colours for its windows.",
     ),
     (
-        "profile",
-        "debug_vm",
-        "Only the project window of Hex reads it. How it is run.",
-    ),
-    (
-        "timeline_ticks",
-        "1200",
-        "Only the project window of Hex reads it. How far back the timeline goes.",
-    ),
-    (
-        "digest_every",
-        "1",
-        "Only the project window of Hex reads it. How often a recording notes its state.",
-    ),
-    (
         "assets",
         "\"\"",
         "Only the project window of Hex reads it. Where its files are. What a game ships with is found by itself, and `keep` adds to it.",
@@ -231,6 +218,32 @@ const PROJECT: &[Key] = &[
         "{}",
         "Only the project window of Hex reads it. The size and title of its first window. What counts is what the script opens.",
     ),
+];
+/// The fields of the block `run`.
+const RUN: &[Key] = &[
+    ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing, then a script can't be put right in the middle of the game."),
+    HISTORY_MEMORY,
+    ("states", "true", STATES),
+    CHOSEN,
+    CODE,
+];
+/// The fields of the block `build`.
+const BUILD: &[Key] = &[
+    ("debug", "false", "A build for people who test. `profile.debug` is true in it, and a mistake in a script stops the game and is shown."),
+    ("deny_warnings", "false", "A warning ends the build."),
+    ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing."),
+    HISTORY_MEMORY,
+    ("states", "false", STATES),
+    CHOSEN,
+    CODE,
+];
+const HISTORY_MEMORY: Key = ("history_memory", "256", "The most memory going back may take, in megabytes. Whichever is reached first counts, this or `history`.");
+const STATES: &str = "Whether states of the running game can be saved and loaded.";
+const CHOSEN: Key = ("options", "{}", "Other values here for the `options` of the project.");
+const CODE: Key = ("code", "machine", "How scripts are run. It only has to be written to find out whether a mistake lies in the compiler.");
+const CODES: &[Key] = &[
+    ("machine", "", "They become machine code."),
+    ("interpreted", "", "They are read step by step, which is many times slower."),
 ];
 const TYPING: &[Key] = &[
     ("checked", "", "Types are checked where they are known."),
@@ -688,6 +701,10 @@ enum Block<'a> {
     Entity(usize),
     Component(&'a str),
     Project,
+    /// `run` or `build` in a project.
+    Purpose(&'static [Key]),
+    /// `options` in one of these.
+    Chosen,
     Other,
 }
 
@@ -728,6 +745,7 @@ impl<'a> Desk<'a> {
         match words.as_slice() {
             ["settings"] => Block::Settings,
             ["project"] => Block::Project,
+            [name, ":"] => self.in_project(place, name),
             ["prefab" | "scene" | "entity", ..] => {
                 match words.iter().position(|word| *word == "entity") {
                     Some(at) if at + 1 < words.len() => Block::Entity(frame.header.start + at + 1),
@@ -739,6 +757,47 @@ impl<'a> Desk<'a> {
             [ty] if self.project.types.contains_key(*ty) => Block::Component(ty),
             _ => Block::Other,
         }
+    }
+
+    /// The block behind `name:`, if it is one of a project.
+    fn in_project(&self, place: &Spot<'a>, name: &str) -> Block<'a> {
+        let around = place.frames.iter().rev().skip(1).map(|frame| place.words(frame.header.clone()));
+        let around: Vec<_> = around.collect();
+        let is_project = |words: Option<&Vec<&str>>| words.is_some_and(|words| words[..] == ["project"]);
+        let is_purpose = |words: &Vec<&str>| matches!(words[..], ["run" | "build", ":"]);
+        match name {
+            "run" if is_project(around.first()) => Block::Purpose(RUN),
+            "build" if is_project(around.first()) => Block::Purpose(BUILD),
+            "options" if is_project(around.get(1)) && around.first().is_some_and(is_purpose) => Block::Chosen,
+            _ => Block::Other,
+        }
+    }
+
+    /// The options of the project, which it has in a block of its own.
+    fn options(&self, used: &BTreeSet<&str>) -> Vec<Offer> {
+        let words: Vec<_> = self.ast.tokens.iter().filter_map(|token| token.span.text(self.ast.source())).collect();
+        let mut depth = 0;
+        let mut offers = Vec::new();
+        let mut inside = false;
+        for (at, word) in words.iter().enumerate() {
+            match *word {
+                "{" | "[" | "(" => {
+                    inside |= depth == 1 && at > 1 && words[at - 2..at] == ["options", ":"];
+                    depth += 1;
+                }
+                "}" | "]" | ")" => {
+                    depth -= 1;
+                    inside &= depth > 1;
+                }
+                ":" if inside && depth == 2 && !used.contains(words[at - 1]) => {
+                    let usual = words.get(at + 1).copied().unwrap_or_default();
+                    let row = row(words[at - 1], CompletionKind::Field, usual, "An option of the project.");
+                    offers.push(row.inserts(format!("{}: ", words[at - 1])));
+                }
+                _ => {}
+            }
+        }
+        offers
     }
 
     /// The component of the engine under this name that a document like this one can have.
@@ -1514,6 +1573,17 @@ impl Analysis {
                 _ => Vec::new(),
             },
             Block::Project => desk.manifest(&entry, &used),
+            Block::Purpose(fields) => match entry.as_slice() {
+                [] => fields.iter().filter(|(name, ..)| !used.contains(name)).map(key_row).collect(),
+                ["code", ":"] => CODES.iter().map(|&(name, _, doc)| row(name, CompletionKind::EnumMember, "", doc)).collect(),
+                [name, ":"] => {
+                    let usual = fields.iter().find(|field| field.0 == *name).map_or("", |field| field.1);
+                    if matches!(usual, "true" | "false") { desk.value("bool", usual) } else { Vec::new() }
+                }
+                _ => Vec::new(),
+            },
+            Block::Chosen if entry.is_empty() => desk.options(&used),
+            Block::Chosen => Vec::new(),
             Block::Entity(name) => match entry.as_slice() {
                 [] => {
                     let mut rows = desk.inherited(name);

@@ -42,6 +42,10 @@ pub struct Manifest {
     pub author: Option<String>,
     /// `save_folder: ".."`: where a game keeps what its players reach, whatever its name is by now.
     pub save_folder: Option<String>,
+    /// `run: { .. }`: for playing, running and debugging.
+    pub run: Settings,
+    /// `build: { .. }`: for what is given away.
+    pub build: Settings,
     sites: BTreeMap<String, Span>,
     dependency_sites: BTreeMap<String, Span>,
 }
@@ -55,7 +59,7 @@ pub struct ManifestError {
     pub message: String,
 }
 
-fn error(path: &str, span: Span, code: &'static str, message: impl Into<String>) -> ManifestError {
+pub(super) fn error(path: &str, span: Span, code: &'static str, message: impl Into<String>) -> ManifestError {
     ManifestError {
         path: path.to_owned(),
         start: span.start,
@@ -182,7 +186,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 27] = [
+const FIELDS: [&str; 26] = [
     "name",
     "namespace",
     "version",
@@ -200,18 +204,27 @@ const FIELDS: [&str; 27] = [
     "uses",
     "rust_plugins",
     "save_folder",
+    "run",
+    "build",
     // What an editor keeps with the project, for its own windows.
     "authors",
     "icon",
-    "profile",
-    "timeline_ticks",
-    "digest_every",
     "theme",
     "assets",
     "locales",
     "capabilities",
     "window",
 ];
+
+impl Manifest {
+    /// What the block for this purpose says.
+    pub fn settings(&self, purpose: Purpose) -> &Settings {
+        match purpose {
+            Purpose::Run => &self.run,
+            Purpose::Build => &self.build,
+        }
+    }
+}
 
 /// Read static metadata. Build functions never run during resolution.
 pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
@@ -399,6 +412,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     {
         return Err(error(input.path, span, "R001", message));
     }
+    let [run, build] = settings::read(&f, &props)?;
     let build_hook = nodes[f.ast.root]
         .children
         .iter()
@@ -415,6 +429,8 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         rust_plugins,
         author,
         save_folder,
+        run,
+        build,
         path: f.path.clone(),
         name,
         namespace: shapes::spelling(&f, ns),

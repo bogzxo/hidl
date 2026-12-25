@@ -34,7 +34,7 @@ fn printed_text_is_shown_in_every_mode() {
     let dir = copies("output", &["output"]);
     let project = dir.join("output");
     let root = project.to_str().unwrap();
-    for mode in [&["run"][..], &["run", "--vm"], &["run", "--aot"]] {
+    for mode in [&["run"][..], &["run", "--code", "interpreted"], &["run", "--aot"]] {
         let args = [mode, &[root, "--", "a", "b"]].concat();
         let (code, out, err) = run(Path::new(HIDL), &args);
         assert_eq!((code, &*err), (Some(7), ""), "{mode:?}");
@@ -100,7 +100,7 @@ fn a_program_asks_for_a_line() {
                 println($\"Hello {name}\");\n    while true {\n        let line = read_line();\n        if line == null { \
                 break; }\n        println(core.text.upper(line ?? \"\"));\n    }\n}\n";
     std::fs::write(&file, text).unwrap();
-    for mode in [&["run"][..], &["run", "--vm"], &["run", "--aot"]] {
+    for mode in [&["run"][..], &["run", "--code", "interpreted"], &["run", "--aot"]] {
         let mut command = Command::new(HIDL);
         let command = command
             .args(mode)

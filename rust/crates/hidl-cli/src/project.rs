@@ -1,6 +1,7 @@
 use super::*;
 use hidl_compiler::{
     Profile,
+    packages::{Code, Purpose, Settings, parse_manifest},
     build::{Recipe, Target, choose},
     gameplay::drawings,
 };
@@ -22,6 +23,10 @@ pub struct Flags {
     pub overrides: Vec<(String, String)>,
     pub defines: Vec<String>,
     pub profile: Profile,
+    /// Which block of `project.hor` counts.
+    pub purpose: Purpose,
+    /// What the command line says itself, which counts more than that block.
+    pub said: Said,
     /// Explicit `--typing` override; `None` falls back to `project.hor` `typing:` or `Loose`.
     pub typing: Option<hidl_compiler::TypingMode>,
     pub strict: bool,
@@ -45,6 +50,8 @@ impl Default for Flags {
             overrides: vec![],
             defines: vec![],
             profile: Profile::Debug,
+            purpose: Purpose::Run,
+            said: Said::default(),
             typing: None,
             strict: false,
             deny_warnings: false,
@@ -58,6 +65,31 @@ impl Default for Flags {
             output: None,
             sandbox: false,
             build_plugins: false,
+        }
+    }
+}
+/// What was written on the command line, of what a block of `project.hor` can say too.
+#[derive(Clone, Copy, Default)]
+pub struct Said {
+    pub code: Option<Code>,
+    pub debug: Option<bool>,
+    pub deny_warnings: Option<bool>,
+}
+impl Flags {
+    /// Takes what the command line leaves open from the project at `path`. A project that can't be read is reported by
+    /// whoever reads its scripts.
+    pub fn settle(&mut self, path: &Path) {
+        let file = if path.is_file() { path.to_owned() } else { path.join("project.hor") };
+        let is_project = file.file_name().is_some_and(|name| name == "project.hor") && file.is_file();
+        let source = if is_project { read(&file).ok() } else { None };
+        let manifest = source.and_then(|source| parse_manifest(Module { path: "project.hor", source: &source }).ok());
+        let own = manifest.map(|manifest| manifest.settings(self.purpose).clone()).unwrap_or_else(|| Settings::usual(self.purpose));
+        self.force_vm = self.said.code.unwrap_or(own.code) == Code::Interpreted;
+        self.deny_warnings = self.said.deny_warnings.unwrap_or(own.deny_warnings);
+        // An image of machine code is only made for what is given away.
+        if self.purpose == Purpose::Build && self.emit_hni.is_none() {
+            let debug = self.said.debug.unwrap_or(own.debug);
+            self.profile = if debug { Profile::Debug } else { Profile::Release };
         }
     }
 }
@@ -180,7 +212,7 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
         let prefix = format!("{}/", recipe.manifest.name);
         let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
         recipe.check_namespaces(&names.collect())?;
-        let target = recipe.target(if i == 0 { &flags.defines } else { &[] }, target(flags))?;
+        let target = recipe.target(flags.purpose, if i == 0 { &flags.defines } else { &[] }, target(flags))?;
         tree.modules.sort_by(|a, b| a.path.cmp(&b.path));
         for module in &mut tree.modules {
             choose_in(module, &target)?;

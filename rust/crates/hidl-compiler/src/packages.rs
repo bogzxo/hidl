@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 pub use hidl_syntax::files;
 mod actions;
+mod settings;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
 pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
+pub use settings::{Code, Purpose, Settings};
 pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};
 
