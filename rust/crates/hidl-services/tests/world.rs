@@ -407,6 +407,32 @@ fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
 }
 
 #[test]
+fn a_hint_for_the_inspector_asks_for_the_other_values() {
+    let found = |parameters: &str| -> Vec<String> {
+        let mut app = project();
+        app.set_file("Kind.hor", "enum Kind { near, ranged }").unwrap();
+        app.set_file(SCRIPT, format!("behaviour PlayerController({parameters}) for prefabs.player {{}}")).unwrap();
+        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message).collect()
+    };
+    let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
+                 @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";
+    assert_eq!(found(right), [""; 0]);
+    for (wrong, says) in [
+        ("@group(Jump) a: int = 1", "takes the name of the group as a text"),
+        ("@group(\"\") a: int = 1", "takes the name of the group as a text"),
+        ("@when(jump) a: int = 1, jumps: bool = true", "There is no value 'jump' here. Did you mean 'jumps'?"),
+        ("@when(a) a: bool = true", "'a' would be hidden by its own value"),
+        ("@when(n) a: int = 1, n: int = 1", "Compare it, as in `@when(n == …)`"),
+        ("@when(n == \"b\") a: int = 1, n: int = 1", "'n' is int, and \"b\" is no value of it"),
+        ("@when(kind == far) a: int = 1, kind: Kind = near", "'kind' is Kind, which has near, ranged."),
+        ("@when(n > 2) a: int = 1, n: int = 1", "It compares them with `==` and `!=`"),
+    ] {
+        let found = found(wrong);
+        assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+}
+
+#[test]
 fn a_tween_moves_a_field_to_a_value_of_its_type() {
     let right = "tween(me.at, to: me.at + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
     assert_eq!(said(right), [""; 0]);

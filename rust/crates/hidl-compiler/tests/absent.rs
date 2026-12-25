@@ -152,3 +152,29 @@ fn what_a_thread_would_need_from_around_it() {
         assert_eq!(errors(fine, TypingMode::Checked), []);
     }
 }
+
+/// Hex works the same list out, and gives no answer where the check says that it is wrong.
+#[test]
+fn a_condition_for_the_inspector_is_right_or_wrong() {
+    let lines = include_str!("conditions.tsv").lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let (values, conditions): (Vec<_>, Vec<_>) =
+        lines.map(|line| line.split('\t').collect::<Vec<_>>()).partition(|line| line[0] == "value");
+    let (mut enums, mut fields) = (String::new(), String::new());
+    for value in values {
+        let [_, name, ty, now] = value[..] else { panic!("{value:?}") };
+        // An enum has its cases behind its name.
+        if ty.contains('{') {
+            enums += &format!("enum {ty}\n");
+        }
+        fields += &format!("    {name}: {} = {now},\n", ty.split(' ').next().unwrap());
+    }
+    assert!(conditions.len() > 30);
+    for line in conditions {
+        let [condition, answer] = line[..] else { panic!("{line:?}") };
+        let source = format!("{enums}behaviour Foe(\n{fields}    @when({condition}) shown: int = 1,\n) {{}}\n");
+        let parsed = hidl_syntax::parse(&source, hidl_syntax::ParseOptions::default());
+        let found = hidl_compiler::inspector::check(&parsed.ast, &Default::default());
+        let is_wrong = !parsed.errors.is_empty() || !found.is_empty();
+        assert_eq!(is_wrong, answer == "wrong", "{condition}: {:?} {found:?}", parsed.errors);
+    }
+}

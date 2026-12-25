@@ -12,6 +12,7 @@ mod chosen;
 mod fits;
 pub mod gameplay;
 mod graph;
+pub mod inspector;
 pub mod isolation;
 pub mod library;
 mod many;

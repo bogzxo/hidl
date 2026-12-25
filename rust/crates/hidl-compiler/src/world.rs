@@ -267,7 +267,7 @@ pub fn component_types(ast: &Ast) -> BTreeMap<String, Place> {
 }
 
 /// The annotation called `name` of a declaration.
-fn annotation(ast: &Ast, declaration: NodeId, name: &str) -> Option<NodeId> {
+pub(crate) fn annotation(ast: &Ast, declaration: NodeId, name: &str) -> Option<NodeId> {
     ast.nodes[declaration].children.iter().copied().find(|&id| {
         let node = &ast.nodes[id];
         let word = ast.tokens_in(node.span).iter().find(|t| t.kind == TokenKind::Word);

@@ -103,6 +103,13 @@ object of it.
 
 - **Parameters** in the brackets are what a scene can set. Each has a type and a
   default. `@range(1, 10)` in front of one is a rule, and a slider in Hex.
+- **Many parameters** are easier to find in groups, and with those hidden that do
+  nothing at the moment: `@group("Jump")` begins a group, `@when(jumps)` shows the
+  one behind it only while `jumps` is `true`. `==`, `!=`, `!`, `&&` and `||` work as
+  in `@when(kind == ranged && !jumps)`. The other value stands on the left of `==`,
+  and on the right what it is compared with, written out: a case by its name alone,
+  an angle with its unit. This is about Hex alone. A value that is hidden stays as
+  it is, and the game uses it.
 - **Inside** stand `var`, `const`, `func` and `event`, as in a class. Its own
   members are `this.speed`. Without `this` a name means the member as well, unless
   there is something of that name nearer by.

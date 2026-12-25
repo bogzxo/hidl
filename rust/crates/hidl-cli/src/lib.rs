@@ -843,7 +843,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 }
                 for (number, file) in res.files.iter().enumerate() {
                     let outside = hidl_compiler::world::check_ranges(&file.ast);
-                    for finding in outside.into_iter().map(|finding| finding.diagnostic(number)) {
+                    let hints = hidl_compiler::inspector::check(&file.ast, &Default::default());
+                    for finding in outside.into_iter().chain(hints).map(|finding| finding.diagnostic(number)) {
                         // The compiler knows the fields of a component or a struct itself.
                         if !said.iter().any(|known| (known.code, known.site) == (finding.code, finding.site)) {
                             said.push(finding);

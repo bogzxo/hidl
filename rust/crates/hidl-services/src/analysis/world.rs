@@ -1576,6 +1576,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         }
     }
     findings.extend(world::check_ranges(ast));
+    findings.extend(hidl_compiler::inspector::check(ast, &project.declared.enums));
     findings.extend(gameplay::drawings::check(ast, &shadowed));
     findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));
     if !in_3d {

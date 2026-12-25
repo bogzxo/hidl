@@ -538,13 +538,15 @@ Pair { first: "one", second: 1 }
 ```
 
 **Annotations** stand in front of a parameter or a field. The editor shows them,
-and `@range`, `@color` and `@asset` are checked.
+and all but `@primary` are checked.
 
 | | |
 | --- | --- |
 | `@range(0, 10)` | The number has to be from 0 to 10, with both. T010, or V002 when it runs |
 | `@color` | A `vec3` or `vec4` that is a colour |
 | `@asset("model")` | A `text` with the file of a `"model"`, `"texture"`, `"sound"`, `"prefab"` or `"material"` of the project |
+| `@group("Jump")` | In Hex a group begins here. It goes on until the next one |
+| `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
 | `@primary` | The value that can stand in a literal without a name |
 
 ## Making values
