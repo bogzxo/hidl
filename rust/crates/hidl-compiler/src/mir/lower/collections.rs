@@ -12,8 +12,18 @@ impl Body<'_, '_, '_> {
     }
     pub(super) fn destructure(&mut self, id: NodeId) -> Result<()> {
         let ast = &self.file.ast;
-        let [pattern, rhs] = ast.nodes[id].children[..] else {
-            return Err("unsupported destructuring pattern");
+        let children = &ast.nodes[id].children;
+        let (pattern, rhs, is_typed) = match children[..] {
+            [pattern, rhs] => (pattern, rhs, false),
+            [pattern, ty, rhs] if ast.nodes[ty].kind == N::Type => (pattern, rhs, true),
+            _ => return Err("unsupported destructuring pattern"),
+        };
+        let wanted = match is_typed {
+            true => {
+                let (shapes, items) = (self.cx.shapes, &self.cx.items);
+                super::annotation(&mut self.cx.module, shapes, items, self.index, self.file, id)?
+            }
+            false => None,
         };
         let slots = self.bindings(id);
         let target = &ast.nodes[pattern];
@@ -29,7 +39,7 @@ impl Body<'_, '_, '_> {
         let mut values = vec![];
         let tuple = &ast.nodes[rhs];
         if !target.span.text(self.file.source).unwrap().starts_with('{') {
-            if tuple.kind == N::Tuple {
+            if tuple.kind == N::Tuple && !is_typed {
                 if tuple.children.len() != slots.len() {
                     return Err("tuple arity");
                 }
@@ -38,13 +48,21 @@ impl Body<'_, '_, '_> {
                 }
             } else {
                 // What a function gives or a list holds, by its place there.
-                let value = self.expr(rhs, None)?;
+                let mut value = self.expr(rhs, wanted)?;
+                if let Some(wanted) = wanted {
+                    value = self.coerce(value, wanted, tuple.span)?;
+                }
+                let parts = match wanted {
+                    Some(Type::Product(id)) => self.cx.module.products[id as usize].clone(),
+                    _ => vec![],
+                };
                 let value = self.coerce(value, Type::Dynamic, tuple.span)?;
                 for (place, &slot) in slots.iter().enumerate() {
                     let at = self.cx.res.binding(slot).site.span;
-                    let place = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
-                    let place = self.coerce(place, Type::Dynamic, at)?;
-                    values.push(self.emit(Op::Index, &[value, place], Type::Dynamic, at)?);
+                    let index = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
+                    let index = self.coerce(index, Type::Dynamic, at)?;
+                    let part = self.emit(Op::Index, &[value, index], Type::Dynamic, at)?;
+                    values.push(self.coerce(part, parts.get(place).copied().unwrap_or(Type::Dynamic), at)?);
                 }
             }
         } else {
