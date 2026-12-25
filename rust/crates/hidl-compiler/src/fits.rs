@@ -1004,7 +1004,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Switch if c.len() > 1 => {
                 let of = self.expr(c[0], None);
                 let mut all = None;
-                self.others(id, want);
+                self.others(id, want, &of);
                 for &arm in &c[1..] {
                     if let Some(result) = self.arm(arm, &of) {
                         self.gives_something(result, want);
@@ -1029,18 +1029,20 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     /// Says so if a `match` that has to give a `want` has nothing for a value that no arm names. What it leaves out of an
-    /// enum is said by `absent`.
-    fn others(&mut self, id: NodeId, want: &Ty) {
+    /// enum is said by `absent`. The value it looks at is an `of`.
+    fn others(&mut self, id: NodeId, want: &Ty, of: &Ty) {
         if matches!(want, Any | Null | Param(_) | Maybe(_)) {
             return;
         }
         let node = self.node(id);
+        // A name is a case of an enum or a union, but only a text beside a text.
+        let has_cases = !matches!(of, One(_)) && !matches!(of, Maybe(some) if matches!(**some, One(_)));
         let mut covered = BTreeSet::new();
         for arm in node.children[1..].iter().filter_map(|&arm| self.ast().arm(arm)) {
             for &pattern in arm.patterns {
                 let said = self.spelled(pattern).trim();
                 let is_name = said.starts_with(|c: char| c.is_alphabetic() || c == '_');
-                if is_name && !matches!(said, "_" | "true" | "false" | "null") {
+                if has_cases && is_name && !matches!(said, "_" | "true" | "false" | "null") {
                     return;
                 }
                 if arm.guard.is_none() {

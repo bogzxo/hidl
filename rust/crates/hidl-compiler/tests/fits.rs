@@ -701,10 +701,13 @@ fn a_match_gives_a_value_on_every_way() {
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { } };", "{ }", "T010 Expected int, found nothing.");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { print(n); } } };", "print(n);", "T010 Expected int, found nothing.");
     refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { \"a\" } } };", "\"a\"", NOT_INT);
+    refuses("let s = \"red\"; let x: int = match s { red => 1, blue => 2 };", "match", "T006 There is no arm for other values");
     refuses("let x = twice(a => { print(a); });", "print(a);", "T010 Expected int, found nothing.");
     takes("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { return; } 6 } };");
     takes("let n = 3; let x: int = match n > 2 { true => 5, false => 6 };");
     takes("let n = 3; let x: int? = match n { 1 => 5, 2 => null }; let y: dynamic = match n { 1 => 5 }; let z = match n { 1 => 5 };");
     takes("let n = 3; match n { 1 => { print(n); }, 2 => { } } let x = twice(a => { while true { return a; } });");
     takes("let c = Color.red; let x: int = match c { red => 1, green => 2 };");
+    takes("let c: dynamic = Color.red; let x: int = match c { red => 1, green => 2 };");
+    takes("let s = \"red\"; let x: int = match s { red => 1, _ => 2 };");
 }
