@@ -640,7 +640,11 @@ impl<'r, 's> Fits<'r, 's> {
             // Lowering looks at all others, and has no type for a function.
             let (message, suggestion) = match of {
                 List(_) if !crate::names::LIST.contains(&name) => {
-                    crate::names::no_member(&self.name(of), name, crate::names::LIST)
+                    let list = node.children.first().map(|&list| self.text(Some(self.node(list).span)));
+                    match crate::names::asked("list", list, name) {
+                        Some(how) => (format!("{} has no member '{name}'. {how}", self.name(of)), None),
+                        None => crate::names::no_member(&self.name(of), name, crate::names::LIST),
+                    }
                 }
                 Func(..) => (format!("{} has no members, it can only be called.", self.name(of)), None),
                 _ => return,

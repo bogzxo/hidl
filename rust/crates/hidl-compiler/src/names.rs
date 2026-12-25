@@ -218,8 +218,9 @@ pub(crate) const LIST: &[&str] = &[
     "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by",
 ];
 
-/// What people ask a list, a text or a map from habit, `of` being how that is written, and how HIDL asks it.
-pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
+/// What people ask a list, a text or a map from habit, `of` being how that is written (a long one is named by its module), and how HIDL asks it.
+pub fn asked(module: &str, of: Option<&str>, name: &str) -> Option<String> {
+    let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or(module);
     let sample = if module == "list" { "2" } else { "\"a\"" };
     Some(match name {
         "contains" | "Contains" | "includes" | "has" | "has_key" | "contains_key" | "ContainsKey" => {

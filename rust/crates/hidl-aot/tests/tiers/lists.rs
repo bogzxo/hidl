@@ -190,7 +190,7 @@ fn values_that_do_not_go_together_are_named() {
         "`null` holds nothing to take with brackets.",
         "`null` holds nothing to take with brackets.",
         "The place in a list is an int, not null.",
-        "The key of a map is a text, not an int.",
+        "The key of an object is a text, not an int.",
         "Only a function can be called, and this is null.",
         "This function takes 2 values and is given 1.",
         "Only a function can be called, and this is an int.",

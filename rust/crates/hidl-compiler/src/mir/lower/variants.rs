@@ -385,7 +385,10 @@ impl Body<'_, '_, '_> {
             }
             let value = match name.as_str() {
                 "true" | "false" | "null" => self.literal(head_node.span, None, false)?,
-                _ if name.contains('.') => return Err("unknown variant in pattern"),
+                _ if name.contains('.') => {
+                    self.at(head_node.span);
+                    return Err("unknown variant in pattern");
+                }
                 _ => self.emit(Op::Str(name), &[], Type::Str, head_node.span)?,
             };
             let of = self.coerce(of, Type::Dynamic, pat.span)?;
