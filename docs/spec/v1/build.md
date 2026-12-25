@@ -147,7 +147,8 @@ folder you are in. Behind it stand the folders of the dependencies.
 | `hidl debug`, `hidl dap`, `hidl lsp` | What editors speak with |
 
 `hidl --help` has them all. A program ends with the number that `main` gives,
-and with 1 when it fails or can't be built. Texts of errors go to stderr.
+and with 1 when it fails or can't be built. Texts of errors go to stderr. It runs
+as long as it takes, Ctrl+C ends it, and its lists, maps and objects may take 4 GB.
 
 `hidl run` and `hidl debug` turn a script into machine code while it runs. That
 and `--code interpreted`, which goes through it step by step, give the same results.

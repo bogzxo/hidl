@@ -182,7 +182,12 @@ pub(crate) fn link_program(
     })
 }
 pub(crate) fn machine(program: &Arc<Program>) -> Result<Vm, String> {
-    machine_with(program, Default::default())
+    machine_with(program, limits())
+}
+/// What a program may take that somebody started by hand. It runs until it is over or until Ctrl+C, as one from
+/// `hidl build` does. Its memory has an end, or a mistake would take all that the computer has.
+pub(crate) fn limits() -> hidl_runtime::vm::Limits {
+    hidl_runtime::vm::Limits { steps: u64::MAX, heap_bytes: 4 << 30, ..Default::default() }
 }
 /// What the program about to run may touch, decided by its manifest and the command line.
 #[derive(Clone)]

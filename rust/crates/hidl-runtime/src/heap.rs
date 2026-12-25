@@ -623,8 +623,9 @@ impl Heap {
         self.flag = Some(flag);
         self.set_soft_limit();
     }
-    /// After tidying: lets half of the room that is left fill up before the next time. When next to nothing is left the
-    /// script goes on up to the limit, or it would do nothing but tidy.
+    /// After tidying: lets half of the room that is left fill up before the next time, and where the limit is high no more
+    /// than what is in use, or garbage would have to fill gigabytes first. When next to nothing is left the script goes on
+    /// up to the limit, or it would do nothing but tidy.
     pub(crate) fn set_soft_limit(&mut self) {
         let Some(flag) = &self.flag else { return };
         if flag.is_full() {
@@ -632,7 +633,7 @@ impl Heap {
         }
         let room = self.state.limit.saturating_sub(self.state.used);
         self.soft.set(match room > self.state.limit / 16 {
-            true => self.state.used + room / 2,
+            true => self.state.used + (room / 2).min(self.state.used.max(32 << 20)),
             false => self.state.limit,
         });
     }

@@ -32,7 +32,7 @@ impl CliLauncher {
             flags,
             paths: vec![],
             args: vec![],
-            limits: Default::default(),
+            limits: execute::limits(),
             built: None,
             roots: vec![],
             failed_launch: None,
@@ -169,7 +169,7 @@ impl Launch for CliLauncher {
         } else {
             request.args.clone()
         };
-        self.limits = hidl_runtime::vm::Limits::default();
+        self.limits = execute::limits();
         if let Some(n) = request.step_limit {
             self.limits.steps = n;
         }

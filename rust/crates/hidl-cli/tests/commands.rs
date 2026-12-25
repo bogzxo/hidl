@@ -352,6 +352,43 @@ fn a_dependency_has_no_say_in_the_typing() {
         assert!(went == is_right && (went || text.contains("T009")), "{how:?} {is_right} {text}");
     }
 }
+/// 120 million rounds and lists of more than 64 MB, which a tick of a game may not do.
+#[test]
+fn a_program_may_calculate_for_long_and_hold_much() {
+    let folder = std::env::temp_dir().join(format!("hidl-long-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let run = |name: &str, script: &str| {
+        fs::write(folder.join(name), script).unwrap();
+        let done = Command::new(env!("CARGO_BIN_EXE_hidl")).args(["run", name]).current_dir(&folder).output().unwrap();
+        String::from_utf8([done.stdout, done.stderr].concat()).unwrap()
+    };
+    let steps = "func part(from: int): int {
+    var sum = 0;
+    for i in 0..2_000_000 { sum += (from + i) % 7; }
+    sum
+}
+func main() {
+    var sum = 0;
+    for n in 0..60 { sum += part(n); }
+    println(sum);
+}";
+    let memory = "func filled(): list<int> {
+    let all: list<int> = [];
+    for i in 0..1_000_000 { all.push(i); }
+    all
+}
+func main() {
+    let kept: list<list<int>> = [];
+    for i in 0..9 { kept.push(filled()); }
+    println(kept.length);
+}";
+    let said = std::thread::scope(|scope| {
+        let long = scope.spawn(|| run("long.hor", steps));
+        [run("large.hor", memory), long.join().unwrap()]
+    });
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(said.each_ref().map(|text| text.trim()), ["9", "359999992"]);
+}
 /// A program is read again when it starts, and then with the typing that it was built with.
 #[test]
 fn a_program_keeps_its_typing() {
