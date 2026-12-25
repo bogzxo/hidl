@@ -314,7 +314,6 @@ func swizzled(): dynamic { var a: dynamic = vec4(1, 2, 3, 4); a.xy = 1; a }
 
 /// The same for a tuple in a list. What stands in front is worked out once.
 #[test]
-#[ignore = "row 163 of TEST.md, what the call changes in the tuple is lost. For the eleventh"]
 fn what_the_new_value_changes_in_an_item_stays() {
     const ITEM: &str = r#"
 var turns: int = 0;

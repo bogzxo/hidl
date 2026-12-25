@@ -157,7 +157,7 @@ impl<'r> Body<'_, 'r, '_> {
                     self.hold(of)?;
                     let object = self.expr(of, None)?;
                     let ty = self.builder.ty(object)?;
-                    let is_value = ty.is_vec() || matches!(ty, Type::Tuple | Type::Product(_));
+                    let is_value = ty.is_vec() || matches!(ty, Type::Tuple | Type::Product(_)) || self.is_item_with_tuple(of);
                     // `pair.x.y = 1`: a place with a value in it is looked at again when that is written.
                     if !(is_value && (self.target(of).is_ok() || self.keeps_value(of))) {
                         self.held.insert(of, object);
@@ -179,6 +179,23 @@ impl<'r> Body<'_, 'r, '_> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Whether `id` is an item of a list or a map whose declaration says that it holds tuples. The item itself has no
+    /// type here.
+    fn is_item_with_tuple(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        if node.kind != N::Index {
+            return false;
+        }
+        let Ok(slot) = self.target(node.children[0]) else { return false };
+        let binding = self.cx.res.binding(slot);
+        let file = &self.cx.res.files[binding.site.file];
+        let mut children = file.ast.nodes[binding.node].children.iter();
+        let Some(&written) = children.find(|&&child| file.ast.nodes[child].kind == N::Type) else { return false };
+        let written = crate::shapes::spelling(file, file.ast.nodes[written].span);
+        let written: String = written.split_whitespace().collect();
+        written.starts_with("list<(") || written.starts_with("map<text,(")
     }
 
     /// Whether `id` is a place that can get another value: a `var`, a field or an item.
