@@ -320,9 +320,19 @@ const UNNAMED: &str = "project";
 /// How much scripts say about their types if they are linked together, which is what the project says that none of the
 /// others uses. A dependency has no say in it.
 pub fn typing_of<'a>(manifests: impl Iterator<Item = &'a Manifest> + Clone) -> TypingMode {
-    let used: BTreeSet<_> = manifests.clone().flat_map(|manifest| manifest.dependencies.keys()).collect();
-    let mut started = manifests.filter(|manifest| manifest.name != LIBRARY.name && !used.contains(&manifest.name));
-    started.find_map(|manifest| manifest.typing).unwrap_or_default()
+    let first = manifests.clone().find(|manifest| manifest.name != LIBRARY.name);
+    first.map_or_else(TypingMode::default, |manifest| typing_in(manifest, manifests))
+}
+
+/// The same for one of several projects that are open together and may have nothing to do with each other.
+pub fn typing_in<'a>(manifest: &'a Manifest, all: impl Iterator<Item = &'a Manifest> + Clone) -> TypingMode {
+    let mut started = manifest;
+    let mut seen = BTreeSet::from([&manifest.name]);
+    while let Some(user) = all.clone().find(|one| one.dependencies.contains_key(&started.name) && !seen.contains(&one.name)) {
+        seen.insert(&user.name);
+        started = user;
+    }
+    started.typing.unwrap_or_default()
 }
 
 /// Read static metadata. Build functions never run during resolution. Only what is there can be wrong, and

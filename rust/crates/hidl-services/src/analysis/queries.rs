@@ -276,11 +276,8 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     // One that others use is checked as they are.
-    let started = packages::typing_of(read.iter().map(|(_, m)| m));
     for (dir, m) in &read {
-        let is_used = read.iter().any(|(_, other)| other.dependencies.contains_key(&m.name));
-        let mode = if is_used { started } else { m.typing.unwrap_or_default() };
-        config.typing.insert((*dir).clone(), mode);
+        config.typing.insert((*dir).clone(), packages::typing_in(m, read.iter().map(|(_, m)| m)));
     }
     config
 }

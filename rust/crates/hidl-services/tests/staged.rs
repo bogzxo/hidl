@@ -149,3 +149,18 @@ fn a_used_project_has_no_say_in_the_typing() {
     assert_eq!(found("typing: loose,", "typing: checked,"), Vec::<&str>::new());
     assert_eq!(found("", "typing: loose,"), ["T009"]);
 }
+
+#[test]
+fn two_projects_that_are_open_together_are_checked_as_each_one_says() {
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&["one", "two"]).unwrap();
+    for (dir, space, typing) in [("one", "One", ""), ("two", "Two", "typing: loose")] {
+        analysis.set_file(&format!("{dir}/project.hor"), format!("project {{ name: \"{dir}\", namespace: {space}, {typing} }}")).unwrap();
+        let script = format!("namespace {space};\nfunc f() {{ let xs = [1, 2]; xs.push(0.5); }}");
+        analysis.set_file(&format!("{dir}/a.hor"), script).unwrap();
+    }
+    analysis.check_types();
+    let found = |path: &str| analysis.type_mistakes(path).into_iter().map(|found| found.code).collect::<Vec<_>>();
+    assert_eq!(found("one/a.hor"), ["T009"]);
+    assert_eq!(found("two/a.hor"), Vec::<&str>::new());
+}

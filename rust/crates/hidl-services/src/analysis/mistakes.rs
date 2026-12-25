@@ -6,9 +6,9 @@ use super::{
     queries::{self, Source},
 };
 use hidl_compiler::{
-    Module, Site,
+    Module, Resolution, Site, TypingMode,
     build::{self, Recipe, Target},
-    packages::{Package, Purpose, resolve_packages_with_effects},
+    packages::{Package, Purpose, resolve_packages_with_effects, typing_in},
     types::all_errors,
 };
 use hidl_syntax::Span;
@@ -110,7 +110,7 @@ impl Scripts {
         }
         // A script with a condition that nobody can answer still has what stands behind it. That it has both of two
         // constants and the like is no mistake of its own, so only the condition is told of.
-        let mut found = all_errors(&res, None);
+        let mut found = by_typing(&res);
         found.retain(|d| !unknown.contains_key(&res.files[d.site.file].path));
         for (file, of) in res.files.iter().enumerate() {
             let wrong = unknown.get(&of.path).into_iter().flatten();
@@ -141,6 +141,19 @@ impl Scripts {
             partial,
         })
     }
+}
+
+/// The mistakes of each project as it is checked by itself. Most of the time all of them say the same about types.
+fn by_typing(res: &Resolution<'_>) -> Vec<hidl_compiler::Diagnostic> {
+    let all = || res.project.iter().flat_map(|project| project.manifests.values());
+    let typing = |file: usize| {
+        let name = res.files[file].path.split_once('/').map(|(name, _)| name);
+        all().find(|m| Some(m.name.as_str()) == name).map(|m| typing_in(m, all())).unwrap_or_default()
+    };
+    let of: Vec<_> = (0..res.files.len()).map(typing).collect();
+    let modes = [TypingMode::Loose, TypingMode::Checked, TypingMode::Strict].into_iter().filter(|mode| of.contains(mode));
+    let mistakes = |mode| all_errors(res, Some(mode)).into_iter().filter(|d| of[d.site.file] == mode).collect::<Vec<_>>();
+    modes.flat_map(mistakes).collect()
 }
 
 /// Every place that a mistake is about.
