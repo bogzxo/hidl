@@ -596,7 +596,10 @@ impl Walk<'_, '_> {
             let file = self.files.get(binding.site.file);
             file.and_then(|file| file.ast.nodes.get(binding.node)).is_some_and(|node| node.kind == N::Function)
         });
-        let word = (found.is_none() || pending || function) && self.words().contains_key(&node);
+        // `world.all(SpawnPoint)` means the component, whether or not this file sees its declaration.
+        let shape = matches!(found, Some(Found::One(slot)) if self.frames[slot.frame].slots[slot.index].is_type);
+        let word = (found.is_none() || pending || function) && self.words().contains_key(&node)
+            || shape && self.words().get(&node).is_some_and(|kind| kind.ty == "component");
         if word {
             found = None;
         }

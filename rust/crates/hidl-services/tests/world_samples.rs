@@ -81,7 +81,7 @@ fn super_solstice_members_follow_the_attached_prefab() {
             "rotation",
             "scale",
             "enabled",
-            "tag",
+            "tags",
             "sprite",
             "body",
             "feet",

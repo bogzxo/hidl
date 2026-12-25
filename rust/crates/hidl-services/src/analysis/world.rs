@@ -101,6 +101,11 @@ impl Member {
         }
     }
 
+    /// Whether it is one of the names that `project.hor` declares.
+    fn is_project_name(&self) -> bool {
+        self.kind == WorldKind::Field && matches!(&*self.ty, "layers" | "tags" | "actions")
+    }
+
     fn namespace() -> Self {
         Self::new("namespace", WorldKind::Namespace, None)
     }
@@ -198,6 +203,8 @@ struct Authored {
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
+    /// The components it declares.
+    components: Vec<String>,
     functions: Vec<(String, Vec<(String, String)>)>,
 }
 
@@ -301,6 +308,8 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
                     }
                 }
                 result.behaviours.push(behaviour);
+            } else {
+                result.components.push(name.into());
             }
         }
         if let Some(name) = name(ast, id) {
@@ -1208,16 +1217,8 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     for root in ["prefabs", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
-    for (key, fallback) in [
-        ("layers", "default"),
-        ("tags", "untagged"),
-    ] {
-        namespaces
-            .get_mut(key)
-            .unwrap()
-            .children
-            .insert(fallback.into(), Member::new(key, WorldKind::Field, None));
-    }
+    let layers = &mut namespaces.get_mut("layers").unwrap().children;
+    layers.insert("default".into(), Member::new("layers", WorldKind::Field, None));
     let actions = &mut namespaces.get_mut("actions").unwrap().children;
     for (name, keys) in schema::actions(is_3d) {
         let mut action = Member::new("actions", WorldKind::Field, None);
@@ -1300,6 +1301,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
+        project.declared.components.get_or_insert_default().extend(source.components.iter().cloned());
         project.declared.keep.extend(source.keep.iter().cloned());
         project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
@@ -1573,24 +1575,11 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         }
         let mut entities = vec![];
         collect_authored_entities(&tree.entities, &mut entities);
-        let places: BTreeMap<_, _> = entities
-            .iter()
-            .filter_map(|entity| {
-                let at = Anchor::new(path, entity.name.span);
-                let mut resolved = project.effective.get(&at)?.as_member();
-                let open = std::mem::take(&mut resolved.partial);
-                Some((entity.name.span.start, Place { open, ..project.place(&resolved) }))
-            })
-            .collect();
+        let places = places_of(project, path, Some(tree));
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
         findings.extend(world::check_document(
             ast,
-            &world::Surroundings {
-                declared: &project.declared,
-                types: &project.fields,
-                entity: &|name| places.get(&name.start),
-                missing: &|asset| missing_file(db, workspace, path, asset),
-            },
+            &surroundings(project, &|name| places.get(&name.start), &|asset| missing_file(db, workspace, path, asset)),
         ));
         return findings;
     }
@@ -1667,6 +1656,26 @@ fn all_behaviours(db: &dyn Db, workspace: Workspace) -> Vec<&Behaviour> {
 /// Whether the behaviour is written `for scenes.cave`, whatever the capitals.
 fn is_for(behaviour: &Behaviour, root: &str, of: &str) -> bool {
     matches!(&behaviour.target[..], [first, name] if first.name == root && name.name.eq_ignore_ascii_case(of))
+}
+
+/// The entities of a document with everything they have from their prefabs, by where their names stand.
+fn places_of(project: &Project, path: &str, tree: Option<&DocumentTree>) -> BTreeMap<usize, Place> {
+    let mut entities = vec![];
+    tree.into_iter().for_each(|tree| collect_authored_entities(&tree.entities, &mut entities));
+    let place = |entity: &&Entity| {
+        let mut resolved = project.effective.get(&Anchor::new(path, entity.name.span))?.as_member();
+        let open = std::mem::take(&mut resolved.partial);
+        Some((entity.name.span.start, Place { open, ..project.place(&resolved) }))
+    };
+    entities.iter().filter_map(place).collect()
+}
+
+fn surroundings<'a>(
+    project: &'a Project,
+    entity: &'a dyn Fn(Span) -> Option<&'a Place>,
+    missing: &'a dyn Fn(&str) -> Option<String>,
+) -> world::Surroundings<'a> {
+    world::Surroundings { declared: &project.declared, types: &project.fields, entity, missing }
 }
 
 /// The parameters in a scene that have no value, neither there nor in the prefab nor of their own. What the behaviours
@@ -1942,6 +1951,46 @@ fn occurrences(db: &dyn Db, file: Source) -> Vec<Occurrence> {
     })
 }
 
+/// The tags, layers, actions and components that a file names, and where `project.hor` declares them.
+fn project_name_hits(
+    db: &dyn Db,
+    file: Source,
+    project: &Project,
+    shadowed: &dyn Fn(usize) -> bool,
+    result: &mut Vec<Occurrence>,
+) {
+    let (path, ast) = (file.path(db), &queries::parse(db, file).ast);
+    if ast.nodes.iter().any(|node| node.kind == N::Project) {
+        for (name, member) in ["layers", "tags", "actions"].iter().flat_map(|group| &project.namespaces[*group].children) {
+            if let Some(origin) = member.origin.as_ref().filter(|origin| origin.path == path) {
+                push(result, &Segment { name: name.clone(), span: origin.span }, member, true);
+            }
+        }
+        return;
+    }
+    let names = match queries::is_document(path) {
+        true => {
+            let places = places_of(project, path, authored(db, file).tree.as_ref());
+            world::names_in_document(ast, &surroundings(project, &|name| places.get(&name.start), &|_| None))
+        }
+        false => hidl_compiler::gameplay::names_in_script(ast),
+    };
+    for named in names {
+        let group = |of: &str| project.namespaces.get(of)?.children.get(&named.name);
+        let member = match named.of {
+            "tag" => group("tags"),
+            "layer" => group("layers"),
+            "action" => group("actions"),
+            _ => project.types.get(&named.name),
+        };
+        // A variable of the script by that name is no tag. A component is what `world.all` wants, declared or not.
+        let own = named.of != "component" && !queries::is_document(path) && shadowed(named.span.start);
+        if let Some(member) = member.filter(|_| !own) {
+            push(result, &Segment { name: named.name.clone(), span: named.span }, member, false);
+        }
+    }
+}
+
 /// [`occurrences`] for looking through many files.
 #[salsa::tracked(returns(ref))]
 fn occurrences_of_many(db: &dyn Db, file: Source) -> Vec<Occurrence> {
@@ -1984,6 +2033,7 @@ fn find_occurrences(
     for b in &local.behaviours {
         path_hits(&mut result, &project.namespaces, &b.target);
     }
+    project_name_hits(db, file, project, shadowed, &mut result);
     for (id, node) in ast.nodes.iter().enumerate() {
         if !matches!(node.kind, N::Name | N::Member) {
             continue;
@@ -2389,7 +2439,7 @@ impl Analysis {
             WorldKind::Field | WorldKind::Method | WorldKind::Event
         );
         let written = origin.span.start < origin.span.end && !queries::is_document(&origin.path);
-        (named && written).then_some(())?;
+        (named && written && !hit.member.is_project_name()).then_some(())?;
         Some((self.source(&origin.path).ok()?, origin.span.start))
     }
 
@@ -2410,7 +2460,7 @@ impl Analysis {
     pub(super) fn world_rename(&self, path: &str, byte: usize) -> Option<(Range, String)> {
         let hit = self.world_occurrence(path, byte)?;
         let origin = hit.member.origin.as_ref()?;
-        if !matches!(hit.member.kind, WorldKind::Entity | WorldKind::Component)
+        if !matches!(hit.member.kind, WorldKind::Entity | WorldKind::Component) && !hit.member.is_project_name()
             || origin.span.start == origin.span.end
         {
             return None;
@@ -2427,6 +2477,9 @@ impl Analysis {
             return false;
         };
         let project = project_world(&self.db, self.workspace);
+        if hit.member.is_project_name() {
+            return project.namespaces.get(&hit.member.ty).is_some_and(|group| group.children.contains_key(new_name));
+        }
         let incompatible = |other: Option<&Member>| {
             other.is_some_and(|other| other.origin.as_ref() != Some(origin))
         };

@@ -83,7 +83,7 @@ arm:
 prefab 3d
 entity Hero {
     at: (0, 0, 0),
-    tag: player,
+    tags: [player],
     layer: actors,
     CharacterBody3D body {},
     Collider3D hull {
@@ -186,7 +186,7 @@ then calls `on_contact` of the behaviours on both sides.
 prefab 3d
 entity Lamp {
     at: (0, 0, 0),
-    tag: lamp,
+    tags: [lamp],
     OmniLight3D light {
         color: 0xffc060,
         range: 6,
@@ -222,7 +222,7 @@ behaviour Lamp() for prefabs.lamp {
     }
 
     func on_contact(contact) {
-        if !contact.began || contact.entity.tag != player { return; }
+        if !contact.began || !(player in contact.entity.tags) { return; }
         contact.entity.hero.lamps += 1;
         destroy(me);
     }
@@ -291,7 +291,7 @@ together:
 prefab 3d
 entity Hero {
     at: (0, 0, 0),
-    tag: player,
+    tags: [player],
     layer: actors,
     CharacterBody3D body {},
     Collider3D hull {

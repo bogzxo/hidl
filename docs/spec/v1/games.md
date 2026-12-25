@@ -26,7 +26,7 @@ project {
 ```hor file=prefabs/guest.prefab.hor
 prefab 2d
 entity Guest {
-    tag: guest,
+    tags: [guest],
     Purse purse { coins: 2 },
     Guest mind {},
     entity Hand {
@@ -416,7 +416,7 @@ behaviour Guard(reach: f32 = 80) {
 
     on fixed_tick(dt) {
         let hit = physics2d.raycast(me.at, vec2(1, 0), this.reach);
-        this.saw = hit != null && hit.entity.tag == guest;
+        this.saw = hit != null && guest in hit.entity.tags;
         for near in physics2d.overlap(me.at, 20) { near.enabled = false; }
     }
 }

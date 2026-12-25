@@ -275,6 +275,12 @@ const BURST: Member = method(
     "Makes so many particles at once, whatever the `rate` is and also while `emitting` is off.",
 );
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
+const ALL: Member = method(
+    "all",
+    &[param("kind", "component")],
+    "list",
+    "Every component of this kind that a script declares, as in `world.all(SpawnPoint)`. The `entity` of each is what it is on.",
+);
 
 /// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
 /// others. Keyboard and gamepad alike, so a game is played with either from the start. Those without any follow the

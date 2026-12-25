@@ -20,7 +20,7 @@ const ENTITY: &[Member] = &[
     value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
     value("enabled", "bool", "Whether it and everything below it takes part in the game."),
     value("name", "text", "What the document calls it."),
-    value("tag", "tag", "One of the `tags` of `project.hor`."),
+    read_only("tags", "tags", "Its `tags` of `project.hor`. `player in other.tags` asks for one."),
     read_only("id", "int", "A number no other entity has."),
     value("pose", "Pose", "Its place, rotation and scale in one."),
 ];
@@ -387,7 +387,7 @@ pub static D2: EngineSchema = EngineSchema {
         },
         Root { name: "nodes", members: &[], doc: "The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one." },
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
-        Root { name: "world", members: &[QUERY], doc: "Everything that is there, to look for entities by their tag." },
+        Root { name: "world", members: &[QUERY, ALL], doc: "Everything that is there, to look for entities by their tag." },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },
         Root { name: "scenes", members: &[], doc: "The project's scenes, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },

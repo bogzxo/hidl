@@ -789,7 +789,11 @@ impl Analysis {
                 .map(|&value| row(value, CompletionKind::EnumMember, "", ""))
                 .collect(),
             "action" => project_actions(self),
-            _ => project_names(self, project, if ty == "tag" { "tags" } else { "layers" }),
+            "component" => {
+                let kinds = project.declared.components.iter().flatten();
+                kinds.map(|kind| row(kind, CompletionKind::Struct, "component", "")).collect()
+            }
+            _ => project_names(self, project, if matches!(ty, "tag" | "tags") { "tags" } else { "layers" }),
         };
         if ty == "layers" {
             offers.push(row("all", CompletionKind::Constant, "", "Every layer."));

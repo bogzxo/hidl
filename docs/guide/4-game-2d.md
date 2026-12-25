@@ -82,7 +82,7 @@ prefab 2d
 entity Player {
     at: (0, 0),
     size: (24, 32),
-    tag: player,
+    tags: [player],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/player_idle.png",
@@ -144,7 +144,7 @@ prefab 2d
 entity Coin {
     at: (0, 0),
     size: (16, 16),
-    tag: pickup,
+    tags: [pickup],
     layer: pickups,
     Sprite2D sprite {
         asset: "assets/sprites/coin.png",
@@ -188,7 +188,7 @@ prefab 2d
 entity Player {
     at: (0, 0),
     size: (24, 32),
-    tag: player,
+    tags: [player],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/player_idle.png",
@@ -267,7 +267,7 @@ prefab 2d
 entity Slime {
     at: (0, 0),
     size: (24, 16),
-    tag: hazard,
+    tags: [hazard],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/tiles.png",
@@ -378,7 +378,7 @@ prefab 2d
 entity Rock {
     at: (0, 0),
     size: (14, 14),
-    tag: hazard,
+    tags: [hazard],
     layer: actors,
     Sprite2D sprite {
         asset: "assets/sprites/tiles.png",

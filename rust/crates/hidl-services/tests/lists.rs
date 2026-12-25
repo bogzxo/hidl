@@ -338,7 +338,7 @@ fn lists_in_a_scene() {
     places.extend(
         [
             "layer: |",
-            "tag: |",
+            "tags: [|]",
             "enabled: |",
             "origin: |",
             "at: |",

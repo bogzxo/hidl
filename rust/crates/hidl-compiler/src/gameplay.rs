@@ -318,6 +318,8 @@ pub struct Declared {
     pub actions: Option<BTreeSet<String>>,
     /// The cases of every enum.
     pub enums: BTreeMap<String, Vec<String>>,
+    /// The components that scripts declare. `None` where nobody looked for them.
+    pub components: Option<BTreeSet<String>>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
     /// The patterns under `keep`, for files that a published game has though nothing names them.
@@ -603,6 +605,7 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
+        "tags" => "tags",
         ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration") => ty,
         _ => return None,
     })
@@ -751,6 +754,10 @@ fn check<'a>(
         let mut tops = ast.nodes[ast.root].children.iter().map(|&id| ast.nodes[id].span);
         let top = tops.find(|top| top.start <= span.start && span.end <= top.end);
         let around = words::Around { typed: &typed, world: top.and_then(|top| all(top.start)) };
+        // The component itself is meant, wherever the project declares it.
+        if kind.ty == "component" && declared.components.as_ref().is_some_and(|all| all.contains(name)) {
+            continue;
+        }
         let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &around));
         match shadowed(span.start) {
             // A function is none of the known names, so there is no doubt which is meant.
@@ -811,6 +818,23 @@ pub fn known_names(ast: &Ast, offset: usize) -> Option<(&'static str, &'static [
     let mut words = words::words(ast).into_iter();
     let (_, kind) = words.find(|(id, _)| ast.nodes[*id].span.start == offset)?;
     Some((kind.ty.trim_end_matches('?'), kind.values))
+}
+
+/// The tags, layers, actions and components that a script or a layout names where the name stands for itself. One of them
+/// may be a variable of the script.
+pub fn names_in_script(ast: &Ast) -> Vec<world::ProjectName> {
+    let named = words::everywhere(ast).into_iter().filter_map(|(id, kind)| {
+        let of = match kind.ty.trim_end_matches('?') {
+            "tag" | "tags" => "tag",
+            "layer" | "layers" => "layer",
+            "action" => "action",
+            "component" => "component",
+            _ => return None,
+        };
+        let span = ast.nodes[id].span;
+        Some(world::ProjectName { span, of, name: span.text(ast.source())?.to_owned() })
+    });
+    named.collect()
 }
 
 /// The text of a string without holes.
@@ -1460,7 +1484,7 @@ impl<'a> Checker<'a> {
         let span = self.ast.nodes[value].span;
         if let Some(finding) = unknown_name(span, &name, ty, values, self.declared) {
             self.findings.push(finding);
-        } else if matches!(ty.trim_end_matches('?'), "choice" | "tag" | "layer" | "layers" | "action")
+        } else if matches!(ty.trim_end_matches('?'), "choice" | "tag" | "tags" | "layer" | "layers" | "action" | "component")
             && self.game
             && plain_name(&name)
             && self.local(&name).is_none()
@@ -1633,6 +1657,19 @@ impl<'a> Checker<'a> {
         };
         let value = |ty: &str| Some(Ty::Value(ty.to_owned()));
         if matches!(op, "==" | "!=") {
+            for (tags, one) in [(&a, right), (&b, left)] {
+                if tags.as_ref().is_some_and(|tags| tags.name() == "tags") && self.ast.nodes[one].kind != N::List {
+                    let list = if one == right { left } else { right };
+                    let no = if op == "==" { "" } else { "!" };
+                    let (one, list) = (self.spelled(one), self.spelled(list));
+                    let ask = if no.is_empty() { format!("{one} in {list}") } else { format!("!({one} in {list})") };
+                    let message = format!("An entity can have several tags. Write `{ask}`.");
+                    self.mistake(self.ast.nodes[id].span, "T010", message);
+                    return Some(Ty::Value("bool".into()));
+                }
+            }
+        }
+        if matches!(op, "==" | "!=" | "in") {
             for (known, text) in [(left, right), (right, left)] {
                 if self.ast.nodes[known].kind == N::Member && literal_text(self.ast, text).is_some() {
                     let count = self.findings.len();
@@ -1714,7 +1751,8 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
     }
     let (what, long) = match wanted {
         "choice" => ("one of the known names", None),
-        "tag" => ("a tag", Some(format!("tags.{name}"))),
+        "tag" | "tags" => ("a tag", Some(format!("tags.{name}"))),
+        "component" => ("a component", None),
         "action" => ("an input action", Some(format!("actions.{name}"))),
         _ => ("a layer", Some(format!("layers.{name}"))),
     };
@@ -1756,8 +1794,14 @@ pub(crate) fn unknown_name(
             return Some(Finding::unknown(span, "T010", message, name, values.iter().copied()));
         }
         "layer" | "layers" => &declared.layers,
-        "tag" => &declared.tags,
+        "tag" | "tags" => &declared.tags,
         "action" => &declared.actions,
+        "component" => {
+            let known = declared.components.as_ref()?;
+            let message = format!("No script declares a component '{name}'.");
+            let known = known.iter().map(String::as_str);
+            return (!declared.components.as_ref()?.contains(name)).then(|| Finding::unknown(span, "T019", message, name, known));
+        }
         _ => return None,
     };
     let named = named.as_ref()?;
@@ -1765,7 +1809,11 @@ pub(crate) fn unknown_name(
     if named.contains(name) || (ty == "tag" && name.is_empty()) || (ty.starts_with("layer") && name == "all") {
         return None;
     }
-    let kind = if ty == "layers" { "layer" } else { ty };
+    let kind = match ty {
+        "layers" => "layer",
+        "tags" => "tag",
+        ty => ty,
+    };
     let message = format!("project.hor has no {kind} '{name}'.");
     Some(Finding::unknown(span, "T019", message, name, named.iter().map(String::as_str)))
 }
