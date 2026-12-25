@@ -306,6 +306,11 @@ pub struct Vm {
     fault: Option<Fault>,
     /// Fields that couldn't be given to the objects that were there.
     forgotten: hidl_compiler::bytecode::Forgotten,
+    /// Objects made by functions from before a reload, until they get what their classes have gained since.
+    late: Vec<reload::Late>,
+    /// What those didn't get, for [`Self::take_missed`], and what was told since the last reload.
+    missed: Vec<reload::Missed>,
+    told: std::collections::BTreeSet<(String, Option<String>)>,
     patch: Option<(Reg, Type)>,
     deferred_entry: Option<(FnId, Vec<Value>)>,
     #[cfg(feature = "bindings")]
@@ -340,6 +345,7 @@ macro_rules! roots {
                     .iter()
                     .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
             )
+            .chain($vm.late.iter().map(reload::Late::root))
     };
 }
 impl Vm {
@@ -414,6 +420,9 @@ impl Vm {
             made_before: 0,
             fault: None,
             forgotten: Default::default(),
+            late: vec![],
+            missed: vec![],
+            told: Default::default(),
             patch: None,
             deferred_entry: None,
             #[cfg(feature = "bindings")]
@@ -597,6 +606,9 @@ impl Vm {
     }
     #[inline]
     pub fn finish_tick(&mut self) -> Host<()> {
+        if !self.late.is_empty() && self.status == Status::Ready {
+            self.renew_late()?;
+        }
         if self.heap.collection_due() {
             self.collect()?;
         } else {
@@ -676,6 +688,9 @@ impl Vm {
             return Err(Trap::Busy);
         }
         self.fault = None;
+        if !self.late.is_empty() {
+            self.renew_late()?;
+        }
         self.made_before = self.heap.state.nursery.len();
         Ok(())
     }

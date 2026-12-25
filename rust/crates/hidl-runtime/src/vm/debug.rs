@@ -39,6 +39,17 @@ pub(super) struct Debug {
     pub(super) holds: bool,
 }
 
+/// Who looks, while nobody should.
+pub(super) type PutAway = (Option<Box<dyn Observer>>, Option<Sight>, bool);
+impl Debug {
+    pub(super) fn put_away(&mut self) -> PutAway {
+        (self.observer.take(), self.sight.take(), std::mem::take(&mut self.holds))
+    }
+    pub(super) fn take_back(&mut self, (observer, sight, holds): PutAway) {
+        (self.observer, self.sight, self.holds) = (observer, sight, holds);
+    }
+}
+
 impl Vm {
     /// Only a program of Debug stands still where it fails, others end the call
     /// there. With this they do so too, and somebody can look at it before
