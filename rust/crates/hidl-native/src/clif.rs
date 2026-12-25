@@ -317,9 +317,9 @@ fn lower_inst(
         }
         Op::Call => ("call.direct".into(), String::new()),
         Op::CallDyn => ("call_indirect".into(), "dynamic closure call".into()),
-        Op::Object => ("call rt_alloc_object(ctx)".into(), "nursery alloc".into()),
-        Op::List => ("call rt_alloc_list(ctx)".into(), "nursery alloc".into()),
-        Op::Map => ("call rt_alloc_map(ctx)".into(), "nursery alloc".into()),
+        Op::Object => ("call rt_alloc_object(ctx)".into(), "new object".into()),
+        Op::List => ("call rt_alloc_list(ctx)".into(), "new object".into()),
+        Op::Map => ("call rt_alloc_map(ctx)".into(), "new object".into()),
         Op::Put | Op::Push | Op::WriteCell | Op::Store(_) | Op::Init(_) => {
             *write_barriers += 1;
             (

@@ -575,6 +575,7 @@ impl Vm {
         if self.heap.collection_due() {
             self.collect()?;
         } else {
+            self.heap.state.nursery.clear();
             self.last_collection = None;
         }
         if self.status == Status::PendingTick {
@@ -601,30 +602,25 @@ impl Vm {
         }
         // A paused frame still owns all its registers, including caller
         // temporaries. Every suspended stack is a traced coroutine slab row.
-        let roots = self
-            .regs
-            .iter()
-            .chain(&self.scratch)
-            .chain(self.deferred_entry.iter().flat_map(|(_, args)| args))
-            .cloned()
-            .chain(self.globals.iter().flatten().cloned())
-            .chain(self.functions.iter().flatten().copied().map(Value::Closure))
-            .chain(
-                self.suspended
-                    .iter()
-                    .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
-            );
-        self.last_collection = self.heap.collect_due(roots)?;
+        let roots = || {
+            let suspended = self.suspended.iter();
+            self.regs
+                .iter()
+                .chain(&self.scratch)
+                .chain(self.deferred_entry.iter().flat_map(|(_, args)| args))
+                .cloned()
+                .chain(self.globals.iter().flatten().cloned())
+                .chain(self.functions.iter().flatten().copied().map(Value::Closure))
+                .chain(suspended.flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]))
+        };
+        // In the same steps, as a large game has as many contracts as it has lists.
+        let contracts = self.contracts.get_mut();
+        self.last_collection = self.heap.collect_due(roots, |slot| drop(contracts.remove(&slot)))?;
         #[cfg(feature = "vm-stats")]
         if let Some(gc) = self.last_collection {
             self.stats.sweeps += 1;
             self.stats.survivors += gc.survivors as u64;
             self.stats.reclaimed += gc.reclaimed as u64;
-        }
-        if self.last_collection.is_some() {
-            self.contracts
-                .get_mut()
-                .retain(|_, (value, _)| self.heap.validate(value).is_ok());
         }
         Ok(())
     }

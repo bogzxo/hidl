@@ -64,7 +64,7 @@ impl ShadowStack {
         self.roots.is_empty()
     }
 
-    /// Iterate all live roots for minor/major garbage collection.
+    /// Iterate all live roots for a collection.
     pub fn iter_roots(&self) -> impl Iterator<Item = Value> + '_ {
         self.roots.iter().cloned()
     }
@@ -101,12 +101,9 @@ impl AotContext {
         self.last_trap.take()
     }
 
-    /// Run an end-of-tick minor GC using the shadow stack as native roots.
+    /// Does its part of a collection at the end of a tick, with the shadow stack as native roots.
     pub fn finish_tick(&mut self) -> Result<Option<crate::Collection>, Trap> {
-        let roots: Vec<Value> = self.shadow_stack.iter_roots().collect();
-        let _minor = self.heap.minor_collect(roots.iter().cloned())?;
-        let budget = self.heap.gc_step_budget();
-        self.heap.step_incremental_gc(roots.into_iter(), budget)
+        self.heap.collect_due(|| self.shadow_stack.iter_roots(), |_| {})
     }
 }
 
@@ -123,7 +120,7 @@ pub struct RuntimeAbi {
     pub alloc_list: extern "C" fn(&mut AotContext, &mut Value) -> i32,
     pub alloc_map: extern "C" fn(&mut AotContext, &mut Value) -> i32,
     pub push_root: extern "C" fn(&mut AotContext, &Value),
-    pub write_barrier: extern "C" fn(&mut AotContext, u32, &Value),
+    pub write_barrier: extern "C" fn(&mut AotContext, &Value),
     pub get_field_dyn: extern "C" fn(&mut AotContext, &Value, *const u8, usize, &mut Value) -> i32,
     pub set_field_dyn: extern "C" fn(&mut AotContext, &Value, *const u8, usize, &Value) -> i32,
     pub add_int_wrap: extern "C" fn(i64, i64) -> i64,
@@ -205,8 +202,8 @@ pub extern "C" fn rt_alloc_map(ctx: &mut AotContext, out: &mut Value) -> i32 {
     }
 }
 
-pub extern "C" fn rt_write_barrier(ctx: &mut AotContext, container_slot: u32, stored: &Value) {
-    ctx.heap.write_barrier(container_slot, stored);
+pub extern "C" fn rt_write_barrier(ctx: &mut AotContext, stored: &Value) {
+    ctx.heap.write_barrier(stored);
 }
 
 /// Safe fallback for raw pointer field access under `unsafe_code = "forbid"`.
