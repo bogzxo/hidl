@@ -152,6 +152,8 @@ fn documents_are_checked() {
     check("camera_mode: third_person", "camera_mode: thrd_person", &["T010", "Did you mean 'third_person'"]);
     check("size: (0.26, 0.3, 0.26)", "size: 0.3", &["T010", "three numbers"]);
     check("tags: [player]", "tags: [playr]", &["T019", "Did you mean 'player'"]);
+    check("tags: [player]", "tag: player", &["P007", "'tag' is called 'tags'"]);
+    check("tags: [player]", "tags: player", &["T010", "'tags' is a list of names, as in `[player]`"]);
     check("layer: actors", "layer: actor", &["T019", "Did you mean 'actors'"]);
     let blockers = "layer: camera_blockers";
     check(blockers, "layer: \"camera_blockers\"", &["P007", "`camera_blockers`"]);
