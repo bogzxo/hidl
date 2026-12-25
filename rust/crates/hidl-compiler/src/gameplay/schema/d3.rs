@@ -151,7 +151,7 @@ const WATER_AT: &[Member] = &[
 ];
 
 const WATER_TOUCH: &[Member] = &[
-    read_only("entity", "Entity", "The one with the `Water3D`."),
+    read_only("entity", "Entity", "The one with the `Water3D`. `null` if they are apart because it left the game."),
     read_only("began", "bool", "Whether it got into the water. Off when it is out again."),
     read_only("point", "vec3", "Where, in the world."),
     read_only("speed", "float", "Metres a second at which it met the surface, up or down, before the water slowed it."),
@@ -1051,8 +1051,8 @@ pub static D3: EngineSchema = EngineSchema {
             "on_water",
             &[param("touch", "WaterTouch3D")],
             "void",
-            "Called when the entity gets into water and when it is out again, not for each wave. The touch has `entity`, the \
-             water, `began`, `point` and `speed`.",
+            "Called when the entity gets into water and when it is out again, not for each wave. It doesn't matter whether it \
+             falls, walks or is moved there. The touch has `entity`, the water, `began`, `point` and `speed`.",
         ),
         method(
             "on_finished",
