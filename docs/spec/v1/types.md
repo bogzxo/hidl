@@ -107,6 +107,8 @@ in `project.hor` has to have its namespace for that.
 The type of a variable comes from its value, that of a function with `=>` or
 with a last expression from that, and that of a lambda's parameters from the
 place it is given to. Only the parameters of a function always say theirs.
+`null` says nothing about what comes later, so a `var` that begins with it and has
+no type written takes any value.
 
 ```hor run
 func half(n: int): float => n / 2.0;

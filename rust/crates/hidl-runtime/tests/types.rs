@@ -300,6 +300,21 @@ fn numeric_literals_apply_context_once_without_retyping_an_expression() {
 }
 
 #[test]
+fn a_variable_that_begins_with_null_takes_what_comes() {
+    let src = r#"
+        func most(): dynamic { var best = null; for x in [2, 5, 3] { if best == null || x > best { best = x; } } best }
+        func named(): bool { var found = null; if found == null { found = "a"; } found == "a" }
+        func none(): bool { var best = null; best == null }
+    "#;
+    for p in PROFILES {
+        let mut vm = make(src, p);
+        assert_eq!(invoke(&mut vm, "most", &[]), Ok(Value::Int(5)));
+        assert_eq!(invoke(&mut vm, "named", &[]), Ok(Value::Bool(true)));
+        assert_eq!(invoke(&mut vm, "none", &[]), Ok(Value::Bool(true)));
+    }
+}
+
+#[test]
 fn unresolved_length_is_storable_without_layout_context() {
     let src = "struct Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap; func pixels():px=>width();";
     for p in PROFILES {

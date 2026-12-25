@@ -194,7 +194,7 @@ fn what_was_asked_for_can_be_used() {
         "var n = find(); if (n == null) { n = 3; } let x: int = n;",
         "var n: int? = null; n = add(1); let x = n + 1;",
         "var n = null; n = add(1); let x = n + 1;",
-        "var n = 1; n = \"a\"; n = 2; let x = n + 1;",
+        "var n: dynamic = 1; n = \"a\"; n = 2; let x = n + 1;",
         "var best = null; for (x in [1, 2]) { if (best == null || x > best) { best = x; } }",
         "var n = find(); while (n != null) { print(n + 1); n = find(); }",
         "let n = find(); print(n); let x = $\"{n}\"; let y = n == 3; let z: int? = n; let l = [n];",
