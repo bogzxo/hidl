@@ -199,6 +199,7 @@ impl Vm {
         restored.inherit_known_tasks(self);
         restored.restart_tasks();
         restored.inherit_native(self);
+        restored.heap.checks_collecting |= self.heap.checks_collecting;
         *self = restored;
         Ok(())
     }
