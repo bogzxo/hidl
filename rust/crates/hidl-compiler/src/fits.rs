@@ -2280,8 +2280,12 @@ impl<'r, 's> Fits<'r, 's> {
         if path == "read_line" {
             return Maybe(TEXT.into());
         }
-        if !path.contains('.') {
-            return Any;
+        match path {
+            "vec2" => return One("vec2"),
+            "vec3" => return One("vec3"),
+            "vec4" => return One("vec4"),
+            _ if !path.contains('.') => return Any,
+            _ => {}
         }
         match (path, &first) {
             // A part of a list or its items in another order are what they were.

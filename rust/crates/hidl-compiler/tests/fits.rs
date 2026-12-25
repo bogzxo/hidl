@@ -258,6 +258,7 @@ fn what_stands_in_square_brackets() {
     refuses("var t = \"abc\"; t[0] = \"x\";", "t[0]", "T010 A text can't be changed, only replaced as a whole.");
     refuses("var v = vec2(1, 2); v[1] = 3;", "v[1]", "T010 The parts of a vec2 have names, `v.y`.");
     refuses("let v = vec2(1, 2); let i = 1; let x = v[i];", "v[i]", "T010 The parts of a vec2 have names, x, y.");
+    takes("var v = vec2(1, 2); v.x = 3; v.y += 1; v = v * 2; let w = v + vec2(1, 1); let same = v == w; let xs = [v, w];");
     takes("let xs = [1]; xs[0] = xs[0] + 1; let m: map<text, int> = {}; m[\"a\"] = 1; let x = m[\"a\"];");
     takes("let t = \"abc\"; let x = t[0]; let d: dynamic = 1; let xs = [1]; let y = xs[d];");
     takes("let o: dynamic = 1; let x = o[0]; let y = o[\"a\"]; let q = (1, 2); let z = q[1];");
