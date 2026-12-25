@@ -6,7 +6,7 @@ use hidl_native::JitModule;
 use hidl_runtime::{Trap, Value, Vm, vm::Limits};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::{rc::Rc, time::Duration};
+use std::{rc::Rc, sync::Arc, time::Duration};
 
 thread_local!(static ALLOCATIONS: Cell<u64> = const { Cell::new(0) });
 
@@ -178,4 +178,27 @@ fn writing_a_case_asks_for_no_memory() {
             "{profile:?}: {allocated} for {cases} cases"
         );
     }
+}
+
+/// A game with an editor makes a checkpoint in every tick and keeps hundreds of
+/// them, so none may have a copy of the program.
+#[test]
+fn a_checkpoint_costs_the_same_for_a_large_program() {
+    let machine = |functions: usize| {
+        let source: String = (0..functions)
+            .map(|n| format!("func f{n}(a: int): int {{ if (a > {n}) {{ return a * {n}; }} a + {n} }}\n"))
+            .collect();
+        let sources = [Module { path: "main.hor", source: &source }];
+        let output = compile_report(&sources, Profile::Dev, TypingMode::Checked);
+        Vm::with_limits(output.program.expect("no errors"), Limits::default()).unwrap()
+    };
+    let cost = |vm: &Vm| {
+        let kept = vm.checkpoint().unwrap();
+        let before = ALLOCATIONS.get();
+        let next = vm.checkpoint().unwrap();
+        let allocated = ALLOCATIONS.get() - before;
+        assert!(Arc::ptr_eq(kept.program(), next.program()) && Arc::ptr_eq(next.program(), vm.shared_program()));
+        allocated
+    };
+    assert_eq!(cost(&machine(3000)), cost(&machine(3)));
 }

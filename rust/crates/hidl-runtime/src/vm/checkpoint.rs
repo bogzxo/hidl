@@ -24,7 +24,6 @@ type Checked<T> = std::result::Result<T, Trap>;
 pub struct Checkpoint {
     heap: Snapshot,
     program: Arc<Program>,
-    program_rc: Rc<Program>,
     limits: Limits,
     units: UnitContext,
     globals: Vec<Option<Value>>,
@@ -79,7 +78,6 @@ impl Vm {
         Ok(Checkpoint {
             heap: self.heap.snapshot(),
             program: self.program.clone(),
-            program_rc: Rc::new((*self.program).clone()),
             limits: self.limits,
             units: self.unit_context,
             globals: self.globals.clone(),
@@ -265,13 +263,9 @@ impl Checkpoint {
         &self.heap
     }
 
-    /// The program this checkpoint restores into (backward-compatible `Rc` view).
-    pub fn program(&self) -> &Rc<Program> {
-        &self.program_rc
-    }
-
-    /// The thread-safe shared `Arc<Program>` this checkpoint restores into.
-    pub fn program_arc(&self) -> &Arc<Program> {
+    /// The program this checkpoint restores into. All checkpoints of a machine share it, as a
+    /// history keeps hundreds of them and a game has thousands of functions.
+    pub fn program(&self) -> &Arc<Program> {
         &self.program
     }
 
