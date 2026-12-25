@@ -176,9 +176,16 @@ fn malformed_files_and_long_chains_terminate() {
             assert!(e.site.span.text(src).is_some());
         }
     }
-    let n = if cfg!(miri) { 10 } else { 20000 };
-    let out = clean(&format!("let x = 1; let y = x{};", ".z".repeat(n))).deferred;
-    assert_eq!(out.len(), n);
+    let out = clean(&format!("let x = 1; let y = x{};", ".z".repeat(200))).deferred;
+    assert_eq!(out.len(), 200);
+    // Whatever walks through the tree needs room on the stack for every part, so a longer one is told to be split.
+    let n = if cfg!(miri) { 300 } else { 20000 };
+    for link in [".z", " + x", "[0]", ".z()", " as int"] {
+        let source = format!("let x = 1; let y = x{};", link.repeat(n));
+        let errors = single(&source).errors;
+        let chains = errors.iter().filter(|e| e.code == "P003" && e.message.starts_with("This is a chain of more than 100 parts."));
+        assert_eq!(chains.count(), 1, "{link}");
+    }
 }
 
 #[test]
@@ -202,4 +209,15 @@ fn a_name_of_another_language_is_shown_what_it_is_here() {
         let said = res.errors.iter().map(|d| d.told().to_string()).collect::<Vec<_>>();
         assert!(said.len() == 1 && said[0].contains(says), "{source}: {said:?}");
     }
+}
+
+#[test]
+fn a_file_with_data_is_no_script() {
+    let said = |source| single(source).errors.into_iter().map(|error| error.message).collect::<Vec<_>>();
+    let keys = "// The keys.\nkeys {\n    new_tab: \"Ctrl+T\",\n    \"Go to File…\": \"Ctrl+P\",\n    base: ranged,\n}\n";
+    assert_eq!(said(keys), [""; 0], "a name belongs to whoever reads it");
+    let worked_out = said("keys {\n    size: 1 + 2,\n}\n");
+    assert_eq!(worked_out, ["Data is written out. Nothing is worked out here, and nothing is called"]);
+    let twice = said("keys {\n    a: 1,\n    a: 2,\n}\n");
+    assert_eq!(twice, ["There is an entry 'a' already"]);
 }

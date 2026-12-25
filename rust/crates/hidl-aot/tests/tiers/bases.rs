@@ -199,3 +199,135 @@ func last(): bool { let one = Animal("one"); one.next is Dog }
         assert!(texts[3 + which].contains(is), "{which} {}", texts[3 + which]);
     }
 }
+
+const SHAPES: &str = r#"
+open class Shape(size: int) {
+    var hits: int = 0;
+    var last: Shape = null;
+    open func area(): int => size;
+    open func hit(by: int) { this.hits += by; }
+    open func near(other: Shape, at: vec2): f32 { this.last = other; at.x + this.hits as f32 }
+    open func best(): Shape => this.last;
+    open func named(name: text): text => name;
+    open func rooted(): f32 => this.hits as f32;
+}
+class Round(size: int): Shape(size) {
+    override func area(): int { var sum = 0; for i in 0..size { sum += i; } sum }
+    override func hit(by: int) { this.hits += by * 2; base.hit(1); }
+    override func best(): Shape => this;
+    override func rooted(): f32 => sqrt(this.hits as f32);
+}
+class Long(size: int): Shape(size) {
+    var more: f32 = 0.5;
+    override func near(other: Shape, at: vec2): f32 { this.more += 1.0; other.near(this, at) * this.more }
+    override func hit(by: int) { this.hits = 10 / (3 - this.hits); }
+}
+class Plain: Shape(3) { }
+// More than compiled code compares with.
+open class Many() { open func which(): int => 0; }
+class A: Many { override func which(): int => 1; } class B: Many { override func which(): int => 2; }
+class C: Many { override func which(): int => 3; } class D: Many { override func which(): int => 4; }
+class E: Many { override func which(): int => 5; } class F: Many { override func which(): int => 6; }
+class G: Many { override func which(): int => 7; }
+
+func shapes(): list<Shape> => [Shape(2), Round(5), Long(4), Plain()];
+func areas(n: int): int {
+    let all = shapes();
+    var sum = 0;
+    for i in 0..n { for one in all { sum = sum * 3 + one.area(); } }
+    sum
+}
+func hits(n: int): int {
+    let all = shapes();
+    var sum = 0;
+    for i in 0..n { for one in all { one.hit(i); sum += one.hits; } }
+    sum
+}
+func pairs(n: int): f32 {
+    let all = shapes();
+    var sum: f32 = 0.0;
+    for i in 0..n {
+        for one in all {
+            sum = sum * 0.5 + one.near(all[i % 2], vec2(i as f32, 1.0));
+            let best = one.best();
+            if best != null { best.hits += 1; sum += best.hits as f32; }
+        }
+    }
+    sum
+}
+func rooted(): f32 { let all = shapes(); var sum: f32 = 0.0; for one in all { one.hits = 9; sum += one.rooted(); } sum }
+func nobody(which: int): int { let all = shapes(); let one: Shape = all[which].last; one.area() }
+func many(): int {
+    let all: list<Many> = [Many(), A(), B(), C(), D(), E(), F(), G()];
+    var sum = 0;
+    for one in all { sum = sum * 10 + one.which(); }
+    sum
+}
+func area(all: list<Shape>): int { var sum = 0; for one in all { sum = sum * 100 + one.area(); } sum }
+"#;
+
+/// Compiled code compares the class of the instance and calls what that has.
+#[test]
+fn a_method_that_others_override_is_called_directly() {
+    let t = Tiers::in_profiles(|profile| lists::checked(SHAPES, profile));
+    let calls = [
+        ("areas", vec![int(1)]),
+        ("areas", vec![int(9)]),
+        ("hits", vec![int(2)]),
+        ("hits", vec![int(6)]),
+        ("pairs", vec![int(1)]),
+        ("pairs", vec![int(7)]),
+        ("rooted", vec![]),
+        ("nobody", vec![int(1)]),
+        ("many", vec![]),
+    ];
+    let said = t.check(&calls);
+    let texts: Vec<String> = said.iter().map(|outcome| format!("{outcome:?}")).collect();
+    // 2, 10, 4 and 3.
+    assert!(texts[0].contains("Int(159)"), "{}", texts[0]);
+    assert!(texts[8].contains("Int(1234567)"), "{}", texts[8]);
+    // The budget ends within each of them, also in one longer than what it overrides.
+    for t in &t.development {
+        t.sweep("areas", &[int(1)], 1, 1);
+        t.sweep("hits", &[int(5)], 1, 5);
+        t.sweep("pairs", &[int(1)], 1, 3);
+    }
+    t.with_math().check(&[("rooted", vec![])]);
+}
+
+/// An instance the host gave another method has that one, whatever its class is.
+#[test]
+fn an_instance_keeps_a_method_of_its_own() {
+    let t = Tiers::in_profiles(|profile| lists::checked(SHAPES, profile));
+    let scenario = |vm: &mut Vm| {
+        let [shapes, area] = ["shapes", "area"].map(|name| vm.program().lookup(PATH, name).unwrap());
+        let all = vm.call(shapes, &[]).unwrap();
+        let areas = |vm: &mut Vm| {
+            let sum = vm.call(area, std::slice::from_ref(&all)).unwrap();
+            show(vm, &sum)
+        };
+        let mut out = vec![areas(vm)];
+        let &Value::List(h) = &all else { panic!("a list") };
+        let [first, second] = [0, 1].map(|i| match vm.heap().list(h).unwrap()[i] {
+            Value::Object(h) => h,
+            _ => panic!("an instance"),
+        });
+        let other = vm.heap().object(second).unwrap().get("area").unwrap().clone();
+        vm.heap_mut().set_field(first, "area", other).unwrap();
+        for _ in 0..2 {
+            out.push(areas(vm));
+        }
+        out
+    };
+    let expected = scenario(&mut t.vm());
+    assert!(expected[0].contains("2100403") && expected[1].contains("10100403"), "{expected:?}");
+    for t in &t.development {
+        for mut vm in t.vms(Default::default()) {
+            assert_eq!(scenario(&mut vm), expected);
+        }
+    }
+    let (mut jit, mut image) = (t.vm(), t.image_vm());
+    assert!(t.jit.install(&mut jit) && t.image.install(&mut image));
+    assert_eq!(scenario(&mut jit), expected, "T1");
+    assert_eq!(scenario(&mut image), expected, "T2-S");
+}

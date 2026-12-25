@@ -2,14 +2,17 @@ use super::*;
 use crate::scopes::Names;
 use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub use hidl_syntax::files;
 mod actions;
+pub mod extension;
+mod settings;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
-pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
+pub use manifest::{LintLevel, Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, typing_in, typing_of, unknown_fields};
+pub use settings::{Block, Code, Purpose, Settings, blocks};
 pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};
 
@@ -166,6 +169,9 @@ impl<'a> Linked<'a> {
         let valid_paths = input.iter().all(|(path, _, _)| path.is_some());
         let (mut out, globals, _) = prepare(input, lookup);
         out.effects = effects.to_vec();
+        if manifests.contains_key(extension::LIBRARY.name) {
+            out.effects.extend(extension::HOST_NAMES);
+        }
         let mut linked = Self {
             project: Project {
                 manifests,
@@ -291,12 +297,21 @@ impl<'a> Linked<'a> {
         }
         let files = 0..self.out.files.len();
         crate::phases::timed("names", || {
-            files.clone().for_each(|file| self.resolve(file))
+            let imported = self.scripts.as_mut().map(|(_, imported)| std::mem::take(imported));
+            let effects = std::mem::take(&mut self.out.effects);
+            let known = walk::Effects::new(&effects);
+            let all = crate::many::of_files(&self.out.files, |file| {
+                self.resolved(file, imported.as_ref().map(|all| &all[file]), &known)
+            });
+            for (file, resolved) in all.into_iter().enumerate() {
+                self.join(file, resolved);
+            }
+            self.out.effects = effects;
         });
         self.out.groups = files.clone().map(|i| vec![i]).collect();
-        initialization(&mut self.out);
+        crate::phases::timed("first values", || initialization(&mut self.out));
         let read = files.clone().collect();
-        let (errors, _) = visibility::check(&self.out, &self.project, files, &read);
+        let (errors, _) = crate::phases::timed("access", || visibility::check(&self.out, &self.project, files, &read));
         self.answer(errors);
         self.state = State::Done;
     }
@@ -412,36 +427,53 @@ impl<'a> Linked<'a> {
     }
 
     fn resolve(&mut self, file: usize) {
-        let mut scope = link(
-            &mut self.out,
-            &self.project,
-            &self.tree,
-            &mut self.shared,
-            file,
-            &self.globals[file],
-        );
+        let effects = std::mem::take(&mut self.out.effects);
+        let resolved = self.resolved(file, None, &walk::Effects::new(&effects));
+        self.out.effects = effects;
+        self.join(file, resolved);
+    }
+
+    /// What the names in a file mean. `imported` is what it has from files that it imports by their paths.
+    fn resolved(&self, file: usize, imported: Option<&graph::LinkedScope>, effects: &walk::Effects<'_>) -> Resolved {
+        let mut imports = vec![];
+        let mut errors = vec![];
+        let place = Place { out: &self.out, p: &self.project, tree: &self.tree, shared: &self.shared, file };
+        let mut scope = link(place, &self.globals[file], &mut imports, &mut errors);
         if let (Some(package), Some(partial)) = (&mut scope.package, self.partial.get(&file)) {
             package.partial.clone_from(partial);
         }
-        if let Some((_, imported)) = &mut self.scripts {
-            let imported = std::mem::take(&mut imported[file]);
-            for (name, slot) in imported.names.own {
-                scope.names.own.entry(name).or_insert(slot);
+        if let Some(imported) = imported {
+            for (name, &slot) in &imported.names.own {
+                scope.names.own.entry(name.clone()).or_insert(slot);
             }
-            scope.invalid.extend(imported.invalid);
+            scope.invalid.extend(imported.invalid.iter().cloned());
         }
-        let effects = std::mem::take(&mut self.out.effects);
         // The order of the files is looked at afterwards.
         let mut pending = BTreeSet::new();
-        walk::resolve_file(
-            &mut self.out,
-            file,
-            scope,
-            &self.slots,
-            &mut pending,
-            &effects,
-        );
-        self.out.effects = effects;
+        let walked = walk::resolve_file(&self.out, file, scope, &self.slots, &mut pending, effects);
+        errors.extend(self.wrong_extension(file));
+        Resolved { imports, errors, walked }
+    }
+
+    /// Settings and commands of an extension that don't fit to its project file.
+    fn wrong_extension(&self, file: usize) -> Vec<Diagnostic> {
+        let packages = &self.project.packages;
+        let Some(manifest) = packages.get(file).and_then(|package| self.project.manifests.get(package)) else {
+            return vec![];
+        };
+        let own = &self.out.files[file];
+        let missing = manifest.extension.as_ref().map(|settings| extension::missing_settings(own, settings));
+        let missing = missing.into_iter().flatten().map(|wrong| ("R001", wrong));
+        let before = (0..file).filter(|&other| packages.get(other) == packages.get(file)).map(|other| &self.out.files[other]);
+        let commands = extension::wrong_commands(own, before, manifest.extension.is_some());
+        let commands = commands.into_iter().map(|wrong| ("T010", wrong));
+        missing.chain(commands).map(|(code, (span, message))| Site { file, span }.error(code, message)).collect()
+    }
+
+    fn join(&mut self, file: usize, resolved: Resolved) {
+        self.out.imports.extend(resolved.imports);
+        self.out.errors.extend(resolved.errors);
+        resolved.walked.join(&mut self.out, file);
     }
 
     fn namespaces(&mut self) {
@@ -457,7 +489,7 @@ impl<'a> Linked<'a> {
                 Some(_) => ("", None),
                 None => {
                     let package = f.path.split_once('/').unwrap().0;
-                    (package, Some(&project.manifests[package].namespace))
+                    (package, Some(&project.manifests[package].namespace).filter(|root| !root.is_empty()))
                 }
             };
             let mut ns = None;
@@ -478,11 +510,16 @@ impl<'a> Linked<'a> {
                         {
                             out.errors
                                 .push(site.error("R002", format!("Namespace outside '{root}'")));
+                        } else if root.is_none()
+                            && scripts.is_none()
+                            && let Some(other) = whose(&project.manifests, &project.packages, tree, package, &path)
+                        {
+                            out.errors.push(site.error("R003", format!("Namespace overlaps package '{other}'")));
                         } else {
                             ns = Some(path);
                         }
                     }
-                    N::Import if root.is_some() => out
+                    N::Import if scripts.is_none() => out
                         .errors
                         .push(site.error("R001", "File imports require a standalone script")),
                     _ => {}
@@ -490,8 +527,8 @@ impl<'a> Linked<'a> {
             }
             // No package and no namespace can have this name.
             let alone = || format!("\0{file}");
-            let package = match (root, &ns) {
-                (None, None) => alone(),
+            let package = match (&scripts, &ns) {
+                (Some(_), None) => alone(),
                 _ => package.to_owned(),
             };
             let ns = ns.unwrap_or_else(|| root.cloned().unwrap_or_else(alone));
@@ -555,18 +592,26 @@ fn accessible(p: &Project, file: usize, slot: Slot) -> bool {
     }
 }
 
+/// What [`Linked::resolved`] says about a file.
+struct Resolved {
+    imports: Vec<Import>,
+    errors: Vec<Diagnostic>,
+    walked: walk::Walked,
+}
+
 /// What the files of one package have in common.
 #[derive(Default)]
 struct Shared {
     /// By namespace and package.
-    names: BTreeMap<String, BTreeMap<String, Arc<Names>>>,
+    names: Mutex<BTreeMap<String, BTreeMap<String, Arc<Names>>>>,
     /// By package, the paths of all namespaces it sees, and of what is around them.
-    prefixes: BTreeMap<String, BTreeSet<String>>,
+    prefixes: Mutex<BTreeMap<String, Arc<BTreeSet<String>>>>,
 }
 
 impl Shared {
-    fn names(&mut self, p: &Project, package: &str, path: &str, ns: &Namespace) -> Arc<Names> {
-        if let Some(names) = self.names.get(path).and_then(|by| by.get(package)) {
+    fn names(&self, p: &Project, package: &str, path: &str, ns: &Namespace) -> Arc<Names> {
+        let mut known = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(names) = known.get(path).and_then(|by| by.get(package)) {
             return names.clone();
         }
         let sees = |slot: &Slot| match p.visibility[slot] {
@@ -580,20 +625,48 @@ impl Shared {
             .map(|(name, &slot)| (name.clone(), slot))
             .partition(|(_, s)| sees(s));
         let names = Arc::new(Names { visible, hidden });
-        let by = self.names.entry(path.to_owned()).or_default();
+        let by = known.entry(path.to_owned()).or_default();
         by.insert(package.to_owned(), names.clone());
         names
     }
+
+    fn prefixes<'t>(&self, package: &str, seen: impl Iterator<Item = &'t String>) -> Arc<BTreeSet<String>> {
+        let mut known = self.prefixes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(prefixes) = known.get(package) {
+            return prefixes.clone();
+        }
+        let prefixes: Arc<BTreeSet<_>> = Arc::new(seen.flat_map(|path| ancestors(path)).map(str::to_owned).collect());
+        known.insert(package.to_owned(), prefixes.clone());
+        prefixes
+    }
 }
 
-fn link(
-    out: &mut Resolution<'_>,
-    p: &Project,
+/// Another project than `package` that `path` belongs to. One that says no namespace of its own may take any that is free.
+fn whose<'m>(
+    manifests: &'m BTreeMap<String, Manifest>,
+    packages: &'m [String],
     tree: &Tree,
-    shared: &mut Shared,
+    package: &str,
+    path: &str,
+) -> Option<&'m str> {
+    let overlaps = |own: &str| ancestors(path).any(|one| one == own) || ancestors(own).any(|one| one == path);
+    let mut others = manifests.values().filter(|m| m.name != package && !m.namespace.is_empty());
+    let first = || Some(packages[*tree.get(path)?.files.first()?].as_str());
+    others.find(|m| overlaps(&m.namespace)).map(|m| m.name.as_str()).or_else(first).filter(|&name| name != package)
+}
+
+/// A file and all that is around it.
+#[derive(Clone, Copy)]
+struct Place<'p, 'a> {
+    out: &'p Resolution<'a>,
+    p: &'p Project,
+    tree: &'p Tree,
+    shared: &'p Shared,
     file: usize,
-    local: &Scope,
-) -> graph::LinkedScope {
+}
+
+fn link(place: Place<'_, '_>, local: &Scope, imports: &mut Vec<Import>, errors: &mut Vec<Diagnostic>) -> graph::LinkedScope {
+    let Place { out, p, tree, shared, file } = place;
     let f = &out.files[file];
     let package = p.packages[file].as_str();
     let manifest = p.manifests.get(package);
@@ -626,7 +699,7 @@ fn link(
         let path = shapes::spelling(f, span);
         let site = Site { file, span };
         let Some((path, ns)) = tree.get_key_value(&path).filter(|(_, ns)| visible(ns)) else {
-            out.errors.push(names::unknown(
+            errors.push(names::unknown(
                 site,
                 &path,
                 tree.iter()
@@ -639,7 +712,7 @@ fn link(
             scope.used.push(shared.names(p, package, path, ns));
             for &target in &ns.files {
                 if target != file {
-                    out.imports.push(Import {
+                    imports.push(Import {
                         site,
                         target,
                         selections: vec![],
@@ -655,7 +728,7 @@ fn link(
                     Some(&slot) if accessible(p, file, slot) => {
                         scope.selected.entry(name.into()).or_default().insert(slot);
                         if slot.frame != file {
-                            out.imports.push(Import {
+                            imports.push(Import {
                                 site: at,
                                 target: slot.frame,
                                 selections: vec![(span, slot)],
@@ -664,7 +737,7 @@ fn link(
                     }
                     other => {
                         invalid.insert(name.to_owned());
-                        out.errors.push(if let Some(&s) = other {
+                        errors.push(if let Some(&s) = other {
                             denied(at, out.binding(s))
                         } else {
                             names::unknown(at, name, ns.names.keys().map(String::as_str))
@@ -674,14 +747,9 @@ fn link(
             }
         }
     }
-    if !shared.prefixes.contains_key(package) {
-        let seen = tree.iter().filter(|(_, ns)| visible(ns));
-        let paths = seen.flat_map(|(path, _)| ancestors(path).map(str::to_owned));
-        shared.prefixes.insert(package.to_owned(), paths.collect());
-    }
-    let prefixes = &shared.prefixes[package];
+    let prefixes = shared.prefixes(package, tree.iter().filter(|(_, ns)| visible(ns)).map(|(path, _)| path));
     let mut pkg = Lookups::default();
-    qualify(out, p, file, tree, prefixes, &mut pkg);
+    qualify(out, p, file, tree, &prefixes, &mut pkg);
     graph::LinkedScope {
         names: scope,
         invalid,

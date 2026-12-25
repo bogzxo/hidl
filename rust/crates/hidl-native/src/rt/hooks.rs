@@ -54,6 +54,9 @@ impl NativeCode {
             if vm.hook_time() != rows.made {
                 return None;
             }
+            if let Some(&later) = calls.instances.get(calls.next + ahead::AHEAD) {
+                self.fetch_ahead(context, rows, calls.hook, later);
+            }
             let (key, branch) = instance.to_bits();
             let noted = rows.rows[calls.hook as usize].get(key as u32 as usize);
             let noted = noted.filter(|row| row.key == key && row.branch == branch);
@@ -232,12 +235,14 @@ impl NativeCode {
             }
         }
         rows.words.extend(words);
+        let ahead = self.note_ahead(vm, rows, instance, id);
         let (key, branch) = instance.to_bits();
         let row = HookRow {
             key,
             branch,
             function: id.0,
             words: u32::try_from(start).ok()?,
+            ahead,
         };
         let rows = &mut rows.rows[calls.hook as usize];
         let slot = key as u32 as usize;

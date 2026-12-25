@@ -43,7 +43,12 @@ fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
     assert!(loose.len() <= 1, "{body} {loose:?}");
     let dynamic = body.replace(&format!("it_is: {ty}"), "it_is: dynamic");
     let dynamic = errors(&dynamic, TypingMode::Checked).1;
-    assert!(dynamic.is_empty(), "{body} {dynamic:?}");
+    // Nothing has a function `length`, so a call of it is refused for a value of any type.
+    let told: &[&str] = match expression {
+        "it_is.length()" => &["`length` is a number and no function. Write `it_is.length`."],
+        _ => &[],
+    };
+    assert_eq!(dynamic.iter().map(|d| &*d.message).collect::<Vec<_>>(), told, "{body}");
     (error.message.clone(), error.suggestion.clone())
 }
 
@@ -52,6 +57,8 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
     let cases = [
         ("list<int>", "remove_at", "it_is.remove_at(0)", Some("remove")),
         ("list<int>", "remove_at", "it_is?.remove_at(0)", Some("remove")),
+        // Whatever the items are, a list has the members of a list.
+        ("list<dynamic>", "remove_at", "it_is.remove_at(1)", Some("remove")),
         ("list<text>", "add", "it_is.add(\"a\")", Some("push")),
         ("list<Door>", "lenght", "it_is.lenght", Some("length")),
         ("list<int>", "contains", "it_is.contains(1)", None),
@@ -93,7 +100,16 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
 #[test]
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
-        ("list<int>", "contains", "It has length, len, push, pop, remove, map and filter."),
+        ("list<int>", "slices", "Write `core.list.slice(…)`, with the list as its first value."),
+        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by and max_by."),
+        ("map<text, int>", "keys", "Write `core.map.keys(it_is)`."),
+        ("map<text, int>", "is_empty", "Write `it_is.length == 0`."),
+        ("map<text, int>", "size", "It is called 'length'."),
+        ("list<int>", "contains", "`in` asks that, as in `2 in it_is`."),
+        ("text", "contains", "`in` asks that, as in `\"a\" in it_is`."),
+        ("list<int>", "is_empty", "Write `it_is.length == 0`."),
+        ("list<int>", "first", "The first item is `it_is[0]`, and `it_is.find(x => …)` looks for one."),
+        ("list<int>", "last", "The last item is `it_is[^1]`."),
         ("vec2", "z", "It has x and y."),
         ("Door", "zz", "It has angle, opened, open and close."),
         ("Van", "zz", "It has speed, stop and load."),
@@ -143,6 +159,10 @@ fn length_has_no_brackets_and_no_function() {
 fn members_that_exist_and_values_not_fully_known_are_accepted() {
     for (ty, expression) in [
         ("list<int>", "it_is.remove(0) + it_is.pop() + it_is.length"),
+        ("list<int>", "it_is.clear()"),
+        ("list<int>", "it_is.insert(0, 1); it_is.min_by(-it)"),
+        ("map<text, int>", "it_is.length + (it_is.remove(\"a\") ?? 0)"),
+        ("map<text, int>", "it_is.clear()"),
         ("list<int>", "it_is.push(1); it_is.map(it + 1).filter(it > 2)"),
         ("text", "it_is.length"),
         ("Buffer<f32>", "it_is.length"),
@@ -156,7 +176,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         ("Van", "it_is.load + it_is.speed; it_is.stop()"),
         // Any key may be in an object
         ("dynamic", "it_is.anything.remove_at(1)"),
-        ("list", "it_is.remove_at(1)"),
+        ("list", "it_is.remove(1); it_is.push(\"a\"); it_is[0].anything"),
         ("frozen list<int>", "it_is.anything"),
     ] {
         let body = format!("func test(it_is: {ty}) {{ {expression}; }}");
@@ -164,7 +184,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         assert!(found.is_empty(), "{body}\n{found:?}");
     }
     for body in [
-        "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.anything; }",
+        "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.push(true); m[0].anything; }",
         "func test(o: dynamic) { let xs = o.items; xs.remove_at(0); xs?.first(); }",
     ] {
         let found = errors(body, TypingMode::Checked).1;

@@ -29,6 +29,11 @@ const ACCENT_CYCLE: &[[f32; 4]] = &[
     [0.957, 0.447, 0.714, 1.0], // rose #f472b6
 ];
 
+/// `value` between `min` and `max`, which are what a script wrote, the wrong way round or no numbers as they may be.
+fn within(value: f64, min: f64, max: f64) -> f64 {
+    value.max(min).min(max)
+}
+
 fn find_node_by_id(heap: &Heap, root: &V, target_id: &str) -> Option<hidl_runtime::Handle<hidl_runtime::Object>> {
     let V::Object(h) = root else { return None };
     let f = heap.object(*h).ok()?;
@@ -249,7 +254,7 @@ fn apply_interaction(
                 };
                 (min, max, read_binding_ref(heap, f.get("binding")))
             };
-            let clamped = value.clamp(min, max);
+            let clamped = within(*value, min, max);
             let _ = heap.set_field(nh, "value", V::F64(clamped));
             if let Some((sid, key)) = binding {
                 write_state_field(heap, sid, &key, V::Int(clamped as i64));
@@ -1138,4 +1143,19 @@ fn run_native_window(
         .run_app(&mut app)
         .map_err(|_| Error::Data("native window event loop error"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within;
+
+    #[test]
+    fn a_slider_takes_any_ends() {
+        assert_eq!(within(5.0, 0.0, 10.0), 5.0);
+        assert_eq!(within(-1.0, 0.0, 10.0), 0.0);
+        assert_eq!(within(11.0, 0.0, 10.0), 10.0);
+        assert_eq!(within(5.0, 10.0, 0.0), 0.0);
+        assert_eq!(within(5.0, f64::NAN, 10.0), 5.0);
+        assert_eq!(within(f64::NAN, 0.0, f64::NAN), 0.0);
+    }
 }

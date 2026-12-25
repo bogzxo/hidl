@@ -32,6 +32,8 @@ mod given;
 mod guards;
 #[path = "tiers/hooks.rs"]
 mod hooks;
+#[path = "tiers/items.rs"]
+mod items;
 #[path = "tiers/known.rs"]
 mod known;
 #[path = "tiers/lists.rs"]
@@ -40,6 +42,8 @@ mod lists;
 mod making;
 #[path = "tiers/membership.rs"]
 mod membership;
+#[path = "tiers/named.rs"]
+mod named;
 #[path = "tiers/parts.rs"]
 mod parts;
 #[path = "tiers/reading.rs"]
@@ -54,6 +58,8 @@ mod spatial;
 mod static_members;
 #[path = "tiers/structs.rs"]
 mod structs;
+#[path = "tiers/tidying.rs"]
+mod tidying;
 #[path = "tiers/waits.rs"]
 mod waits;
 #[path = "tiers/workers.rs"]
@@ -129,7 +135,7 @@ fn show(vm: &Vm, v: &Value) -> String {
             let items: Vec<_> = (0..b.len()).map(|i| show(vm, &b.get(i).unwrap())).collect();
             format!("{items:?}")
         }
-        Value::List(h) => {
+        Value::List(h) | Value::Tuple(h) => {
             let items = vm.heap().list(*h).unwrap().iter();
             format!("{:?}", items.map(|v| show(vm, v)).collect::<Vec<_>>())
         }
@@ -290,7 +296,7 @@ fn f64(x: f64) -> Arg {
 }
 
 #[test]
-fn everything_but_the_list_code_is_native() {
+fn everything_is_native() {
     let t = Tiers::new(SOURCE);
     let mut interpreted: Vec<_> = t
         .program
@@ -302,11 +308,7 @@ fn everything_but_the_list_code_is_native() {
     interpreted.sort();
     assert_eq!(
         interpreted,
-        [
-            "<init>: module initialiser",
-            "bad_list: `List` needs the interpreter",
-            "listy: `List` needs the interpreter",
-        ]
+        ["<init>: module initialiser"]
     );
     let simd: Vec<_> = (t.program.mir().functions.iter())
         .filter(|(id, _)| t.jit.eligibility().simd.contains(id))

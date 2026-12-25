@@ -1,0 +1,67 @@
+// Items of lists that the compiler has no type for, by their number.
+class Thing(first: int) {
+    public:
+    var n: int = first;
+    var at: vec3 = vec3(first as f32, 0.0, 0.0);
+    func twice(): int => this.n * 2;
+}
+class Me() { public: var bag = [1, 2, 3]; var next = null; }
+func make_me() => Me();
+func make_input() => Me();
+func make_nodes() => Me();
+
+behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
+    var hits: int = 0;
+    var things: list<Thing> = [];
+    var mixed = [1, "two", null, 4.5, [7, 8], vec3(1.0, 2.0, 3.0), true];
+    var pair = (3, "x", 2.5);
+    var numbers = null;
+    var names = { left: 1, right: 2 };
+
+    on ready {
+        for (i in 0..5) { this.things.push(Thing(i)); }
+        let numbers: Buffer<f32> = Buffer<f32>(4);
+        numbers[2] = 1.5;
+        this.numbers = numbers;
+    }
+
+    func sum(): int {
+        var s: int = 0;
+        for (i in 0..this.things.length) { s += this.things[i].n; }
+        for (i in 0..this.things.length) { s += this.things[i].twice(); }
+        for (thing in this.things) { s += thing.n * 100; }
+        s
+    }
+    func places(): vec3 {
+        var p: vec3 = vec3(0.0, 0.0, 0.0);
+        for (i in 0..this.things.length) { let at: vec3 = this.things[i].at; p += at; }
+        p
+    }
+    func any(i: int) { this.hits += 1; let v = this.mixed[i]; this.hits += 1; [v, this.hits] }
+    func whole(i: int): int { this.hits += 1; let v: int = this.mixed[i]; this.hits += 1; v + this.hits }
+    func real(i: int): f64 { this.hits += 1; let v: f64 = this.mixed[i]; this.hits += 1; v }
+    func vector(i: int): vec3 { this.hits += 1; let v: vec3 = this.mixed[i]; this.hits += 1; v }
+    func missing(i: int): bool { this.hits += 1; this.mixed[i] == null }
+    func inner(i: int, j: int) { this.hits += 1; this.mixed[i][j] }
+    func paired(i: int) => [this.pair[i], this.pair.length];
+    func number(i: int): f32 { this.hits += 1; let x: f32 = this.numbers[i]; this.hits += 1; x + (this.numbers.length as f32) }
+    func letter(i: int) { let word = this.mixed[1]; [word[i], word.length, word.length] }
+    func of_map(i: int) { this.hits += 1; this.names[i] }
+    func of_host(i: int): int { this.hits += 1; let n: int = me.bag[i]; n + me.bag.length }
+    func through_null(i: int) { this.hits += 1; me.next[i] }
+    func count_null() { this.hits += 1; me.next.length }
+    func careful(i: int): int { let n: int = try this.mixed[i] else -1; n }
+    func grows(n: int): int {
+        let all = this.mixed;
+        for (i in 0..n) { all.push(i); this.hits += all[all.length - 1]; }
+        all.length
+    }
+    func shrinks(): int {
+        let all = this.mixed;
+        var s: int = 0;
+        while (all.length > 1) { all.pop(); s += all.length; }
+        s
+    }
+    func order(i: int, d: int): int { let v: int = this.mixed[i]; v + 10 / d }
+    func order_back(i: int, d: int): int { let n = 10 / d; let v: int = this.mixed[i]; v + n }
+}

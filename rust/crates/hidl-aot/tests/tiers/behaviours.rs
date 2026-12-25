@@ -3,7 +3,7 @@
 use super::*;
 use hidl_compiler::{gameplay::Lifecycle, mir::FnId};
 use hidl_runtime::vm::Limits;
-use hidl_runtime::{Handle, Object};
+use hidl_runtime::{Handle, Object, Root};
 
 const SOURCE: &str = include_str!("../fixtures/behaviours.hor");
 
@@ -16,14 +16,16 @@ fn number(v: &Value) -> f32 {
     }
 }
 
-struct Scene {
-    vm: Vm,
-    walker: Handle<Object>,
+pub(super) struct Scene {
+    pub(super) vm: Vm,
+    pub(super) walker: Handle<Object>,
     seen: Vec<Handle<Object>>,
+    /// Like a host that keeps them from tick to tick.
+    _held: Vec<Root<Object>>,
 }
 
 impl Scene {
-    fn new(mut vm: Vm, constructor: FnId) -> Self {
+    pub(super) fn new(mut vm: Vm, constructor: FnId) -> Self {
         // The mathematics a host adds, which scripts call by a bare name.
         const NAMES: &[(&str, &str)] = &[("a", "f64"), ("b", "f64"), ("c", "f64")];
         macro_rules! math {
@@ -87,9 +89,10 @@ impl Scene {
         let Ok(Value::Object(walker)) = vm.call(constructor, &args) else {
             panic!("{:?}", vm.fault());
         };
-        Self { vm, walker, seen }
+        let held = seen.iter().chain([&walker]).map(|&h| vm.heap_mut().root(h).unwrap()).collect();
+        Self { vm, walker, seen, _held: held }
     }
-    fn call(&mut self, name: &str, args: &[Value]) -> String {
+    pub(super) fn call(&mut self, name: &str, args: &[Value]) -> String {
         match name {
             "ready" => self.hook(Lifecycle::Ready, args),
             "fixed_tick" => self.hook(Lifecycle::FixedTick, args),

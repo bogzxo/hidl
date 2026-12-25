@@ -374,8 +374,17 @@ fn component(kind: &str, name: &str) -> String {
 
 #[test]
 fn lists_in_a_project_file() {
-    let places = ["|", "project {\n    |\n}", "project {\n    entry: |\n}"]
-        .map(|text| (text.trim_end_matches("\n}"), text.to_owned()));
+    let places = [
+        "|",
+        "project {\n    |\n}",
+        "project {\n    entry: |\n}",
+        "project {\n    run: { | }\n}",
+        "project {\n    run: { history: 10s, code: | }\n}",
+        "project {\n    build: {\n        debug: true,\n        |\n    },\n}",
+        "project {\n    options: { cheats: false, level: 1 },\n    run: { options: { level: 2, | } },\n}",
+        "project {\n    window: { run: { | } },\n}",
+    ];
+    let places = places.map(|text| (text.trim_end_matches("\n}"), text.to_owned()));
     check("project", &places, "project.hor");
 }
 

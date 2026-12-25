@@ -50,6 +50,7 @@ another mistake is left out.
 | C003 | Another thread calls the engine, or what belongs to the thread of the program |
 | C004 | A `var` of a file is used in another thread |
 | C005 | An `@if` or an option that doesn't fit, or the scene is used in another thread |
+| C006 | A field that `project.hor` doesn't know. The message names all of them |
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |
 | W002 | An entity lacks what a behaviour on it expects |
 | W003 | A prefab that doesn't exist, or that is made from itself |
@@ -63,7 +64,7 @@ another mistake is left out.
 | V006 | Too many steps, too deep, too much memory, or stopped from outside |
 | V007 | The computer said no, for example to a file, or a call of the engine failed |
 | V008 | Something is read before it has a value |
-| V009 | A function that a new version of the script doesn't have |
+| V009 | A function that a new version of the script doesn't have, or one that waited and can't go on beside it |
 
 ## Speed
 

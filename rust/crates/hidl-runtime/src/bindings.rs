@@ -25,6 +25,11 @@ pub enum Error {
         actual: usize,
     },
     Heap(Trap),
+    /// There is no item at this place of a list.
+    Bounds {
+        index: i64,
+        length: usize,
+    },
     /// A host operation failed and says why, for example a missing file.
     Failed(String),
 }
@@ -331,6 +336,28 @@ impl Bindings {
             .ok_or(Error::Denied)?;
         self.dispatch_export(Access::Allocate(heap), route, f, args, step)
     }
+    /// [`Self::dispatch_by_id`] for a function that only gets to see the heap, with
+    /// arguments that are no references. Nothing if it is any other or if the call
+    /// goes to an interceptor.
+    #[cfg(feature = "vm")]
+    #[inline]
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn ask(
+        &self,
+        heap: &Heap,
+        id: u32,
+        args: &[Value],
+    ) -> Option<std::result::Result<Value, (&'static str, Kind, Error)>> {
+        let f = self.export_list.get(id as usize)?;
+        let Callback::Read(call) = f.invoke else {
+            return None;
+        };
+        if self.interceptor.is_some() || !f.variadic && args.len() != f.params.len() {
+            return None;
+        }
+        let answer = guarded(|| call(self, heap, args)).and_then(|value| checked(heap, value));
+        Some(answer.map_err(|error| (f.name, f.kind, error)))
+    }
     /// Register a named `expects` binding contract for editor metadata export (IS23).
     pub fn register_contract(
         &mut self,
@@ -469,7 +496,7 @@ impl Bindings {
                 return validated;
             }
         }
-        let raw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match f.invoke {
+        let raw = guarded(|| match f.invoke {
             Callback::Read(call) => call(self, heap.read(), args),
             Callback::Allocate(_) | Callback::Stateful => match &mut heap {
                 Access::Allocate(h) => {
@@ -495,25 +522,8 @@ impl Bindings {
                 }
                 Access::Read(_) => Err(Error::Denied),
             },
-        }))
-        .map_err(|payload| {
-            // An arbitrary host payload can itself panic on drop. Only leak
-            // the secondary payload in this pathological case.
-            if let Err(second) =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
-            {
-                std::mem::forget(second);
-            }
-            Error::Panicked
-        })
-        .and_then(|inner| inner);
-        let outcome = raw.and_then(|value| {
-            heap.read().validate(&value)?;
-            if matches!(value, Value::Cell(_)) {
-                return Err(Error::WrongKind);
-            }
-            Ok(value)
         });
+        let outcome = raw.and_then(|value| checked(heap.read(), value));
         if intercept {
             let mut guard = self
                 .interceptor
@@ -524,6 +534,30 @@ impl Bindings {
             guard.after_effect(f.name, step, heap.read(), args, &outcome, false);
         }
         outcome
+    }
+}
+
+/// What a function of the host gives, or that it panicked.
+#[inline]
+fn guarded(call: impl FnOnce() -> Result<Value>) -> Result<Value> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).unwrap_or_else(|payload| Err(panicked(payload)))
+}
+#[cold]
+fn panicked(payload: Box<dyn std::any::Any + Send>) -> Error {
+    // An arbitrary host payload can itself panic on drop. Only leak the
+    // secondary payload in this pathological case.
+    if let Err(second) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload))) {
+        std::mem::forget(second);
+    }
+    Error::Panicked
+}
+/// A value from the host, if scripts may have it.
+#[inline]
+fn checked(heap: &Heap, value: Value) -> Result<Value> {
+    heap.validate(&value)?;
+    match value {
+        Value::Cell(_) => Err(Error::WrongKind),
+        value => Ok(value),
     }
 }
 

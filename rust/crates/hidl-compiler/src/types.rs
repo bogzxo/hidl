@@ -6,11 +6,11 @@ use crate::{
 };
 use hidl_syntax::NodeKind as N;
 
-/// Project or file typing strictness (WP-6.6).
+/// How much a script has to say about its types. A script on its own and a project that says nothing are `checked`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TypingMode {
-    #[default]
     Loose,
+    #[default]
     Checked,
     Strict,
 }
@@ -373,6 +373,9 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         }
         result = with_unfit(res, result);
     }
+    // A number that is written out is told of once, with what is wrong about the number.
+    let numbers: Vec<_> = result.iter().filter(|d| d.code == "T009").map(|d| d.site).collect();
+    result.retain(|d| d.code != "T010" || !numbers.contains(&d.site));
     let mut seen = std::collections::BTreeSet::new();
     result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
     result
@@ -552,11 +555,15 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             ("This case has another number of values", true)
         }
         "missing variant payload" => ("This case needs its values in brackets", true),
+        "nothing gets here, the loop before it never ends" => ("Nothing gets here, the loop before it never ends", true),
         "unknown variant in pattern" => ("There is no such case", true),
         "variant payload arguments must be positional" => (
             "The values of a case stand in their order, without names",
             true,
         ),
+        "list operation expects one positional argument" => {
+            ("What a list gets stands in the brackets without a name, as in `names.push(\"Ann\")`", true)
+        }
         "list callback expects one parameter" => {
             ("`map` and `filter` take a function of one value", true)
         }

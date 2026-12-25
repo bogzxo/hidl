@@ -50,6 +50,7 @@ fn refused(error: &crate::bindings::Error) -> Option<String> {
         }
         Error::Arity { expected: 1, actual } => format!("takes one value and is given {actual}"),
         Error::Arity { expected, actual } => format!("takes {expected} values and is given {actual}"),
+        Error::Data(why) => format!("doesn't take this: {why}"),
         _ => return None,
     })
 }
@@ -104,6 +105,7 @@ impl std::fmt::Display for Reason {
             Reason::Cancelled => "Execution was cancelled".into(),
             Reason::Uninitialized => "Read of a value before it was initialized".into(),
             Reason::FunctionRemoved => "Call to a function removed by a reload".into(),
+            Reason::Overtaken => "While this function waited, a reload took a class, a struct, an enum or a case away, or changed what a case holds. It can't go on with the old ones and ends here".into(),
             Reason::FailedAwait(why) if why.is_empty() => "Awaited task failed".into(),
             Reason::FailedAwait(why) => why.clone(),
             // The message already names the operation and says what went wrong.
@@ -114,7 +116,14 @@ impl std::fmt::Display for Reason {
             } => message.clone(),
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } if let Some(why) = refused(error) => {
-                format!("{} {why}", name.strip_prefix("core.").unwrap_or(name))
+                // What a script calls a function that only the compiler names.
+                let name = match name.strip_prefix("core.").unwrap_or(name) {
+                    "list.$sorted" => "sort_by",
+                    "list.$least" => "min_by",
+                    "list.$most" => "max_by",
+                    name => name,
+                };
+                format!("{name} {why}")
             }
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } => format!("Host function {name} failed: {error:?}"),

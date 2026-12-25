@@ -6,7 +6,7 @@ use hidl_native::JitModule;
 use hidl_runtime::{Trap, Value, Vm, vm::Limits};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::{rc::Rc, time::Duration};
+use std::{rc::Rc, sync::Arc, time::Duration};
 
 thread_local!(static ALLOCATIONS: Cell<u64> = const { Cell::new(0) });
 
@@ -80,6 +80,22 @@ const SOURCE: &str = r#"
         for (guard in guards) { seen += guard.seen; await 1fr; }
         seen
     }
+    class View { public:
+        var clip: dynamic = "";
+        var time: dynamic = 0.0 as f32;
+        func play(clip: text) {
+            if (this.clip == clip) return;
+            this.clip = clip;
+            this.time = 0.0 as f32;
+        }
+    }
+    var shown: dynamic = View();
+    func plays(times: int) { for (i in 0..times) { shown.play("run"); } }
+    func moves(times: int): dynamic {
+        var place: dynamic = vec2(1.0, 2.0);
+        for (i in 0..times) { place = place + (0.5, 0.0); }
+        place
+    }
 "#;
 
 /// A machine with compiled code of the profile, and what it runs.
@@ -95,6 +111,35 @@ fn compiled(profile: Profile) -> (Vm, Rc<hidl_compiler::Program>) {
     vm.bindings_mut().install_math().unwrap();
     assert!(jit.install(&mut vm));
     (vm, program)
+}
+
+/// What scripts of a game do in every tick with values whose type is only known
+/// at run time. The first ticks may ask for the memory the later ones use again,
+/// which is there again at the end of a tick or a few later.
+#[test]
+fn calls_and_sums_without_types_use_their_memory_again() {
+    // It gives back a few lists in a tick then, and not all that a tick made.
+    if std::env::var_os("HIDL_GC_CHECK").is_some() {
+        return;
+    }
+    const TIMES: u64 = 1000;
+    for profile in [Profile::Dev, Profile::Release] {
+        let (mut vm, program) = compiled(profile);
+        let id = |name| program.lookup("main.hor", name).unwrap();
+        for name in ["plays", "moves"] {
+            let ticks = |vm: &mut Vm, count: u64| {
+                let before = ALLOCATIONS.get();
+                for _ in 0..count {
+                    vm.call(id(name), &[Value::Int(TIMES as i64)]).unwrap();
+                    vm.finish_tick().unwrap();
+                }
+                (ALLOCATIONS.get() - before) / count
+            };
+            ticks(&mut vm, 200);
+            let allocated = ticks(&mut vm, 100);
+            assert!(allocated < TIMES / 10, "{profile:?}, {name}: {allocated} in {TIMES}");
+        }
+    }
 }
 
 /// Every routine that waits in each tick goes on in compiled code, and once
@@ -160,6 +205,10 @@ fn a_loop_copies_only_a_list_that_may_change() {
 /// one that is gone.
 #[test]
 fn writing_a_case_asks_for_no_memory() {
+    // A collection is always on its way then, and what is written over while it looks for what is in use stays until it ends.
+    if std::env::var_os("HIDL_GC_CHECK").is_some() {
+        return;
+    }
     const TIMES: i64 = 500;
     for profile in [Profile::Dev, Profile::Release] {
         let (mut vm, program) = compiled(profile);
@@ -178,4 +227,27 @@ fn writing_a_case_asks_for_no_memory() {
             "{profile:?}: {allocated} for {cases} cases"
         );
     }
+}
+
+/// A game with an editor makes a checkpoint in every tick and keeps hundreds of
+/// them, so none may have a copy of the program.
+#[test]
+fn a_checkpoint_costs_the_same_for_a_large_program() {
+    let machine = |functions: usize| {
+        let source: String = (0..functions)
+            .map(|n| format!("func f{n}(a: int): int {{ if (a > {n}) {{ return a * {n}; }} a + {n} }}\n"))
+            .collect();
+        let sources = [Module { path: "main.hor", source: &source }];
+        let output = compile_report(&sources, Profile::Dev, TypingMode::Checked);
+        Vm::with_limits(output.program.expect("no errors"), Limits::default()).unwrap()
+    };
+    let cost = |vm: &Vm| {
+        let kept = vm.checkpoint().unwrap();
+        let before = ALLOCATIONS.get();
+        let next = vm.checkpoint().unwrap();
+        let allocated = ALLOCATIONS.get() - before;
+        assert!(Arc::ptr_eq(kept.program(), next.program()) && Arc::ptr_eq(next.program(), vm.shared_program()));
+        allocated
+    };
+    assert_eq!(cost(&machine(3000)), cost(&machine(3)));
 }

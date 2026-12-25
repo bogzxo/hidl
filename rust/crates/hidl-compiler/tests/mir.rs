@@ -159,7 +159,7 @@ fn arithmetic_and_guards() {
             Type::F32,
             Type::F32,
             Type::F32,
-            Type::F64,
+            Type::F32,
             Type::F64,
             Type::Bool
         ]
@@ -265,9 +265,24 @@ fn rejected_sources_are_not_partially_lowered() {
         }
     }
     assert!(matches!(
-        lower_one(&format!("let x = 1{};", " + 1".repeat(100))),
-        Err(LowerError::Unsupported(..))
+        lower_one(&format!("let x = 1{};", " + 1".repeat(300))),
+        Err(LowerError::Resolution(..))
     ));
+}
+
+/// A long menu, a text put together from many parts and a row of calls are nothing unusual. Every part is in the next one.
+#[test]
+fn long_chains_are_lowered() {
+    build(&format!("let x = 1; let y = x{};", " + x".repeat(200)));
+    build(&format!("let x = true; let y = x{};", " && x".repeat(200)));
+    build(&format!("class A {{ public: func b(): A => this; }} let a = A(); let b = a{};", ".b()".repeat(100)));
+    let rows = |give: &dyn Fn(usize) -> String| {
+        let rows: Vec<_> = (0..200).map(|n| format!("if (x == {n}) {{ {} }}", give(n))).collect();
+        rows.join(" else ")
+    };
+    build(&format!("func f(x: int): int {{ {} return 0; }}", rows(&|n| format!("return {n};"))));
+    build(&format!("func f(x: int): int {{ let y = {} else {{ 0 }}; return y; }}", rows(&|n| n.to_string())));
+    build(&format!("func f(x: int): int => x; let y = {}1{};", "f(".repeat(40), ")".repeat(40)));
 }
 
 #[test]

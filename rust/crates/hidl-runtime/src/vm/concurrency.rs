@@ -20,6 +20,12 @@ use web_time::Instant;
 /// Length of one frame for runs that have no host frame loop (60 Hz).
 const UNHOSTED_FRAME: Duration = Duration::from_nanos(16_666_667);
 
+/// How long a tick waits for work that another run had done by then.
+const LATEST: Duration = Duration::from_secs(30);
+
+/// For each task the tick in which it ended, and whether it had a result then.
+pub type TaskEnds = BTreeMap<TaskId, (u64, bool)>;
+
 /// Runtime concurrency state owned by the simulation [`Vm`] (excluded from worker isolates).
 pub(super) struct ConcurrencyState {
     pub(super) pool: Option<WorkerPool>,
@@ -36,6 +42,8 @@ pub(super) struct ConcurrencyState {
     /// When `Some`, `drain_completed_tasks` delivers strictly from this replay log
     /// on the exact recorded `completion_tick`, ignoring wall-clock worker order.
     pub(super) replay_mode: Option<Vec<TaskReplayEntry>>,
+    /// See [`Vm::set_task_ends`].
+    ends: Option<TaskEnds>,
     /// Per-task pending deadline attached by `await task within deadline`.
     pub(super) is_worker_isolate: bool,
     /// Whether the pool has the library, which doesn't change.
@@ -61,7 +69,7 @@ pub(super) struct ConcurrencyState {
 impl Drop for ConcurrencyState {
     fn drop(&mut self) {
         for record in self.tasks.values() {
-            record.cancel.store(true, Ordering::Release);
+            record.cancel.cancel();
         }
     }
 }
@@ -80,6 +88,7 @@ impl Default for ConcurrencyState {
             recording: true,
             replay_log: Vec::new(),
             replay_mode: None,
+            ends: None,
             is_worker_isolate: false,
             library_given: false,
             worker_hits: Vec::new(),
@@ -94,6 +103,12 @@ impl Default for ConcurrencyState {
 }
 
 impl ConcurrencyState {
+    fn is_early(&self, tick: u64, id: TaskId) -> bool {
+        let by_ends = self.ends.as_ref().is_some_and(|ends| {
+            ends.get(&id).is_none_or(|&(end, computed)| tick < end || (tick == end && !computed))
+        });
+        by_ends || self.known.is_early(tick, id)
+    }
     fn task_mut(&mut self, id: &TaskId) -> Option<&mut TaskRecord> {
         self.tasks.get_mut(id).map(Arc::make_mut)
     }
@@ -122,8 +137,8 @@ impl Vm {
     }
 
     /// Replace this VM's cooperative cancellation token (used by worker isolates).
-    pub(crate) fn set_cancel_token(&mut self, cancel: Arc<AtomicBool>) {
-        self.cancel = cancel;
+    pub(crate) fn set_cancel_token(&mut self, cancel: Arc<StopFlag>) {
+        self.use_flag(cancel);
     }
 
     /// Configure the worker isolate pool thread count (default `(cpus - 3).max(2)`). With 0 a task runs when its
@@ -229,6 +244,40 @@ impl Vm {
     /// `completion_tick`, even if worker threads are throttled `10×`.
     pub fn set_task_replay_log(&mut self, log: Vec<TaskReplayEntry>) {
         self.concurrency.replay_mode = Some(log);
+    }
+
+    /// Takes what [`Self::task_replay_log`] has so far, which would forget the oldest of a long run.
+    pub fn take_task_replay_log(&mut self) -> Vec<TaskReplayEntry> {
+        std::mem::take(&mut self.concurrency.replay_log)
+    }
+
+    /// Let every task end in the tick in which it ended in another run, given by its id, and not at all if that run
+    /// had not seen its end. The workers do the work again, and a tick waits for one that is late. `false` beside a
+    /// tick is for a task that was stopped in it, so its result comes too late. Gives what was set before.
+    pub fn set_task_ends(&mut self, ends: Option<TaskEnds>) -> Option<TaskEnds> {
+        std::mem::replace(&mut self.concurrency.ends, ends)
+    }
+
+    /// Waits for the results that another run had by now.
+    fn wait_for_ends(&mut self, tick: u64) {
+        let start = Instant::now();
+        while start.elapsed() < LATEST {
+            let state = &self.concurrency;
+            let Some(ends) = &state.ends else { return };
+            let is_late = |record: &TaskRecord| {
+                matches!(record.status, TaskStatus::Running)
+                    && record.descriptor.is_some()
+                    && ends.get(&record.id).is_some_and(|&(end, computed)| computed && end <= tick)
+                    // One that is known already never gets to a worker.
+                    && !state.known.has_result(&record.id)
+                    && !state.pending.iter().any(|done| done.task_id == record.id)
+            };
+            if !state.tasks.values().any(|record| is_late(record)) {
+                return;
+            }
+            self.rest();
+            self.collect_worker_telemetry();
+        }
     }
 
     /// Leave replay mode and return to live worker completion delivery.
@@ -362,13 +411,13 @@ impl Vm {
         self.steps = 0;
         self.initialized = 0;
         self.globals.fill(None);
-        self.functions.fill(None);
+        Rc::make_mut(&mut self.functions).fill(None);
         self.contracts.get_mut().clear();
         self.signed = Default::default();
         self.core = None;
-        self.hosts.0.clear();
+        self.hosts.clear();
         self.heap.reset_for_task();
-        self.cancel = Arc::new(AtomicBool::new(false));
+        self.use_flag(Arc::default());
     }
 
     /// Execute a function or zero-capture worker lambda directly on this worker
@@ -439,7 +488,7 @@ impl Vm {
             let (pv, _implicit_freeze) = PortableValue::extract_for_worker(&mut self.heap, arg)?;
             portable_args.push(pv);
         }
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::<StopFlag>::default();
         let descriptor = TaskDescriptor {
             id: task_id,
             fn_id: fn_id.0,
@@ -551,7 +600,7 @@ impl Vm {
             descriptor: None,
             program: None,
             owner: self.concurrency.current_owner,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::default(),
             deliver_after_tick: self.concurrency.current_tick,
             deadline_tick: None,
             deadline_nanos: None,
@@ -585,7 +634,7 @@ impl Vm {
             descriptor: None,
             program: None,
             owner: self.concurrency.current_owner,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::default(),
             deliver_after_tick: self.concurrency.current_tick,
             deadline_tick: None,
             deadline_nanos: None,
@@ -667,13 +716,39 @@ impl Vm {
     /// Cancel a single task immediately (`< 1 ms` safepoint stop).
     pub fn cancel_task(&mut self, task_id: TaskId) -> bool {
         if let Some(rec) = self.concurrency.task_mut(&task_id) {
-            rec.cancel.store(true, Ordering::Release);
+            rec.cancel.cancel();
             if matches!(rec.status, TaskStatus::Running) {
                 rec.status = TaskStatus::Cancelled;
             }
             return true;
         }
         false
+    }
+
+    /// Makes an `all()` without any parts a task of the host, which goes on until [`Self::end_task`] or until a script
+    /// cancels it, whatever becomes of the entity that asked for it. A script gets its `Task` from the prelude this way
+    /// and the host needs no function that sees the VM. `false` if it isn't one, or has ended already.
+    pub fn hold_task(&mut self, task_id: TaskId) -> bool {
+        let Some(rec) = self.concurrency.task_mut(&task_id) else {
+            return false;
+        };
+        let is_empty = matches!(&rec.combinator, Some(TaskCombinator::All(parts)) if parts.is_empty());
+        if !is_empty || rec.is_done() {
+            return false;
+        }
+        rec.name = "host".into();
+        rec.combinator = None;
+        rec.owner = None;
+        true
+    }
+
+    /// Ends a task that [`Self::hold_task`] took, with this value. Who awaits it goes on when tasks are next delivered.
+    pub fn end_task(&mut self, task_id: TaskId, value: PortableValue) {
+        if let Some(rec) = self.concurrency.task_mut(&task_id)
+            && matches!(rec.status, TaskStatus::Running)
+        {
+            rec.status = TaskStatus::Completed(value);
+        }
     }
 
     /// Detach a task from its owning entity so destroying the owner won't cancel it.
@@ -708,7 +783,7 @@ impl Vm {
         for rec in self.concurrency.tasks.values_mut() {
             if rec.owner == Some(owner_id) {
                 let rec = Arc::make_mut(rec);
-                rec.cancel.store(true, Ordering::Release);
+                rec.cancel.cancel();
                 if matches!(rec.status, TaskStatus::Running) {
                     rec.status = TaskStatus::Cancelled;
                     count += 1;
@@ -952,7 +1027,7 @@ impl Vm {
                         descriptor: None,
                         program: None,
                         owner: None,
-                        cancel: Arc::new(AtomicBool::new(false)),
+                        cancel: Arc::default(),
                         deliver_after_tick: entry.completion_tick,
                         deadline_tick: None,
                         deadline_nanos: None,
@@ -982,11 +1057,12 @@ impl Vm {
         } else {
             // Drain finished worker pool completions and merge worker telemetry.
             self.collect_worker_telemetry();
+            self.wait_for_ends(current_tick);
             // After going back, a task ends in the tick it ended in before.
             let state = &mut self.concurrency;
             state.known.repeat(current_tick, &mut state.tasks);
             for c in std::mem::take(&mut self.concurrency.pending) {
-                if self.concurrency.known.is_early(current_tick, c.task_id) {
+                if self.concurrency.is_early(current_tick, c.task_id) {
                     self.concurrency.pending.push(c);
                     continue;
                 }
@@ -1013,7 +1089,7 @@ impl Vm {
                         || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
                     if timed_out {
                         let rec = Arc::make_mut(rec);
-                        rec.cancel.store(true, Ordering::Release);
+                        rec.cancel.cancel();
                         rec.status = TaskStatus::TimedOut;
                     }
                 }

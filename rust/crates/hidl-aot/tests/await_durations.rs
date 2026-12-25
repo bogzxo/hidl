@@ -208,3 +208,24 @@ fn a_long_wait_keeps_its_moment_and_equal_ones_their_order() {
         );
     });
 }
+
+/// `await 30fr` needs no function, so one of the script that is called `wait` has nothing to do with it.
+#[test]
+fn a_time_is_waited_for_beside_a_function_called_wait() {
+    let source = "func wait(): int => 1;
+        class Door {
+            public:
+            func wait(): int => 2;
+            func open(): int { await 30fr; this.wait() }
+        }
+        func outside(): int { await 30fr; wait() + 2 }
+        func inside(): int => Door().open();";
+    let output = compile_report(&[Module { path: PATH, source }], Profile::Dev, TypingMode::Checked);
+    let program = output.program.unwrap_or_else(|| panic!("{:?}", output.diagnostics));
+    let mut vm = Vm::from_shared(Rc::new(program), Default::default()).unwrap();
+    waits("own", &mut vm, "outside", TimerDelay::Frames(30), Value::Int(3));
+    let Err(Trap::Suspended(wait)) = start(&mut vm, "inside") else {
+        panic!("it does not wait: {:?}", vm.fault());
+    };
+    assert_eq!(vm.timer_delay(wait), Ok(Some(TimerDelay::Frames(30))));
+}

@@ -84,6 +84,67 @@ fn a_function_is_replaced_on_purpose() {
     refuses("class A { open func a(): int => 1; }", "a", "Nothing can build on A, so nothing replaces 'a'.");
 }
 
+/// What a method gives back has the type that it says, as with a function outside of a class.
+#[test]
+fn a_method_gives_back_what_it_says() {
+    let with = |body: &str| {
+        format!(
+            "open class Ball {{ public: var size: f32 = 1.0; var count: int = 1; var name: text = \"a\"; var on: bool = true;
+             func jump(): float => 2.0; func half(): f32 => 0.5; open func whole(): int => 3; func word(): text => \"b\";
+             func flag(): bool => true; func own() {{ {body} }} }}
+             class Big: Ball {{ override func whole() => 4; }} func takes(x: f32): f32 => x;"
+        )
+    };
+    let not_float = "Expected f32, found float. Write `as f32` behind the value to convert it.";
+    for (body, place) in [
+        ("size = jump();", "jump()"),
+        ("size = this.jump();", "this.jump()"),
+        ("size += jump();", "size += jump();"),
+        ("size -= jump() * 2;", "size -= jump() * 2;"),
+        ("let x: f32 = jump();", "jump()"),
+        ("takes(jump());", "jump()"),
+        ("Ball().size = Big().jump();", "Big().jump()"),
+    ] {
+        refuses(&with(body), place, not_float);
+    }
+    refuses(&with("size = whole();"), "whole()", "Expected f32, found int.");
+    refuses(&with("count = Big().whole() * 0.5;"), "Big().whole() * 0.5", "Expected int, found");
+    refuses(&with("count += jump();"), "count += jump();", "Expected int, found float.");
+    refuses(&with("count -= word();"), "count -= word();", "These two types don't go together");
+    refuses(&with("name += whole();"), "name += whole();", "These two types don't go together");
+    refuses(&with("if whole() { }"), "whole()", "Expected bool, found int.");
+    let instead = with("let x = word() ?? \"c\";");
+    let found = errors(&instead, TypingMode::Loose);
+    assert!(found[0].1.contains("`??` is for a value that can be `null`"), "{found:?}");
+    refuses(&with("let x = word().size;"), "size", "text has no member 'size'.");
+    for body in [
+        "size = half(); size += half(); size *= half() * 2.0; size = jump() as f32;",
+        "count = whole(); count += whole(); count = Big().whole(); let x: float = whole(); let y: float = half();",
+        "name = word(); name += word(); on = flag(); on = !flag() || Big().flag(); let n = word().length;",
+        "let all = [jump(), half()]; let one = jump() + half() + whole(); let is = whole() == 3 && half() < jump();",
+    ] {
+        takes(&with(body));
+    }
+}
+
+/// One that takes the place of another gives back the same, and may leave out what that is.
+#[test]
+fn a_function_that_replaces_another_one_can_leave_out_what_it_gives_back() {
+    let with = |own: &str| {
+        let below = "open class A { public: open func size(): f32 => 1.0; open func name(): text => \"a\"; open area: int => 1; }
+            open class B: A { }";
+        format!("{below} class C: B {{ public: {own} }}")
+    };
+    takes(&with("override func size() => 2; override func name() { return \"c\"; } override area => 4;"));
+    refuses(&with("override func name() => 3;"), "3", "Expected text, found int.");
+    refuses(&with("override func name() { return 3; }"), "3", "Expected text, found int.");
+    refuses(&with("override func size() => \"big\";"), "\"big\"", "Expected f32, found text.");
+    for mode in [TypingMode::Loose, TypingMode::Checked] {
+        let found = errors(&with("override area => 0.5;"), mode);
+        assert_eq!(found, [("0.5".into(), "T009 An int has no fraction: 0.5".into())]);
+    }
+}
+
 #[test]
 fn every_function_says_what_it_does_somewhere() {
     refuses("abstract class A { abstract func b(); } class C: A { }", "A", "A asks for 'b', which C doesn't have.");

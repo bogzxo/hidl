@@ -91,7 +91,123 @@ func all_true(list: list<bool>): bool => list.all(it);
 
 #[test]
 fn a_vector_goes_to_another() {
-    let t = Tiers::in_profiles(|profile| lists::checked(BETWEEN, profile));
+    let t = Tiers::in_profiles(|profile| lists::checked(BETWEEN, profile)).with_math();
     let (said, _) = &t.check(&[("between", vec![])])[0];
     assert!(matches!(said, Ok(said) if said == "Bool(true)"), "{said:?}");
+}
+
+const CLEARING: &str = r#"
+struct Item { name: text, price: int }
+func lists(): list<int> {
+    let xs = [3, 1, 2];
+    let same = xs;
+    var seen = 0;
+    for x in xs { seen += x; xs.clear(); }
+    let left = xs.length;
+    xs.push(7);
+    [seen, left, same.length, same[0]]
+}
+func maps(): list<int> {
+    let prices: map<text, int> = { "rope": 4, "lamp": 9 };
+    let same = prices;
+    var seen = 0;
+    for name, price in prices { seen += price; prices.clear(); }
+    let left = core.map.keys(prices).length;
+    prices["axe"] = 5;
+    [seen, left, core.map.keys(same).length, same["axe"] ?? 0]
+}
+func loose(): list<int> {
+    let xs: dynamic = [1, 2];
+    let prices: map<text, int> = { "a": 1 };
+    let calls: map<text, dynamic> = { "clear": () => 5 };
+    let entries: dynamic = prices;
+    let own: dynamic = calls;
+    xs.clear();
+    entries.clear();
+    [xs.length, core.map.keys(entries).length, own.clear(), core.map.keys(own).length]
+}
+func again(): list<int> {
+    let items: list<Item> = [];
+    var most = 0;
+    for turn in 0..200 {
+        items.clear();
+        for i in 0..turn { items.push(Item { name: "rope", price: i }); }
+        if items.length > most { most = items.length; }
+    }
+    [most, items.length]
+}
+func puts(): list<int> {
+    let xs: list<int> = [2, 4];
+    xs.insert(0, 1);
+    xs.insert(xs.length, 5);
+    xs.insert(2, 3);
+    xs
+}
+func takes_out(): list<int> {
+    let xs: list<int> = [5, 6, 7, 8];
+    let first = xs.remove(0);
+    let last = xs.remove(xs.length - 1);
+    var seen = 0;
+    for x in xs { seen += xs.remove(0); }
+    [first, last, seen, xs.length]
+}
+func not_there(): int { let xs: list<int> = [1, 2]; xs.remove(2) }
+func in_front(): int { let xs: list<int> = [1, 2]; xs.remove(-1) }
+func beyond(): int { let xs: list<int> = [1]; xs.insert(2, 1); 0 }
+func takes(): list<int> {
+    let prices: map<text, int> = { "rope": 4, "lamp": 9, "length": 7 };
+    let rope = prices.remove("rope") ?? 0;
+    let none = prices.remove("rope") ?? -1;
+    let open: dynamic = prices;
+    [rope, none, prices.length, open.length, open.remove("lamp"), prices.length]
+}
+func ends(): list<int> {
+    let items: list<Item> = [{ name: "rope", price: 4 }, { name: "lamp", price: 9 }, { name: "axe", price: 4 }, { name: "bow", price: 9 }];
+    let none: list<Item> = [];
+    let low = items.min_by(item => item.price);
+    let high = items.max_by(it.price);
+    let loose: dynamic = [3, 1, 2];
+    [low?.name == "rope" ? 1 : 0, high?.name == "lamp" ? 1 : 0, none.min_by(it.price) == null ? 1 : 0, loose.max_by(n => n)]
+}
+func mixed_up(): list<int> {
+    random.seed(4);
+    let xs = [1, 2, 3, 4, 5, 6, 7, 8];
+    let other = random.shuffle(xs);
+    random.seed(4);
+    var same = 0;
+    for i, x in random.shuffle(xs) { if x == other[i] { same += 1; } }
+    [core.list.sum(other), same, xs[0], other.length, core.text.repeat("ab", 3).length, core.text.repeat("a", -1).length]
+}
+func many(): list<int> {
+    let xs: list<int> = [];
+    for i in 0..70000 { xs.push(i); }
+    [core.list.reverse(xs).length, xs.min_by(-it) ?? 0, core.list.concat(xs, xs).length]
+}
+func empty(xs: list<int>) { xs.clear(); }
+func shrinks(): int {
+    let xs = [1, 2, 3];
+    var sum = 0;
+    for i in 0..xs.length { sum += xs[i]; if i == 1 { empty(xs); } }
+    sum
+}
+"#;
+
+#[test]
+fn a_list_and_a_map_are_changed() {
+    let wanted = [("lists", "6 0 1 7"), ("maps", "13 0 1 5"), ("loose", "0 0 5 1"), ("again", "199 199"),
+        ("puts", "1 2 3 4 5"), ("takes_out", "5 8 13 0"), ("takes", "4 -1 2 7 9 1"), ("ends", "1 1 1 3"), ("mixed_up", "36 8 1 8 6 0"),
+        ("many", "70000 69999 140000")];
+    let t = Tiers::in_profiles(|profile| lists::checked(CLEARING, profile));
+    let said = t.check(&wanted.map(|(name, _)| (name, vec![])));
+    for ((name, wanted), (result, _)) in wanted.iter().zip(&said) {
+        let items: Vec<_> = wanted.split(' ').map(|number| format!("\"Int({number})\"")).collect();
+        assert_eq!(result.as_ref().ok(), Some(&format!("[{}]", items.join(", "))), "{name} {result:?}");
+    }
+    for name in ["beyond", "not_there", "in_front"] {
+        let said = t.check(&[(name, vec![])]);
+        assert!(said[0].0.as_ref().is_err_and(|why| format!("{why:?}").contains("Bounds")), "{name} {said:?}");
+    }
+    // The place is looked at again after the call.
+    let said = t.check(&[("shrinks", vec![])]);
+    assert!(said[0].0.is_err(), "{said:?}");
 }

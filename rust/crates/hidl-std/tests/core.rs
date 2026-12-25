@@ -254,3 +254,152 @@ fn print_and_log_reach_the_host_sink_not_stdout() {
         assert_eq!(v.take_output(), "");
     }
 }
+
+const LARGE: &str = r#"func joined(xs: list): list => core.list.concat(xs, xs);
+func turned(xs: list): list => core.list.reverse(xs);
+func parts(all: text): list => core.text.split(all, ",");
+func grows(): int { let xs = [0]; for x in 0..1000000 { xs.push(x); } xs.length }
+func fills(): int { let m: map<text, int> = {}; for x in 0..1000000 { m[$"{x}"] = x; } m.length }
+func copies(m: map): int { let all: list<dynamic> = []; for x in 0..100 { all.push(core.map.with(m, "a", x)); } all.length }
+func repeated(): text => core.text.repeat("ab", 9223372036854775807);
+func replaced(all: text): text => core.text.replace(all, ",", all);
+func padded(): text => core.text.pad_end("a", 9223372036854775807);
+"#;
+
+#[test]
+fn what_is_too_large_stops_with_its_line_before_it_is_made() {
+    // A fault is an error for the host in Debug alone. In Release it gets `null` and finds the fault.
+    for (profile, ends) in [(Profile::Debug, Err(Trap::Fault)), (Profile::Release, Ok(V::Null))] {
+        too_large(profile, &ends);
+    }
+}
+fn too_large(profile: Profile, ends: &Result<V, Trap>) {
+    let program = || try_compile(&[Module { path: "core.hor", source: LARGE }], profile).unwrap();
+    let small = Limits { heap_bytes: 512 << 10, ..Limits::default() };
+    let commas = s(&",".repeat(100_000));
+    for (at, (name, code)) in [
+        ("joined", "V006"),
+        ("turned", "V006"),
+        ("parts", "V006"),
+        ("grows", "V006"),
+        ("fills", "V006"),
+        ("copies", "V006"),
+        ("repeated", "V007"),
+        ("replaced", "V007"),
+        ("padded", "V007"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut v = Vm::with_limits(program(), small).unwrap();
+        install(&mut v, Capabilities::default()).unwrap();
+        let args = match name {
+            "joined" | "turned" => vec![V::List(v.heap_mut().list_from(vec![V::Int(1); 18_000]).unwrap())],
+            "parts" | "replaced" => vec![commas.clone()],
+            "copies" => {
+                let map = v.heap_mut().alloc_map().unwrap();
+                for x in 0..500 {
+                    v.heap_mut().map_insert(map, &x.to_string(), V::Int(x)).unwrap();
+                }
+                vec![V::Map(map)]
+            }
+            _ => vec![],
+        };
+        assert_eq!(call(&mut v, name, &args), *ends, "{name}");
+        let fault = v.fault().unwrap_or_else(|| panic!("{name} ends without a fault"));
+        assert_eq!((fault.reason.code(), fault.line as usize), (code, at + 1), "{name}: {}", fault.reason);
+        if code == "V007" {
+            assert!(fault.reason.to_string().ends_with("the text is too long"), "{name}: {}", fault.reason);
+        }
+    }
+}
+
+#[test]
+fn a_map_has_no_fixed_size() {
+    let mut v = vm("func more(m: map): int => core.map.with(core.map.without(m, \"7\"), \"new\", 1).length;", Profile::Release);
+    let map = v.heap_mut().alloc_map().unwrap();
+    for x in 0..5000 {
+        v.heap_mut().map_insert(map, &x.to_string(), V::Int(x)).unwrap();
+    }
+    assert_eq!(call(&mut v, "more", &[V::Map(map)]), Ok(V::Int(5000)));
+}
+
+/// Going back in time plays a tick again from what a checkpoint kept.
+#[test]
+fn a_list_is_shuffled_the_same_way_when_its_tick_is_played_again() {
+    let source = "func tick(): text => $\"{random.shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9])}\";";
+    let mut v = vm(source, Profile::Release);
+    v.heap_mut().seed_random(5);
+    let first = call(&mut v, "tick", &[]).unwrap();
+    v.finish_tick().unwrap();
+    let kept = v.checkpoint().unwrap();
+    let next = call(&mut v, "tick", &[]).unwrap();
+    assert_ne!(next, first, "chance goes on");
+    v.restore(&kept).unwrap();
+    assert_eq!(call(&mut v, "tick", &[]), Ok(next.clone()));
+    // Another machine has the library already, as the checkpoint has it.
+    let mut other = kept.restore().unwrap();
+    assert_eq!(call(&mut other, "tick", &[]), Ok(next));
+}
+
+#[test]
+fn lists_and_maps_are_compared_by_what_they_hold() {
+    for (expression, wanted) in [
+        ("core.list.equal([1, 2], [1, 2])", true),
+        ("core.list.equal([1, 2], [2, 1])", false),
+        ("core.list.equal([1, 2], [1, 2, 3])", false),
+        ("core.list.equal([], [])", true),
+        ("core.list.equal([1], [1.0])", true),
+        ("core.list.equal([1, \"a\", null], [1, \"a\", null])", true),
+        ("core.list.equal([1s], [1000ms])", true),
+        ("core.list.equal([[1], { \"a\": [2] }], [[1], { \"a\": [2] }])", true),
+        ("core.list.equal([[1], { \"a\": [2] }], [[1], { \"a\": [3] }])", false),
+        ("core.list.equal([Item { name: \"a\" }], [Item { name: \"a\" }])", true),
+        ("core.list.equal([Item { name: \"a\" }], [Item { name: \"b\" }])", false),
+        ("core.list.equal([shelf], [shelf])", true),
+        ("core.list.equal([shelf], [Shelf()])", false),
+        ("core.list.equal(round, other_round)", true),
+        ("core.map.equal({ \"a\": 1, \"b\": 2 }, { \"b\": 2, \"a\": 1 })", true),
+        ("core.map.equal({ \"a\": 1, \"b\": 2 }, { \"b\": 2, \"c\": 1 })", false),
+        ("core.map.equal({ \"a\": 1 }, { \"a\": 1, \"b\": 2 })", false),
+        ("core.map.equal(typed, { \"a\": 1 })", true),
+        // As `in` has it.
+        ("core.list.index_of([Item { name: \"a\" }, Item { name: \"b\" }], Item { name: \"b\" }) == 1", true),
+        ("core.list.index_of([[1]], [1]) == -1", true),
+        ("core.list.index_of([9007199254740993], 9007199254740992) == -1", true),
+    ] {
+        let source = format!(
+            "struct Item {{ name: text }}
+            class Shelf {{ public: var rows: int = 1; }}
+            func run(): bool {{
+                let shelf = Shelf();
+                let round: list<dynamic> = [1];
+                round.push(round);
+                let other_round: list<dynamic> = [1];
+                other_round.push(other_round);
+                let typed: map<text, int> = {{ \"a\": 1 }};
+                {expression}
+            }}"
+        );
+        let mut v = vm(&source, Profile::Release);
+        assert_eq!(call(&mut v, "run", &[]), Ok(V::Bool(wanted)), "{expression} {:?}", v.fault());
+    }
+}
+
+#[test]
+fn numbers_have_one_order_whatever_their_type() {
+    // As `float` the first two are the same number, and sorting must not meet a contradiction there.
+    let source = "func run(): text => $\"{core.list.sort([9007199254740993, 9007199254740992, 9007199254740992.0, 0.5, -1])}\";
+    func none(): list => [1.0, 0.0 / 0.0].sort_by(it);
+    func least(): dynamic => [1.0, 0.0 / 0.0].min_by(it);";
+    // Only there a fault is an error for the host too.
+    let mut v = vm(source, Profile::Debug);
+    assert_eq!(call(&mut v, "run", &[]), Ok(s("[-1, 0.5, 9007199254740992, 9007199254740992, 9007199254740993]")));
+    for (name, says) in [("none", "sort_by doesn't take this"), ("least", "min_by doesn't take this")] {
+        assert_eq!(call(&mut v, name, &[]), Err(Trap::Fault));
+        let says_it = v.fault().unwrap().reason.to_string();
+        assert!(says_it.starts_with(says), "{says_it}");
+        v.abandon();
+        v.finish_tick().unwrap();
+    }
+}

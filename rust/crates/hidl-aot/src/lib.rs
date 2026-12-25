@@ -561,6 +561,11 @@ impl LoadedAotImage {
                 .make_exec()
                 .map_err(|e| format!("protect RX executable memory: {e}"))?;
             let exec_base = exec.as_ptr();
+            // An ARM64 processor may still have the instructions that were in this memory before.
+            // SAFETY: the whole of `exec` is mapped, and its code is only entered after this.
+            unsafe { wasmtime_internal_jit_icache_coherence::clear_cache(exec_base.cast(), exec.len()) }
+                .and_then(|()| wasmtime_internal_jit_icache_coherence::pipeline_flush_mt())
+                .map_err(|e| format!("clear the instruction cache: {e}"))?;
             for (fn_id, offset) in &raw_entries {
                 // SAFETY: `offset` was checked above, and `code.len() <= exec.len()`.
                 let ptr = unsafe { exec_base.add(*offset as usize) };

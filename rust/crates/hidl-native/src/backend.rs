@@ -43,7 +43,10 @@ use hidl_compiler::mir::{
     SpatialOp, Term, Type as MirType, Unit, Value,
 };
 use hidl_compiler::{Program, Site};
-use hidl_runtime::{Known, RECORD_TAG, SharedCase, vm::CLASS_TAG};
+use hidl_runtime::{
+    Known, RECORD_TAG, SharedCase,
+    vm::{CLASS_TAG, Stop},
+};
 use hidl_syntax::Span;
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
@@ -54,6 +57,7 @@ mod dynamic;
 mod exits;
 mod floats;
 mod lists;
+mod named;
 pub(crate) mod math;
 mod spatial;
 
@@ -266,23 +270,32 @@ pub fn compile<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
 ) -> Result<Compiled, NativeError> {
-    compile_as(module, program, false)
+    compile_as(module, program, false, &Stop::default())
 }
 /// [`compile`], or the same with code that counts how often it enters each
-/// block.
+/// block. Gives up with [`NativeError::Stopped`] soon after `stop` is set.
 pub fn compile_as<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
     counting: bool,
+    stop: &Stop,
 ) -> Result<Compiled, NativeError> {
+    let go_on = || if stop.is_set() { Err(NativeError::Stopped) } else { Ok(()) };
     let emit = |what: &str, name: &str, e: &dyn std::fmt::Display| {
         NativeError::Emit(format!("{what} {name}: {e}"))
     };
+    const PLANNING: usize = 0;
+    const LOWERING: usize = 1;
+    const CRANELIFT: usize = 2;
+    let mut turns = hidl_compiler::phases::Turns::new(["planning", "lowering", "cranelift"]);
     let mut plan = ModulePlan::new(program);
+    go_on()?;
     plan.blocks = counting.then(|| hidl_runtime::vm::block_offsets(program));
     plan.steps |= counting;
     let order = call_order(&plan);
+    go_on()?;
     plan.find_bounds(program, &order);
+    go_on()?;
     let mir = program.mir();
     let mut ids = BTreeMap::new();
     for (&id, f) in &plan.functions {
@@ -307,7 +320,9 @@ pub fn compile_as<M: CraneliftModule>(
     // Bodies small enough to copy, by module function index.
     let mut bodies: BTreeMap<u32, ir::Function> = BTreeMap::new();
     let mut entries = BTreeMap::new();
+    turns.was(PLANNING);
     for id in order {
+        go_on()?;
         let f = plan.body(mir, id);
         let mut ctx = module.make_context();
         ctx.func.signature = signature(module, &plan.functions[&id], &plan);
@@ -334,6 +349,7 @@ pub fn compile_as<M: CraneliftModule>(
         if lanes {
             simd.insert(id);
         }
+        turns.was(LOWERING);
         let size = ctx.func.dfg.num_insts();
         ctx.inline(Inliner {
             bodies: &bodies,
@@ -349,6 +365,7 @@ pub fn compile_as<M: CraneliftModule>(
             .map_err(|e| emit("define", &f.name, &format!("{e:?}")))?;
         module.clear_context(&mut ctx);
         sites.insert(id, table);
+        turns.was(CRANELIFT);
 
         let sym = format!("{}$entry", mangle_symbol(id, &f.name));
         let mut ctx = module.make_context();
@@ -358,11 +375,13 @@ pub fn compile_as<M: CraneliftModule>(
             .declare_function(&sym, Linkage::Export, &ctx.func.signature)
             .map_err(|e| emit("declare", &sym, &e))?;
         lower_entry(module, &mut ctx.func, &mut fb, &plan, id, ids[&id]);
+        turns.was(LOWERING);
         module
             .define_function(entry, &mut ctx)
             .map_err(|e| emit("define", &sym, &e))?;
         module.clear_context(&mut ctx);
         entries.insert(id, entry);
+        turns.was(CRANELIFT);
     }
     // Counting code does not say who made something, so every way into a
     // function has to agree with the others on that.
@@ -611,6 +630,9 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     /// Address of the flag a debugger pauses with, in functions with a loop of
     /// a program that has one.
     attention: Option<V>,
+    /// Up to how many steps a loop runs before it looks at the flags and at the limit again. In functions with a loop
+    /// that [`Lower::is_quiet`].
+    look: Option<Variable>,
     blocks: BTreeMap<Block, ClifBlock>,
     /// Position in reverse postorder; an edge to a smaller one goes back.
     order: BTreeMap<Block, usize>,
@@ -624,6 +646,10 @@ struct Lower<'a, 'b, M: CraneliftModule> {
     /// Values without a type whose type was checked, with the block and the
     /// check.
     checked: Vec<(Value, Block, Inst)>,
+    /// What the host gave to the instance, where compiled code found it already.
+    given: Vec<named::Given>,
+    /// The blocks of each loop.
+    loops: Vec<BTreeSet<Block>>,
     /// See [`floats::loose_values`].
     loose: Vec<bool>,
     simd: bool,
@@ -690,6 +716,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             too_deep: None,
             cancel: None,
             attention: None,
+            look: None,
             blocks: BTreeMap::new(),
             order: order.iter().enumerate().map(|(i, &b)| (b, i)).collect(),
             vals: vec![None; f.values.len()],
@@ -697,8 +724,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             live: live_references(f, me, &order),
             dominator: dominators(f, &order),
             loose: floats::loose_values(program.mir(), f, me, &order, &preds),
+            loops: loops(f, &order, &preds),
             preds,
             checked: Vec::new(),
+            given: Vec::new(),
             simd: false,
         };
         let mut rest = &params[2..];
@@ -772,8 +801,20 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Some(join) if block == join.start => join.rest.0,
             _ => block,
         };
-        let at = (offsets[self.source.0 as usize] + block.0) as i32 * 8;
+        let at = offsets[self.source.0 as usize] + block.0;
         let times = times(self);
+        self.count_at(at, times);
+    }
+    /// The same for a block of a function whose work is done in this one.
+    fn count_entry(&mut self, target: FnId, block: u32) {
+        if let Some(offsets) = &self.plan.blocks {
+            let at = offsets[target.0 as usize] + block;
+            let once = self.iconst(1);
+            self.count_at(at, once);
+        }
+    }
+    fn count_at(&mut self, at: u32, times: V) {
+        let at = at as i32 * 8;
         let counts = self.constant(PTR, field::COUNTS);
         let flags = self.flags(Region::Counts);
         let n = self.b.ins().load(types::I64, flags, counts, at);
@@ -879,6 +920,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         };
         let callee = self.module.declare_func_in_func(id, self.b.func);
         let call = self.b.ins().call(callee, args);
+        // What has the context may run a script, fill the heap or raise a flag.
+        if args.first() == Some(&self.cx) {
+            self.look_soon();
+        }
         self.b.inst_results(call)[0]
     }
     /// A helper that reports success; a fault it raised is this site's.
@@ -1197,6 +1242,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             if self.program.symbols().is_some() {
                 self.attention = Some(self.constant(PTR, field::ATTENTION));
             }
+            if self.plan.steps && self.loops.iter().any(|blocks| self.is_quiet(blocks)) {
+                let now = self.iconst(0);
+                self.look = Some(self.var(types::I64, now));
+            }
         }
         self.open_window();
         let mut at = 0;
@@ -1317,7 +1366,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             let mut val = match path {
                 Some(path) => match self.known_type(block, i, &path) {
                     Some(val) => val,
-                    None => self.route(i, &path),
+                    None => self.route(block, i, &path),
                 },
                 None if named => Val::NONE,
                 None if self.me.dynamic.contains(&i) => self.dynamic_inst(i, inst),
@@ -1341,8 +1390,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
                 .map(|e| e.target)
                 .find(|t| self.order[t] <= self.order[&block])
                 .expect("just found");
-            self.check_steps();
-            self.stop_if_cancelled(target);
+            self.look_around(block, target);
         }
         self.exits_at_end();
         match &end.term {
@@ -1401,6 +1449,33 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             Term::Trap(kind) => self.fault(Why::Explicit(*kind), end.span),
         }
         Ok(())
+    }
+
+    /// Whether nothing in a loop can raise a flag, so that it needn't look at them in each turn.
+    fn is_quiet(&self, blocks: &BTreeSet<Block>) -> bool {
+        let loud = |&i: &Inst| {
+            let op = &self.f.insts[i].op;
+            self.runs_script(i)
+                || self.me.dynamic.contains(&i)
+                || matches!(op, Op::ListPush | Op::ListPop | Op::ListNew | Op::ListCopy | Op::BufferNew(_))
+                || matches!(op, Op::Record(_) | Op::PartialRecord(..) | Op::Yield)
+        };
+        !blocks.iter().any(|&block| self.f.blocks[block].insts.iter().any(loud))
+    }
+
+    /// Before another turn of the loop at `header`, whose last block is `block`.
+    fn look_around(&mut self, block: Block, header: Block) {
+        let this = |blocks: &&BTreeSet<Block>| blocks.contains(&block) && blocks.contains(&header);
+        // The innermost of those that have both.
+        let within = self.loops.iter().filter(this).min_by_key(|blocks| blocks.len());
+        let quiet = within.is_some_and(|blocks| self.is_quiet(blocks));
+        match self.look.filter(|_| quiet) {
+            Some(look) => self.look_at_times(look, |low| low.stop_if_cancelled(header)),
+            None => {
+                self.check_steps();
+                self.stop_if_cancelled(header);
+            }
+        }
     }
 
     /// A cancelled script stops before it runs another iteration of the loop at
@@ -2512,23 +2587,25 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         }
         let known = self.checked.iter().find(|&&(v, at, before)| {
             let before = &self.f.insts[before];
-            v == start && before.op == *op && self.kind(before.result) == kind && {
-                let mut below = block;
-                loop {
-                    let above = self.dominator.get(&below).copied();
-                    match above {
-                        _ if below == at => break true,
-                        Some(above) if above != below => below = above,
-                        _ => break false,
-                    }
-                }
-            }
+            v == start && before.op == *op && self.kind(before.result) == kind && self.always_after(at, block)
         });
         let Some(&(_, _, before)) = known else {
             self.checked.push((start, block, i));
             return None;
         };
         self.vals[self.f.insts[before].result.0 as usize].clone()
+    }
+    /// Whether every way to `block` leads through `at`.
+    fn always_after(&self, at: Block, block: Block) -> bool {
+        let mut below = block;
+        loop {
+            let above = self.dominator.get(&below).copied();
+            match above {
+                _ if below == at => return true,
+                Some(above) if above != below => below = above,
+                _ => return false,
+            }
+        }
     }
     /// The case a dominating branch proved for `v`.
     fn known_case(&self, block: Block, v: Value) -> Option<u32> {
@@ -2829,7 +2906,18 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             }
             // Which function it is depends on the instance, or where it keeps it.
             if low.mir.replacements(class, index).next().is_some() || !own && low.mir.is_base(class) {
-                return slow(low);
+                let found = low.overriding(class, &name, inst);
+                if found.is_empty() {
+                    return slow(low);
+                }
+                let wanted = matches!(low.kind(inst.result), Kind::Val(..));
+                let (miss, join) = (low.b.create_block(), low.b.create_block());
+                low.call_by_class(id, &found, (key, branch), None, wanted, miss, join);
+                low.b.switch_to_block(miss);
+                low.b.set_cold_block(miss);
+                let val = low.aside(slow);
+                low.join(&val, join);
+                return low.joined(inst, join);
             }
             // The slots are only addressable on an instance that still has
             // exactly the members its class declares.
@@ -3060,6 +3148,27 @@ fn predecessors(f: &Function, order: &[Block]) -> BTreeMap<Block, Vec<Block>> {
     out
 }
 
+/// The blocks of each loop, by its edge back to the start.
+fn loops(f: &Function, order: &[Block], preds: &BTreeMap<Block, Vec<Block>>) -> Vec<BTreeSet<Block>> {
+    let position: BTreeMap<Block, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let mut out = Vec::new();
+    for (i, &from) in order.iter().enumerate() {
+        for edge in f.blocks[from].end.as_ref().expect("planned").term.edges() {
+            let head = edge.target;
+            if position[&head] > i {
+                continue;
+            }
+            let (mut within, mut left) = (BTreeSet::from([head]), vec![from]);
+            while let Some(block) = left.pop() {
+                if within.insert(block) {
+                    left.extend(&preds[&block]);
+                }
+            }
+            out.push(within);
+        }
+    }
+    out
+}
 /// Immediate dominators by the usual iteration over reverse postorder.
 fn dominators(f: &Function, order: &[Block]) -> BTreeMap<Block, Block> {
     let position: BTreeMap<Block, usize> = order.iter().enumerate().map(|(i, &b)| (b, i)).collect();

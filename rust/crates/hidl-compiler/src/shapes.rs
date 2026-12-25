@@ -15,6 +15,8 @@ pub struct Field {
     pub default: Option<NodeId>,
     pub dependencies: Vec<(String, Site)>,
     pub(crate) node: NodeId,
+    /// Its type is a parameter of the struct, as `b: B` in `struct Pair<A, B>`, so `null` may fit.
+    pub(crate) is_open: bool,
 }
 /// Why a default value can't call a function of its struct.
 pub(crate) const NOT_MADE: &str = "The struct isn't there yet while its fields get their values, so none of its functions \
@@ -98,6 +100,53 @@ pub struct Analysis {
     pub errors: Vec<Diagnostic>,
     pub constructions: BTreeMap<(usize, NodeId), Construction>,
 }
+
+impl Analysis {
+    /// Gives the structs the numbers they have in `known`, which lists them by [`Shape::identity`], and the new ones
+    /// those behind. One that is gone leaves an empty place, so that nothing else gets its number.
+    pub(crate) fn keep_numbers(&mut self, known: &[String]) {
+        let mut found: Vec<_> = std::mem::take(&mut self.shapes).into_iter().map(Some).collect();
+        let mut next_of = vec![0; found.len()];
+        let mut places = std::collections::HashMap::new();
+        for (at, shape) in found.iter().flatten().enumerate() {
+            places.entry(shape.identity()).or_insert(at);
+        }
+        for identity in known {
+            let was = identity.strip_prefix(GONE).unwrap_or(identity);
+            let shape = places.get(was).and_then(|&at| {
+                next_of[at] = self.shapes.len();
+                found[at].take()
+            });
+            self.shapes.push(shape.unwrap_or_else(|| {
+                let (module, name) = was.rsplit_once("::").unwrap_or(("", was));
+                Shape {
+                    name: name.to_owned(),
+                    module: format!("{GONE}{module}"),
+                    site: Site { file: 0, span: Span::default() },
+                    documentation: None,
+                    open: false,
+                    fields: vec![],
+                    complex: true,
+                }
+            }));
+        }
+        for (at, shape) in found.into_iter().enumerate() {
+            if let Some(shape) = shape {
+                next_of[at] = self.shapes.len();
+                self.shapes.push(shape);
+            }
+        }
+        for id in self.names.values_mut() {
+            *id = next_of[*id];
+        }
+        for plan in self.constructions.values_mut() {
+            plan.shape = next_of[plan.shape];
+        }
+    }
+}
+
+/// What stands in front of the name of a struct, class or enum that only its number is left of. No script can write it.
+pub(crate) const GONE: &str = "$gone:";
 
 pub(crate) fn spelling(f: &File<'_>, span: Span) -> String {
     f.ast
@@ -183,6 +232,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             .collect::<Vec<_>>()
     };
     let (names, functions) = (named(N::Field), named(N::Function));
+    let parameters = named(N::TypeParameter);
     for &child in &n.children {
         let field = &f.ast.nodes[child];
         match field.kind {
@@ -219,6 +269,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             default: None,
             dependencies: vec![],
             node: child,
+            is_open: false,
         };
         for &c in &field.children {
             let x = &f.ast.nodes[c];
@@ -261,6 +312,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             }
         }
         let of = info.ty.as_str();
+        info.is_open = parameters.contains(&of);
         if info.range.is_some() && !matches!(of, "int" | "frames" | "fr" | "float" | "f32" | "f64") {
             errors.push(site.error("T010", "Only a number or frames can have a range"));
         }
@@ -291,7 +343,7 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
     let raw = spelling(f, n.span);
     let ty = field.ty.trim_end_matches('?');
     let bad = if raw == "null" {
-        !field.ty.ends_with('?') && ty != "dynamic"
+        !field.ty.ends_with('?') && ty != "dynamic" && !field.is_open
     } else if n.kind == N::Literal {
         let k = f.ast.tokens_in(n.span)[0].kind;
         match ty {

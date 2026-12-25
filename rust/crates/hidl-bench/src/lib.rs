@@ -32,8 +32,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod daily;
+pub use daily::{
+    bench_asks, bench_calls, bench_crowd, bench_makes, bench_maps, bench_swarm, bench_texts, bench_views,
+};
 mod games;
-pub use games::{bench_battle, bench_enemies, bench_particles, bench_paths, bench_patrol, bench_tiles, bench_watch};
+pub use games::{bench_battle, bench_bodies, bench_enemies, bench_particles, bench_party, bench_paths, bench_patrol, bench_tiles, bench_watch};
 
 /// Canonical positive quiet NaN bit patterns matching HIDL VM & Cranelift (H1).
 pub const CANONICAL_NAN_F32_BITS: u32 = 0x7fc0_0000;
@@ -234,6 +238,9 @@ pub struct BenchConfig {
     pub timer_count: usize,
     /// Ticks of each of the five games.
     pub game_ticks: i64,
+    /// Entities with a script each, and their ticks.
+    pub crowd: usize,
+    pub crowd_ticks: usize,
 }
 
 impl Default for BenchConfig {
@@ -253,6 +260,8 @@ impl Default for BenchConfig {
             par_map_len: 4_096,
             timer_count: 1_000,
             game_ticks: 300,
+            crowd: 1_000,
+            crowd_ticks: 10,
         }
     }
 }
@@ -275,6 +284,8 @@ impl BenchConfig {
             par_map_len: 512,
             timer_count: 64,
             game_ticks: 100,
+            crowd: 32,
+            crowd_ticks: 3,
         }
     }
 }
@@ -323,7 +334,32 @@ fn compiled(program: &Rc<Program>) -> JitModule {
         true => JitModule::compile_counting(program.clone()),
         false => JitModule::compile(program.clone()),
     };
-    made.expect("jit compile")
+    let made = made.expect("jit compile");
+    if WHY.load(Ordering::Relaxed) {
+        for (id, f) in program.mir().functions.iter() {
+            if let Some(why) = made.unsupported(id) {
+                println!("  {} is interpreted, {why}", f.name);
+            }
+        }
+        // What compiled code asks the interpreter's rules for, one by one.
+        let plan = hidl_native::plan::ModulePlan::new(program);
+        for (id, f) in program.mir().functions.iter() {
+            let Some(plan) = plan.functions.get(&id) else { continue };
+            for block in f.blocks.values() {
+                for &inst in &block.insts {
+                    if plan.dynamic.contains(&inst) {
+                        println!("  {} {inst:?}: {:?}{:?}", f.name, f.insts[inst].op, f.insts[inst].args);
+                    }
+                }
+            }
+        }
+    }
+    made
+}
+static WHY: AtomicBool = AtomicBool::new(false);
+/// Name each function the JIT leaves to the interpreter, and why.
+pub fn say_why() {
+    WHY.store(true, Ordering::Relaxed);
 }
 fn machine(program: Rc<Program>) -> Vm {
     let mut vm = Vm::from_shared(program, bench_limits()).expect("vm");
@@ -1728,10 +1764,20 @@ pub const SUITES: &[(&str, Suite)] = &[
     ("par_map_sum", bench_par_map_sum),
     ("await_timer_1k", bench_await_timer_1k),
     ("game_particles", bench_particles),
+    ("game_bodies", bench_bodies),
+    ("game_party", bench_party),
     ("game_paths", bench_paths),
     ("game_enemies", bench_enemies),
     ("game_tiles", bench_tiles),
     ("game_battle", bench_battle),
     ("game_watch", bench_watch),
     ("game_patrol", bench_patrol),
+    ("views", bench_views),
+    ("asks", bench_asks),
+    ("crowd_1k", bench_crowd),
+    ("calls", bench_calls),
+    ("maps", bench_maps),
+    ("texts", bench_texts),
+    ("makes", bench_makes),
+    ("swarm", bench_swarm),
 ];

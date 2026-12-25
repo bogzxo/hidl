@@ -47,6 +47,7 @@ layout |
   include  [Class]
   style  [Keyword]
   @preview  [Keyword]
+  @design  [Keyword]
 
 style |
   text  [Field]

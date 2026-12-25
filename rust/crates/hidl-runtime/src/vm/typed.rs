@@ -48,9 +48,10 @@ pub(super) fn widened(v: &Value, ty: Type) -> Option<Value> {
 
 impl Vm {
     /// Allocate an instance with every declared slot of `class` present, null
-    /// and in layout order, so a slot index never moves afterwards.
+    /// and in layout order, so a slot index never moves afterwards. A function from before a reload makes them as they
+    /// are now, because compiled code finds a field by its place. It goes by the name itself.
     pub(super) fn alloc_instance(&mut self, class: u32) -> Result<Handle<Object>> {
-        let program = self.program.clone();
+        let program = self.current.as_ref().unwrap_or(&self.program).clone();
         let layout = program
             .classes()
             .get(class as usize)
@@ -304,7 +305,7 @@ impl Vm {
         let payload = args.iter().map(|&r| scalar_clone(&regs[base + r as usize]));
         let made = self.alloc_variant(Some(p), enum_id, tag, payload);
         self.regs = regs;
-        made.map(|(case, _)| Value::Object(case))
+        made.map(Value::Object)
     }
 
     /// Room for the shared case of every tag of a program.
@@ -333,7 +334,7 @@ impl Vm {
         if known.key != 0 {
             return Ok(known.handle());
         }
-        let (case, _) = self.alloc_variant(Some(p), enum_id, tag, std::iter::empty())?;
+        let case = self.alloc_variant(Some(p), enum_id, tag, std::iter::empty())?;
         // It belongs to no line, because which one comes first says nothing.
         if let Some(counters) = &mut self.counters {
             counters.baseline += 1;
@@ -342,7 +343,7 @@ impl Vm {
         Ok(case)
     }
 
-    /// Make a case, and tell where what it holds is. It is one of `p`, or of the
+    /// Make a case. It is one of `p`, or of the
     /// program that runs.
     pub(super) fn alloc_variant(
         &mut self,
@@ -350,7 +351,7 @@ impl Vm {
         enum_id: u32,
         tag: u32,
         payload: impl ExactSizeIterator<Item = Value>,
-    ) -> Result<(Handle<Object>, *const (Text, Value))> {
+    ) -> Result<Handle<Object>> {
         let index = tag as usize;
         if self.variant_names.len() <= index {
             self.variant_names.resize(index + 1, None);
@@ -396,8 +397,7 @@ impl Vm {
                 None => entries.push((key, value)),
             }
         }
-        let slots = entries.as_ptr();
-        Ok((self.heap.alloc_sealed(entries, identity, tag)?, slots))
+        Ok(self.heap.alloc_sealed(entries, identity, tag)?)
     }
 
     /// Integer comparison for a row this program tagged. A row without a tag

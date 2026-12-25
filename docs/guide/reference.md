@@ -21,7 +21,7 @@ project {
 | `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
 | `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
 | `look_x`, `look_y` | The mouse and the right stick, in 3D |
-| `pointer_x`, `pointer_y` | Where the pointer is, in 3D. `input.pointer()` has both |
+| `pointer_x`, `pointer_y` | Where the pointer is. `input.pointer()` has both |
 | `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
 | `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
 | `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |
@@ -80,7 +80,6 @@ The entity this behaviour is on.
 | `enabled` | bool | Whether it and everything below it takes part in the game. |
 | `name` | text | What the document calls it. |
 | `tag` | tag | One of the `tags` of `project.hor`. |
-| `layer` | layer | One of the `layers` of `project.hor`. |
 | `id` | int | Only to read. A number no other entity has. |
 | `pose` | Pose | Its place, rotation and scale in one. |
 
@@ -99,10 +98,6 @@ Everything that is there, to look for entities by their tag.
 | | Type | |
 | --- | --- | --- |
 | `query(tag: tag): list<Entity>` |  | Every entity with this tag. |
-
-### `assets`
-
-The project's files, by kind and name.
 
 ### `prefabs`
 
@@ -134,6 +129,33 @@ What the player presses.
 | `down(action: action): bool` |  | Whether it is held. |
 | `held(action: action): bool` |  | Whether it is held. |
 | `pressed(action: action): bool` |  | Whether it went down in this tick. |
+| `rumble(strength: float, time: duration)` |  | Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1. |
+| `next_button(): text?` |  | Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise. |
+| `rebind(action: action, button: text?, way?: choice)` |  | Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it. |
+| `reset(action: action)` |  | Gives an action the keys back that the project says. |
+| `buttons_of(action: action, way?: choice): list<text>` |  | The keys and buttons an action has now, spelled as in `project.hor`. |
+| `pointer(): vec2` |  | Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `place` of a `Camera2D` says where that is in the world. |
+
+### `debug`
+
+Draws over the game while you work on it, for one tick or as long as `time` says. A published game leaves these lines out.
+
+| | Type | |
+| --- | --- | --- |
+| `line(from: vec2, to: vec2, color?: color, time?: duration)` |  | Draws a line between two places of the world. |
+| `arrow(from: vec2, to: vec2, color?: color, time?: duration)` |  | Draws an arrow, such as `debug.arrow(me.at, me.at + me.body.velocity)`. |
+| `circle(at: vec2, radius: float, color?: color, time?: duration)` |  | Draws the edge of a circle. |
+| `box(at: vec2, size: vec2, color?: color, time?: duration)` |  | Draws the edge of a box. `at` is its middle. |
+| `text(at: vec2, text: dynamic, color?: color, time?: duration)` |  | Writes a value beside something, such as `debug.text(me.at, this.speed)`. |
+
+### `physics2d`
+
+Questions to the physics world.
+
+| | Type | |
+| --- | --- | --- |
+| `raycast(from: vec2, direction: vec2, distance: float, layer?: layer): Hit2D?` |  | The first thing a ray hits. The answer is the world as the last physics step left it. |
+| `overlap(at: vec2, radius: float, layer?: layer): list<Entity>` |  | Everything that a circle touches. |
 
 ### `pipeline`
 
@@ -149,6 +171,17 @@ How the scene is lit and drawn, its `RenderPipeline2D`.
 
 ### `Hit2D`
 
+What a ray hit.
+
+| | Type | |
+| --- | --- | --- |
+| `point` | vec2 | Only to read. Where it was hit, in the world. |
+| `normal` | vec2 | Only to read. Away from the surface, of length 1. |
+| `distance` | float | Only to read. Units from the start. |
+| `entity` | Entity | Only to read. What was hit. |
+
+### `Strike2D`
+
 What `on_hit` is told.
 
 | | Type | |
@@ -161,7 +194,8 @@ What `on_hit` is told.
 
 | | Type | |
 | --- | --- | --- |
-| `on_hit(hit: Hit2D)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
+| `on_hit(hit: Strike2D)` |  | Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`. |
+| `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator2D` is on this entity or on one below it. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
 | `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
@@ -201,13 +235,18 @@ A picture. Its size is the `size` of the entity.
 
 ### `Animator2D`
 
-Plays the animations of a sprite.
+Plays the animations of the sheet or the Aseprite file that the `Sprite2D` beside it shows.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
+| `clip` | text | `""` | The animation, by its name in the file. Without one it is that of the picture the sprite shows, if it has several frames. Setting it changes the animation at once. |
 | `speed` | float | `1` | `2` plays twice as fast. |
-| `playing` | bool | `true` | Whether the animation goes on. |
+| `loop` | bool | `true` | Begins again at its end. Off, it keeps the last picture and `on_finished` is called. |
+| `playing` | bool | `true` | Off, it holds the picture it has. |
+| `time` | float | | Seconds since the animation began. Setting it jumps there, and `0` begins again. |
+| `play(clip: text)` |  | | Changes to an animation. The one it has already goes on, so a script may say this in each tick. |
+| `stop()` |  | | Holds the picture it has. `playing = true` goes on from there. |
 
 ### `Text2D`
 
@@ -268,6 +307,7 @@ A body that the physics move.
 | `layer` | layers | `[1]` | The layers it is in. A name from `layers`, a list of names, or a number whose bits are the layers. |
 | `mask` | layers | `all` | The layers it collides with. A name from `layers`, a list of names, or a number whose bits are the layers. |
 | `fixtures` | list | | Only to read. The shapes it collides with. |
+| `push(impulse: vec2)` |  | | Gives a dynamic body an impulse. One with twice the `mass` gets half the speed from it. |
 
 ### `Collider2D`
 
@@ -327,6 +367,7 @@ What the player sees.
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `active` | bool | `true` | Whether the scene is seen through it. |
 | `at` | vec2 | `(0, 0)` | The middle of the picture in the world. Without it the camera starts at its entity. |
+| `follow` | text | `""` | The name of the entity it follows. Without one a script moves it, or nothing does. |
 | `offset` | vec2 | `(0, 0)` | How far it stays away from what it follows. |
 | `zoom` | float | `1` | Part of the view that is shown. `0.5` shows half of it, twice as big. |
 | `rotation` | angle | `0deg` | Counter-clockwise, such as `90deg`. |
@@ -338,6 +379,9 @@ What the player sees.
 | `pixel_snap_anchor` | vec2 | `(0, 0)` | Where the steps of `pixel_snap` start. |
 | `lookahead` | vec2 | `(0, 0)` | How far it looks ahead of something that moves. |
 | `shake_frequency` | float | `28` | How quick a shake goes to and fro. |
+| `shake(strength: float, time: duration)` |  | | Shakes the picture by up to `strength` units, less and less until `time` is over, as in `me.view.shake(4, time: 300ms)`. |
+| `project(place: vec2): vec2?` |  | | Where a place in the world is in the picture: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera. |
+| `place(point: vec2): vec2?` |  | | Where a point of the picture is in the world, in the same numbers, as in `me.view.place(input.pointer())`. |
 
 ### `Tilemap2D`
 
@@ -395,8 +439,9 @@ Sparks, smoke, rain: many small things that are born here and fade.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `emitting` | bool | `true` | Whether it makes particles by its rate. A burst from a script does not depend on it. |
-| `rate` | float | `0` | How many are born in a second. With `0` it only makes the bursts a script asks for. |
+| `emitting` | bool | `true` | Whether it makes particles by its rate. `burst` does not depend on it. |
+| `rate` | float | `0` | How many are born in a second. With `0` it only makes what `burst` asks for. |
+| `burst_at_start` | int | `0` | How many it makes at once when its entity appears. |
 | `lifetime` | float | `2.5` | How many seconds each lives. |
 | `speed` | float | `32` | In units a second. |
 | `spread` | angle | `360deg` | How wide they spread around `direction`. `360deg` is all around. |
@@ -419,6 +464,7 @@ Sparks, smoke, rain: many small things that are born here and fade.
 | `order_in_layer` | int | `0` | Which is drawn first within a layer, the lowest. |
 | `blend_mode` | alpha, additive, multiply, premultiplied, replace | `alpha` | How they are put over what is behind them. `additive` is good for fire and sparks. |
 | `seed` | text | `"24301"` | The same number gives the same particles. |
+| `burst(count: int)` |  | | Makes so many particles at once, whatever the `rate` is and also while `emitting` is off. |
 
 ### `AudioSource2D`
 
@@ -432,11 +478,14 @@ A sound with a place.
 | `volume` | float | `1` | `0` is silent. |
 | `pitch` | float | `1` | `2` is an octave higher and twice as fast. |
 | `loop` | bool | `false` | Starts again when it is over. |
+| `autoplay` | bool | `false` | Starts with the scene. |
 | `spatialize` | bool | `true` | Gets quieter with the distance and comes from its side. Music wants `false`. |
 | `min_distance` | float | `64` | Closer than this it is as loud as it gets, in units. |
 | `max_distance` | float | `800` | Farther than this it is silent. |
 | `pan_spread` | float | `400` | How far beside the listener it comes from one side only. |
 | `rolloff` | linear, logarithmic | `linear` | How it gets quieter between the two distances. |
+| `play()` |  | | Starts the sound. |
+| `stop()` |  | | Stops the sound. |
 
 ### `AudioListener2D`
 
@@ -549,10 +598,6 @@ Everything in the scene.
 | --- | --- | --- |
 | `query(tag: tag): list<Entity>` |  | Every entity with this tag. |
 
-### `assets`
-
-The project's files, by kind and name.
-
 ### `prefabs`
 
 The project's prefabs, by name.
@@ -583,6 +628,11 @@ What the player presses.
 | `down(action: action): bool` |  | Whether it is held. |
 | `held(action: action): bool` |  | Whether it is held. |
 | `pressed(action: action): bool` |  | Whether it went down in this tick. |
+| `rumble(strength: float, time: duration)` |  | Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1. |
+| `next_button(): text?` |  | Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise. |
+| `rebind(action: action, button: text?, way?: choice)` |  | Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it. |
+| `reset(action: action)` |  | Gives an action the keys back that the project says. |
+| `buttons_of(action: action, way?: choice): list<text>` |  | The keys and buttons an action has now, spelled as in `project.hor`. |
 | `pointer(): vec2` |  | Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse. |
 | `capture_mouse(on: bool)` |  | Locks and hides the pointer. |
 
@@ -679,6 +729,7 @@ What `on_contact` is told.
 | --- | --- | --- |
 | `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
+| `on_limp(state: choice)` |  | Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
 | `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
@@ -710,15 +761,15 @@ Plays the animations of the model in the mesh beside it.
 | `speed` | float | `1` | 1 is as it was made, 2 is twice as fast, below 0 goes backwards. |
 | `loop` | bool | `true` | Begins again at its end. Off, it keeps the last pose and `on_finished` is called. |
 | `playing` | bool | `true` | Off, it holds the pose it has. |
-| `time` | float | | Seconds since the animation began. Setting it jumps there. |
-| `play(clip: text, fade?: float, in_step?: bool)` |  | | Starts an animation from its beginning. It takes over from the one before within `fade` seconds, or at once without it. With `in_step` it goes on where the one before is in its round, as from a walk to a run. |
+| `time` | float | | Seconds since the animation began. Setting it jumps there, and `0` begins again. |
+| `play(clip: text, fade?: duration, in_step?: bool)` |  | | Changes to an animation. The one it has already goes on, so a script may say this in each tick. Another one takes over within `fade`, or at once without it. With `in_step` it goes on where the one before is in its round, as from a walk to a run. |
 | `stop()` |  | | Holds the pose it has. `playing = true` goes on from there. |
 | `blend` | text | `""` | A second animation that is mixed into the first and keeps step with it, such as a run into a walk. Both should begin with the same foot. `play` empties it. |
 | `blend_share` | float | `0` | How much of `blend` there is, from 0 to 1. |
 | `root_motion` | bool | `false` | For an animation that walks away from where it began: keeps the model at its entity, and `travel` says how far it went. |
 | `travel` | vec3 | | Only to read. Metres that the animation went over the ground in the last tick, seen from its entity. Only with `root_motion`. |
-| `play_on(bone: text, clip: text, fade?: float, loop?: bool)` |  | | Plays an animation on one bone and everything that hangs on it, over what the rest does, such as a wave while walking. One that doesn't `loop` ends by itself, and `on_finished` is called. |
-| `stop_on(bone: text, fade?: float)` |  | | Ends within `fade` seconds what `play_on` began. |
+| `play_on(bone: text, clip: text, fade?: duration, loop?: bool)` |  | | Plays an animation on one bone and everything that hangs on it, over what the rest does, such as a wave while walking. One that doesn't `loop` ends by itself, and `on_finished` is called. |
+| `stop_on(bone: text, fade?: duration)` |  | | Ends within `fade` what `play_on` began. |
 | `turn(bone: text, by: quat)` |  | | Turns a bone beside what the animation does, about the axes of the model: X to its right, Y up. It stays so until another `turn` or `release`. |
 | `look_at(bone: text, place: vec3, share?: float)` |  | | Turns a bone, such as a head, to a place in the world, as far as a neck goes. `share` is how much, up to 1. Call it again when the place moves. |
 | `reach(bone: text, place: vec3, share?: float)` |  | | Holds a bone, such as a hand, at a place in the world. The two bones above it bend for that. Call it again when the place moves. |
@@ -747,14 +798,20 @@ Lets the model beside it go limp and fall, with the bones it has. It goes on fro
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `limp` | bool | `false` | Whether it falls or lies. Off, the animation takes over again from the way it lies. |
 | `fade` | float | `0.4` | Seconds in which the animation takes over. |
+| `up_from_back` | text | `""` | The clip with which it gets up after it lay on its back. Its first picture lies on the back, and it is planted where the figure lies. Without one the animation takes over at once. |
+| `up_from_front` | text | `""` | The same for one that lay on its belly. |
 | `mass` | float | `70` | Kilograms of all of it. |
 | `muscles` | float | `0` | How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff. |
+| `tone` | float | `0.25` | How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `tone_fade` seconds, so that it goes down at its knees and hips instead of dropping like a sack. |
+| `tone_fade` | float | `0.5` | Seconds in which its muscles give way. |
+| `damping` | float | `8` | How quickly its joints stop turning. With less of it the arms and legs fly about. |
+| `most_spin` | float | `10` | How fast a limb turns at most when it goes limp, in radians a second. The clip may have moved it faster. |
 | `friction` | float | `0.6` | How much it holds on to what it lies on. 0 slides like on ice. |
 | `layer` | layers | `[1]` | The layers its parts are on while it is limp. |
 | `mask` | layers | `all` | The layers its parts touch. |
-| `still` | bool | | Only to read. Whether it is limp and has been lying still for a moment. |
+| `state` | up, falling, lying, rising | | Only to read. What it does. `up` moves by its animation. `falling` is limp, and `lying` once it has been still for a moment. `rising` gets up with one of its two clips, and the character goes along with that clip and takes no steps of its own. |
 | `face_up` | bool | | Only to read. Whether it is limp with its front to the sky, for the animation with which it gets up. |
-| `push(impulse: vec3, at?: vec3)` |  | | Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. It counts only while it is limp. |
+| `push(impulse: vec3, at?: vec3)` |  | | Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. All of it goes along, and the parts near that point most. It counts only while it is limp. |
 
 ### `BoneAttachment3D`
 
@@ -815,6 +872,7 @@ Replaces a material of the mesh beside it.
 | `unlit` | bool | `false` | Whether it shows its color without light or shadow. |
 | `uv_scale` | vec2 | `(1, 1)` | How often the pictures repeat across it. |
 | `triplanar` | bool | `false` | Whether the pictures are laid on from three sides, so that a mesh needs no UVs. |
+| `model_maps` | bool | `false` | Whether the pictures of the model stay where this has none of its own. Only the pictures: all numbers are the ones here, so leaves still need their `alpha_cutout` and `two_sided`. |
 | `base_color_map` | asset | `""` | A picture with the color, multiplied with `base_color`. |
 | `normal_map` | asset | `""` | A picture with the bumps of the surface. |
 | `orm_map` | asset | `""` | Occlusion in red, roughness in green, metallic in blue. |
@@ -931,7 +989,8 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `quality` | auto, performance, balanced, quality, cinematic | `auto` | How much of the graphics card the scene may use. `auto` takes what suits the card. The other fields go before it, and `pipeline3d.set_preset` before all of them. |
 | `shadows` | auto, performance, balanced, quality, cinematic | `auto` | Shadows as this quality has them. `auto` for that of the scene. |
 | `textures` | auto, performance, balanced, quality, cinematic | `auto` | How sharp textures are, in the same way. |
-| `grass` | auto, performance, balanced, quality, cinematic | `auto` | How much grass is drawn, in the same way. |
+| `foliage` | auto, performance, balanced, quality, cinematic | `auto` | How many plants there are, in the same way: blades of grass and what is painted among them. Those of a lower quality stand at the same places in a higher one. |
+| `foliage_amount` | float | `1` | More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `thins_out: false`. |
 | `ambient_occlusion` | auto, on, off | `auto` | Whether corners and gaps are darker. `auto` leaves it to `quality`. |
 | `antialiasing` | bool | `true` | Whether edges are smoothed. |
 | `reflections` | auto, on, off | `auto` | Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`. |
@@ -960,9 +1019,9 @@ Bounced light for everything inside its box, also the walls at its edge.
 | `blend` | float | `0.5` | How far outside the box it fades. |
 | `priority` | int | `0` | The higher one wins where boxes overlap. |
 
-### `GrassField3D`
+### `PlantField3D`
 
-Blades of grass on the ground inside its box. It grows on colliders that stand still.
+Grass on the ground inside its box, and what every `PlantKind3D` beside it adds. It grows on colliders that stand still.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
@@ -973,7 +1032,8 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `layer` | layers | `all` | The layers of the colliders it grows on. |
 | `grows_on` | any, base, red, green, blue | `any` | The layer of a `Ground3D` it grows on, thinner where another one begins. With `any` it grows on all ground, also on what has no layers. |
 | `density` | float | `1` | How much there is where nothing was painted, from 0 to 1. |
-| `blades` | float | `600` | Blades on a square metre where it is densest. |
+| `blades` | float | `600` | Blades on a square metre where it is densest. `0` for a field with nothing but a `PlantKind3D`. |
+| `leaf_share` | float | `0.375` | How many of the blades are broad leaves close to the ground, from 0 to 1: clover, plantain and old blades. They hide the floor. |
 | `blade_height` | float | `0.35` | Metres. Each blade is half to one and a half times as tall. |
 | `blade_width` | float | `0.010` | Width of a blade in metres. |
 | `full` | float | `8` | Metres up to which every blade is there. |
@@ -983,6 +1043,28 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `ground_color` | float | `0.7` | How much of the ground's colour goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colours give theirs too. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
+### `PlantKind3D`
+
+Ferns, flowers, bushes or stones that grow in the `PlantField3D` beside it. An entity can have several, each with a model of its own. Nothing collides with them.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `asset` | asset | `""` | The file of the model. |
+| `density` | float | `1` | How much there is where nothing was painted, from 0 to 1. |
+| `spacing` | float | `0.6` | Metres from one place where one can stand to the next. |
+| `share` | float | `0.5` | How many of these places have one where the density is full, from 0 to 1. |
+| `scale` | float | `1` | A multiple of the size of the model. |
+| `scale_spread` | float | `0.25` | How much smaller or larger than that some are, from 0 to 1. |
+| `slope_limit` | angle | `40deg` | None grow on ground that is steeper. |
+| `lean` | angle | `8deg` | How far they lean at most, each to a side of its own. |
+| `sink` | float | `0` | Metres that they are deep in the ground. |
+| `reach` | float | `60` | Metres from the camera after which none are left. Some end before that, so there is no line. |
+| `wind` | none, grass, bush, tree | `none` | How they move in the wind of `wind_strength`, as on a `NaniteMesh3D`. |
+| `cast_shadows` | bool | `true` | Whether it casts shadows. |
+| `thins_out` | bool | `true` | Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then. |
+| `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
+
 ### `ParticleEmitter3D`
 
 Smoke, sparks, dust, rain: many small things that are born here and fade.
@@ -990,9 +1072,9 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | | Type | Without it | |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Whether it takes part in the game. |
-| `emitting` | bool | `true` | Whether it makes particles by its rate. What `thrown` throws does not depend on it. |
+| `emitting` | bool | `true` | Whether it makes particles by its rate. `burst` does not depend on it. |
 | `rate` | float | `20` | How many are born in a second. |
-| `thrown` | int | `0` | How many were thrown at once so far. `thrown += 30` in a script throws thirty, and a scene that has a number here throws that many as the entity appears. |
+| `burst_at_start` | int | `0` | How many it makes at once when its entity appears. |
 | `duration` | float | `0` | Seconds for which it makes particles by its rate. With `0` it goes on for ever. |
 | `lifetime` | float | `2` | How many seconds each lives. |
 | `lifetime_spread` | float | `0.2` | How much shorter or longer some of them live, from 0 to 1. |
@@ -1006,7 +1088,7 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `gravity` | vec3 | `(0, 0, 0)` | What pulls them, in metres a second in every second. `(0, -9.81, 0)` is what things fall with, and warm smoke rises by a little. |
 | `drag` | float | `0` | How fast the air slows them down. `1` takes about two thirds of their speed in a second. |
 | `wind` | float | `0` | How much of the wind of the scene they feel, from 0 to 1. It needs some `drag`. |
-| `turbulence` | float | `0` | Metres a second in which the air turns around them. |
+| `turbulence` | float | `0` | Metres a second in which the air turns around them. It needs some `drag`. |
 | `turbulence_size` | float | `1` | Metres from one turn of the air to the next. |
 | `look` | dot, smoke, spark, drop | `dot` | How each looks as long as it has no picture. |
 | `asset` | asset | `""` | A picture for each. |
@@ -1024,13 +1106,14 @@ Smoke, sparks, dust, rain: many small things that are born here and fade.
 | `lit` | float | `1` | How much of the light around them falls on them, from 0 to 1. Fire and sparks take `0`. |
 | `blend_mode` | alpha, additive | `alpha` | How they are put over what is behind them. `additive` is good for fire and sparks. |
 | `softness` | float | `0.2` | Metres in front of a surface in which they get thinner, so that no edge shows where they touch it. |
-| `lands` | passes, ends, bounces, stays, splashes | `passes` | What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. |
+| `lands` | passes, ends, bounces, stays, splashes | `passes` | What becomes of one that comes down on the ground. Only colliders that stand still count, seen from above. With `space: local` they fall through. |
 | `bounce` | float | `0.4` | How high they hop with `lands: bounces`, from 0 to 1. |
 | `layer` | layers | `all` | The layers of the colliders they land on. |
 | `space` | world, local | `world` | In `world` they stay behind when the entity moves, in `local` they come along. |
 | `follows_camera` | bool | `false` | Takes the shape along with the camera, for rain and dust that are everywhere. The place of the entity is counted from the camera then. |
 | `maximum` | int | `1024` | How many there can be at once. |
 | `seed` | int | `1` | The same number gives the same particles. |
+| `burst(count: int)` |  | | Makes so many particles at once, whatever the `rate` is and also while `emitting` is off. |
 
 ### `Camera3D`
 
@@ -1058,7 +1141,6 @@ Holds a camera behind its pivot and pulls it in when something is in between.
 | `radius` | float | `0.2` | Metres of room the camera keeps to walls. |
 | `layer` | layers | `all` | The layers that stop it. |
 | `return_speed` | float | `8` | Metres a second at which it gets longer again. |
-| `late_look` | bool | `true` | Lets the renderer add mouse motion the simulation hasn't seen yet. |
 
 ### `Joint3D`
 

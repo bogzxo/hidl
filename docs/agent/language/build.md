@@ -13,7 +13,7 @@ Everything behind it, reload and native images included, works with the text
 that was chosen.
 
 ```rust
-use hidl_compiler::{Module, build::{Data, Recipe, Target, choose}};
+use hidl_compiler::{Module, build::{Data, Recipe, Target, choose}, packages::Purpose};
 let source = r#"project {
     name: "arena", namespace: Arena, version: 1.0.0, entry: Arena.main,
     options: {
@@ -25,7 +25,7 @@ let recipe = Recipe::read(Module { path: "project.hor", source })?;
 assert_eq!(recipe.options["trace"].doc, "Report each transition.");
 assert_eq!(recipe.options["trace"].default, Data::Bool(false));
 
-let target = recipe.target(&["trace=true".into()], Target { os: "web".into(), ..Target::default() })?;
+let target = recipe.target(Purpose::Run, &["trace=true".into()], Target { os: "web".into(), ..Target::default() })?;
 let script = "@if(config.trace) let a = 1; @if(target.os == \"windows\") let b = 2;";
 let chosen = choose(script, &target).unwrap().unwrap();
 assert_eq!(chosen.trim(), "let a = 1;");
@@ -33,7 +33,7 @@ assert_eq!(chosen.len(), script.len());
 # Ok::<(), String>(())
 ```
 
-- `hidl` sets the target from `--target`, `profile.debug` from `--profile` and
+- `hidl` sets the target from `--target`, `profile.debug` from `--debug` and
   the options from `-D name=value`. `hidl build --help` in a project lists its
   options with their comments.
 - Horizon does it for the scripts of a game when they are loaded and at every

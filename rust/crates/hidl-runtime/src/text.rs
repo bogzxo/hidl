@@ -17,9 +17,9 @@ impl Text {
     }
 
     /// Where it is. No other text is there as long as this one lives.
-    #[cfg(feature = "vm")]
+    #[doc(hidden)]
     #[inline]
-    pub(crate) fn address(&self) -> u64 {
+    pub fn address(&self) -> u64 {
         Rc::as_ptr(&self.0) as usize as u64
     }
 }

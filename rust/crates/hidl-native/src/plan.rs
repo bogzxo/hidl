@@ -183,7 +183,6 @@ pub struct Read {
     pub name: String,
     /// The class and its slot, if it is such a field.
     pub slot: Option<(u32, u16)>,
-    pub hint: Hint,
 }
 /// What is done with the value at the end of a [`Route`].
 #[derive(Clone, Debug, PartialEq)]
@@ -192,14 +191,13 @@ pub enum Act {
     Put {
         name: String,
         value: Operand,
-        hint: Hint,
         /// Whether the name is one that some objects of the engine only show.
         shown: bool,
     },
     /// Read an entry of the map it is.
-    Index { key: Operand, hint: Hint },
+    Index { key: Operand },
     /// Call it.
-    Call { args: Vec<Operand>, hint: Hint },
+    Call { args: Vec<Operand> },
     /// Call a host function. There is no value then.
     Host { host: u32, args: Vec<Operand> },
 }
@@ -219,9 +217,18 @@ pub struct Route {
     pub function: FnId,
     pub start: Option<Operand>,
     pub reads: Vec<Read>,
+    /// The number of the first of its [`Hint`]s among [`Layouts::hints`]. Each
+    /// read has one, and what it does the one behind them.
+    pub hints: u32,
     pub act: Option<(u32, Act)>,
     pub check: Option<(u32, Check)>,
     pub result: Option<(Ty, bool)>,
+}
+impl Route {
+    /// How many hints it has.
+    pub fn hinted(&self) -> usize {
+        self.reads.len() + usize::from(self.act.is_some())
+    }
 }
 /// Where an [`Exit`] finds the value of a register.
 #[derive(Clone, Debug, PartialEq)]
@@ -256,6 +263,8 @@ pub struct Layouts {
     pub literals: Vec<RecordRecipe>,
     pub dynamics: Vec<Dynamic>,
     pub routes: Vec<Route>,
+    /// Where the routes found their names last. Compiled code looks there too.
+    pub hints: Box<[Hint]>,
     pub makings: Vec<MakingRecipe>,
     pub exits: Vec<Exit>,
     /// Words of the largest exit.

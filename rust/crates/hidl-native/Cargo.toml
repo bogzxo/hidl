@@ -23,6 +23,10 @@ target-lexicon = "0.13"
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
 smallvec = { version = "1.16.7", default-features = false }
 
+[dev-dependencies]
+# The tests change a program while it runs
+hidl-runtime = { path = "../hidl-runtime", features = ["debugger"] }
+
 # Locally allow unsafe solely to call finalized Cranelift JIT native function
 # pointers inside jit.rs. All other crates keep workspace unsafe_code = "forbid".
 [lints.rust]

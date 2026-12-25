@@ -128,3 +128,51 @@ fn csv_stringifies_maps_and_lists() {
     faults(&mut v, "write", r#"[{"a":1},{"b":2}]"#);
     faults(&mut v, "write", r#"[[[1]]]"#);
 }
+
+/// What the program `source` is refused for, or nothing.
+fn refused(source: &str) -> Vec<String> {
+    let modules = [Module { path: "test.hor", source }];
+    let error = try_compile(&modules, Profile::Debug).err();
+    error.map_or(vec![], |error| error.problems().into_iter().map(|(_, why)| why).collect())
+}
+
+#[test]
+fn an_option_that_is_not_there_is_told_before_the_program_runs() {
+    let said = refused("func f(a: text): dynamic => csv.parse(a, { header: false });");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("`csv.parse` has no option `header`. It takes headers, delimiter and trim."), "{said:?}");
+    let said = refused("func f(a: text) { let all: list<(text, int)> = core.csv.parse(a, new { headers: false, seperator: \";\" }); }");
+    assert!(said.len() == 1 && said[0].contains("no option `seperator`"), "{said:?}");
+    let said = refused("func f(): text => json.encode(1, { \"indent\": true });");
+    assert!(said.len() == 1 && said[0].contains("It takes pretty, bytes and tagged."), "{said:?}");
+}
+
+/// The check knows the options from a table of its own, and the library has to take each of them.
+#[test]
+fn the_library_takes_every_option_that_the_check_knows() {
+    let value = |option: &str| match option {
+        "delimiter" => "\";\"",
+        "bytes" => "\"array\"",
+        _ => "true",
+    };
+    let first = |name: &str| match name {
+        "csv.parse" => Some("\"a;b\\n1;2\""),
+        "csv.stringify" => Some("[[1, 2]]"),
+        "json.encode" => Some("[1, 2]"),
+        // The others need the network or another program.
+        _ => None,
+    };
+    let mut tried = 0;
+    for (name, options) in hidl_compiler::library::OPTIONS {
+        let Some(first) = first(name) else { continue };
+        for option in options {
+            let source = format!("func f() {{ {name}({first}, {{ {option}: {} }}); }}", value(option));
+            let program = try_compile(&[Module { path: "test.hor", source: &source }], Profile::Debug).unwrap();
+            let mut vm = Vm::load(program).unwrap();
+            install(&mut vm, Capabilities::default()).unwrap();
+            assert!(call(&mut vm, "f", &[]).is_ok(), "{source} {:?}", vm.fault());
+            tried += 1;
+        }
+    }
+    assert_eq!(tried, 9);
+}

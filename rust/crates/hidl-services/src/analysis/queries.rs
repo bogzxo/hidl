@@ -44,6 +44,9 @@ pub(super) struct Workspace {
     pub roots: BTreeSet<String>,
     #[returns(ref)]
     pub assets: BTreeSet<String>,
+    /// What was last read of each `project.hor` that can't be read at the moment, by its path.
+    #[returns(ref)]
+    pub kept: BTreeMap<String, String>,
     /// Somebody asks for all scripts, one after the other.
     pub all_at_once: bool,
 }
@@ -215,8 +218,24 @@ struct Project {
     identities: BTreeMap<String, (String, String)>,
     /// The names of the packages each one says it uses.
     dependencies: BTreeMap<String, Vec<String>>,
+    /// A number that all projects have in common that one of them uses, or that use the same one. Two that have nothing to
+    /// do with each other are linked apart, as if only one of them was open.
+    groups: BTreeMap<String, usize>,
     typing: BTreeMap<String, hidl_compiler::TypingMode>,
     errors: Vec<Diagnostic>,
+    /// The mistakes of a `project.hor` that somebody writes in. The rest goes on with what was last read of it.
+    unfinished: Vec<Diagnostic>,
+}
+/// The text a project goes by.
+fn settled(db: &dyn Db, ws: Workspace, manifest: Source) -> &str {
+    ws.kept(db).get(manifest.path(db)).map_or(manifest.text(db), String::as_str)
+}
+impl Project {
+    /// Whether the project in `dir` is linked with this group. The library of Hex is with each one that has an extension.
+    fn is_in(&self, dir: &str, group: usize) -> bool {
+        let is_extension = |(dir, uses): (&String, &Vec<String>)| self.groups[dir] == group && uses.iter().any(|name| name == extension::LIBRARY.name);
+        self.groups.get(dir) == Some(&group) || dir == LIBRARY_FOLDER && self.dependencies.iter().any(is_extension)
+    }
 }
 #[salsa::tracked(returns(ref))]
 fn project(db: &dyn Db, workspace: Workspace) -> Project {
@@ -224,10 +243,13 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
         manifests: BTreeMap::new(),
         identities: BTreeMap::new(),
         dependencies: BTreeMap::new(),
+        groups: BTreeMap::new(),
         typing: BTreeMap::new(),
         errors: vec![],
+        unfinished: vec![],
     };
     let files = workspace.files(db);
+    let mut read = vec![];
     for dir in workspace.roots(db) {
         let path = if dir.is_empty() {
             "project.hor".to_owned()
@@ -240,17 +262,22 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                 path: &path,
                 source: file.text(db),
             };
-            match packages::parse_manifest(module) {
-                Ok(m) => {
-                    config.dependencies.insert(dir.clone(), m.dependencies.into_keys().collect());
-                    config.identities.insert(dir.clone(), (m.name, m.namespace));
-                    let mode = hidl_compiler::build::Recipe::read(module)
-                        .ok()
-                        .and_then(|r| hidl_compiler::TypingMode::parse(&r.typing))
-                        .unwrap_or(hidl_compiler::TypingMode::Loose);
-                    config.typing.insert(dir.clone(), mode);
+            let mut manifest = packages::parse_manifest(module);
+            if let Err(e) = &manifest {
+                let mistakes = match e.code == packages::UNKNOWN_FIELD {
+                    true => packages::unknown_fields(module).into_iter().map(|one| unknown_field(db, files, module.source, one)).collect(),
+                    false => vec![manifest_error(db, files, e.clone())],
+                };
+                manifest = packages::parse_manifest(Module { path: &path, source: settled(db, workspace, file) });
+                match &manifest {
+                    Ok(_) => config.unfinished.extend(mistakes),
+                    Err(_) => config.errors.extend(mistakes),
                 }
-                Err(e) => config.errors.push(manifest_error(db, files, e)),
+            }
+            if let Ok(m) = manifest {
+                config.dependencies.insert(dir.clone(), m.dependencies.keys().cloned().collect());
+                config.identities.insert(dir.clone(), (m.called().to_owned(), m.namespace.clone()));
+                read.push((dir, m));
             }
         } else {
             config.errors.push(Diagnostic {
@@ -271,7 +298,51 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
             });
         }
     }
+    // One that others use is checked as they are.
+    config.groups = groups(&config);
+    for (dir, m) in &read {
+        config.typing.insert((*dir).clone(), packages::typing_in(m, read.iter().map(|(_, m)| m)));
+    }
     config
+}
+
+fn groups(config: &Project) -> BTreeMap<String, usize> {
+    let mut groups: BTreeMap<_, _> = config.manifests.keys().cloned().zip(0..).collect();
+    for (dir, uses) in &config.dependencies {
+        let is_used = |(dir, (name, _)): &(&String, &(String, String))| *dir != LIBRARY_FOLDER && uses.contains(name);
+        for (used, _) in config.identities.iter().filter(is_used) {
+            let (one, other) = (groups[dir], groups[used]);
+            groups.values_mut().filter(|group| **group == other).for_each(|group| *group = one);
+        }
+    }
+    groups
+}
+
+/// The mistake with what puts it right, another name or none at all.
+fn unknown_field(db: &dyn Db, files: &BTreeMap<String, Source>, source: &str, one: packages::UnknownField) -> Diagnostic {
+    let file = files[&one.error.path];
+    let mut found = manifest_error(db, files, one.error);
+    if let Some(near) = one.near {
+        found.fixes.push(DiagnosticFix {
+            title: format!("Change to `{near}`"),
+            edits: vec![(found.location.clone(), near.into())],
+            applicability: Applicability::MachineApplicable,
+        });
+    }
+    let path: Vec<_> = one.path.iter().map(String::as_str).collect();
+    if let Ok(without) = hidl_syntax::data::without_project_entry(source, &path) {
+        // Only what is in the middle of the two texts is another.
+        let same = |a: &mut dyn Iterator<Item = (char, char)>| a.take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum::<usize>();
+        let start = same(&mut source.chars().zip(without.chars()));
+        let end = same(&mut source[start..].chars().rev().zip(without[start..].chars().rev()));
+        let span = Span { start, end: source.len() - end };
+        found.fixes.push(DiagnosticFix {
+            title: "Remove this field".into(),
+            edits: vec![(location(db, file, span), without[start..without.len() - end].into())],
+            applicability: Applicability::MaybeIncorrect,
+        });
+    }
+    found
 }
 
 fn manifest_error(
@@ -322,7 +393,7 @@ pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str)
     directory(workspace.roots(db), path).unwrap_or("")
 }
 
-/// The scripts of all packages by the namespace they are in.
+/// The scripts of the packages of a group by the namespace they are in.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Spaces {
     files: BTreeMap<String, Vec<Source>>,
@@ -331,20 +402,26 @@ struct Spaces {
 }
 
 #[salsa::tracked(returns(ref))]
-fn spaces(db: &dyn Db, ws: Workspace) -> Spaces {
+fn spaces(db: &dyn Db, ws: Workspace, group: usize) -> Spaces {
     let config = project(db, ws);
     let mut out = Spaces::default();
     for (path, &file) in ws.files(db) {
         let Some(dir) = directory(ws.roots(db), path) else {
             continue;
         };
+        if !config.is_in(dir, group) {
+            continue;
+        }
         let Some((_, root)) = config.identities.get(dir) else {
             continue;
         };
         if config.manifests.get(dir) == Some(&file) || files::is_document(path) {
             continue;
         }
-        let space = items(db, file).namespace.as_ref().unwrap_or(root);
+        // Without a namespace a script is on its own.
+        let Some(space) = items(db, file).namespace.as_ref().or(Some(root).filter(|root| !root.is_empty())) else {
+            continue;
+        };
         out.files.entry(space.clone()).or_default().push(file);
         out.of.insert(path.clone(), space.clone());
     }
@@ -372,7 +449,7 @@ pub(super) fn space<'a>(db: &'a dyn Db, file: Source, path: &str) -> Option<Spac
         dir == own || config.identities.get(dir).is_some_and(|(name, _)| uses.is_some_and(|uses| uses.contains(name)))
     };
     let mut found = Space { files: &[], below: BTreeSet::new(), is_own: false };
-    for (space, files) in &spaces(db, ws).files {
+    for (space, files) in &spaces(db, ws, *config.groups.get(own)?).files {
         let rest = match path {
             "" => Some(space.as_str()),
             _ => space.strip_prefix(path),
@@ -404,7 +481,7 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
     let mut seen = BTreeSet::new();
     let mut stack = vec![file];
     let mut known = None;
-    if directory(dirs, file.path(db)).is_some() {
+    if let Some(dir) = directory(dirs, file.path(db)) {
         let p = project(db, *ws);
         if !p.errors.is_empty()
             || p.manifests.values().any(|f| *f == file)
@@ -412,7 +489,7 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
         {
             return vec![];
         }
-        known = Some(spaces(db, *ws));
+        known = p.groups.get(dir).map(|&group| spaces(db, *ws, group));
     }
     let mut expanded = BTreeSet::new();
     while let Some(dep) = stack.pop() {
@@ -503,7 +580,7 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
             })
             .collect::<Vec<_>>();
         let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
-        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose, &Checked::of(&res));
+        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::default(), &Checked::of(&res));
     }
     let config = project(db, *ws);
     if !config.errors.is_empty() {
@@ -514,8 +591,11 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
         .typing
         .get(file_dir)
         .copied()
-        .unwrap_or(hidl_compiler::TypingMode::Loose);
-    with_packages(db, *ws, selected, |packages, paths, effects| {
+        .unwrap_or_default();
+    let Some(&group) = config.groups.get(file_dir) else {
+        return Model::default();
+    };
+    with_packages(db, *ws, group, selected, |packages, paths, effects| {
         let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
         // Only this script is looked into, of the others what they declare.
         let mut linked = match packages::Linked::for_editor(packages, parsed, effects) {
@@ -545,7 +625,8 @@ fn resolve_all(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Model> {
     }
     let files = ws.files(db).values().copied();
     let scripts: Vec<Source> = files.filter(|&f| is_script_of_package(db, ws, f)).collect();
-    with_packages(db, ws, &scripts, |packages, paths, effects| {
+    let groups: BTreeSet<_> = config.groups.values().copied().collect();
+    let of = |group| with_packages(db, ws, group, &scripts, |packages, paths, effects| {
         let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
         let Ok(mut linked) = packages::Linked::for_editor(packages, parsed, effects) else {
             return BTreeMap::new();
@@ -555,8 +636,12 @@ fn resolve_all(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Model> {
         let mut whole = None;
         for (path, &file) in paths {
             let Some(own) = linked.position(path) else { continue };
-            let typing = directory(ws.roots(db), file.path(db)).and_then(|dir| config.typing.get(dir));
-            let typing = typing.copied().unwrap_or(hidl_compiler::TypingMode::Loose);
+            let dir = package_root(db, ws, file.path(db));
+            // The library of Hex goes with every extension and is looked into on its own.
+            if config.groups.get(dir) != Some(&group) {
+                continue;
+            }
+            let typing = config.typing.get(dir).copied().unwrap_or_default();
             let res = linked.file(own);
             let only_this;
             let checked = if res.is_whole() {
@@ -568,7 +653,8 @@ fn resolve_all(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Model> {
             models.insert(file.path(db).to_owned(), semantic::extract(db, file, res, paths, typing, checked));
         }
         models
-    })
+    });
+    groups.into_iter().flat_map(of).collect()
 }
 
 /// [`resolve`], from [`resolve_all`] while somebody asks for all scripts.
@@ -583,11 +669,12 @@ pub(super) fn model(db: &dyn Db, file: Source) -> &Model {
     resolve(db, file)
 }
 
-/// The packages these scripts are in, the file each path in them belongs to, and what the host of
-/// the game adds.
+/// The packages of a group with those of these scripts that are in it, the file each path in them belongs to, and what
+/// the host of the game adds.
 fn with_packages<R>(
     db: &dyn Db,
     ws: Workspace,
+    group: usize,
     scripts: &[Source],
     then: impl FnOnce(
         &[Package<'_, '_>],
@@ -601,6 +688,9 @@ fn with_packages<R>(
     let mut packages = BTreeMap::new();
     for &f in scripts {
         let dir = directory(dirs, f.path(db)).unwrap();
+        if !config.is_in(dir, group) {
+            continue;
+        }
         let path = if dir.is_empty() {
             f.path(db)
         } else {
@@ -615,10 +705,11 @@ fn with_packages<R>(
     let entries = config
         .manifests
         .iter()
+        .filter(|(dir, _)| config.is_in(dir, group))
         .map(|(dir, &manifest)| Package {
             manifest: Module {
                 path: manifest.path(db),
-                source: manifest.text(db),
+                source: settled(db, ws, manifest),
             },
             modules: packages.get(dir.as_str()).map_or(&[][..], Vec::as_slice),
         })
@@ -627,15 +718,24 @@ fn with_packages<R>(
     then(&entries, &map, names)
 }
 
-/// Hands over the name of each package with its `project.hor` and its scripts by their paths in it, and what the host of the
-/// game adds. Nothing without packages, or if a `project.hor` has a mistake.
+/// A package with its `project.hor` and its scripts by their paths in it.
+pub(super) struct PackageScripts<'a> {
+    pub name: &'a str,
+    /// Nothing for the library of Hex, which goes with every extension.
+    pub group: Option<usize>,
+    pub manifest: Source,
+    pub scripts: Vec<(String, Source)>,
+}
+
+/// Hands over the packages and what the host of the game adds. Nothing without packages, or if a `project.hor` has a
+/// mistake.
 pub(super) fn scripts<R>(
     db: &dyn Db,
     ws: Workspace,
-    then: impl FnOnce(&[(&str, Source, Vec<(String, Source)>)], &'static [&'static str]) -> R,
+    then: impl FnOnce(&[PackageScripts<'_>], &'static [&'static str]) -> R,
 ) -> Option<R> {
     let config = project(db, ws);
-    if config.manifests.is_empty() || !config.errors.is_empty() {
+    if config.manifests.is_empty() || !config.errors.is_empty() || !config.unfinished.is_empty() {
         return None;
     }
     let mut packages: BTreeMap<&str, Vec<(String, Source)>> = BTreeMap::new();
@@ -647,7 +747,7 @@ pub(super) fn scripts<R>(
     }
     let of = |(dir, &manifest): (&String, &Source)| {
         let scripts = packages.remove(dir.as_str()).unwrap_or_default();
-        (config.identities[dir].0.as_str(), manifest, scripts)
+        PackageScripts { name: &config.identities[dir].0, group: (dir != LIBRARY_FOLDER).then(|| config.groups[dir]), manifest, scripts }
     };
     let packages: Vec<_> = config.manifests.iter().map(of).collect();
     let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, ws));
@@ -669,11 +769,15 @@ fn links_of_packages(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Links> {
     }
     let files = ws.files(db).values().copied();
     let scripts: Vec<Source> = files.filter(|&f| is_script_of_package(db, ws, f)).collect();
-    with_packages(db, ws, &scripts, |packages, paths, effects| {
-        let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
-        packages::resolve_packages_cached_with_effects(packages, parsed, effects)
-            .map_or_else(|_| BTreeMap::new(), |res| semantic::links(db, &res, paths))
-    })
+    let groups: BTreeSet<_> = project(db, ws).groups.values().copied().collect();
+    let of = |group| {
+        with_packages(db, ws, group, &scripts, |packages, paths, effects| {
+            let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
+            packages::resolve_packages_cached_with_effects(packages, parsed, effects)
+                .map_or_else(|_| BTreeMap::new(), |res| semantic::links(db, &res, paths))
+        })
+    };
+    groups.into_iter().flat_map(of).collect()
 }
 
 /// What [`types`] links the words of a file to, for looking through many files. The first one of a
@@ -702,7 +806,11 @@ pub(super) fn types(db: &dyn Db, file: Source) -> Index {
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     db.record(file.path(db), |c| &mut c.diagnostics);
     let mut result = model(db, file).diagnostics.clone();
-    let strict = project(db, *file.workspace(db)).typing.get(package_root(db, *file.workspace(db), file.path(db)))
+    let config = project(db, *file.workspace(db));
+    if !files::is_document(file.path(db)) && directory(file.workspace(db).roots(db), file.path(db)).is_some() {
+        result.extend(config.unfinished.iter().cloned());
+    }
+    let strict = config.typing.get(package_root(db, *file.workspace(db), file.path(db)))
         == Some(&hidl_compiler::TypingMode::Strict);
     result.extend(world::findings(db, file, strict).iter().map(|finding| Diagnostic {
         code: finding.code,

@@ -74,8 +74,8 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
     // What only shows when it runs.
     for (line, why) in [
         (
-            "let l = [1]; l.add(3);",
-            "hello.hor:2:18: error[V004]: A list has no member 'add'. It is called 'push'.",
+            "let l: dynamic = [1]; l.add(3);",
+            "hello.hor:2:27: error[V004]: A list has no member 'add'. It is called 'push'.",
         ),
         (
             "var l = []; while true { l.push(\"a\" + \"b\"); }",
@@ -137,14 +137,14 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
     folder.put("project.hor", project);
     folder.refuses(
         &["check"],
-        "project.hor:1:51: error[C005]: A project has no field 'versoin'. Did you mean 'version'?",
+        "project.hor:1:42: error[C006]: A project has no field 'versoin'. Did you mean 'version'?",
     );
 }
 
 const SCRIPT: &str = "namespace Coins;
 let levels = [scenes.Main];
 behaviour Coin() for prefabs.coin {
-    func on_finish() { }
+    func finish() { }
     on fixed_tick(dt) { me.at += vec2(1, 0); }
 }
 func worth(coins: int): int => coins * 2;
@@ -203,8 +203,12 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
         "coin.sheet.hor",
         "let sheet = { images: { coin: { file: \"coin.png\", cell: (8, 8) } } };\n",
     );
-    let (well, said) = hidl(&game.0, &["check"]);
-    assert!(well, "{said}");
+    // So is the list of the clips that a model takes from other files.
+    game.put("models/figure.clips.hor", "let clips = { clips: [{ name: \"up\", file: \"models/burpee.glb\", part: [3.29, 2.21] }] };\n");
+    for typing in ["loose", "checked", "strict"] {
+        let (well, said) = hidl(&game.0, &["check", "--typing", typing]);
+        assert!(well, "{typing} {said}");
+    }
     prefab("coin.png");
 
     let room = |asset: &str| {
@@ -266,7 +270,7 @@ fn the_tests_of_a_game_run_without_the_game() {
 #[test]
 fn what_the_engine_would_never_call_is_reported() {
     let game = game("calls");
-    let with = |line: &str| SCRIPT.replace("func on_finish() { }", line);
+    let with = |line: &str| SCRIPT.replace("func finish() { }", line);
     for (line, why) in [
         (
             "func on_hitt(hit) { }",
@@ -286,6 +290,12 @@ fn what_the_engine_would_never_call_is_reported() {
             "func go() { let one = spawn(prefabs.coin, at: me.at); one.at = me.at; }",
             "`spawn` gives nothing back",
         ),
+        (
+            "func go() { println(time.instant_ns()); }",
+            "A game has no `time.instant_ns`, only programs and tests have it. `await 2s` waits",
+        ),
+        ("func go() { println(core.fs.exists(\"a\")); }", "A game has no `fs.exists`"),
+        ("func go() { println(crypto.random_int(1, 6)); }", "`random.int(1, 6)`"),
     ] {
         game.put("scripts/Coin.hor", &with(line));
         game.refuses(&["check"], why);
@@ -293,8 +303,10 @@ fn what_the_engine_would_never_call_is_reported() {
     // One that the script calls itself has a name of its own.
     game.put(
         "scripts/Coin.hor",
-        &with("func on_hitt() { }\n    func go() { on_hitt(); }"),
+        &with("func on_hitt() { }\n    func go() { on_hitt(); println(json.stringify([1])); }"),
     );
+    // Tests run without the engine and have the whole library.
+    game.put("scripts/Tests.hor", "namespace Coins;\nfunc test_clock(): bool => time.now_ms() > 0;\n");
     let (well, said) = hidl(&game.0, &["check"]);
     assert!(well, "{said}");
 }

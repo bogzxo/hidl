@@ -151,7 +151,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
     /// Whether an instruction may run script code compiled code has not seen, or
     /// other code of its own.
-    fn runs_script(&self, i: Inst) -> bool {
+    pub(super) fn runs_script(&self, i: Inst) -> bool {
         let inst = &self.f.insts[i];
         match inst.op {
             Op::CallStatic { .. } => true,
@@ -210,7 +210,35 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             if !bounded {
                 self.check_steps();
             }
+            self.look_soon();
         }
+    }
+    /// Lower something as if the current instruction was the one `behind` before
+    /// it, which has an effect.
+    pub(super) fn exits_at<T>(&mut self, behind: usize, lower: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.exits.as_mut().map(|exits| {
+            let before = (exits.at, exits.from, exits.to);
+            exits.at -= behind;
+            (exits.from, exits.to) = (exits.at, None);
+            before
+        });
+        let out = lower(self);
+        if let (Some(exits), Some(before)) = (&mut self.exits, before) {
+            (exits.at, exits.from, exits.to) = before;
+        }
+        out
+    }
+    /// Go to `miss` if the budget may end within a function that does not look
+    /// at it.
+    pub(super) fn affords(&mut self, target: FnId, miss: ClifBlock) {
+        let Some(&bound) = self.plan.bounds.get(&target) else {
+            return;
+        };
+        let Some(steps) = self.steps(1).filter(|_| self.plan.steps) else {
+            return;
+        };
+        let over = self.exhausted(steps, i64::from(bound));
+        self.or_miss(over, miss);
     }
     /// Whether a route takes care of an instruction.
     fn on_route(&self, i: Inst) -> bool {
@@ -345,6 +373,47 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         self.exit_if(over);
     }
 
+    /// Look at the budget and do what `flags` does when `look` steps have run, and not in each turn of a loop. That
+    /// leaves one comparison for each turn. The budget ends at the same instruction as if each turn had looked: `look` is
+    /// never beyond the last step at which [`Self::check_steps`] goes on.
+    pub(super) fn look_at_times(&mut self, look: Variable, flags: impl FnOnce(&mut Self)) {
+        /// About 256 turns of a small loop, which take less than a microsecond.
+        const STRIP: i64 = 1024;
+        let steps = self.steps(0).expect("only code that counts looks at times");
+        let until = self.b.use_var(look);
+        let due = self.b.ins().icmp(IntCC::UnsignedGreaterThan, steps, until);
+        let (now, on) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(now);
+        self.b.ins().brif(due, now, &[], on, &[]);
+        self.b.switch_to_block(now);
+        self.check_steps();
+        self.rarely();
+        flags(self);
+        self.rarely();
+        // `check_steps` went on, so this many steps fit into the limit.
+        let length = self.exits.as_ref().expect("as above").length;
+        let limit = self.context(types::I64, field::STEP_LIMIT);
+        let last = self.b.ins().iadd_imm_s(limit, -length);
+        let next = self.b.ins().iadd_imm_s(steps, STRIP);
+        let next = self.b.ins().umin(next, last);
+        self.b.def_var(look, next);
+        self.b.ins().jump(on, &[]);
+        self.b.switch_to_block(on);
+    }
+    /// The next loop looks at everything after its first turn, because something may have raised a flag.
+    pub(super) fn look_soon(&mut self) {
+        if let Some(look) = self.look {
+            let now = self.b.ins().iconst(types::I64, 0);
+            self.b.def_var(look, now);
+        }
+    }
+    /// The block that is written now belongs to a way that is rarely taken.
+    fn rarely(&mut self) {
+        if let Some(block) = self.b.current_block() {
+            self.b.set_cold_block(block);
+        }
+    }
+
     /// The block that hands this frame over.
     pub(super) fn exit(&mut self) -> Option<ClifBlock> {
         let exits = self.exits.as_mut()?;
@@ -381,6 +450,10 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         if pending.is_empty() {
             return;
         }
+        // A call at the end of a route may have needed one before the route did.
+        let same = |a: &Pending, b: &Pending| a.block == b.block;
+        let blocks = pending.chunk_by_mut(same);
+        blocks.for_each(|exits| exits.sort_by_key(|exit| exit.at));
         let offsets = std::mem::take(&mut exits.offsets);
         let entry = self
             .program

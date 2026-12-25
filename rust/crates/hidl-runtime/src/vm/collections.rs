@@ -1,17 +1,25 @@
 use super::*;
-use crate::List;
-use hidl_compiler::mir::Element;
+use crate::{Fields, List};
+use hidl_compiler::mir::{Binary, Element};
 
-impl Vm {
-    pub(super) fn equal_structural(&self, l: &Value, r: &Value) -> Result<bool> {
-        let mut todo = vec![(l, r)];
-        let mut compared = std::collections::BTreeSet::new();
-        while let Some((a, b)) = todo.pop() {
-            self.heap.validate(a)?;
-            self.heap.validate(b)?;
-            if let (Value::Tuple(l), Value::Tuple(r)) = (a, b) {
-                let x = self.heap.list(*l)?;
-                let y = self.heap.list(*r)?;
+/// Whether two values are the same for `==`. With `contents` two lists count by their items and two maps by what stands at
+/// their keys, wherever they are. Without it they are only the same as themselves. `alike` compares what holds nothing.
+fn same(heap: &Heap, l: &Value, r: &Value, contents: bool, alike: impl Fn(&Value, &Value) -> Result<bool>) -> Result<bool> {
+    let mut todo = vec![(l, r)];
+    // What holds itself is compared once.
+    let mut compared = std::collections::BTreeSet::new();
+    // An object of a class and an entity are only the same as themselves.
+    let is_plain = |fields: &Fields| {
+        fields.shape().is_none()
+            && fields.closed().is_none()
+            && fields.variant_tag().is_none_or(|tag| tag & crate::show::CLASS_TAG == 0)
+    };
+    while let Some((a, b)) = todo.pop() {
+        heap.validate(a)?;
+        heap.validate(b)?;
+        let (x, y) = match (a, b) {
+            (Value::Tuple(l), Value::Tuple(r)) => {
+                let (x, y) = (heap.list(*l)?, heap.list(*r)?);
                 if x.len() != y.len() {
                     return Ok(false);
                 }
@@ -20,34 +28,88 @@ impl Vm {
                 }
                 continue;
             }
-            let (Value::Object(a), Value::Object(b)) = (a, b) else {
-                if self.binary(hidl_compiler::mir::Binary::Eq, a, b)? != Value::Bool(true) {
+            (Value::List(l), Value::List(r)) if contents => {
+                let (x, y) = (heap.list(*l)?, heap.list(*r)?);
+                if x.len() != y.len() {
+                    return Ok(false);
+                }
+                if l == r || !compared.insert((l.key.slot, r.key.slot)) {
+                    continue;
+                }
+                // Most lists hold numbers or texts, and those don't have to wait.
+                for (l, r) in x.iter().zip(y) {
+                    if l.reference().is_some() && r.reference().is_some() {
+                        todo.push((l, r));
+                    } else if !alike(l, r)? {
+                        return Ok(false);
+                    }
+                }
+                continue;
+            }
+            (Value::Object(l), Value::Object(r)) => (heap.object(*l)?, heap.object(*r)?),
+            (Value::Map(l), Value::Map(r)) if contents => (heap.map(*l)?, heap.map(*r)?),
+            (Value::Map(l), Value::Object(r)) if contents => (heap.map(*l)?, heap.object(*r)?),
+            (Value::Object(l), Value::Map(r)) if contents => (heap.object(*l)?, heap.map(*r)?),
+            _ => {
+                if !alike(a, b)? {
                     return Ok(false);
                 }
                 continue;
-            };
-            let x = self.heap.object(*a)?;
-            let y = self.heap.object(*b)?;
-            if x.shape().is_none() || y.shape().is_none() {
-                if a != b {
-                    return Ok(false);
-                }
-                continue;
             }
-            if !compared.insert((a.key.slot, b.key.slot)) {
-                continue;
-            }
-            if x.shape() != y.shape() || x.iter().len() != y.iter().len() {
-                return Ok(false);
-            }
-            for (k, l) in x.0.iter().rev() {
-                let Some(r) = y.get(k.as_str()) else {
-                    return Ok(false);
-                };
-                todo.push((l, r));
-            }
+        };
+        if x.shape().is_none() && a == b {
+            continue;
         }
-        Ok(true)
+        let is_same_kind = match (x.shape(), y.shape()) {
+            (Some(x), Some(y)) => x == y,
+            (None, None) => contents && is_plain(x) && is_plain(y),
+            _ => false,
+        };
+        if !is_same_kind || x.iter().len() != y.iter().len() {
+            return Ok(false);
+        }
+        let slots = a.reference().zip(b.reference());
+        if !slots.is_some_and(|((_, a), (_, b))| compared.insert((a.slot, b.slot))) {
+            continue;
+        }
+        // Mostly the keys stand in the same order. Those that don't are looked up.
+        let is_in_order = x.iter().zip(y.iter()).all(|((x, _), (y, _))| x.as_str() == y.as_str());
+        if is_in_order {
+            todo.extend(x.iter().zip(y.iter()).map(|((_, x), (_, y))| (x, y)).rev());
+            continue;
+        }
+        let at: BTreeMap<&str, &Value> = y.iter().map(|(key, value)| (key.as_str(), value)).collect();
+        for (key, l) in x.iter() {
+            let Some(&r) = at.get(key.as_str()) else {
+                return Ok(false);
+            };
+            todo.push((l, r));
+        }
+    }
+    Ok(true)
+}
+
+impl Heap {
+    /// Whether two values are the same, for the library: as `==` has it, or with `contents` as [`same`] says. Two lengths
+    /// of different units aren't the same here, since only the VM knows how large a `pt` is.
+    pub fn same(&self, l: &Value, r: &Value, contents: bool) -> std::result::Result<bool, Trap> {
+        let time = |value: &Value| match value {
+            Value::Seconds(n) => Some(n * 1000.),
+            Value::Milliseconds(n) => Some(*n),
+            _ => None,
+        };
+        let alike = |a: &Value, b: &Value| match (time(a), time(b)) {
+            (Some(a), Some(b)) => Ok(a == b),
+            _ => Ok(math::binary(Binary::Eq, a, b, 0)? == Value::Bool(true)),
+        };
+        // Comparing whether two values are equal always gives an answer, so only a handle can be wrong.
+        same(self, l, r, contents, alike).map_err(|_| Trap::StaleHandle)
+    }
+}
+
+impl Vm {
+    pub(super) fn equal_structural(&self, l: &Value, r: &Value) -> Result<bool> {
+        same(&self.heap, l, r, false, |a, b| Ok(self.binary(Binary::Eq, a, b)? == Value::Bool(true)))
     }
     /// What `item in all` says.
     pub(super) fn holds(&mut self, all: &Value, item: &Value) -> Result<bool> {
@@ -223,7 +285,9 @@ impl Vm {
     /// time, or `None` when this is not such a method.
     pub(super) fn list_method(&mut self, v: &Value, name: &str) -> Option<Result<Value>> {
         let known = match v {
-            Value::List(_) => matches!(name, "push" | "pop" | "remove"),
+            Value::List(_) => matches!(name, "push" | "pop" | "insert" | "remove" | "clear"),
+            // Something that stands at this key goes first, since `data.clear` reads it.
+            Value::Map(h) => matches!(name, "remove" | "clear") && self.heap.map(*h).is_ok_and(|fields| fields.get(name).is_none()),
             Value::Task(_) => matches!(name, "cancel" | "detach" | "deliver_after"),
             _ => false,
         };
@@ -263,10 +327,31 @@ impl Vm {
                 _ => return Err(Reason::Invalid),
             }));
         }
+        if let ("clear", []) = (name.as_str(), args) {
+            self.heap.clear(&list)?;
+            return Ok(Value::Null);
+        }
+        if let Value::Map(entries) = list {
+            return match (name.as_str(), args) {
+                ("remove", [Value::Text(key)]) => Ok(self.heap.map_remove(entries, key.as_str())?.unwrap_or(Value::Null)),
+                _ => Err(Reason::Invalid),
+            };
+        }
         let Value::List(items) = list else {
             return Err(Reason::Invalid);
         };
         match (name.as_str(), args) {
+            ("insert", [Value::Int(index), value]) => {
+                let length = self.heap.list(items)?.len();
+                let at = usize::try_from(*index).ok().filter(|&at| at <= length);
+                let at = at.ok_or(Reason::Bounds { index: *index, length })?;
+                let value = match (self.check_write(&list, value.clone()), written) {
+                    (Err(why), Some(written)) => fitting(why, written)?,
+                    (checked, _) => checked?,
+                };
+                self.heap.insert(items, at, value)?;
+                Ok(Value::Null)
+            }
             ("push", [value]) => {
                 let value = match (self.check_write(&list, value.clone()), written) {
                     (Err(why), Some(written)) => fitting(why, written)?,

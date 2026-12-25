@@ -29,6 +29,68 @@ pub(crate) const MATH: [(&str, usize); 17] = [
     ("move_toward", 3),
 ];
 
+/// The names that stand in the braces of a call such as `csv.parse(source, { headers: false })`. The library refuses any
+/// other, so the check does too. A test of hidl-std tries those that need nothing outside of the program.
+pub const OPTIONS: [(&str, &[&str]); 7] = [
+    ("csv.parse", &["headers", "delimiter", "trim"]),
+    ("csv.stringify", &["headers", "delimiter", "trim"]),
+    ("json.encode", &["pretty", "bytes", "tagged"]),
+    ("process.run", &["cwd", "env", "stdin", "timeout_ms"]),
+    ("http.request", &["method", "url", "headers", "body", "json", "timeout_ms", "follow_redirects"]),
+    ("http.response", &["status", "headers", "content_type", "body", "bytes", "json"]),
+    ("http.server_cors", &["methods", "headers", "expose_headers", "max_age", "credentials"]),
+];
+
+/// Functions and whole modules that reach out of the program, to its files, the network, the clock and so on. A game has
+/// none of them, because the same input has to give the same game. A test of hidl-std keeps them the same as there.
+pub const OUTSIDE: [&str; 30] = [
+    "archive.list_tar",
+    "archive.list_tar_gz",
+    "archive.list_zip",
+    "archive.read_zip_entry",
+    "archive.read_zip_text",
+    "archive.tar_dir",
+    "archive.tar_gz_dir",
+    "archive.untar",
+    "archive.untar_gz",
+    "archive.unzip",
+    "archive.zip_dir",
+    "crypto.random_bytes",
+    "crypto.random_float",
+    "crypto.random_int",
+    "crypto.uuid_v4",
+    "env",
+    "ffi",
+    "fs",
+    "hor.load",
+    "hor.save",
+    "hor.try_load",
+    "http",
+    "json.read_file",
+    "json.write_file",
+    "net",
+    "path.absolute",
+    "process",
+    "time",
+    "ui",
+    "ws",
+];
+
+/// Whether a function, named without `core.`, reaches out of the program.
+pub fn is_outside(path: &str) -> bool {
+    let module = path.split_once('.').map_or(path, |(module, _)| module);
+    OUTSIDE.contains(&path) || OUTSIDE.contains(&module)
+}
+
+/// What somebody who looks for this in a game wants instead.
+fn in_a_game(path: &str) -> &'static str {
+    match path.split_once('.') {
+        Some(("time", _)) => ". `await 2s` waits, and `on fixed_tick(dt)` counts time with `dt`",
+        Some(("crypto", _)) => ". Use `random.int(1, 6)` or `random.float(0, 1)`",
+        _ => "",
+    }
+}
+
 fn names() -> impl Iterator<Item = &'static str> {
     FUNCTIONS.lines().filter_map(|line| Some(line.split_once('(')?.0))
 }
@@ -139,12 +201,11 @@ impl Reached {
     }
 }
 
-/// Calls into the library that nothing in it answers.
-pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<Diagnostic> {
+/// Calls into the library that nothing in it answers. `references` are those of this file.
+pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference], game: bool) -> Vec<Diagnostic> {
     // What a name or a path stands for, "" for `core` itself.
     let mut paths = BTreeMap::new();
-    // Those of the file that was read last stand at the end.
-    for reference in references.iter().rev().take_while(|r| r.site.file == file) {
+    for reference in references.iter().rev() {
         if let Access::Builtin(name) = reference.access {
             match name {
                 "core" | "std" => paths.insert(reference.node, String::new()),
@@ -155,8 +216,7 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
     }
     let mut found = vec![];
     // A type is no function either.
-    let builtins = references.iter().rev().take_while(|r| r.site.file == file);
-    let types = builtins.filter_map(|r| match r.access {
+    let types = references.iter().rev().filter_map(|r| match r.access {
         Access::Builtin(name @ ("int" | "f32" | "f64" | "float" | "text" | "bool")) => Some((r.node, name)),
         _ => None,
     });
@@ -188,6 +248,9 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
         if below.contains(name) {
             if !names().any(|line| line == path) {
                 paths.insert(id, path);
+            } else if game && is_outside(&path) {
+                let message = format!("A game has no `{path}`, only programs and tests have it{}", in_a_game(&path));
+                found.push(Site { file, span: node.span }.error("R001", message));
             }
             continue;
         }

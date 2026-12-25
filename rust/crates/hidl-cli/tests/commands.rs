@@ -1,4 +1,4 @@
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 fn cmd(dir: &str, args: &[&str], expected: i32) -> (String, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_hidl"))
@@ -67,9 +67,9 @@ fn a_project_begins_with_any_main() {
     let wrong = run("let a = 1;\nfunc main(count: int) { print(count); }");
     let nothing = run("func other() {}");
     std::fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(plain, (Some(0), "here\n".into()));
+    assert_eq!(plain, (Some(0), "here".into()));
     assert_eq!(number.0, Some(3), "{}", number.1);
-    assert_eq!(words, (Some(0), "0\n".into()));
+    assert_eq!(words, (Some(0), "0".into()));
     assert_eq!(wrong.0, Some(1));
     assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);
     assert_eq!(nothing.0, Some(1));
@@ -80,7 +80,7 @@ fn a_project_begins_with_any_main() {
 fn a_game_is_debugged_in_the_player() {
     let folder = std::env::temp_dir().join(format!("hidl-debug-game-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("scripts")).unwrap();
-    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
     std::fs::write(folder.join("scripts/Hop.hor"), "behaviour Hop() {}\n").unwrap();
     std::fs::write(folder.join("scripts/Tool.hor"), "func main() { println(1); }\n").unwrap();
     let debug = |path: &str| {
@@ -207,8 +207,8 @@ fn a_project_perf_report_lints_every_module() {
 
 #[test]
 fn for_walks_a_frozen_list_on_the_caller_and_on_a_worker() {
-    for mode in ["--vm", "--aot"] {
-        cmd(".", &["run", "scripts/frozen.hor", mode], 36);
+    for how in [&["--code", "interpreted"][..], &["--aot"]] {
+        cmd(".", &[&["run", "scripts/frozen.hor"], how].concat(), 36);
     }
 }
 
@@ -239,4 +239,155 @@ func main(): int {
             && err.ends_with("mill.hor:2: Division by zero: 10 / 0\n"),
         "{err}"
     );
+}
+
+/// What the command line says about types counts more than what the project says, and in the whole folder.
+#[test]
+fn the_typing_of_a_check_counts_for_a_project_as_for_a_file() {
+    let root = std::env::temp_dir().join(format!("hidl-typing-{}", std::process::id()));
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    let project = |typing: &str| {
+        let text = format!("project {{\n    name: \"Types\",\n    namespace: Types,\n    version: 0.1.0,\n{typing}}}\n");
+        fs::write(root.join("project.hor"), text).unwrap();
+    };
+    let dir = root.to_str().unwrap();
+    let file = "func add(): int {\n    let xs = [1, 2];\n    xs.push(0.5);\n    xs.length\n}\nfunc main() {\n    println(add());\n}\n";
+    fs::write(root.join("scripts/Add.hor"), file).unwrap();
+    let refused = |args: &[&str]| {
+        let (out, err) = cmd(dir, args, 1);
+        let said = out + &err;
+        assert!(said.contains("Add.hor:3:13: error[T009]"), "{args:?} {said}");
+    };
+    project("");
+    refused(&["check", "."]);
+    refused(&["check", "scripts/Add.hor"]);
+    refused(&["check", "--typing", "strict", "."]);
+    refused(&["build", "--emit-mir", "."]);
+    cmd(dir, &["check", "--typing", "loose", "."], 0);
+    project("    typing: loose,\n");
+    cmd(dir, &["check", "."], 0);
+    for args in [&["check", "--typing", "checked", "."][..], &["check", "--strict", "."], &["build", "--emit-mir", "--typing", "checked", "."]] {
+        refused(args);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+/// `run` and `build` are for the work on the project itself, so one that uses it doesn't get them.
+#[test]
+fn a_dependency_has_its_options_without_its_run() {
+    let folder = std::env::temp_dir().join(format!("hidl-options-{}", std::process::id()));
+    let files = [
+        ("tool/project.hor", "project { name: \"tool\", namespace: Tool, version: 1.0.0, entry: Tool.main, dependencies: { lib: 1.0.0 } }\n"),
+        ("tool/a.hor", "namespace Tool;\nfunc main() {}\n"),
+        (
+            "lib/project.hor",
+            "project { name: \"lib\", namespace: Lib, version: 1.0.0, entry: Lib.Items.main, options: { trace: false }, run: { options: { trace: true } }, build: { options: { trace: true } } }\n",
+        ),
+        ("lib/items.hor", "namespace Lib.Items;\n@if(config.trace) func told(): text => 1;\nfunc main() {}\n"),
+    ];
+    for (path, text) in files {
+        let path = folder.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let ask = |how: &[&str], roots: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let done = command.args(how).args(roots.iter().map(|root| folder.join(root))).output().unwrap();
+        (done.status.code(), String::from_utf8(done.stderr).unwrap())
+    };
+    // One of them reads `run`, the other `build`.
+    let said = [&["check"][..], &["build", "--emit-mir"]].map(|how| (ask(how, &["lib"]), ask(how, &["tool", "lib"])));
+    fs::remove_dir_all(&folder).unwrap();
+    for (alone, used) in said {
+        assert!(alone.0 == Some(1) && alone.1.contains("T010"), "{alone:?}");
+        assert_eq!(used.0, Some(0), "{}", used.1);
+    }
+}
+/// A game with scenes reads its options from `project.hor`, and what is said can be written there as it is.
+#[test]
+fn an_option_for_a_game_is_told_as_the_project_writes_it() {
+    let folder = std::env::temp_dir().join(format!("hidl-option-game-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    let said = ["title=Hello", "level=2", "cheats"].map(|define| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        command.args(["run", "-D", define]).arg(&folder).env("PATH", "");
+        String::from_utf8(command.output().unwrap().stderr).unwrap()
+    });
+    fs::remove_dir_all(&folder).unwrap();
+    for (said, written) in said.iter().zip(["{ title: \"Hello\" }", "{ level: 2 }", "{ cheats: true }"]) {
+        assert!(said.contains(written), "{said}");
+    }
+}
+/// The project that is started says how much its scripts say about their types, and all commands ask it. One that it uses
+/// has no say in it.
+#[test]
+fn a_dependency_has_no_say_in_the_typing() {
+    let folder = std::env::temp_dir().join(format!("hidl-typing-of-two-{}", std::process::id()));
+    let script = "namespace Tool;\nfunc main() {\n    let xs = [1, 2];\n    xs.push(0.5);\n    println(xs.length);\n}\n";
+    let write = |path: &str, text: &str| {
+        fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+        fs::write(folder.join(path), text).unwrap();
+    };
+    write("tool/a.hor", script);
+    write("lib/items.hor", "namespace Lib;\npublic let size = 2;\n");
+    let mut said = vec![];
+    for (own, other, is_right) in [("typing: loose,", "typing: checked,", true), ("", "typing: loose,", false)] {
+        write("tool/project.hor", &format!("project {{ name: \"tool\", namespace: Tool, version: 1.0.0, {own} entry: Tool.main, dependencies: {{ lib: 1.0.0 }} }}\n"));
+        write("lib/project.hor", &format!("project {{ name: \"lib\", namespace: Lib, version: 1.0.0, {other} }}\n"));
+        for how in [&["check"][..], &["run"], &["run", "--code", "interpreted"], &["build", "--emit-mir"]] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+            let done = command.args(how).args([folder.join("tool"), folder.join("lib")]).output().unwrap();
+            let text = String::from_utf8(done.stderr).unwrap() + &String::from_utf8(done.stdout).unwrap();
+            said.push((how, is_right, done.status.success(), text));
+        }
+    }
+    fs::remove_dir_all(&folder).unwrap();
+    for (how, is_right, went, text) in said {
+        assert!(went == is_right && (went || text.contains("T009")), "{how:?} {is_right} {text}");
+    }
+}
+/// A program is read again when it starts, and then with the typing that it was built with.
+#[test]
+fn a_program_keeps_its_typing() {
+    let folder = std::env::temp_dir().join(format!("hidl-typing-of-program-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("project.hor"), "project { name: \"tool\", namespace: Tool, version: 1.0.0, typing: loose, entry: Tool.main }\n").unwrap();
+    fs::write(folder.join("a.hor"), "namespace Tool;\nfunc main() {\n    let xs = [1, 2];\n    xs.push(0.5);\n    println(xs.length);\n}\n").unwrap();
+    let program = folder.join(format!("made{}", std::env::consts::EXE_SUFFIX));
+    // A program for looking into has its scripts in it.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+    let built = command.args(["build", "--debug", "-o"]).args([&program, &folder]).output().unwrap();
+    let ran = built.status.success().then(|| Command::new(&program).output().unwrap());
+    fs::remove_dir_all(&folder).unwrap();
+    let ran = ran.unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&built.stderr)));
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "3", "{}", String::from_utf8_lossy(&ran.stderr));
+}
+/// Only the program that is built from it is called after a project.
+#[test]
+fn a_project_without_a_name_is_checked_and_started() {
+    let folder = std::env::temp_dir().join(format!("hidl-unnamed-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ask = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let done = command.args(args).arg(&folder).env("PATH", "").output().unwrap();
+        (done.status.code(), String::from_utf8(done.stdout).unwrap() + &String::from_utf8(done.stderr).unwrap())
+    };
+    fs::write(folder.join("project.hor"), "project { entry: Tool.main }\n").unwrap();
+    fs::write(folder.join("a.hor"), "namespace Tool;\nfunc main() {\n    println(\"here\");\n}\n").unwrap();
+    let (checked, ran, built) = (ask(&["check"]), ask(&["run"]), ask(&["build"]));
+    // The player starts a game, and there is none in an empty folder.
+    fs::write(folder.join("project.hor"), "project { entry_scene: \"Main\" }\n").unwrap();
+    let game = ask(&["run"]);
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(checked.0, Some(0), "{}", checked.1);
+    assert_eq!(ran, (Some(0), "here\n".to_owned()));
+    assert!(built.0 == Some(1) && built.1.contains("which has none"), "{}", built.1);
+    assert!(!game.1.contains("R001"), "{}", game.1);
+}
+#[test]
+fn a_run_asks_the_project_for_the_typing() {
+    for args in [&["run", "--strict", "main.hor"][..], &["run", "--typing", "loose", "main.hor"]] {
+        let (out, err) = cmd(ROOT, args, 1);
+        assert!((out + &err).contains(&format!("`hidl run` has no option '{}' here", args[1])));
+    }
 }

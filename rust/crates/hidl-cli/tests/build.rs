@@ -14,7 +14,7 @@ fn a_release_build_keeps_a_debug_of_the_project() {
     ] {
         fs::write(folder.join(file), text).unwrap();
     }
-    let build = ["build", "--emit-mir", "--profile", "release"];
+    let build = ["build", "--emit-mir"];
     let out = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&folder).args(build).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let module = mir::parse(&String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")).unwrap();
@@ -65,8 +65,9 @@ func main(args:list<text>):int=>10+LEVEL;"#;
         let trace_is = format!("trace={trace}");
         let level_is = format!("level={level}");
         let options = ["-D", &trace_is, "-D", &level_is];
-        let build = ["build", "--emit-mir", "--target", os, "--profile", profile];
-        let text = run(&[&build[..], &options].concat(), 0);
+        let build = ["build", "--emit-mir", "--target", os];
+        let made_for: &[&str] = if profile == "debug" { &["--debug"] } else { &[] };
+        let text = run(&[&build[..], made_for, &options].concat(), 0);
         let module = mir::parse(&text.replace("\r\n", "\n")).unwrap();
         mir::verify(&module).unwrap();
         let has = |name: &str| module.functions.values().any(|f| f.name == name);
@@ -85,6 +86,24 @@ func main(args:list<text>):int=>10+LEVEL;"#;
             .is_empty()
     );
     assert!(run(&["build", "-D", "trace=1"], 1).contains("C005 expected bool"));
+
+    // Each of the two blocks counts for its own command, and the command line for more than both.
+    let own = project.replace("name:\"arena\"", "name:\"arena\",run:{options:{level:2}},build:{debug:true,options:{trace:true}}");
+    fs::write(folder.join("project.hor"), own).unwrap();
+    run(&["run"], 12);
+    run(&["run", "--code", "interpreted"], 12);
+    run(&["run", "-D", "level=0"], 11);
+    let has = |args: &[&str], name: &str| {
+        let text = run(&[&["build", "--emit-mir"], args].concat(), 0);
+        let module = mir::parse(&text.replace("\r\n", "\n")).unwrap();
+        module.functions.values().any(|f| f.name == name)
+    };
+    assert!(has(&[], "trace") && has(&[], "debug_only"));
+    assert!(!has(&["--debug=false"], "debug_only"));
+    assert!(!has(&["-D", "trace=false"], "trace"));
+    assert!(run(&["build", "--debug=no"], 1).contains("`--debug` is true or false"));
+    assert!(run(&["run", "--code", "vm"], 1).contains("`--code` is machine or interpreted"));
+    fs::write(folder.join("project.hor"), project).unwrap();
     assert!(run(&["build", "-D", "trace=true", "-D", "trace=false"], 1).contains("C005 repeated"));
     assert!(run(&["build", "-D", "typo=false"], 1).contains("unknown option"));
 

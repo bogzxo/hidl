@@ -21,6 +21,8 @@ pub struct Path {
     pub reads: Vec<Inst>,
     pub act: Option<Inst>,
     pub check: Option<Inst>,
+    /// Whether nothing reads what it gives.
+    pub idle: bool,
     /// Those in between that only pass the value on.
     pub passed: Vec<Inst>,
 }
@@ -221,6 +223,7 @@ pub fn find(
             let all = path.reads.iter().chain(&path.passed);
             let all = all.chain(&path.act).chain(&path.check);
             out.within.extend(all.copied().filter(|&i| i != last));
+            path.idle = finder.uses[f.insts[last].result.0 as usize] == 0;
             out.paths.insert(last, path);
         }
     }
@@ -237,11 +240,12 @@ pub fn find(
     out
 }
 
-/// `map[text]`, with a text the script spells out or one without a type.
+/// `map[text]`, with a text the script spells out or one without a type, and
+/// `list[number]`.
 fn indexed(plan: &FnPlan, inst: &InstData) -> bool {
     let kind = |i: usize| &plan.kinds[inst.args[i].0 as usize];
     matches!(kind(0), Kind::Val(Ty::Any, _))
-        && matches!(kind(1), Kind::Text(_) | Kind::Val(Ty::Any, _))
+        && matches!(kind(1), Kind::Text(_) | Kind::Val(Ty::Any, _) | Kind::Val(Ty::Int, false))
 }
 fn acts(plan: &FnPlan, inst: &InstData) -> bool {
     match inst.op {

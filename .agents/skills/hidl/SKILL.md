@@ -103,6 +103,40 @@ Ann 30 Bob 25 false
 [30, 20]
 ```
 
+Classes build on others, and a function can take any type:
+
+```hor run
+interface Hurts { func hurt(amount: int): bool; }       // a type for every class that has these
+open class Thing(name: text) {                          // `open`, so that others can build on it
+public:
+    label: text => name;
+    open func about(): text => $"{name}, a thing";      // `open`, so that they can replace it
+}
+class Crate(name: text, hp: int): Thing(name), Hurts {
+    var left = hp;
+public:
+    func hurt(amount: int): bool { left -= amount; left <= 0 }
+    override func about(): text => $"{base.about()} with {left} left";
+}
+extend Thing { func shout(): text => $"{this.label}!"; }    // adds to a class from outside of it
+func first<T>(items: list<T>, or: T): T => items.length > 0 ? items[0] : or;
+
+func main() {
+    let things: list<Thing> = [Crate("Box", hp: 3), Thing("Rock")];
+    for thing in things {
+        println(thing.about());
+        if thing is Crate { println(thing.hurt(amount: 5)); }   // it is a Crate in here
+    }
+    println(first(things, or: Thing("Nothing")).shout());
+}
+```
+```text
+Box, a thing with 3 left
+true
+Rock, a thing
+Box!
+```
+
 ## What is easily written wrong
 
 - Data in braces has colons and commas, code has semicolons. Nothing is inserted for you.
@@ -122,8 +156,10 @@ Ann 30 Bob 25 false
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
 - A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.at.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
-  list itself has `push`, `pop`, `length`, `xs[1..3]`, `xs[^1]`, and with a function `filter`, `map`, `find` (or `null`),
-  `any`, `all` and `sort_by(item => item.price)`. A text has `length`.
+  list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `length`, `xs[1..3]`, `xs[^1]`, and with a
+  function `filter`, `map`, `any`, `all`, `sort_by(item => item.price)`, and `find`, `min_by`, `max_by` (or `null`). A map
+  has `length`, `remove(key)` and `clear`. A text has `length`. Lists and maps are only equal to themselves, so
+  `xs == [1, 2]` is an error, and `core.list.equal(xs, [1, 2])` compares the items.
 - `core.text.fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
 - Members of a class are private above `public:`. `static func make(): Hero` belongs to the class, `Hero.make()`.
 - `read_line()` waits for a line somebody types into the terminal and gives it as a `text?`, `null` at the end. Print the
@@ -227,7 +263,8 @@ The best is Dune.
 - `main` gets the words of the command line and gives the number the program ends with.
 - `hidl build shelf -o shelf` makes one file of it that runs without HIDL.
 - `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What it lacks can be
-  a [plugin in Rust](references/plugins.md).
+  a [plugin in Rust](references/plugins.md). A game has no `fs`, `http`, `process`, `env` and `time`, because the same
+  input has to give the same game.
 
 ## A game
 

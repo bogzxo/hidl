@@ -1,4 +1,4 @@
-use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*};
+use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*, types::TypingMode};
 const APP: &str =
     r#"project { name: "game", namespace: Game, version: 1.0.0, dependencies: { lib: 1.2.3 } }"#;
 const LIB: &str = r#"project { name: "lib", namespace: Core, version: 1.2.3 }"#;
@@ -26,6 +26,100 @@ fn codes(r: &Resolution<'_>) -> Vec<&'static str> {
     r.errors.iter().map(|e| e.code).collect()
 }
 
+/// A project with these fields behind the ones that every project has.
+fn with(fields: &str) -> String {
+    format!("project {{ name: \"a\", namespace: A, version: 1.0.0, {fields} }}")
+}
+
+#[test]
+fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
+    let read = |fields: &str| parse_manifest(file("project.hor", &with(fields))).map_err(|e| (e.code, e.message));
+    let usual = read("").unwrap();
+    assert_eq!((usual.run.history.as_secs(), usual.build.history.as_secs()), (30, 0));
+    assert_eq!((usual.run.debug, usual.build.debug, usual.run.states, usual.build.states), (true, false, true, false));
+    assert_eq!((usual.run.history_memory, usual.run.code), (256, Code::Machine));
+
+    let own = read(
+        "options: { cheats: false, level: 1, speed: 2.0, name: \"x\" },
+        run: { history: 1500ms, history_memory: 64, code: interpreted, options: { cheats: true, speed: 3, name: \"y z\" } },
+        build: { debug: true, deny_warnings: true, states: true, history: 5s }",
+    );
+    let own = own.unwrap();
+    assert_eq!((own.run.history.as_millis(), own.run.history_memory, own.run.code), (1500, 64, Code::Interpreted));
+    assert_eq!(own.run.options, ["cheats=true", "name=y z", "speed=3"]);
+    assert_eq!(own.settings(Purpose::Build).code, Code::Machine);
+    assert!(own.build.debug && own.build.deny_warnings && own.build.states && own.build.options.is_empty());
+
+    for (fields, said) in [
+        ("run: { history: 30 }", "`history` is a time, such as `30s`"),
+        ("run: { history: -5s }", "`history` is a time, such as `30s`"),
+        ("run: { history: 20000s }", "`history` is at most 600s"),
+        ("run: { history_memory: 0 }", "`history_memory` is a number of megabytes from 1 to 65536, such as 256"),
+        ("run: { debug: true }", "`debug` belongs in `build`. A project that is run from here always has it"),
+        ("run: { deny_warnings: true }", "`deny_warnings` belongs in `build`. Warnings keep nobody from running it"),
+        ("run: { code: vm }", "`code` is machine or interpreted, and not 'vm'"),
+        ("build: { debug: yes }", "`debug` is true or false, and not 'yes'"),
+        ("build: true", "`build` has fields in braces, such as `build: { debug: true }`"),
+        ("options: { cheats: false }, run: { options: { cheets: true } }", "The project has no option 'cheets'. Did you mean 'cheats'?"),
+        ("options: { cheats: false }, run: { options: { cheats: 1 } }", "The option 'cheats' is of type bool, and '1' isn't"),
+        ("run: { options: { cheats: true } }", "The project has no option 'cheats'"),
+    ] {
+        assert_eq!(read(fields).unwrap_err(), ("C005", said.to_owned()), "{fields}");
+    }
+}
+
+#[test]
+fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map_err(|e| (e.code, source[e.start..e.end].to_owned(), e.message));
+    let said = |name: &str, message: &str| (UNKNOWN_FIELD, name.to_owned(), message.to_owned());
+    let one = with("run: { histroy: 30s }");
+    assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
+    assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
+
+    let twice = with("entry: A.main, entyr: A.other");
+    assert_eq!(read(&twice).unwrap_err(), said("entyr", "A project has no field 'entyr'"));
+    assert_eq!(unknown_fields(file("project.hor", &twice))[0].near, None);
+
+    let several = with("workers: 4, tick_rate: 1.2.3, run: { history: 10s, debug: true, sped: 3 }, \"a b\": [1 + 2]");
+    assert_eq!(read(&several).unwrap_err(), said("workers", "A project has no fields 'workers', 'tick_rate' and 'a b'"));
+    let unknown = unknown_fields(file("project.hor", &several));
+    let paths: Vec<_> = unknown.iter().map(|one| one.path.join(".")).collect();
+    assert_eq!(paths, ["workers", "tick_rate", "run.sped", "a b"]);
+    assert!(blocks(file("project.hor", &several)).is_ok());
+    let mut source = several.clone();
+    for one in &unknown {
+        let path: Vec<_> = one.path.iter().map(String::as_str).collect();
+        source = hidl_syntax::data::without_project_entry(&source, &path).unwrap();
+    }
+    assert_eq!(source, with("run: { history: 10s, debug: true }"));
+    assert!(unknown_fields(file("project.hor", "project { a: }")).is_empty());
+}
+
+#[test]
+fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
+    let source = with(
+        "options: {
+            /// Coins for free.
+            cheats: false, level: 1 },
+        run: { history: 30, states: false, options: { cheats: true, level: \"x\" } }",
+    );
+    let ([run, build], options) = blocks(file("project.hor", &source)).unwrap();
+    assert_eq!((run.settings.states, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
+    let written: Vec<_> = run.written.keys().map(String::as_str).collect();
+    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "states"]);
+    let wrong: Vec<_> = run.wrong.iter().map(|(field, wrong)| (field.as_str(), &source[wrong.start..wrong.end])).collect();
+    assert_eq!(wrong, [("history", "30"), ("options.level", "\"x\"")]);
+    assert_eq!(run.wrong[0].1.message, "`history` is a time, such as `30s`");
+    assert_eq!(build, Block { settings: Settings::usual(Purpose::Build), written: Default::default(), wrong: vec![] });
+    let options: Vec<_> = options.iter().map(|(name, option)| (name.as_str(), option.default.ty(), option.doc.as_str())).collect();
+    assert_eq!(options, [("cheats", "bool", "Coins for free."), ("level", "int", "")]);
+
+    // Neither a project without a name nor a wrong block keeps the rest from being shown.
+    let ([run, _], _) = blocks(file("project.hor", "project { run: true }")).unwrap();
+    assert_eq!((run.settings, run.wrong[0].0.as_str()), (Settings::usual(Purpose::Run), ""));
+    assert!(blocks(file("project.hor", "project { run: }")).is_err() && blocks(file("project.hor", "let a = 1;")).is_err());
+}
+
 #[test]
 fn static_manifest() {
     let m = parse_manifest(file(
@@ -38,8 +132,8 @@ fn static_manifest() {
         ("arena", "Arena", [0, 4, 0])
     );
     assert_eq!(m.dependencies["hidl_std"], [1, 0, 0]);
+    assert!(["name", "namespace", "version"].iter().all(|what| m.missing(what).is_none()));
     for source in [
-        r#"project {name: "bad", namespace: Bad}"#,
         r#"project {name: "bad", name: "ok", namespace: Bad, version: 1.0.0}"#,
         r#"project {name: get(), namespace: Bad, version: 1.0.0}"#,
         r#"project {name: "../bad", namespace: Bad, version: 1.0.0}"#,
@@ -50,6 +144,38 @@ fn static_manifest() {
             "{source}"
         );
     }
+}
+/// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
+#[test]
+fn a_project_need_not_say_what_it_is_called() {
+    let read = |source: &str| parse_manifest(file("project.hor", source));
+    let m = read("project { typing: strict }").unwrap();
+    assert_eq!((&*m.name, &*m.namespace, m.version, m.typing), ("", "", [0, 0, 0], Some(TypingMode::Strict)));
+    for what in ["name", "namespace", "version"] {
+        let said = m.missing(what).unwrap();
+        assert_eq!((said.start, said.end), (0, 7));
+        assert!(said.message.starts_with(&format!("The project has no {what}. Write `{what}: ")), "{}", said.message);
+    }
+    let half = read("project { name: \"Shop\", version: 0.0.0 }").unwrap();
+    assert_eq!(["name", "namespace", "version"].map(|what| half.missing(what).is_some()), [false, true, false]);
+    for wrong in ["project { name: 3 }", "project { namespace: \"Shop\" }", "project { version: 1.0 }"] {
+        assert!(read(wrong).is_err(), "{wrong}");
+    }
+    // Its scripts see those of a project it uses, and each other where they say a namespace.
+    let game = "project { dependencies: { lib: 1.2.3 } }";
+    let files = [
+        file("main.hor", "namespace Game;\nusing Core;\nfunc main(): int => answer() + more();"),
+        file("more.hor", "namespace Game;\nfunc more(): int => 1;"),
+        file("alone.hor", "func own(): int => 2;"),
+    ];
+    let library = [file("lib.hor", "namespace Core;\npublic func answer(): int => 41;")];
+    let packages = [package("a/project.hor", game, &files), package("b/project.hor", LIB, &library)];
+    let res = resolve_packages(&packages).unwrap();
+    assert!(res.errors.is_empty(), "{:?}", res.errors);
+    assert!(compile_resolved(&res, Profile::Debug).is_ok());
+    // Only one can go without, or nobody could tell them apart.
+    let errors = resolve_packages(&[package("a", "project { }", &[]), package("b", "project { }", &[])]).err().unwrap();
+    assert!(errors.len() == 1 && errors[0].path == "b" && errors[0].message.contains("has no name"), "{errors:?}");
 }
 #[test]
 fn package_graph() {
@@ -73,6 +199,31 @@ fn package_graph() {
         codes(&pair(&[file("a/x.hor", ""), file("a/./x.hor", "")], &[])),
         ["R003"]
     );
+}
+
+/// Without a namespace of its own a project may take any, but none that belongs to another one.
+#[test]
+fn a_project_without_a_namespace_stays_out_of_those_of_others() {
+    let app = r#"project { name: "app", version: 1.0.0, dependencies: { lib: 1.2.3 } }"#;
+    let lib = [file("lib.hor", "namespace Core;\npublic let most = 3;"), file("more.hor", "namespace Core.More;\nusing Core;\nlet x = most;")];
+    let linked = |space: &str| {
+        let text = format!("namespace {space};\npublic let own = 1;").leak();
+        let app_scripts = [file("main.hor", text)];
+        let packages = [package("a/project.hor", app, &app_scripts), package("b/project.hor", LIB, &lib)];
+        let r = resolve_packages(&packages).unwrap();
+        r.errors.iter().map(|e| (e.code, r.files[e.site.file].path.clone(), e.message.clone())).collect::<Vec<_>>()
+    };
+    for space in ["Core", "Core.More", "Core.Mine"] {
+        assert_eq!(linked(space), [("R003", "app/main.hor".into(), "Namespace overlaps package 'lib'".into())], "{space}");
+    }
+    assert_eq!(linked("Corelike"), []);
+    // Of two that say nothing the first one has it.
+    let other = r#"project { name: "other", version: 1.0.0 }"#;
+    let scripts = [file("main.hor", "namespace Tools;\nlet a = 1;")];
+    let packages = [package("a/project.hor", r#"project { name: "app" }"#, &scripts), package("b/project.hor", other, &scripts)];
+    let r = resolve_packages(&packages).unwrap();
+    assert_eq!(codes(&r), ["R003"], "{:?}", r.errors);
+    assert_eq!(r.files[r.errors[0].site.file].path, "other/main.hor");
 }
 
 #[test]

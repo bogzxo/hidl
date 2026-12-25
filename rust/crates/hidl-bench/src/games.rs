@@ -1,11 +1,11 @@
-//! Five workloads as games have them: many small objects, lists that grow and
+//! Workloads as games have them: many small objects, lists that grow and
 //! shrink, decisions, methods and lookups. Each stands beside the Rust one
 //! would write for the same, and both have to come to the same number.
 use super::*;
 
 /// Measures `run(n)` of a script and its twin in Rust, plain and with the NaNs
 /// of HIDL.
-fn game(
+pub(super) fn game(
     name: &'static str,
     cfg: &BenchConfig,
     source: &str,
@@ -39,16 +39,16 @@ fn game(
     )
 }
 
-enum Score {
+pub(super) enum Score {
     Int(i64),
     Float(f32),
 }
-fn plain(x: f32) -> f32 {
+pub(super) fn plain(x: f32) -> f32 {
     x
 }
 
 /// The numbers every script and twin here draws from.
-fn next(seed: i64) -> i64 {
+pub(super) fn next(seed: i64) -> i64 {
     (seed * 1_103_515_245 + 12_345) % 2_147_483_648
 }
 
@@ -146,6 +146,144 @@ pub fn bench_particles(cfg: &BenchConfig) -> PairedComparison {
         |n| twin(n, plain),
         |n| twin(n, canonical_f32),
     )
+}
+
+/// Suite (e): `game_bodies`, five bodies that pull at each other, vectors and
+/// no whole numbers.
+pub fn bench_bodies(cfg: &BenchConfig) -> PairedComparison {
+    const SRC: &str = r#"
+        class Body(position: vec3, velocity: vec3, mass: float) {
+        public:
+            var pos: vec3 = position;
+            var vel: vec3 = velocity;
+            let m: float = mass;
+        }
+        func step(bodies: list<Body>, dt: float) {
+            for i in 0..bodies.length {
+                for j in i + 1..bodies.length {
+                    let a = bodies[i];
+                    let b = bodies[j];
+                    let d = a.pos - b.pos;
+                    let dist2 = dot(d, d) + 0.01;
+                    let mag = dt / (dist2 * sqrt(dist2));
+                    a.vel -= d * b.m * mag;
+                    b.vel += d * a.m * mag;
+                }
+            }
+            for body in bodies { body.pos += body.vel * dt; }
+        }
+        func run(ticks: int): f32 {
+            var bodies: list<Body> = [];
+            for i in 0..5 {
+                bodies.push(Body(vec3(i, i * 2, 0), vec3(0, 0, 1), 1.0 + i));
+            }
+            for i in 0..ticks { step(bodies, 0.001); }
+            let first = bodies[0].pos;
+            first.x + first.y + first.z
+        }
+    "#;
+    struct Body {
+        pos: [f32; 3],
+        vel: [f32; 3],
+        m: f32,
+    }
+    fn twin(ticks: i64, c: impl Fn(f32) -> f32) -> Score {
+        let dt = 0.001f32;
+        let mut all: Vec<Box<Body>> = (0..5)
+            .map(|i| i as f32)
+            .map(|i| Box::new(Body { pos: [i, i * 2.0, 0.0], vel: [0.0, 0.0, 1.0], m: 1.0 + i }))
+            .collect();
+        for _ in 0..ticks {
+            for i in 0..all.len() {
+                for j in i + 1..all.len() {
+                    let (left, right) = all.split_at_mut(j);
+                    let (a, b) = (&mut left[i], &mut right[0]);
+                    let d = [0, 1, 2].map(|k| c(a.pos[k] - b.pos[k]));
+                    let dist2 = c(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 0.01);
+                    let mag = c(dt / (dist2 * dist2.sqrt()));
+                    a.vel = [0, 1, 2].map(|k| c(a.vel[k] - d[k] * b.m * mag));
+                    b.vel = [0, 1, 2].map(|k| c(b.vel[k] + d[k] * a.m * mag));
+                }
+            }
+            for body in &mut all {
+                body.pos = [0, 1, 2].map(|k| c(body.pos[k] + body.vel[k] * dt));
+            }
+        }
+        let [x, y, z] = all[0].pos;
+        Score::Float(c(x + y + z))
+    }
+    game(
+        "game_bodies",
+        cfg,
+        SRC,
+        |n| twin(n, plain),
+        |n| twin(n, canonical_f32),
+    )
+}
+
+/// Suite (e): `game_party`, lists the compiler has no type for: units of
+/// several classes in one list, walked by number, and a plain list of numbers.
+pub fn bench_party(cfg: &BenchConfig) -> PairedComparison {
+    const SRC: &str = r#"
+        open class Unit(health: int) {
+            var hp: int = health;
+            var hits: int = 0;
+        }
+        class Healer(health: int): Unit(health) { var mana: int = 5; }
+        func weakest(units: list<Unit>): int {
+            var best: int = 0;
+            var least: int = 1000000;
+            for i in 0..units.length {
+                let hp: int = units[i].hp;
+                if (hp < least) { least = hp; best = i; }
+            }
+            best
+        }
+        func run(ticks: int): int {
+            var units: list<Unit> = [];
+            let damage = [3, 5, 2, 7];
+            for i in 0..32 {
+                if (i % 4 == 0) { units.push(Healer(100 + i)); } else { units.push(Unit(90 + i * 3)); }
+            }
+            for tick in 0..ticks {
+                let unit = units[weakest(units)];
+                unit.hp += 40;
+                for i in 0..units.length {
+                    let by: int = damage[(i + tick) % 4];
+                    units[i].hp -= by;
+                    units[i].hits += 1;
+                }
+            }
+            var sum: int = 0;
+            for unit in units { sum = sum * 3 + unit.hp + unit.hits; }
+            sum
+        }
+    "#;
+    struct Unit {
+        hp: i64,
+        hits: i64,
+    }
+    fn twin(ticks: i64) -> Score {
+        let hp = |i: i64| if i % 4 == 0 { 100 + i } else { 90 + i * 3 };
+        let mut units: Vec<Box<Unit>> = (0..32).map(|i| Box::new(Unit { hp: hp(i), hits: 0 })).collect();
+        let damage = black_box(vec![3, 5, 2, 7]);
+        for tick in 0..ticks {
+            let (mut best, mut least) = (0, 1_000_000);
+            for (i, unit) in units.iter().enumerate() {
+                if unit.hp < least {
+                    (least, best) = (unit.hp, i);
+                }
+            }
+            units[best].hp += 40;
+            for (i, unit) in units.iter_mut().enumerate() {
+                unit.hp -= damage[(i + tick as usize) % 4];
+                unit.hits += 1;
+            }
+        }
+        // The script would stop at an overflow, which 32 units do not reach.
+        Score::Int(units.iter().fold(0, |sum, unit| sum * 3 + unit.hp + unit.hits))
+    }
+    game("game_party", cfg, SRC, twin, twin)
 }
 
 /// Suite (e): `game_paths`, the shortest way through a dungeon of 32 × 32

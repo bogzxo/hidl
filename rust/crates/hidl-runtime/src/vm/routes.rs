@@ -15,13 +15,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// share a hint and write to it at the same time. So `proof` is `word` mixed with
 /// the era: halves of two different writes fit together only if both noted the
 /// same `word`, and then it is true for both.
+#[repr(C)]
 #[derive(Debug, Default)]
 pub struct Hint {
-    word: AtomicU64,
-    proof: AtomicU64,
+    /// The slot, from bit [`SLOT`] on, and the address of the name below that.
+    /// Compiled code reads both fields as well.
+    pub word: AtomicU64,
+    pub proof: AtomicU64,
 }
 /// An address needs the bits below. The slot is above.
-const SLOT: u32 = 48;
+pub const SLOT: u32 = 48;
 impl Hint {
     #[inline(always)]
     fn slot(&self) -> usize {
@@ -249,6 +252,19 @@ impl Vm {
             .ok_or(Reason::Invalid)?;
         self.effect(name).map(|_| ())
     }
+    /// [`Self::call_host_with`] for a host function that can only look at the
+    /// heap, with arguments that refer to nothing in it. Nothing if it is any
+    /// other, or if somebody has to see the call. Then nothing happened.
+    #[doc(hidden)]
+    #[inline]
+    pub fn ask_host(&self, host: u32, args: &[Value]) -> Option<std::result::Result<Value, Reason>> {
+        if self.counters.is_some() {
+            return None;
+        }
+        let export = self.hosts.known(host)?;
+        let answer = self.bindings.ask(&self.heap, export, args)?;
+        Some(answer.map_err(|(name, route, error)| Reason::Host { name, route, error }))
+    }
     /// Call a host function by its number in the program. The flag says whether
     /// it may have changed the heap.
     #[doc(hidden)]
@@ -430,7 +446,7 @@ mod tests {
         heap.push(a, Value::Int(3)).unwrap();
         assert!(!heap.is_list_watched(a) && told(&mut heap).is_empty());
         heap.watch_list(b).unwrap();
-        for change in 0..5 {
+        for change in 0..7 {
             heap.watch_list(a).unwrap();
             assert!(heap.is_list_watched(a) && told(&mut heap).is_empty());
             match change {
@@ -438,7 +454,9 @@ mod tests {
                 1 => drop(heap.pop(a).unwrap()),
                 2 => heap.list_set(a, 0, Value::Int(9)).unwrap(),
                 3 => drop(heap.remove_at(a, 0).unwrap()),
-                _ => heap.list_slice_mut(a).unwrap()[0] = Value::Int(7),
+                4 => heap.list_slice_mut(a).unwrap()[0] = Value::Int(7),
+                5 => heap.insert(a, 0, Value::Int(8)).unwrap(),
+                _ => heap.clear(&Value::List(a)).unwrap(),
             }
             assert!(!heap.is_list_watched(a), "{change}");
             assert_eq!(told(&mut heap), [a.to_bits().0 as u32], "{change}");
