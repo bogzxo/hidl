@@ -9,7 +9,8 @@ use std::collections::VecDeque;
 use std::fmt::Write;
 
 /// What reads data, and whether it gives `null` instead of a fault.
-const READS: [(&str, bool); 6] = [
+const READS: [(&str, bool); 7] = [
+    ("csv.parse", false),
     ("json.parse", false),
     ("json.read_file", false),
     ("json.try_parse", true),

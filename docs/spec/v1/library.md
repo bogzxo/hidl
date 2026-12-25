@@ -182,7 +182,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `csv.parse(source: text, options: map?)` | list | Parse CSV text into maps keyed by the header row, or into lists. |
+| `csv.parse(source: text, options: map?)` | list | Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list. |
 | `csv.stringify(rows: list, options: map?)` | text | Encode a list of maps or lists as CSV text. |
 
 ## compress

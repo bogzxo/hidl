@@ -124,8 +124,31 @@ fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+fn is_text(ty: &Type) -> bool {
+    match ty {
+        Type::One(word) => word == "text",
+        Type::Of(all) => matches!(&all[..], [Type::One(word), of] if word == "optional" && is_text(of)),
+    }
+}
+
+/// The number or the `true` that stands in a text.
+fn from_text(text: &str, word: &str) -> Option<V> {
+    // `nan` and `inf` are words in a table.
+    let float = || text.parse().ok().filter(|n: &f64| n.is_finite());
+    match word {
+        "int" => text.parse().ok().map(V::Int),
+        "u8" => text.parse::<u8>().ok().map(|n| V::Int(n.into())),
+        "f32" => float().map(|n| V::F32(n as f32)),
+        "float" => float().map(V::F64),
+        "bool" => text.to_ascii_lowercase().parse().ok().map(V::Bool),
+        _ => None,
+    }
+}
+
 struct Fit<'h> {
     heap: &'h mut Heap,
+    /// All the data is text, as in a CSV file, and a number stands in it as `2.5`.
+    texts: bool,
     made: &'h [Made],
 }
 
@@ -171,6 +194,15 @@ impl Fit<'_> {
                 format!("should be {} and is {}", this.name(ty), kind(value)),
             )
         };
+        let cell = match value {
+            V::Text(cell) if self.texts => Some(cell.as_str().trim()),
+            _ => None,
+        };
+        if let (Some(cell), Type::One(word)) = (cell, ty)
+            && let Some(value) = from_text(cell, word)
+        {
+            return Ok(value);
+        }
         let word = match ty {
             Type::One(word) => return self.one(value, word).map_or_else(|| bad(self), Ok),
             Type::Of(all) => all,
@@ -181,6 +213,7 @@ impl Fit<'_> {
         let length = path.len();
         match (word.as_str(), of, value) {
             ("optional", [_], V::Null) => Ok(V::Null),
+            ("optional", [of], _) if cell == Some("") && !is_text(of) => Ok(V::Null),
             ("optional", [of], _) => self.value(value, of, path),
             ("list", [of], V::List(list)) => {
                 let items = self.heap.list(*list)?.to_vec();
@@ -258,7 +291,10 @@ impl Fit<'_> {
             path.push_str(&field.name);
             let optional = matches!(&field.ty, Type::Of(all) if matches!(&all[..], [Type::One(word), _] if word == "optional"))
                 || matches!(&field.ty, Type::One(word) if word == "any");
-            match entries.iter().find(|(key, _)| *key == field.name) {
+            // An empty cell says nothing, and then the field has the value it starts with.
+            let says = |value: &V| !self.texts || is_text(&field.ty) || !matches!(value, V::Text(cell) if cell.as_str().trim().is_empty());
+            let entry = entries.iter().find(|(key, value)| *key == field.name && (!field.given || says(value)));
+            match entry {
                 Some((_, value)) => {
                     let value = self.value(value, &field.ty, path)?;
                     if let Some((low, high)) = field.range {
@@ -417,6 +453,7 @@ fn fit(h: &mut Heap, a: &[V]) -> Result<V> {
     let mut path = String::new();
     let mut fit = Fit {
         heap: h,
+        texts: layout.from == "csv.parse",
         made: &layout.made,
     };
     match fit.value(&a[0], &layout.root, &mut path) {

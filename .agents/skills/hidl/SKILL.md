@@ -131,6 +131,7 @@ Ann 30 Bob 25 false
 - `lerp(from, to, 0.5)` and `move_toward(at, target, step)` take numbers or two vectors.
 - `try core.text.int(typed) else 0` takes another value if something fails. While you look for a mistake, leave it out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
+  `let sales: list<Sale> = csv.parse(text)` does the same with a table.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 

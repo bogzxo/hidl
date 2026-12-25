@@ -602,8 +602,8 @@ file gets an `as` first, `(items[0] as Item) with { price: 5 }`.
 **`let save: Save = json.parse(text)`** makes a `Save` of the text. What counts is
 the type that is written: of the name, the field, the parameter or the result it
 goes to, or one behind `as`. The same do `json.try_parse`, `json.read_file`,
-`toml.parse`, `toml.try_parse` and `http.response_json`. Without a type they give
-maps, lists, texts and numbers.
+`toml.parse`, `toml.try_parse`, `http.response_json` and `csv.parse`. Without a type
+they give maps, lists, texts and numbers.
 
 `json.stringify` writes the same way back:
 
@@ -619,6 +619,9 @@ maps, lists, texts and numbers.
 - A field that isn't in the text gets its default value, one with a `?` is
   `null`, and any other is a fault. A name the struct doesn't have is ignored, so
   a file of a newer version can still be read. `@range` counts here too.
+- Everything in a CSV text is a text, so there `4` is good for an `int` and `true`
+  for a `bool`. An empty cell is `null` for a type with a `?`, and the default value
+  of a field that has one. The names of the fields stand in the first row.
 - `2.0` is good for an `int`. Apart from that nothing is turned into something
   else: `250` is no `duration`.
 - What doesn't fit is V007 with the place, `players[2].name is missing`. The
