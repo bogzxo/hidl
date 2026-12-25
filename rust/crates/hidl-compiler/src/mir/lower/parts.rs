@@ -204,10 +204,15 @@ impl<'r> Body<'_, 'r, '_> {
         span: Span,
     ) -> Result<()> {
         let node = &self.file.ast.nodes[of];
-        if node.kind == N::Member
-            && let Some(&object) = self.held.get(&node.children[0])
-            && let Type::Record(_) = self.builder.ty(object)?
-        {
+        let is_field = match (self.target(of), node.children.first().and_then(|of| self.held.get(of))) {
+            (Ok(slot), _) => self.cx.of_struct(slot),
+            (_, Some(&object)) => matches!(self.builder.ty(object)?, Type::Record(_)),
+            _ => false,
+        };
+        if node.kind == N::Member && is_field {
+            if self.written(node.children[0]) == "this" {
+                return self.keeps(node.name.and_then(|name| name.text(self.file.source)).unwrap_or(""), span);
+            }
             let (whole, value) = (self.written(of), self.written(rhs));
             let count = match ty {
                 Type::Product(id) => self.cx.module.products[id as usize].len(),
