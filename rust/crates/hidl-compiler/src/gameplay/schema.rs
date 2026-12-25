@@ -16,6 +16,9 @@ pub struct EngineSchema {
     pub types: &'static [&'static str],
     /// The functions of a behaviour the engine calls when something happens, if it has them.
     pub calls: &'static [Member],
+    /// The functions that need nobody in front of them, such as `play_sound`. Those whose arguments depend on the
+    /// project, such as `spawn`, aren't here.
+    pub functions: &'static [Member],
 }
 
 pub struct Component {
@@ -157,6 +160,24 @@ const fn optional(name: &'static str, ty: &'static str) -> Param {
 
 const fn one_of(name: &'static str, values: &'static [&'static str]) -> Param {
     Param { name, ty: "choice", optional: false, values }
+}
+
+const fn optional_of(name: &'static str, values: &'static [&'static str]) -> Param {
+    Param { name, ty: "choice", optional: true, values }
+}
+
+/// The buses of the sound, whose volume a player sets.
+const BUSES: &[&str] = &["music", "effects", "interface"];
+
+/// `play_sound`, whose place is a `vec2` in one world and a `vec3` in the other.
+const fn play_sound(params: &'static [Param]) -> Member {
+    method(
+        "play_sound",
+        params,
+        "void",
+        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.at)`. Without `at` it sounds the same \
+         everywhere. It needs no entity, so it goes on when the one that made it is gone.",
+    )
 }
 
 const BUTTONS: [Member; 3] = [
@@ -312,6 +333,10 @@ impl EngineSchema {
         // Documents may write the whole name, `Horizon.Physics.Collider3D`.
         let name = name.rsplit('.').next()?;
         self.components.iter().find(|c| c.name == name)
+    }
+
+    pub fn function(&self, name: &str) -> Option<&'static Member> {
+        self.functions.iter().find(|f| f.name == name)
     }
 
     pub fn root(&self, name: &str) -> Option<&'static Root> {

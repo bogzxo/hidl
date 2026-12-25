@@ -385,3 +385,38 @@ fn a_quoted_name_is_renamed_with_its_quotes() {
     let offered = completes(&app, SCENE, "prefabs.player {\n    ");
     assert!(offered.contains_key("\"Health Bar\""), "{offered:?}");
 }
+
+/// A project whose only behaviour does `body` when its scene begins.
+fn doing(body: &str) -> Analysis {
+    let mut app = project();
+    app.set_asset_file("assets/audio/coin.wav", true).unwrap();
+    app.set_asset_file("assets/sprites/coin.png", true).unwrap();
+    app.set_file(SCRIPT, format!("behaviour PlayerController for prefabs.player {{ on ready {{ {body} }} }}")).unwrap();
+    app
+}
+
+fn said(body: &str) -> Vec<String> {
+    let findings = doing(body).findings_3d(SCRIPT, false).unwrap();
+    findings.into_iter().map(|finding| finding.message).collect()
+}
+
+#[test]
+fn a_sound_is_looked_for_in_the_project() {
+    assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.at, bus: effects);"), [""; 0]);
+    assert_eq!(
+        said("play_sound(\"assets/audio/coins.wav\");"),
+        ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
+    );
+    let picture = said("play_sound(audio: \"assets/sprites/coin.png\");");
+    assert!(picture[0].starts_with("'assets/sprites/coin.png' is no sound."), "{picture:?}");
+    let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
+    assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
+}
+
+#[test]
+fn a_text_that_names_a_file_offers_those_of_its_kind() {
+    let files = |body: &str, fragment: &str| -> Vec<String> { completes(&doing(body), SCRIPT, fragment).into_keys().collect() };
+    assert_eq!(files("play_sound(\"\");", "play_sound(\""), ["assets/audio/coin.wav"]);
+    assert_eq!(files("play_sound(\"assets/audio/co", "audio/co"), ["assets/audio/coin.wav"]);
+    assert_eq!(files("me.sprite.asset = \"\";", "asset = \""), ["assets/sprites/coin.png"]);
+}

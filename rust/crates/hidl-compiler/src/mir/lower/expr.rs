@@ -763,11 +763,14 @@ impl Body<'_, '_, '_> {
         object: Option<Value>,
         s: Span,
     ) -> Result<Value> {
-        if self.is_of_engine(callee, "change_scene")? {
-            return self.change_scene(callee, c, s);
-        }
-        if self.is_of_engine(callee, "spawn")? {
-            return self.spawn(callee, c, s);
+        let of_engine = self.engine_name(callee)?;
+        match of_engine {
+            Some("change_scene") => return self.change_scene(callee, c, s),
+            Some("spawn") => return self.spawn(callee, c, s),
+            Some(name) if let Some(function) = self.engine().function(name) => {
+                return self.host_call(callee, c, function, s);
+            }
+            _ => {}
         }
         if let Some(Op::Effect(name)) = self.builder.op(callee)
             && let Some(&(name, count)) = crate::library::MATH.iter().find(|(known, _)| known == name)
@@ -865,7 +868,7 @@ impl Body<'_, '_, '_> {
                 },
             });
         }
-        if self.is_of_engine(callee, "save")?
+        if of_engine == Some("save")
             && let Some(value) = values.get(1).copied().flatten()
         {
             self.check_saved(value, s)?;

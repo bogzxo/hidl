@@ -275,11 +275,17 @@ fn annotation(ast: &Ast, declaration: NodeId, name: &str) -> Option<NodeId> {
     })
 }
 
+pub(crate) const SOUNDS: &[&str] = &[".wav", ".ogg", ".mp3", ".flac", ".opus"];
+pub(crate) fn is_sound(file: &str) -> bool {
+    let file = file.to_ascii_lowercase();
+    SOUNDS.iter().any(|ending| file.ends_with(ending))
+}
+
 /// Which files an [`@asset`](check_annotations) of each kind can name.
 const ASSET_KINDS: &[(&str, &[&str])] = &[
     ("model", &[".glb", ".gltf", ".obj"]),
     ("texture", &[".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg", ".ase", ".aseprite"]),
-    ("sound", &[".wav", ".ogg", ".mp3", ".flac", ".opus"]),
+    ("sound", SOUNDS),
     ("prefab", &[".prefab.hor"]),
     ("material", &[".hor"]),
 ];

@@ -783,7 +783,7 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("audio", "asset", "\"\"", "The file of the sound."),
-                choice("bus", &["music", "effects", "interface"], "effects", "The bus whose volume it follows."),
+                choice("bus", BUSES, "effects", "The bus whose volume it follows."),
                 field("volume", "float", "1", "From 0, which is silent, to 1."),
                 field("pitch", "float", "1", "How fast it plays. 2 is an octave higher."),
                 field("loop", "bool", "false", "Begins again at its end."),
@@ -905,4 +905,11 @@ pub static D3: EngineSchema = EngineSchema {
         ON_PRESSED,
         ON_CHANGED,
     ],
+    functions: &[play_sound(&[
+        param("audio", "asset"),
+        optional("at", "vec3"),
+        optional("volume", "float"),
+        optional("pitch", "float"),
+        optional_of("bus", BUSES),
+    ])],
 };

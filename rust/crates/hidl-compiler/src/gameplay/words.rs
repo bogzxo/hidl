@@ -31,6 +31,7 @@ struct Table {
     fields: BTreeMap<&'static str, Vec<Kind>>,
     /// The methods of an engine name have it in front, as in `world.query`.
     methods: BTreeMap<String, &'static [Param]>,
+    functions: BTreeMap<&'static str, &'static [Param]>,
 }
 
 fn table() -> &'static Table {
@@ -53,6 +54,8 @@ fn table() -> &'static Table {
                     }
                 }
             }
+            let named = schema.functions.iter().filter(|f| f.params.iter().any(|p| Kind::of(p.ty, p.values).is_some()));
+            table.functions.extend(named.map(|function| (function.name, function.params)));
         }
         table
     })
@@ -116,13 +119,18 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
                     }
                 }
             }
-            N::Call if ast.nodes[c[0]].kind == N::Member => {
+            N::Call if matches!(ast.nodes[c[0]].kind, N::Member | N::Name) => {
                 let callee = &ast.nodes[c[0]];
                 let methods = &table().methods;
                 let whole = text(Some(callee.span));
-                let Some(params) = methods.get(whole).or_else(|| methods.get(text(callee.name))) else {
-                    continue;
+                let params = match callee.kind {
+                    N::Member => methods.get(whole).or_else(|| methods.get(text(callee.name))),
+                    // One of the script's own takes what it says.
+                    _ => table().functions.get(whole).filter(|_| {
+                        !ast.nodes.iter().any(|node| node.kind == N::Function && text(node.name) == whole)
+                    }),
                 };
+                let Some(params) = params else { continue };
                 for (index, &argument) in c[1..].iter().enumerate() {
                     let argument_node = &ast.nodes[argument];
                     let (name, value) = match argument_node.kind {

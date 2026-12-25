@@ -1626,6 +1626,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         }
     }
     findings.extend(world::check_ranges(ast));
+    findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));
     if !in_3d {
         return findings;
     }

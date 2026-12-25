@@ -129,7 +129,7 @@ object of it.
 
 Functions of a file and of classes have only what they are given. `me` and
 `nodes` exist in behaviours alone. `spawn`, `destroy`, `change_scene`, `quit`,
-`save` and `load` can be called everywhere.
+`play_sound`, `save` and `load` can be called everywhere.
 
 `nodes.Ring` works if one entity below `me` has that name. If several have it,
 the error names the ways to them, such as `me.Hand.Ring`, and this is the way to
@@ -355,6 +355,40 @@ cave 1, by the west door
 home with 5 gold
 good night
 ```
+
+## Sounds
+
+An `AudioSource2D` or `AudioSource3D` is a sound that belongs to an entity.
+`me.jump_sound.play()` starts it from its beginning, `me.jump_sound.stop()` ends it,
+and with `autoplay: true` it starts with its scene.
+
+**`play_sound("assets/audio/coin.wav")`** plays a sound once and needs no entity, so
+the coin can be gone while it is still heard. What isn't needed is left out, and
+what is given has its name:
+
+```hor part=scripts/Coin.hor
+namespace Rules;
+
+behaviour Coin() {
+    var there: bool = true;
+
+    on fixed_tick(dt) {
+        if this.there && input.pressed(interact) {
+            this.there = false;
+            play_sound("assets/audio/coin.wav", at: me.at, volume: 0.8, pitch: 1.2, bus: effects);
+            destroy(me);
+        }
+    }
+}
+```
+
+- **`at`** is where it is heard from. Without it the sound is the same everywhere.
+- **`volume`** and **`pitch`** are 1 when nothing else is said.
+- **`bus`** is `music`, `effects` or `interface`, whose volume the player sets.
+  Without it it is `effects`.
+
+A file is named by its path in the project, as in a scene. One that isn't there is
+an error before the game runs (T019).
 
 ## What a game keeps
 

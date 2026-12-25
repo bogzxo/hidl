@@ -228,7 +228,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Calls what the engine has for it.
-    fn call_engine(&mut self, callee: Value, given: &[Value], s: Span) -> Result<Value> {
+    pub(super) fn call_engine(&mut self, callee: Value, given: &[Value], s: Span) -> Result<Value> {
         let (op, result) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if !self.cx.known.contains(&target) {

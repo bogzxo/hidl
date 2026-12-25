@@ -266,7 +266,7 @@ pub static D2: EngineSchema = EngineSchema {
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
                 field("audio", "asset", "\"\"", "The sound, a file such as `assets/audio/jump.wav`."),
-                choice("bus", &["music", "effects", "interface"], "effects", "Which of the volume settings of the player it follows."),
+                choice("bus", BUSES, "effects", "Which of the volume settings of the player it follows."),
                 field("volume", "float", "1", "`0` is silent."),
                 field("pitch", "float", "1", "`2` is an octave higher and twice as fast."),
                 field("loop", "bool", "false", "Starts again when it is over."),
@@ -426,4 +426,11 @@ pub static D2: EngineSchema = EngineSchema {
         ON_PRESSED,
         ON_CHANGED,
     ],
+    functions: &[play_sound(&[
+        param("audio", "asset"),
+        optional("at", "vec2"),
+        optional("volume", "float"),
+        optional("pitch", "float"),
+        optional_of("bus", BUSES),
+    ])],
 };

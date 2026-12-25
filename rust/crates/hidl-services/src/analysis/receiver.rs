@@ -1102,7 +1102,7 @@ impl<'a> Reader<'a> {
         } else {
             match self.declaration(label, self.ast.nodes[id].span.start) {
                 Some(id) => self.entry(id),
-                None => global(label).or_else(|| engine_function(label)),
+                None => global(label).or_else(|| engine_function(label, self.app.is_3d())),
             }
         }
     }
@@ -1481,7 +1481,10 @@ fn global(name: &str) -> Option<Entry> {
 }
 
 /// A function of the engine that every script of a game has, such as `spawn`.
-fn engine_function(name: &str) -> Option<Entry> {
+fn engine_function(name: &str, is_3d: bool) -> Option<Entry> {
+    if let Some(function) = if is_3d { &D3 } else { &D2 }.function(name) {
+        return Some(engine_entry(function));
+    }
     let &(name, params, doc) = world::places::IN_GAME
         .iter()
         .find(|(known, ..)| *known == name)?;

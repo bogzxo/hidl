@@ -438,6 +438,40 @@ pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usiz
     findings
 }
 
+/// The files that `play_sound("assets/audio/coin.wav")` names, wherever it stands in a script. `missing` says what is
+/// wrong with one that the project doesn't have.
+pub fn check_sounds(
+    ast: &Ast,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
+    missing: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Finding> {
+    let mut findings = vec![];
+    if !ast.source().contains("play_sound") {
+        return findings;
+    }
+    for node in ast.nodes.iter().filter(|node| node.kind == N::Call) {
+        let [callee, given @ ..] = &node.children[..] else { continue };
+        let callee = ast.nodes[*callee].span;
+        if text(ast, Some(callee)) != Some("play_sound") || shadowed(callee.start).is_some() {
+            continue;
+        }
+        let audio = given.iter().enumerate().find_map(|(at, &argument)| {
+            let node = &ast.nodes[argument];
+            let is_it = text(ast, node.name).map_or(at == 0, |name| name == "audio");
+            is_it.then(|| node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument))
+        });
+        let Some((value, file)) = audio.and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
+        let span = ast.nodes[value].span;
+        if !crate::world::is_sound(&file) {
+            let message = format!("'{file}' is no sound. Its files end with {}.", crate::world::SOUNDS.join(", "));
+            findings.push(Finding { span, code: "T010", message, suggestion: None });
+        } else if let Some(message) = missing(&file) {
+            findings.push(Finding { span, code: "T019", message, suggestion: None });
+        }
+    }
+    findings
+}
+
 /// The `scenes.cave` of a script that aren't among the `scenes` of the project. They are the same wherever they stand,
 /// also in a function that belongs to no behaviour.
 pub fn check_scenes<'a>(
@@ -1167,6 +1201,16 @@ impl<'a> Checker<'a> {
             };
             self.arguments(id, method, &given);
             return Some(Ty::Value(method.ty.into()));
+        }
+        let engine = if self.flat { &D2 } else { &D3 };
+        if target.kind == N::Name
+            && let Some(function) = engine.function(name)
+            && self.local(name).is_none()
+            && !self.declared.functions.contains_key(name)
+            && (self.shadowed)(target.span.start).is_none()
+        {
+            self.arguments(id, function, &given);
+            return Some(Ty::Value(function.ty.into()));
         }
         if name == "destroy" && given.is_empty() && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
             self.mistake(ast.nodes[id].span, "T010", "`destroy` takes an entity. `destroy(me)` ends the own one.".into());

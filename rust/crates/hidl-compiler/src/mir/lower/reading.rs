@@ -515,7 +515,7 @@ impl Body<'_, '_, '_> {
         let callee = args[0];
         let read = match self.library_function(callee) {
             Some((path, _)) => READS.iter().find(|(known, _)| *known == path),
-            None if self.is_of_engine(callee, LOAD.0)? => Some(&LOAD),
+            None if self.engine_name(callee)? == Some(LOAD.0) => Some(&LOAD),
             None => None,
         };
         let Some(&(name, quiet)) = read else {

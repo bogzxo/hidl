@@ -702,6 +702,22 @@ struct Desk<'a> {
     quoted: bool,
 }
 
+impl Analysis {
+    /// The files of these kinds, as a script writes their paths.
+    pub(super) fn files_of_script(&self, path: &str, kinds: &[&str]) -> Vec<Offer> {
+        let Ok(file) = self.source(path) else { return vec![] };
+        let desk = Desk {
+            analysis: self,
+            project: project_world(&self.db, self.workspace),
+            path,
+            ast: &queries::parse(&self.db, file).ast,
+            is_3d: self.is_3d(),
+            quoted: true,
+        };
+        kinds.iter().flat_map(|kind| desk.files(kind, "asset")).collect()
+    }
+}
+
 impl<'a> Desk<'a> {
     fn block(&self, place: &Spot<'a>) -> Block<'a> {
         let frame = place.frame();

@@ -119,7 +119,7 @@ impl Body<'_, '_, '_> {
         methods.find(|m| m.name == name && m.kind == MemberKind::Method)
     }
 
-    fn engine(&self) -> &'static EngineSchema {
+    pub(super) fn engine(&self) -> &'static EngineSchema {
         if self.in_3d() { &D3 } else { &D2 }
     }
 
@@ -128,17 +128,15 @@ impl Body<'_, '_, '_> {
         NAMES_3D.iter().all(|name| self.cx.res.effects.contains(name))
     }
 
-    /// The engine's function that is called, such as `physics3d.raycast`, if the call leaves out optional arguments or
-    /// names some. What it leaves out by mistake is reported as it is for any function.
+    /// The engine's function that is called, such as `physics3d.raycast`, if the call leaves out arguments or names
+    /// some.
     pub(super) fn host_arguments(&self, call: &hidl_syntax::Node) -> Option<&'static Member> {
         let method = self.host_method(call)?;
         let given = &call.children[1..];
-        let needed = method.params.iter().filter(|p| !p.optional).count();
-        let some_are_absent = (needed..method.params.len()).contains(&given.len());
-        (some_are_absent || self.names_some(given)).then_some(method)
+        (given.len() < method.params.len() || self.names_some(given)).then_some(method)
     }
 
-    /// A call with `null` for the arguments it leaves out, because a function of the engine has a fixed number.
+    /// A call of a function of the engine with `null` for the arguments it leaves out, because it has a fixed number.
     pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], method: &Member, span: Span) -> Result<Value> {
         let names: Vec<_> = method.params.iter().map(|param| param.name.to_owned()).collect();
         let places = self.places(given, Some(&names))?;
@@ -150,18 +148,21 @@ impl Body<'_, '_, '_> {
             }
             values[place] = Some(self.expr(arg.children[0], Some(Type::Dynamic))?);
         }
-        let mut args = Args::new();
-        args.push(callee);
-        for value in values {
+        let mut args = vec![];
+        for (value, param) in values.into_iter().zip(method.params) {
             args.push(match value {
-                Some(value) => value,
-                None => {
+                Some(value) => self.coerce(value, Type::Dynamic, span)?,
+                None if param.optional => {
                     let null = self.emit(Op::Null, &[], Type::Null, span)?;
                     self.coerce(null, Type::Dynamic, span)?
                 }
+                None => {
+                    let message = format!("`{}` needs `{}`. It takes {}.", method.name, param.name, method.signature());
+                    return self.refuse(span, message);
+                }
             });
         }
-        self.emit(Op::CallDyn, &args, Type::Dynamic, span)
+        self.call_engine(callee, &args, span)
     }
 
     /// `value`, which `id` read from the engine, with the type it has there.
