@@ -743,10 +743,27 @@ fn check<'a>(
     for (&id, kind) in &plain {
         let span = ast.nodes[id].span;
         let Some(name) = span.text(ast.source()) else { continue };
+        // Whose field it is decides, and not its name.
+        let typed = |start| shadowed(start).map(|own| own.ty);
+        let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &typed));
         match shadowed(span.start) {
             // A function is none of the known names, so there is no doubt which is meant.
-            Some(own) if !own.function => findings.extend(own_name(span, name, kind, own.ty.as_deref())),
-            _ => findings.extend(unknown_name(span, name, kind.ty, kind.values, declared)),
+            Some(own) if !own.function => {
+                if holder == words::Holder::Engine || (holder == words::Holder::Unknown && kind.takes(name)) {
+                    findings.extend(own_name(span, name, kind, own.ty.as_deref()));
+                }
+            }
+            _ => {
+                let mut cases = declared.enums.values().flatten();
+                if holder != words::Holder::Engine && cases.any(|case| case == name) {
+                    continue;
+                }
+                let finding = unknown_name(span, name, kind.ty, kind.values, declared);
+                findings.extend(match holder {
+                    words::Holder::Script => finding.map(|_| unknown_own(span, name, declared)),
+                    _ => finding,
+                });
+            }
         }
     }
     for &id in &ast.nodes[ast.root].children {
@@ -1695,12 +1712,20 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
         "action" => ("an input action", Some(format!("actions.{name}"))),
         _ => ("a layer", Some(format!("layers.{name}"))),
     };
+    let a = if ty.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
     let message = match (&long, kind.takes(name)) {
-        (Some(long), _) => format!("'{name}' is a {ty} of this script and not {what}. The one of the project is `{long}`."),
-        (None, true) => format!("'{name}' is a {ty} of this script and not {what}. Give the variable another name."),
-        (None, false) => format!("'{name}' is a {ty} of this script and not {what}."),
+        (Some(long), _) => format!("'{name}' is {a} {ty} of this script and not {what}. The one of the project is `{long}`."),
+        (None, true) => format!("'{name}' is {a} {ty} of this script and not {what}. Give the variable another name."),
+        (None, false) => format!("'{name}' is {a} {ty} of this script and not {what}."),
     };
     Some(Finding { span, code: "T010", message, suggestion: long })
+}
+
+/// A name nobody knows, beside a field of the script's own.
+fn unknown_own(span: Span, name: &str, declared: &Declared) -> Finding {
+    let cases = declared.enums.values().flatten().map(String::as_str);
+    let hint = hidl_syntax::layouts::hint(name, cases);
+    Finding { span, code: "T010", message: format!("There is no '{name}' here{}", if hint.is_empty() { "." } else { &hint }), suggestion: None }
 }
 
 /// `name` as the value of a choice, a layer or a tag.
