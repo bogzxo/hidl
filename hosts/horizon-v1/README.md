@@ -39,44 +39,6 @@ edges, parent transforms, slot reuse, a rejected paint, scene draw and
 the engine CPU canvas. The first example build exposed a borrow carried
 across World::draw. Taking the tick number before drawing fixed it.
 
-For the live CPU comparison, use [the game procedure](../fighter2d-v1/README.md)
-with `-Player -Horizon` and a fresh scratch directory. The initial run
-used the same already-built [game binaries](../fighter2d-v1/evidence/player/builds.txt)
-and the Rust example built separately. Each incoming view goes through
-an actual fixed update. The parent runs the full Turtle closure via DAP.
-Its answer updates the virtual pad and is returned through the original
-game button mapping. A child running the indicator module reads this pad
-in the same tick, moves its entity and draws the four named indicators.
-The test checks their names, colors, geometry, identity and CPU replay.
-The scene rows use Horizon's gamepad bitmask. Controller rows use
-Fighter2D's own InputFlags values.
-
-### Reload during the CPU match
-
-Add `-Reload` to the player and Horizon switches to run a second, isolated
-session. The [initial local evidence](evidence/reload-session.txt) used
-the same game DLLs and the example with `--reload`. The [source hashes](evidence/reload.sha256)
-identify that run before the additional tests for skipped initializers.
-At the end of tick 3 an invalid buffer is rejected. A valid buffer changes
-the Turtle guard rule to crouch and adds a shaped global and hook. The input
-for tick 3 was already computed. Tick 4 is the first divergent game row,
-with DPadDown (32), crouch and crouch_start in place of RightBumper (256)
-and block. The second save retains the same history object, drops obsolete,
-computes next from start and increments the hook count to two. The test
-checks every subsequent scene update and draw. Only the first three game
-rows are expected to match the unchanged baseline. The original files on
-disk and the reference game remain unchanged.
-
-The [session](evidence/player-session.txt) contains 120 exact matching
-controller and simulation rows, 480 verified quads and a conditional
-debugger stop at tick two. Removing scene rows reproduces the
-[prior session](../fighter2d-v1/evidence/player/session.txt) exactly.
-The observer executable's SHA-256 was
-`BBE2415898A9FA7EDC08F8D27DF0A9C415FB80CE4BB90EAAB5C847FA0B1E8207`.
-This local gate covers scripted training with the actual .NET players,
-a test floor and script-supplied opponent. Full desktop rendering,
-GPU output and an all-Rust Fighter2D remain unverified.
-
 ## World snapshots (WP-4.2)
 
 `WorldCheckpoint` wraps Horizon's `World::snapshot`, `World::restore`, and

@@ -66,7 +66,6 @@ engine and WP-3.8 completion catalogue.
 ## HIDL custom LSP extensions (for Rust Hex; ignored by standard editors)
 
 - `hidl/layoutTree` (`{ textDocument: { uri } }` -> `{ nodes }`): nested layout component tree.
-- `hidl/migrate` (`{ textDocument: { uri } }` -> `{ source, notes }`): legacy source migration.
 - `hidl/updateKnowledge` (same schema as `initializationOptions` -> `{ ok: true }`): hot-update
   host binding metadata, locales, assets, themes, or runtime evidence and refresh open diagnostics.
 

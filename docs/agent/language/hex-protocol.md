@@ -180,14 +180,6 @@ comments, annotations and same-line comment with it. No other byte changes. The 
 parse or the request fails with `syntaxBroken`. Documents with syntax errors are refused
 (`syntaxErrors`): designer edits need code that parses.
 
-## `hidl/migrate`
-
-Params `{ textDocument: { uri } }`. Result `{ source, notes: [{ line, kind, message }] }`:
-the document converted from legacy HIDL (nothing is executed and nothing is written).
-`line` is one-based in `source`, `0` for the whole file; `kind` is `Change`, `Review` or
-`Error`. An `Error` note means the conversion needs manual correction. Failures use
-standard codes only (`-32602`, `-32603`), without `error.data`.
-
 ## `hidl/updateKnowledge`
 
 Params: the same object as `initializationOptions` (any subset). Fields present replace the

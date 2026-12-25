@@ -1,3 +1,0 @@
-let title = `Hello {name}`;
-let ticks = 0;
-ticks += 1;

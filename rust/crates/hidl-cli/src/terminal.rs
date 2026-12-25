@@ -17,7 +17,6 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
   hidl plugin      Makes and builds plugins in Rust
   hidl diff        Says what changed between two scripts, scenes or prefabs
   hidl merge       Puts two changes of one file together
-  hidl migrate     Rewrites a script of an old version
   hidl debug, dap, lsp, design           What editors speak with
   hidl version
 
@@ -38,7 +37,6 @@ hidl plugin build [NAME]      (needs cargo, and writes plugins/NAME.hor)
 hidl plugin list
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
-hidl migrate FILE
 hidl debug [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, launch.program names it)
 hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
