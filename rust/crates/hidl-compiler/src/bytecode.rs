@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::sync::OnceLock;
 mod reload;
 pub use reload::{Forgotten, RelinkError};
-pub(crate) use reload::{InitRange, Names};
+pub(crate) use reload::{InitRange, Names, Numbers};
 
 #[derive(Clone, Debug)]
 pub struct Local {
@@ -578,7 +578,10 @@ fn compile_inner(
         }
         diagnostics.extend(errors);
     }
-    let shapes = timed("shapes", || crate::shapes::analyze(res));
+    let mut shapes = timed("shapes", || crate::shapes::analyze(res));
+    if let Some((before, _)) = before {
+        shapes.keep_numbers(&before.mir.records);
+    }
     let res_has_errors = res.errors.iter().any(|d| d.severity.is_error());
     if !res_has_errors && shapes.errors.iter().any(|d| d.severity.is_error()) {
         return Err(CompileError::Shape(shapes.errors));
@@ -599,7 +602,7 @@ fn compile_inner(
     let type_reports = timed("typing", || crate::types::check_with_mode(res, mode, &[]));
     diagnostics.extend(type_reports.into_iter().map(|r| r.diagnostic));
     let (mut module, mut symbols, names) =
-        timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.is_some(), world)).map_err(|e| {
+        timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.map(|(before, _)| before.numbers()), world)).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
                 crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors)),
@@ -671,7 +674,10 @@ fn emit_parsed(
         let mut resolution = resolve(&input);
         // The source compiled once, with names of a host that the module doesn't list. No shape needs them.
         resolution.errors.retain(|error| error.code != "R001");
-        shapes = crate::shapes::analyze(&resolution).shapes;
+        let mut found = crate::shapes::analyze(&resolution);
+        // After a reload they are in another order than in the files.
+        found.keep_numbers(&module.records);
+        shapes = found.shapes;
     }
     if !optimize {
         return emit_table(module, profile, shapes, None);

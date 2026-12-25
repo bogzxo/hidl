@@ -105,7 +105,7 @@ impl std::fmt::Display for Reason {
             Reason::Cancelled => "Execution was cancelled".into(),
             Reason::Uninitialized => "Read of a value before it was initialized".into(),
             Reason::FunctionRemoved => "Call to a function removed by a reload".into(),
-            Reason::Overtaken => "While this function waited, a reload put a class, a struct or an enum in front of others, changed a case or took one of them away. It can't go on with the old ones and ends here".into(),
+            Reason::Overtaken => "While this function waited, a reload took a class, a struct, an enum or a case away, or changed what a case holds. It can't go on with the old ones and ends here".into(),
             Reason::FailedAwait(why) if why.is_empty() => "Awaited task failed".into(),
             Reason::FailedAwait(why) => why.clone(),
             // The message already names the operation and says what went wrong.

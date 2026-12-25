@@ -98,19 +98,18 @@ fn machine_in(profile: Profile, compiled: bool) -> Vm {
     vm.finish_tick().unwrap();
     vm
 }
-/// The same game, and with a new class, field and number each time. The class stands behind the others and none goes
-/// again, or a function that waits would end, see `a_waiting_function_knows_its_classes_by_name`.
+/// The same game, and with a new class, field and number each time. No class goes again, or a function that waits would
+/// end. They come before the one that all of it is about.
 fn change(time: usize) -> String {
     let field = format!("    var added{time}: list<int> = [{time}];\n    var id: int");
     let text = GAME.replace("    var id: int", &field).replace("log * 31", &format!("log * {}", 31 + time));
-    let classes = (1..=time).map(|time| format!("class Extra{time} {{ public: var x: int = {time}; }}\n"));
-    text + &classes.collect::<String>()
+    let classes = (1..=time).rev().map(|time| format!("class Extra{time} {{ public: var x: int = {time}; }}\n"));
+    classes.collect::<String>() + &text
 }
 
-/// Classes are numbered in the order of the file. A reload gives the lists and objects the numbers of the new program, and
-/// a function that waited goes on in the old one.
+/// Lists and objects only hold the number of a class. A function that waited goes on in the old program, so a class that
+/// comes before the others may not take one of theirs.
 #[test]
-#[ignore = "it ends with V009 for now, since it can't tell the classes apart. The numbers have to stay what they are"]
 fn a_waiting_function_knows_its_classes_by_name() {
     let mut vm = machine(false);
     let find = |vm: &Vm, name| vm.program().lookup(PATH, name).unwrap();

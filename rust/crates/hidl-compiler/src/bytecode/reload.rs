@@ -8,8 +8,19 @@ use crate::{
 use hidl_syntax::NodeKind as N;
 use std::collections::BTreeSet;
 
+/// What has which number in a program, also what is gone since the first one. A reload keeps the numbers, because
+/// objects, cases and lists only hold those, and a function that waits still has them in its code.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Numbers {
+    /// By the path of the file and the name.
+    pub classes: Vec<(String, String)>,
+    pub enums: Vec<(String, String)>,
+    /// By [`mir::EnumVariantLayout::identity`].
+    pub cases: Vec<String>,
+}
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
+    pub numbers: Numbers,
     pub starts: Vec<InitRange>,
     pub globals: BTreeMap<Global, (usize, String)>,
     pub cells: BTreeMap<Cell, String>,
@@ -215,6 +226,9 @@ impl Links {
     }
 }
 impl Program {
+    pub(super) fn numbers(&self) -> &Numbers {
+        &self.links.names.numbers
+    }
     /// What gives the objects of the program before this one what is new.
     pub fn renewals(&self) -> &[mir::Renewal] {
         &self.links.renewals
@@ -254,16 +268,17 @@ impl Program {
         self.links.dispatch.get(slot as usize).copied().flatten()
     }
     /// Whether each class, enum and struct of this program has the number in `next` that it has here, and each case what
-    /// it holds here. Objects and lists only have the number of what they are.
+    /// it holds here. Objects and lists only have the number of what they are. What was gone here already has nothing that
+    /// could be taken for something else. With the same number and the same name it stands in the same file, see [`Numbers`].
     pub fn is_numbered_as(&self, next: &Self) -> bool {
-        let is_only = |name: &str| self.only_class(name).is_some() && next.only_class(name).is_some();
+        let same = |a: &str, b: &str| a == b || a.starts_with(crate::shapes::GONE);
         let (classes, enums, records) = (self.classes(), self.enums(), &self.mir.records);
         classes.len() <= next.classes().len()
             && enums.len() <= next.enums().len()
             && records.len() <= next.mir.records.len()
-            && classes.iter().zip(next.classes()).all(|(a, b)| a.name == b.name && (a.fields == b.fields || is_only(&a.name)))
-            && enums.iter().zip(next.enums()).all(|(a, b)| a.name == b.name && a.variants.iter().all(|one| b.variants.contains(one)))
-            && records.iter().zip(&next.mir.records).all(|(a, b)| a == b)
+            && classes.iter().zip(next.classes()).all(|(a, b)| same(&a.name, &b.name))
+            && enums.iter().zip(next.enums()).all(|(a, b)| same(&a.name, &b.name) && a.variants.iter().all(|one| b.variants.contains(one)))
+            && records.iter().zip(&next.mir.records).all(|(a, b)| same(a, b))
     }
     fn identities(&self) -> Result<BTreeMap<(&str, &str), FnId>, RelinkError> {
         let mut out = BTreeMap::new();

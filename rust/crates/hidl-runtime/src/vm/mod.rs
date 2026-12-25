@@ -143,7 +143,7 @@ pub enum Reason {
     Cancelled,
     Uninitialized,
     FunctionRemoved,
-    /// The classes or enums got other numbers in a reload while the function waited.
+    /// A class, struct, enum or case went in a reload while the function waited, or a case holds something else.
     Overtaken,
     /// What the task did, if that is known.
     FailedAwait(String),

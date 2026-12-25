@@ -70,10 +70,13 @@ another type by now, the write fails and the field keeps its value. The host
 ends that routine with a message and the game goes on.
 
 Objects, cases and lists of them only hold the number of their class, struct
-or enum, in the order of the files. If a reload puts one in front of others,
-takes one away or changes what a case holds, a routine that waited ends with
-V009 when it would go on. If the numbers stay, it goes on, and what it makes
-has the fields of today.
+or enum. A reload keeps these numbers. What is new gets one behind them, and
+the number of what is gone stays empty until it comes back. So a routine that
+waited goes on. What it makes has a place for each field of today, but one
+that is newer than the function has no value yet, so reading it fails with a
+message until the script gives it one. Only if the reload takes a class,
+struct, enum or case away or changes what a case holds, such a routine ends
+with V009 when it would go on.
 
 Finish the current entry and call `finish_tick` before `Vm::apply_reload`
 or `dap::Pump::reload`. Busy rejects publication mid-entry. A competing

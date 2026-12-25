@@ -133,7 +133,7 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
 
 const WAITS: &str = "class Node(number: int) { var id: int = number; var size: int = 7; }
 struct Spot { x: int }
-enum Goal { Rest, Reach(far: int) }
+enum Goal { Rest, Reach(far: int), Never }
 let made: list<Node> = [];
 var goal: Goal = Goal.Rest;
 func hold(answer: dynamic): int { let n: int = await answer; let node = Node(n); made.push(node); goal = Goal.Reach(n); node.id }
@@ -173,23 +173,70 @@ fn a_function_that_waited_makes_nothing_that_is_taken_for_something_else() {
             ("struct Spot", "struct Front { y: int }\nstruct Spot"),
             ("enum Goal", "enum Mood { Calm }\nenum Goal"),
             ("{ Rest, ", "{ Sleep, Rest, "),
-            ("Reach(far: int)", "Reach(far: int, fast: bool)"),
-        ] {
-            // The new script makes such a case itself, but only if somebody asks.
-            let text = WAITS.replace(old, new).replace("Goal.Reach(n)", if new.contains("fast") { "Goal.Reach(n, true)" } else { "Goal.Reach(n)" });
-            let found = waits_over(&text, profile, compiled);
-            assert_eq!(found, (Some(Reason::Overtaken), Value::Int(0)), "{profile:?} {compiled} {new}");
-        }
-        for (old, new) in [
             ("var id: int = number; var size: int = 7;", "var size: int = 7; var id: int = number;"),
             ("var id: int", "var more: int = 1; var id: int"),
-            ("enum Goal", "class Extra { }\nenum Goal"),
-            ("Reach(far: int) }", "Reach(far: int), Gone }"),
+            ("Never }", "Never, Last }"),
         ] {
             let found = waits_over(&WAITS.replace(old, new), profile, compiled);
             assert_eq!(found, (None, Value::Int(507)), "{profile:?} {compiled} {new}");
         }
+        // What it makes is no longer there, or holds something else.
+        for (old, new) in [
+            ("struct Spot { x: int }", ""),
+            (", Never }", " }"),
+            ("Reach(far: int)", "Reach(far: int, fast: bool)"),
+        ] {
+            let call = if new.contains("fast") { "Reach(n, true)" } else { "Reach(n)" };
+            let found = waits_over(&WAITS.replace(old, new).replace("Reach(n)", call), profile, compiled);
+            assert_eq!(found, (Some(Reason::Overtaken), Value::Int(0)), "{profile:?} {compiled} {new}");
+        }
     }
+}
+
+/// The numbers stay over many reloads, also those of what is gone meanwhile and comes back.
+#[test]
+fn what_is_gone_leaves_its_number_empty() {
+    let text = "class A { public: var x: int = 1; } class B { public: var x: int = 2; } struct S { a: int } struct T { b: int }
+enum E { One, Two } enum F { Three } func tick(): int => B().x * 10 + (T { b: 3 }).b;";
+    let mut vm = image(text, Profile::Dev);
+    let numbers = |vm: &Vm| {
+        let program = vm.program();
+        let classes = program.classes().iter().map(|class| class.name.clone());
+        let cases = program.enums().iter().flat_map(|one| &one.variants).map(|case| (case.name.clone(), case.tag));
+        (classes.collect::<Vec<_>>(), program.mir().records.clone(), cases.collect::<Vec<_>>())
+    };
+    let (first, had) = (numbers(&vm), vm.shared_program().clone());
+    let less = text.replace("class A { public: var x: int = 1; } ", "class C { } ").replace("struct S { a: int } ", "").replace("One, ", "Zero, ");
+    vm.apply_reload(prepare(&vm, "match.hor", &less).unwrap()).unwrap();
+    assert_eq!(tick(&mut vm), Value::Int(23));
+    let (classes, structs, cases) = numbers(&vm);
+    assert_eq!(classes, ["$gone:A", "B", "C"]);
+    assert_eq!(structs, ["$gone:match.hor::S", "match.hor::T"]);
+    assert_eq!(cases, [("Zero".to_owned(), 3), ("Two".to_owned(), 1), ("Three".to_owned(), 2)]);
+    let lacks = vm.shared_program().clone();
+    assert!(!had.is_numbered_as(&lacks));
+    vm.apply_reload(prepare(&vm, "match.hor", text).unwrap()).unwrap();
+    assert_eq!(tick(&mut vm), Value::Int(23));
+    let (classes, structs, cases) = numbers(&vm);
+    assert_eq!((&classes[..2], classes[2].as_str(), structs, cases), (&first.0[..], "$gone:C", first.1, first.2));
+    // What it knew is there again, and what was gone already when it began can't end it by coming back.
+    assert!(had.is_numbered_as(vm.program()));
+    let without = text.replace("class A { public: var x: int = 1; } ", "").replace("struct S { a: int } ", "");
+    vm.apply_reload(prepare(&vm, "match.hor", &without).unwrap()).unwrap();
+    let lacks = vm.shared_program().clone();
+    vm.apply_reload(prepare(&vm, "match.hor", text).unwrap()).unwrap();
+    assert!(lacks.is_numbered_as(vm.program()));
+}
+
+/// Two files may each have a class of the same name.
+#[test]
+fn a_class_is_known_by_its_file_too() {
+    let modules = |front| [Module { path: "a.hor", source: front }, Module { path: "b.hor", source: "class Node { public: var x: int = 1; }" }];
+    let before = try_compile(&modules(""), Profile::Dev).unwrap();
+    let after = before.replacement(&hidl_compiler::resolve(&modules("class Node { public: var y: int = 2; }"))).unwrap();
+    let fields: Vec<_> = after.classes().iter().map(|class| class.fields[0].0.as_str()).collect();
+    assert_eq!(fields, ["x", "y"]);
+    assert!(before.is_numbered_as(&after));
 }
 
 #[test]

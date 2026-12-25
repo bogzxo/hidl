@@ -158,8 +158,10 @@ struct Context<'r, 's> {
     thread_functions: BTreeSet<FnId>,
     par_loop_id: u32,
     class_ids: BTreeMap<(usize, NodeId), u32>,
-    /// The other way round, by the number of the class.
-    class_places: Vec<(usize, NodeId)>,
+    /// The other way round, by the number of the class. One that is gone since the first program has no place.
+    class_places: Vec<Option<(usize, NodeId)>>,
+    /// Which numbers are given already, and to what.
+    numbers: crate::bytecode::Numbers,
     /// The names of all functions that classes and structs have, once somebody asked.
     methods: std::cell::OnceCell<BTreeSet<&'s str>>,
     class_fn_to_id: BTreeMap<FnId, u32>,
@@ -247,6 +249,7 @@ impl<'r, 's> Context<'r, 's> {
             par_loop_id: 0,
             class_ids: BTreeMap::new(),
             class_places: vec![],
+            numbers: Default::default(),
             methods: Default::default(),
             class_fn_to_id: BTreeMap::new(),
             class_events: BTreeMap::new(),
@@ -298,7 +301,7 @@ impl<'r, 's> Context<'r, 's> {
 
     /// Where a class is declared.
     pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
-        self.class_places.get(class as usize).copied()
+        self.class_places.get(class as usize).copied().flatten()
     }
 
     /// What a function says it gives back. One that replaces another and leaves it out gives back what that one does.
@@ -355,7 +358,16 @@ impl<'r, 's> Context<'r, 's> {
     }
 
     fn register_classes_and_enums(&mut self) -> Result<()> {
-        // Pass 1: register class and enum shells so cross-references resolve in `annotation`.
+        // Pass 1: register class and enum shells so cross-references resolve in `annotation`. What the program before
+        // this one had keeps its number, also if it is gone, and what is new gets one behind them.
+        let gone = |(_, name): &(String, String)| format!("{}{name}", crate::shapes::GONE);
+        let shells = self.numbers.classes.iter().zip(0..);
+        self.module.classes = shells.map(|(own, id)| class_shell(id, gone(own), true)).collect();
+        self.class_places = vec![None; self.numbers.classes.len()];
+        let shells = self.numbers.enums.iter().zip(0..);
+        self.module.enums = shells.map(|(own, id)| EnumLayout { id, name: gone(own), variants: vec![] }).collect();
+        let known = |numbers: &[(String, String)]| -> HashMap<(String, String), u32> { numbers.iter().cloned().zip(0..).collect() };
+        let (mut classes, mut enums) = (known(&self.numbers.classes), known(&self.numbers.enums));
         for (file_idx, file) in self.res.files.iter().enumerate() {
             let nodes = &file.ast.nodes;
             for &id in &nodes[file.ast.root].children {
@@ -365,35 +377,36 @@ impl<'r, 's> Context<'r, 's> {
                 };
                 match n.kind {
                     N::Class => {
-                        let cid = self.module.classes.len() as u32;
+                        let own = (file.path.to_owned(), name.to_owned());
+                        let cid = classes.remove(&own).unwrap_or_else(|| {
+                            self.numbers.classes.push(own);
+                            self.class_places.push(None);
+                            self.module.classes.push(class_shell(self.module.classes.len() as u32, String::new(), true));
+                            self.module.classes.len() as u32 - 1
+                        });
                         let can_be_built_on = ["open", "abstract"];
                         let sealed = !can_be_built_on.iter().any(|w| crate::bases::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
-                        self.class_places.push((file_idx, id));
+                        self.class_places[cid as usize] = Some((file_idx, id));
                         self.items.named.entry(name.to_owned()).or_default().class.add(cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
                         } else {
                             self.items.classes.insert(cid);
                         }
-                        self.module.classes.push(ClassLayout {
-                            id: cid,
-                            name: name.to_owned(),
-                            fields: Vec::new(),
-                            methods: Vec::new(),
-                            sealed,
-                            base: None,
-                        });
+                        self.module.classes[cid as usize] = class_shell(cid, name.to_owned(), sealed);
                     }
                     N::Enum | N::Union => {
-                        let eid = self.module.enums.len() as u32;
+                        let own = (file.path.to_owned(), name.to_owned());
+                        let eid = enums.remove(&own).unwrap_or_else(|| {
+                            let id = self.module.enums.len() as u32;
+                            self.numbers.enums.push(own);
+                            self.module.enums.push(EnumLayout { id, name: String::new(), variants: vec![] });
+                            id
+                        });
                         self.enum_ids.insert((file_idx, id), eid);
                         self.items.named.entry(name.to_owned()).or_default().cases.add(eid);
-                        self.module.enums.push(EnumLayout {
-                            id: eid,
-                            name: name.to_owned(),
-                            variants: Vec::new(),
-                        });
+                        self.module.enums[eid as usize].name = name.to_owned();
                     }
                     _ => {}
                 }
@@ -408,7 +421,7 @@ impl<'r, 's> Context<'r, 's> {
         // Pass 2: populate field layouts, event sets, and enum variant tags/payload types.
         // Tags number every variant of the module, so a tag test on a dynamic
         // value never accepts a case of another enum.
-        let mut next_tag = 0u32;
+        let mut tags: HashMap<String, u32> = self.numbers.cases.iter().cloned().zip(0..).collect();
         for (file_idx, file) in self.res.files.iter().enumerate() {
             let nodes = &file.ast.nodes;
             for &id in &nodes[file.ast.root].children {
@@ -506,12 +519,15 @@ impl<'r, 's> Context<'r, 's> {
                                     payload_types.push(pty);
                                 }
                             }
-                            let tag = next_tag;
-                            next_tag += 1;
+                            let identity = format!("$hidl.case:{}::{ty_name}.{vname}", file.path);
+                            let tag = tags.remove(&identity).unwrap_or_else(|| {
+                                self.numbers.cases.push(identity.clone());
+                                self.numbers.cases.len() as u32 - 1
+                            });
                             variants.push(EnumVariantLayout {
                                 name: vname.to_owned(),
                                 tag,
-                                identity: format!("$hidl.case:{}::{ty_name}.{vname}", file.path),
+                                identity,
                                 payload_types,
                             });
                         }
@@ -538,6 +554,11 @@ impl<'r, 's> Context<'r, 's> {
     }
 }
 
+/// A class of which only the name is known yet.
+fn class_shell(id: u32, name: String, sealed: bool) -> ClassLayout {
+    ClassLayout { id, name, fields: vec![], methods: vec![], sealed, base: None }
+}
+
 /// Lower the supported, error-free resolved subset. Never run a source hook.
 pub fn lower(res: &Resolution<'_>) -> std::result::Result<Module, LowerError> {
     lower_checked(res, &crate::shapes::analyze(res))
@@ -554,7 +575,7 @@ pub(crate) fn lower_with_buttons(
     buttons: &[&str],
 ) -> std::result::Result<Module, LowerError> {
     let mode = crate::bytecode::effective_typing_mode(res, None);
-    Ok(lower_symbols(res, shapes, buttons, mode, false, false, None)?.0)
+    Ok(lower_symbols(res, shapes, buttons, mode, false, None, None)?.0)
 }
 /// The module, what a debugger asks for, and names for a reload.
 type Lowered = (Module, Option<crate::bytecode::Symbols>, crate::bytecode::Names);
@@ -581,10 +602,10 @@ pub(crate) fn lower_symbols(
     buttons: &[&str],
     mode: crate::types::TypingMode,
     debug: bool,
-    reload: bool,
+    before: Option<&crate::bytecode::Numbers>,
     world: Option<&crate::gameplay::WorldSchema>,
 ) -> std::result::Result<Lowered, LowerError> {
-    with_room(res, || lower_all(res, shapes, buttons, mode, debug, reload, world))
+    with_room(res, || lower_all(res, shapes, buttons, mode, debug, before, world))
 }
 fn lower_all(
     res: &Resolution<'_>,
@@ -592,7 +613,7 @@ fn lower_all(
     buttons: &[&str],
     mode: crate::types::TypingMode,
     debug: bool,
-    reload: bool,
+    before: Option<&crate::bytecode::Numbers>,
     world: Option<&crate::gameplay::WorldSchema>,
 ) -> std::result::Result<Lowered, LowerError> {
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
@@ -611,11 +632,12 @@ fn lower_all(
     }
     let mut cx = Context::new(res, shapes, buttons, mode, world);
     cx.symbols = debug.then(Default::default);
+    cx.numbers = before.cloned().unwrap_or_default();
     if let Err(reason) = cx.build() {
         return Err(cx.error(reason));
     }
     cx.module.thread_functions = cx.thread_functions.iter().copied().collect();
-    if reload {
+    if before.is_some() {
         cx.reload_conversions()
             .map_err(|msg| LowerError::Unsupported(cx.site, msg))?;
     }
@@ -642,6 +664,7 @@ fn lower_all(
             .or_insert_with(|| "<synth_cell>".into());
     }
     let names = crate::bytecode::Names {
+        numbers: cx.numbers,
         starts: cx.starts,
         globals: cx
             .globals
