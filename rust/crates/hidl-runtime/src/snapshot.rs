@@ -31,6 +31,7 @@ impl Heap {
         self.era = self.branch;
         self.known.forget_all();
         self.state = snapshot.state.clone();
+        self.set_soft_limit();
         Ok(())
     }
 }
@@ -46,6 +47,7 @@ impl Snapshot {
         heap.world = self.world;
         heap.known.forget_all();
         heap.state = self.state.clone();
+        heap.set_soft_limit();
     }
     /// Visit every slab page this snapshot holds, with a sharing identity
     /// and its shallow size in bytes. Pages unchanged since an earlier

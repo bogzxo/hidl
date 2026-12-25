@@ -228,7 +228,7 @@ impl Vm {
         // What follows writes to objects directly.
         vm.heap.mark_again();
         vm.heap.branch = self.heap.branch;
-        vm.cancel = self.cancel.clone();
+        vm.use_flag(self.cancel.clone());
         vm.core = self.core.clone();
         vm.unit_context = self.unit_context;
         vm.contracts = self.contracts.clone();

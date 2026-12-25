@@ -69,7 +69,7 @@ pub(super) struct ConcurrencyState {
 impl Drop for ConcurrencyState {
     fn drop(&mut self) {
         for record in self.tasks.values() {
-            record.cancel.store(true, Ordering::Release);
+            record.cancel.cancel();
         }
     }
 }
@@ -137,8 +137,8 @@ impl Vm {
     }
 
     /// Replace this VM's cooperative cancellation token (used by worker isolates).
-    pub(crate) fn set_cancel_token(&mut self, cancel: Arc<AtomicBool>) {
-        self.cancel = cancel;
+    pub(crate) fn set_cancel_token(&mut self, cancel: Arc<StopFlag>) {
+        self.use_flag(cancel);
     }
 
     /// Configure the worker isolate pool thread count (default `(cpus - 3).max(2)`). With 0 a task runs when its
@@ -417,7 +417,7 @@ impl Vm {
         self.core = None;
         self.hosts.clear();
         self.heap.reset_for_task();
-        self.cancel = Arc::new(AtomicBool::new(false));
+        self.use_flag(Arc::default());
     }
 
     /// Execute a function or zero-capture worker lambda directly on this worker
@@ -488,7 +488,7 @@ impl Vm {
             let (pv, _implicit_freeze) = PortableValue::extract_for_worker(&mut self.heap, arg)?;
             portable_args.push(pv);
         }
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::<StopFlag>::default();
         let descriptor = TaskDescriptor {
             id: task_id,
             fn_id: fn_id.0,
@@ -600,7 +600,7 @@ impl Vm {
             descriptor: None,
             program: None,
             owner: self.concurrency.current_owner,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::default(),
             deliver_after_tick: self.concurrency.current_tick,
             deadline_tick: None,
             deadline_nanos: None,
@@ -634,7 +634,7 @@ impl Vm {
             descriptor: None,
             program: None,
             owner: self.concurrency.current_owner,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::default(),
             deliver_after_tick: self.concurrency.current_tick,
             deadline_tick: None,
             deadline_nanos: None,
@@ -716,7 +716,7 @@ impl Vm {
     /// Cancel a single task immediately (`< 1 ms` safepoint stop).
     pub fn cancel_task(&mut self, task_id: TaskId) -> bool {
         if let Some(rec) = self.concurrency.task_mut(&task_id) {
-            rec.cancel.store(true, Ordering::Release);
+            rec.cancel.cancel();
             if matches!(rec.status, TaskStatus::Running) {
                 rec.status = TaskStatus::Cancelled;
             }
@@ -783,7 +783,7 @@ impl Vm {
         for rec in self.concurrency.tasks.values_mut() {
             if rec.owner == Some(owner_id) {
                 let rec = Arc::make_mut(rec);
-                rec.cancel.store(true, Ordering::Release);
+                rec.cancel.cancel();
                 if matches!(rec.status, TaskStatus::Running) {
                     rec.status = TaskStatus::Cancelled;
                     count += 1;
@@ -1027,7 +1027,7 @@ impl Vm {
                         descriptor: None,
                         program: None,
                         owner: None,
-                        cancel: Arc::new(AtomicBool::new(false)),
+                        cancel: Arc::default(),
                         deliver_after_tick: entry.completion_tick,
                         deadline_tick: None,
                         deadline_nanos: None,
@@ -1089,7 +1089,7 @@ impl Vm {
                         || rec.deadline_nanos.is_some_and(|d| timer_nanos >= d);
                     if timed_out {
                         let rec = Arc::make_mut(rec);
-                        rec.cancel.store(true, Ordering::Release);
+                        rec.cancel.cancel();
                         rec.status = TaskStatus::TimedOut;
                     }
                 }

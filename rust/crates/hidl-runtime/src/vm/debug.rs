@@ -5,6 +5,7 @@
 //! look at, those are interpreted, and the rest runs as it does without a
 //! debugger, compiled code included.
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Looks at the instructions of some functions before they run.
 pub trait Observer: std::any::Any {

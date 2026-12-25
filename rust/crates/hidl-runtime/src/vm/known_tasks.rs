@@ -166,7 +166,7 @@ impl Vm {
         for record in self.concurrency.tasks.values_mut() {
             if !record.delivered {
                 // The machine it comes from stops its own work with the old one.
-                Arc::make_mut(record).cancel = Arc::new(AtomicBool::new(false));
+                Arc::make_mut(record).cancel = Arc::default();
             }
         }
     }

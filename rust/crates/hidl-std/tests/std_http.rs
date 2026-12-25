@@ -280,13 +280,13 @@ fn polled_server_serves_routes_files_and_cors() {
 
 /// Stops the server thread when the test ends, however it ends.
 struct Server {
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<hidl_runtime::StopFlag>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        self.cancel.cancel();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

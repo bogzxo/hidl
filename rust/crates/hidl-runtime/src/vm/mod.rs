@@ -37,7 +37,7 @@ pub use recovery::{ActionError, FrameView};
 #[cfg(feature = "bindings")]
 mod host;
 use crate::pool::WorkerSetup;
-use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, Text, Trap, Value};
+use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, StopFlag, Text, Trap, Value};
 use hidl_compiler::{
     Profile, Program, Site,
     bytecode::{Code, Edge, Entry, Reg},
@@ -46,10 +46,7 @@ use hidl_compiler::{
 use std::{
     collections::BTreeMap,
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
 };
 
 const VARIANT_KEY_NAMES: [&str; 16] = [
@@ -298,7 +295,9 @@ pub struct Vm {
     initialized: usize,
     status: Status,
     steps: u64,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<StopFlag>,
+    /// How many young slots the heap had when the call began that runs now.
+    made_before: usize,
     fault: Option<Fault>,
     /// Fields that couldn't be given to the objects that were there.
     forgotten: hidl_compiler::bytecode::Forgotten,
@@ -318,6 +317,25 @@ pub struct Vm {
     counters: Option<Box<counters::Counters>>,
     handlers: Vec<Handler>,
     concurrency: concurrency::ConcurrencyState,
+}
+/// Everything a machine gets to by itself.
+macro_rules! roots {
+    ($vm:expr) => {
+        // A paused frame still owns all its registers, including caller
+        // temporaries. Every suspended stack is a traced coroutine slab row.
+        $vm.regs
+            .iter()
+            .chain(&$vm.scratch)
+            .chain($vm.deferred_entry.iter().flat_map(|(_, args)| args))
+            .cloned()
+            .chain($vm.globals.iter().flatten().cloned())
+            .chain($vm.functions.iter().flatten().copied().map(Value::Closure))
+            .chain(
+                $vm.suspended
+                    .iter()
+                    .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
+            )
+    };
 }
 impl Vm {
     pub fn load(program: Program) -> Host<Self> {
@@ -381,7 +399,8 @@ impl Vm {
             initialized: 0,
             status: Status::Ready,
             steps: 0,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::default(),
+            made_before: 0,
             fault: None,
             forgotten: Default::default(),
             patch: None,
@@ -399,6 +418,7 @@ impl Vm {
             handlers: vec![],
             concurrency: concurrency::ConcurrencyState::default(),
         };
+        vm.heap.set_flag(vm.cancel.clone());
         vm.publish_type_names();
         Ok(vm)
     }
@@ -515,7 +535,8 @@ impl Vm {
     pub fn steps(&self) -> u64 {
         self.steps
     }
-    pub fn cancellation(&self) -> Arc<AtomicBool> {
+    /// What ends the script from another thread.
+    pub fn cancellation(&self) -> Arc<StopFlag> {
         self.cancel.clone()
     }
     pub fn status(&self) -> Status {
@@ -578,6 +599,8 @@ impl Vm {
             self.heap.state.nursery.clear();
             self.last_collection = None;
         }
+        // In every tick, or going back in time would end up with another one.
+        self.heap.set_soft_limit();
         if self.status == Status::PendingTick {
             self.status = Status::Paused;
         }
@@ -585,6 +608,16 @@ impl Vm {
             return Err(Trap::Fault);
         }
         self.steps = 0;
+        Ok(())
+    }
+    /// In the middle of a call, at the end of a loop: lets go of what the call has made and has no more. Only where no
+    /// compiled code is below, as every value is in a register then.
+    #[cold]
+    #[inline(never)]
+    fn tidy(&mut self) -> Host<()> {
+        self.heap.collect_since(self.made_before, roots!(self))?;
+        let heap = &self.heap;
+        self.contracts.get_mut().retain(|_, (value, _)| heap.validate(value).is_ok());
         Ok(())
     }
     fn collect(&mut self) -> Host<()> {
@@ -600,22 +633,9 @@ impl Vm {
         for timer in pruned {
             self.leave_timers(timer);
         }
-        // A paused frame still owns all its registers, including caller
-        // temporaries. Every suspended stack is a traced coroutine slab row.
-        let roots = || {
-            let suspended = self.suspended.iter();
-            self.regs
-                .iter()
-                .chain(&self.scratch)
-                .chain(self.deferred_entry.iter().flat_map(|(_, args)| args))
-                .cloned()
-                .chain(self.globals.iter().flatten().cloned())
-                .chain(self.functions.iter().flatten().copied().map(Value::Closure))
-                .chain(suspended.flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]))
-        };
         // In the same steps, as a large game has as many contracts as it has lists.
         let contracts = self.contracts.get_mut();
-        self.last_collection = self.heap.collect_due(roots, |slot| drop(contracts.remove(&slot)))?;
+        self.last_collection = self.heap.collect_due(|| roots!(self), |slot| drop(contracts.remove(&slot)))?;
         #[cfg(feature = "vm-stats")]
         if let Some(gc) = self.last_collection {
             self.stats.sweeps += 1;
@@ -652,7 +672,12 @@ impl Vm {
             return Err(Trap::Busy);
         }
         self.fault = None;
+        self.made_before = self.heap.state.nursery.len();
         Ok(())
+    }
+    fn use_flag(&mut self, flag: Arc<StopFlag>) {
+        self.heap.set_flag(flag.clone());
+        self.cancel = flag;
     }
     /// Runs each module initializer once in dependency order. Faults are
     /// observable even when an entry returns null under the profile policy.
@@ -1239,7 +1264,7 @@ impl Vm {
             // Cancellation is polled on every frame change and every backward
             // edge: each loop has one and each recursion changes frames, so a
             // cancelled script stops before it runs another iteration.
-            if self.cancel.load(Ordering::Relaxed) {
+            if self.cancel.is_raised() && self.cancel.is_cancelled() {
                 stop!(Reason::Cancelled)
             }
             // Where a script can be cancelled a debugger can pause it.
@@ -1280,8 +1305,17 @@ impl Vm {
             macro_rules! backedge {
                 ($from:expr) => {
                     if pc <= $from {
-                        if self.cancel.load(Ordering::Relaxed) {
-                            stop!(Reason::Cancelled)
+                        if self.cancel.is_raised() {
+                            if self.cancel.is_cancelled() {
+                                stop!(Reason::Cancelled)
+                            }
+                            self.frames.last_mut().unwrap().pc = pc;
+                            if self.native.nested > 0 {
+                                // What compiled code below holds nobody can see. It hands over too, and the
+                                // next round tidies.
+                                return self.leave_run(native::Next::Run);
+                            }
+                            checked!(self.tidy());
                         }
                         attend!();
                         if self.native.joins && let Some(done) = self.join_native(pc) {

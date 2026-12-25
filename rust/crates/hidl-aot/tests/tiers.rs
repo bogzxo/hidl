@@ -58,6 +58,8 @@ mod spatial;
 mod static_members;
 #[path = "tiers/structs.rs"]
 mod structs;
+#[path = "tiers/tidying.rs"]
+mod tidying;
 #[path = "tiers/waits.rs"]
 mod waits;
 #[path = "tiers/workers.rs"]

@@ -177,8 +177,9 @@ impl Drop for Registration {
     }
 }
 
-/// A host-owned reference across tick boundaries. The last drop unregisters
-/// it. Explicit host release, continuation consumption and rewind can still
+/// A host-owned reference across tick boundaries, and across the end of a
+/// function a script called: a long loop can lose what it no longer has
+/// itself. The last drop unregisters it. Explicit host release, continuation consumption and rewind can still
 /// invalidate the handle. All accesses retain their normal generation checks.
 #[must_use]
 #[derive(Clone)]
@@ -535,6 +536,7 @@ impl Heap {
     pub(crate) fn collection_due(&self) -> bool {
         self.gc_phase() != GcPhase::Idle
             || self.allocations() - self.state.last_gc >= self.state.gc_interval.get()
+            || self.is_full()
             || self.checks_collecting
     }
 
@@ -543,11 +545,12 @@ impl Heap {
     ///
     /// `gone` is told the slot of each list and map that is freed.
     ///
-    /// A small heap is done in one go, and so is one with an interval of its own, or with little room left.
+    /// A small heap is done in one go, and so is one with an interval of its own, or with little room left. When
+    /// it filled up in the tick, all goes that nobody has any more.
     pub(crate) fn collect_due<I: Iterator<Item = Value>>(
         &mut self,
         roots: impl Fn() -> I,
-        gone: impl FnMut(u32),
+        mut gone: impl FnMut(u32),
     ) -> Result<Option<Collection>, Trap> {
         let made = self.state.nursery.len();
         self.state.nursery.clear();
@@ -555,13 +558,23 @@ impl Heap {
             return Ok(None);
         }
         let now = self.allocations();
-        let slice = if self.checks_collecting { 16 } else { SLICE };
-        let at_once = self.state.fixed_interval || self.is_nearly_full();
-        // A search that was begun may have reached what is dead by now, and there is no room to keep that. The new one ends
-        // in this tick.
-        if at_once && self.gc_phase() == GcPhase::Marking {
-            self.state.collecting = Collecting::default();
+        let at_once = self.state.fixed_interval || self.is_full() || self.is_nearly_full();
+        let mut before = Collecting::default();
+        if at_once {
+            match self.gc_phase() {
+                GcPhase::Idle => {}
+                // A search that was begun may have reached what is dead by now, and there is no room to keep that. The new
+                // one ends in this tick.
+                GcPhase::Marking => self.state.collecting = Collecting::default(),
+                // What is given back already is only what was dead when the search ended. There has to be more.
+                GcPhase::Freeing => {
+                    let mut all = usize::MAX;
+                    self.free_dead(&mut all, &mut gone)?;
+                    before = std::mem::take(&mut self.state.collecting);
+                }
+            }
         }
+        let slice = if self.checks_collecting { 16 } else { SLICE };
         if self.gc_phase() == GcPhase::Idle {
             let mut marks = Marks::default();
             let parts = self.state.table.slots.len().div_ceil(64);
@@ -592,7 +605,7 @@ impl Heap {
             }
             self.give_up_dead();
         }
-        if !self.free_dead(&mut budget, gone)? {
+        if !self.free_dead(&mut budget, &mut gone)? {
             return Ok(None);
         }
         let done = std::mem::take(&mut self.state.collecting);
@@ -608,9 +621,48 @@ impl Heap {
         }
         Ok(Some(Collection {
             survivors: done.survivors,
-            reclaimed: done.reclaimed,
-            freed_bytes: done.freed_bytes,
+            reclaimed: before.reclaimed + done.reclaimed,
+            freed_bytes: before.freed_bytes + done.freed_bytes,
         }))
+    }
+
+    /// Reclaims in the middle of a call what it has made and nothing leads to any more. `since` is how long the list of
+    /// young slots was when the call began. What was there before stays, because the host may hold on to it until the tick
+    /// is over, and so does all that leads from there.
+    #[cfg(feature = "vm")]
+    pub(crate) fn collect_since(
+        &mut self,
+        since: usize,
+        vm: impl Iterator<Item = Value>,
+    ) -> Result<Collection, Trap> {
+        let young = self.state.nursery.get(since..).unwrap_or_default();
+        let marks = self.trace_with(vm.chain(self.kept()), Some(young), false)?;
+        let before = self.used_bytes();
+        let young = self
+            .state
+            .nursery
+            .split_off(since.min(self.state.nursery.len()));
+        let (mut survivors, mut reclaimed) = (0, 0);
+        for slot in young {
+            // A slot is in there twice if what had it first was released.
+            let Location::Occupied(kind, row) = self.state.table.slots[slot as usize].location
+            else {
+                continue;
+            };
+            if marks[slot as usize] {
+                self.state.nursery.push(slot);
+                survivors += 1;
+            } else {
+                self.remove_row(kind, row as usize)?;
+                reclaimed += 1;
+            }
+        }
+        self.set_soft_limit();
+        Ok(Collection {
+            survivors,
+            reclaimed,
+            freed_bytes: before - self.used_bytes(),
+        })
     }
 
     /// An eighth of the room is left. What is dead has to go now.
