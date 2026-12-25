@@ -92,10 +92,10 @@ impl Body<'_, '_, '_> {
         let callee = *call.children.first()?;
         if let Some(name) = self.cx.builtins.get(&(self.index, callee)) {
             let (root, name) = name.split_once('.')?;
-            return named(D3.root(root)?.members, name);
+            return named(self.engine().root(root)?.members, name);
         }
         let callee = &ast.nodes[callee];
-        if callee.kind != N::Member || !self.in_3d() {
+        if callee.kind != N::Member {
             return None;
         }
         let name = callee.name?.text(self.file.source)?;
@@ -105,14 +105,14 @@ impl Body<'_, '_, '_> {
             of = from;
         }
         let mut methods = match self.host_type(of) {
-            Some(of) => return named(D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?, name),
+            Some(of) => return named(self.host_members(of)?, name),
             // Something beside or below an entity by the name it has in its document.
             None if ast.nodes[of].kind == N::Member => {
                 let entity = self.host_type(ast.nodes[of].children[0])?;
                 if !matches!(entity.trim_end_matches('?'), "me" | "Entity") {
                     return None;
                 }
-                D3.components.iter().flat_map(|c| c.members)
+                self.engine().components.iter().flat_map(|c| c.members)
             }
             None => return None,
         };
