@@ -687,3 +687,19 @@ fn an_annotation_in_a_scene_is_said_once() {
         assert_eq!(codes, [("P004", "@")], "{source}");
     }
 }
+
+#[test]
+fn a_case_is_a_value_a_name_or_the_rest() {
+    let wrong = |case: &str| {
+        let source = format!("func f() {{ match x {{ {case} => 1, _ => 2 }} }}");
+        let parsed = parse(&source, FULL);
+        let found = parsed.errors.iter().map(|e| format!("{} {}", e.code, e.span.text(&source).unwrap()));
+        found.collect::<Vec<_>>()
+    };
+    for case in ["(true, false)", "(1)", "[1, 2]", "-(1)", "!true", "\"a\".length()"] {
+        assert_eq!(wrong(case), [format!("P004 {case}")]);
+    }
+    for case in ["1", "-1", "2.5, -2.5", "\"a\"", "$\"{a}\"", "true", "null", "calm", "Mood.calm", "circle(r)", "_ when x > 1"] {
+        assert!(wrong(case).is_empty(), "{case} {:?}", wrong(case));
+    }
+}

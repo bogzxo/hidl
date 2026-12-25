@@ -620,8 +620,29 @@ impl Parser<'_> {
                     ..Context::default()
                 },
             );
+            self.plain_value(pattern.children);
         }
         self.end(pattern, N::Pattern);
+    }
+    /// Says so if a case is worked out, or put together from others. Only what is written as one value is compared.
+    fn plain_value(&mut self, first: usize) {
+        let of = |id: u32| &self.nodes.list[id as usize];
+        let Some(value) = self.pending.get(first).map(|&id| of(id)) else {
+            return;
+        };
+        let below = || self.nodes.links.get(value.first as usize).map(|&id| of(id).kind);
+        let is_plain = match value.kind {
+            N::Literal | N::Interpolation | N::Error => true,
+            N::Unary => value.operator.span().and_then(|span| span.text(self.src)) == Some("-") && below() == Some(N::Literal),
+            _ => false,
+        };
+        if !is_plain {
+            self.errors.push(Diagnostic::new(
+                "P004",
+                value.span(),
+                "A case is a value like `3` or `\"a\"`, a name or `_`. Write `_ when …` with a condition for anything else",
+            ));
+        }
     }
     /// Which of several cases it was isn't known behind the arrow, so none can name what it holds.
     fn nameless(&mut self, first: usize) {
