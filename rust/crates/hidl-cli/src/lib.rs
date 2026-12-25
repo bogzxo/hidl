@@ -94,7 +94,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
                 if is_document(&path.to_string_lossy()) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
-                    if [".scene.hor", ".prefab.hor", ".layout.hor"].iter().any(|end| relative.ends_with(end)) {
+                    if [".scene.hor", ".prefab.hor", ".layout.hor", ".tiles.hor"].iter().any(|end| relative.ends_with(end)) {
                         documents.push(document(&path, relative));
                     }
                     continue;

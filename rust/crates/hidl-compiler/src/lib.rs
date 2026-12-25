@@ -31,6 +31,7 @@ pub mod perf;
 pub mod phases;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
+pub mod tiles;
 pub mod types;
 pub use hidl_syntax::{Applicability, Severity};
 pub use types::{TypeReport, TypeSeverity, TypingMode};

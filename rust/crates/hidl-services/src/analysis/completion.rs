@@ -493,6 +493,7 @@ impl Analysis {
         let documents = self
             .document_offers(path, byte, start)
             .or_else(|| self.layout_offers(path, byte, start))
+            .or_else(|| self.tiles_offers(path, byte, start))
             .or_else(|| self.staged_offers(path, byte, start))
             .or_else(|| self.code_offers(path, byte, start));
         if let Some(documents) = documents {
