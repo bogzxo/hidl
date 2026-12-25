@@ -7,6 +7,7 @@
 //! that fits everywhere, as a `dynamic` does.
 use crate::narrow::Narrowing;
 use crate::room::with_room;
+use crate::mir::{gives, leaves};
 use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
@@ -988,7 +989,7 @@ impl<'r, 's> Fits<'r, 's> {
                     return Any;
                 };
                 self.all(before);
-                if self.node(last).kind == N::Tail {
+                if self.node(last).kind == N::Tail || gives(self.ast(), last) {
                     return self.fitted(last, want);
                 }
                 self.visit(last);
@@ -1003,8 +1004,10 @@ impl<'r, 's> Fits<'r, 's> {
             N::Switch if c.len() > 1 => {
                 let of = self.expr(c[0], None);
                 let mut all = None;
+                self.others(id, want);
                 for &arm in &c[1..] {
                     if let Some(result) = self.arm(arm, &of) {
+                        self.gives_something(result, want);
                         let ty = self.fitted(result, want);
                         all = Some(self.also(all, ty));
                     }
@@ -1023,6 +1026,67 @@ impl<'r, 's> Fits<'r, 's> {
         let got = self.expr(id, Some(want));
         self.compare(id, want, &got);
         got
+    }
+
+    /// Says so if a `match` that has to give a `want` has nothing for a value that no arm names. What it leaves out of an
+    /// enum is said by `absent`.
+    fn others(&mut self, id: NodeId, want: &Ty) {
+        if matches!(want, Any | Null | Param(_) | Maybe(_)) {
+            return;
+        }
+        let node = self.node(id);
+        let mut covered = BTreeSet::new();
+        for arm in node.children[1..].iter().filter_map(|&arm| self.ast().arm(arm)) {
+            for &pattern in arm.patterns {
+                let said = self.spelled(pattern).trim();
+                let is_name = said.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                if is_name && !matches!(said, "_" | "true" | "false" | "null") {
+                    return;
+                }
+                if arm.guard.is_none() {
+                    covered.insert(said);
+                }
+            }
+        }
+        if covered.contains("_") || covered.contains("true") && covered.contains("false") {
+            return;
+        }
+        let word = Span { end: node.span.start + "match".len(), ..node.span };
+        let message = format!("There is no arm for other values, which have to give {} too. Write `_ => …`.", self.name(want));
+        self.found.push(Site { file: self.file, span: word }.error("T006", message));
+    }
+
+    /// Says so if a way through what stands behind an arrow ends without a value or with `null`, and a `want` is needed.
+    fn gives_something(&mut self, id: NodeId, want: &Ty) {
+        if matches!(want, Any | Null | Param(_) | Maybe(_)) {
+            return;
+        }
+        let node = self.node(id);
+        let c = &node.children;
+        let found = match node.kind {
+            N::Group | N::Tail if c.len() == 1 => return self.gives_something(c[0], want),
+            N::If | N::Conditional if c.len() == 3 => {
+                self.gives_something(c[1], want);
+                return self.gives_something(c[2], want);
+            }
+            N::Block => match c.last() {
+                Some(_) if leaves(self.ast(), id) => return,
+                Some(&last) if matches!(self.node(last).kind, N::Tail | N::If) => {
+                    return self.gives_something(last, want);
+                }
+                last => return self.lacks(last.copied().unwrap_or(id), want, "nothing"),
+            },
+            N::If => "nothing",
+            N::Literal if self.literal(id) == Null => "null",
+            _ => return,
+        };
+        self.lacks(id, want, found);
+    }
+
+    fn lacks(&mut self, id: NodeId, want: &Ty, found: &str) {
+        let site = Site { file: self.file, span: self.node(id).span };
+        let message = format!("Expected {}, found {found}.", self.name(want));
+        self.found.push(site.error("T010", message));
     }
 
     fn ways(&mut self, ways: &[NodeId], want: &Ty) -> Ty {
@@ -1355,6 +1419,9 @@ impl<'r, 's> Fits<'r, 's> {
             takes.push(ty);
         }
         if result != Any {
+            if self.node(body).kind == N::Block {
+                self.gives_something(body, &result);
+            }
             self.body(body, result.clone());
         } else {
             self.results.push(Any);

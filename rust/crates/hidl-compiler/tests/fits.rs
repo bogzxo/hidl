@@ -691,3 +691,20 @@ fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
     }
     takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all);"));
 }
+
+#[test]
+fn a_match_gives_a_value_on_every_way() {
+    refuses("let n = 3; let x: int = match n { 1 => 5, 2 => 6 };", "match", "T006 There is no arm for other values, which have to give int too.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ when n > 4 => 6 };", "match", "T006 There is no arm for other values");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => null };", "null", "T010 Expected int, found null.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { print(n); } };", "print(n);", "T010 Expected int, found nothing.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { } };", "{ }", "T010 Expected int, found nothing.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { print(n); } } };", "print(n);", "T010 Expected int, found nothing.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { \"a\" } } };", "\"a\"", NOT_INT);
+    refuses("let x = twice(a => { print(a); });", "print(a);", "T010 Expected int, found nothing.");
+    takes("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { return; } 6 } };");
+    takes("let n = 3; let x: int = match n > 2 { true => 5, false => 6 };");
+    takes("let n = 3; let x: int? = match n { 1 => 5, 2 => null }; let y: dynamic = match n { 1 => 5 }; let z = match n { 1 => 5 };");
+    takes("let n = 3; match n { 1 => { print(n); }, 2 => { } } let x = twice(a => { while true { return a; } });");
+    takes("let c = Color.red; let x: int = match c { red => 1, green => 2 };");
+}
