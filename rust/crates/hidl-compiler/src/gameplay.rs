@@ -326,6 +326,9 @@ pub struct Declared {
     pub prefabs: BTreeSet<String>,
 }
 
+/// The script of the host, with the functions of the engine.
+pub(crate) const ENGINE: &str = "horizon.hor";
+
 /// Something wrong in one file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
