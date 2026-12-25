@@ -93,8 +93,25 @@ A script changes one with `hex.set_setting("tag", "FIXME")`. A name that isn't
 there is R001. The names `settings` and `Settings` are taken in a project with
 settings.
 
+An extension may read and write what a setting of `kind: path` names, so only the
+user picks one. `hex.set_setting` can put it back to its `default` and nothing
+else, and a path that stands in `default` opens nothing by itself.
+
 Every setting may have a `title` and an `about`. Without a `title` the name is
 shown, `trailing_commas` as "Trailing commas".
+
+## Files
+
+An extension reads and writes in the folder that is open, in `hex.kept_folder()`
+and what the user picked in a setting of `kind: path`. What it keeps goes into
+`hex.kept_folder()`, `hex.write($"{hex.kept_folder()}/mine.hor", …)`, which an
+update leaves alone.
+
+Its own folder is only there to be read, with `hex.read` and `hex.data`. It is as
+it was when the extension started, so a file that comes later isn't seen, and
+neither are links, hidden files and folders such as `build` and `out`. Writing there, into
+the folder of another extension or into the files of Hex is a mistake, also if
+that folder is the one that is open.
 
 ## Everything behind `hex.`
 
