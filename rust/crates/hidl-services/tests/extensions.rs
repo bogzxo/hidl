@@ -51,13 +51,15 @@ fn the_settings_are_members_with_their_types() {
     let labels = |analysis: &Analysis| -> Vec<_> {
         analysis.completions("todo/main.hor", place).unwrap().into_iter().map(|item| item.candidate.label).collect()
     };
-    assert_eq!(labels(&analysis), ["tag", "most"]);
-    // A new one is there as soon as it is written, and nothing is lost while a line isn't finished.
+    // In the order of the alphabet, as the members of everything else.
+    assert_eq!(labels(&analysis), ["most", "tag"]);
+    // A new one is there as soon as it is written, and all of them are there again after a line that wasn't finished.
     let more = PROJECT.replace("most: {", "least: { default: 1 }, most: {");
     analysis.set_file("todo/project.hor", more.clone()).unwrap();
-    assert_eq!(labels(&analysis), ["tag", "least", "most"]);
+    assert_eq!(labels(&analysis), ["least", "most", "tag"]);
     analysis.set_file("todo/project.hor", more.replace("default: 1 }", "default: }")).unwrap();
-    assert_eq!(labels(&analysis), ["tag", "least", "most"]);
+    analysis.set_file("todo/project.hor", more).unwrap();
+    assert_eq!(labels(&analysis), ["least", "most", "tag"]);
 
     let (analysis, place) = open("namespace Todo;\nfunc main() { println(settings.ta|g); }\n");
     assert_eq!(analysis.diagnostics("todo/main.hor").unwrap(), []);

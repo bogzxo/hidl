@@ -7,8 +7,17 @@ fn world() -> Heap {
     h
 }
 
+/// With HIDL_GC_CHECK every tick collects and does little of it. That says nothing about a test that counts in which
+/// tick a collection comes and what it finds.
+fn collects_always() -> bool {
+    std::env::var_os("HIDL_GC_CHECK").is_some()
+}
+
 #[test]
 fn live_set_adaptation_is_deterministic_and_overrides_stay_fixed() {
+    if collects_always() {
+        return;
+    }
     let mut h = Heap::with_limit(16 << 20).unwrap();
     assert_eq!(h.gc_interval().get(), 8192);
     if !cfg!(miri) {
@@ -36,6 +45,9 @@ fn live_set_adaptation_is_deterministic_and_overrides_stay_fixed() {
 
 #[test]
 fn stable_rows_across_holes_growth_and_budget_retry() {
+    if collects_always() {
+        return;
+    }
     let mut h = world();
     h.alloc_cell(Value::Null).unwrap();
     let stable = h.alloc_cell(Value::Int(1)).unwrap();
@@ -76,6 +88,9 @@ fn stable_rows_across_holes_growth_and_budget_retry() {
 
 #[test]
 fn restore_preserves_debt_and_rejects_discarded_roots_and_edges() {
+    if collects_always() {
+        return;
+    }
     let mut h = world();
     let mut other = world();
     h.set_gc_interval(2.try_into().unwrap());

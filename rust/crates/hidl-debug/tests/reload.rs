@@ -24,6 +24,14 @@ fn tick(vm: &mut Vm) -> Value {
     vm.finish_tick().unwrap();
     value
 }
+/// What `tick` gives, as text. A list that nobody else has is only there until the tick is over.
+fn shown(vm: &mut Vm) -> String {
+    let id = vm.program().lookup("match.hor", "tick").unwrap();
+    let value = vm.call(id, &[]).unwrap();
+    let shown = vm.heap().show(&value);
+    vm.finish_tick().unwrap();
+    shown
+}
 fn get(vm: &Vm, name: &str) -> Value {
     let (&id, _) = vm
         .program()
@@ -481,10 +489,6 @@ fn a_field_becomes_a_computed_member_and_back() {
             func tick(): list<int> => [one.area, two.area];"
         )
     };
-    let shown = |vm: &mut Vm| {
-        let value = tick(vm);
-        vm.heap().show(&value)
-    };
     let field = of("var area: int = 1;", "area: int = 2");
     let mut vm = image(&field, Profile::Debug);
     assert_eq!(shown(&mut vm), "[1, 2]");
@@ -506,10 +510,6 @@ fn a_class_keeps_its_static_members() {
             class Boss {{ public: static var made: int = 100; static func make(): int => made; }}
             func tick(): list<int> => [Hero.make(), Hero.most, make(), Boss.make()];"
         )
-    };
-    let shown = |vm: &mut Vm| {
-        let value = tick(vm);
-        vm.heap().show(&value)
     };
     let mut vm = image(&of("", "1"), Profile::Debug);
     assert_eq!(shown(&mut vm), "[2, 7, 5, 100]");

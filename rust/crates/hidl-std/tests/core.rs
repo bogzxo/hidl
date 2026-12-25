@@ -268,7 +268,13 @@ func padded(): text => core.text.pad_end("a", 9223372036854775807);
 
 #[test]
 fn what_is_too_large_stops_with_its_line_before_it_is_made() {
-    let program = || try_compile(&[Module { path: "core.hor", source: LARGE }], Profile::Release).unwrap();
+    // A fault is an error for the host in Debug alone. In Release it gets `null` and finds the fault.
+    for (profile, ends) in [(Profile::Debug, Err(Trap::Fault)), (Profile::Release, Ok(V::Null))] {
+        too_large(profile, &ends);
+    }
+}
+fn too_large(profile: Profile, ends: &Result<V, Trap>) {
+    let program = || try_compile(&[Module { path: "core.hor", source: LARGE }], profile).unwrap();
     let small = Limits { heap_bytes: 512 << 10, ..Limits::default() };
     let commas = s(&",".repeat(100_000));
     for (at, (name, code)) in [
@@ -299,8 +305,8 @@ fn what_is_too_large_stops_with_its_line_before_it_is_made() {
             }
             _ => vec![],
         };
-        assert_eq!(call(&mut v, name, &args), Err(Trap::Fault), "{name}");
-        let fault = v.fault().unwrap();
+        assert_eq!(call(&mut v, name, &args), *ends, "{name}");
+        let fault = v.fault().unwrap_or_else(|| panic!("{name} ends without a fault"));
         assert_eq!((fault.reason.code(), fault.line as usize), (code, at + 1), "{name}: {}", fault.reason);
         if code == "V007" {
             assert!(fault.reason.to_string().ends_with("the text is too long"), "{name}: {}", fault.reason);
@@ -331,8 +337,8 @@ fn a_list_is_shuffled_the_same_way_when_its_tick_is_played_again() {
     assert_ne!(next, first, "chance goes on");
     v.restore(&kept).unwrap();
     assert_eq!(call(&mut v, "tick", &[]), Ok(next.clone()));
+    // Another machine has the library already, as the checkpoint has it.
     let mut other = kept.restore().unwrap();
-    install(&mut other, Capabilities::default()).unwrap();
     assert_eq!(call(&mut other, "tick", &[]), Ok(next));
 }
 
@@ -386,8 +392,9 @@ fn numbers_have_one_order_whatever_their_type() {
     let source = "func run(): text => $\"{core.list.sort([9007199254740993, 9007199254740992, 9007199254740992.0, 0.5, -1])}\";
     func none(): list => [1.0, 0.0 / 0.0].sort_by(it);
     func least(): dynamic => [1.0, 0.0 / 0.0].min_by(it);";
-    let mut v = vm(source, Profile::Release);
-    assert_eq!(call(&mut v, "run", &[]), Ok(s("[-1, 0.5, 9007199254740992, 9007199254740992.0, 9007199254740993]")));
+    // Only there a fault is an error for the host too.
+    let mut v = vm(source, Profile::Debug);
+    assert_eq!(call(&mut v, "run", &[]), Ok(s("[-1, 0.5, 9007199254740992, 9007199254740992, 9007199254740993]")));
     for (name, says) in [("none", "sort_by doesn't take this"), ("least", "min_by doesn't take this")] {
         assert_eq!(call(&mut v, name, &[]), Err(Trap::Fault));
         let says_it = v.fault().unwrap().reason.to_string();

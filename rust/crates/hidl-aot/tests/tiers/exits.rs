@@ -402,9 +402,10 @@ fn a_flag_raised_before_a_loop_stops_its_first_turn() {
             for (tier, one) in ["interpreted", "T1", "T2-S", "T1 counting"].into_iter().zip(&seen) {
                 let fault = one.fault.as_ref().unwrap_or_else(|| panic!("{tier} went on after turn {at}"));
                 assert!(matches!(fault.reason, Reason::Cancelled), "{tier} {fault:?}");
-                // The interpreter looks after the call already, and compiled code at the end of the turn that follows.
-                let more = one.steps - seen[0].steps;
-                assert!(more < 8, "{tier} ran {more} steps more, cancelled in turn {at}");
+                // The interpreter looks after the call already, and compiled code at the end of the turn that follows. That
+                // one counts fewer steps for the same turn, so there can be more or fewer of them.
+                let apart = one.steps.abs_diff(seen[0].steps);
+                assert!(apart < 8, "{tier} ran {} steps and not {}, cancelled in turn {at}", one.steps, seen[0].steps);
             }
         }
     }
