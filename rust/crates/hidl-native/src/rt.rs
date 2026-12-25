@@ -2864,7 +2864,7 @@ unsafe fn follow(cx: *mut JitContext, route: &Route) -> Result<Option<Value>, St
                 }
                 vm.read_slot(&v, class, slot).ok()
             }
-            (v, None) if matches!(&*read.name, "length" | "len") => length(vm, v),
+            (v, None) if &*read.name == "length" => length(vm, v),
             _ => None,
         };
         v = match next {
