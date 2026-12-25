@@ -1699,13 +1699,26 @@ impl<'a> Checker<'a> {
         let value = |ty: &str| Some(Ty::Value(ty.to_owned()));
         if matches!(op, "==" | "!=") {
             for (known, text) in [(left, right), (right, left)] {
-                if self.ast.nodes[known].kind == N::Member && literal_text(self.ast, text).is_some() {
-                    let count = self.findings.len();
-                    let member = self.member(known).and_then(|found| found.member);
-                    self.findings.truncate(count);
-                    if let Some(member) = member {
-                        self.named_value(text, member.ty, member.values);
-                    }
+                if self.ast.nodes[known].kind != N::Member {
+                    continue;
+                }
+                let (is_text, span) = (literal_text(self.ast, text).is_some(), self.ast.nodes[text].span);
+                let name = self.spelled(text);
+                let is_known_name = self.ast.nodes[text].kind == N::Name
+                    && self.local(name).is_none()
+                    && (self.shadowed)(span.start).is_none();
+                if !is_text && !is_known_name {
+                    continue;
+                }
+                let count = self.findings.len();
+                let member = self.member(known).and_then(|found| found.member);
+                self.findings.truncate(count);
+                let Some(member) = member else { continue };
+                if is_text {
+                    self.named_value(text, member.ty, member.values);
+                } else if member.ty.trim_end_matches('?') == "choice" && words::takes(member.name, name) {
+                    // Another field with this name takes it, and here it is known which one it is.
+                    self.findings.extend(unknown_name(span, name, member.ty, member.values, self.declared));
                 }
             }
         }
@@ -1810,6 +1823,7 @@ pub(crate) fn unknown_name(
     values: &'static [&'static str],
     declared: &Declared,
 ) -> Option<Finding> {
+    let ty = ty.trim_end_matches('?');
     let named = match ty {
         "choice" if values.contains(&name) => return None,
         "choice" => {
