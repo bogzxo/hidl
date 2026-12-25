@@ -864,10 +864,16 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 if emit_diagnostics(res, &extra, &flags, true)? {
                     return Ok(1);
                 }
-                if timed("world", || project::check_world(trees, typing_mode, &flags))? {
+                // Neither needs the other, and in a large game they take about as long as each other.
+                let (world, launch) = std::thread::scope(|scope| {
+                    let world = scope.spawn(|| timed("world", || project::check_world(trees, typing_mode)));
+                    let launch = execute::link(res, root, mode, hidl_compiler::Profile::Dev);
+                    (world.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), launch)
+                });
+                if world?.say(&flags)? {
                     return Ok(1);
                 }
-                let launch = match execute::link(res, root, mode, hidl_compiler::Profile::Dev) {
+                let launch = match launch {
                     Ok(launch) => launch,
                     Err(said) => {
                         // Compiling stops at the first mistake. Whoever checks wants all of them.

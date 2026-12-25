@@ -231,15 +231,12 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Checks what the scripts and documents of a project say about the engine's world, with what the editor uses for
-/// that. In 2D that is what scripts do with the engine's components. Returns whether there was a mistake.
-pub fn check_world(
-    trees: &[SourceTree],
-    typing: hidl_compiler::TypingMode,
-    flags: &Flags,
-) -> Result<bool, String> {
+/// that. In 2D that is what scripts do with the engine's components. Prints nothing, so the project can be compiled
+/// meanwhile.
+pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> Result<WorldReport<'_>, String> {
     // Without a scene or a prefab there is no engine.
     if trees.iter().all(|tree| tree.documents.is_empty()) {
-        return Ok(false);
+        return Ok(WorldReport::default());
     }
     let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.name));
     let names = names.collect::<Result<Vec<_>, String>>()?;
@@ -284,19 +281,34 @@ pub fn check_world(
     for (path, source) in &sources {
         let strict = typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(source);
         let findings = analysis.findings_3d(path, strict).map_err(|e| failed(path, e))?;
-        found.extend(findings.into_iter().map(|finding| (path, finding)));
+        found.extend(findings.into_iter().map(|finding| (path.clone(), finding)));
     }
-    let stops = !found.is_empty() && {
-        // Printing needs a resolution of the files that are printed, and the documents are in no other.
-        let modules: Vec<_> = sources.iter().map(|(path, source)| Module { path, source }).collect();
-        let printed = resolve(&modules);
-        let number = |path: &String| printed.files.iter().position(|file| file.path == *path);
-        let found = found.into_iter().filter_map(|(path, finding)| Some(finding.diagnostic(number(path)?)));
-        emit_diagnostics(&printed, &found.collect::<Vec<_>>(), flags, true)?
-    };
-    match damaged.is_empty() {
-        true => Ok(stops),
-        false => Err(damaged.join("\n")),
+    Ok(WorldReport { sources, found, damaged })
+}
+
+/// What [`check_world`] found.
+#[derive(Default)]
+pub struct WorldReport<'a> {
+    sources: BTreeMap<String, &'a str>,
+    found: Vec<(String, hidl_compiler::gameplay::Finding)>,
+    damaged: Vec<String>,
+}
+
+impl WorldReport<'_> {
+    /// Prints it, and returns whether there was a mistake.
+    pub fn say(self, flags: &Flags) -> Result<bool, String> {
+        let stops = !self.found.is_empty() && {
+            // Printing needs a resolution of the files that are printed, and the documents are in no other.
+            let modules: Vec<_> = self.sources.iter().map(|(path, source)| Module { path, source }).collect();
+            let printed = resolve(&modules);
+            let number = |path: &String| printed.files.iter().position(|file| file.path == *path);
+            let found = self.found.into_iter().filter_map(|(path, finding)| Some(finding.diagnostic(number(&path)?)));
+            emit_diagnostics(&printed, &found.collect::<Vec<_>>(), flags, true)?
+        };
+        match self.damaged.is_empty() {
+            true => Ok(stops),
+            false => Err(self.damaged.join("\n")),
+        }
     }
 }
 
