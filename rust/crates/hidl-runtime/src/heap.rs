@@ -92,7 +92,7 @@ impl Fields {
     pub fn slots(&self) -> &[(Text, Value)] {
         &self.0
     }
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Text, &Value)> {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Text, &Value)> + DoubleEndedIterator {
         self.0.iter().map(|(key, value)| (key, value))
     }
 
@@ -526,6 +526,51 @@ impl Heap {
             function: ClosureData::BOUND_LIST,
             captures: vec![list, name],
         })
+    }
+
+    /// Takes everything out of a list or a map. It keeps its room, so what is filled again doesn't ask for it again.
+    pub fn clear(&mut self, of: &Value) -> Result<(), Trap> {
+        match *of {
+            Value::List(handle) => {
+                let row = self.state.table.lookup(Kind::List, handle.key)?;
+                let list = self.list_at(row, handle);
+                let bytes = list.iter().map(|value| size_of::<Value>() + value.extra()).sum();
+                list.clear();
+                self.state.used = self.adjust(bytes, 0)?;
+            }
+            Value::Map(handle) => {
+                let row = self.state.table.lookup(Kind::Map, handle.key)?;
+                let fields = &mut self.state.slabs.maps[row].data;
+                if fields.1.is_some() {
+                    return Err(Trap::ReadOnlyRecord);
+                }
+                let bytes = fields.bytes();
+                fields.0.clear();
+                fields.3 = OwnTag::NONE;
+                let before = std::mem::take(&mut fields.4);
+                self.touch(before, handle.key);
+                self.known.forget(handle.key.slot);
+                self.state.used = self.adjust(bytes, 0)?;
+            }
+            _ => return Err(Trap::ExpectedReference),
+        }
+        Ok(())
+    }
+
+    /// Puts a value in front of the one at `index`, or at the end if that is the length.
+    pub fn insert(&mut self, handle: Handle<List>, index: usize, value: Value) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        self.validate(&value)?;
+        if index > self.state.slabs.lists[row].data.len() {
+            return Err(Trap::OutOfBounds);
+        }
+        let used = self.adjust(0, size_of::<Value>() + value.extra())?;
+        let list = self.list_at(row, handle);
+        list.try_reserve(1)?;
+        list.insert(index, value.clone());
+        self.state.used = used;
+        self.write_barrier(handle.key.slot, &value);
+        Ok(())
     }
 
     /// Remove and return the element at `index`, `None` when out of bounds.
@@ -1311,6 +1356,22 @@ impl Heap {
 
     pub fn alloc_list(&mut self) -> Result<Handle<List>, Trap> {
         self.allocate(Kind::List, |s| &mut s.lists, vec![], 0)
+    }
+
+    /// Whether so many more values like `each` have room. Whoever makes many at once asks before it does.
+    pub fn has_room_for(&self, count: usize, each: &Value) -> Result<(), Trap> {
+        let bytes = count.checked_mul(size_of::<Value>() + each.extra()).ok_or(Trap::HeapLimit)?;
+        self.adjust(0, bytes).map(drop)
+    }
+
+    /// A map with entries of another one or of an object of this heap, each key once.
+    pub fn map_from(&mut self, entries: Vec<(Text, Value)>) -> Result<Handle<Map>, Trap> {
+        for (_, value) in &entries {
+            self.validate(value)?;
+        }
+        let fields = Fields(entries, None, None, OwnTag::NONE, 0);
+        let extra = fields.bytes();
+        self.allocate(Kind::Map, |s| &mut s.maps, fields, extra)
     }
 
     pub fn list_from(&mut self, values: Vec<Value>) -> Result<Handle<List>, Trap> {
