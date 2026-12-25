@@ -5,7 +5,7 @@ use hidl_compiler::{Module, Profile, TypingMode, compile_report};
 const TYPES: &str = "
 struct Pair<A, B> { a: A, b: B }
 struct Sale { item: text, price: float }
-struct Holds { one: int? = null, all: list<list<int>> = [], work: func(int): int = x => x }
+struct Holds { one: int? = null, all: list<list<int>> = [], work: func(int): int = as_it_is }
 open class Stack<T> { public: var items: list<T> = []; func push(item: T) { items.push(item); } func pop(): T { return items.pop(); } }
 class Counted<T>: Stack<T> { public: var count: int = 0; }
 class Box<T>(start: T) { public: var value: T = start; }
@@ -17,6 +17,7 @@ class Cat { public: var name: text = \"x\"; }
 func first<T>(xs: list<T>): T { return xs[0]; }
 func each<T, U>(xs: list<T>, f: func(T): U): list<U> { let out: list<U> = []; for (x in xs) { out.push(f(x)); } return out; }
 func larger<T>(a: T, b: T): T { return a; }
+func as_it_is(x: int): int { return x; }
 func twice(f: func(int): int): int { return f(f(1)); }
 thread func work(): int { return 1; }
 ";
