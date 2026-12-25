@@ -11,13 +11,23 @@ hero.place.|
   z  [Field]  z: float
 
 hero.friends.|
+  all  [Function]  func all(test): bool
+  any  [Function]  func any(test): bool
   filter  [Function]  func filter(test): list<Hero>
-  len  [Field]  len: int
+  find  [Function]  func find(test): T?
   length  [Field]  length: int
   map  [Function]  func map(value): list
   pop  [Function]  func pop(): Hero
   push  [Function]  func push(item: Hero)
   remove  [Function]  func remove(index: int): Hero
+  sort_by  [Function]  func sort_by(key): list<Hero>
+  concat  [Function]  func concat(right: list): list
+  index_of  [Function]  func index_of(item: dynamic): int
+  join  [Function]  func join(separator: text): text
+  reverse  [Function]  func reverse(): list
+  slice  [Function]  func slice(start: int, end: int): list
+  sort  [Function]  func sort(): list
+  sum  [Function]  func sum(): dynamic
 
 hero.friends[0].|
   friends ?  [Field]  var friends: list<Hero> = [];
@@ -37,11 +47,23 @@ items[0].|
   worth ?  [Field]  worth: int = 1
 
 "abc".|
-  len  [Field]  len: int
   length  [Field]  length: int
+  ends_with  [Function]  func ends_with(end: text): bool
+  float  [Function]  func float(): float
+  index_of  [Function]  func index_of(needle: text): int
+  int  [Function]  func int(): int
+  lower  [Function]  func lower(): text
+  pad_end  [Function]  func pad_end(width: int, fill: text?): text
+  pad_start  [Function]  func pad_start(width: int, fill: text?): text
+  replace  [Function]  func replace(old: text, new: text): text
+  slice  [Function]  func slice(start: int, end: int): text
+  split  [Function]  func split(separator: text): list<text>
+  starts_with  [Function]  func starts_with(start: text): bool
+  trim  [Function]  func trim(): text
+  upper  [Function]  func upper(): text
 
 count.|
-  nothing
+  fixed  [Function]  func fixed(decimals: int): text
 
 vec2(1, 2).|
   x  [Field]  x: float

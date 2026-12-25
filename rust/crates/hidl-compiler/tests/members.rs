@@ -43,7 +43,12 @@ fn reject(ty: &str, name: &str, expression: &str) -> (String, Option<String>) {
     assert!(loose.len() <= 1, "{body} {loose:?}");
     let dynamic = body.replace(&format!("it_is: {ty}"), "it_is: dynamic");
     let dynamic = errors(&dynamic, TypingMode::Checked).1;
-    assert!(dynamic.is_empty(), "{body} {dynamic:?}");
+    // Nothing has a function `length`, so a call of it is refused for a value of any type.
+    let told: &[&str] = match expression {
+        "it_is.length()" => &["`length` is a number and no function. Write `it_is.length`."],
+        _ => &[],
+    };
+    assert_eq!(dynamic.iter().map(|d| &*d.message).collect::<Vec<_>>(), told, "{body}");
     (error.message.clone(), error.suggestion.clone())
 }
 

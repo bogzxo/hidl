@@ -679,7 +679,8 @@ fn written_type(
             return Ok(Some(Type::Frozen));
         }
         if token(0) == Some("Task") {
-            return Ok(Some(Type::Task));
+            let may_be_null = token(tokens.len() - 1) == Some("?");
+            return Ok(Some(if may_be_null { Type::Dynamic } else { Type::Task }));
         }
         if tokens.len() == 4
             && token(0) == Some("Buffer")

@@ -477,9 +477,10 @@ impl Parser<'_> {
                         return self.look(i + 1) == "(";
                     }
                 }
-                "\0" | ";" | "{" | "}" | ")" | "]" => return false,
-                "" => return false,
-                _ => {}
+                "," | "." | "?" => {}
+                // Anything but a name stands in a comparison, as in `N < 3 && 4 > (2)`.
+                word if word.starts_with(|c: char| c.is_alphabetic() || c == '_') => {}
+                _ => return false,
             }
             i += 1;
             if i > 16 {

@@ -141,9 +141,12 @@ impl Body<'_, '_, '_> {
                         format!("'{name}' can only be read. A tween moves a `var`."),
                     );
                 }
-                self.cx
-                    .class_field_slot(class, &name)
-                    .map_or(Type::Dynamic, |(_, ty)| ty)
+                let ty = self.cx.class_field_slot(class, &name).map_or(Type::Dynamic, |(_, ty)| ty);
+                match self.field_node(class, &name) {
+                    // `var name = "a";` says as much as `var name: text = "a";`.
+                    Some((file, field)) if ty == Type::Dynamic => self.begins_as(file, field).unwrap_or(ty),
+                    _ => ty,
+                }
             }
             _ => Type::Dynamic,
         };
@@ -158,5 +161,19 @@ impl Body<'_, '_, '_> {
             return self.refuse(span, message);
         }
         Ok((object, name, ty))
+    }
+
+    /// The type of a field that says none and begins with a written text or `true` or `false`.
+    fn begins_as(&self, file: usize, field: NodeId) -> Option<Type> {
+        let file = &self.cx.res.files[file];
+        let children = &file.ast.nodes[field].children;
+        let &value = children.last().filter(|&&value| file.ast.nodes[value].kind == N::Literal)?;
+        if children.iter().any(|&child| file.ast.nodes[child].kind == N::Type) {
+            return None;
+        }
+        match file.ast.nodes[value].span.text(file.source)? {
+            "true" | "false" => Some(Type::Bool),
+            text => text.starts_with('"').then_some(Type::Str),
+        }
     }
 }

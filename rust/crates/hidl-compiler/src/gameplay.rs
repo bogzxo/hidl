@@ -825,6 +825,20 @@ impl<'a> Checker<'a> {
         self.scopes.last_mut().expect("a scope").insert(name.into(), ty);
     }
 
+    /// Whether `value` is the name of a constant of this file that holds a written text.
+    fn is_text_of_file(&self, value: NodeId) -> bool {
+        let ast = self.ast;
+        if ast.nodes[value].kind != N::Name || self.local(self.spelled(value)).is_some() {
+            return false;
+        }
+        ast.nodes[ast.root].children.iter().any(|&id| {
+            let node = &ast.nodes[id];
+            matches!(node.kind, N::Let | N::Const)
+                && text(ast, node.name) == Some(self.spelled(value))
+                && node.children.last().is_some_and(|&held| literal_text(ast, held).is_some())
+        })
+    }
+
     fn local(&self, name: &str) -> Option<&Option<Ty<'a>>> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
@@ -1256,13 +1270,17 @@ impl<'a> Checker<'a> {
             && let Some(&(value, None, ref ty)) = given.first()
         {
             let is_text = ty.as_ref().is_some_and(|ty| ty.name() == "text");
+            let is_text_of_file = ty.is_none() && self.is_text_of_file(value);
             if let Some(text) = literal_text(ast, value) {
                 let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
                 let own = file.rsplit('/').next().unwrap_or(file);
                 let own = if plain_name(own) { own } else { "rock" };
                 let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
                 self.mistake(ast.nodes[value].span, "T010", message);
-            } else if let Some((code, message)) = is_text.then(|| assembled::no_prefab(ast, value, self.declared)).flatten() {
+            } else if (is_text || is_text_of_file)
+                && let Some((code, message)) = assembled::no_prefab(ast, value, self.declared)
+                && (is_text || code == "T010")
+            {
                 self.mistake(ast.nodes[value].span, code, message);
             }
         }
