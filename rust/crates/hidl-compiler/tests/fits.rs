@@ -109,6 +109,21 @@ fn the_type_parameters_of_a_class() {
 }
 
 #[test]
+fn what_stands_in_square_brackets() {
+    refuses("let xs = [1]; let x = xs[\"a\"];", "\"a\"", NOT_INT);
+    refuses("let xs = [1]; xs[Color.red] = 2;", "Color.red", "T010 Expected int, found Color.");
+    refuses("let m: map<text, int> = {}; let x = m[1];", "1", NOT_TEXT);
+    refuses("let m: map<text, int> = {}; m[1] = 2;", "1", NOT_TEXT);
+    refuses("let t = \"abc\"; let x = t[\"a\"];", "\"a\"", NOT_INT);
+    refuses("var t = \"abc\"; t[0] = \"x\";", "t[0]", "T010 A text can't be changed, only replaced as a whole.");
+    refuses("var v = vec2(1, 2); v[1] = 3;", "v[1]", "T010 The parts of a vec2 have names, `v.y`.");
+    refuses("let v = vec2(1, 2); let i = 1; let x = v[i];", "v[i]", "T010 The parts of a vec2 have names, x, y.");
+    takes("let xs = [1]; xs[0] = xs[0] + 1; let m: map<text, int> = {}; m[\"a\"] = 1; let x = m[\"a\"];");
+    takes("let t = \"abc\"; let x = t[0]; let d: dynamic = 1; let xs = [1]; let y = xs[d];");
+    takes("let o: dynamic = 1; let x = o[0]; let y = o[\"a\"]; let q = (1, 2); let z = q[1];");
+}
+
+#[test]
 fn the_type_parameters_of_structs_unions_and_functions() {
     refuses(
         "let p: Pair<int, text> = { a: \"x\", b: \"y\" };",

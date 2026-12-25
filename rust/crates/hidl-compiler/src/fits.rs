@@ -677,7 +677,10 @@ impl<'r, 's> Fits<'r, 's> {
                 let [.., to, value] = node.children[..] else {
                     return self.all(&node.children);
                 };
-                let want = self.expr(to, None);
+                let want = match self.node(to).kind {
+                    N::Index if self.node(to).children.len() == 2 => self.item(to, true),
+                    _ => self.expr(to, None),
+                };
                 let plain = self.text(node.operator) == "=";
                 match plain {
                     true => self.fits(value, &want),
@@ -1117,14 +1120,7 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 of
             }
-            N::Index if c.len() == 2 => {
-                let of = self.expr(c[0], None);
-                self.expr(c[1], None);
-                match of {
-                    List(item) | Map(item) => (*item).clone(),
-                    _ => Any,
-                }
-            }
+            N::Index if c.len() == 2 => self.item(id, false),
             N::Slice => {
                 let of = c.first().map_or(Any, |&of| self.expr(of, None));
                 self.all(c.get(1..).unwrap_or_default());
@@ -1406,6 +1402,43 @@ impl<'r, 's> Fits<'r, 's> {
             }
             _ => {}
         }
+    }
+
+    /// `of[at]`, and whether it gets another value.
+    fn item(&mut self, id: NodeId, changes: bool) -> Ty {
+        let node = self.node(id);
+        let (of, at) = (node.children[0], node.children[1]);
+        let mut is_text = false;
+        let (ty, result) = match self.expr(of, None) {
+            List(item) => (INT, (*item).clone()),
+            Map(item) => (TEXT, (*item).clone()),
+            TEXT => {
+                is_text = true;
+                (INT, TEXT)
+            }
+            One(vector) if let Some(lanes) = lanes(vector) => {
+                self.expr(at, None);
+                let names = &["x", "y", "z", "w"][..lanes];
+                let of = self.spelled(of);
+                let error = |message: String| Site { file: self.file, span: node.span }.error("T010", message);
+                let meant = self.spelled(at).parse().ok().and_then(|at: usize| names.get(at));
+                self.found.push(match meant {
+                    Some(name) => error(format!("The parts of a {vector} have names, `{of}.{name}`.")).instead(format!("{of}.{name}")),
+                    None => error(format!("The parts of a {vector} have names, {}.", names.join(", "))),
+                });
+                return One("f32");
+            }
+            _ => {
+                self.expr(at, None);
+                return Any;
+            }
+        };
+        self.fits(at, &ty);
+        if changes && is_text {
+            let message = "A text can't be changed, only replaced as a whole.";
+            self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
+        }
+        result
     }
 
     fn read_member(&mut self, id: NodeId) -> Ty {
