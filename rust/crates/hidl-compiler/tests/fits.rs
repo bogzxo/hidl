@@ -162,6 +162,10 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
         ("let x = bag().items;", "bag().items"),
         ("let b = bag(); let c = b with { items: [] };", "b"),
         ("let h = Hero(); let x = h.bag.items;", "h.bag.items"),
+        // What isn't there can't be taken out or found.
+        ("let m: map<text, int> = {}; let x: int = m.remove(\"a\");", "m.remove(\"a\")"),
+        ("let m: map<text, int> = {}; let x = m.remove(\"a\") + 1;", "m.remove(\"a\")"),
+        ("let xs = [1]; let x: int = xs.find(y => y > 1);", "xs.find(y => y > 1)"),
     ] {
         assert_eq!(missing(&format!("{n}{use_}")), [at], "{use_}");
     }
