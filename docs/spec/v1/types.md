@@ -185,6 +185,11 @@ which type it has. If it has another one, that is V002.
 | `T?` | `T` or `null` |
 | `dynamic` | Any value |
 
+A map finds what it holds by a text and by nothing else, so another type in the
+place of `text` is T010. `prices[$"{number}"]` makes a text of a number. A type
+with more or fewer types in its brackets than it has is T010 as well. Without
+brackets, `list` and `map` hold any value.
+
 ## Declarations
 
 **A struct** is data. A field with a value behind `=` can be left out when one is

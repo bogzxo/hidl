@@ -229,6 +229,32 @@ enum E { One, Two } enum F { Three } func tick(): int => B().x * 10 + (T { b: 3 
 }
 
 /// Two files may each have a class of the same name.
+/// Somebody makes a new file, or clears one, and saves it before writing the first word.
+#[test]
+fn a_file_with_nothing_in_it_is_one_that_does_nothing() {
+    let modules = [Module { path: "match.hor", source: "var score=0; func tick(){ score+=1; return score; }" }, Module { path: "new.hor", source: "" }];
+    for (profile, compiled) in [(Profile::Debug, false), (Profile::Dev, false), (Profile::Dev, true), (Profile::Release, true)] {
+        let mut vm = Vm::load(try_compile(&modules, profile).unwrap()).unwrap();
+        if compiled {
+            vm.compile_with(std::sync::Arc::new(hidl_native::Compiler));
+            assert!(vm.await_native(std::time::Duration::from_secs(60)));
+        }
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        assert_eq!(tick(&mut vm), Value::Int(1));
+        if profile == Profile::Release {
+            continue;
+        }
+        for text in ["var most=5;", "", "// Nothing yet\n"] {
+            vm.apply_reload(prepare(&vm, "new.hor", text).unwrap()).unwrap();
+            vm.finish_tick().unwrap();
+        }
+        let with = vm.prepare_symbols(&hidl_compiler::resolve(&[modules[0], Module { path: "new.hor", source: "// Nothing yet\n" }]), true).unwrap();
+        vm.apply_reload(with).unwrap();
+        assert_eq!(tick(&mut vm), Value::Int(2));
+    }
+}
+
 #[test]
 fn a_class_is_known_by_its_file_too() {
     let modules = |front| [Module { path: "a.hor", source: front }, Module { path: "b.hor", source: "class Node { public: var x: int = 1; }" }];

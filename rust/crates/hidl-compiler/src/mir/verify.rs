@@ -148,7 +148,9 @@ fn is(m: &Module, id: FnId, owner: FnId) -> bool {
 fn verify_function(m: &Module, id: FnId, f: &Function, loc: &mut VerifyError) -> Result<()> {
     let text = &m.files.get(f.source).ok_or("unknown source")?.text;
     let span_ok = |s: Span| {
-        s.start >= f.span.start && s.end <= f.span.end && s.start < s.end && s.text(text).is_some()
+        // What a file does that has nothing in it can't have a place of its own.
+        let has_text = s.start < s.end || text.is_empty();
+        s.start >= f.span.start && s.end <= f.span.end && has_text && s.text(text).is_some()
     };
     check(span_ok(f.span), "invalid function span")?;
     if let Some(p) = f.parent {

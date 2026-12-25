@@ -12,10 +12,7 @@ impl Body<'_, '_, '_> {
         if ty == Type::Task {
             return Ok(());
         }
-        let waits = self.called(id).is_some_and(|all| {
-            let waits = |&place: &Place| !self.is_thread(place) && self.waits(place, &mut BTreeSet::new());
-            !all.is_empty() && all.iter().all(waits)
-        });
+        let waits = self.surely_waits(id);
         if ty == Type::Dynamic && !waits {
             return Ok(());
         }
@@ -30,6 +27,12 @@ impl Body<'_, '_, '_> {
             false => format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not."),
         };
         self.refuse(span, message)
+    }
+
+    /// Whether the call at `id` is one of a plain function that waits, whichever of those with its name it means.
+    pub(super) fn surely_waits(&self, id: NodeId) -> bool {
+        let waits = |&place: &Place| !self.is_thread(place) && self.waits(place, &mut BTreeSet::new());
+        self.called(id).is_some_and(|all| !all.is_empty() && all.iter().all(waits))
     }
 
     /// The functions of this program that the call at `id` may mean, or nothing if it is no call of one by its name.

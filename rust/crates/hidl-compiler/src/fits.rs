@@ -757,6 +757,7 @@ impl<'r, 's> Fits<'r, 's> {
             )
         };
         if !top.iter().any(other) {
+            self.found.extend(crate::arguments::mistakes(self.res, file));
             self.all(top);
         }
     }

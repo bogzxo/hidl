@@ -2306,6 +2306,10 @@ impl Body<'_, '_, '_> {
             N::CompareChain => self.comparisons(id)?,
             N::Conditional => self.choose(c, s, expected)?,
             N::Call => {
+                if self.cx.module.initializers.contains(&self.id) && self.surely_waits(id) {
+                    self.at(s);
+                    return Err("suspending initializer");
+                }
                 let value = self.chain(id)?;
                 self.read_into(id, value, expected)?
             }

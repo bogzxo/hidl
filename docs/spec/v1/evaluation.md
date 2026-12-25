@@ -253,7 +253,8 @@ The functions for sines, roots and random numbers are in the
 for steps of a game such as `await 30fr`, or for a task. A function that waits
 needs no word for it. Whoever calls it waits with it, so two such functions
 don't run side by side. If something is behind `await` that is there already,
-nothing waits.
+nothing waits. Outside of a function nothing can wait, neither with `await` nor
+by calling a function that does. That is T010.
 
 **`thread func`** runs on another core. A call of one gives a `Task` at once.
 

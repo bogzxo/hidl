@@ -128,7 +128,7 @@ fn what_is_drawn_can_leave_out_its_color() {
     let Value::Text(text) = vm.call(test, &[]).unwrap() else {
         panic!("no text")
     };
-    assert_eq!(text.as_str(), "1 4 null 2s");
+    assert_eq!(text.as_str(), "1 4 null 2000ms");
     let said = refused("import { debug } from \"horizon.hor\";\nfunc test() { debug.circle(1); }");
     assert!(said.contains("needs `radius`"), "{said}");
 }
@@ -156,13 +156,13 @@ fn a_tween_gets_the_object_and_the_name_of_the_field() {
     );
     assert_eq!(
         tell("tween(mover.place, time: 2s, to: mover.place + vec2(1, 0))"),
-        "3 place vec2(2, 2) 2s null"
+        "3 place vec2(2, 2) 2000ms null"
     );
-    assert_eq!(tell("mover.go()"), "3 speed 8 1s out_sine");
+    assert_eq!(tell("mover.go()"), "3 speed 8 1000ms out_sine");
     // What stands in front of the field is worked out once.
     assert_eq!(
         tell("tween(next().speed, to: 8, time: 1s)"),
-        "4 speed 8 1s null"
+        "4 speed 8 1000ms null"
     );
 }
 
