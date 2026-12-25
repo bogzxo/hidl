@@ -44,6 +44,9 @@ pub(super) struct Workspace {
     pub roots: BTreeSet<String>,
     #[returns(ref)]
     pub assets: BTreeSet<String>,
+    /// What was last read of each `project.hor` that can't be read at the moment, by its path.
+    #[returns(ref)]
+    pub kept: BTreeMap<String, String>,
 }
 #[salsa::input]
 pub(super) struct Source {
@@ -218,6 +221,12 @@ struct Project {
     groups: BTreeMap<String, usize>,
     typing: BTreeMap<String, hidl_compiler::TypingMode>,
     errors: Vec<Diagnostic>,
+    /// The mistakes of a `project.hor` that somebody writes in. The rest goes on with what was last read of it.
+    unfinished: Vec<Diagnostic>,
+}
+/// The text a project goes by.
+fn settled(db: &dyn Db, ws: Workspace, manifest: Source) -> &str {
+    ws.kept(db).get(manifest.path(db)).map_or(manifest.text(db), String::as_str)
 }
 impl Project {
     /// Whether the project in `dir` is linked with this group. The library of Hex is with each one that has an extension.
@@ -235,6 +244,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
         groups: BTreeMap::new(),
         typing: BTreeMap::new(),
         errors: vec![],
+        unfinished: vec![],
     };
     let files = workspace.files(db);
     let mut read = vec![];
@@ -250,17 +260,22 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                 path: &path,
                 source: file.text(db),
             };
-            match packages::parse_manifest(module) {
-                Ok(m) => {
-                    config.dependencies.insert(dir.clone(), m.dependencies.keys().cloned().collect());
-                    config.identities.insert(dir.clone(), (m.called().to_owned(), m.namespace.clone()));
-                    read.push((dir, m));
+            let mut manifest = packages::parse_manifest(module);
+            if let Err(e) = &manifest {
+                let mistakes = match e.code == packages::UNKNOWN_FIELD {
+                    true => packages::unknown_fields(module).into_iter().map(|one| unknown_field(db, files, module.source, one)).collect(),
+                    false => vec![manifest_error(db, files, e.clone())],
+                };
+                manifest = packages::parse_manifest(Module { path: &path, source: settled(db, workspace, file) });
+                match &manifest {
+                    Ok(_) => config.unfinished.extend(mistakes),
+                    Err(_) => config.errors.extend(mistakes),
                 }
-                Err(e) if e.code == packages::UNKNOWN_FIELD => {
-                    let unknown = packages::unknown_fields(module).into_iter();
-                    config.errors.extend(unknown.map(|one| unknown_field(db, files, module.source, one)));
-                }
-                Err(e) => config.errors.push(manifest_error(db, files, e)),
+            }
+            if let Ok(m) = manifest {
+                config.dependencies.insert(dir.clone(), m.dependencies.keys().cloned().collect());
+                config.identities.insert(dir.clone(), (m.called().to_owned(), m.namespace.clone()));
+                read.push((dir, m));
             }
         } else {
             config.errors.push(Diagnostic {
@@ -637,7 +652,7 @@ fn with_packages<R>(
         .map(|(dir, &manifest)| Package {
             manifest: Module {
                 path: manifest.path(db),
-                source: manifest.text(db),
+                source: settled(db, ws, manifest),
             },
             modules: packages.get(dir.as_str()).map_or(&[][..], Vec::as_slice),
         })
@@ -663,7 +678,7 @@ pub(super) fn scripts<R>(
     then: impl FnOnce(&[PackageScripts<'_>], &'static [&'static str]) -> R,
 ) -> Option<R> {
     let config = project(db, ws);
-    if config.manifests.is_empty() || !config.errors.is_empty() {
+    if config.manifests.is_empty() || !config.errors.is_empty() || !config.unfinished.is_empty() {
         return None;
     }
     let mut packages: BTreeMap<&str, Vec<(String, Source)>> = BTreeMap::new();
@@ -734,7 +749,11 @@ pub(super) fn types(db: &dyn Db, file: Source) -> Index {
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     db.record(file.path(db), |c| &mut c.diagnostics);
     let mut result = resolve(db, file).diagnostics.clone();
-    let strict = project(db, *file.workspace(db)).typing.get(package_root(db, *file.workspace(db), file.path(db)))
+    let config = project(db, *file.workspace(db));
+    if !files::is_document(file.path(db)) && directory(file.workspace(db).roots(db), file.path(db)).is_some() {
+        result.extend(config.unfinished.iter().cloned());
+    }
+    let strict = config.typing.get(package_root(db, *file.workspace(db), file.path(db)))
         == Some(&hidl_compiler::TypingMode::Strict);
     result.extend(world::findings(db, file, strict).iter().map(|finding| Diagnostic {
         code: finding.code,

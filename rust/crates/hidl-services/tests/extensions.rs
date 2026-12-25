@@ -46,13 +46,41 @@ fn a_project_becomes_an_extension_while_it_is_open() {
 }
 
 #[test]
-#[ignore = "a project.hor that can't be read leaves every script without completions. It has to keep what was last read"]
 fn the_settings_are_still_offered_while_a_line_of_the_project_is_not_finished() {
     let (mut analysis, place) = open("namespace Todo;\nfunc main() { println(settings.|); }\n");
     analysis.set_file("todo/project.hor", PROJECT.replace("most: {", "least: { default: }, most: {")).unwrap();
     let offered = analysis.completions("todo/main.hor", place).unwrap();
     let labels: Vec<_> = offered.iter().map(|item| item.candidate.label.as_str()).collect();
     assert!(labels.contains(&"most") && labels.contains(&"tag"), "{labels:?}");
+    // The mistake is told all the same, and gone with it.
+    let mistakes = |analysis: &Analysis| ["todo/project.hor", "todo/main.hor"].map(|path| {
+        let found = analysis.diagnostics(path).unwrap();
+        found.iter().filter(|one| one.location.path == "todo/project.hor").count()
+    });
+    assert_eq!(mistakes(&analysis), [1, 1]);
+    analysis.set_file("todo/project.hor", PROJECT).unwrap();
+    assert_eq!(mistakes(&analysis), [0, 0]);
+    // One that could never be read has nothing to go on with.
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&["todo"]).unwrap();
+    analysis.set_file("todo/project.hor", PROJECT.replace("most: {", "least: { default: }, most: {")).unwrap();
+    analysis.set_file("todo/main.hor", "namespace Todo;\nfunc main() { println(settings.most); }\n").unwrap();
+    assert_eq!(mistakes(&analysis), [1, 1]);
+}
+
+#[test]
+fn a_project_somebody_writes_in_takes_nothing_from_another_one() {
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&["one", "two"]).unwrap();
+    for name in ["one", "two"] {
+        analysis.set_file(&format!("{name}/project.hor"), format!("project {{ name: \"{name}\", namespace: Main, version: 1.0.0 }}")).unwrap();
+        analysis.set_file(&format!("{name}/main.hor"), "namespace Main;\nclass Ship { var fuel: int = 1; }\nlet ship = Ship();\nfunc tick() { println(ship.); }\n").unwrap();
+    }
+    analysis.set_file("one/project.hor", "project { name: \"one\", namespace: Main, version: }").unwrap();
+    for name in ["one", "two"] {
+        let offered = analysis.completions(&format!("{name}/main.hor"), Position::new(3, 27)).unwrap();
+        assert!(offered.iter().any(|item| item.candidate.label == "fuel"), "{name}");
+    }
 }
 
 #[test]
