@@ -466,7 +466,7 @@ pub fn members(ty: &str) -> &'static [Member] {
 pub const NAMES_2D: &[&str] = &["debug", "physics2d"];
 
 /// The names only a 3D project has. A script's own names win over them.
-pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d"];
+pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d", "weather", "water3d"];
 
 /// Prefabs that come with the engine. A project without a file of that name gets the engine's.
 pub const ENGINE_PREFABS: &[&str] = &["character_controller_3d"];

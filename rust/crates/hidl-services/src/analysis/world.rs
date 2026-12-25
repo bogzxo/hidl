@@ -1200,7 +1200,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     if is_3d(db, workspace) {
         project.is_3d = true;
         project.types.extend(builtin_components(&D3));
-        project.engine = named(&D3, &["world", "input", "physics3d", "pipeline3d"]);
+        project.engine = named(&D3, &[&["world", "input"][..], schema::NAMES_3D].concat());
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;

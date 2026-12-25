@@ -816,6 +816,41 @@ part when its `NaniteMesh3D` says how it is built, as in `wind: tree`, and smoke
 it by themselves, the lighter the more. `wind: 0` on a `RigidBody3D` keeps one where it is, such as a crate that somebody
 has to push to a certain place.
 
+A script asks `weather` how it is now and lets it change. This one lets it rain now and then, and waits until the shower
+is there:
+
+```hor part=scripts/Showers.hor
+namespace Lamps;
+
+/// Lets it rain now and then.
+behaviour Showers(every: duration = 60s, lasts: duration = 20s) {
+    on ready {
+        while true {
+            await this.every;
+            await weather.change(rain: 0.8, clouds: 1, wind: 0.6, time: 10s);
+            await this.lasts;
+            await weather.change(rain: 0, clouds: 0.2, wind: 0.2, time: 15s);
+        }
+    }
+}
+```
+
+`weather.wetness` says how wet the ground is, `weather.reaches(place)` whether rain gets there or a roof is above, and
+`weather.wind_at(place)` which way the air goes and how fast. A windmill turns by that:
+
+```hor part=scripts/Windmill.hor
+namespace Lamps;
+
+/// Turns the sails with the wind that comes from the front.
+behaviour Windmill(speed: float = 40) {
+    on fixed_tick(dt) {
+        let wind = weather.wind_at(me.world_position);
+        let turn = dot(wind, me.transform.forward) * this.speed * dt * 1deg;
+        me.transform.orientation = me.transform.orientation * quat.axis_angle(vec3(0, 0, 1), turn);
+    }
+}
+```
+
 A lake is a box or a disc, and its entity stands in the middle of the surface:
 
 ```hor part=prefabs/lake.prefab.hor
@@ -830,7 +865,26 @@ entity Lake {
 }
 ```
 
-The water fills all of it, also inside the ground. So it may not reach into a cellar beside the lake.
+The water fills all of it, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
+told by `on_water`, and `water3d.at(place)` gives the water at a place, or `null`:
+
+```hor part=scripts/Splash.hor
+namespace Lamps;
+
+/// Makes drops where it falls into the water, more of them the faster it is.
+behaviour Splash {
+    expects { drops: ParticleEmitter3D }
+
+    func on_water(touch) {
+        if touch.began && touch.speed > 1 { me.drops.burst((touch.speed * 10) as int); }
+    }
+
+    on fixed_tick(dt) {
+        let water = water3d.at(me.at);
+        me.drops.emitting = water != null && water.depth < 0.5;
+    }
+}
+```
 
 ## What things weigh
 
@@ -882,8 +936,8 @@ in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sou
 like gravel by themselves. Several sounds for the same ground take turns, and one
 without a `ground` is for whatever no other is for.
 
-A script can do the same by hand. A floor with a `Ground3D` can be stone, gravel
-and grass in one piece, and its `under` tells which layer lies at a place:
+A script can do the same by hand. What a ray hits tells what it is made of there,
+also on a floor with a `Ground3D` that is stone, gravel and grass in one piece:
 
 ```hor part=scripts/Steps.hor
 namespace Lamps;
@@ -903,16 +957,15 @@ behaviour Steps(stride: f32 = 1.6) {
 
         let hit = physics3d.raycast(me.at + vec3(0, 0.3, 0), vec3(0, -1, 0), 1, world);
         if hit == null { return; }
-        let layer = hit.entity.ground?.under(hit.point)?.name ?? "";
-        me.step.audio = layer == "gravel" ? "sounds/gravel.ogg" : "sounds/stone.ogg";
+        me.step.audio = hit.made_of == gravel ? "sounds/gravel.ogg" : "sounds/stone.ogg";
         me.step.pitch = random.float(0.9, 1.1);
         me.step.play();
     }
 }
 ```
 
-What was hit has a `ground` only if it is such a floor, and `under` gives `null`
-for a moment at the start, until the painted picture is read. `?.` and `??` take
-care of both, and the step sounds like stone then.
+Where nothing tells what it is, `made_of` is `null`, and the step sounds like
+stone. A bullet finds its sparks or splinters in the same way. Which layer of a
+painted floor it is tells `hit.entity.ground?.under(hit.point)?.name`.
 
 Next: [finding mistakes, and giving the game away](6-debug-and-publish.md).

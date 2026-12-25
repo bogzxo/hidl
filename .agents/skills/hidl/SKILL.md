@@ -399,6 +399,10 @@ nothing is wrong
   `Collider3D` touches something. `sensor: true` lets things through and still tells. A contact has `entity`, the other
   one, `began`, which is false when it lets go, `point` and `normal`:
   `if contact.began && contact.entity.tag == player { … }`. A hit has `damage`, `knockback` and `source`.
+- In 3D one entity has `Weather weather { wind: 0.4, rain: 0.2 }`, and `weather.change(rain: 0.8, time: 20s)`,
+  `weather.wetness` and `weather.wind_at(place)` are for scripts. A lake is a `Water3D`, `water3d.at(place)` gives its
+  `depth` there or `null`, and `func on_water(touch)` is told who falls in. A body weighs what its size, its `made_of` and
+  `hollow` make it, so leave `mass` out. `hit.made_of` says what was hit, such as `metal`, or is `null`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs

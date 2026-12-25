@@ -21,6 +21,18 @@ const KINDS: &[&str] = &[
     "flesh", "plastic",
 ];
 
+/// What a script is told. `null` stands for what nobody knows.
+const KNOWN_KINDS: &[&str] = match KINDS {
+    [_, known @ ..] => known,
+    [] => &[],
+};
+
+const IS_MADE_OF: Member = Member {
+    ty: "choice?",
+    writable: false,
+    ..choice("made_of", KNOWN_KINDS, "", "What it is made of there, such as `metal`. `null` if nothing tells.")
+};
+
 /// The same for the sound of a step. Nothing is found out there.
 const GROUNDS: &[&str] = &[
     "any", "stone", "brick", "gravel", "sand", "earth", "mud", "grass", "wood", "metal", "glass", "clay", "cloth", "ice", "snow",
@@ -50,6 +62,7 @@ const HIT: &[Member] = &[
     read_only("normal", "vec3", "Away from the surface, of length 1."),
     read_only("distance", "float", "Metres from the start."),
     read_only("entity", "Entity", "What was hit."),
+    IS_MADE_OF,
 ];
 
 const CONTACT: &[Member] = &[
@@ -58,6 +71,7 @@ const CONTACT: &[Member] = &[
     read_only("sensor", "bool", "Whether one of the two only notices the other."),
     read_only("point", "vec3", "Where they touch, in the world."),
     read_only("normal", "vec3", "Away from the other one, of length 1."),
+    Member { doc: "What the other one is made of there, such as `metal`. `null` if nothing tells.", ..IS_MADE_OF },
 ];
 
 const UNDER: &[Member] = &[
@@ -68,6 +82,79 @@ const UNDER: &[Member] = &[
         paint
     },
     read_only("share", "float", "How much of it there is, up to 1."),
+    Member { doc: "What that layer is made of, such as `gravel`. `null` if nothing tells.", ..IS_MADE_OF },
+];
+
+/// The weather as it is now. What can be set has the names of the fields of `Weather`.
+const WEATHER: &[Member] = &[
+    value("wind", "float", "How strong the wind is now, from 0 for none to 1 for a gale. Set, it is there at once, as all that can be set here."),
+    value("wind_direction", "angle", "Where the wind blows to now, around the y axis."),
+    value("gusts", "float", "How much the wind comes and goes, from 0 for a steady one to 1."),
+    value("rain", "float", "How much it rains now, from 0 to 1."),
+    value("snow", "float", "How much it snows now, from 0 to 1."),
+    value("clouds", "float", "How much of the sky clouds cover now, from 0 to 1."),
+    value("temperature", "float", "Degrees Celsius."),
+    value("dry_time", "float", "Seconds after which soaked ground is dry again."),
+    read_only("wetness", "float", "How wet the ground under the open sky is, from 0 for dry to 1 for soaked."),
+    method(
+        "change",
+        &[
+            optional("wind", "float"),
+            optional("wind_direction", "angle"),
+            optional("gusts", "float"),
+            optional("rain", "float"),
+            optional("snow", "float"),
+            optional("clouds", "float"),
+            optional("temperature", "float"),
+            optional("time", "duration"),
+        ],
+        "Task<bool>",
+        "Goes over into another weather, as in `weather.change(rain: 0.8, clouds: 1, time: 20s)`. What isn't named stays as it \
+         is. It begins at once, and without `time` it is there at once. `await` waits for it and gives `true` when the \
+         weather got there, or `false` when something else changed one of its values.",
+    ),
+    method(
+        "wind_at",
+        &[param("place", "vec3")],
+        "vec3",
+        "The wind at a place in the world, in metres a second, with the gust that is there. It knows no walls: in a house it \
+         is the same.",
+    ),
+    method(
+        "reaches",
+        &[param("place", "vec3")],
+        "bool",
+        "Whether the open sky is right above a place, so that rain and snow reach it. What moves doesn't count as a roof. It \
+         costs a ray.",
+    ),
+];
+
+const WATER: &[Member] = &[
+    method(
+        "at",
+        &[param("place", "vec3")],
+        "WaterAt?",
+        "The water at a place in the world, or `null` if none is there. A place above a lake isn't in it.",
+    ),
+    method(
+        "surface",
+        &[param("place", "vec3")],
+        "float?",
+        "How high the surface stands above or below a place, waves included, as the `y` of the world. Of the water the place is \
+         in, or else of the next one below. `null` if there is none.",
+    ),
+];
+
+const WATER_AT: &[Member] = &[
+    read_only("depth", "float", "Metres from the place up to the surface."),
+    read_only("entity", "Entity", "The one with the `Water3D`."),
+];
+
+const WATER_TOUCH: &[Member] = &[
+    read_only("entity", "Entity", "The one with the `Water3D`."),
+    read_only("began", "bool", "Whether it got into the water. Off when it is out again."),
+    read_only("point", "vec3", "Where, in the world."),
+    read_only("speed", "float", "Metres a second at which it met the surface, up or down, before the water slowed it."),
 ];
 
 const PHYSICS: &[Member] = &[
@@ -766,6 +853,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "A kinematic body is moved by its pose, and pushes others.",
                 ),
                 worked_out("mass", "float?", "Kilograms. Left out, it comes from the size of the colliders, from what they are `made_of` and from `hollow`."),
+                read_only("weight", "float", "Kilograms it really has, whether `mass` says them or they were worked out."),
                 field("hollow", "float", "0", "How much of it is air, from 0 to 1, for a crate or a barrel. It counts only without a `mass`."),
                 field("wind", "float", "1", "How much of the wind of the `Weather` it feels. With 0 it stays where it is in a storm."),
                 field("velocity", "vec3", "(0, 0, 0)", "Metres a second."),
@@ -925,6 +1013,8 @@ pub static D3: EngineSchema = EngineSchema {
             ], doc: "What the player presses." },
         Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world." },
         Root { name: "pipeline3d", members: PIPELINE, doc: "How the scene is rendered." },
+        Root { name: "weather", members: WEATHER, doc: "The weather of the scene as it is now. The `Weather` in the scene says where it is going." },
+        Root { name: "water3d", members: WATER, doc: "Questions to the lakes and pools of the scene." },
     ],
     shapes: &[
         Shape { name: "Entity", members: ENTITY, doc: "" },
@@ -945,6 +1035,8 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Shape { name: "GroundUnder", members: UNDER, doc: "What lies at a place of a ground." },
         Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
+        Shape { name: "WaterAt", members: WATER_AT, doc: "What `at` of `water3d` gives." },
+        Shape { name: "WaterTouch3D", members: WATER_TOUCH, doc: "What `on_water` is told." },
     ],
     types: &[],
     calls: &[
@@ -953,7 +1045,14 @@ pub static D3: EngineSchema = EngineSchema {
             &[param("contact", "Contact3D")],
             "void",
             "Called when something touches the entity and when it lets go. The contact has `entity`, the other one, \
-             `began`, `sensor`, `point` and `normal`.",
+             `began`, `sensor`, `point`, `normal` and `made_of`.",
+        ),
+        method(
+            "on_water",
+            &[param("touch", "WaterTouch3D")],
+            "void",
+            "Called when the entity gets into water and when it is out again, not for each wave. The touch has `entity`, the \
+             water, `began`, `point` and `speed`.",
         ),
         method(
             "on_finished",
