@@ -1651,6 +1651,10 @@ impl<'r, 's> Fits<'r, 's> {
             return self.named(id);
         }
         let node = self.node(id);
+        // `Color.red` is a `Color`.
+        if let Some(of) = self.target(node.children[0]).filter(|&of| self.kind(of) == N::Enum) {
+            return Made(of, vec![]);
+        }
         let of = self.expr(node.children[0], None);
         let (of, maybe) = match of {
             Maybe(some) => ((*some).clone(), self.text(node.operator) == "?."),
@@ -1660,6 +1664,9 @@ impl<'r, 's> Fits<'r, 's> {
         let ty = match (&of, name) {
             (List(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
+            (Tuple(items), "x" | "y" | "z" | "w") => {
+                "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
+            }
             _ => match self.member(&of, name) {
                 Some((member, given)) => Self::with(&self.member_type(member), &given),
                 None => {

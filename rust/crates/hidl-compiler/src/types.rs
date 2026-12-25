@@ -373,6 +373,9 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         }
         result = with_unfit(res, result);
     }
+    // A number that is written out is told of once, with what is wrong about the number.
+    let numbers: Vec<_> = result.iter().filter(|d| d.code == "T009").map(|d| d.site).collect();
+    result.retain(|d| d.code != "T010" || !numbers.contains(&d.site));
     let mut seen = std::collections::BTreeSet::new();
     result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
     result

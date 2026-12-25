@@ -311,7 +311,8 @@ fn explicit_host_grants_obey_routes_generations_and_argument_checks() {
 
 #[test]
 fn a_bad_write_cannot_be_patched_past_a_collection_contract() {
-    let mut v = debug("let xs:list<int>=[1];func write(x:dynamic){xs[0]=x;}");
+    let source = "let xs:list<int>=[1];func write(x:dynamic){xs[0]=x;}";
+    let mut v = debug(&format!("loose;{source}"));
     assert_eq!(
         call(&mut v, "write", &[Value::Bool(false)]),
         Err(Trap::Fault)
@@ -326,6 +327,15 @@ fn a_bad_write_cannot_be_patched_past_a_collection_contract() {
         panic!()
     };
     assert_eq!(v.heap().list(*h).unwrap(), [Value::Int(1)]);
+
+    // Where types are checked the value is looked at before it is written, so another one can take its place if it fits.
+    let mut v = debug(source);
+    assert_eq!(call(&mut v, "write", &[Value::Bool(false)]), Err(Trap::Fault));
+    let mut s = Session::attach(&mut v);
+    assert!(matches!(s.patch_and_resume(Value::Bool(true)), Err(ActionError::Rejected(Reason::Boundary { .. }))));
+    assert_eq!(s.patch_and_resume(Value::Int(4)), Ok(Value::Null));
+    let Value::List(h) = v.global(Global(0)).unwrap() else { panic!() };
+    assert_eq!(v.heap().list(*h).unwrap(), [Value::Int(4)]);
 }
 
 #[test]
