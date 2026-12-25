@@ -205,7 +205,9 @@ fn loose_files_and_bare_lists_stay_dynamic() {
     let loose = report(typed, TypingMode::Loose).unwrap();
     assert!(!ops(&loose).into_iter().any(is_typed_list));
     let print = |p: &Program| mir::print(p.mir()).unwrap();
-    assert_eq!(print(&plain), print(&loose));
+    // A script on its own is checked.
+    assert_eq!(print(&plain), print(&accept(typed)));
+    assert_ne!(print(&plain), print(&loose));
     // One file can opt out of a checked project.
     let opted = accept(&format!("loose;\n{typed}"));
     assert!(!ops(&opted).into_iter().any(is_typed_list));

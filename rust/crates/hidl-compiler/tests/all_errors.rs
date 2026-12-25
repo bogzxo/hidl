@@ -54,6 +54,14 @@ fn names_in_brackets_with_a_mistake_hide_no_other_and_make_none() {
     assert_eq!(places, ["5", "\"e\""]);
 }
 
+/// A number that doesn't fit has one mistake, wherever it stands.
+#[test]
+fn a_fraction_for_an_int_is_told_once() {
+    for source in ["func f(): int => 0.5;", "func f(): int { return 0.5; }", "let x: int = 0.5;"] {
+        assert_eq!(found(source), [("0.5", "T009")], "{source}");
+    }
+}
+
 /// An editor sees what stands behind an `@if` as well, whatever it is for.
 #[test]
 fn a_statement_behind_a_condition_is_looked_at_as_any_other() {
