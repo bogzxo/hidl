@@ -247,7 +247,16 @@ pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec
 /// isn't there is added at the end of its block. It works for both forms, and everything else stays as it is.
 /// `name` is what [`read_declared`] looks for.
 pub fn with_entry(source: &str, name: &str, path: &[&str], value: &str) -> Result<String, Vec<Diagnostic>> {
-    let data = whole(source, name)?;
+    entry_set(source, Form::File(name), path, value)
+}
+
+/// [`with_entry`] for `project.hor`, with the path `["run", "options", "cheats"]` for example.
+pub fn with_project_entry(source: &str, path: &[&str], value: &str) -> Result<String, Vec<Diagnostic>> {
+    entry_set(source, Form::Project(path.first().copied().unwrap_or_default()), path, value)
+}
+
+fn entry_set(source: &str, form: Form<'_>, path: &[&str], value: &str) -> Result<String, Vec<Diagnostic>> {
+    let data = whole(source, form)?;
     let (mut entries, mut span) = (&data.entries, data.span);
     let mut path = path.iter();
     while let Some(&key) = path.next() {
@@ -256,12 +265,12 @@ pub fn with_entry(source: &str, name: &str, path: &[&str], value: &str) -> Resul
             Some((inner, Value::Block(below))) if !path.as_slice().is_empty() => (entries, span) = (below, inner),
             Some((old, _)) => {
                 let new = path.rfold(value.to_owned(), |value, key| format!("{{ {}: {value} }}", quoted(key)));
-                return checked(replaced(source, vec![(old, new)]), name);
+                return checked(replaced(source, vec![(old, new)]), form);
             }
             None => {
                 let new = path.rfold(value.to_owned(), |value, key| format!("{{ {}: {value} }}", quoted(key)));
                 let changes = added(source, span, entries, &format!("{}: {new}", quoted(key)));
-                return checked(replaced(source, changes), name);
+                return checked(replaced(source, changes), form);
             }
         }
     }
@@ -271,7 +280,40 @@ pub fn with_entry(source: &str, name: &str, path: &[&str], value: &str) -> Resul
 /// The file without the entry that `path` names, as in [`with_entry`], and as it is if there is none. What is said
 /// behind the entry on its line goes along, everything else stays, also a comment above it.
 pub fn without_entry(source: &str, name: &str, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
-    let data = whole(source, name)?;
+    entry_gone(source, Form::File(name), path)
+}
+
+/// [`without_entry`] for `project.hor`. A block that is empty after that goes too, if no comment stands in it.
+pub fn without_project_entry(source: &str, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    let form = Form::Project(path.first().copied().unwrap_or_default());
+    let (mut text, mut path) = (entry_gone(source, form, path)?, path);
+    if text == source {
+        return Ok(text);
+    }
+    while let Some((_, block)) = path.split_last().filter(|(_, block)| !block.is_empty()) {
+        let data = whole(&text, form)?;
+        let mut found = Some((&data.entries, data.span));
+        for key in block {
+            found = found.and_then(|(entries, _)| {
+                let entry = entries.iter().find(|entry| entry.key == *key)?;
+                match &entry.item.value {
+                    Value::Block(below) => Some((below, entry.item.span)),
+                    _ => None,
+                }
+            });
+        }
+        let is_empty = |span: Span| text[span.start + 1..span.end - 1].trim().is_empty();
+        if !found.is_some_and(|(entries, span)| entries.is_empty() && is_empty(span)) {
+            break;
+        }
+        text = entry_gone(&text, form, block)?;
+        path = block;
+    }
+    Ok(text)
+}
+
+fn entry_gone(source: &str, form: Form<'_>, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    let data = whole(source, form)?;
     let Some((last, blocks)) = path.split_last() else {
         return Err(vec![Diagnostic::new("P004", data.span, "No entry was named")]);
     };
@@ -300,11 +342,28 @@ pub fn without_entry(source: &str, name: &str, path: &[&str]) -> Result<String, 
             _ => (start, behind),
         },
     };
-    checked(replaced(source, vec![(Span { start, end }, String::new())]), name)
+    checked(replaced(source, vec![(Span { start, end }, String::new())]), form)
 }
 
-/// What is in a file of either form that has no mistakes.
-fn whole<'a>(source: &'a str, name: &'a str) -> Result<Data<'a>, Vec<Diagnostic>> {
+/// Which file an entry is in.
+#[derive(Clone, Copy)]
+enum Form<'a> {
+    /// One with data, or one from before with the block of this name.
+    File(&'a str),
+    /// `project.hor`, of which only the entry of this name has to be data.
+    Project(&'a str),
+}
+
+/// What is in a file without mistakes.
+fn whole<'a>(source: &'a str, form: Form<'a>) -> Result<Data<'a>, Vec<Diagnostic>> {
+    let name = match form {
+        Form::File(name) => name,
+        Form::Project(first) => {
+            let mut reader = Reader { tree: parse_document(source)?, errors: vec![], is_declared: false };
+            let data = reader.project(first);
+            return data.filter(|_| reader.errors.is_empty()).ok_or(reader.errors);
+        }
+    };
     let (data, wrong) = match read(source) {
         Ok(data) => return Ok(data),
         Err(_) => read_declared(source, name),
@@ -362,10 +421,10 @@ fn replaced(source: &str, mut changes: Vec<(Span, String)>) -> String {
 }
 
 /// `text`, if it can still be read.
-fn checked(text: String, name: &str) -> Result<String, Vec<Diagnostic>> {
-    let wrong = match read(&text) {
+fn checked(text: String, form: Form<'_>) -> Result<String, Vec<Diagnostic>> {
+    let wrong = match whole(&text, form) {
         Ok(_) => vec![],
-        Err(_) => read_declared(&text, name).1,
+        Err(wrong) => wrong,
     };
     if wrong.is_empty() { Ok(text) } else { Err(wrong) }
 }
@@ -477,6 +536,28 @@ impl<'a> Reader<'a> {
                 None
             }
         }
+    }
+
+    /// The whole block. Only the entry `first` is looked into, since a version, for example, is no data.
+    fn project(&mut self, first: &str) -> Option<Data<'a>> {
+        let project = self.tree.children(self.tree.root()).find(|&id| self.tree.kind(id) == N::Project);
+        let Some(body) = project.and_then(|id| self.tree.children(id).last()) else {
+            self.wrong(Span::default(), "The file has no `project { … }`");
+            return None;
+        };
+        let span = self.tree.span(body);
+        let children: Vec<_> = self.tree.children(body).collect();
+        let mut entries = vec![];
+        for id in children {
+            let Some((key_span, value)) = self.tree.name_span(id).zip(self.tree.children(id).last()) else { continue };
+            let key = spoken(self.tree.source_of(key_span));
+            let item = match key == first {
+                true => self.item(value)?,
+                false => Item { value: Value::Null, span: self.tree.span(value) },
+            };
+            entries.push(Entry { key, key_span, item });
+        }
+        Some(Data { kind: "project", kind_span: Span { end: span.start, ..span }, span, entries })
     }
 
     fn of_project(&mut self, key: &str) -> Option<Data<'a>> {
@@ -777,11 +858,39 @@ mod tests {
         assert_eq!(left(short, &["a", "y"]), short.replace(", y: 2", ""));
         assert_eq!(left(short, &["a", "z"]), short.replace(", z: 3", ""));
         assert_eq!(left(short, &["b"]), short.replace(", b: { x: 1 }", ""));
-        assert!(whole(&left(short, &["b", "x"]), "keys").is_ok());
+        assert!(whole(&left(short, &["b", "x"]), Form::File("keys")).is_ok());
         assert!(without_entry(lines, "keys", &[]).is_err() && without_entry("keys { a: }", "keys", &["a"]).is_err());
         // Putting one in and taking it out again gives the same file.
         let more = with_entry(lines, "keys", &["b", "f"], "4").unwrap();
         assert!(more != lines && left(&more, &["b", "f"]) == lines);
+    }
+
+    #[test]
+    fn one_entry_of_a_project_changes_and_the_rest_stays() {
+        let source = "// Ours.\nproject {\n    name: \"a\",\n    version: 0.1.0, // soon more\n    entry: Shop.main,\n}\n";
+        let set = |source: &str, path: &[&str], value: &str| with_project_entry(source, path, value).unwrap();
+        let left = |source: &str, path: &[&str]| without_project_entry(source, path).unwrap();
+        // The block isn't there yet, and it goes again with the last thing in it.
+        let entry = "    entry: Shop.main,\n";
+        let more = set(source, &["run", "history"], "10s");
+        assert_eq!(more, source.replace(entry, &format!("{entry}    run: {{ history: 10s }},\n")));
+        let both = set(&more, &["run", "options", "cheats"], "true");
+        assert_eq!(both, more.replace("10s }", "10s, options: { cheats: true } }"));
+        assert_eq!(left(&both, &["run", "options", "cheats"]), more);
+        assert_eq!(left(&more, &["run", "history"]), source);
+        // A value that means nothing can be put right.
+        assert_eq!(set(&more.replace("10s", "10"), &["run", "history"], "20s"), more.replace("10s", "20s"));
+        let lines = "project {\n    run: {\n        // Long.\n        history: 60s,\n    },\n    build: { debug: true },\n}\n";
+        assert_eq!(left(lines, &["run", "history"]), lines.replace("        history: 60s,\n", ""));
+        assert_eq!(left(lines, &["build", "debug"]), lines.replace("    build: { debug: true },\n", ""));
+        assert_eq!(set(lines, &["run", "code"], "interpreted"), lines.replace("60s,\n", "60s,\n        code: interpreted,\n"));
+        for path in [&["run", "code"][..], &["test", "code"], &["locks"]] {
+            assert_eq!(left(lines, path), lines);
+        }
+        assert_eq!(left("project { run: {} }", &["run", "code"]), "project { run: {} }");
+        let refused = |source: &str| with_project_entry(source, &["run", "history"], "1s").is_err();
+        assert!(refused("project { name: }") && refused("run { history: 2s }") && refused("project { run: { sum: 1 + 2 } }"));
+        assert!(without_project_entry(source, &[]).is_err() && with_project_entry(source, &["run", "code"], "a b").is_err());
     }
 
     #[test]

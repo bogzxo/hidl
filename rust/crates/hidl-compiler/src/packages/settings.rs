@@ -2,8 +2,9 @@
 //! in what is given away.
 
 use super::*;
+use crate::build::OptionSpec;
 use crate::chosen::Data;
-use hidl_syntax::NodeKind as N;
+use hidl_syntax::{NodeKind as N, ParseOptions, Span, parse};
 use std::time::Duration;
 
 /// The longest time a game can go back.
@@ -85,75 +86,156 @@ const BUILD: [&str; 7] = ["code", "history", "history_memory", "states", "debug"
 
 /// Reads both blocks. `props` are the fields of the project.
 pub(super) fn read(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<[Settings; 2], ManifestError> {
-    Ok([one(f, "run", Purpose::Run, props)?, one(f, "build", Purpose::Build, props)?])
+    let read = |purpose| {
+        let block = Block::read(f, purpose, props);
+        match block.wrong.into_iter().next() {
+            Some((_, wrong)) => Err(wrong),
+            None => Ok(block.settings),
+        }
+    };
+    Ok([read(Purpose::Run)?, read(Purpose::Build)?])
 }
 
-fn one(f: &File<'_>, block: &str, purpose: Purpose, props: &BTreeMap<String, NodeId>) -> Result<Settings, ManifestError> {
-    let mut settings = Settings::usual(purpose);
-    let Some(&id) = props.get(block) else { return Ok(settings) };
+/// What an editor shows of one of the blocks. It can be read as long as the syntax of the file is right.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// What counts. A field that isn't written, or whose value means nothing, has its usual value here.
+    pub settings: Settings,
+    /// The values that stand in the file, by their field, those in `options` as `options.cheats`.
+    pub written: BTreeMap<String, Span>,
+    /// The fields whose values mean nothing, named like those, each with the message of the check. What is wrong with
+    /// the block as a whole has no name.
+    pub wrong: Vec<(String, ManifestError)>,
+}
+
+/// Both blocks of a `project.hor`, and the options of the project, for an editor.
+pub fn blocks(input: Module<'_>) -> Result<([Block; 2], BTreeMap<String, OptionSpec>), ManifestError> {
+    let parsed = parse(input.source, ParseOptions::default());
+    if let Some(e) = parsed.errors.first() {
+        return Err(manifest::error(input.path, e.span, e.code, &e.message));
+    }
+    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
+    let missing = || manifest::error(input.path, Span::default(), "R001", "Missing project block");
+    let props = manifest::fields(&f, manifest::project(&f).ok_or_else(missing)?)?;
     let nodes = &f.ast.nodes;
-    let wrong = |id: NodeId, message: String| manifest::error(&f.path, nodes[id].span, "C005", message);
-    let text = |id: NodeId| nodes[id].span.text(f.source).unwrap_or_default();
-    let of_object = |id: NodeId, message: &str| match nodes[id].kind {
-        N::Object => manifest::fields(f, *nodes[id].children.last().unwrap()),
-        _ => Err(wrong(id, message.to_owned())),
-    };
-    let example = if block == "run" { "run: { history: 30s }" } else { "build: { debug: true }" };
-    for (field, value) in of_object(id, &format!("`{block}` has fields in braces, such as `{example}`"))? {
-        let raw = text(value);
+    let options = props.get("options").filter(|&&id| nodes[id].kind == N::Object);
+    let options = options.and_then(|&id| nodes[id].children.last()).map_or(&[][..], |&body| &nodes[body].children[..]);
+    let options = options.iter().filter_map(|&id| {
+        let (name, value) = (nodes[id].name?, *nodes[id].children.last()?);
+        let default = Data::read(nodes[value].span.text(f.source)?)?;
+        let doc = crate::build::docs(f.source, name.start);
+        Some((name.text(f.source)?.to_owned(), OptionSpec { default, doc }))
+    });
+    let options = options.collect();
+    Ok(([Block::read(&f, Purpose::Run, &props), Block::read(&f, Purpose::Build, &props)], options))
+}
+
+impl Block {
+    fn read(f: &File<'_>, purpose: Purpose, props: &BTreeMap<String, NodeId>) -> Self {
+        let mut block = Self { settings: Settings::usual(purpose), written: BTreeMap::new(), wrong: vec![] };
+        let (name, example) = match purpose {
+            Purpose::Run => ("run", "run: { history: 30s }"),
+            Purpose::Build => ("build", "build: { debug: true }"),
+        };
+        let Some(&id) = props.get(name) else { return block };
+        let fields = of_object(f, id, || format!("`{name}` has fields in braces, such as `{example}`"));
+        let fields = fields.map_err(|wrong| block.wrong.push((String::new(), wrong))).unwrap_or_default();
+        for (field, value) in fields {
+            if field == "options" {
+                block.options(f, value, props);
+                continue;
+            }
+            block.written.insert(field.clone(), f.ast.nodes[value].span);
+            if let Err(message) = block.settings.set(name, &field, text(f, value)) {
+                block.wrong.push((field, wrong(f, value, message)));
+            }
+        }
+        block
+    }
+
+    fn options(&mut self, f: &File<'_>, id: NodeId, props: &BTreeMap<String, NodeId>) {
+        self.written.insert("options".into(), f.ast.nodes[id].span);
+        let message = "`options` has values for the options of the project, such as `options: { cheats: true }`";
+        let known = props.get("options").filter(|&&id| f.ast.nodes[id].kind == N::Object);
+        let known = known.map_or_else(|| Ok(BTreeMap::new()), |&id| of_object(f, id, String::new));
+        let both = known.and_then(|known| Ok((known, of_object(f, id, || message.into())?)));
+        let (known, own) = match both {
+            Ok(both) => both,
+            Err(wrong) => return self.wrong.push(("options".into(), wrong)),
+        };
+        for (name, value) in own {
+            let field = format!("options.{name}");
+            self.written.insert(field.clone(), f.ast.nodes[value].span);
+            let read = match known.get(&name) {
+                Some(&usual) => option(&name, text(f, value), text(f, usual)),
+                None => {
+                    let hint = hidl_syntax::layouts::hint(&name, known.keys().map(String::as_str));
+                    Err(format!("The project has no option '{name}'{hint}"))
+                }
+            };
+            match read {
+                Ok(read) => self.settings.options.push(read),
+                Err(message) => self.wrong.push((field, wrong(f, value, message))),
+            }
+        }
+    }
+}
+
+fn text<'a>(f: &File<'a>, id: NodeId) -> &'a str {
+    f.ast.nodes[id].span.text(f.source).unwrap_or_default()
+}
+fn wrong(f: &File<'_>, id: NodeId, message: String) -> ManifestError {
+    manifest::error(&f.path, f.ast.nodes[id].span, "C005", message)
+}
+/// The fields of a value in braces. `message` says what it should be if it is something else.
+fn of_object(f: &File<'_>, id: NodeId, message: impl FnOnce() -> String) -> Result<BTreeMap<String, NodeId>, ManifestError> {
+    let node = &f.ast.nodes[id];
+    match node.kind {
+        N::Object => manifest::fields(f, *node.children.last().unwrap()),
+        _ => Err(wrong(f, id, message())),
+    }
+}
+
+impl Settings {
+    /// Takes the value `raw` for the `field` of `block`, or says what is wrong with it.
+    fn set(&mut self, block: &str, field: &str, raw: &str) -> Result<(), String> {
         let yes_or_no = || match raw {
             "true" => Ok(true),
             "false" => Ok(false),
-            _ => Err(wrong(value, format!("`{field}` is true or false, and not '{raw}'"))),
+            _ => Err(format!("`{field}` is true or false, and not '{raw}'")),
         };
-        match (block, field.as_str()) {
+        match (block, field) {
             (_, "code") => {
-                let message = || wrong(value, format!("`code` is machine or interpreted, and not '{raw}'"));
-                settings.code = Code::parse(raw).ok_or_else(message)?;
+                let message = || format!("`code` is machine or interpreted, and not '{raw}'");
+                self.code = Code::parse(raw).ok_or_else(message)?;
             }
             (_, "history") => {
-                let time = time(raw).ok_or_else(|| wrong(value, "`history` is a time, such as `30s`".into()))?;
+                let time = time(raw).ok_or("`history` is a time, such as `30s`")?;
                 if time > LONGEST {
-                    return Err(wrong(value, format!("`history` is at most {}s", LONGEST.as_secs())));
+                    return Err(format!("`history` is at most {}s", LONGEST.as_secs()));
                 }
-                settings.history = time;
+                self.history = time;
             }
             (_, "history_memory") => {
                 let message = || format!("`history_memory` is a number of megabytes from 1 to {MOST}, such as 256");
                 let memory = raw.parse().ok().filter(|memory| (1..=MOST).contains(memory));
-                settings.history_memory = memory.ok_or_else(|| wrong(value, message()))?;
+                self.history_memory = memory.ok_or_else(message)?;
             }
-            (_, "states") => settings.states = yes_or_no()?,
-            ("build", "debug") => settings.debug = yes_or_no()?,
-            ("build", "deny_warnings") => settings.deny_warnings = yes_or_no()?,
-            (_, "options") => {
-                let message = "`options` has values for the options of the project, such as `options: { cheats: true }`";
-                let known = props.get("options").filter(|&&id| nodes[id].kind == N::Object);
-                let known = known.map(|&id| manifest::fields(f, *nodes[id].children.last().unwrap())).transpose()?;
-                let known = known.unwrap_or_default();
-                for (name, value) in of_object(value, message)? {
-                    let Some(&usual) = known.get(&name) else {
-                        let hint = hidl_syntax::layouts::hint(&name, known.keys().map(String::as_str));
-                        return Err(wrong(value, format!("The project has no option '{name}'{hint}")));
-                    };
-                    settings.options.push(option(&name, text(value), text(usual)).map_err(|said| wrong(value, said))?);
-                }
-            }
-            ("run", "debug") => {
-                let message = "`debug` belongs in `build`. A project that is run from here always has it";
-                return Err(wrong(value, message.into()));
-            }
+            (_, "states") => self.states = yes_or_no()?,
+            ("build", "debug") => self.debug = yes_or_no()?,
+            ("build", "deny_warnings") => self.deny_warnings = yes_or_no()?,
+            ("run", "debug") => return Err("`debug` belongs in `build`. A project that is run from here always has it".into()),
             ("run", "deny_warnings") => {
-                return Err(wrong(value, "`deny_warnings` belongs in `build`. Warnings keep nobody from running it".into()));
+                return Err("`deny_warnings` belongs in `build`. Warnings keep nobody from running it".into());
             }
             _ => {
                 let own = if block == "run" { &RUN[..] } else { &BUILD[..] };
-                let hint = hidl_syntax::layouts::hint(&field, own.iter().copied());
-                return Err(wrong(value, format!("`{block}` has no field '{field}'{hint}")));
+                let hint = hidl_syntax::layouts::hint(field, own.iter().copied());
+                return Err(format!("`{block}` has no field '{field}'{hint}"));
             }
         }
+        Ok(())
     }
-    Ok(settings)
 }
 
 /// A time as a script writes it.

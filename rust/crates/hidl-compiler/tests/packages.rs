@@ -74,6 +74,31 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
 }
 
 #[test]
+fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
+    let source = with(
+        "options: {
+            /// Coins for free.
+            cheats: false, level: 1 },
+        run: { history: 30, states: false, options: { cheats: true, level: \"x\" } }",
+    );
+    let ([run, build], options) = blocks(file("project.hor", &source)).unwrap();
+    assert_eq!((run.settings.states, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
+    let written: Vec<_> = run.written.keys().map(String::as_str).collect();
+    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "states"]);
+    let wrong: Vec<_> = run.wrong.iter().map(|(field, wrong)| (field.as_str(), &source[wrong.start..wrong.end])).collect();
+    assert_eq!(wrong, [("history", "30"), ("options.level", "\"x\"")]);
+    assert_eq!(run.wrong[0].1.message, "`history` is a time, such as `30s`");
+    assert_eq!(build, Block { settings: Settings::usual(Purpose::Build), written: Default::default(), wrong: vec![] });
+    let options: Vec<_> = options.iter().map(|(name, option)| (name.as_str(), option.default.ty(), option.doc.as_str())).collect();
+    assert_eq!(options, [("cheats", "bool", "Coins for free."), ("level", "int", "")]);
+
+    // Neither a project without a name nor a wrong block keeps the rest from being shown.
+    let ([run, _], _) = blocks(file("project.hor", "project { run: true }")).unwrap();
+    assert_eq!((run.settings, run.wrong[0].0.as_str()), (Settings::usual(Purpose::Run), ""));
+    assert!(blocks(file("project.hor", "project { run: }")).is_err() && blocks(file("project.hor", "let a = 1;")).is_err());
+}
+
+#[test]
 fn static_manifest() {
     let m = parse_manifest(file(
         "project.hor",

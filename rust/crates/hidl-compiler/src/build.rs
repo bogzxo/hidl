@@ -40,7 +40,8 @@ impl Default for Target {
         }
     }
 }
-fn docs(src: &str, at: usize) -> String {
+/// The `///` lines above the entry at `at`.
+pub(crate) fn docs(src: &str, at: usize) -> String {
     let mut lines = src[..at]
         .lines()
         .rev()
