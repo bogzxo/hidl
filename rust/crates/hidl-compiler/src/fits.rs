@@ -17,6 +17,8 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+mod idle;
+
 /// A declaration, by its file.
 type Place = (usize, NodeId);
 /// What type parameters stand for.
@@ -829,6 +831,9 @@ impl<'r, 's> Fits<'r, 's> {
         if !top.iter().any(other) {
             self.found.extend(crate::arguments::mistakes(self.res, file));
             self.all(top);
+            if self.asks_null {
+                self.idle();
+            }
         }
     }
 

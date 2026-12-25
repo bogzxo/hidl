@@ -1,6 +1,6 @@
 //! What stands behind a type with parts, `Stack<int>`, `list<list<int>>`, `func(int): int` or `int?`, is checked before
 //! the program runs.
-use hidl_compiler::{Module, Profile, TypingMode, compile_report};
+use hidl_compiler::{Diagnostic, Module, Profile, TypingMode, compile_report};
 
 const TYPES: &str = "
 struct Pair<A, B> { a: A, b: B }
@@ -1076,5 +1076,62 @@ fn a_printed_text_without_its_sign_is_warned_of() {
         "func f(name: text): text => core.text.replace(\"Hi {name}\", \"{name}\", name);",
     ] {
         assert_eq!(warned(fine), Vec::<String>::new(), "{fine}");
+    }
+}
+
+/// Code that does nothing, with what each warning marks.
+#[test]
+fn what_does_nothing_is_warned_of() {
+    let warned = |source: &str| -> Vec<(&'static str, String, String, String)> {
+        let modules = [Module { path: "t.hor", source }];
+        let output = compile_report(&modules, Profile::Debug, TypingMode::Checked);
+        assert!(output.program.is_some(), "{source} {:?}", output.diagnostics);
+        let found = output.diagnostics.into_iter().filter(|d| matches!(d.code, "W007" | "W008" | "W009"));
+        let marked = |d: &Diagnostic| source[d.site.span.start..d.site.span.end].to_owned();
+        let fix = |d: &Diagnostic| d.fixes.first().map_or(String::new(), |fix| fix.edits[0].1.clone());
+        found.map(|d| (d.code, marked(&d), d.message.clone(), fix(&d))).collect()
+    };
+    let calls = "func act(): int { println(\"\"); return 1; } struct P { x: int = 0 } class C { var n: int = 0; }";
+    for (body, code, marked, message, fix) in [
+        // The last value of a block is its result only at the end of a function.
+        ("func f(x: int): text { if x > 1 { \"big\" } \"small\" }", "W007", "\"big\"", "`return \"big\";` gives it back", "return \"big\";"),
+        ("func f(x: int): text { if x > 1 { \"big\" } else if x > 0 { return \"one\"; } \"small\" }", "W007", "\"big\"", "more lines follow", "return \"big\";"),
+        ("func f(xs: list<int>) { for x in xs { x } }", "W007", "x", "the line does nothing", ""),
+        ("func f() { var a = 3; println(a); a == 4; }", "W007", "a == 4", "`a = 4` gives `a` the value", "a = 4"),
+        ("func f(a: int) { a + 1; }", "W007", "a + 1", "Nothing takes this value", ""),
+        ("func f(a: int) { a > 3 && a < 5; }", "W007", "a > 3 && a < 5", "Nothing takes this value", ""),
+        ("func f() { act; }", "W007", "act", "only `act()` calls it", "act()"),
+        ("func f() { var p = P(); println(p.x); p with { x: 1 }; }", "W007", "p with { x: 1 }", "leaves the old one as it is", "p = p with { x: 1 }"),
+        ("func f() { let xs = [3, 1]; xs.sort_by(x => x); }", "W007", "xs.sort_by(x => x)", "`sort_by` changes nothing", ""),
+        ("func f() { let xs = [3, 1]; core.list.sort(xs); }", "W007", "core.list.sort(xs)", "`sort` changes nothing", ""),
+        ("func f(a: float) { max(a, 1.0); }", "W007", "max(a, 1.0)", "`max` changes nothing", ""),
+        ("func f() { P { x: 3 }; }", "W007", "P { x: 3 }", "Nothing takes this value", ""),
+        ("func f() { let unused = act(); }", "W008", "unused", "Nothing reads `unused`", "_unused"),
+        ("func f() { var last = 0; last = act(); last += 1; }", "W008", "last", "`last` gets values, and nothing reads them", ""),
+        ("func f(): int { return 1; println(\"\"); }", "W009", "println(\"\");", "never reached", ""),
+        ("func f() { while true { break; act(); act(); } }", "W009", "act();", "never reached", ""),
+        ("func f(x: int): int { if x > 1 { return 1; } else { return 2; } return 3; }", "W009", "return 3;", "never reached", ""),
+    ] {
+        let source = format!("{calls}\n{body}");
+        let found = warned(&source);
+        let [(is, of, says, new)] = &found[..] else { panic!("{body} {found:?}") };
+        assert_eq!((*is, &**of, &**new), (code, marked, fix), "{body} {says}");
+        assert!(says.contains(message), "{body} {says}");
+    }
+    for fine in [
+        "func f(x: int): text { if x > 1 { \"big\" } else { \"small\" } }",
+        "func f(x: int): text { let size = if x > 1 { \"big\" } else { \"small\" }; size }",
+        "func f() { act(); C(); try act() else 0; await 1ms; }",
+        "func f(x: int) { x > 1 && act() > 0; x > 1 ? act() : null; match x { 1 => act(), _ => null }; }",
+        "func f() { let xs = [1]; xs.push(2); let _kept = act(); println($\"{xs}\"); }",
+        "func f(): func(): int { let n = 1; var m = 2; m += 1; return () => n + m; }",
+        "func f(): P { let x = 1; P { x: x } }",
+        "func f(x: int): int { return helper(x); func helper(n: int): int => n; }",
+        "func f(): int { for i in 0..3 { act(); } for (a, b) in [(1, 2)] { act(); } let (a, b) = (1, 2); return 0; }",
+        "func f(x: int): int { if x > 1 { return 1; } return 2; }",
+    ] {
+        let source = format!("{calls}\n{fine}");
+        let found = warned(&source);
+        assert!(found.is_empty(), "{fine} {found:?}");
     }
 }
