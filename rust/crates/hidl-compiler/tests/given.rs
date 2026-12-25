@@ -178,3 +178,18 @@ fn a_task_works_its_default_values_out_too() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_function_that_is_given_away_needs_no_types() {
+    let each = "func each(run: func(int, text)) { run(1, \"a\"); }";
+    let given = format!("{each}\nfunc f() {{ each((at, name) => {{ let more = at + 1; }}); }}");
+    assert_eq!(errors(&given, TypingMode::Strict), []);
+    // What it is called with is known all the same.
+    let wrong = format!("{each}\nfunc f() {{ each((at, name) => {{ let more: text = at; }}); }}");
+    let found = errors(&wrong, TypingMode::Strict);
+    assert!(matches!(&found[..], [(place, said)] if place == "at" && said.starts_with("T0")), "{found:?}");
+    // Nobody says what this one gets.
+    let kept = "func f() { let run = (at) => { let more = at; }; }";
+    let found = errors(kept, TypingMode::Strict);
+    assert!(found.iter().any(|(place, said)| place == "at" && said.starts_with("T014")), "{found:?}");
+}
