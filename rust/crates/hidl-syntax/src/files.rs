@@ -17,10 +17,20 @@ pub fn is_left_out(folder: &str) -> bool {
 pub fn is_document(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
-    [".scene.hor", ".prefab.hor", ".layout.hor", ".sheet.hor", ".tiles.hor"]
+    [".scene.hor", ".prefab.hor", ".layout.hor"]
         .iter()
         .any(|end| name.ends_with(end))
+        || is_data(name)
         || name == "settings.hor"
+}
+
+/// Whether the file is text that the engine uses as it does a picture or a model: a sheet of pictures, a painted map, or
+/// the list of the clips that a model takes from other files.
+pub fn is_data(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    [".sheet.hor", ".tiles.hor", ".clips.hor"]
+        .iter()
+        .any(|end| path.ends_with(end))
 }
 
 /// The scripts of the project whose files these are, by their paths from its
@@ -143,6 +153,7 @@ mod tests {
             "scenes/Main.scene.hor",
             "assets/hero.sheet.hor",
             "maps/cave.tiles.hor",
+            "models/figure.clips.hor",
             "assets/hero.png",
             "dist/windows/scripts/Hero.hor",
             "Target/debug/Gen.hor",
