@@ -521,7 +521,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             false,
         ),
         "suspending initializer" => (
-            "A variable outside of a function can't wait for its value. Wait in a function",
+            "Nothing can wait outside of a function. Do this in one",
             false,
         ),
         "only single-binding integer range iteration is supported" => (
