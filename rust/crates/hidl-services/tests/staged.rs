@@ -82,3 +82,32 @@ fn both_sides_of_a_condition_are_there() {
     let twice = "func a(): int => 1; func a(): int => 2;";
     assert_eq!(codes(twice), [["R003"], ["R003"]]);
 }
+
+/// What the check of types says about a project with these options. It compiles the scripts as the command line does.
+fn types(options: &str, source: &str) -> Vec<(&'static str, String)> {
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&[""]).unwrap();
+    let project = format!("project {{ name: \"Try\", namespace: Try, version: 1.0.0, options: {{ {options} }} }}");
+    analysis.set_file("project.hor", project).unwrap();
+    analysis.set_file("a.hor", source.to_owned()).unwrap();
+    analysis.check_types();
+    let found = analysis.type_mistakes("a.hor").into_iter();
+    found.map(|found| (found.code, found.message)).collect()
+}
+
+#[test]
+fn the_types_are_looked_at_with_the_options_of_the_project() {
+    let script = "namespace Try;
+@if(target.os == \"web\") const PLAYERS: int = 2;
+@if(target.os != \"web\") const PLAYERS: int = 1;
+@if(config.trace) func told(): text => 1;
+func main(): int { var sum = PLAYERS; @if(!config.trace) sum += 1; @if(config.trace) sum += 2; sum }";
+    assert_eq!(types("trace: false", script), []);
+    // What isn't left out is looked at.
+    let found = types("trace: true", script);
+    assert_eq!(found.iter().map(|(code, _)| *code).collect::<Vec<_>>(), ["T010"], "{found:?}");
+    // Without the option only that is told, once for each condition.
+    let found = types("other: true", script);
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found.iter().all(|(code, said)| *code == "C005" && said.contains("no option 'trace'")), "{found:?}");
+}

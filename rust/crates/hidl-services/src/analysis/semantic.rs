@@ -344,13 +344,14 @@ pub(super) fn extract(
         }
     }
     // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
-    if res.errors.is_empty() && checked.errors.is_empty() && res.project.is_none() {
-        // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves.
-        let target = hidl_compiler::build::Target::default();
-        let files = res.files.iter();
-        let chosen: Vec<_> = files
-            .map(|f| hidl_compiler::build::choose(f.source, &target).unwrap_or(None))
-            .collect();
+    // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves. With an option, which
+    // only a project has, nobody knows what is left out.
+    let choose = |f: &hidl_compiler::File<'_>| hidl_compiler::build::choose(f.source, &Default::default());
+    if res.errors.is_empty()
+        && checked.errors.is_empty()
+        && res.project.is_none()
+        && let Ok(chosen) = res.files.iter().map(choose).collect::<Result<Vec<_>, _>>()
+    {
         let views: Vec<hidl_compiler::Module<'_>> = res
             .files
             .iter()
