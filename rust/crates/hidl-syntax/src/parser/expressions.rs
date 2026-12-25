@@ -148,7 +148,11 @@ impl Parser<'_> {
                 let form = format!("'{}' is written '{word}'", self.word());
                 self.old_word(logic, &form);
             }
+            let is_assigned = self.fallback_from_habit();
             self.bump();
+            if is_assigned {
+                self.bump();
+            }
             let kind = match word {
                 "is" => {
                     if self.at("not") && self.token(1).kind == K::Word {
@@ -315,8 +319,9 @@ impl Parser<'_> {
                 self.arguments();
                 self.finish(m, N::Call, Some(name), None);
             }
-            "(" if !ctx.guard && self.is_lambda() => {
+            "(" if !ctx.guard && (self.is_lambda() || self.is_lambda_from_habit()) => {
                 self.params();
+                self.result_type_from_habit();
                 self.require("=>");
                 self.in_function(|p| p.result());
                 self.end(m, N::Lambda);
@@ -353,7 +358,10 @@ impl Parser<'_> {
                 self.body();
                 self.end(m, N::Object);
             }
-            "table" if self.look(1) == "{" => self.table(),
+            // In front of a body it is a name, unless its first row follows.
+            "table" if self.look(1) == "{" && (!ctx.stop_body || self.look(2).starts_with('|')) => {
+                self.table();
+            }
             "$" => {
                 self.bump();
                 let relative = self.eat(".");

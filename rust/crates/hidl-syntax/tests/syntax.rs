@@ -519,6 +519,20 @@ fn old_forms_name_the_new_ones() {
     clean("scene 2d\nentity A { shape: box, Door switch {}, Door shape { switch: true } }");
 }
 
+/// A name in front of a body, and the start of a table everywhere else and where its first row follows.
+#[test]
+fn a_table_may_be_a_name() {
+    for fine in [
+        "func f() { let table = { a: 1 }; for k, v in table { print(k); } if table { } }",
+        "func f() { for row in table { | a | | 1 | } { print(row.a); } }",
+        "let t = table { | a | | 1 | };",
+        "let y = a ? (x) : b => 3;",
+    ] {
+        assert_eq!(parse(fine, FULL).errors, [], "{fine}");
+    }
+    assert!(!parse("let t = table { };", FULL).errors.is_empty());
+}
+
 /// People come with habits of C, C#, Java and JavaScript. Each form gets one
 /// message that shows the right one, and nothing else is said about it.
 #[test]
@@ -537,6 +551,9 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { par for i in 0..3 { g(i); } }", "Write `for`, or `let results = par map("),
         ("behaviour A { private func go() { } }", "Write `private:` in a line of its own"),
         ("func f() { var x = 1; x++; }", "+= 1"),
+        ("func f() { name ??= g(1); }", "Write 'x = x ?? y'"),
+        ("let f = (x: int): list<int> => [x];", "Write '(x: int) => …'"),
+        ("let f = (): int => 3;", "Write '(x: int) => …'"),
         ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),
         (
             "func f() { for (int i = 0; i < 3; i++) { g(i); } }",
