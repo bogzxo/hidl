@@ -455,6 +455,14 @@ pub fn compile_resolved(
 ) -> Result<Program, CompileError> {
     compile_inner(res, profile, false, None, None, None)
 }
+/// [`compile_resolved`] with a typing mode instead of the project's own.
+pub fn compile_resolved_with(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    mode: crate::types::TypingMode,
+) -> Result<Program, CompileError> {
+    compile_inner(res, profile, false, None, None, Some(mode))
+}
 /// Compile against the ambient world and prefab contracts supplied by the host.
 pub fn compile_gameplay(
     res: &crate::Resolution<'_>,

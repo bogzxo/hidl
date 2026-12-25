@@ -865,11 +865,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 if timed("world", || project::check_world(trees, typing_mode, &flags))? {
                     return Ok(1);
                 }
-                let launch = match execute::link(res, root, mode, hidl_compiler::Profile::Dev) {
+                let launch = match execute::link_as(res, root, mode, hidl_compiler::Profile::Dev, typing_mode) {
                     Ok(launch) => launch,
                     Err(said) => {
                         // Compiling stops at the first mistake. Whoever checks wants all of them.
-                        let mut all = hidl_compiler::types::all_errors(res, None);
+                        let mut all = hidl_compiler::types::all_errors(res, Some(typing_mode));
                         all.retain(|d| d.severity.is_error());
                         return match emit_diagnostics(res, &all, &flags, true)? {
                             true => Ok(1),
@@ -933,7 +933,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 if emit_diagnostics(res, &extra, &flags, false)? {
                     return Ok(1);
                 }
-                execute::link(res, root, mode, flags.profile)?
+                execute::link_as(res, root, mode, flags.profile, typing_mode)?
             };
             if let Some(hni_path) = &flags.emit_hni {
                 let hni_started = std::time::Instant::now();

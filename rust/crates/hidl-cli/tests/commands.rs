@@ -1,4 +1,4 @@
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 fn cmd(dir: &str, args: &[&str], expected: i32) -> (String, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_hidl"))
@@ -239,4 +239,35 @@ func main(): int {
             && err.ends_with("mill.hor:2: Division by zero: 10 / 0\n"),
         "{err}"
     );
+}
+
+/// What the command line says about types counts more than what the project says, and in the whole folder.
+#[test]
+fn the_typing_of_a_check_counts_for_a_project_as_for_a_file() {
+    let root = std::env::temp_dir().join(format!("hidl-typing-{}", std::process::id()));
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    let project = |typing: &str| {
+        let text = format!("project {{\n    name: \"Types\",\n    namespace: Types,\n    version: 0.1.0,\n{typing}}}\n");
+        fs::write(root.join("project.hor"), text).unwrap();
+    };
+    let dir = root.to_str().unwrap();
+    let file = "func add(): int {\n    let xs = [1, 2];\n    xs.push(0.5);\n    xs.length\n}\nfunc main() {\n    println(add());\n}\n";
+    fs::write(root.join("scripts/Add.hor"), file).unwrap();
+    let refused = |args: &[&str]| {
+        let (out, err) = cmd(dir, args, 1);
+        let said = out + &err;
+        assert!(said.contains("Add.hor:3:13: error[T009]"), "{args:?} {said}");
+    };
+    project("");
+    refused(&["check", "."]);
+    refused(&["check", "scripts/Add.hor"]);
+    refused(&["check", "--typing", "strict", "."]);
+    refused(&["build", "--emit-mir", "."]);
+    cmd(dir, &["check", "--typing", "loose", "."], 0);
+    project("    typing: loose,\n");
+    cmd(dir, &["check", "."], 0);
+    for args in [&["check", "--typing", "checked", "."][..], &["check", "--strict", "."], &["build", "--emit-mir", "--typing", "checked", "."]] {
+        refused(args);
+    }
+    fs::remove_dir_all(root).unwrap();
 }
