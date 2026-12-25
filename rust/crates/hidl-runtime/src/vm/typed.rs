@@ -48,9 +48,10 @@ pub(super) fn widened(v: &Value, ty: Type) -> Option<Value> {
 
 impl Vm {
     /// Allocate an instance with every declared slot of `class` present, null
-    /// and in layout order, so a slot index never moves afterwards.
+    /// and in layout order, so a slot index never moves afterwards. A function from before a reload makes them as they
+    /// are now, because compiled code finds a field by its place. It goes by the name itself.
     pub(super) fn alloc_instance(&mut self, class: u32) -> Result<Handle<Object>> {
-        let program = self.program.clone();
+        let program = self.current.as_ref().unwrap_or(&self.program).clone();
         let layout = program
             .classes()
             .get(class as usize)

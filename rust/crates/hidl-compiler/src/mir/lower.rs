@@ -1220,9 +1220,21 @@ impl Context<'_, '_> {
         }
         let tail = if node.kind == N::File {
             for child in file.ast.top() {
+                if body.current.is_none() {
+                    // Behind a loop that never ends. What is declared there would never have a value.
+                    let child = &file.ast.nodes[child];
+                    if matches!(child.kind, N::Let | N::Var | N::Const) {
+                        body.at(child.span);
+                        return Err("nothing gets here, the loop before it never ends");
+                    }
+                    continue;
+                }
                 let start = body.position()?;
                 let first = body.cx.module.globals.len();
                 body.statements(&[child], false)?;
+                if body.current.is_none() {
+                    continue;
+                }
                 let end = body.position()?;
                 if start != end {
                     let globals = first..body.cx.module.globals.len();
@@ -1599,17 +1611,21 @@ impl Body<'_, '_, '_> {
                 let value = self.arrived(value);
                 tail = self.go_on(value, id, around)?.flatten();
             } else if node.kind == N::Tail {
-                let ast = &self.file.ast;
-                if !result_context || self.result.is_none_or(|ty| ty == Type::Unit) && only_does(ast, node.children[0]) {
-                    self.unasked(node.children[0]);
+                let last = node.children[0];
+                let does = only_does(&self.file.ast, last);
+                // Nobody gets the value of a `match` at the end of a function that gives nothing.
+                let is_silent = self.cx.silent.contains(&self.id) || self.result == Some(Type::Unit) && does;
+                let is_result = result_context && !is_silent;
+                if !is_result || self.result.is_none() && does {
+                    self.unasked(last);
                 }
-                let value = match result_context {
-                    true => self.given_back(node.children[0]),
-                    false => self.expr(node.children[0], None),
+                let value = match is_result {
+                    true => self.given_back(last),
+                    false => self.expr(last, None),
                 };
                 let value = self.arrived(value);
                 let value = self.go_on(value, id, around)?.flatten();
-                if result_context {
+                if is_result {
                     tail = value;
                 }
             } else {

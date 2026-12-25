@@ -203,8 +203,12 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
         "coin.sheet.hor",
         "let sheet = { images: { coin: { file: \"coin.png\", cell: (8, 8) } } };\n",
     );
-    let (well, said) = hidl(&game.0, &["check"]);
-    assert!(well, "{said}");
+    // So is the list of the clips that a model takes from other files.
+    game.put("models/figure.clips.hor", "let clips = { clips: [{ name: \"up\", file: \"models/burpee.glb\", part: [3.29, 2.21] }] };\n");
+    for typing in ["loose", "checked", "strict"] {
+        let (well, said) = hidl(&game.0, &["check", "--typing", typing]);
+        assert!(well, "{typing} {said}");
+    }
     prefab("coin.png");
 
     let room = |asset: &str| {

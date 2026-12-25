@@ -159,7 +159,7 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     if let Some(member) = &suggestion {
         message.push_str(&format!(" Did you mean '{member}'?"));
     } else if let Some((last, rest)) = members.split_last()
-        && members.len() <= 10
+        && members.len() <= 16
     {
         let rest: Vec<_> = rest.iter().map(AsRef::as_ref).collect();
         message.push_str(&match rest[..] {

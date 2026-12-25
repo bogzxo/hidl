@@ -1715,9 +1715,9 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let inside = place.as_deref().unwrap_or(asset);
     let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
-    // A sheet of pictures and a painted map end like sources, but they are told among the assets, as a picture is.
+    // A sheet of pictures or a painted map ends like a source, but it is told among the assets, as a picture is.
     let lower = asset.to_ascii_lowercase();
-    let is_data = [".sheet.hor", ".tiles.hor"].iter().any(|end| lower.ends_with(end));
+    let is_data = hidl_syntax::files::is_data(asset);
     // Hex publishes from a copy that has no assets, and an editor may have told of no layout yet.
     let untold = match queries::is_layout(asset) {
         true => !files.keys().any(|file| queries::is_layout(file)),

@@ -555,6 +555,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             ("This case has another number of values", true)
         }
         "missing variant payload" => ("This case needs its values in brackets", true),
+        "nothing gets here, the loop before it never ends" => ("Nothing gets here, the loop before it never ends", true),
         "unknown variant in pattern" => ("There is no such case", true),
         "variant payload arguments must be positional" => (
             "The values of a case stand in their order, without names",

@@ -98,9 +98,12 @@ fn release_makes_the_same() {
 /// A heap that is full before the constructor is done.
 #[test]
 fn a_full_heap_is_the_same_fault() {
+    const STEP: usize = 97;
     for t in development() {
         let mut ends = [0; 2];
-        for heap in (40_000..60_000).step_by(97) {
+        // The most each of them had without getting by.
+        let mut too_little = [0; 4];
+        for heap in (40_000..60_000).step_by(STEP) {
             let limits = Limits {
                 heap_bytes: heap,
                 ..Limits::default()
@@ -112,10 +115,22 @@ fn a_full_heap_is_the_same_fault() {
                 full.push(vm.fault().is_some_and(|f| f.reason == Reason::Heap));
                 assert!(out.is_ok() || full.last() == Some(&true), "{out:?}");
             }
-            // Compiled code needs no closure to call a function by its name.
-            assert!(full[0] || !full.contains(&true), "{heap} bytes {full:?}");
+            for (most, _) in too_little.iter_mut().zip(&full).filter(|(_, full)| **full) {
+                *most = heap;
+            }
             ends[usize::from(full[0])] += 1;
         }
+        // Compiled code needs no closure to call a function by its name, so it is content with less as long as there is
+        // room. When the heap fills it goes on in the interpreter, which tidies up and needs those closures too. By then
+        // the two have made different things, so compiled code may miss the end by one step, and never by more.
+        assert!(too_little.iter().all(|&most| most <= too_little[0] + STEP), "{too_little:?}");
+        let mut used = vec![];
+        for vm in &mut t.vms(Limits::default()) {
+            let id = vm.program().lookup(PATH, "chain").unwrap();
+            vm.call(id, &[Value::Int(30)]).unwrap();
+            used.push(vm.heap().used_bytes());
+        }
+        assert!(used.iter().all(|&bytes| bytes <= used[0]), "{used:?}");
         assert!(ends.iter().all(|&n| n > 0), "{ends:?}");
     }
 }

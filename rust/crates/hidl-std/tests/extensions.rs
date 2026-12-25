@@ -1,4 +1,3 @@
-#![cfg(all(feature = "vm", feature = "bindings"))]
 //! What is between Hex and an extension, with a small stand-in for Hex.
 use hidl_compiler::{
     Module, Profile, compile_resolved,
@@ -44,8 +43,9 @@ fn started() -> (Vm, Seen, Seen) {
     let resolution = resolve_packages(&packages).unwrap();
     assert!(resolution.errors.is_empty(), "{:?}", resolution.errors);
     let program = compile_resolved(&resolution, Profile::Dev).unwrap();
-    let main = program.lookup("main.hor", "main").unwrap();
+    let main = program.lookup("todo/main.hor", "main").unwrap();
     let mut vm = Vm::load(program).unwrap();
+    hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
     let (said, listening) = (Seen::default(), Seen::default());
     let kept = said.clone();
     vm.bindings
@@ -93,7 +93,8 @@ fn started() -> (Vm, Seen, Seen) {
 }
 
 fn call(vm: &mut Vm, number: i64, what: &str) -> Result<Value, Trap> {
-    let entry = vm.program().lookup(extension::LIBRARY.script.path, "call").expect("the entry for Hex");
+    let path = format!("{}/{}", extension::LIBRARY.name, extension::LIBRARY.script.path);
+    let entry = vm.program().lookup(&path, "call").expect("the entry for Hex");
     vm.call(entry, &[Value::Int(number), Value::Text(what.into())])
 }
 
@@ -110,7 +111,9 @@ fn hex_knows_what_each_function_waits_for() {
 fn a_function_that_waits_or_fails_stops_no_other() {
     let (mut vm, said, _) = started();
     let Err(Trap::Suspended(menu)) = call(&mut vm, 1, "b.txt") else { panic!("a menu") };
-    assert_eq!(call(&mut vm, 2, "b.txt"), Err(Trap::Fault));
+    // Outside of Debug the host gets `null` and finds the fault.
+    assert_eq!(call(&mut vm, 2, "b.txt"), Ok(Value::Null));
+    assert_eq!(vm.fault().expect("there is no item 4").reason.code(), "V003");
     vm.forget_fault();
     assert_eq!(call(&mut vm, 3, "b.txt"), Ok(Value::Bool(true)));
     assert_eq!(*said.borrow(), ["saved b.txt"]);
