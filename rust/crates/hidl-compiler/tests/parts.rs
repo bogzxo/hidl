@@ -58,6 +58,14 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
         "`spot = spot with { at: vec2(spot.at.x + 3, spot.at.y) }`",
     );
     refuses(
+        "struct Spot { at: vec2? } func f() { var spot = Spot { at: vec2(1, 2) }; spot.at.y = 3; }",
+        "`spot = spot with { at: vec2(spot.at.x, 3) }`",
+    );
+    refuses(
+        "struct Spot { at: (int, int) } func f() { var spot = Spot { at: (1, 2) }; spot.at.x = 3; }",
+        "The fields of a struct can't be changed.",
+    );
+    refuses(
         "func f() { var a: quat = quat.identity; a.x = 3; }",
         "A rotation is changed as a whole",
     );
@@ -65,4 +73,16 @@ fn a_part_that_cannot_change_is_refused_in_the_check() {
         "class A { public: var at: vec2 = vec2(1, 2); } func f(a: A?) { a?.at = vec2(1, 2); }",
         "`?.` only reads",
     );
+}
+
+/// Only the struct keeps what it holds. An object in it is changed as anywhere else.
+#[test]
+fn a_part_of_an_object_in_a_struct_can_change() {
+    let mover = "class Mover { public: var x: f32 = 1; var at: vec2 = vec2(1, 2); }";
+    for ty in ["Mover", "Mover?", "dynamic"] {
+        for change in ["held.mover.x = 3;", "held.mover.x += 3;", "held.mover.at.x = 3;"] {
+            let source = format!("{mover} struct Held {{ mover: {ty} }} func f() {{ var held = Held {{ mover: Mover() }}; {change} }}");
+            assert_eq!(errors(&source, TypingMode::Loose), [""; 0], "{source}");
+        }
+    }
 }
