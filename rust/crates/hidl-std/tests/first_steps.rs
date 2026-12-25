@@ -155,7 +155,7 @@ fn filter_and_map_work_on_any_list() {
 #[test]
 fn an_item_can_be_counted_up_in_place() {
     main_prints(
-        r#"let xs = [1, 2, 3];
+        r#"let xs: list<dynamic> = [1, 2, 3];
         xs[0] += 10; xs[1] -= 1; xs[2] *= 2.5;
         println(xs);
         let grid = [[0, 0], [0, 0]];

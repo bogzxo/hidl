@@ -1,9 +1,9 @@
 //! `std.http` driven from HIDL source: a script server on one thread, a script
 //! client on another, over the loopback interface.
-use hidl_compiler::{Module, Profile, try_compile};
-use hidl_runtime::{Value as V, Vm};
+use hidl_compiler::{Module, Profile, bytecode::Program, try_compile};
+use hidl_runtime::{Value as V, Vm, vm::Limits};
 use hidl_std::{Capabilities, install, run_event_loop};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -106,16 +106,14 @@ func preflight(url: text) {
 func save(url: text, path: text) => core.http.download(url, path);
 "#;
 
+/// Compiled once and before a server starts, so that nobody waits for the compiler instead of the server.
+static PROGRAM: LazyLock<Arc<Program>> = LazyLock::new(|| {
+    let modules = [Module { path: "test.hor", source: SOURCE }];
+    Arc::new(try_compile(&modules, Profile::Debug).unwrap())
+});
+
 fn vm() -> Vm {
-    let program = try_compile(
-        &[Module {
-            path: "test.hor",
-            source: SOURCE,
-        }],
-        Profile::Debug,
-    )
-    .unwrap();
-    let mut vm = Vm::load(program).unwrap();
+    let mut vm = Vm::from_shared_arc(PROGRAM.clone(), Limits::default()).unwrap();
     let mut caps = Capabilities::default();
     caps.net = true;
     caps.fs = true;
@@ -183,6 +181,7 @@ fn polled_server_serves_routes_files_and_cors() {
     std::fs::write(site.path().join("secret.txt"), "TOPSECRET").unwrap();
     let folder = public.to_str().unwrap().to_owned();
 
+    LazyLock::force(&PROGRAM);
     let (sender, receiver) = mpsc::channel();
     let server = std::thread::spawn(move || {
         let mut vm = vm();
@@ -296,6 +295,7 @@ impl Drop for Server {
 
 #[test]
 fn handler_server_runs_in_the_event_loop() {
+    LazyLock::force(&PROGRAM);
     let (sender, receiver) = mpsc::channel();
     let (finished, outcome) = mpsc::channel();
     let thread = std::thread::spawn(move || {

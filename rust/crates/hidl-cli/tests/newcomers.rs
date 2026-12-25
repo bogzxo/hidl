@@ -74,8 +74,8 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
     // What only shows when it runs.
     for (line, why) in [
         (
-            "let l = [1]; l.add(3);",
-            "hello.hor:2:18: error[V004]: A list has no member 'add'. It is called 'push'.",
+            "let l: dynamic = [1]; l.add(3);",
+            "hello.hor:2:27: error[V004]: A list has no member 'add'. It is called 'push'.",
         ),
         (
             "var l = []; while true { l.push(\"a\" + \"b\"); }",

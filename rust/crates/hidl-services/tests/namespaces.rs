@@ -69,11 +69,17 @@ fn what_comes_out_of_a_namespace_has_its_members() {
 /// Each of these names the next ones through its namespace, so to look at all of them for each would never end.
 #[test]
 fn constants_that_name_each_other_are_quick() {
-    let many: String = (0..30).map(|at| format!("const N{at}: int = Game.N{} + Game.N{};\n", (at + 1) % 30, (at + 2) % 30)).collect();
+    let many: String = (0..60).map(|at| format!("const N{at}: int = Game.N{} + Game.N{};\n", (at + 1) % 60, (at + 2) % 60)).collect();
     let many = many.replace(": int", "");
-    let begun = std::time::Instant::now();
-    assert_eq!(labels(&format!("namespace Game;\n{many}func f() {{ Game.N7.| }}\n")), [""; 0]);
-    assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+    let time = |constants: &str, members: &[&str]| {
+        let begun = std::time::Instant::now();
+        assert_eq!(labels(&format!("namespace Game;\n{constants}func f() {{ Game.N7.| }}\n")), members);
+        begun.elapsed()
+    };
+    // Beside other work everything takes longer. Looking at every name again in each step would take millions.
+    let few = time("const N7 = 1 + 1;\n", &["fixed"]);
+    let all = time(&many, &[]);
+    assert!(all < few * 3 + std::time::Duration::from_secs(1), "{all:?} where one of them takes {few:?}");
 }
 
 #[test]

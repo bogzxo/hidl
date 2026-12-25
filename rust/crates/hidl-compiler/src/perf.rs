@@ -503,12 +503,12 @@ fn emit_hot_fn_diags(
             if in_loop
                 && matches!(
                     inst.op,
-                    Op::List | Op::Map | Op::Record(_) | Op::PartialRecord(_, _) | Op::Closure(_)
+                    Op::List | Op::ListNew | Op::Map | Op::Record(_) | Op::PartialRecord(_, _) | Op::Closure(_)
                 )
             {
                 if emitted_spans.insert((inst.span.start, inst.span.end, "P007")) {
                     let kind = match inst.op {
-                        Op::List => "list",
+                        Op::List | Op::ListNew => "list",
                         Op::Map => "map",
                         Op::Record(_) | Op::PartialRecord(_, _) => "record",
                         Op::Closure(_) => "closure",

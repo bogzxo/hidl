@@ -1087,7 +1087,7 @@ mod tests {
         // Checkpoint: in a global and in a list
         let mut vm = machine(
             "var q = quat(-0.0, 1.0, 2.0, 3.0);\n\
-             var all = [mat4.trs(vec3(1.0, 2.0, 3.0), quat.identity, vec3(4.0, 5.0, 6.0))];\n\
+             var all: list<dynamic> = [mat4.trs(vec3(1.0, 2.0, 3.0), quat.identity, vec3(4.0, 5.0, 6.0))];\n\
              func step() { q = q * q; all.push(q); }\n\
              func read() => [q, all[0]];\n",
         );
