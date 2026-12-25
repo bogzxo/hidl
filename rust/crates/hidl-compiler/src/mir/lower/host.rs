@@ -151,7 +151,16 @@ impl Body<'_, '_, '_> {
         let mut args = vec![];
         for (value, param) in values.into_iter().zip(method.params) {
             args.push(match value {
-                Some(value) => self.coerce(value, Type::Dynamic, span)?,
+                Some(value) => {
+                    let plain = match self.builder.made(value) {
+                        Some((Op::Box, from)) => self.builder.ty(from[0])?,
+                        _ => self.builder.ty(value)?,
+                    };
+                    if param.ty == "duration" && matches!(plain, Type::Int | Type::F32 | Type::F64) {
+                        return self.refuse(span, format!("'{}' is a time, such as `300ms`.", param.name));
+                    }
+                    self.coerce(value, Type::Dynamic, span)?
+                }
                 None if param.optional => {
                     let null = self.emit(Op::Null, &[], Type::Null, span)?;
                     self.coerce(null, Type::Dynamic, span)?

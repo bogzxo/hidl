@@ -200,6 +200,12 @@ const ON_CHANGED: Member = method(
     "Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what \
      the part has as its `on_changed`, and `value` the number, the text, or whether it is on.",
 );
+const RUMBLE: Member = method(
+    "rumble",
+    &[param("strength", "float"), param("time", "duration")],
+    "void",
+    "Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1.",
+);
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
 /// The input actions every project has, with what does them as a `project.hor` would write it, which can give them

@@ -859,6 +859,7 @@ pub static D3: EngineSchema = EngineSchema {
                 BUTTONS[0],
                 BUTTONS[1],
                 BUTTONS[2],
+                RUMBLE,
                 method("pointer", &[], "vec2", "Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse."),
                 method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
             ], doc: "What the player presses." },

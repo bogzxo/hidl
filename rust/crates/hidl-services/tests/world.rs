@@ -418,3 +418,12 @@ fn a_script_in_2d_asks_the_physics() {
     let wrong = said("let hit = physics2d.raycast(me.at, vec2(1, 0), 50); let who = hit.other;");
     assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
 }
+
+#[test]
+fn a_time_is_no_number() {
+    assert_eq!(said("input.rumble(0.5, time: 200ms); input.rumble(1, 0.2s);"), [""; 0]);
+    assert_eq!(
+        said("input.rumble(0.5, 0.2);"),
+        ["'time' is a time, such as `300ms`. Write `0.2s`, or `300ms` for a part of a second."]
+    );
+}

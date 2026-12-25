@@ -580,9 +580,17 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
-        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
+        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration") => ty,
         _ => return None,
     })
+}
+
+/// How a number becomes a time.
+pub(crate) fn in_seconds(number: &str) -> String {
+    match number.replace('_', "").parse::<f64>() {
+        Ok(_) => format!(" Write `{number}s`, or `300ms` for a part of a second."),
+        Err(_) => " Multiply it by `1s` if it is in seconds.".into(),
+    }
 }
 
 /// How a number becomes an angle.
@@ -876,6 +884,7 @@ impl<'a> Checker<'a> {
                     TokenKind::Real => "float",
                     TokenKind::String => "text",
                     TokenKind::Measure if self.spelled(id).ends_with("deg") => "angle",
+                    TokenKind::Measure if self.spelled(id).ends_with('s') => "duration",
                     _ => match self.spelled(id) {
                         "true" | "false" => "bool",
                         "null" => "null",
@@ -1333,6 +1342,17 @@ impl<'a> Checker<'a> {
                 (Some("angle"), Some("number")) => {
                     let help = in_degrees(span.text(self.ast.source()).unwrap_or(""));
                     return self.mistake(span, "T010", format!("'{name}' is an angle, and this is a number.{help}"));
+                }
+                (Some("duration"), Some(_)) => {
+                    let help = match family(got) {
+                        Some("number") => in_seconds(span.text(self.ast.source()).unwrap_or("")),
+                        _ => String::new(),
+                    };
+                    return self.mistake(span, "T010", format!("'{name}' is a time, such as `300ms`.{help}"));
+                }
+                (Some("number"), Some("duration")) => {
+                    let help = "Divide it by `1s` for the number of seconds.";
+                    return self.mistake(span, "T010", format!("'{name}' is a number, and this is a time. {help}"));
                 }
                 (Some("number"), Some("angle")) => {
                     let help = "Divide it by `1deg` for the number of degrees.";
