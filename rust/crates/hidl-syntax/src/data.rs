@@ -12,7 +12,8 @@
 //!
 //! Values are written as in a scene. Nothing is worked out in such a file, so whoever reads it needs no compiler.
 
-use crate::{Ast, Diagnostic, NodeId, NodeKind as N, Span, Tree, parse_document, spoken, unquote};
+use crate::tree::parse_with_mistakes;
+use crate::{Ast, Diagnostic, NodeId, NodeKind as N, Span, Tree, formatter, parse_document, spoken, unquote};
 use std::{borrow::Cow, collections::HashSet};
 
 /// A file with data, as [`read`] gives it.
@@ -80,14 +81,17 @@ impl Number<'_> {
 /// Whether the file is one with data, by how it looks. It may still have mistakes that [`read`] tells of.
 pub fn is_data(ast: &Ast) -> bool {
     let [only] = ast.nodes[ast.root].children[..] else { return false };
-    let block = |id: NodeId| ast.nodes[id].kind == N::Construction && ast.nodes[id].name.is_some();
-    ast.nodes[only].kind == N::Layout && ast.nodes[only].children.first().is_some_and(|&id| block(id))
+    let Some(&block) = ast.nodes[only].children.first() else { return false };
+    let kind = ast.nodes[block].children.first().map(|&id| &ast.nodes[id]);
+    // A part of a layout has a large letter, `Panel { }`, and may have a name.
+    let is_word = |of: &crate::Node| of.kind == N::Name && of.span.text(ast.source()).is_some_and(|text| text.starts_with(|c: char| c.is_lowercase()));
+    ast.nodes[only].kind == N::Layout && ast.nodes[block].kind == N::Construction && ast.nodes[block].name.is_none() && kind.is_some_and(is_word)
 }
 
 /// Reads a file with data. What is wrong with it is said as in a script, with its places.
 pub fn read(source: &str) -> Result<Data<'_>, Vec<Diagnostic>> {
     let tree = parse_document(source)?;
-    let mut reader = Reader { tree, errors: vec![] };
+    let mut reader = Reader { tree, errors: vec![], is_declared: false };
     let data = reader.file();
     match data {
         Some(data) if reader.errors.is_empty() => Ok(data),
@@ -95,10 +99,304 @@ pub fn read(source: &str) -> Result<Data<'_>, Vec<Diagnostic>> {
     }
 }
 
+/// Reads what it can of a file with data, and says what is wrong in the rest.
+///
+/// A value that no data has costs its own entry. Behind a wrong bracket or comma nothing is taken, because it could
+/// stand in the wrong block.
+pub fn read_some(source: &str) -> (Option<Data<'_>>, Vec<Diagnostic>) {
+    some_of(source, source, Reader::file)
+}
+
+/// [`read_some`] for a file as Hex wrote them before, `let settings = { … };` with the `name` `settings`. Without one of
+/// that name each `let` of the file is an entry. `vec(1, 2)` counts as `(1, 2)`, and `#define dusk` above it says nothing.
+pub fn read_declared<'a>(source: &'a str, name: &'a str) -> (Option<Data<'a>>, Vec<Diagnostic>) {
+    some_of(source, &without_defines(source), |reader| reader.declared(name))
+}
+
+/// The lines with `#define` above everything else, each with its end.
+fn defines(source: &str) -> impl Iterator<Item = Span> + '_ {
+    let mut at = 0;
+    let lines = source.split_inclusive('\n').map(move |line| {
+        at += line.len();
+        (line.trim_start(), Span { start: at - line.len(), end: at })
+    });
+    let above = lines.take_while(|(line, _)| line.is_empty() || line.starts_with("//") || line.starts_with('#'));
+    above.filter(|(line, _)| line.starts_with("#define ")).map(|(_, span)| span)
+}
+
+/// `source` with blanks in the place of these lines, so that everything else stays where it is.
+fn without_defines(source: &str) -> Cow<'_, str> {
+    let mut text = Cow::Borrowed(source);
+    for line in defines(source) {
+        let blanks: String = source[line.start..line.end].bytes().map(|byte| if byte == b'\n' { '\n' } else { ' ' }).collect();
+        text.to_mut().replace_range(line.start..line.end, &blanks);
+    }
+    text
+}
+
+fn some_of<'a>(
+    source: &'a str,
+    counts: &str,
+    read: impl FnOnce(&mut Reader<'a>) -> Option<Data<'a>>,
+) -> (Option<Data<'a>>, Vec<Diagnostic>) {
+    let (tree, mut wrong) = parse_with_mistakes(source, counts);
+    let mut reader = Reader { tree, errors: vec![], is_declared: false };
+    let mut data = read(&mut reader);
+    let Some(first) = wrong.iter().map(|one| one.span.start).min() else {
+        return (data, reader.errors);
+    };
+    let mut end = first;
+    if let Some(data) = &mut data {
+        // A bracket that is missing is told where the file ends, and what is in the wrong block then can only be seen.
+        let is_open = source[first.min(source.len())..].chars().all(|ch| ch.is_whitespace() || "}]);,".contains(ch));
+        // The parts of a file without a block around them are in none.
+        let outer = margin(source, data.kind_span.start).filter(|_| data.kind_span.start < data.span.start);
+        let deeper = is_open.then(|| not_deeper(source, &data.entries, outer));
+        end = match deeper {
+            Some(Some(at)) => at.min(first),
+            Some(None) if wrong.iter().any(|one| one.code == "P001") => 0,
+            _ => first,
+        };
+        cut(&mut data.entries, end);
+    }
+    wrong.extend(reader.errors.into_iter().filter(|one| one.span.end <= end));
+    (data, wrong)
+}
+
+/// How far the line at `at` is moved in, if nothing else stands in front of it.
+fn margin(source: &str, at: usize) -> Option<usize> {
+    let line = source[..at].rfind('\n').map_or(0, |end| end + 1);
+    let before = &source[line..at];
+    let before = before.strip_suffix("let ").or_else(|| before.strip_suffix("const ")).unwrap_or(before);
+    before.trim().is_empty().then_some(before.len())
+}
+
+/// Where the first entry stands that is moved in no further than the block it is in.
+fn not_deeper(source: &str, entries: &[Entry], outer: Option<usize>) -> Option<usize> {
+    entries.iter().find_map(|entry| {
+        let own = margin(source, entry.key_span.start);
+        if own.zip(outer).is_some_and(|(own, outer)| own <= outer) {
+            return Some(entry.key_span.start);
+        }
+        match &entry.item.value {
+            Value::Block(inner) => not_deeper(source, inner, own),
+            _ => None,
+        }
+    })
+}
+
+/// Takes away what doesn't end before `end`.
+fn cut(entries: &mut Vec<Entry>, end: usize) {
+    entries.retain_mut(|entry| {
+        if entry.item.span.end <= end {
+            return true;
+        }
+        match &mut entry.item.value {
+            Value::Block(inner) if entry.key_span.end <= end => {
+                cut(inner, end);
+                !inner.is_empty()
+            }
+            _ => false,
+        }
+    });
+}
+
+/// `let settings = { … };` as `hex_settings { … }`, with the comments and with every value as it is written.
+/// It is an error if anything in the file is no data, and also if the new text wouldn't say the same.
+pub fn from_declared(source: &str, name: &str, kind: &str) -> Result<String, Vec<Diagnostic>> {
+    let (old, wrong) = read_declared(source, name);
+    if !wrong.is_empty() {
+        return Err(wrong);
+    }
+    let Some(old) = old else {
+        return Err(vec![Diagnostic::new("P004", Span::default(), format!("There is no `let {name} = {{ … }};` here"))]);
+    };
+    let (tree, _) = parse_with_mistakes(source, &without_defines(source));
+    let mut changes: Vec<(Span, String)> = defines(source).map(|line| (line, String::new())).collect();
+    let all: Vec<_> = tree.children(tree.root()).collect();
+    let is_one = all.len() == 1 && tree.name(all[0]).map(spoken).as_deref() == Some(name);
+    for &id in &all {
+        let (whole, value) = (tree.span(id), tree.children(id).last().map_or(Span::default(), |value| tree.span(value)));
+        let front = match is_one {
+            true => format!("{kind} "),
+            false => format!("{}: ", tree.name(id).unwrap_or_default()),
+        };
+        changes.push((Span { start: whole.start, end: value.start }, front));
+        changes.push((Span { start: value.end, end: whole.end }, if is_one { "" } else { "," }.into()));
+    }
+    let mut open = all;
+    while let Some(id) = open.pop() {
+        if let Some((name, _)) = vector_call(&tree, id) {
+            changes.push((name, String::new()));
+        }
+        open.extend(tree.children(id));
+    }
+    let mut text = replaced(source, changes);
+    if !is_one {
+        text = format!("{kind} {{\n{text}\n}}\n");
+    }
+    let text = formatter::format_bytes(text.trim_start().as_bytes()).unwrap_or(text);
+    let new = read(&text)?;
+    match same_entries(&old.entries, &new.entries) {
+        true => Ok(text),
+        false => Err(vec![Diagnostic::new("P004", old.span, "The new form would not say the same")]),
+    }
+}
+
+/// The file with another value, written `value`, for the entry that `path` names, one name for each block. An entry that
+/// isn't there is added at the end of its block. It works for both forms, and everything else stays as it is.
+/// `name` is what [`read_declared`] looks for.
+pub fn with_entry(source: &str, name: &str, path: &[&str], value: &str) -> Result<String, Vec<Diagnostic>> {
+    let data = whole(source, name)?;
+    let (mut entries, mut span) = (&data.entries, data.span);
+    let mut path = path.iter();
+    while let Some(&key) = path.next() {
+        let found = entries.iter().find(|entry| entry.key == key);
+        match found.map(|entry| (entry.item.span, &entry.item.value)) {
+            Some((inner, Value::Block(below))) if !path.as_slice().is_empty() => (entries, span) = (below, inner),
+            Some((old, _)) => {
+                let new = path.rfold(value.to_owned(), |value, key| format!("{{ {}: {value} }}", quoted(key)));
+                return checked(replaced(source, vec![(old, new)]), name);
+            }
+            None => {
+                let new = path.rfold(value.to_owned(), |value, key| format!("{{ {}: {value} }}", quoted(key)));
+                let changes = added(source, span, entries, &format!("{}: {new}", quoted(key)));
+                return checked(replaced(source, changes), name);
+            }
+        }
+    }
+    Err(vec![Diagnostic::new("P004", data.span, "No entry was named")])
+}
+
+/// The file without the entry that `path` names, as in [`with_entry`], and as it is if there is none. What is said
+/// behind the entry on its line goes along, everything else stays, also a comment above it.
+pub fn without_entry(source: &str, name: &str, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    let data = whole(source, name)?;
+    let Some((last, blocks)) = path.split_last() else {
+        return Err(vec![Diagnostic::new("P004", data.span, "No entry was named")]);
+    };
+    let mut entries = &data.entries;
+    for key in blocks {
+        match entries.iter().find(|entry| entry.key == *key).map(|entry| &entry.item.value) {
+            Some(Value::Block(below)) => entries = below,
+            _ => return Ok(source.into()),
+        }
+    }
+    let Some(at) = entries.iter().position(|entry| entry.key == *last) else { return Ok(source.into()) };
+    let (start, end) = (entries[at].key_span.start, entries[at].item.span.end);
+    let rest = &source[end..];
+    let behind = match rest.trim_start().strip_prefix(',') {
+        Some(after) => source.len() - after.len(),
+        None => end,
+    };
+    let line = source[behind..].find('\n').map(|end| behind + end + 1);
+    let is_free = |end: usize| matches!(source[behind..end].trim(), text if text.is_empty() || text.starts_with("//"));
+    let gap = |from: usize, to: usize| source[from..to].trim().trim_start_matches(',').is_empty();
+    let (start, end) = match (margin(source, start), line) {
+        (Some(own), Some(line)) if is_free(line) => (start - own, line),
+        _ => match (at.checked_sub(1).map(|before| entries[before].item.span.end), entries.get(at + 1)) {
+            (Some(before), _) if gap(before, start) => (before, end),
+            (_, Some(next)) if gap(end, next.key_span.start) => (start, next.key_span.start),
+            _ => (start, behind),
+        },
+    };
+    checked(replaced(source, vec![(Span { start, end }, String::new())]), name)
+}
+
+/// What is in a file of either form that has no mistakes.
+fn whole<'a>(source: &'a str, name: &'a str) -> Result<Data<'a>, Vec<Diagnostic>> {
+    let (data, wrong) = match read(source) {
+        Ok(data) => return Ok(data),
+        Err(_) => read_declared(source, name),
+    };
+    data.filter(|_| wrong.is_empty()).ok_or(wrong)
+}
+
+/// What to change so that `entry` stands at the end of the block at `span`.
+fn added(source: &str, span: Span, entries: &[Entry], entry: &str) -> Vec<(Span, String)> {
+    let here = |at: usize| Span { start: at, end: at };
+    let Some((last, own)) = entries.last().map(|last| (last.item.span.end, margin(source, last.key_span.start))) else {
+        let line = source[..span.start].rfind('\n').map_or(0, |end| end + 1);
+        let outer = source[line..].len() - source[line..].trim_start_matches(' ').len();
+        let (inner, outer) = (" ".repeat(outer + 4), " ".repeat(outer));
+        // A comment in it stays, on the lines behind.
+        let end = if source[span.start + 1..span.end - 1].trim().is_empty() { format!("\n{outer}") } else { String::new() };
+        let place = if end.is_empty() { here(span.start + 1) } else { Span { start: span.start + 1, end: span.end - 1 } };
+        return vec![(place, format!("\n{inner}{entry},{end}"))];
+    };
+    let rest = &source[last..span.end];
+    let blanks = rest.len() - rest.trim_start().len();
+    let (comma, behind) = match rest[blanks..].starts_with(',') {
+        true => ("", last + blanks + 1),
+        false => (",", last),
+    };
+    // What is said about the last entry on its line stays with it.
+    let line = source[behind..span.end].find('\n').map(|end| &source[behind..behind + end]);
+    match line {
+        Some(line) if own.is_some() && (line.trim().is_empty() || line.trim_start().starts_with("//")) => {
+            let own = " ".repeat(own.unwrap_or_default());
+            vec![(here(last), comma.into()), (here(behind + line.trim_end().len()), format!("\n{own}{entry},"))]
+        }
+        _ => vec![(here(last), comma.into()), (here(behind), format!(" {entry}"))],
+    }
+}
+
+fn quoted(key: &str) -> String {
+    match is_word(key) && !key.starts_with(|ch: char| ch.is_ascii_digit()) {
+        true => key.into(),
+        false => format!("{key:?}"),
+    }
+}
+
+/// Puts each text in its place. None of the places overlap.
+fn replaced(source: &str, mut changes: Vec<(Span, String)>) -> String {
+    changes.sort_by_key(|(span, _)| span.start);
+    let (mut text, mut at) = (String::with_capacity(source.len()), 0);
+    for (span, new) in changes {
+        text.push_str(&source[at..span.start]);
+        text.push_str(&new);
+        at = span.end;
+    }
+    text.push_str(&source[at..]);
+    text
+}
+
+/// `text`, if it can still be read.
+fn checked(text: String, name: &str) -> Result<String, Vec<Diagnostic>> {
+    let wrong = match read(&text) {
+        Ok(_) => vec![],
+        Err(_) => read_declared(&text, name).1,
+    };
+    if wrong.is_empty() { Ok(text) } else { Err(wrong) }
+}
+
+fn same_entries(a: &[Entry], b: &[Entry]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.key == b.key && same(&a.item, &b.item))
+}
+
+/// The same value, wherever it stands.
+fn same(a: &Item, b: &Item) -> bool {
+    match (&a.value, &b.value) {
+        (Value::Vector(a), Value::Vector(b)) | (Value::List(a), Value::List(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Value::Block(a), Value::Block(b)) => same_entries(a, b),
+        (a, b) => a == b,
+    }
+}
+
+/// The word of `vec(1, 2)` and its values.
+fn vector_call(tree: &Tree, id: NodeId) -> Option<(Span, Vec<NodeId>)> {
+    let mut parts = tree.children(id);
+    let name = parts.next().filter(|&name| tree.kind(id) == N::Call && tree.text(name) == "vec")?;
+    let values = parts.map(|part| if tree.kind(part) == N::Argument { tree.children(part).last() } else { Some(part) });
+    Some((tree.span(name), values.collect::<Option<_>>()?))
+}
+
 /// Reads one entry of `project.hor`, whose value is a block with data. `None` if the project has no such entry.
 pub fn read_of_project<'a>(source: &'a str, key: &str) -> Result<Option<Data<'a>>, Vec<Diagnostic>> {
     let tree = parse_document(source)?;
-    let mut reader = Reader { tree, errors: vec![] };
+    let mut reader = Reader { tree, errors: vec![], is_declared: false };
     let data = reader.of_project(key);
     if reader.errors.is_empty() { Ok(data) } else { Err(reader.errors) }
 }
@@ -114,6 +412,8 @@ pub fn mistakes(ast: &Ast) -> Vec<Diagnostic> {
 struct Reader<'a> {
     tree: Tree<'a>,
     errors: Vec<Diagnostic>,
+    /// Whether the file is in the form from before.
+    is_declared: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -127,8 +427,9 @@ impl<'a> Reader<'a> {
         let all: Vec<_> = self.tree.children(root).collect();
         let first = all.first().copied();
         let block = first.filter(|&id| self.tree.kind(id) == N::Layout).and_then(|id| self.tree.children(id).next());
-        let block = block.filter(|&id| self.tree.kind(id) == N::Construction);
-        let Some((block, name)) = block.and_then(|id| Some((id, self.tree.name_span(id)?))) else {
+        let block = block.filter(|&id| self.tree.kind(id) == N::Construction && self.tree.name_span(id).is_none());
+        let kind = |id| self.tree.children(id).next().filter(|&kind| self.tree.kind(kind) == N::Name);
+        let Some((block, name)) = block.and_then(|id| Some((id, self.tree.span(kind(id)?)))) else {
             self.wrong(first.map_or(Span::default(), |id| self.tree.span(id)), FORM);
             return None;
         };
@@ -142,6 +443,40 @@ impl<'a> Reader<'a> {
             span: self.tree.span(body),
             entries: self.entries(body),
         })
+    }
+
+    fn declared(&mut self, name: &'a str) -> Option<Data<'a>> {
+        self.is_declared = true;
+        let mut entries = vec![];
+        let all: Vec<_> = self.tree.children(self.tree.root()).collect();
+        for id in all {
+            let key = self.tree.name_span(id).filter(|_| matches!(self.tree.kind(id), N::Let | N::Const));
+            let Some((key_span, value)) = key.zip(self.tree.children(id).last()) else {
+                self.wrong(self.tree.span(id), format!("Only `let {name} = {{ … }};` can stand here"));
+                continue;
+            };
+            let key = spoken(self.tree.source_of(key_span));
+            if let Some(item) = self.item(value) {
+                entries.push(Entry { key, key_span, item });
+            }
+        }
+        // A file without the block around it has its parts beside each other.
+        let Some(at) = entries.iter().position(|entry| entry.key == name) else {
+            let first = entries.first()?;
+            let span = Span { start: first.key_span.start, end: entries.last()?.item.span.end };
+            return Some(Data { kind: name, kind_span: first.key_span, span, entries });
+        };
+        let Entry { key_span, item, .. } = entries.swap_remove(at);
+        for more in entries {
+            self.wrong(more.key_span, format!("Beside `let {name} = {{ … }};` nothing can stand"));
+        }
+        match item.value {
+            Value::Block(entries) => Some(Data { kind: name, kind_span: key_span, span: item.span, entries }),
+            _ => {
+                self.wrong(item.span, format!("'{name}' is a block, `let {name} = {{ … }};`"));
+                None
+            }
+        }
     }
 
     fn of_project(&mut self, key: &str) -> Option<Data<'a>> {
@@ -214,6 +549,9 @@ impl<'a> Reader<'a> {
                 Some(Value::Block(self.entries(body.unwrap_or(id))))
             }
             N::Body => Some(Value::Block(self.entries(id))),
+            N::Call if self.is_declared && let Some((_, parts)) = vector_call(&self.tree, id) => {
+                Some(Value::Vector(self.items(parts)?))
+            }
             _ => None,
         };
         if value.is_none() {
@@ -333,6 +671,114 @@ mod tests {
             let wrong = read_of_project(source, key).unwrap_err();
             assert_eq!((wrong.len(), wrong[0].span.text(source)), (1, Some(place)));
         }
+    }
+
+    const BEFORE: &str = "// Mine.\n#define dusk\n#define hex_settings\nlet settings = {\n    // The size of a letter.\n    editor: {\n        size: 13.50, // big\n        \
+                          \"word wrap\": true,\n    },\n    terminal: { color: vec(0.1, 0.5, 0.5, 1), key: \"a\\\\b\" },\n};\n";
+
+    fn names(data: &Data) -> Vec<String> {
+        fn all(entries: &[Entry], before: &str, names: &mut Vec<String>) {
+            for entry in entries {
+                match &entry.item.value {
+                    Value::Block(inner) => all(inner, &format!("{before}{}.", entry.key), names),
+                    _ => names.push(format!("{before}{}", entry.key)),
+                }
+            }
+        }
+        let mut names = vec![];
+        all(&data.entries, "", &mut names);
+        names
+    }
+
+    #[test]
+    fn the_form_from_before_becomes_the_new_one() {
+        let new = from_declared(BEFORE, "settings", "hex_settings").unwrap();
+        assert_eq!(
+            new,
+            "// Mine.\nhex_settings {\n    // The size of a letter.\n    editor: {\n        size: 13.50, // big\n        \
+             \"word wrap\": true,\n    },\n    terminal: { color: (0.1, 0.5, 0.5, 1), key: \"a\\\\b\" },\n}\n"
+        );
+        // Its parts beside each other, without the block around them.
+        let parts = "let editor = { a: 1 };\n// Two.\nlet terminal = { b: 2 };\n";
+        let new = from_declared(parts, "settings", "hex_settings").unwrap();
+        assert_eq!(new, "hex_settings {\n    editor: { a: 1 },\n    // Two.\n    terminal: { b: 2 },\n}\n");
+        for not_data in ["let settings = { a: 1 + 2 };", "let settings = 3;", "", "// Nothing.\n", "keys { a: 1 }", "let settings = { a: 1 "] {
+            assert!(from_declared(not_data, "settings", "hex_settings").is_err(), "{not_data}");
+        }
+        // It is new already.
+        assert!(read(&new).is_ok() && from_declared(&new, "settings", "hex_settings").is_err());
+    }
+
+    #[test]
+    fn what_can_be_read_of_a_file_with_mistakes() {
+        for (text, there, count) in [
+            ("{\n    editor: {\n        a: 1,\n        b: 2 + 3,\n    },\n    terminal: { c: 3 },\n}", &["editor.a", "terminal.c"][..], 1),
+            // A comma is missing behind `a`.
+            ("{\n    editor: {\n        a: 1\n        b: 2,\n    },\n    terminal: { c: 3 },\n}", &["editor.a"], 1),
+            // The bracket of `editor` is missing, and so `terminal` would be a part of it.
+            ("{\n    editor: {\n        a: 1,\n        b: 2,\n    terminal: {\n        c: 3,\n    },\n}", &["editor.a", "editor.b"], 0),
+            ("{\n    x: 1,\n    editor: { a: [1, 2 },\n    terminal: { c: 3 },\n}", &["x"], 0),
+            // Nobody can say where the bracket belongs.
+            ("{ editor: { a: 1, terminal: { c: 3 } }", &[], 0),
+        ] {
+            for (source, (data, wrong)) in [
+                (format!("keys {text}\n"), None),
+                (format!("let keys = {text};\n"), Some("keys")),
+            ]
+            .iter()
+            .map(|(source, name)| (source, name.map_or_else(|| read_some(source), |name| read_declared(source, name))))
+            {
+                assert_eq!(names(&data.expect(source)), there, "{source}");
+                assert!(if count > 0 { wrong.len() == count } else { !wrong.is_empty() }, "{source} {wrong:?}");
+            }
+        }
+        assert_eq!(read_some(BEFORE).0, None);
+        let (data, wrong) = read_declared(BEFORE, "settings");
+        assert_eq!((names(&data.unwrap()).len(), wrong.len()), (4, 0));
+    }
+
+    #[test]
+    fn one_entry_changes_and_the_rest_stays() {
+        let set = |path: &[&str], value: &str| with_entry(BEFORE, "settings", path, value).unwrap();
+        // As Hex writes them, and with nothing in it.
+        let keys = "#define dusk\n\nlet keys = {\n};\n";
+        assert_eq!(with_entry(keys, "keys", &["find"], "\"Ctrl+F\"").unwrap(), "#define dusk\n\nlet keys = {\n    find: \"Ctrl+F\",\n};\n");
+        assert_eq!(from_declared(keys, "keys", "keys").unwrap(), "keys {}\n");
+        assert!(from_declared("#if dusk\nlet keys = {};\n#endif\n", "keys", "keys").is_err());
+        assert_eq!(set(&["editor", "size"], "14"), BEFORE.replace("13.50", "14"));
+        let wrap = "\"word wrap\": true,\n";
+        assert_eq!(set(&["editor", "tab size"], "4"), BEFORE.replace(wrap, &format!("{wrap}        \"tab size\": 4,\n")));
+        assert!(set(&["terminal", "bell"], "false").contains("key: \"a\\\\b\", bell: false }"));
+        let deep = set(&["extensions", "moves", "on"], "true");
+        let (data, wrong) = read_declared(&deep, "settings");
+        assert_eq!((names(&data.unwrap()).pop().unwrap().as_str(), wrong.len()), ("extensions.moves.on", 0));
+        let new = "keys {\n    a: 1, // one\n}\n";
+        assert_eq!(with_entry(new, "keys", &["b"], "2").unwrap(), "keys {\n    a: 1, // one\n    b: 2,\n}\n");
+        assert_eq!(with_entry("keys {}\n", "keys", &["b"], "2").map(|text| read(&text).unwrap().entries.len()), Ok(1));
+        assert!(with_entry(new, "keys", &["b"], "2 +").is_err() && with_entry("keys { a: }", "keys", &["b"], "2").is_err());
+    }
+
+    #[test]
+    fn one_entry_goes_and_the_rest_stays() {
+        let left = |source: &str, path: &[&str]| without_entry(source, "keys", path).unwrap();
+        let lines = "keys {\n    // Above.\n    a: 1, // one\n    b: {\n        c: 2,\n    },\n    d: 3\n}\n";
+        assert_eq!(left(lines, &["a"]), lines.replace("    a: 1, // one\n", ""));
+        assert_eq!(left(lines, &["b"]), lines.replace("    b: {\n        c: 2,\n    },\n", ""));
+        assert_eq!(left(lines, &["b", "c"]), lines.replace("        c: 2,\n", ""));
+        assert_eq!(left(lines, &["d"]), lines.replace("    d: 3\n", ""));
+        for path in [&["e"][..], &["a", "c"], &["b", "e"]] {
+            assert_eq!(left(lines, path), lines);
+        }
+        let short = "#define dusk\n\nlet keys = { a: { x: 1, y: 2, z: 3 }, b: { x: 1 } };\n";
+        assert_eq!(left(short, &["a", "x"]), short.replace("x: 1, y", "y"));
+        assert_eq!(left(short, &["a", "y"]), short.replace(", y: 2", ""));
+        assert_eq!(left(short, &["a", "z"]), short.replace(", z: 3", ""));
+        assert_eq!(left(short, &["b"]), short.replace(", b: { x: 1 }", ""));
+        assert!(whole(&left(short, &["b", "x"]), "keys").is_ok());
+        assert!(without_entry(lines, "keys", &[]).is_err() && without_entry("keys { a: }", "keys", &["a"]).is_err());
+        // Putting one in and taking it out again gives the same file.
+        let more = with_entry(lines, "keys", &["b", "f"], "4").unwrap();
+        assert!(more != lines && left(&more, &["b", "f"]) == lines);
     }
 
     #[test]
