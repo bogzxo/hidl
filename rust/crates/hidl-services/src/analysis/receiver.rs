@@ -955,10 +955,7 @@ impl<'a> Reader<'a> {
                 {
                     return value(["vec2", "vec3", "vec4"][name.len() - 2]);
                 }
-                self.members(&of, usize::MAX)?
-                    .into_iter()
-                    .find(|entry| entry.label == name)?
-                    .value
+                self.member_of(&of, name)?.value
             }
             _ => None,
         }
@@ -1095,8 +1092,7 @@ impl<'a> Reader<'a> {
         let label = self.name(id)?;
         if self.ast.nodes[id].kind == N::Member {
             let of = self.expr(*self.ast.nodes[id].children.first()?)?;
-            let entries = self.members(&of, usize::MAX)?;
-            entries.into_iter().find(|entry| entry.label == label)
+            self.member_of(&of, label)
         } else {
             match self.declaration(label, self.ast.nodes[id].span.start) {
                 Some(id) => self.entry(id),
@@ -1117,6 +1113,21 @@ impl<'a> Reader<'a> {
             None => all.nth(place),
         }?;
         Some(ty.to_owned())
+    }
+
+    /// The one of this name that can stand after the dot. What else a namespace has is not looked at, as every value in it
+    /// may lead to more.
+    fn member_of(&mut self, of: &Ty, name: &str) -> Option<Entry> {
+        let entries = match of {
+            Ty::Space(path) => {
+                self.steps = self.steps.checked_sub(1)?;
+                let mut out = Vec::new();
+                self.of_space(path, Some(name), &mut out);
+                out
+            }
+            _ => self.members(of, usize::MAX)?,
+        };
+        entries.into_iter().find(|entry| entry.label == name)
     }
 
     /// Everything that can stand after the dot. `None` when nobody knows what stands before it.
@@ -1193,7 +1204,7 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
-            Ty::Space(path) => self.of_space(path, &mut out),
+            Ty::Space(path) => self.of_space(path, None, &mut out),
             Ty::Value(ty) => return self.of_type(ty),
         }
         Some(out)
@@ -1328,12 +1339,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// What a script finds behind a namespace: the ones below it, and what its files declare for others.
-    fn of_space(&self, path: &str, out: &mut Vec<Entry>) {
+    /// What a script finds behind a namespace: the ones below it, and what its files declare for others. With `only` it is
+    /// what has this name.
+    fn of_space(&self, path: &str, only: Option<&str>, out: &mut Vec<Entry>) {
         let Some(space) = queries::space(&self.app.db, self.file, path) else {
             return;
         };
-        out.extend(space.below.iter().map(|name| Entry {
+        let is_asked = |name: &str| only.is_none_or(|only| only == name);
+        out.extend(space.below.iter().filter(|name| is_asked(name)).map(|name| Entry {
             label: (*name).to_owned(),
             kind: CompletionKind::Module,
             ty: None,
@@ -1348,13 +1361,16 @@ impl<'a> Reader<'a> {
             let parts: Vec<_> = there.children(there.ast.root).collect();
             for (id, kind) in parts {
                 let names = is_type(kind) || matches!(kind, N::Function | N::Let | N::Var | N::Const);
+                if !names || !there.name(id).is_some_and(is_asked) {
+                    continue;
+                }
                 let first = there.ast.tokens_in(there.ast.nodes[id].span).first();
                 let is_seen = match first.and_then(|word| there.text(Some(word.span))) {
                     Some("private") => file == self.file,
                     Some("internal") => space.is_own,
                     _ => true,
                 };
-                if names && is_seen {
+                if is_seen {
                     // One long value in there leaves the steps of the others alone.
                     there.steps = self.steps;
                     out.extend(there.entry(id));
@@ -1803,7 +1819,7 @@ impl Analysis {
         queries::space(&self.db, file, path)?;
         let reader = Reader::new(self, file, MOST_STEPS);
         let mut found = Vec::new();
-        reader.of_space(path, &mut found);
+        reader.of_space(path, None, &mut found);
         let is_type = |kind| {
             use CompletionKind as C;
             matches!(kind, C::Struct | C::Class | C::Interface | C::Enum)
