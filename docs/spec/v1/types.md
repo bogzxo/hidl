@@ -277,7 +277,7 @@ now 10
 - `interface` has functions without a body, and with `name: text;` something to
   read, which can be a field or worked out. A class that names it behind `:` has
   to have them all. An `interface` is also a type, for every class that names
-  it.
+  it. A call through it takes `amount: 3` by the names that the interface uses.
 - `extend Counter { func … }` adds functions and members that are worked out to a
   class of the project. In them the members need `this.` in front.
 - `this` is the object itself. `count` and `this.count` are the same.

@@ -114,6 +114,8 @@ struct Fits<'r, 's> {
     /// What an `is` says about the names behind it, by the file and what the name means.
     narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
+    /// See [`named_calls`].
+    named_calls: BTreeMap<Place, Place>,
     /// What the functions around give back.
     results: Vec<Ty>,
     found: Vec<Diagnostic>,
@@ -122,15 +124,13 @@ type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
 pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
-    with_room(res, || {
-        let mut fits = Fits::new(res);
-        for file in 0..res.files.len() {
-            if res.part.as_ref().is_none_or(|part| part.file == file) {
-                fits.file(file);
-            }
-        }
-        fits.found
-    })
+    with_room(res, || Fits::of_all(res).found)
+}
+
+/// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members,
+/// whose object can be of a type that lowering doesn't keep.
+pub(crate) fn named_calls(res: &Resolution<'_>) -> BTreeMap<Place, Place> {
+    with_room(res, || Fits::of_all(res).named_calls)
 }
 
 fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {
@@ -142,6 +142,16 @@ fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_
 }
 
 impl<'r, 's> Fits<'r, 's> {
+    fn of_all(res: &'r Resolution<'s>) -> Self {
+        let mut fits = Self::new(res);
+        for file in 0..res.files.len() {
+            if res.part.as_ref().is_none_or(|part| part.file == file) {
+                fits.file(file);
+            }
+        }
+        fits
+    }
+
     fn new(res: &'r Resolution<'s>) -> Self {
         let mut refs = BTreeMap::new();
         for reference in &res.references {
@@ -210,6 +220,7 @@ impl<'r, 's> Fits<'r, 's> {
             added,
             narrowings,
             members: BTreeMap::new(),
+            named_calls: BTreeMap::new(),
             results: vec![],
             found: vec![],
         }
@@ -1890,6 +1901,9 @@ impl<'r, 's> Fits<'r, 's> {
                             given: stand,
                             ..callable
                         };
+                        if given.iter().any(|&argument| self.node(argument).name.is_some()) {
+                            self.named_calls.insert((self.file, given[0]), member);
+                        }
                         self.count(id, &callable);
                         self.call_known(&callable, given, None)
                     }
