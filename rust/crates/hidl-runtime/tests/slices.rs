@@ -201,6 +201,34 @@ fn a_large_heap_is_collected_a_little_in_each_tick() {
     assert_eq!(heap.list(all).unwrap().len(), 50_000);
 }
 
+/// All that is in use is new in each tick and more than a slice may look at.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_collection_ends_although_everything_is_made_anew() {
+    let mut heap = Heap::with_limit(128 << 20).unwrap();
+    let mut grid = None;
+    let mut one_grid = 0;
+    let (mut most, mut since, mut longest) = (0, 0, 0);
+    for tick in 0..400 {
+        let rows: Vec<_> = (0..256).map(|_| heap.list_from(vec![Value::Int(tick); 256]).unwrap().into()).collect();
+        let new = heap.list_from(rows).unwrap();
+        grid = Some(heap.root(new).unwrap());
+        one_grid = one_grid.max(heap.used_bytes() * usize::from(tick == 0));
+        most = most.max(heap.used_bytes());
+        since = match heap.finish_tick().unwrap() {
+            Some(_) => 0,
+            None => since + usize::from(heap.gc_phase() != GcPhase::Idle),
+        };
+        longest = longest.max(since);
+    }
+    assert!(longest < 20, "a collection took {longest} ticks");
+    // The interval is 8192 objects, which is 32 of them, and there is room for more than 100.
+    assert!(most < one_grid * 60, "{most} bytes, and one grid is {one_grid}");
+    let grid = grid.unwrap();
+    let Value::List(row) = heap.list(grid.handle()).unwrap()[255] else { panic!("a row") };
+    assert_eq!(heap.list(row).unwrap(), [const { Value::Int(399) }; 256]);
+}
+
 #[test]
 fn what_is_dead_is_out_of_reach_before_its_memory_is_free() {
     let mut heap = Heap::with_limit(1 << 24).unwrap();
