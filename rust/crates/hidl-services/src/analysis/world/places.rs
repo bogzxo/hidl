@@ -287,7 +287,6 @@ const ROOTS: &[(&str, &str)] = &[
     ("scene", "The entities of the scene, by their names."),
     ("scenes", "The scenes of the project, for `change_scene`."),
     ("world", "Finds entities, as in `world.query(\"enemy\")`."),
-    ("assets", "The files of the project."),
     ("layers", "The layers of `project.hor`."),
     ("tags", "The tags of `project.hor`."),
     ("actions", "The actions of `project.hor`."),

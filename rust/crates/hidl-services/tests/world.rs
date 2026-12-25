@@ -181,33 +181,17 @@ fn unannotated_behaviour_marks_partial_fields_and_nodes() {
 #[test]
 fn namespaces_follow_workspace_files_and_project_values() {
     let mut app = project();
-    app.set_asset_file("assets/sprites/hero.png", true).unwrap();
     app.set_file(
         "project.hor",
         "project { layers: [\"game\"], tags: [\"enemy\"], actions: { jump: 1 } }",
     )
     .unwrap();
-    app.set_file(SCRIPT, "behaviour PlayerController for scenes.arena { on ready { let a = assets.sprites.hero; let b = prefabs.player; let c = scene.Hero.sprite; let d = layers.game; let e = tags.enemy; let f = actions.jump; } }").unwrap();
-    assert_eq!(
-        completes(&app, SCRIPT, "assets.sprites.")["hero"],
-        "Texture"
-    );
+    app.set_file(SCRIPT, "behaviour PlayerController for scenes.arena { on ready { let b = prefabs.player; let c = scene.Hero.sprite; let d = layers.game; let e = tags.enemy; let f = actions.jump; } }").unwrap();
     assert_eq!(completes(&app, SCRIPT, "prefabs.")["player"], "Prefab");
     assert_eq!(completes(&app, SCRIPT, "scene.Hero.")["sprite"], "Sprite2D");
     assert_eq!(completes(&app, SCRIPT, "layers.")["game"], "layers");
     assert_eq!(completes(&app, SCRIPT, "tags.")["enemy"], "tags");
     assert_eq!(completes(&app, SCRIPT, "actions.")["jump"], "actions");
-    assert_eq!(
-        app.goto(SCRIPT, pos(&app, SCRIPT, "sprites.hero", 10))
-            .unwrap()
-            .unwrap()
-            .path,
-        "assets/sprites/hero.png"
-    );
-
-    app.set_asset_file("assets/sprites/hero.png", false)
-        .unwrap();
-    assert!(!completes(&app, SCRIPT, "assets.sprites.").contains_key("hero"));
 }
 
 #[test]

@@ -81,8 +81,8 @@ pub(crate) const BUILTINS: &[&str] = &[
     "race",
     "Buffer",
     // Horizon 2D engine prelude constructors and math helpers.
-    // Note: ambient world roots (`me`, `nodes`, `scene`, `world`, `assets`,
-    // `prefabs`, `layers`, `tags`, `actions`, `input`) are resolved contextually
+    // Note: ambient world roots (`me`, `nodes`, `scene`, `world`, `prefabs`,
+    // `layers`, `tags`, `actions`, `input`) are resolved contextually
     // in `lookup` (deferred inside behaviours so `WorldSchema::validate` and
     // semantic `worldScope` highlighting observe them).
     "vec2",
@@ -163,8 +163,8 @@ const LAYOUT_BUILTINS: &[&str] = &[
 ];
 
 /// What a behaviour knows because it belongs to an entity.
-const OF_BEHAVIOURS: [&str; 10] =
-    ["me", "nodes", "scene", "world", "assets", "prefabs", "layers", "tags", "actions", "input"];
+const OF_BEHAVIOURS: [&str; 9] =
+    ["me", "nodes", "scene", "world", "prefabs", "layers", "tags", "actions", "input"];
 
 pub(crate) fn resolve_files(
     out: &mut Resolution<'_>,

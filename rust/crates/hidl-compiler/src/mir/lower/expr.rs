@@ -1802,7 +1802,6 @@ impl Body<'_, '_, '_> {
                             "me" | "nodes"
                                 | "scene"
                                 | "world"
-                                | "assets"
                                 | "prefabs"
                                 | "layers"
                                 | "tags"

@@ -600,7 +600,7 @@ impl Analysis {
             .chain(self.workspace.assets(&self.db));
         let files = files.filter(|file| match part {
             "include" => queries::is_layout(file) && *file != path,
-            _ => asset_kind(file).is_some_and(|(category, _)| category == "sprites"),
+            _ => asset_kind(file).is_some_and(|kind| kind == "sprites"),
         });
         let beside = path.rsplit_once('/').map_or("", |(folder, _)| folder);
         let name = |file: &String| match part {

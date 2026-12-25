@@ -372,7 +372,6 @@ pub static D2: EngineSchema = EngineSchema {
         Root { name: "nodes", members: &[], doc: "The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one." },
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
         Root { name: "world", members: &[QUERY], doc: "Everything that is there, to look for entities by their tag." },
-        Root { name: "assets", members: &[], doc: "The project's files, by kind and name." },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },
         Root { name: "scenes", members: &[], doc: "The project's scenes, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },

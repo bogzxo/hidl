@@ -786,7 +786,7 @@ impl<'a> Desk<'a> {
             let sheets = sheets
                 .filter(|path| takes_sheets && path.to_ascii_lowercase().ends_with(".sheet.hor"));
             known
-                .filter(|path| asset_kind(path).is_some_and(|(own, _)| own == kind))
+                .filter(|path| asset_kind(path).is_some_and(|own| own == kind))
                 .chain(sheets)
                 .collect()
         } else {

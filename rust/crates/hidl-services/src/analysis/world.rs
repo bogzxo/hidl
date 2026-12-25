@@ -1133,64 +1133,17 @@ impl Resolver<'_> {
     }
 }
 
-pub(crate) fn asset_kind(path: &str) -> Option<(&'static str, &'static str)> {
-    Some(
-        match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => {
-                ("sprites", "Texture")
-            }
-            "atlas" | "spritesheet" => ("sheets", "SpriteSheet"),
-            "tmx" | "tsx" | "ldtk" => ("maps", "Tilemap"),
-            "wav" | "ogg" | "mp3" | "flac" | "opus" => ("audio", "Audio"),
-            "ttf" | "otf" | "woff" | "woff2" => ("fonts", "Font"),
-            "glb" | "gltf" | "obj" => ("models", "Model"),
-            _ => return None,
-        },
-    )
-}
-
-fn add_asset(assets: &mut Member, path: &str, kind: Option<&str>) {
-    let (category, ty) = asset_kind(path).unwrap_or(("files", kind.unwrap_or("Asset")));
-    let Some((name, _)) = path
-        .rsplit('/')
-        .next()
-        .and_then(|last| last.rsplit_once('.'))
-    else {
-        return;
-    };
-    let name = name.replace(['-', ' '], "_");
-    if identifier(&name) {
-        let add = |children: &mut Members| {
-            let item = Member::new(
-                ty,
-                WorldKind::Asset,
-                Some(Anchor::new(path, Span::default())),
-            );
-            if let Some(previous) = children.get_mut(&name) {
-                if previous.origin != item.origin {
-                    previous.origin = None;
-                }
-            } else {
-                children.insert(name.clone(), item);
-            }
-        };
-        add(&mut assets
-            .children
-            .entry(category.into())
-            .or_insert_with(Member::namespace)
-            .children);
-        if let Some(group) = path
-            .rsplit('/')
-            .nth(1)
-            .filter(|s| *s != category && *s != "assets" && identifier(s))
-        {
-            add(&mut assets
-                .children
-                .entry(group.into())
-                .or_insert_with(Member::namespace)
-                .children);
-        }
-    }
+/// The kind of file that the path of a picture, a map, a sound, a font or a model ends like.
+pub(crate) fn asset_kind(path: &str) -> Option<&'static str> {
+    Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => "sprites",
+        "atlas" | "spritesheet" => "sheets",
+        "tmx" | "tsx" | "ldtk" => "maps",
+        "wav" | "ogg" | "mp3" | "flac" | "opus" => "audio",
+        "ttf" | "otf" | "woff" | "woff2" => "fonts",
+        "glb" | "gltf" | "obj" => "models",
+        _ => return None,
+    })
 }
 
 #[salsa::tracked(returns(copy))]
@@ -1235,9 +1188,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
-    for root in [
-        "assets", "prefabs", "scenes", "layouts", "layers", "tags", "actions",
-    ] {
+    for root in ["prefabs", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
     for (key, fallback) in [
@@ -1314,13 +1265,6 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     declare(&mut resolver.project, &sources);
-    for asset in workspace.assets(db) {
-        add_asset(
-            resolver.project.namespaces.get_mut("assets").unwrap(),
-            asset,
-            None,
-        );
-    }
     resolver.scopes();
     resolver.project
 }
@@ -1425,15 +1369,14 @@ impl Project {
         add("scene", places(&scope.scene), scope.scene.is_empty());
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
-        for name in ["layers", "tags", "actions", "prefabs", "assets"] {
+        for name in ["layers", "tags", "actions", "prefabs"] {
             let mut children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
             if name == "prefabs" {
                 for prefab in schema::ENGINE_PREFABS {
                     children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
                 }
             }
-            // Which files are assets isn't known well enough to call one missing.
-            add(name, children, name == "assets" || (name != "prefabs" && !declared));
+            add(name, children, name != "prefabs" && !declared);
         }
         world
     }
@@ -2103,18 +2046,6 @@ impl Analysis {
             .and_then(|b| project.scopes.get(&(path.into(), b.span.start))))
     }
 
-    pub fn project_namespaces(&self) -> Members {
-        let mut namespaces = project_world(&self.db, self.workspace).namespaces.clone();
-        for entry in &self.knowledge.assets {
-            add_asset(
-                namespaces.get_mut("assets").unwrap(),
-                &entry.path,
-                Some(&entry.kind),
-            );
-        }
-        namespaces
-    }
-
     pub fn set_asset_file(&mut self, path: &str, present: bool) -> Result<()> {
         if !valid(path) {
             return Err(Error::InvalidPath);
@@ -2152,20 +2083,12 @@ impl Analysis {
             .filter(|hit| byte <= hit.span.end)
     }
 
-    /// What a name of the world, such as `me` or `assets`, has below it at `byte`.
+    /// What a name of the world, such as `me` or `prefabs`, has below it at `byte`.
     pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
         let project = project_world(&self.db, self.workspace);
         let mut namespace = Member::namespace();
-        namespace.children = if name == "assets" && !self.knowledge.assets.is_empty() {
-            self.project_namespaces().remove(name)?.children
-        } else {
-            roots(
-                project,
-                scope(&self.db, self.source(path).ok()?, project, byte),
-                name,
-            )?
-            .clone()
-        };
+        namespace.children =
+            roots(project, scope(&self.db, self.source(path).ok()?, project, byte), name)?.clone();
         namespace.children.retain(|_, member| member.refused.is_none());
         Some(namespace)
     }
@@ -2190,23 +2113,8 @@ impl Analysis {
 
     /// The world member named at `byte`, whether or not it has an authored definition.
     fn world_member(&self, path: &str, byte: usize) -> Option<(Span, String, Member)> {
-        if let Some(hit) = self.world_occurrence(path, byte) {
-            return Some((hit.span, hit.label.clone(), hit.member.clone()));
-        }
-        let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
-        let (id, node) = ast.nodes.iter().enumerate().find(|(_, node)| {
-            node.kind == N::Member
-                && node
-                    .name
-                    .is_some_and(|span| span.start <= byte && byte <= span.end)
-        })?;
-        let chain = member_chain(ast, id);
-        if chain.first()?.name != "assets" {
-            return None;
-        }
-        let assets = self.project_namespaces();
-        lookup(&assets, chain.iter().map(|s| s.name.as_str()))
-            .map(|member| (node.name.unwrap_or(node.span), chain.last().unwrap().name.clone(), member.clone()))
+        let hit = self.world_occurrence(path, byte)?;
+        Some((hit.span, hit.label.clone(), hit.member.clone()))
     }
 
     /// The authored location of the world member at `byte`.
@@ -2325,12 +2233,8 @@ impl Analysis {
             if tree.is_none() && queries::types(db, file).starting_at(root_start).is_some() {
                 return None;
             }
-            let namespaces;
             let owned;
-            let members = if root == "assets" && !self.knowledge.assets.is_empty() {
-                namespaces = self.project_namespaces();
-                &namespaces[root].children
-            } else if let Some(members) = roots(project, binding, root) {
+            let members = if let Some(members) = roots(project, binding, root) {
                 members
             } else {
                 owned = effective?.members();

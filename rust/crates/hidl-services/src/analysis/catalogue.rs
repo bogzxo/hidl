@@ -25,7 +25,7 @@ pub(super) enum CatalogueContext {
         relative: bool,
         prefix: String,
     },
-    /// IS5: string inside `asset("...")` or `assets.` member chain.
+    /// IS5: string inside `asset("...")`.
     Asset {
         expected_kind: Option<String>,
         in_string: bool,
@@ -895,21 +895,9 @@ impl Analysis {
             }
         }
 
-        // Member completions: IS11 (host API), IS14 (implicit `it`), IS5 (`assets.`).
+        // Member completions: IS11 (host API), IS14 (implicit `it`).
         if context == Context::Member {
             if let Some(recv) = receiver {
-                // IS5: `assets.` generated namespace members.
-                if recv == "assets" {
-                    for asset in &knowledge.assets {
-                        let ident = asset.path.split(['/', '.']).next().unwrap_or(&asset.path);
-                        let mut c = Candidate::new(ident.to_owned());
-                        c.kind = CompletionKind::File;
-                        c.detail = Some(format!("asset namespace ({})", asset.path));
-                        c.catalogue_id = Some("IS5");
-                        out.push(c);
-                    }
-                }
-
                 // IS11: Host API bindings matching receiver (`hex.`, `me.`, `core.`, `sys.`, etc.).
                 for b in &all_bindings {
                     let matched_member = if b.owner.as_deref() == Some(recv) {

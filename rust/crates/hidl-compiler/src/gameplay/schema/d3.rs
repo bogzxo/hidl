@@ -844,7 +844,6 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[QUERY],
             doc: "Everything in the scene.",
         },
-        Root { name: "assets", members: &[], doc: "The project's files, by kind and name." },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },
         Root { name: "scenes", members: &[], doc: "The project's scenes, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },

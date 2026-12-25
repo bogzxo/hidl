@@ -124,7 +124,7 @@ object of it.
 | `scene` | The entities at the top of the scene |
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
 | `input` | What the player presses, for the actions of the project |
-| `prefabs`, `scenes`, `assets`, `layers`, `tags`, `actions` | What the project has, by name |
+| `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
 | `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
 
 Functions of a file and of classes have only what they are given. `me` and

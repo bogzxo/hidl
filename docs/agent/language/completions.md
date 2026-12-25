@@ -12,7 +12,7 @@ and host-supplied `Knowledge` metadata.
 | IS2 | Bare enum members where target type is an enum (`loop_while: \|`) | Workspace enums |
 | IS3 | Valid measurement units after numeric literals (`width: 50\|`) | `BUILTIN_UNITS` + field type |
 | IS4 | Localisation keys `$...` and relative `$.` with text & width warning | `Knowledge.locales` + workspace locale files |
-| IS5 | Asset paths in `asset("...")` and `assets.` | `Knowledge.assets` |
+| IS5 | Asset paths in `asset("...")` | `Knowledge.assets` |
 | IS6 | Theme & recent colours in `color` fields | `Knowledge.theme_colors` + theme files |
 | IS7 | Motion strings (`"236P"`) with arrow previews (`↓↘→P`) | Workspace `Move` nodes + standard motions |
 | IS8 | Typed cross-file references after `ref ` | Workspace declarations & moves |
