@@ -63,6 +63,29 @@ hidl run .
 `partial class` lets the files of one namespace share a class. All parts say
 `partial` and the same head.
 
+## Files with data
+
+A file can hold data and no code. It has one word that says what it is, and one
+block:
+
+```hor
+// The keys of the terminal.
+keys {
+    new_tab: "Ctrl+Shift+T",
+    "a name with spaces": [1, 2.5, 90deg],
+    color: (0.1, 0.5, 0.5, 1),
+    inner: { shown: true, base: null },
+}
+```
+
+- **Values** are written out: `null`, `true`, `false`, numbers with or without a
+  unit, texts, names such as `ranged` or `prefabs.coin`, vectors, lists and blocks.
+  Nothing is worked out and nothing is called (P004), so a program needs no
+  compiler to read such a file.
+- **An entry** stands in a block once. A key that is no name has quotes.
+- **What the word and the entries mean** is up to the program that reads the file.
+  A script can't use them.
+
 ## Typing modes
 
 How much has to be written down is up to the project, or to the command with
@@ -537,7 +560,7 @@ func main() {
 Pair { first: "one", second: 1 }
 ```
 
-**Annotations** stand in front of a parameter or a field. The editor shows them,
+**Annotations** stand in front of a parameter, a field or a function. The editor shows them,
 and all but `@primary` are checked.
 
 | | |
@@ -547,6 +570,7 @@ and all but `@primary` are checked.
 | `@asset("model")` | A `text` with the file of a `"model"`, `"texture"`, `"sound"`, `"prefab"` or `"material"` of the project |
 | `@group("Jump")` | In Hex a group begins here. It goes on until the next one |
 | `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
+| `@command("Sort lines")` | A function of an [extension](extensions.md) is in the palette of Hex by this name |
 | `@primary` | The value that can stand in a literal without a name |
 
 ## Making values

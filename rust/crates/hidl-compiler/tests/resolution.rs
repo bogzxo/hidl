@@ -203,3 +203,14 @@ fn a_name_of_another_language_is_shown_what_it_is_here() {
         assert!(said.len() == 1 && said[0].contains(says), "{source}: {said:?}");
     }
 }
+
+#[test]
+fn a_file_with_data_is_no_script() {
+    let said = |source| single(source).errors.into_iter().map(|error| error.message).collect::<Vec<_>>();
+    let keys = "// The keys.\nkeys {\n    new_tab: \"Ctrl+T\",\n    \"Go to File…\": \"Ctrl+P\",\n    base: ranged,\n}\n";
+    assert_eq!(said(keys), [""; 0], "a name belongs to whoever reads it");
+    let worked_out = said("keys {\n    size: 1 + 2,\n}\n");
+    assert_eq!(worked_out, ["Data is written out. Nothing is worked out here, and nothing is called"]);
+    let twice = said("keys {\n    a: 1,\n    a: 2,\n}\n");
+    assert_eq!(twice, ["There is an entry 'a' already"]);
+}

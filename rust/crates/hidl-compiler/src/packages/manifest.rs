@@ -1,5 +1,6 @@
 use super::*;
 use hidl_syntax::{ParseOptions, parse};
+use super::extension::LIBRARY;
 use hidl_syntax::TokenKind as K;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub struct Manifest {
     pub uses: Option<Vec<String>>,
     /// `rust_plugins: [..]`: the plugin crates under `plugins/` the project needs.
     pub rust_plugins: Vec<String>,
+    /// Of an extension of Hex, its settings with their types. [`extension::read`](super::extension::read) has the rest.
+    pub extension: Option<BTreeMap<String, &'static str>>,
     /// Who made it, or the first of them.
     pub author: Option<String>,
     /// `save_folder: ".."`: where a game keeps what its players reach, whatever its name is by now.
@@ -186,7 +189,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 26] = [
+const FIELDS: [&str; 27] = [
     "name",
     "namespace",
     "version",
@@ -206,6 +209,7 @@ const FIELDS: [&str; 26] = [
     "save_folder",
     "run",
     "build",
+    "extension",
     // What an editor keeps with the project, for its own windows.
     "authors",
     "icon",
@@ -319,6 +323,12 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
             dependencies.insert(key, version(&f, id)?);
         }
     }
+    let extension = super::extension::read(input)?;
+    let extension = extension.map(|it| it.settings.into_iter().map(|one| (one.name, one.kind.ty())).collect());
+    if extension.is_some() {
+        dependency_sites.insert(LIBRARY.name.to_owned(), nodes[props["extension"]].span);
+        dependencies.insert(LIBRARY.name.to_owned(), LIBRARY.version);
+    }
     let entry = if let Some(&id) = props.get("entry") {
         let span = nodes[id].span;
         let ts = f.ast.tokens_in(span);
@@ -427,6 +437,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         lints,
         uses,
         rust_plugins,
+        extension,
         author,
         save_folder,
         run,
@@ -449,7 +460,11 @@ pub(super) fn collect<'a>(
     let mut errors = vec![];
     let mut manifests = BTreeMap::new();
     let mut roots = BTreeMap::new();
-    let mut inputs = inputs.iter().collect::<Vec<_>>();
+    // Who gives it along himself, as an editor does that shows it, has the same one.
+    let is_there = |input: &Package<'_, 'a>| input.manifest.source == LIBRARY.manifest.source;
+    let library = Package { manifest: LIBRARY.manifest, modules: &[LIBRARY.script] };
+    let wanted = inputs.iter().any(|input| super::extension::is_one(input.manifest.source)) && !inputs.iter().any(is_there);
+    let mut inputs = inputs.iter().chain(wanted.then_some(&library)).collect::<Vec<_>>();
     inputs.sort_by_key(|p| (p.manifest.path, p.manifest.source));
     for input in inputs {
         match parse_manifest(input.manifest) {

@@ -13,6 +13,7 @@ pub(super) mod documents;
 mod layouts;
 pub(super) mod places;
 mod staged;
+mod tiles;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Anchor {
@@ -1595,6 +1596,11 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     }
     if queries::is_document(path) {
         return vec![];
+    }
+    if hidl_compiler::tiles::is_tiles(path) {
+        // What follows a syntax error isn't what was meant.
+        let missing = |image: &str| missing_file(db, workspace, path, image);
+        return if is_whole { hidl_compiler::tiles::check(ast, &missing) } else { vec![] };
     }
     if queries::is_layout(path) {
         let written = queries::parse(db, file).errors.is_empty();

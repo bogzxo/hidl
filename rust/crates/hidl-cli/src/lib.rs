@@ -9,7 +9,7 @@ use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
-    packages::{Code, Linked, Package, Purpose, resolve_packages_with_effects},
+    packages::{Code, Linked, Package, Purpose, extension, resolve_packages_with_effects},
     phases::timed,
     resolve,
 };
@@ -94,7 +94,7 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
                 let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
                 if is_document(&path.to_string_lossy()) {
                     let relative = relative.to_string_lossy().replace('\\', "/");
-                    if [".scene.hor", ".prefab.hor", ".layout.hor"].iter().any(|end| relative.ends_with(end)) {
+                    if [".scene.hor", ".prefab.hor", ".layout.hor", ".tiles.hor"].iter().any(|end| relative.ends_with(end)) {
                         documents.push(document(&path, relative));
                     }
                     continue;
@@ -107,6 +107,8 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
             }
         }
     }
+    let settings = extension::settings_script(&manifest.source);
+    modules.extend(settings.map(|source| Input { path: extension::SETTINGS_FILE.to_owned(), source }));
     Ok(SourceTree { manifest, modules, documents })
 }
 fn document(path: &Path, relative: String) -> Document {

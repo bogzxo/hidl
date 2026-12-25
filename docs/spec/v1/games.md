@@ -606,6 +606,56 @@ null
 `random.seed(7)` they are the same in every game. Going back in time and
 playing again gives the same numbers as the first time.
 
+## Painted maps
+
+A map of tiles is a [file with data](types.md#files-with-data) that ends with
+`.tiles.hor`. Hex paints it, and it can be written by hand as well. An entity shows it
+with a `Tilemap2D` whose `asset` is the path of the file.
+
+```hor
+tiles {
+    size: (16, 16),
+    sets: {
+        cave: {
+            image: "assets/tiles/cave.png",
+            kinds: {
+                "#": { tile: (0, 0), solid: true },
+                "~": { tile: (3, 0) },
+                "<": { tile: (5, 1), flip_x: true },
+            },
+        },
+    },
+    layers: {
+        ground: {
+            at: (-4, 2),
+            rows: [
+                "",
+                "..##......~~~",
+                "##############",
+            ],
+        },
+    },
+}
+```
+
+- **`size`** is how many pixels a cell has. **`sets`** are the pictures with the tiles.
+  Under `kinds` each tile stands behind a sign of its own, which is the same in the
+  whole file. `tile` is its column and row in the picture, from the top left.
+  `margin` and `spacing` are the pixels around all tiles and between two of them. A
+  set whose tiles are larger than a cell has a `size` too, and a tile then stands with
+  its lower left corner in its cell.
+- **A tile** with `solid: true` is a wall. `flip_x` and `flip_y` mirror it, and
+  `turn: 90deg` turns it to the left after that.
+- **`layers`** are drawn one over the other, the last in front. Each row is a text with
+  a sign for every cell, and `.` is an empty one. The uppermost row comes first, and
+  `at` is the cell of its first sign. The lower left corner of `(0, 0)` is the place of
+  the entity, and y goes up as everywhere in 2D.
+- **`front: true`** draws a layer in front of what moves. **`visible: false`** doesn't
+  draw it, and its walls are there all the same.
+
+A sign without a tile, a sign that two tiles have, a field that doesn't exist and a
+picture that isn't there are errors before the game runs.
+
 ## Layouts
 
 A layout is what stands over the picture. A `CanvasLayer` in the scene has its
@@ -653,6 +703,12 @@ stack hud {
   each of them.
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
+
+- **`@design { size: (1600, 900), fit: stretch }`** is the screen a layout is made for. On
+  another one it is scaled as a whole, so its numbers always mean the same. With
+  `fit: contain`, which is also what counts without a `fit`, the room beside it stays free on
+  a screen of another shape. With `stretch` the layout gets that room. Without `@design` a
+  layout has as much room as the screen has points.
 
 What no game could show, and what isn't in the scenes that show the layout, is
 T011.
