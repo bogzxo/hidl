@@ -63,12 +63,18 @@ fn a_project_begins_with_any_main() {
     };
     let plain = run("func main() { print(\"here\"); }");
     let number = run("func main(): int => 3;");
+    // Without a type nobody asks what it ends with.
+    let ends = ["{ print(\"here\") }", "{ if 1 < 2 { print(\"here\") } else { print(1) } }", "{ print(\"here\"); [7].pop() }",
+        "{ match 3 { 3 => print(\"here\"), _ => print(1) } }", "=> print(\"here\");"].map(|body| run(&format!("func main() {body}")));
     let words = run("func main(args: list<text>) { print(args.length); }");
     let wrong = run("let a = 1;\nfunc main(count: int) { print(count); }");
     let nothing = run("func other() {}");
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(plain, (Some(0), "here".into()));
     assert_eq!(number.0, Some(3), "{}", number.1);
+    for end in ends {
+        assert_eq!(end, (Some(0), "here".into()));
+    }
     assert_eq!(words, (Some(0), "0".into()));
     assert_eq!(wrong.0, Some(1));
     assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);

@@ -1012,9 +1012,9 @@ impl Vm {
         {
             return self.call_host(0, args, name, route, export).map_err(Broken::Failed);
         }
-        let callee = match self.regs[args[0] as usize] {
-            Value::Closure(h) => h,
-            _ => return Err(here(Reason::Invalid)),
+        let callee = match &self.regs[args[0] as usize] {
+            Value::Closure(h) => *h,
+            value => return Err(here(Reason::uncalled(value))),
         };
         let function = self.heap.closure(callee).map_err(|e| here(e.into()))?.function;
         let Some(id) = p.dispatch(function) else {
@@ -1040,7 +1040,10 @@ impl Vm {
         let id = p.called_with(id, values.len());
         // Checked here, because the interpreter reports them at the call.
         let entry = p.entry(id).ok_or(here(Reason::Invalid))?;
-        if entry.params.len() != values.len() || self.is_initializer(id) {
+        if entry.params.len() != values.len() {
+            return Err(here(super::reason::miscounted(entry.params.len(), values.len())));
+        }
+        if self.is_initializer(id) {
             return Err(here(Reason::Invalid));
         }
         let given = args[1..].iter().zip(&inst.args[1..]);

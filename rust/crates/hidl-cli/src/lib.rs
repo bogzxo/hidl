@@ -332,7 +332,7 @@ fn exit_code_from_value(value: hidl_runtime::Value) -> Result<u8, String> {
         hidl_runtime::Value::Int(code) => code
             .try_into()
             .map_err(|_| format!("exit code {code} outside 0..255")),
-        _ => Err("Invalid entry result".into()),
+        _ => Ok(0),
     }
 }
 

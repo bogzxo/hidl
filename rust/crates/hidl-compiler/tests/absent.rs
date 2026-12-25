@@ -126,6 +126,8 @@ fn what_people_try_first_gets_a_sentence() {
     says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
     says("let a = math.clamp(4.0, 0.0, 1.0);", "math.clamp", "without `math.`");
     says("let a = 1 not in [2];", "not", "Write '!(x in list)' in place of 'x not in list'");
+    says("let a = [\"a\", \"b\"].join(\", \");", "join", "Write `core.text.join(");
+    says("let a = [1, 2]; let b = a + [3];", "a + [3]", "`core.list.concat(a, b)` puts two lists together");
     says("let a = core.list.contains([1], 1);", "core.list.contains", "`in` asks that, as in `2 in numbers`");
     says("let k = \"a\"; let a = new { [k]: 1 };", "[", "`entries[name] = value;`");
     says("func f(n: ref int) { }", "ref", "`ref` is not needed");

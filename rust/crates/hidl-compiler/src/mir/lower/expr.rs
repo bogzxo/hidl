@@ -335,6 +335,9 @@ impl Body<'_, '_, '_> {
                 return Err("incompatible comparison");
             }
             Type::Bool
+        } else if matches!(l, Type::List(_)) || matches!(r, Type::List(_)) {
+            // Whatever is on the other side, this would only fail once it runs.
+            return Err("arithmetic with a list");
         } else if l == Type::Dynamic || r == Type::Dynamic {
             a = self.coerce(a, Type::Dynamic, s)?;
             b = self.coerce(b, Type::Dynamic, s)?;

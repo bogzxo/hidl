@@ -145,6 +145,66 @@ fn an_index_outside_faults_alike() {
 }
 
 #[test]
+fn values_that_do_not_go_together_are_named() {
+    let t = Tiers::in_profiles(|profile| {
+        checked(
+            "class Shut { public: var door: int = 3; }
+             func plus(a: dynamic, b: dynamic): dynamic => a + b;
+             func less(a: dynamic, b: dynamic): dynamic => a < b;
+             func of(a: dynamic, b: dynamic): dynamic => a[b];
+             func set(a: dynamic, b: dynamic) { a[b] = 1; }
+             func call(a: dynamic): dynamic => a(1);
+             func call_two(): dynamic { let two: dynamic = (a: int, b: int) => a + b; two(1) }
+             func call_field(): dynamic { let me: dynamic = Shut(); me.door(1) }
+             func each(a: dynamic) { for x in a { println(x); } }
+             func minus(a: dynamic): dynamic => -a;
+             func map_of(b: dynamic): dynamic { let m: map = {\"a\": 1}; m[b] }",
+            profile,
+        )
+    });
+    let null = || V(Value::Null);
+    let list = || ints(&[3]);
+    let calls = [
+        ("plus", vec![null(), int(1)]),
+        ("plus", vec![list(), int(1)]),
+        ("less", vec![int(1), null()]),
+        ("of", vec![list(), null()]),
+        ("of", vec![int(1), int(0)]),
+        ("of", vec![null(), int(0)]),
+        ("set", vec![null(), int(0)]),
+        ("set", vec![list(), null()]),
+        ("map_of", vec![int(1)]),
+        ("call", vec![null()]),
+        ("call_two", vec![]),
+        ("call_field", vec![]),
+        ("each", vec![int(4)]),
+        ("each", vec![null()]),
+        ("minus", vec![null()]),
+    ];
+    let wanted = [
+        "`+` can't be used with null and an int. Something",
+        "`+` can't be used with a list and an int.",
+        "`<` can't be used with an int and null.",
+        "The place in a list is an int, not null.",
+        "Brackets take something from a list, a map or a text, not from an int.",
+        "`null` holds nothing to take with brackets.",
+        "`null` holds nothing to take with brackets.",
+        "The place in a list is an int, not null.",
+        "The key of a map is a text, not an int.",
+        "Only a function can be called, and this is null.",
+        "This function takes 2 values and is given 1.",
+        "Only a function can be called, and this is an int.",
+        "A loop goes over a list, a map or a text, not over an int.",
+        "A loop goes over a list, a map or a text, not over null.",
+        "A `-` stands in front of a number, not of null.",
+    ];
+    for ((outcome, call), wanted) in t.check(&calls).iter().zip(&calls).zip(wanted) {
+        let reason = &outcome.0.as_ref().unwrap_err().0;
+        assert!(reason.contains(wanted), "{call:?} {reason}");
+    }
+}
+
+#[test]
 fn a_list_may_change_while_it_is_walked() {
     let t = tiers();
     let mut calls = Vec::new();

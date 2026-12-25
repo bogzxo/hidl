@@ -948,3 +948,38 @@ fn a_list_makes_the_function_with_the_defaults_once_and_not_for_each_item() {
     assert_eq!((made.len(), called.len()), (2, 2), "{made:?} {called:?}");
     assert!(made.iter().zip(&called).all(|(made, called)| made < called), "{made:?} {called:?}");
 }
+
+#[test]
+fn a_case_that_is_not_there() {
+    refuses("let a = Color.gren;", "gren", "T010 Color has no case 'gren'. Did you mean 'green'?");
+    refuses("let a: Color = Color.blue;", "blue", "T010 Color has no case 'blue'. It has red and green.");
+    refuses("let a = Opt.many(3);", "many", "Opt has no case 'many'. It has some and none.");
+    refuses("let a = Opt.nope;", "nope", "Opt has no case 'nope'.");
+    refuses("let c = Color.red; let n = match c { red => 1, blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
+    refuses("let c = Color.red; let n = match c { Color.red => 1, Color.blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
+    refuses("let c: Color? = null; let n = match c { red => 1, blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
+    refuses("let o: Opt<int> = Opt.none; let n = match o { some(x) => x, any(x) => 2, _ => 3 };", "any", "Opt has no case 'any'.");
+    takes("let c: Color? = Color.green; let n = match c { red, green => 1, null => 2 };");
+    takes("let o: Opt<int> = Opt.some(1); let n = match o { Opt.some(x) when x > 2 => x, some(_) => 2, none => 3 };");
+}
+
+#[test]
+fn an_arm_that_never_fits() {
+    let name = "A name in an arm is a case or a text, and this is always int. Write `_ when … == most => …`.";
+    refuses("let most = 3; let n = 2; let t = match n { most => 1, _ => 2 };", "most", name);
+    refuses("let n = 2; let t = match n { \"2\" => 1, _ => 2 };", "\"2\"", NOT_INT);
+    refuses("let c = Color.red; let t = match c { 0 => 1, _ => 2 };", "0", "Expected Color, found int.");
+    takes("let n = 2; let t = match n { -1 => 1, 0, 1 => 2, _ => 3 }; let f = 1.5; let u = match f { 1 => 1, 1.5 => 2, _ => 3 };");
+    takes("let t = \"a\"; let n = match t { a => 1, \"b\" => 2, _ => 3 }; let b = true; let m = match b { true => 1, false => 2 };");
+    takes("let any: dynamic = 1; let n = match any { a => 1, 2 => 2, null => 3, _ => 4 };");
+}
+
+#[test]
+fn a_loop_over_a_map_names_its_key_without_brackets() {
+    refuses(
+        "let m: map<text, int> = { \"a\": 1 }; for (key, item) in m { }",
+        "(key, item)",
+        "each item is one int. Without brackets, `for a, b in …`, the first one is the key.",
+    );
+    refuses("let xs = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first one is the place.");
+}
