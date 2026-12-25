@@ -1240,8 +1240,8 @@ impl<'r, 's> Fits<'r, 's> {
                     let mut all = None;
                     for &entry in &self.node(body).children {
                         let ty = match self.node(entry).kind {
-                            N::Property if self.node(entry).children.len() == 1 => {
-                                self.fitted(self.node(entry).children[0], item)
+                            N::Property if let Some(&value) = self.node(entry).children.last() => {
+                                self.fitted(value, item)
                             }
                             _ => {
                                 self.visit(entry);
@@ -1280,7 +1280,8 @@ impl<'r, 's> Fits<'r, 's> {
                 .filter(|(field, _)| self.kind(*field) == N::Field);
             let want = field.map_or(Any, |&(field, _)| self.written(field).unwrap_or(Any));
             let want = Self::with(&want, given);
-            match (node.kind, node.children.first()) {
+            // The name is in front of the value.
+            match (node.kind, node.children.last()) {
                 (N::Property, Some(&value)) => self.fits(value, &want),
                 _ => self.all(&node.children),
             }
@@ -1316,7 +1317,7 @@ impl<'r, 's> Fits<'r, 's> {
             let field = members
                 .get(self.text(node.name))
                 .map(|&(field, _)| self.written(field).unwrap_or(Any));
-            match (node.kind, node.children.first(), field) {
+            match (node.kind, node.children.last(), field) {
                 (N::Property, Some(&value), Some(field)) => {
                     self.argument(value, &field, &own, &mut given)
                 }
@@ -1718,7 +1719,11 @@ impl<'r, 's> Fits<'r, 's> {
                     _ => BOOL,
                 }
             }
-            (List(_), "push" | "map" | "filter" | "sort_by" | "find" | "any" | "all", _) => {
+            (List(item), "remove", &[at]) => {
+                self.fits(at, &INT);
+                (**item).clone()
+            }
+            (List(_), "push" | "remove" | "map" | "filter" | "sort_by" | "find" | "any" | "all", _) => {
                 self.count_given(id, name, 1, 1);
                 self.arguments(given);
                 Any

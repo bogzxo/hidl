@@ -1222,7 +1222,8 @@ impl Body<'_, '_, '_> {
             {
                 let call = &ast.nodes[next];
                 if call.children.len() != 2 {
-                    return Err("list operation expects one argument");
+                    self.at(call.span);
+                    return Err("wrong argument count");
                 }
                 let arg = &ast.nodes[call.children[1]];
                 if arg.name.is_some() || arg.children.len() != 1 {

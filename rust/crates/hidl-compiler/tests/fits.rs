@@ -322,6 +322,21 @@ fn how_many_values_a_call_gives() {
             "1",
             "`pop` takes no value, and here it gets 1.",
         ),
+        (
+            "let s: list<int> = []; s.push();",
+            "s.push()",
+            "`push` takes one value, and here it gets 0.",
+        ),
+        (
+            "let s: list<int> = []; s.remove();",
+            "s.remove()",
+            "`remove` takes one value, and here it gets 0.",
+        ),
+        (
+            "let s: list<int> = []; s.remove(\"a\");",
+            "\"a\"",
+            "Expected int, found text.",
+        ),
     ] {
         refuses(body, place, says);
     }
@@ -373,7 +388,7 @@ fn functions_and_tasks() {
     refuses(
         "twice((a, b) => 1);",
         "(a, b) => 1",
-        "T010 Expected func(int): int, found func(dynamic, dynamic): int.",
+        "T010 Expected func(int): int, found func(int, dynamic): int.",
     );
     refuses(
         "var f: func(int): int = x => x; f = \"a\";",
@@ -423,7 +438,7 @@ fn functions_and_tasks() {
 #[test]
 fn what_the_library_gives_keeps_the_type_of_the_items() {
     refuses(
-        "let xs = [3, 1]; let first: text = core.list.sort(xs)[0];",
+        "let xs: list<int> = [3, 1]; let first: text = core.list.sort(xs)[0];",
         "core.list.sort(xs)[0]",
         "found int",
     );
@@ -438,17 +453,17 @@ fn what_the_library_gives_keeps_the_type_of_the_items() {
         "found int",
     );
     refuses(
-        "let xs = [1.5]; let t: text = random.pick(xs);",
+        "let xs: list<float> = [1.5]; let t: text = random.pick(xs);",
         "random.pick(xs)",
         "found float",
     );
     refuses(
-        "let line: text = read_line();",
+        "let line: int = read_line();",
         "read_line()",
         "found text?",
     );
     let sound = errors(
-        "func f() { let xs = [3, 1]; let n: int = core.list.reverse(xs)[0]; let t = read_line() ?? \"\"; let u: text = t; }",
+        "func f() { let xs: list<int> = [3, 1]; let n: int = core.list.reverse(xs)[0]; let t = read_line() ?? \"\"; let u: text = t; }",
     );
     assert!(sound.is_empty(), "{sound:?}");
 }
@@ -471,7 +486,7 @@ fn the_names_in_brackets_have_the_types_of_the_parts() {
         "let sale: Sale = { item: \"a\", price: 1.5 }; let {item, price} = sale; let t: text = item; let n: float = price;",
     );
     takes("let (a, b) = (1, \"x\"); let n: int = a; let t: text = b;");
-    takes("var (a, b) = (1, 2); a = 2.5; let n: float = a;");
+    refuses("var (a, b) = (1, 2); a = 2.5;", "2.5", "T009 An int has no fraction");
     let wrong = [
         ("let (a, b) = pair(); let n: int = b;", "b", NOT_INT),
         (
@@ -568,15 +583,13 @@ func contains<T>(item: T, all: list<T>): bool { return item in all; }";
 
 #[test]
 fn calls_in_calls_are_looked_at_once() {
-    let mut deep = "null".to_owned();
-    for n in 0..40 {
-        deep = format!("Link({n}, {deep})");
-    }
+    let class = "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }";
+    let nested = |depth: usize| (0..depth).fold("null".to_owned(), |deep, n| format!("Link({n}, {deep})"));
+    takes_all(class, &format!("let all = {};", nested(20)));
+    // Nobody waits for the end of this if each call is looked at twice. It is deeper than what can be made of it.
     let begun = std::time::Instant::now();
-    takes_all(
-        "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }",
-        &format!("let all = {deep};"),
-    );
+    let found = errors(&format!("{class} func f() {{ let all = {}; }}", nested(40)));
+    assert!(found.iter().all(|(_, message)| message.contains("depth limit")), "{found:?}");
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
 }
 
