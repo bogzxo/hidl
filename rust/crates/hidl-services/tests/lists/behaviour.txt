@@ -90,7 +90,6 @@ me.|
   body  [Struct]  CharacterBody2D
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
-  layer  [Field]  layer: layer
   name  [Field]  name: text
   pose  [Field]  pose: Pose
   rotation  [Field]  rotation: angle
@@ -148,7 +147,6 @@ nodes.Hat.|
   at  [Field]  at: vec2
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
-  layer  [Field]  layer: layer
   name  [Field]  name: text
   pose  [Field]  pose: Pose
   rotation  [Field]  rotation: angle

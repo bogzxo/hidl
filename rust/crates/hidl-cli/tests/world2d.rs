@@ -32,6 +32,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "Did you mean 'radius'"]),
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
+        ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
         ("} } component Hop { @range(240, 620) speed: int = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
     ] {
@@ -148,7 +149,7 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     for line in [
         "let jump = \"fire\"; this.seen = input.pressed(jump);",
         "let sign: text = me.name; for one in world.query(sign) { one.enabled = false; }",
-        "let front = 2; me.layer = front;",
+        "let front = 2; me.look.sorting_layer = front;",
         "let jump = true; this.seen = input.pressed(actions.jump);",
     ] {
         let (code, text) = check("own_fits", line);
@@ -157,11 +158,11 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     for (line, says) in [
         ("let jump = true; this.seen = input.pressed(jump);", "`actions.jump`"),
         ("let sign = 3; for one in world.query(sign) { one.enabled = false; }", "`tags.sign`"),
-        ("let front = 2.5; me.layer = front;", "`layers.front`"),
+        ("let front = 2.5; me.look.sorting_layer = front;", "`layers.front`"),
         ("let additive = true; me.look.blend_mode = additive;", "another name"),
         ("this.seen = input.pressed(jmup);", "Did you mean 'jump'"),
         ("me.look.blend_mode = aditive;", "Did you mean 'additive'"),
-        ("me.layer = frnt;", "Did you mean 'front'"),
+        ("me.look.sorting_layer = frnt;", "Did you mean 'front'"),
     ] {
         let (code, text) = check("own_does_not_fit", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
