@@ -270,10 +270,13 @@ pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known:
         let (span, name) = (field.name?, name_of(f, field));
         if known.contains(&name.as_str()) {
             return None;
+    // One that is there already can't be meant.
+    let there: Vec<_> = fields.clone().map(|field| name_of(f, field)).collect();
+    let free = known.iter().copied().filter(|known| !there.iter().any(|name| name == known));
         }
         let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
-        let hint = hidl_syntax::layouts::hint(&name, known.iter().copied());
-        let near = hidl_syntax::layouts::nearest(&name, known.iter().copied());
+        let hint = hidl_syntax::layouts::hint(&name, free.clone());
+        let near = hidl_syntax::layouts::nearest(&name, free.clone());
         let error = error(&f.path, span, UNKNOWN_FIELD, format!("{what} has no field '{name}'{hint}"));
         let path = block.map(str::to_owned).into_iter().chain([name]).collect();
         Some(UnknownField { path, near, error })

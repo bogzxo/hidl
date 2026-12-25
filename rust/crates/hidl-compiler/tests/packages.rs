@@ -76,6 +76,10 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
     assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
     assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
 
+    let twice = with("entry: A.main, entyr: A.other");
+    assert_eq!(read(&twice).unwrap_err(), said("entyr", "A project has no field 'entyr'"));
+    assert_eq!(unknown_fields(file("project.hor", &twice))[0].near, None);
+
     let several = with("workers: 4, tick_rate: 1.2.3, run: { history: 10s, debug: true, sped: 3 }, \"a b\": [1 + 2]");
     assert_eq!(read(&several).unwrap_err(), said("workers", "A project has no fields 'workers', 'tick_rate' and 'a b'"));
     let unknown = unknown_fields(file("project.hor", &several));
