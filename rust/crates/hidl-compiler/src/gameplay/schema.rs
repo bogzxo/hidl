@@ -166,6 +166,24 @@ const fn optional_of(name: &'static str, values: &'static [&'static str]) -> Par
     Param { name, ty: "choice", optional: true, values }
 }
 
+/// The ways a tween goes, as `horizon-tween` has them.
+const CURVES: &[&str] = &[
+    "linear", "in_sine", "out_sine", "in_out_sine", "in_quad", "out_quad", "in_out_quad", "in_cubic", "out_cubic",
+    "in_out_cubic", "in_quart", "out_quart", "in_out_quart", "in_quint", "out_quint", "in_out_quint", "in_expo", "out_expo",
+    "in_out_expo", "in_circ", "out_circ", "in_out_circ", "in_back", "out_back", "in_out_back", "in_elastic", "out_elastic",
+    "in_out_elastic", "in_bounce", "out_bounce", "in_out_bounce",
+];
+
+/// The compiler looks at its first argument itself, because it is a field and not what the field holds.
+const TWEEN: Member = method(
+    "tween",
+    &[param("field", "field"), param("to", "dynamic"), param("time", "duration"), optional_of("ease", CURVES)],
+    "Task<bool>",
+    "Moves a field to another value, as in `tween(me.at, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
+     the script goes on. `await` waits for it and gives `true` when it got there, or `false` when another tween took the \
+     field over.",
+);
+
 /// The buses of the sound, whose volume a player sets.
 const BUSES: &[&str] = &["music", "effects", "interface"];
 

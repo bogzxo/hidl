@@ -130,7 +130,7 @@ object of it.
 
 Functions of a file and of classes have only what they are given. `me` and
 `nodes` exist in behaviours alone. `spawn`, `destroy`, `change_scene`, `quit`,
-`play_sound`, `save` and `load` can be called everywhere.
+`play_sound`, `tween`, `save` and `load` can be called everywhere.
 
 `nodes.Ring` works if one entity below `me` has that name. If several have it,
 the error names the ways to them, such as `me.Hand.Ring`, and this is the way to
@@ -385,6 +385,42 @@ behaviour Guard(reach: f32 = 80) {
 
 `Strike2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
 `Hurtbox2D`.
+
+## Tweens
+
+**`tween(field, to: value, time: duration)`** moves a field to another value by
+itself. It begins at once, and the script goes on.
+
+```hor part=scripts/Door.hor
+namespace Rules;
+
+behaviour Door(height: f32 = 96) {
+    var is_open: bool = false;
+
+    on fixed_tick(dt) {
+        if this.is_open || !input.pressed(interact) { return; }
+        this.is_open = true;
+        this.open();
+    }
+
+    func open() {
+        await tween(me.at, to: me.at + vec2(0, this.height), time: 600ms, ease: out_back);
+        await all(tween(me.scale, to: vec2(1, 0), time: 1s), tween(me.rotation, to: 90deg, time: 1s));
+        destroy(me);
+    }
+}
+```
+
+- **What moves** is a field of an entity, of one of its components or of `this`. It
+  holds a number, a vector, an angle, a rotation, a time or a color, and `to` is
+  the same. A part of one, such as `me.at.x`, moves along with the whole.
+- **`ease`** says how it goes there. Without it that is `linear`. There are `in_`,
+  `out_` and `in_out_` with `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`,
+  `circ`, `back`, `elastic` and `bounce`.
+- **It is a task**, so `await`, `all`, `race` and `within` work with it. It gives
+  `true` when the field got there.
+- **A second tween of the same field** ends the first, which gives `false`. So does
+  one whose entity is gone.
 
 ## Drawing for yourself
 

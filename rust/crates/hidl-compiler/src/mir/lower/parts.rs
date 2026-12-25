@@ -22,7 +22,7 @@ fn place(name: &str) -> Option<usize> {
 }
 
 impl<'r> Body<'_, 'r, '_> {
-    fn written(&self, id: NodeId) -> &'r str {
+    pub(super) fn written(&self, id: NodeId) -> &'r str {
         self.file.ast.nodes[id]
             .span
             .text(self.file.source)
@@ -96,7 +96,7 @@ impl<'r> Body<'_, 'r, '_> {
     }
 
     /// The vector or whatever else stands at `of`, and what it is known to be.
-    fn whole(&mut self, of: NodeId) -> Result<(Value, Type)> {
+    pub(super) fn whole(&mut self, of: NodeId) -> Result<(Value, Type)> {
         let whole = self.expr(of, None)?;
         let ty = self.builder.ty(whole)?;
         let host = self.host_type(of).map(|ty| ty.trim_end_matches('?'));

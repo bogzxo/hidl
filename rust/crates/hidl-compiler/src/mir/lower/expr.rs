@@ -767,6 +767,7 @@ impl Body<'_, '_, '_> {
         match of_engine {
             Some("change_scene") => return self.change_scene(callee, c, s),
             Some("spawn") => return self.spawn(callee, c, s),
+            Some("tween") => return self.tween(callee, c, s),
             Some(name) if let Some(function) = self.engine().function(name) => {
                 return self.host_call(callee, c, function, s);
             }

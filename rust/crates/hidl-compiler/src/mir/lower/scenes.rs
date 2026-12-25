@@ -121,18 +121,18 @@ impl Body<'_, '_, '_> {
         self.call_engine(callee, &[prefab, at, values], s)
     }
 
-    fn said_name(&self, argument: NodeId) -> Option<&str> {
+    pub(super) fn said_name(&self, argument: NodeId) -> Option<&str> {
         let name = self.file.ast.nodes[argument].name?;
         name.text(self.file.source)
     }
 
-    fn value_of(&self, argument: NodeId) -> Result<NodeId> {
+    pub(super) fn value_of(&self, argument: NodeId) -> Result<NodeId> {
         let value = self.file.ast.nodes[argument].children.last();
         value.copied().ok_or("missing argument")
     }
 
     /// The name of a value that goes along, which stands there once. `example` is what one looks like.
-    fn new_name(
+    pub(super) fn new_name(
         &mut self,
         argument: NodeId,
         seen: &mut Vec<String>,
@@ -229,20 +229,22 @@ impl Body<'_, '_, '_> {
 
     /// Calls what the engine has for it.
     pub(super) fn call_engine(&mut self, callee: Value, given: &[Value], s: Span) -> Result<Value> {
-        let (op, result) = match self.builder.ty(callee)? {
+        let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if !self.cx.known.contains(&target) {
                     self.cx.compile(target)?;
                 }
                 self.at(s);
-                (Op::Call, self.cx.module.functions[target].result)
+                let function = &self.cx.module.functions[target];
+                (Op::Call, function.result, function.params.clone())
             }
-            _ => (Op::CallDyn, Type::Dynamic),
+            _ => (Op::CallDyn, Type::Dynamic, vec![]),
         };
-        let given: Vec<Value> = std::iter::once(callee)
-            .chain(given.iter().copied())
-            .collect();
-        self.emit(op, &given, result, s)
+        let mut args = vec![callee];
+        for (at, &value) in given.iter().enumerate() {
+            args.push(self.coerce(value, params.get(at).copied().unwrap_or(Type::Dynamic), s)?);
+        }
+        self.emit(op, &args, result, s)
     }
 
     /// The constructors of the behaviours that are written `for` this scene or prefab.

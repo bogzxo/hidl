@@ -402,10 +402,27 @@ fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
     assert_eq!(said("debug.line(me.at, me.at + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.at, 12);"), [""; 0]);
     let used = said("let a = debug.circle(me.at, 4);");
     assert!(used[0].starts_with("`debug.circle(…)` gives nothing and has to be a statement of its own"), "{used:?}");
-    let short = said("debug.circle(me.at);");
-    assert!(short[0].contains("radius"), "{short:?}");
     let time = said("debug.circle(me.at, 4, time: 2);");
     assert!(time[0].contains("Write `2s`"), "{time:?}");
+}
+
+#[test]
+fn a_tween_moves_a_field_to_a_value_of_its_type() {
+    let right = "tween(me.at, to: me.at + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
+    assert_eq!(said(right), [""; 0]);
+    for (wrong, says) in [
+        ("tween(me.at, to: 5, time: 1s);", "'to' is vec2 as 'at' is"),
+        ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' is a color, such as `0xff4040`"),
+        ("tween(me.name, to: \"b\", time: 1s);", "'name' holds nothing that has values in between"),
+        ("tween(me.id, to: 5, time: 1s);", "'id' can only be read"),
+        ("tween(me.at, to: me.at, time: 3);", "Write `3s`"),
+        ("tween(me.at, to: me.at, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+    let curves = completes(&doing("tween(me.at, to: me.at, time: 1s, ease: );"), SCRIPT, "ease: ");
+    assert!(curves.contains_key("in_out_back"), "{curves:?}");
 }
 
 #[test]

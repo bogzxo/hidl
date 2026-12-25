@@ -1226,6 +1226,9 @@ impl<'a> Checker<'a> {
             && (self.shadowed)(target.span.start).is_none()
         {
             self.arguments(id, function, &given);
+            if name == "tween" {
+                self.tween(&given);
+            }
             return Some(Ty::Value(function.ty.into()));
         }
         if name == "destroy" && given.is_empty() && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
@@ -1293,6 +1296,46 @@ impl<'a> Checker<'a> {
             _ => return None,
         };
         Some(Ty::Value(ty.into()))
+    }
+
+    /// The field that a tween moves has to be one with values in between, and `to` one of them.
+    fn tween(&mut self, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
+        let Some(&(field, None, _)) = given.first() else { return };
+        let node = &self.ast.nodes[field];
+        if node.kind != N::Member {
+            return;
+        }
+        // What is wrong with the name was said when the arguments were looked at.
+        let known = self.findings.len();
+        let found = self.member(field);
+        self.findings.truncate(known);
+        let Some(found) = found else { return };
+        let (name, span) = (text(self.ast, node.name).unwrap_or(""), node.name.unwrap_or(node.span));
+        if found.method.is_none() && !found.writable {
+            return self.mistake(span, "T010", format!("'{name}' can only be read."));
+        }
+        let ty = found.ty.as_ref().map_or("", Ty::name);
+        let between = ["number", "angle", "vec2", "vec3", "vec4", "quat", "color", "duration"];
+        if found.method.is_some() || family(ty).is_some_and(|family| !between.contains(&family)) {
+            let message = format!(
+                "'{name}' holds nothing that has values in between. A tween moves a number, a vector, an angle, a \
+                 rotation, a time or a color."
+            );
+            return self.mistake(span, "T010", message);
+        }
+        let to = given.iter().find(|(_, named, _)| *named == Some("to"));
+        if let Some((value, _, Some(to))) = to {
+            let (want, span) = (ty.trim_end_matches('?'), self.ast.nodes[*value].span);
+            if family(want) == Some("color") && family(to.name()) == Some("text") {
+                return self.mistake(span, "T010", "'to' is a color, such as `0xff4040`.".into());
+            }
+            let known = self.findings.len();
+            self.fits(want, to.name(), "to", span);
+            // A script in 2D hears of it here as well, because the tween would never begin.
+            if self.findings.len() == known && !fits(want, to.name()) {
+                self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+            }
+        }
     }
 
     fn arguments(&mut self, call: NodeId, method: &Member, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {

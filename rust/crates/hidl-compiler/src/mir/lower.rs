@@ -16,6 +16,7 @@ mod saves;
 mod scenes;
 mod spatial;
 mod structs;
+mod tweens;
 mod variants;
 
 use super::*;
