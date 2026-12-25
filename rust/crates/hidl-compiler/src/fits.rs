@@ -5,6 +5,7 @@
 //!
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
 //! that fits everywhere, as a `dynamic` does.
+use crate::room::with_room;
 use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
@@ -116,13 +117,15 @@ type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
 pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
-    let mut fits = Fits::new(res);
-    for file in 0..res.files.len() {
-        if res.part.as_ref().is_none_or(|part| part.file == file) {
-            fits.file(file);
+    with_room(res, || {
+        let mut fits = Fits::new(res);
+        for file in 0..res.files.len() {
+            if res.part.as_ref().is_none_or(|part| part.file == file) {
+                fits.file(file);
+            }
         }
-    }
-    fits.found
+        fits.found
+    })
 }
 
 fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {

@@ -21,6 +21,7 @@ mod variants;
 mod waiting;
 
 use super::*;
+use crate::room::with_room;
 use crate::{File, Resolution, Site, Slot};
 use hidl_syntax::{NodeId, NodeKind as N, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet};
@@ -505,6 +506,9 @@ pub(crate) fn lower_with_buttons(
     let mode = crate::bytecode::effective_typing_mode(res, None);
     Ok(lower_symbols(res, shapes, buttons, mode, false, false, None)?.0)
 }
+/// The module, what a debugger asks for, and names for a reload.
+type Lowered = (Module, Option<crate::bytecode::Symbols>, crate::bytecode::Names);
+
 /// Everything lowering has to say about the scripts, where [`lower_symbols`] says the first of it. After a mistake
 /// it goes on with the next statement. What only fails because something else did is left out.
 pub(crate) fn all_errors(
@@ -512,12 +516,14 @@ pub(crate) fn all_errors(
     shapes: &crate::shapes::Analysis,
     mode: crate::types::TypingMode,
 ) -> Vec<LowerError> {
-    let mut cx = Context::new(res, shapes, &[], mode, None);
-    cx.gathered = Some(vec![]);
-    if let Err(reason) = cx.build() {
-        cx.note(reason);
-    }
-    cx.gathered.unwrap_or_default()
+    with_room(res, || {
+        let mut cx = Context::new(res, shapes, &[], mode, None);
+        cx.gathered = Some(vec![]);
+        if let Err(reason) = cx.build() {
+            cx.note(reason);
+        }
+        cx.gathered.unwrap_or_default()
+    })
 }
 pub(crate) fn lower_symbols(
     res: &Resolution<'_>,
@@ -527,14 +533,18 @@ pub(crate) fn lower_symbols(
     debug: bool,
     reload: bool,
     world: Option<&crate::gameplay::WorldSchema>,
-) -> std::result::Result<
-    (
-        Module,
-        Option<crate::bytecode::Symbols>,
-        crate::bytecode::Names,
-    ),
-    LowerError,
-> {
+) -> std::result::Result<Lowered, LowerError> {
+    with_room(res, || lower_all(res, shapes, buttons, mode, debug, reload, world))
+}
+fn lower_all(
+    res: &Resolution<'_>,
+    shapes: &crate::shapes::Analysis,
+    buttons: &[&str],
+    mode: crate::types::TypingMode,
+    debug: bool,
+    reload: bool,
+    world: Option<&crate::gameplay::WorldSchema>,
+) -> std::result::Result<Lowered, LowerError> {
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Resolution(e.site));
     }
@@ -802,22 +812,6 @@ impl Context<'_, '_> {
                 path: file.path.clone(),
                 text: file.source.into(),
             });
-            // C1 flattens long operator chains. Bound recursive lowering
-            // separately before entering any expression or nested function.
-            let mut depths = vec![];
-            for n in &ast.nodes {
-                let d = 1 + n
-                    .children
-                    .iter()
-                    .map(|&c| depths[c])
-                    .max()
-                    .unwrap_or(0usize);
-                if d > 48 {
-                    self.site.span = n.span;
-                    return Err("lowering depth limit");
-                }
-                depths.push(d);
-            }
         }
         for r in &self.res.references {
             if let Some(slot) = self.res.target(r) {

@@ -176,9 +176,16 @@ fn malformed_files_and_long_chains_terminate() {
             assert!(e.site.span.text(src).is_some());
         }
     }
-    let n = if cfg!(miri) { 10 } else { 20000 };
-    let out = clean(&format!("let x = 1; let y = x{};", ".z".repeat(n))).deferred;
-    assert_eq!(out.len(), n);
+    let out = clean(&format!("let x = 1; let y = x{};", ".z".repeat(200))).deferred;
+    assert_eq!(out.len(), 200);
+    // Whatever walks through the tree needs room on the stack for every part, so a longer one is told to be split.
+    let n = if cfg!(miri) { 300 } else { 20000 };
+    for link in [".z", " + x", "[0]", ".z()", " as int"] {
+        let source = format!("let x = 1; let y = x{};", link.repeat(n));
+        let errors = single(&source).errors;
+        let chains = errors.iter().filter(|e| e.code == "P003" && e.message.starts_with("This is a chain of more than 100 parts."));
+        assert_eq!(chains.count(), 1, "{link}");
+    }
 }
 
 #[test]

@@ -604,10 +604,9 @@ fn calls_in_calls_are_looked_at_once() {
     let class = "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }";
     let nested = |depth: usize| (0..depth).fold("null".to_owned(), |deep, n| format!("Link({n}, {deep})"));
     takes_all(class, &format!("let all = {};", nested(20)));
-    // Nobody waits for the end of this if each call is looked at twice. It is deeper than what can be made of it.
+    // Nobody waits for the end of this if each call is looked at twice.
     let begun = std::time::Instant::now();
-    let found = errors(&format!("{class} func f() {{ let all = {}; }}", nested(40)));
-    assert!(found.iter().all(|(_, message)| message.contains("depth limit")), "{found:?}");
+    takes_all(class, &format!("let all = {};", nested(40)));
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
 }
 

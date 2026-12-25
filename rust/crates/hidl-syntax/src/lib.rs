@@ -305,6 +305,8 @@ pub struct Ast {
     pub tokens: Vec<Token>,
     pub nodes: Vec<Node>,
     pub root: NodeId,
+    /// How many nodes are in each other at the deepest place.
+    pub deepest: u16,
     // Compact parses can still recover comments and literal spellings.
     source: std::sync::Arc<str>,
     clean: bool,
