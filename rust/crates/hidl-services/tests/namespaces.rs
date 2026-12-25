@@ -149,6 +149,8 @@ fn all_at_once(worker: Option<(&str, &str)>) {
     for &(path, text) in &files {
         analysis.set_file(path, text).unwrap();
     }
+    // Whoever has told of no asset yet hears of none that is missing.
+    analysis.set_asset_file("game/assets/other.wav", true).unwrap();
     let told = |analysis: &Analysis| {
         let told = files.iter().map(|&(path, _)| {
             let findings = analysis.findings_3d(path, true).unwrap();
