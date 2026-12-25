@@ -159,7 +159,7 @@ fn arithmetic_and_guards() {
             Type::F32,
             Type::F32,
             Type::F32,
-            Type::F64,
+            Type::F32,
             Type::F64,
             Type::Bool
         ]
