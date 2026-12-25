@@ -669,7 +669,10 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(*name));
-        let (message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        if let (None, Some(&object)) = (&suggestion, node.children.first()) {
+            message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
+        }
         let span = node.name.unwrap_or(node.span);
         let mut found = Site { file: self.file, span }.error("T010", message);
         found.suggestion = suggestion;
