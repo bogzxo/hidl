@@ -1,5 +1,5 @@
 // theme_showcase.hor — Standalone Horizon.UI Widget & Theme Showcase
-// Build: hidl build --release theme_showcase.hor -o theme_showcase.exe
+// Build: hidl build theme_showcase.hor -o theme_showcase.exe
 
 namespace Apps.ThemeShowcase;
 

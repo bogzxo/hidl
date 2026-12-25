@@ -148,7 +148,7 @@ folder you are in. Behind it stand the folders of the dependencies.
 and with 1 when it fails or can't be built. Texts of errors go to stderr.
 
 `hidl run` and `hidl debug` turn a script into machine code while it runs. That
-and `--vm`, which goes through it step by step, give the same results.
+and `--code interpreted`, which goes through it step by step, give the same results.
 
 **A test** is a function without parameters whose name begins with `test_` and
 that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
