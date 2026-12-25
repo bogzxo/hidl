@@ -97,6 +97,8 @@ impl Body<'_, '_, '_> {
             && let Some(own) = crate::library::beside(module, name)
         {
             message = format!("{what} has no member '{name}'. Write `{own}(…)`, with the {module} as its first value.");
+        } else if let (Type::Class(_), None, Some(&object)) = (receiver, &suggestion, n.children.first()) {
+            message.push_str(&crate::narrow::advice(&self.file.ast, object).unwrap_or_default());
         }
         self.cx.suggestion = suggestion;
         self.refuse(at, message)

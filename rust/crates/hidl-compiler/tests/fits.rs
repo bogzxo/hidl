@@ -651,7 +651,8 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
         ("println(sales[0].prize);", "prize", "Did you mean 'price'?"),
         ("seen.fly();", "fly", "Seen has no member 'fly'. It has look and call."),
         ("println(seen.age);", "age", "Seen has no member 'age'"),
-        ("if (all[0] is Pug) println(all[0].hp);", "hp", "Dog has no member 'hp'"),
+        ("if (all[0] is Pug) println(all[0].hp);", "hp", "Write `let one = all[0];` before, and then ask `one is Pug`."),
+        ("if (animal is Pug || animal.name == \"b\") println(animal.hp);", "hp", "Ask for each in an `if` of its own."),
     ] {
         let found = check(body);
         let [(at, message)] = &found[..] else { panic!("{body}\n{found:?}") };

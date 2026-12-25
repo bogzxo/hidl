@@ -414,6 +414,33 @@ fn a_document_names_a_file_by_its_path() {
     assert_eq!(said("\"sprites/coin.png\"").len(), 1);
 }
 
+/// Hex publishes from a copy of the project that has its scripts, scenes, prefabs and layouts, and nothing else.
+#[test]
+fn a_copy_without_assets_misses_none_of_them() {
+    let sprite = |asset: &str| format!("prefab 2d\nentity Coin {{ Sprite2D sprite {{ asset: \"{asset}\" }} }}\n");
+    let map = |asset: &str| format!("prefab 2d\nentity Cave {{ Tilemap2D map {{ asset: \"{asset}\" }} }}\n");
+    let documents = [
+        ("assets/coin.png", sprite("assets/coin.png")),
+        ("assets/coin.sheet.hor", sprite("assets/coin.sheet.hor")),
+        ("assets/cave.tmx", map("assets/cave.tmx")),
+        ("assets/cave.tiles.hor", map("assets/cave.tiles.hor")),
+    ];
+    for (asset, document) in documents {
+        let said = |others: &[&str]| {
+            let mut app = project();
+            for other in others {
+                app.set_asset_file(other, true).unwrap();
+            }
+            app.set_file("prefabs/coin.prefab.hor", document.as_str()).unwrap();
+            let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+            found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(said(&[]), [""; 0], "{asset}");
+        assert_eq!(said(&["assets/other.png", asset]), [""; 0], "{asset}");
+        assert_eq!(said(&["assets/other.png"]).len(), 1, "{asset}");
+    }
+}
+
 #[test]
 fn a_path_that_is_put_together_is_not_published() {
     let warns = |head: &str, body: &str, keep: &str| {
