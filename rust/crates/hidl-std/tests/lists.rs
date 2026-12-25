@@ -269,6 +269,39 @@ func main(): int {
     assert_eq!(run(source), Ok(Value::Int(8)));
 }
 
+/// A `match` at the end is there for what it does if the function gives nothing, with no semicolon behind it.
+#[test]
+fn a_function_that_gives_nothing_can_end_with_a_match() {
+    let source = "union Node { one(value: int), many(items: list<Node>) }
+func write(node: Node, out: list<int>) {
+    match node {
+        one(value) => { out.push(value); },
+        many(items) => { for item in items { write(item, out); } },
+    }
+}
+func inner(n: int, out: list<int>) {
+    match n { 1 => { match n { 1 => { out.push(7); }, _ => { out.push(8); }, } }, _ => { return; }, }
+}
+func early(n: int, out: list<int>) { if n == 0 { return; } match n { 1 => { out.push(5); }, _ => out.push(6), } }
+class Shelf { public: func put(n: int, out: list<int>) { if n == 0 { return; } match n { 1 => { out.push(3); }, _ => { out.push(4); }, } } }
+func main(): int {
+    let out: list<int> = [];
+    write(Node.many([Node.one(1), Node.many([Node.one(2)])]), out);
+    let shelf = Shelf();
+    for n in 0..3 { inner(n, out); early(n, out); shelf.put(n, out); }
+    let last = (n: int) => { if n == 0 { return; } match n { 1 => { out.push(9); }, _ => { out.push(0); }, } };
+    last(0);
+    last(1);
+    var all = 0;
+    for one in out { all = all * 10 + one; }
+    all
+}
+";
+    assert_eq!(run(source), Ok(Value::Int(12_753_649)));
+    let wrong = "func half(n: int) { if n == 0 { return; } n / 2 } func main() { half(1); }";
+    assert!(run_mode(wrong, TypingMode::Checked).unwrap_err().contains("Expected nothing, found int"));
+}
+
 /// The arms of a `match` that stands for what it does may call something that gives nothing.
 #[test]
 fn an_arm_may_do_something_that_gives_nothing() {

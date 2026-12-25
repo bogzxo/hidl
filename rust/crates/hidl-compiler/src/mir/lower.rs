@@ -1599,17 +1599,21 @@ impl Body<'_, '_, '_> {
                 let value = self.arrived(value);
                 tail = self.go_on(value, id, around)?.flatten();
             } else if node.kind == N::Tail {
-                let ast = &self.file.ast;
-                if !result_context || self.result.is_none_or(|ty| ty == Type::Unit) && only_does(ast, node.children[0]) {
-                    self.unasked(node.children[0]);
+                let last = node.children[0];
+                let does = only_does(&self.file.ast, last);
+                // Nobody gets the value of a `match` at the end of a function that gives nothing.
+                let is_silent = self.cx.silent.contains(&self.id) || self.result == Some(Type::Unit) && does;
+                let is_result = result_context && !is_silent;
+                if !is_result || self.result.is_none() && does {
+                    self.unasked(last);
                 }
-                let value = match result_context {
-                    true => self.given_back(node.children[0]),
-                    false => self.expr(node.children[0], None),
+                let value = match is_result {
+                    true => self.given_back(last),
+                    false => self.expr(last, None),
                 };
                 let value = self.arrived(value);
                 let value = self.go_on(value, id, around)?.flatten();
-                if result_context {
+                if is_result {
                     tail = value;
                 }
             } else {
