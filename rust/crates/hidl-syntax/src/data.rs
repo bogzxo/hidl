@@ -80,8 +80,11 @@ impl Number<'_> {
 /// Whether the file is one with data, by how it looks. It may still have mistakes that [`read`] tells of.
 pub fn is_data(ast: &Ast) -> bool {
     let [only] = ast.nodes[ast.root].children[..] else { return false };
-    let block = |id: NodeId| ast.nodes[id].kind == N::Construction && ast.nodes[id].name.is_some();
-    ast.nodes[only].kind == N::Layout && ast.nodes[only].children.first().is_some_and(|&id| block(id))
+    let Some(&block) = ast.nodes[only].children.first() else { return false };
+    let kind = ast.nodes[block].children.first().map(|&id| &ast.nodes[id]);
+    // A part of a layout has a large letter, `Panel { }`, and may have a name.
+    let is_word = |of: &crate::Node| of.kind == N::Name && of.span.text(ast.source()).is_some_and(|text| text.starts_with(|c: char| c.is_lowercase()));
+    ast.nodes[only].kind == N::Layout && ast.nodes[block].kind == N::Construction && ast.nodes[block].name.is_none() && kind.is_some_and(is_word)
 }
 
 /// Reads a file with data. What is wrong with it is said as in a script, with its places.
@@ -127,8 +130,9 @@ impl<'a> Reader<'a> {
         let all: Vec<_> = self.tree.children(root).collect();
         let first = all.first().copied();
         let block = first.filter(|&id| self.tree.kind(id) == N::Layout).and_then(|id| self.tree.children(id).next());
-        let block = block.filter(|&id| self.tree.kind(id) == N::Construction);
-        let Some((block, name)) = block.and_then(|id| Some((id, self.tree.name_span(id)?))) else {
+        let block = block.filter(|&id| self.tree.kind(id) == N::Construction && self.tree.name_span(id).is_none());
+        let kind = |id| self.tree.children(id).next().filter(|&kind| self.tree.kind(kind) == N::Name);
+        let Some((block, name)) = block.and_then(|id| Some((id, self.tree.span(kind(id)?)))) else {
             self.wrong(first.map_or(Span::default(), |id| self.tree.span(id)), FORM);
             return None;
         };
