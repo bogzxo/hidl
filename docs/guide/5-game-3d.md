@@ -867,8 +867,10 @@ entity Lake {
 
 The water fills all of it, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
 told by `on_water`, and so is somebody who walks in, a platform that is moved into the water, and somebody limp, once
-for the whole body. From one lake into the next it is told twice, first that the one is over. `water3d.at(place)` gives
-the water at a place, or `null`:
+for the whole body. From one lake into the next it is told twice, first that the one is over. What lies in the water
+when the scene begins, or is spawned there, is told once at the start, with a `speed` of about 0 in still water. If the
+water itself leaves the game, `began` is `false` and `touch.entity` is `null`. `water3d.at(place)` gives the water at a
+place, or `null`:
 
 ```hor part=scripts/Splash.hor
 namespace Lamps;
