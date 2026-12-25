@@ -690,11 +690,16 @@ impl<'r, 's> Fits<'r, 's> {
         if self.target(id).is_some_and(|place| self.kind(place) == N::Var) {
             return Any;
         }
-        let Some(asked @ Made(wide, _)) = asked else { return own };
-        // It is one of these already, and more is known about it.
-        let already = matches!(&own, Made(known, _)
-            if *known == wide || bases::chain(&self.res.files, *known).contains(&wide));
-        if already { own } else { asked }
+        match (&asked, &own) {
+            // It is one of these already, and more is known about it.
+            (Some(Made(wide, _)), Made(known, _))
+                if known == wide || bases::chain(&self.res.files, *known).contains(wide) =>
+            {
+                own
+            }
+            (Some(Made(..)), _) => asked.unwrap_or(Any),
+            _ => own,
+        }
     }
 
     // ---- statements ---------------------------------------------------------------
