@@ -294,6 +294,22 @@ fn comments_and_empty_lines_of_a_scene_stay() {
 }
 
 #[test]
+fn a_block_comment_on_its_own_line_stays_there() {
+    let kept = [
+        ("component", "component Door {\n    /* later */\n    speed: float = 1,\n    /* and this */\n    open: bool = false,\n}\n"),
+        ("entity", "scene Yard {\n    /* the only one */\n    entity Door {\n        /* later */\n        rotation: 90deg,\n\n        /* two\n           lines */\n        at: (0, 1),\n    },\n}\n"),
+        ("object", "let a = new {\n    /* one */\n    b: 1,\n    /* two */\n    c: 2,\n};\n"),
+        ("list", "let xs = [\n    /* first */\n    1,\n    /* second */\n    2,\n];\n"),
+        ("function", "/* above */\nfunc f() {\n    /* first */\n    g();\n    /* second */\n    h();\n    /* nothing more */\n}\n"),
+        // One in front of something on the same line belongs to it.
+        ("beside", "let xs = [\n    /* first */ 1,\n    2, /* behind */\n    3,\n];\n\nfunc f() {\n    /* now */ g();\n    let a = /* one */ 1;\n}\n"),
+    ];
+    for (id, source) in kept {
+        assert_eq!(check(id, source), source, "{id}");
+    }
+}
+
+#[test]
 fn a_statement_has_its_line_and_stays_in_one() {
     let pairs = "func f(xs: list<int>) {\n    for i, x in xs { print(i); }\n    for i, x in xs {\n        print(x);\n    }\n}\n";
     assert_eq!(check("pairs", pairs), pairs);
