@@ -125,7 +125,26 @@ impl Body<'_, '_, '_> {
             }
             None => return None,
         };
-        methods.find(|m| m.name == name && m.kind == MemberKind::Method)
+        // An animation and a sound both have a `play`, and what the call gives says which is meant.
+        let given = &call.children[1..];
+        let first = methods.clone().find(|m| m.name == name && m.kind == MemberKind::Method)?;
+        methods
+            .find(|m| m.name == name && m.kind == MemberKind::Method && self.can_take(m, given))
+            .or(Some(first))
+    }
+
+    /// Whether a call of `method` can look like this.
+    fn can_take(&self, method: &Member, given: &[NodeId]) -> bool {
+        let names: Vec<_> = given
+            .iter()
+            .map(|&arg| self.file.ast.nodes[arg].name.and_then(|span| span.text(self.file.source)))
+            .collect();
+        let known = |name: &&str| method.params.iter().any(|param| param.name == *name);
+        given.len() <= method.params.len()
+            && names.iter().flatten().all(known)
+            && method.params.iter().enumerate().all(|(at, param)| {
+                param.optional || names.get(at).is_some_and(|name| name.is_none()) || names.contains(&Some(param.name))
+            })
     }
 
     pub(super) fn engine(&self) -> &'static EngineSchema {
