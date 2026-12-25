@@ -201,7 +201,7 @@ impl Body<'_, '_, '_> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
             N::Name => self.is_pi(id),
-            N::Literal => self.file.ast.tokens_in(n.span)[0].kind == K::Real,
+            N::Literal => matches!(self.file.ast.tokens_in(n.span)[0].kind, K::Real | K::Decimal),
             N::Group | N::Unary => self.real(n.children[0]),
             _ => false,
         }
