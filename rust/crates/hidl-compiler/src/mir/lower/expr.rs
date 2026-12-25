@@ -46,6 +46,11 @@ impl Body<'_, '_, '_> {
             // `frozen` asks for a frozen value, so a mutable one is frozen here.
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
+            // A `duration` holds milliseconds, and nobody who gets the value later can tell what it was written in.
+            (Type::Measure(Unit::Seconds), Type::Dynamic) => {
+                let v = self.emit(Op::ConvertUnit, &[v], Type::Measure(Unit::Ms), s)?;
+                return self.emit(Op::Box, &[v], ty, s);
+            }
             (t, Type::Dynamic) if t.public() => Op::Box,
             (Type::Class(id), Type::Class(base)) if self.cx.module.is_a(id, base) => {
                 let boxed = self.emit(Op::Box, &[v], Type::Dynamic, s)?;
