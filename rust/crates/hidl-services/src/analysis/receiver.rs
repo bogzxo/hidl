@@ -849,6 +849,11 @@ impl<'a> Reader<'a> {
             },
             N::Interpolation => value("text"),
             N::Range => value("range"),
+            N::Tuple => {
+                let of = |&id: &NodeId| self.clone_expr(id).and_then(|ty| self.spell(ty));
+                let parts: Vec<_> = node.children.iter().map(|id| of(id).unwrap_or_else(|| "dynamic".into())).collect();
+                Some(Ty::Value(format!("({})", parts.join(", "))))
+            }
             N::Group | N::With | N::Try | N::Tail => self.expr(first?),
             N::Block => self.expr(*node.children.last()?),
             N::Construction => value(self.spelled(first?)),

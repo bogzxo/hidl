@@ -244,6 +244,10 @@ pub(super) fn extract(
                 && !ast.source()[..span.end].ends_with(['}', ';'])
             {
                 span.end = ast.source().len() + 1;
+            } else if n.kind == N::Lambda && !ast.source()[..span.end].ends_with('}') {
+                // `i => i|` and `i => |)`: the caret stands behind what is there so far.
+                let rest = &ast.source()[span.end..];
+                span.end += rest.len() - rest.trim_start().len() + 1;
             }
             span
         } else {
