@@ -48,6 +48,7 @@ impl Body<'_, '_, '_> {
     pub(super) fn call_library(
         &mut self,
         callee: Value,
+        path: &str,
         c: &[NodeId],
         of: &Signature,
         s: Span,
@@ -66,6 +67,9 @@ impl Body<'_, '_, '_> {
                 return Err("named or positioned argument");
             };
             let word = of.params.get(place).copied().unwrap_or("dynamic");
+            if word.starts_with("map") {
+                self.known_options(path, value)?;
+            }
             let value = match plain(word) {
                 Some(ty) => self.expr(value, Some(ty))?,
                 None => self.library_value(value, word)?,
@@ -81,6 +85,31 @@ impl Body<'_, '_, '_> {
             None if of.result == "number" => self.coerce(given, number, s),
             None => Ok(given),
         }
+    }
+
+    /// Refuses an option that the function doesn't have, if they are written out in the call.
+    fn known_options(&mut self, path: &str, id: NodeId) -> Result<()> {
+        let ast = &self.file.ast;
+        let Some(&(_, known)) = library::OPTIONS.iter().find(|(name, _)| *name == path) else {
+            return Ok(());
+        };
+        let Some(&body) = ast.nodes[id].children.first().filter(|_| ast.nodes[id].kind == N::Object) else {
+            return Ok(());
+        };
+        for &entry in &ast.nodes[body].children {
+            let entry = &ast.nodes[entry];
+            let Some(at) = entry.name.filter(|_| entry.kind == N::Property) else { continue };
+            let name = at.text(self.file.source).unwrap_or("").trim_matches('"');
+            if known.contains(&name) {
+                continue;
+            }
+            let names = || known.iter().copied();
+            self.cx.suggestion = crate::names::typo(name, names()).or_else(|| crate::names::longer(name, names()));
+            let (last, rest) = known.split_last().ok_or("wrong argument count")?;
+            let message = format!("`{path}` has no option `{name}`. It takes {} and {last}.", rest.join(", "));
+            return self.refuse(at, message);
+        }
+        Ok(())
     }
 
     /// A value for a parameter that may be left out, or of a type without a form here.

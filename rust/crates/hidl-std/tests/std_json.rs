@@ -28,7 +28,8 @@ func shape_json() => core.json.stringify(Move { name: "Jab", damage: 5 });
 func tagged() => core.json.encode(Move { name: "Jab", damage: 5 }, new { tagged: true });
 func instance() => core.json.stringify(Fighter());
 func variants() => core.json.stringify([Figure.blank, Figure.circle(2.5)]);
-func unknown_option() => core.json.encode(1, new { nope: true });
+// The check refuses it where it is written out in the call.
+func unknown_option() { let options: dynamic = new { nope: true }; return core.json.encode(1, options); }
 
 func write(path: text) => core.json.write_file(path, new { a: [1, 2], b: "c" }, true);
 func read(path: text) => core.json.stringify(core.json.read_file(path));
