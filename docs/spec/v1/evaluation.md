@@ -253,10 +253,33 @@ The functions for sines, roots and random numbers are in the
 
 **`await`** waits and lets everything else go on: for a time such as `await 2s`,
 for steps of a game such as `await 30fr`, or for a task. A function that waits
-needs no word for it. Whoever calls it waits with it, so two such functions
-don't run side by side. If something is behind `await` that is there already,
+needs no word for it. Whoever calls it waits with it. If something is behind `await` that is there already,
 nothing waits. Outside of a function nothing can wait, neither with `await` nor
 by calling a function that does. That is T010.
+
+**Side by side.** A call that stands directly in `race(…)`, in `all(…)` or
+before `within` is a task of its own:
+
+- `await race(a(), b())` gives the result of the first one that is through and
+  ends the others. `await all(a(), b())` gives all results as a tuple.
+- `await a() within 2s` ends `a()` and fails if it takes longer. `try … else`
+  takes another value then.
+- **All of them begin**, from left to right and each up to where it waits first.
+  If several are through at the same time, the leftmost wins, and one that is
+  through when its time ends was in time.
+- `wait(2s)` works there too, as in `race(ask(), wait(2s))`.
+- **What is ended stops at its `await`**, together with all it waits for, and
+  goes on no more. No statement is cut in two, but what it did before stays
+  done. If it said `this.is_busy = true` before the wait, nobody takes that back.
+- A mistake in one of them is the mistake of its task. It fails a `race` that it
+  ends first, an `all` or a limit, and is lost with one that has lost already.
+- In a game they belong to the entity that began them and go with it. Also if
+  one of them is through at once, what stands behind the `await` may go on only
+  in the next step.
+- **Only the call itself.** With `let t = a();` before, or `a() ?? 1`, the call
+  is an ordinary one, and nothing is left to be ended. The check refuses that,
+  and where it can't know what `t` is, it fails while running.
+- A `thread func` begins no plain function this way, only another `thread func`.
 
 **`thread func`** runs on another core. A call of one gives a `Task` at once.
 
@@ -268,12 +291,11 @@ by calling a function that does. That is T010.
   windows (`ui`), which are C003. What it prints comes with its result.
   `random` goes on from where the program is, so the same seed gives the same
   numbers here as well.
-- `await task` gives its result, as often as you ask. `await all(a, b)` gives all
-  results as a tuple, and `await race(a, b)` the first one.
-- `await task within 2s` fails if it takes longer.
-- **Only a task can be ended.** Whoever calls a plain function that waits waits
-  with it, so it can't stand behind `within`, `race` or `all`, and the check
-  refuses it there. A function may hand on a task that it was given or made.
+- `await task` gives its result, as often as you ask. `all`, `race` and `within`
+  take a task as they take a call. A function may hand on a task that it was
+  given or made.
+- It ends in the middle of its work if a race or a limit ends it, since nobody
+  sees what it does.
 - **`par map(list, f)`** works on several cores and gives the list of all results
   in their order. `f` uses only what it is given (C002).
 - A browser has no other cores for a game. There a task runs when the step of
@@ -287,14 +309,16 @@ thread func sum_to(n: int): int {
     sum
 }
 
-func tea(): text {
-    await 5ms;
+func tea(time: duration): text {
+    await time;
     "tea"
 }
 
 func main() {
-    println(await tea());
-    println(await all(sum_to(10), sum_to(100)));
+    println(await tea(5ms));
+    println(await all(tea(20ms), sum_to(10), sum_to(100)));
+    println(await race(wait(10s), tea(5ms)));
+    println(try await tea(10s) within 20ms else "no tea");
     println(await sum_to(4) within 10s);
 
     println(par map([1, 2, 3], n => n * n));
@@ -302,7 +326,9 @@ func main() {
 ```
 ```text
 tea
-(55, 5050)
+(tea, 55, 5050)
+tea
+no tea
 10
 [1, 4, 9]
 ```

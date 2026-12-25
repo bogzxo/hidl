@@ -832,6 +832,9 @@ pub enum Op {
     Freeze,
     /// Allocate a packed typed `Buffer<T>(len)` movable in `O(1)` by handle.
     BufferNew(BufferElem),
+    /// A call that stands directly in `race(…)`, `all(…)` or before `within`: a task of its own, which the host starts once
+    /// the function that made it waits. Its operands are those of a call.
+    Begin,
     /// Structured combinator `all(t1, t2, ...)`.
     TaskAll,
     /// Structured combinator `race(t1, t2, ...)` cancelling losing tasks.
@@ -912,6 +915,7 @@ impl Op {
             | Self::SpawnThreadDyn
             | Self::Freeze
             | Self::BufferNew(_)
+            | Self::Begin
             | Self::TaskAll
             | Self::TaskRace
             | Self::ParMap(_)

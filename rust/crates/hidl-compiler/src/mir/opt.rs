@@ -630,6 +630,7 @@ fn inline_small_functions(module: &mut Module, ctx: &ModuleCtx<'_>) -> bool {
                     | Op::TryYield
                     | Op::SpawnThread(_)
                     | Op::SpawnThreadDyn
+                    | Op::Begin
                     | Op::ParMap(_)
                     | Op::WaitWithin
                     | Op::NewCell(_)

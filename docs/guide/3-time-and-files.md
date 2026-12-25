@@ -24,6 +24,32 @@ Times have their unit behind them: `250ms`, `2s`, and `30fr` for thirty steps of
 a game. In a game a door can open, wait two seconds and close again in three
 lines, while everything else goes on.
 
+Whoever calls a function that waits, waits with it. For two at the same time
+there are `all`, which waits for each of them, and `race`, which takes the first
+one and ends the others. `within` ends one that takes too long:
+
+```hor run
+func boil(what: text, time: duration): text {
+    await time;
+    what
+}
+
+func main() {
+    println(await all(boil("tea", 20ms), boil("rice", 40ms)));
+    println(await race(boil("tea", 20ms), boil("rice", 10s)));
+    println(try await boil("rice", 10s) within 20ms else "still hard");
+}
+```
+```text
+(tea, rice)
+tea
+still hard
+```
+
+A function that is ended this way stops where it waits and does nothing more.
+What it did before stays done, so let it change what others see behind its last
+`await`, or let whoever began it put things right.
+
 ## Work beside the game
 
 A `thread func` runs on another core. You get its result with `await`.

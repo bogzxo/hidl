@@ -648,8 +648,7 @@ fn a_player_changes_the_keys() {
                  let all = input.buttons_of(jump); input.reset(jump);";
     assert_eq!(said(right), [""; 0]);
     for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.at, to: me.at, time: 5s))"] {
-        let limit = said(&format!("let button = {call};"));
-        assert!(limit.len() == 1 && limit[0].contains("`input.next_button()` gives none"), "{call} {limit:?}");
+        assert_eq!(said(&format!("let button = {call};")), [""; 0], "{call}");
     }
     assert_eq!(said("let done = await tween(me.at, to: me.at, time: 5s) within 2s;"), [""; 0]);
     let way = said("input.rebind(jump, \"K\", way: left);");

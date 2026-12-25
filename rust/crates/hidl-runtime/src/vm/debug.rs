@@ -84,7 +84,8 @@ impl Vm {
         self.debug_fuel = fuel;
         let program = self.program.clone();
         let initializing = self.is_initializer(self.frames[0].function);
-        let value = self.run(&program)?;
+        let ended = self.run(&program);
+        let value = self.concluded(ended)?;
         if initializing {
             self.initialized += 1;
             self.initialize()?;

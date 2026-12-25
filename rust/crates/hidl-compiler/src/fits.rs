@@ -1442,15 +1442,15 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 match (self.text(node.operator), of) {
                     ("!", _) => BOOL,
-                    ("await", Task(gives)) if c.len() == 1 => (*gives).clone(),
+                    ("await", Task(gives)) => (*gives).clone(),
                     // Without a task there is nothing to wait for, and nothing comes out.
                     ("await", Maybe(some)) if c.len() == 1 && matches!(*some, Task(_)) => match &*some {
                         Task(gives) if matches!(**gives, Maybe(_) | Any) => (**gives).clone(),
                         Task(gives) => Maybe(gives.clone()),
                         _ => Any,
                     },
-                    // Whoever calls a function that waits waits with it, and gets what it gives.
-                    ("await", gives) if c.len() == 1 && self.node(c[0]).kind == N::Call => gives,
+                    // Whoever calls a function that waits waits with it, and gets what it gives, with a limit as well.
+                    ("await", gives) if self.node(self.bare(c[0])).kind == N::Call => gives,
                     ("-" | "+", One(name)) if is_number(name) => One(name),
                     _ => Any,
                 }
@@ -2001,11 +2001,47 @@ impl<'r, 's> Fits<'r, 's> {
             return self.call_known(&callable, given, want);
         }
         if place.is_none() && self.node(callee).kind == N::Name {
+            if let name @ ("race" | "all") = self.spelled(callee) {
+                return self.together(name == "race", given);
+            }
             return self.call_library(id);
         }
         let (ty, is_left_out) = self.before(callee);
         let gives = self.call_value(&ty, given);
         self.or_null(id, gives, is_left_out)
+    }
+
+    /// `id` without the brackets around it.
+    fn bare(&self, mut id: NodeId) -> NodeId {
+        while self.node(id).kind == N::Group {
+            id = self.node(id).children[0];
+        }
+        id
+    }
+
+    /// The task that `race` or `all` gives. A call that stands in there is started as a task, so it counts with what it gives.
+    fn together(&mut self, is_race: bool, given: &[NodeId]) -> Ty {
+        let mut parts = vec![];
+        for &argument in given {
+            let &[value] = &self.node(argument).children[..] else {
+                self.arguments(&[argument]);
+                parts.push(Any);
+                continue;
+            };
+            let is_call = self.node(self.bare(value)).kind == N::Call;
+            parts.push(match self.expr(value, None) {
+                Task(gives) => (*gives).clone(),
+                gives if is_call => gives,
+                _ => Any,
+            });
+        }
+        Task(match is_race {
+            true => {
+                let first = parts.pop().unwrap_or(Any);
+                parts.into_iter().fold(first, |all, one| self.also(Some(all), one))
+            }
+            false => Tuple(parts),
+        }.into())
     }
 
     /// Says so if a call gives too many values, or not all that are needed.

@@ -123,6 +123,9 @@ impl Adapter {
     pub(super) fn boundary(&mut self, result: std::result::Result<V, Trap>) {
         // A suspension is not a boundary: the step is counted when the entry
         // resumes, so it does not depend on how long the wait took.
+        if self.was_beside(&result) {
+            return;
+        }
         if let Err(Trap::Suspended(handle)) = result
             && self.suspend_on(handle)
         {

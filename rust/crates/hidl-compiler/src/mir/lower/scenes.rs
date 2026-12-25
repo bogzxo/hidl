@@ -229,6 +229,7 @@ impl Body<'_, '_, '_> {
 
     /// Calls what the engine has for it.
     pub(super) fn call_engine(&mut self, callee: Value, given: &[Value], s: Span) -> Result<Value> {
+        let apart = self.takes_apart();
         let (op, result, params) = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 if !self.cx.known.contains(&target) {
@@ -243,6 +244,9 @@ impl Body<'_, '_, '_> {
         let mut args = vec![callee];
         for (at, &value) in given.iter().enumerate() {
             args.push(self.coerce(value, params.get(at).copied().unwrap_or(Type::Dynamic), s)?);
+        }
+        if apart {
+            return self.begin_task(&args, result, s);
         }
         self.emit(op, &args, result, s)
     }

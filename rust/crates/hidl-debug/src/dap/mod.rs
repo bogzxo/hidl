@@ -280,6 +280,8 @@ struct Adapter {
     /// The suspension the current entry is blocked on (`await`). It has no
     /// frames until [`Adapter::go`] can resume it.
     waiting: Option<Wait>,
+    /// The same while a call that was started beside it stands still.
+    beside: Option<Wait>,
     /// Lines `thread func` tasks ran, by (file, line): the largest count any
     /// run of the current entry reported.
     worker_lines: BTreeMap<(usize, usize), u64>,
@@ -343,6 +345,7 @@ impl Adapter {
             keep_alive: false,
             completed: None,
             waiting: None,
+            beside: None,
             worker_lines: BTreeMap::new(),
             worker_costs: BTreeMap::new(),
         }

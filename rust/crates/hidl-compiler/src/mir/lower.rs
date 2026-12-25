@@ -143,6 +143,8 @@ struct Context<'r, 's> {
     cells: BTreeMap<Slot, Cell>,
     known: BTreeSet<FnId>,
     inferring: BTreeSet<FnId>,
+    /// See [`Body::task`].
+    apart: waiting::Apart,
     class_cells: BTreeMap<FnId, Cell>,
     /// What gives an object of a class that builds on this one what it has from there.
     begins: BTreeMap<FnId, FnId>,
@@ -238,6 +240,7 @@ impl<'r, 's> Context<'r, 's> {
             cells: BTreeMap::new(),
             known: BTreeSet::new(),
             inferring: BTreeSet::new(),
+            apart: Default::default(),
             class_cells: BTreeMap::new(),
             begins: BTreeMap::new(),
             called: BTreeSet::new(),

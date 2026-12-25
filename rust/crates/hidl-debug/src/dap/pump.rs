@@ -277,6 +277,7 @@ impl Pump {
         vm.take_native(&mut a.target.vm);
         a.target.vm = vm;
         a.waiting = None;
+        a.beside = None;
         a.tick = Tick::Idle;
         a.stops.running = None;
         a.refs.clear();

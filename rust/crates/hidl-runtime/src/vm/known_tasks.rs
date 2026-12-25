@@ -19,6 +19,7 @@ const FEW: usize = 64;
 pub(super) struct SavedTasks {
     tasks: BTreeMap<TaskId, Arc<TaskRecord>>,
     waiters: Vec<(Handle<Coroutine>, TaskId)>,
+    pub(super) calls: apart::Calls,
 }
 
 impl SavedTasks {
@@ -156,13 +157,15 @@ impl Vm {
         self.concurrency.known.wanted.set(true);
         SavedTasks {
             tasks: self.concurrency.tasks.clone(),
-            waiters: self.concurrency.task_waiters.clone(),
+            waiters: self.concurrency.due.iter().chain(&self.concurrency.task_waiters).copied().collect(),
+            calls: self.concurrency.calls.clone(),
         }
     }
 
     pub(super) fn load_tasks(&mut self, saved: &SavedTasks) {
         self.concurrency.tasks = saved.tasks.clone();
         self.concurrency.task_waiters = saved.waiters.clone();
+        self.concurrency.calls = saved.calls.clone();
         for record in self.concurrency.tasks.values_mut() {
             if !record.delivered {
                 // The machine it comes from stops its own work with the old one.
@@ -219,7 +222,7 @@ impl Vm {
             return;
         }
         let mut named: std::collections::BTreeSet<TaskId> =
-            state.task_waiters.iter().map(|&(_, id)| id).collect();
+            state.due.iter().chain(&state.task_waiters).map(|&(_, id)| id).collect();
         for task in self.heap.tasks() {
             named.insert(task.id);
         }
@@ -233,6 +236,7 @@ impl Vm {
         state
             .tasks
             .retain(|id, task| !task.delivered || named.contains(id));
+        state.calls.forget(|id| state.tasks.contains_key(id));
         state.known.room = state.tasks.len() * 2;
     }
 }

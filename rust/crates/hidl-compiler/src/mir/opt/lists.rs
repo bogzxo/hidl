@@ -241,6 +241,7 @@ impl Facts {
             | Op::TryYield
             | Op::SpawnThread(_)
             | Op::SpawnThreadDyn
+            | Op::Begin
             | Op::TaskAll
             | Op::TaskRace => return Changes::UNKNOWN,
             _ => {}

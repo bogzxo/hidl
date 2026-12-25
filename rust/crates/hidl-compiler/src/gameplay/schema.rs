@@ -275,7 +275,8 @@ const REBINDING: [Member; 4] = [
         &[],
         "text?",
         "Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of \
-         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise.",
+         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise. With \
+         `try await input.next_button() within 5s else null` it waits no longer than that.",
     ),
     method(
         "rebind",

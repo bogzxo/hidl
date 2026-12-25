@@ -979,6 +979,7 @@ impl Vm {
             | Op::Binary(_)
             | Op::Put
             | Op::Call
+            | Op::Begin
             | Op::CallDyn => unreachable!(),
         })
     }
