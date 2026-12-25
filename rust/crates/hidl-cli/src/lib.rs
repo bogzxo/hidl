@@ -414,9 +414,9 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         .iter()
         .map(|(path, source)| Module { path, source })
         .collect();
+    let release = |res: &Resolution<'_>| execute::compile(res, false, hidl_compiler::Profile::Release, embedded.typing);
     let program = std::sync::Arc::new(if embedded.packages.is_empty() {
-        hidl_compiler::try_compile(&views, hidl_compiler::Profile::Release)
-            .map_err(|e| format!("embedded program compile error: {e:?}"))?
+        release(&resolve(&views))?
     } else {
         let modules: Vec<Vec<_>> = embedded
             .packages
@@ -439,7 +439,7 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         let names = schema::host_names(schema::is_3d(embedded.modules.iter().map(|(_, source)| source.as_str())));
         let res = resolve_packages_with_effects(&packages, names)
             .map_err(|e| format!("embedded program manifest error: {e:?}"))?;
-        execute::compile(&res, false, hidl_compiler::Profile::Release)?
+        release(&res)?
     });
     let entry = embedded_entry(&program, &embedded.entry_file, &embedded.entry_fn)?;
     let run = if embedded.interpreted { execute::interpret } else { execute::invoke };
@@ -672,7 +672,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.profile = hidl_compiler::Profile::Release;
             continue;
         }
-        if arg == "--strict" {
+        if matches!(mode, "check" | "build") && arg == "--strict" {
             flags.strict = true;
             flags.typing = Some(hidl_compiler::TypingMode::Strict);
             continue;
@@ -712,7 +712,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             };
             continue;
         }
-        if arg == "--typing" {
+        if matches!(mode, "check" | "build") && arg == "--typing" {
             flags.typing = Some(match args.next().as_deref().and_then(|s| s.to_str()) {
                 Some("loose") => hidl_compiler::TypingMode::Loose,
                 Some("checked") => hidl_compiler::TypingMode::Checked,
@@ -798,7 +798,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         if !res.errors.is_empty() {
             let mut all = res.errors.clone();
             if mode == "check" {
-                all.extend(hidl_compiler::types::all_errors(res, None));
+                all.extend(hidl_compiler::types::all_errors(res, Some(resolve_typing_config(res, root, &flags).0)));
             }
             if emit_diagnostics(res, &all, &flags, mode == "check")? {
                 return Ok(1);
@@ -1044,6 +1044,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         entry_fn,
                         target_name: target.name().to_owned(),
                         interpreted: flags.force_vm,
+                        typing: resolve_typing_config(res, root, &flags).0,
                         modules: Vec::new(),
                         packages: Vec::new(),
                         mir_text: Vec::new(),
@@ -1074,6 +1075,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         entry_fn,
                         target_name: target.name().to_owned(),
                         interpreted: flags.force_vm,
+                        typing: resolve_typing_config(res, root, &flags).0,
                         modules,
                         packages: res.project.as_ref().map_or_else(Vec::new, bundled_packages),
                         mir_text: text.as_bytes().to_vec(),
@@ -1274,10 +1276,10 @@ fn switch(arg: &std::ffi::OsStr, name: &str) -> Result<Option<bool>, String> {
         _ => Ok(None),
     }
 }
-/// What the player gets to know of the command line, behind `args`. It reads `project.hor` itself.
-fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
 const UNNAMED_PROGRAM: &str =
     "The program gets the name of the project, which has none. Write `name: \"Shop\",` in project.hor, or build it with `-o NAME`";
+/// What the player gets to know of the command line, behind `args`. It reads `project.hor` itself.
+fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
     if let Some(define) = flags.defines.first() {
         let (name, value) = define.split_once('=').unwrap_or((define, "true"));
         // A text has quotes there.
@@ -1452,7 +1454,6 @@ fn resolve_typing_config(
     flags: &project::Flags,
 ) -> (hidl_compiler::TypingMode, Vec<String>) {
     let mut allow_loose = Vec::new();
-    let mut project_mode = hidl_compiler::TypingMode::default();
     if res.project.is_some()
         && let Ok(source) = read(Path::new(root))
         && let Ok(recipe) = hidl_compiler::build::Recipe::read(Module {
@@ -1460,12 +1461,9 @@ fn resolve_typing_config(
             source: &source,
         })
     {
-        if let Some(mode) = hidl_compiler::TypingMode::parse(&recipe.typing) {
-            project_mode = mode;
-        }
         allow_loose = recipe.allow_loose;
     }
-    (flags.typing.unwrap_or(project_mode), allow_loose)
+    (flags.typing.unwrap_or_else(|| execute::typing_of(res, root)), allow_loose)
 }
 
 fn collect_project_diagnostics(

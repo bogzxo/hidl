@@ -318,6 +318,50 @@ fn an_option_for_a_game_is_told_as_the_project_writes_it() {
         assert!(said.contains(written), "{said}");
     }
 }
+/// The project that is started says how much its scripts say about their types, and all commands ask it. One that it uses
+/// has no say in it.
+#[test]
+fn a_dependency_has_no_say_in_the_typing() {
+    let folder = std::env::temp_dir().join(format!("hidl-typing-of-two-{}", std::process::id()));
+    let script = "namespace Tool;\nfunc main() {\n    let xs = [1, 2];\n    xs.push(0.5);\n    println(xs.length);\n}\n";
+    let write = |path: &str, text: &str| {
+        fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+        fs::write(folder.join(path), text).unwrap();
+    };
+    write("tool/a.hor", script);
+    write("lib/items.hor", "namespace Lib;\npublic let size = 2;\n");
+    let mut said = vec![];
+    for (own, other, is_right) in [("typing: loose,", "typing: checked,", true), ("", "typing: loose,", false)] {
+        write("tool/project.hor", &format!("project {{ name: \"tool\", namespace: Tool, version: 1.0.0, {own} entry: Tool.main, dependencies: {{ lib: 1.0.0 }} }}\n"));
+        write("lib/project.hor", &format!("project {{ name: \"lib\", namespace: Lib, version: 1.0.0, {other} }}\n"));
+        for how in [&["check"][..], &["run"], &["run", "--code", "interpreted"], &["build", "--emit-mir"]] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+            let done = command.args(how).args([folder.join("tool"), folder.join("lib")]).output().unwrap();
+            let text = String::from_utf8(done.stderr).unwrap() + &String::from_utf8(done.stdout).unwrap();
+            said.push((how, is_right, done.status.success(), text));
+        }
+    }
+    fs::remove_dir_all(&folder).unwrap();
+    for (how, is_right, went, text) in said {
+        assert!(went == is_right && (went || text.contains("T009")), "{how:?} {is_right} {text}");
+    }
+}
+/// A program is read again when it starts, and then with the typing that it was built with.
+#[test]
+fn a_program_keeps_its_typing() {
+    let folder = std::env::temp_dir().join(format!("hidl-typing-of-program-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("project.hor"), "project { name: \"tool\", namespace: Tool, version: 1.0.0, typing: loose, entry: Tool.main }\n").unwrap();
+    fs::write(folder.join("a.hor"), "namespace Tool;\nfunc main() {\n    let xs = [1, 2];\n    xs.push(0.5);\n    println(xs.length);\n}\n").unwrap();
+    let program = folder.join(format!("made{}", std::env::consts::EXE_SUFFIX));
+    // A program for looking into has its scripts in it.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+    let built = command.args(["build", "--debug", "-o"]).args([&program, &folder]).output().unwrap();
+    let ran = built.status.success().then(|| Command::new(&program).output().unwrap());
+    fs::remove_dir_all(&folder).unwrap();
+    let ran = ran.unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&built.stderr)));
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "3", "{}", String::from_utf8_lossy(&ran.stderr));
+}
 /// Only the program that is built from it is called after a project.
 #[test]
 fn a_project_without_a_name_is_checked_and_started() {
@@ -339,4 +383,11 @@ fn a_project_without_a_name_is_checked_and_started() {
     assert_eq!(ran, (Some(0), "here\n".to_owned()));
     assert!(built.0 == Some(1) && built.1.contains("which has none"), "{}", built.1);
     assert!(!game.1.contains("R001"), "{}", game.1);
+}
+#[test]
+fn a_run_asks_the_project_for_the_typing() {
+    for args in [&["run", "--strict", "main.hor"][..], &["run", "--typing", "loose", "main.hor"]] {
+        let (out, err) = cmd(ROOT, args, 1);
+        assert!((out + &err).contains(&format!("`hidl run` has no option '{}' here", args[1])));
+    }
 }

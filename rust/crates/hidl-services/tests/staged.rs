@@ -131,3 +131,21 @@ fn a_used_project_has_its_options_without_its_run() {
     assert_eq!(found(""), ["T010"]);
     assert_eq!(found(", dependencies: { lib: 1.0.0 }"), Vec::<&str>::new());
 }
+
+/// The editor goes by the project that uses the others, as `hidl check` does.
+#[test]
+fn a_used_project_has_no_say_in_the_typing() {
+    let found = |own: &str, other: &str| {
+        let mut analysis = Analysis::new();
+        analysis.set_package_roots(&["tool", "lib"]).unwrap();
+        let tool = format!("project {{ {own} dependencies: {{ lib: 1.0.0 }} }}");
+        analysis.set_file("tool/project.hor", tool).unwrap();
+        analysis.set_file("tool/a.hor", "namespace Tool;\nfunc f() { let xs = [1, 2]; xs.push(0.5); }".to_owned()).unwrap();
+        analysis.set_file("lib/project.hor", format!("project {{ name: \"lib\", namespace: Lib, version: 1.0.0, {other} }}")).unwrap();
+        analysis.set_file("lib/items.hor", "namespace Lib;\npublic let size = 2;".to_owned()).unwrap();
+        analysis.check_types();
+        analysis.type_mistakes("tool/a.hor").into_iter().map(|found| found.code).collect::<Vec<_>>()
+    };
+    assert_eq!(found("typing: loose,", "typing: checked,"), Vec::<&str>::new());
+    assert_eq!(found("", "typing: loose,"), ["T009"]);
+}

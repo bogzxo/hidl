@@ -3,6 +3,7 @@
 //! Layout at end of the runner executable:
 //! `[runner bytes][payload bytes][payload_len: u64 LE][magic: 8 bytes]`
 
+use hidl_compiler::TypingMode;
 use std::{
     env, fs,
     io::{Read, Seek, SeekFrom, Write},
@@ -30,6 +31,8 @@ pub struct Bundle {
     pub target_name: String,
     /// The scripts are read step by step, although there may be machine code.
     pub interpreted: bool,
+    /// How the scripts were checked, and so are again when they are read.
+    pub typing: TypingMode,
     pub modules: Vec<(String, String)>,
     /// Empty for a standalone script.
     pub packages: Vec<BundledPackage>,
@@ -111,6 +114,7 @@ impl Bundle {
         push_opt_str(&mut out, &self.entry_fn);
         push_str(&mut out, &self.target_name);
         out.push(self.interpreted.into());
+        out.push(self.typing as u8);
         out.extend_from_slice(&(self.modules.len() as u32).to_le_bytes());
         for (path, source) in &self.modules {
             push_str(&mut out, path);
@@ -151,6 +155,9 @@ impl Bundle {
         let target_name = read_str(&mut bytes)?;
         let (&how, rest) = bytes.split_first().ok_or("truncated bundle")?;
         let interpreted = how != 0;
+        let (&typing, rest) = rest.split_first().ok_or("truncated bundle")?;
+        let modes = [TypingMode::Loose, TypingMode::Checked, TypingMode::Strict];
+        let typing = modes.into_iter().find(|&mode| mode as u8 == typing).ok_or("corrupt bundle typing")?;
         bytes = rest;
         let mod_count = le_u32(bytes).ok_or("truncated bundle module count")? as usize;
         bytes = &bytes[4..];
@@ -219,6 +226,7 @@ impl Bundle {
             entry_fn,
             target_name,
             interpreted,
+            typing,
             modules,
             packages,
             mir_text,
@@ -349,6 +357,7 @@ mod tests {
             entry_fn: None,
             target_name: "windows-x64".into(),
             interpreted: false,
+            typing: TypingMode::Loose,
             modules: vec![("main.hor".into(), "func main(): int => 3;".into())],
             packages: vec![BundledPackage {
                 manifest_path: "project.hor".into(),
@@ -371,6 +380,7 @@ mod tests {
             entry_fn: Some("main".into()),
             target_name: "windows-x64".into(),
             interpreted: true,
+            typing: TypingMode::Strict,
             modules: vec![],
             packages: vec![],
             mir_text: vec![],
@@ -389,7 +399,7 @@ mod tests {
         // A forged module count must not allocate gigabytes.
         let mut forged = vec![0, 0];
         push_str(&mut forged, "t");
-        forged.push(0);
+        forged.extend([0, 1]);
         forged.extend_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(
             Bundle::decode(&forged),

@@ -498,14 +498,7 @@ pub(crate) fn effective_typing_mode(
     if let Some(mode) = override_mode {
         return mode;
     }
-    if let Some(project) = &res.project {
-        for manifest in project.manifests.values() {
-            if let Some(mode) = manifest.typing {
-                return mode;
-            }
-        }
-    }
-    crate::types::TypingMode::default()
+    res.project.as_ref().map(|project| crate::packages::typing_of(project.manifests.values())).unwrap_or_default()
 }
 fn compile_inner(
     res: &crate::Resolution<'_>,
