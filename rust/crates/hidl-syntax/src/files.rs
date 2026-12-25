@@ -17,7 +17,7 @@ pub fn is_left_out(folder: &str) -> bool {
 pub fn is_document(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
-    [".scene.hor", ".prefab.hor", ".layout.hor", ".sheet.hor"]
+    [".scene.hor", ".prefab.hor", ".layout.hor", ".sheet.hor", ".tiles.hor"]
         .iter()
         .any(|end| name.ends_with(end))
         || name == "settings.hor"
@@ -142,6 +142,7 @@ mod tests {
             "src/deep/Items.hor",
             "scenes/Main.scene.hor",
             "assets/hero.sheet.hor",
+            "maps/cave.tiles.hor",
             "assets/hero.png",
             "dist/windows/scripts/Hero.hor",
             "Target/debug/Gen.hor",

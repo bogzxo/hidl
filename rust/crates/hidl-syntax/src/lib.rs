@@ -1,4 +1,5 @@
 #![doc = include_str!("../../../../docs/agent/language/syntax.md")]
+pub mod data;
 #[doc = include_str!("../../../../docs/agent/language/format.md")]
 pub mod files;
 pub mod formatter;
@@ -8,6 +9,7 @@ pub use formatter::format;
 mod parser;
 mod tree;
 pub use lexer::{Document, EditError, RelexStats, lex};
+pub use parser::{is_name, is_reserved};
 pub use tree::{Tree, parse_document};
 
 /// Half-open byte offsets in the original source, including any BOM.
