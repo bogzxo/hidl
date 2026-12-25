@@ -109,7 +109,6 @@ an entity in 3d
   DirectionalLight3D  [Struct]  component
   FootPlacement3D  [Struct]  component
   Footsteps3D  [Struct]  component
-  GrassField3D  [Struct]  component
   Ground3D  [Struct]  component
   GroundLayer3D  [Struct]  component
   Joint3D  [Struct]  component
@@ -118,6 +117,8 @@ an entity in 3d
   NaniteMesh3D  [Struct]  component
   OmniLight3D  [Struct]  component
   ParticleEmitter3D  [Struct]  component
+  PlantField3D  [Struct]  component
+  PlantKind3D  [Struct]  component
   PrototypeBlock3D  [Struct]  component
   Ragdoll3D  [Struct]  component
   ReflectionProbe3D  [Struct]  component
