@@ -73,7 +73,8 @@ has 50 ms, because somebody waits for the key. After that Tab is an indent, and
 Hex says which extension was too slow. If such a function waits, the key is taken.
 
 `name`, `version` and `authors` are shown in the list of extensions, with
-`about` below them.
+`about` below them. Like that of every project, `name` begins with a letter or a
+number and has only a-z, A-Z, 0-9, blanks, `-` and `_`.
 
 ## Settings
 

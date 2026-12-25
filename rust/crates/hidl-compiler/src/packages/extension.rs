@@ -143,7 +143,8 @@ pub fn is_one(manifest: &str) -> bool {
     manifest.contains("extension") && {
         let ast = hidl_syntax::parse(manifest, Default::default()).ast;
         ast.nodes.iter().any(|n| {
-            n.kind == hidl_syntax::NodeKind::Property && n.name.and_then(|name| name.text(manifest)) == Some("extension")
+            let name = n.name.filter(|_| n.kind == hidl_syntax::NodeKind::Property).and_then(|name| name.text(manifest));
+            name.is_some_and(|name| hidl_syntax::spoken(name) == "extension")
         })
     }
 }
