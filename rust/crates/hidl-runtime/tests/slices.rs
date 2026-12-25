@@ -98,8 +98,11 @@ fn nothing_in_use_goes_while_everything_changes() {
                                     new
                                 }
                             };
-                            heap.push(model.lists[&to].0, moved).unwrap();
-                            model.lists.get_mut(&to).unwrap().1.push(id);
+                            // Anywhere in it, at its end too.
+                            let (list, there) = model.lists.get_mut(&to).unwrap();
+                            let at = random.below(there.len() + 1);
+                            heap.insert(*list, at + 1, moved).unwrap();
+                            there.insert(at, id);
                         }
                     }
                     7 => drop(roots.remove(&a)),

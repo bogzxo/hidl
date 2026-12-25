@@ -563,7 +563,7 @@ impl Heap {
         list.try_reserve(1)?;
         list.insert(index, value.clone());
         self.state.used = used;
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
