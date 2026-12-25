@@ -60,6 +60,9 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.index_of(value: text, needle: text)` | int | How many letters are before the other text, or -1 if it is not in there. |
 | `core.text.int(value: text)` | int | The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none. |
 | `core.text.float(value: text)` | float | The number written in the text, with or without a point. |
+| `core.text.fixed(value: float, decimals: int)` | text | The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `"2.50"`. |
+| `core.text.pad_end(value: text, width: int, fill: text?)` | text | The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns. |
+| `core.text.pad_start(value: text, width: int, fill: text?)` | text | The text with `fill` in front of it until it has `width` letters. `core.text.pad_start("7", 3, "0")` is `"007"`. |
 | `core.text.split(value: text, separator: text)` | list | The parts of the text between the separators. |
 | `core.text.join(items: list, separator: text)` | text | One text from the texts of a list, with the separator between them. |
 
@@ -72,6 +75,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.list.reverse(value: list)` | list | A new list with the items from the last to the first. |
 | `core.list.index_of(value: list, item: dynamic)` | int | The place of an item in the list, or -1 if it is not in there. |
 | `core.list.sort(value: list)` | list | A new list with the smallest first. It holds numbers alone or texts alone. |
+| `core.list.sum(value: list)` | dynamic | The numbers of the list added together, an int if all of them are. |
 
 ## map
 
@@ -420,8 +424,8 @@ These need no module either. What these give for a `number` has the type that ad
 | `min(a: number, b: number)` | number | The smaller of two numbers. |
 | `max(a: number, b: number)` | number | The larger of two numbers. |
 | `clamp(x: number, lo: number, hi: number)` | number | The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped. |
-| `lerp(a: number, b: number, t: number)` | number | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
-| `move_toward(current: number, target: number, delta: number)` | number | A step from `current` to `target` by at most `delta`, which stops exactly there. |
+| `lerp(a: number, b: number, t: number)` | number | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. `a` and `b` can be two vectors. |
+| `move_toward(current: number, target: number, delta: number)` | number | A step from `current` to `target` by at most `delta`, which stops exactly there. Two vectors move along the line between them. |
 | `floor(x: number)` | number | The next whole number down. |
 | `ceil(x: number)` | number | The next whole number up. |
 | `round(x: number)` | number | The nearest whole number. A half goes away from zero. |

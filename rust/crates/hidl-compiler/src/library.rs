@@ -8,6 +8,27 @@ use std::collections::{BTreeMap, BTreeSet};
 /// All functions without `core.`, one in each line, with what they take and give.
 pub const FUNCTIONS: &str = include_str!("library.txt");
 
+/// The functions without a module that calculate with any numbers, and how many.
+pub(crate) const MATH: [(&str, usize); 17] = [
+    ("abs", 1),
+    ("sin", 1),
+    ("cos", 1),
+    ("tan", 1),
+    ("asin", 1),
+    ("acos", 1),
+    ("atan", 1),
+    ("sqrt", 1),
+    ("floor", 1),
+    ("ceil", 1),
+    ("round", 1),
+    ("min", 2),
+    ("max", 2),
+    ("atan2", 2),
+    ("clamp", 3),
+    ("lerp", 3),
+    ("move_toward", 3),
+];
+
 fn names() -> impl Iterator<Item = &'static str> {
     FUNCTIONS.lines().filter_map(|line| Some(line.split_once('(')?.0))
 }

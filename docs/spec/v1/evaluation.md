@@ -180,6 +180,7 @@ is printed with its name alone.
   `f32` if `x` is one and a `float` for a `float`. Whole numbers stay whole in `abs`,
   `min`, `max` and `clamp`, and the others make a `float` of them. `atan2`, `asin`,
   `acos` and `atan` give an [angle](types.md#literals-that-depend-on-their-place).
+  `lerp` and `move_toward` also go from one vector to another of the same size.
 - **`pi`** is the number, and as good as one that is written out.
 
 ```hor run

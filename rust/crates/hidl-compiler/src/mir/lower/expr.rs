@@ -56,7 +56,7 @@ impl Body<'_, '_, '_> {
         self.emit(op, &[v], ty, s)
     }
     /// A vector of these numbers.
-    fn vector(&mut self, mut lanes: Args, ty: Type, s: Span) -> Result<Value> {
+    pub(super) fn vector(&mut self, mut lanes: Args, ty: Type, s: Span) -> Result<Value> {
         let (op, count, wrong) = match ty {
             Type::Vec2 => (Op::Vec2, 2, "a vec2 has two numbers"),
             Type::Vec3 => (Op::Vec3, 3, "a vec3 has three numbers"),
@@ -770,7 +770,7 @@ impl Body<'_, '_, '_> {
             return self.spawn(callee, c, s);
         }
         if let Some(Op::Effect(name)) = self.builder.op(callee)
-            && let Some(&(name, count)) = library::MATH.iter().find(|(known, _)| known == name)
+            && let Some(&(name, count)) = crate::library::MATH.iter().find(|(known, _)| known == name)
         {
             return self.call_math(callee, name, count, c, s);
         }
@@ -1234,7 +1234,7 @@ impl Body<'_, '_, '_> {
             }
             if matches!(self.builder.ty(v)?, Type::List(_))
                 && n.kind == N::Member
-                && let Some(method @ ("push" | "map" | "filter")) =
+                && let Some(method @ ("push" | "map" | "filter" | "find" | "any" | "all" | "sort_by")) =
                     n.name.and_then(|s| s.text(self.file.source))
                 && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                 && let Some(&next) = chain.peek()
@@ -1252,7 +1252,7 @@ impl Body<'_, '_, '_> {
                     return Err("expected list");
                 };
                 if method != "push" {
-                    v = self.transform(v, Some(el), arg.children[0], method == "filter", call.span)?;
+                    v = self.transform(v, Some(el), arg.children[0], method, call.span)?;
                     chain.next();
                     continue;
                 }
@@ -1266,7 +1266,7 @@ impl Body<'_, '_, '_> {
             // this program may have a function of that name.
             if self.builder.ty(v)? == Type::Dynamic
                 && n.kind == N::Member
-                && let Some(method @ ("map" | "filter")) =
+                && let Some(method @ ("map" | "filter" | "find" | "any" | "all" | "sort_by")) =
                     n.name.and_then(|s| s.text(self.file.source))
                 && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                 && let Some(&next) = chain.peek()
@@ -1277,7 +1277,7 @@ impl Body<'_, '_, '_> {
                 && (ast.nodes[given].kind == N::Lambda || self.names_item(given))
                 && !self.cx.named_function(method)
             {
-                v = self.transform(v, None, given, method == "filter", ast.nodes[next].span)?;
+                v = self.transform(v, None, given, method, ast.nodes[next].span)?;
                 chain.next();
                 continue;
             }

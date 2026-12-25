@@ -176,6 +176,7 @@ pub fn set_project_root(root: Option<std::path::PathBuf>) {
 const CORE: &[&[Export]] = &[
     math::FUNCTIONS,
     collections::FUNCTIONS,
+    collections::PADS,
     color::FUNCTIONS,
     data::FUNCTIONS,
     io::FUNCTIONS,

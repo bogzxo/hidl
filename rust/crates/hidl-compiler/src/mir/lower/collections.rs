@@ -198,9 +198,13 @@ impl Body<'_, '_, '_> {
         source: Value,
         el: Option<Element>,
         expr: NodeId,
-        filter: bool,
+        how: &str,
         s: Span,
     ) -> Result<Value> {
+        if how == "sort_by" {
+            return self.sort_by(source, el, expr, s);
+        }
+        let filter = how == "filter";
         let el_ty = el.map_or(Type::Dynamic, Element::ty);
         let node = &self.file.ast.nodes[expr];
         let callback = if node.kind == N::Lambda {
@@ -224,6 +228,39 @@ impl Body<'_, '_, '_> {
             && self.typed()
         {
             return self.typed_filter(source, el, expr, callback, s);
+        }
+        // `find`, `any` and `all` have an answer from the start, and end with the first item that gives another one.
+        let answer = match how {
+            "find" => Some(self.emit(Op::Null, &[], Type::Null, s)?),
+            "any" | "all" => Some(self.emit(Op::Bool(how == "all"), &[], Type::Bool, s)?),
+            _ => None,
+        };
+        let answer = match answer {
+            Some(first) if how == "find" => Some(self.coerce(first, Type::Dynamic, s)?),
+            answer => answer,
+        };
+        let found = match answer {
+            Some(first) => {
+                let found = self.builder.var(self.builder.ty(first)?);
+                self.builder.write(self.here()?, found, first)?;
+                Some(found)
+            }
+            None => None,
+        };
+        if let (Some(el), Some(found)) = (el, found)
+            && self.typed()
+        {
+            let items = self.emit(Op::ListCopy, &[source], Type::List(el), s)?;
+            self.counted(items, el, s, |this, _, item, head| {
+                let &(_, exit) = this.loops.last().ok_or("missing loop")?;
+                let test = this.applied(expr, callback, item, s)?;
+                this.settle(test, how, head, node.span)?;
+                let hit = this.here()?;
+                let value = this.settled(item, how, s)?;
+                this.builder.write(hit, found, value)?;
+                this.jump(exit, &[], s)
+            })?;
+            return self.builder.read(self.here()?, found);
         }
         let input = self.coerce(source, Type::Dynamic, s)?;
         let null = self.emit(Op::Null, &[], Type::Null, s)?;
@@ -261,6 +298,16 @@ impl Body<'_, '_, '_> {
             None => self.coerce(item, el_ty, s)?,
         };
         let transformed = self.applied(expr, callback, given, s)?;
+        if let Some(found) = found {
+            self.settle(transformed, how, head, node.span)?;
+            let hit = self.here()?;
+            let value = self.settled(item, how, s)?;
+            self.builder.write(hit, found, value)?;
+            self.jump(exit, &[], s)?;
+            self.builder.seal(head)?;
+            self.enter(exit)?;
+            return self.builder.read(exit, found);
+        }
         let mut result_type = el.map_or(Type::Dynamic, Type::List);
         let value = if filter {
             let keep = self.coerce(transformed, Type::Bool, node.span)?;
@@ -290,6 +337,42 @@ impl Body<'_, '_, '_> {
         self.builder.seal(head)?;
         self.enter(exit)?;
         self.coerce(out, result_type, s)
+    }
+
+    /// Goes on with the next item, or into a block where `find`, `any` or `all` has its answer.
+    fn settle(&mut self, test: Value, how: &str, head: Block, s: Span) -> Result<()> {
+        let test = self.coerce(test, Type::Bool, s)?;
+        let hit = self.builder.block();
+        match how {
+            "all" => self.branch(test, head, hit, s)?,
+            _ => self.branch(test, hit, head, s)?,
+        }
+        self.enter(hit)
+    }
+    /// The answer an item gives.
+    fn settled(&mut self, item: Value, how: &str, s: Span) -> Result<Value> {
+        match how {
+            "find" => self.coerce(item, Type::Dynamic, s),
+            _ => self.emit(Op::Bool(how == "any"), &[], Type::Bool, s),
+        }
+    }
+
+    /// `items.sort_by(item => item.price)`: the library sorts by what the function gives for each.
+    fn sort_by(
+        &mut self,
+        source: Value,
+        el: Option<Element>,
+        expr: NodeId,
+        s: Span,
+    ) -> Result<Value> {
+        let keys = self.transform(source, el, expr, "map", s)?;
+        let keys = self.coerce(keys, Type::Dynamic, s)?;
+        let list = self.coerce(source, Type::Dynamic, s)?;
+        let core = self.emit(Op::Core, &[], Type::Dynamic, s)?;
+        let of = self.emit(Op::Member("list".into()), &[core], Type::Dynamic, s)?;
+        let sorted = self.emit(Op::Member("$sorted".into()), &[of], Type::Dynamic, s)?;
+        let out = self.emit(Op::CallDyn, &[sorted, list, keys], Type::Dynamic, s)?;
+        self.coerce(out, el.map_or(Type::Dynamic, Type::List), s)
     }
 
     // Freeze entries before executing the body. Flatten [key,value,...] so

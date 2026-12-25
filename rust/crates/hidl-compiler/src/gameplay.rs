@@ -1219,7 +1219,14 @@ impl<'a> Checker<'a> {
             "asin" | "acos" | "atan" | "atan2" => "angle",
             "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" => "float",
             "move_toward" if first.as_deref() == Some("angle") => "angle",
-            "move_toward" => "float",
+            "lerp" | "move_toward" => {
+                let vector = first.filter(|ty| matches!(ty.as_str(), "vec2" | "vec3" | "vec4"));
+                return match (vector, name) {
+                    (Some(ty), _) => Some(Ty::Value(ty)),
+                    (None, "move_toward") => Some(Ty::Value("float".into())),
+                    _ => None,
+                };
+            }
             "slerp" | "nlerp" | "normalize" | "inverse" | "transpose" => {
                 return first.filter(|ty| spatial(ty)).map(Ty::Value);
             }

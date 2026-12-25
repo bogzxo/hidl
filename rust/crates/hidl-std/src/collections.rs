@@ -1,4 +1,5 @@
 use super::*;
+use crate::support::{arity, export_opt, float, limits, present};
 use std::cmp::Ordering;
 
 fn list<'a>(h: &'a Heap, a: &[V], i: usize) -> Result<&'a [V]> {
@@ -88,6 +89,49 @@ fn sort(h: &mut Heap, a: &[V]) -> Result<V> {
     }
     Ok(V::List(h.list_from(items)?))
 }
+/// The items of a list in the order of their `keys`, for `sort_by`. Those with the same key stay as they were.
+fn sorted(h: &mut Heap, a: &[V]) -> Result<V> {
+    let (items, keys) = (list(h, a, 0)?, list(h, a, 1)?);
+    if items.len() != keys.len() {
+        return Err(Error::Data("the list was changed while it was sorted"));
+    }
+    let fit = keys
+        .iter()
+        .all(|key| number(key).is_some_and(|n| !n.is_nan()))
+        || keys.iter().all(|key| matches!(key, V::Text(_)))
+        || keys.iter().all(|key| matches!(key, V::Bool(_)));
+    if !fit {
+        return Err(Error::Data(
+            "`sort_by` goes by numbers alone or by texts alone",
+        ));
+    }
+    let mut places: Vec<_> = (0..items.len()).collect();
+    places.sort_by(|&a, &b| match (&keys[a], &keys[b]) {
+        (V::Int(a), V::Int(b)) => a.cmp(b),
+        (V::Text(a), V::Text(b)) => a.as_str().cmp(b.as_str()),
+        (V::Bool(a), V::Bool(b)) => a.cmp(b),
+        (a, b) => number(a).partial_cmp(&number(b)).unwrap_or(Ordering::Equal),
+    });
+    let out = places.into_iter().map(|at| items[at].clone()).collect();
+    Ok(V::List(h.list_from(out)?))
+}
+/// The numbers of a list added together. It is an int if all of them are.
+fn sum(h: &mut Heap, a: &[V]) -> Result<V> {
+    let items = list(h, a, 0)?;
+    let mut whole = Some(0i64);
+    let mut all = 0.0;
+    for item in items {
+        all += number(item).ok_or(Error::Data("only numbers have a sum"))?;
+        whole = match (whole, item) {
+            (Some(sum), V::Int(n)) => Some(
+                sum.checked_add(*n)
+                    .ok_or(Error::Data("the sum is too large for an int"))?,
+            ),
+            _ => None,
+        };
+    }
+    Ok(whole.map_or(V::F64(all), V::Int))
+}
 fn keys_or_values(heap: &mut Heap, a: &[V], keys: bool) -> Result<V> {
     let fields = fields(heap, &a[0])?;
     if fields.iter().len() > ITEMS {
@@ -151,6 +195,52 @@ fn format(heap: &mut Heap, a: &[V]) -> Result<V> {
     }
     string(out)
 }
+/// The number with so many decimals, `2.50`. A half goes away from zero, as people round.
+fn fixed(_: &mut Heap, a: &[V]) -> Result<V> {
+    let value = float(a, 0)?;
+    let decimals = usize::try_from(int(a, 1)?).ok().filter(|n| *n <= 15);
+    let decimals = decimals.ok_or(Error::Data("a number has 0 to 15 decimals"))?;
+    let mut out = format!("{value:.decimals$}");
+    // `2.675` is a little less than that as a number. What its shortest form says counts.
+    let shown = value.to_string();
+    if let Some((_, digits)) = shown.split_once('.')
+        && digits.len() == decimals + 1
+        && digits.ends_with('5')
+    {
+        let up = format!("{shown}1").parse::<f64>().unwrap_or(value);
+        out = format!("{up:.decimals$}");
+    }
+    if value.is_finite() && out.starts_with('-') && !out.contains(|c: char| matches!(c, '1'..='9'))
+    {
+        out.remove(0);
+    }
+    string(out)
+}
+/// The text with so many letters at least, filled up in front or behind.
+fn pad(a: &[V], front: bool) -> Result<V> {
+    arity(a, 2, 3)?;
+    let value = text(a, 0)?;
+    let width = usize::try_from(int(a, 1)?).unwrap_or(0);
+    let fill = if present(a, 2) { text(a, 2)? } else { " " };
+    let mut letters = fill.chars();
+    let (Some(fill), None) = (letters.next(), letters.next()) else {
+        return Err(Error::Data("a text is filled up with one letter"));
+    };
+    let missing = width.saturating_sub(value.chars().count());
+    if missing.saturating_mul(fill.len_utf8()) > limits().text_bytes {
+        return Err(SIZE);
+    }
+    let more: String = std::iter::repeat_n(fill, missing).collect();
+    string(if front {
+        more + value
+    } else {
+        value.to_owned() + &more
+    })
+}
+pub(super) const PADS: &[Export] = &[
+    export_opt!("text.pad_end"(value: "text", width: "int", fill: "text?") -> "text" => |_, a| pad(a, false)),
+    export_opt!("text.pad_start"(value: "text", width: "int", fill: "text?") -> "text" => |_, a| pad(a, true)),
+];
 pub(super) const FUNCTIONS: &[Export] = exports! {
     "value.len"(value:"dynamic")->"int"=>|heap,a|{
         let n=match &a[0]{
@@ -202,7 +292,8 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let n:Option<f64>=value.parse().ok().filter(|_|digits);
         Ok(V::F64(n.ok_or(Error::Data("no number in this text"))?))
     },
-    "text.split"(value:"text",separator:"text")->"list"=>split,
+    "text.fixed"(value:"float",decimals:"int")->"text"=>fixed,
+    "text.split"(value:"text",separator:"text")->"list<text>"=>split,
     "text.join"(items:"list",separator:"text")->"text"=>join,
     "list.slice"(value:"list",start:"int",end:"int")->"list"=>|h,a|{
         let xs=list(h,a,0)?;
@@ -217,7 +308,9 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
     "list.reverse"(value:"list")->"list"=>|h,a|Ok(V::List(h.list_from(list(h,a,0)?.iter().rev().cloned().collect())?)),
     "list.index_of"(value:"list",item:"dynamic")->"int"=>|h,a|Ok(V::Int(place(h,a)?.map_or(-1,|at|at as i64))),
     "list.sort"(value:"list")->"list"=>sort,
-    "map.keys"(value:"map")->"list"=>|h,a|keys_or_values(h,a,true),
+    "list.$sorted"(value:"list",keys:"list")->"list"=>sorted,
+    "list.sum"(value:"list")->"dynamic"=>sum,
+    "map.keys"(value:"map")->"list<text>"=>|h,a|keys_or_values(h,a,true),
     "map.values"(value:"map")->"list"=>|h,a|keys_or_values(h,a,false),
     "map.with"(value:"map",key:"text",item:"dynamic")->"map"=>|h,a|update(h,a,true),
     "map.without"(value:"map",key:"text")->"map"=>|h,a|update(h,a,false),

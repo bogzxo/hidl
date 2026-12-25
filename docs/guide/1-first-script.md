@@ -207,18 +207,26 @@ Bob is 25
 ```
 
 Counting starts at 0, and `^1` counts from the end. `n => n > 5` is a function
-without a name. `in` asks whether something is in a list, and `core.list` can sort
-one, find the place of something in it and more:
+without a name. `in` asks whether something is in a list. `find`, `any`, `all`
+and `sort_by` take a function as `filter` does, and `core.list` has the rest:
 
 ```hor run
 func main() {
     let numbers = [3, 1, 2];
     println(core.list.sort(numbers));
+    println(core.list.sum(numbers));
     println(2 in numbers);
+    println(numbers.sort_by(n => -n));
+    println(numbers.find(n => n > 5) ?? 0);
+    println(numbers.any(n => n > 2));
 }
 ```
 ```text
 [1, 2, 3]
+6
+true
+[3, 2, 1]
+0
 true
 ```
 

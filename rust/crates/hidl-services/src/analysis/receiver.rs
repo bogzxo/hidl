@@ -110,6 +110,32 @@ const LIST: &[Builtin] = &[
         "A new list with the items the test is true for. `it` is the item.\n\n```hidl\nlet high = \
          scores.filter(it > 10);\n```",
     ),
+    method(
+        "find",
+        "(test)",
+        "T?",
+        "The first item the test is true for, or `null` if there is none.\n\n```hidl\nlet lamp = \
+         items.find(item => item.name == \"lamp\");\n```",
+    ),
+    method(
+        "any",
+        "(test)",
+        "bool",
+        "Whether the test is true for one of the items. It ends at the first of them.",
+    ),
+    method(
+        "all",
+        "(test)",
+        "bool",
+        "Whether the test is true for every item. An empty list has none for which it isn't.",
+    ),
+    method(
+        "sort_by",
+        "(key)",
+        "list<T>",
+        "A new list in the order of what the function gives for each item, the smallest first. `-item.price` turns it \
+         round for a number.\n\n```hidl\nlet cheap_first = items.sort_by(item => item.price);\n```",
+    ),
 ];
 const TEXT: &[Builtin] = &[
     field("length", "int", "How many characters the text has."),
@@ -223,13 +249,13 @@ const GLOBALS: &[Builtin] = &[
         "lerp",
         "(a: number, b: number, t: number)",
         "number",
-        "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
+        "The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. `a` and `b` can be two vectors.\n\n```hidl\nlet half = lerp(10.0, 20.0, 0.5);\n```",
     ),
     method(
         "move_toward",
         "(current: number, target: number, delta: number)",
         "number",
-        "A step from `current` to `target` by at most `delta`, which stops exactly there.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
+        "A step from `current` to `target` by at most `delta`, which stops exactly there. Two vectors move along the line between them.\n\n```hidl\nspeed = move_toward(speed, 0.0, friction * dt);\n```",
     ),
     method(
         "floor",
@@ -682,7 +708,7 @@ impl<'a> Reader<'a> {
                 && let Some(&callee) = children.first()
                 && callee != inside
                 && self.ast.nodes[callee].kind == N::Member
-                && matches!(self.name(callee), Some("map" | "filter"))
+                && matches!(self.name(callee), Some("map" | "filter" | "find" | "any" | "all" | "sort_by"))
             {
                 let list = *self.ast.nodes[callee].children.first()?;
                 let ty = self.expr(list).and_then(|ty| self.spell(ty))?;

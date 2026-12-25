@@ -20,7 +20,7 @@ impl Body<'_, '_, '_> {
             (swizzle, owned(letters))
         };
         let members: Vec<String> = match receiver {
-            Type::List(_) => owned(&["length", "len", "push", "pop", "remove", "map", "filter"]),
+            Type::List(_) => owned(&["length", "len", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"]),
             Type::Str | Type::Buffer(_) => owned(&["length", "len"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {

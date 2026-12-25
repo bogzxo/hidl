@@ -89,6 +89,22 @@ const TEXTS: &[(&str, &str)] = &[
         "How many letters are before the other text, or -1 if it is not in there.",
     ),
     (
+        "text.fixed",
+        "The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `\"2.50\"`.",
+    ),
+    (
+        "text.pad_end",
+        "The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns.",
+    ),
+    (
+        "text.pad_start",
+        "The text with `fill` in front of it until it has `width` letters. `core.text.pad_start(\"7\", 3, \"0\")` is `\"007\"`.",
+    ),
+    (
+        "list.sum",
+        "The numbers of the list added together, an int if all of them are.",
+    ),
+    (
         "text.split",
         "The parts of the text between the separators.",
     ),

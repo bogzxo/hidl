@@ -27,7 +27,9 @@ pub(super) fn without(value: &Value, name: &str) -> Reason {
         Value::List(_) => (
             "A list",
             "list",
-            &["length", "push", "pop", "remove", "map", "filter"],
+            &[
+                "length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by",
+            ],
         ),
         Value::Int(_) | Value::F32(_) | Value::F64(_) => ("A number", "", &[]),
         Value::Bool(_) => ("A bool", "", &[]),

@@ -44,6 +44,8 @@ mod membership;
 mod reading;
 #[path = "tiers/routes.rs"]
 mod routes;
+#[path = "tiers/seeking.rs"]
+mod seeking;
 #[path = "tiers/spatial.rs"]
 mod spatial;
 #[path = "tiers/static_members.rs"]

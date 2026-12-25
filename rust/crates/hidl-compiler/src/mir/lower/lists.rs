@@ -164,7 +164,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Run `body` for each index of `list`, which must not change meanwhile.
-    fn counted(
+    pub(super) fn counted(
         &mut self,
         list: Value,
         el: Element,

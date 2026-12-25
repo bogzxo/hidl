@@ -121,7 +121,9 @@ Ann 30 Bob 25 false
   makes one of a number, and `angle / 1deg` a number of one.
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
-  list itself has `push`, `pop`, `length`, `filter`, `map`, `xs[1..3]` and `xs[^1]`, and a text has `length`.
+  list itself has `push`, `pop`, `length`, `xs[1..3]`, `xs[^1]`, and with a function `filter`, `map`, `find` (or `null`),
+  `any`, `all` and `sort_by(item => item.price)`. A text has `length`.
+- `core.text.fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
 - Members of a class are private above `public:`. `static func make(): Hero` belongs to the class, `Hero.make()`.
 - `try core.text.int(typed) else 0` takes another value if something fails. While you look for a mistake, leave it out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
