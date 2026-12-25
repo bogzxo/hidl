@@ -136,7 +136,9 @@ Read it from the top:
 - `quit()` ends the game, as closing its window does.
 
 Press F5 and walk, or write `hidl run` in the folder of the game. Then change `420` to `600` **while the game runs** and save.
-The next jump is higher. You never have to start again for a change like that.
+The next jump is higher. You never have to start again for a change like that. With
+`hidl run` the terminal says `Reloaded scripts/PlayerController.hor`, or what is
+wrong in the script, and then the game goes on with the one it has.
 
 ## Coins
 

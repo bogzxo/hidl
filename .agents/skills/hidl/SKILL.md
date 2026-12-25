@@ -25,8 +25,9 @@ The first two are long tables. Search them for the name, `### `Camera2D`` for ex
 2. `hidl test .` runs all functions `test_…(): bool`, and `--only NAME` those with `NAME` in theirs. End one with
    `a == b`, then a failure shows both sides. Keep rules in functions that only take values, so that a test
    needs no game.
-3. `hidl run .` runs it. For a game `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a
-   script prints, and where one fails, stands on the terminal.
+3. `hidl run .` runs it, and a script of a game that is saved meanwhile is reloaded. For a game
+   `hidl run . -- --headless-ticks 600` runs ten seconds without a window. What a script prints, and where one
+   fails, stands on the terminal.
 4. `hidl fmt .` lays everything out, so don't care about that yourself.
 
 `typing: strict` in `project.hor` asks for a type everywhere and is best for something new. A single file needs no

@@ -729,6 +729,11 @@ When a script is saved, the running game has it from the next tick on.
 
 Scenes, prefabs, layouts and pictures are taken over in the same way.
 
+All this is so in Hex and under `hidl run`, with one difference. Hex changes the
+scene that is on the screen. Under `hidl run` a saved scene is shown when the game
+goes to it again, a prefab counts for what is spawned from then on, and
+`project.hor` from the next start.
+
 **Going back.** Hex keeps the last few seconds of a game. After going back all
 is as it was, in the world and in the scripts, with the functions that waited
 and the numbers by chance. With the same keys the same happens again.
@@ -741,8 +746,9 @@ has the code, the place and the reason.
 - In Hex all scripts stand still then. When the script is saved again, the tick
   that failed begins once more with the new one. With a debugger that doesn't
   stop at faults the game goes on like one that was given away.
-- A game that was given away leaves out this one call. It says so once for each
-  place in a script, and everything else goes on. A behaviour that fails while it
+- A game that was given away, or that `hidl run` started, leaves out this one call.
+  It says so once for each place in a script, and again after a reload, and
+  everything else goes on. A behaviour that fails while it
   is made is left out as a whole.
 
 ## The world in 3D

@@ -49,16 +49,17 @@ key takes it forwards again.
 If a function fails while you play in Hex, the console names the file, the line
 and the reason, and all scripts stand still so that you can look. The variables of
 that moment are there too, without a breakpoint. Put the mistake
-right, save, and the game goes on with the new script. A game that was given away
-doesn't stop: it leaves out the call that failed and does everything else.
+right, save, and the game goes on with the new script. A game that `hidl run`
+started doesn't stop, and neither does one that was given away: it leaves out the
+call that failed and does everything else.
 
 What happens to the values when you save:
 
 - Fields keep their values. A new one gets the value that stands in the script.
 - A function that waits in an `await` finishes the way it began, and the next
   call is the new one.
-- If the new text has a mistake, the game keeps the old script and Hex shows
-  the mistake.
+- If the new text has a mistake, the game keeps the old script. Hex shows the
+  mistake, and so does the terminal in which you wrote `hidl run`.
 
 `on reload(old) { ... }` runs after such a change, if you need to work something out
 again.

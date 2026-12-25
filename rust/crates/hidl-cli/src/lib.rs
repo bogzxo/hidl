@@ -814,7 +814,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 return Ok(1);
             }
         }
-        return play(&name, &folder, &told_to_player(&flags, inputs)?);
+        return play(&name, &folder, &with_saved_files(told_to_player(&flags, inputs)?));
     }
     flags.settle(&paths[0]);
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
@@ -1345,6 +1345,15 @@ fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<S
         args.extend(["--code".into(), code.name().into()]);
     }
     Ok(args)
+}
+/// A game that somebody plays takes the files that are saved while it runs. One without a window is over before that, and
+/// where an editor or a debugger looks into a game, that one saves the files.
+fn with_saved_files(mut args: Vec<String>) -> Vec<String> {
+    let others = ["--headless-ticks", "--bridge", "--dap", "--watch"];
+    if !args.iter().any(|arg| others.contains(&arg.as_str())) {
+        args.push("--watch".into());
+    }
+    args
 }
 /// Runs a game in the player, which has the input and output of this program. Gives what it ended with.
 fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {
@@ -1987,6 +1996,13 @@ fn diagnostics(res: &Resolution<'_>, errors: &[hidl_compiler::Diagnostic]) -> Re
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_game_that_is_played_takes_saved_files() {
+        let told = |args: &[&str]| super::with_saved_files(args.iter().map(|arg| arg.to_string()).collect()).join(" ");
+        assert_eq!(told(&["--scene", "scenes/Cave.scene.hor"]), "--scene scenes/Cave.scene.hor --watch");
+        assert_eq!(told(&["--headless-ticks", "600"]), "--headless-ticks 600");
+        assert_eq!(told(&["--headless-ticks", "600", "--watch"]), "--headless-ticks 600 --watch");
+    }
     #[test]
     fn guide_tracks_executed_sources() {
         let docs = include_str!("../../../../docs/agent/language/cli.md").replace("\r\n", "\n");
