@@ -149,11 +149,12 @@ impl<'r> Body<'_, 'r, '_> {
             N::Member if !self.cx.refs.contains_key(&(self.index, id)) => {
                 let of = node.children[0];
                 if self.written(of) != "this" && !self.is_base(of) {
+                    self.hold(of)?;
                     let object = self.expr(of, None)?;
                     let ty = self.builder.ty(object)?;
                     let is_value = ty.is_vec() || matches!(ty, Type::Tuple | Type::Product(_));
-                    // `pair.x.y = 1`: a variable with a value in it is looked at again when that is written.
-                    if !(is_value && self.target(of).is_ok()) {
+                    // `pair.x.y = 1`: a place with a value in it is looked at again when that is written.
+                    if !(is_value && (self.target(of).is_ok() || self.keeps_value(of))) {
                         self.held.insert(of, object);
                     }
                 }
@@ -267,13 +268,23 @@ impl<'r> Body<'_, 'r, '_> {
         self.binary(&op[..1], old, by, span)
     }
 
-    /// What `velocity.y = jump();` changes: with `=` the other parts are those
-    /// from after the call.
+    /// What `velocity.y = jump();` changes: the other parts are those from after
+    /// the call. With `+=` only the part itself is from before.
     fn after(&mut self, (of, whole): (NodeId, Value), rhs: NodeId) -> Result<Value> {
         match self.may_change(rhs) {
             true => Ok(self.whole(of)?.0),
             false => Ok(whole),
         }
+    }
+
+    /// One number of `whole`, which is a vector of the type `ty` or a value that has its names.
+    fn lane(&mut self, whole: Value, ty: Type, at: usize, span: Span) -> Result<Value> {
+        if self.builder.ty(whole)? == ty {
+            return self.emit(Op::VecLane(at as u8), &[whole], Type::F32, span);
+        }
+        let name = ["x", "y", "z", "w"][at];
+        let part = self.emit(Op::Member(name.into()), &[whole], Type::Dynamic, span)?;
+        self.emit(Op::CastNum, &[part], Type::F32, span)
     }
 
     fn vector_with(
@@ -285,36 +296,23 @@ impl<'r> Body<'_, 'r, '_> {
         op: &str,
         span: Span,
     ) -> Result<Value> {
-        let mut new = None;
-        if op == "=" {
-            new = Some(self.new_part(whole, Type::F32, rhs, op, span)?);
-            whole = self.after((of, whole), rhs)?;
+        let old = match op {
+            "=" => whole,
+            _ => self.lane(whole, ty, at, span)?,
+        };
+        let new = self.new_part(old, Type::F32, rhs, op, span)?;
+        let of_new = self.builder.ty(new)?;
+        if of_new != Type::Dynamic && !of_new.number() {
+            return self.not_a(Type::F32, of_new, self.file.ast.nodes[rhs].span);
         }
-        let typed = self.builder.ty(whole)? == ty;
+        whole = self.after((of, whole), rhs)?;
         let mut parts = Args::new();
-        for (index, name) in ["x", "y", "z", "w"]
-            .iter()
-            .take(ty.vec_lanes().map_or(0, usize::from))
-            .enumerate()
-        {
+        for index in 0..ty.vec_lanes().map_or(0, usize::from) {
             // What is set isn't read.
-            if let Some(new) = new.filter(|_| index == at) {
-                parts.push(new);
-                continue;
-            }
-            parts.push(if typed {
-                self.emit(Op::VecLane(index as u8), &[whole], Type::F32, span)?
-            } else {
-                let part = self.emit(Op::Member((*name).into()), &[whole], Type::Dynamic, span)?;
-                self.emit(Op::CastNum, &[part], Type::F32, span)?
+            parts.push(match index == at {
+                true => new,
+                false => self.lane(whole, ty, index, span)?,
             });
-        }
-        if new.is_none() {
-            parts[at] = self.new_part(parts[at], Type::F32, rhs, op, span)?;
-        }
-        let of = self.builder.ty(parts[at])?;
-        if of != Type::Dynamic && !of.number() {
-            return self.not_a(Type::F32, of, self.file.ast.nodes[rhs].span);
         }
         self.vector(parts, ty, span)
     }
@@ -340,10 +338,8 @@ impl<'r> Body<'_, 'r, '_> {
         let value = self.new_part(old, part, rhs, op, span)?;
         let value = self.coerce(value, part, self.file.ast.nodes[rhs].span)?;
         let value = self.coerce(value, Type::Dynamic, span)?;
-        if op == "=" {
-            whole = self.after((of, whole), rhs)?;
-            whole = self.coerce(whole, Type::Dynamic, span)?;
-        }
+        whole = self.after((of, whole), rhs)?;
+        whole = self.coerce(whole, Type::Dynamic, span)?;
         let made = self.with_part(whole, name, value, span)?;
         self.coerce(made, ty, span)
     }
@@ -382,8 +378,8 @@ impl<'r> Body<'_, 'r, '_> {
         let value = if op == "=" {
             self.handed(rhs)?
         } else {
-            let by = self.expr(rhs, Some(Type::Dynamic))?;
             let old = self.emit(Op::Member(name.into()), &[whole], Type::Dynamic, span)?;
+            let by = self.expr(rhs, Some(Type::Dynamic))?;
             let value = self.binary(&op[..1], old, by, span)?;
             self.coerce(value, Type::Dynamic, span)?
         };
@@ -392,10 +388,7 @@ impl<'r> Body<'_, 'r, '_> {
         let has = self.emit(Op::Has(name.into()), &[whole], Type::Bool, span)?;
         self.branch(has, object, other, span)?;
         self.enter(other)?;
-        let now = match op {
-            "=" => self.after((of, whole), rhs)?,
-            _ => whole,
-        };
+        let now = self.after((of, whole), rhs)?;
         let now = self.coerce(now, Type::Dynamic, span)?;
         let made = self.with_part(now, name, value, span)?;
         let none = self.emit(Op::IsNull, &[made], Type::Bool, span)?;

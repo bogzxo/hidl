@@ -116,9 +116,9 @@ up
   number there and put it where `v` stands, so nobody else who has the old one
   sees a change. That goes through several parts, `me.at.x += 1`, reads what stands
   in front once, and needs a place that can be set: a `let`, a parameter or the
-  result of a call is T010. With `=` the value on the right is worked out first,
-  so what `v.x = f()` changes in the other numbers of `v` stays. With `+=` and
-  its kind `v` is read first.
+  result of a call is T010. Only that number changes: what `f` does to the others
+  in `v.x = f()` and `v.x += f()` stays. As everywhere, `+=` reads `v.x` before
+  the right side.
 
 ```hor run
 struct Item { name: text }
