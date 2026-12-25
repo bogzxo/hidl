@@ -882,7 +882,27 @@ entity Lake {
 }
 ```
 
-The water fills all of it, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
+A river or a brook follows a line. Its `points` are seen from its entity, and it flows from the first to the last:
+
+```hor part=prefabs/brook.prefab.hor
+prefab 3d
+entity Brook {
+    at: (-20, 0.4, 6),
+    River3D water {
+        points: [(0, 0, 0), (12, -0.2, 3), (26, -0.5, -2)],
+        widths: [4, 2.5],
+        depth: 0.8,
+        speed: 1.5,
+        rise: 0.3,
+    },
+}
+```
+
+`widths` are metres at the points, one after the other, and `width` counts for the rest. Where it is narrow it flows
+faster. It takes along what floats, and after a long rain it stands up to `rise` metres higher. If its last point is at
+a lake, it flows into that. All that follows here holds for a lake and for a river.
+
+The water of a lake fills all of its box, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
 told by `on_water`, and so is somebody who walks in, a platform that is moved into the water, and somebody limp, once
 for the whole body. From one lake into the next it is told twice, first that the one is over. What lies in the water
 when the scene begins, or is spawned there, is told once at the start, with a `speed` of about 0 in still water. If the

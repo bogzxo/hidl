@@ -469,12 +469,13 @@ fn is_called(name: &str, new: &str) -> String {
 struct Field {
     ty: String,
     values: &'static [&'static str],
-    above_zero: bool,
+    /// Of a component of the engine.
+    member: Option<&'static schema::Member>,
 }
 
 impl Field {
     fn new(ty: impl Into<String>, values: &'static [&'static str]) -> Self {
-        Self { ty: ty.into(), values, above_zero: false }
+        Self { ty: ty.into(), values, member: None }
     }
 }
 
@@ -578,14 +579,45 @@ impl Checker<'_> {
         let [_, value] = self.ast.nodes[id].children[..] else { return };
         let known = self.findings.len();
         self.value(value, name, &field.ty, field.values);
-        if !field.above_zero || self.findings.len() > known {
-            return;
+        let Some(member) = field.member.filter(|_| self.findings.len() == known) else { return };
+        let ast = self.ast;
+        let is_list = field.ty.starts_with("list<");
+        let items = if is_list { ast.nodes[value].children.as_slice() } else { std::slice::from_ref(&value) };
+        if is_list && items.len() < member.least {
+            let message = format!("'{name}' needs {} items at least, and these are {}.", member.least, items.len());
+            return self.error(ast.nodes[value].span, "T010", message);
         }
-        let span = self.ast.nodes[value].span;
-        let number = span.text(self.ast.source()).and_then(|text| text.replace([' ', '_'], "").parse::<f64>().ok());
-        if number.is_some_and(|number| number <= 0.0) {
-            let message = format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.");
-            self.error(span, "T010", message);
+        for &item in items.iter().filter(|_| member.above_zero) {
+            let span = ast.nodes[item].span;
+            let number = span.text(ast.source()).and_then(|text| text.replace([' ', '_'], "").parse::<f64>().ok());
+            if number.is_some_and(|number| number <= 0.0) {
+                let message = match field.ty.ends_with('?') {
+                    true => format!("'{name}' has to be more than 0. Leave it out, and the engine works it out."),
+                    false if is_list => format!("Everything in '{name}' has to be more than 0."),
+                    false => format!("'{name}' has to be more than 0."),
+                };
+                self.error(span, "T010", message);
+            }
+        }
+    }
+
+    /// Two lists of a component go together, and the items of one that the other has nothing for are left over.
+    fn left_over(&mut self, fields: &[(NodeId, Segment)], component: &str) {
+        let Some(engine) = self.engine_component(component).filter(|_| !self.around.types.contains_key(component)) else { return };
+        let ast = self.ast;
+        let written = |name: &str| {
+            let (id, _) = fields.iter().find(|(_, key)| key.name == name)?;
+            let value = &ast.nodes[*ast.nodes[*id].children.last()?];
+            (value.kind == N::List).then_some(value)
+        };
+        for member in engine.members.iter().filter(|member| !member.belongs_to.is_empty()) {
+            let Some(list) = written(member.name) else { continue };
+            let default = || engine.members.iter().find(|other| other.name == member.belongs_to).map_or(0, |other| other.default_length());
+            let most = written(member.belongs_to).map_or_else(default, |other| other.children.len());
+            if let Some(&first) = list.children.get(most) {
+                let message = format!("'{}' has {} items and '{}' only {most}, so this one belongs to nothing.", member.name, list.children.len(), member.belongs_to);
+                self.error(ast.nodes[first].span, "T010", message);
+            }
         }
     }
 
@@ -628,11 +660,12 @@ impl Checker<'_> {
             }
             return;
         }
-        for (child, key) in fields {
-            if let Some(field) = self.field(&key, name) {
-                self.property(child, &key.name, field);
+        for (child, key) in &fields {
+            if let Some(field) = self.field(key, name) {
+                self.property(*child, &key.name, field);
             }
         }
+        self.left_over(&fields, name);
     }
 
     /// The field of a component called `key`, or a finding.
@@ -650,7 +683,7 @@ impl Checker<'_> {
             let members = self.engine_component(component)?.members;
             let fields = || members.iter().filter(|m| !m.default.is_empty());
             if let Some(field) = fields().find(|m| m.name == key.name) {
-                return Some(Field { above_zero: field.above_zero, ..Field::new(field.ty, field.values) });
+                return Some(Field { member: Some(field), ..Field::new(field.ty, field.values) });
             }
             if let Some(finding) = Finding::renamed(key.span, component, &key.name)
                 && fields().any(|m| Some(m.name) == finding.suggestion.as_deref())
@@ -741,6 +774,21 @@ impl Checker<'_> {
             {
                 return self.error(token.span, "T010", format!("{number} is too large, a number goes up to about 3.4e38."));
             }
+        }
+        if let Some(item) = ty.strip_prefix("list<").and_then(|ty| ty.strip_suffix('>')) {
+            if found != "a list" {
+                let such = match item {
+                    "vec3" => "points such as `[(0, 0, 0), (4, 0, 0)]`",
+                    "vec2" => "points such as `[(0, 0), (4, 0)]`",
+                    "float" | "int" => "numbers such as `[4, 2.5]`",
+                    _ => "values in `[ ]`",
+                };
+                return self.error(node.span, "T010", format!("'{name}' is a list of {such}, and this is {found}."));
+            }
+            for (at, &one) in node.children.iter().enumerate() {
+                self.value(one, &format!("{name}[{at}]"), item, values);
+            }
+            return;
         }
         let entries = node.children.len();
         let list = matches!(found, "a vector" | "a list");

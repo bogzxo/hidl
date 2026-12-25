@@ -500,15 +500,20 @@ fn key_row(&(name, default, doc): &Key) -> Offer {
     }
 }
 
-/// `(0, -980)` with a stop at each of its numbers.
+/// `(0, -980)` or `[(0, 0, 0), (4, 0, 0)]` with a stop at each of its numbers.
 fn numbers(value: &str) -> Option<Offer> {
-    let inside = value.strip_prefix('(')?.strip_suffix(')')?;
-    let stops: Vec<_> = inside
-        .split(',')
-        .enumerate()
-        .map(|(at, part)| format!("${{{}:{}}}", at + 1, part.trim()))
-        .collect();
-    Some(row(value, CompletionKind::Value, "", "").snippet(format!("({})", stops.join(", "))))
+    if !value.starts_with(['(', '[']) {
+        return None;
+    }
+    let (mut text, mut rest, mut stops) = (String::new(), value, 0);
+    while let Some(from) = rest.find(|c: char| c.is_ascii_digit() || c == '-') {
+        let number = &rest[from..];
+        let end = number.find([',', ')', ']']).unwrap_or(number.len());
+        stops += 1;
+        text.push_str(&format!("{}${{{stops}:{}}}", &rest[..from], &number[..end]));
+        rest = &number[end..];
+    }
+    (stops > 0).then(|| row(value, CompletionKind::Value, "", "").snippet(text + rest))
 }
 
 /// Something in brackets that is still open at the caret.
@@ -1278,6 +1283,8 @@ impl<'a> Desk<'a> {
                     "vec2" => "(0, 0)",
                     "vec3" => "(0, 0, 0)",
                     "vec4" => "(0, 0, 0, 0)",
+                    "list<vec3>" => "[(0, 0, 0), (4, 0, 0)]",
+                    "list<float>" => "[1]",
                     _ => return Vec::new(),
                 };
                 numbers(shape).into_iter().collect()
