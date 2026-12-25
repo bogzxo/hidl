@@ -57,6 +57,8 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
     let cases = [
         ("list<int>", "remove_at", "it_is.remove_at(0)", Some("remove")),
         ("list<int>", "remove_at", "it_is?.remove_at(0)", Some("remove")),
+        // Whatever the items are, a list has the members of a list.
+        ("list<dynamic>", "remove_at", "it_is.remove_at(1)", Some("remove")),
         ("list<text>", "add", "it_is.add(\"a\")", Some("push")),
         ("list<Door>", "lenght", "it_is.lenght", Some("length")),
         ("list<int>", "contains", "it_is.contains(1)", None),
@@ -98,7 +100,8 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
 #[test]
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
-        ("list<int>", "slices", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by and max_by."),
+        ("list<int>", "slices", "Write `core.list.slice(…)`, with the list as its first value."),
+        ("list<int>", "zzz", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by and max_by."),
         ("map<text, int>", "keys", "Write `core.map.keys(it_is)`."),
         ("map<text, int>", "is_empty", "Write `it_is.length == 0`."),
         ("map<text, int>", "size", "It is called 'length'."),
@@ -173,7 +176,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         ("Van", "it_is.load + it_is.speed; it_is.stop()"),
         // Any key may be in an object
         ("dynamic", "it_is.anything.remove_at(1)"),
-        ("list", "it_is.remove_at(1)"),
+        ("list", "it_is.remove(1); it_is.push(\"a\"); it_is[0].anything"),
         ("frozen list<int>", "it_is.anything"),
     ] {
         let body = format!("func test(it_is: {ty}) {{ {expression}; }}");
@@ -181,7 +184,7 @@ fn members_that_exist_and_values_not_fully_known_are_accepted() {
         assert!(found.is_empty(), "{body}\n{found:?}");
     }
     for body in [
-        "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.anything; }",
+        "func test() { let o = { a: 1 }; o.anything; let m = [1, \"a\"]; m.push(true); m[0].anything; }",
         "func test(o: dynamic) { let xs = o.items; xs.remove_at(0); xs?.first(); }",
     ] {
         let found = errors(body, TypingMode::Checked).1;
