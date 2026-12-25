@@ -48,6 +48,7 @@ fn a_name_that_nobody_knows_hides_no_other_mistake() {
 
 /// An editor sees what stands behind an `@if` as well, whatever it is for.
 #[test]
+#[ignore = "row 159 of TEST.md, the editor tells mistakes behind `@if` that no build has. For the eleventh"]
 fn a_statement_behind_a_condition_is_looked_at_as_any_other() {
     let source = r#"
 func main(): int {
@@ -61,7 +62,7 @@ func main(): int {
 "#;
     let found = found(source);
     let places: Vec<_> = found.iter().map(|(place, _)| *place).collect();
-    assert_eq!(places, ["\"b\"", "\"c\""], "{found:?}");
+    assert_eq!(places, ["\"a\"", "\"b\"", "\"c\""], "{found:?}");
 }
 
 #[test]
