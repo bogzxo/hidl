@@ -113,7 +113,9 @@ fn a_method_gives_back_what_it_says() {
     refuses(&with("count -= word();"), "count -= word();", "These two types don't go together");
     refuses(&with("name += whole();"), "name += whole();", "These two types don't go together");
     refuses(&with("if whole() { }"), "whole()", "Expected bool, found int.");
-    refuses(&with("let x = word() ?? \"c\";"), "word()", "`??` is for a value that can be `null`");
+    let instead = with("let x = word() ?? \"c\";");
+    let found = errors(&instead, TypingMode::Loose);
+    assert!(found[0].1.contains("`??` is for a value that can be `null`"), "{found:?}");
     refuses(&with("let x = word().size;"), "size", "text has no member 'size'.");
     for body in [
         "size = half(); size += half(); size *= half() * 2.0; size = jump() as f32;",
@@ -137,7 +139,10 @@ fn a_function_that_replaces_another_one_can_leave_out_what_it_gives_back() {
     refuses(&with("override func name() => 3;"), "3", "Expected text, found int.");
     refuses(&with("override func name() { return 3; }"), "3", "Expected text, found int.");
     refuses(&with("override func size() => \"big\";"), "\"big\"", "Expected f32, found text.");
-    refuses(&with("override area => 0.5;"), "0.5", "Expected int, found float.");
+    for mode in [TypingMode::Loose, TypingMode::Checked] {
+        let found = errors(&with("override area => 0.5;"), mode);
+        assert_eq!(found, [("0.5".into(), "T009 An int has no fraction: 0.5".into())]);
+    }
 }
 
 #[test]

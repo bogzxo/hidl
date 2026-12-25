@@ -669,7 +669,10 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(*name));
-        let (message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        if let (None, Some(&object)) = (&suggestion, node.children.first()) {
+            message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
+        }
         let span = node.name.unwrap_or(node.span);
         let mut found = Site { file: self.file, span }.error("T010", message);
         found.suggestion = suggestion;
@@ -1564,6 +1567,10 @@ impl<'r, 's> Fits<'r, 's> {
             return self.named(id);
         }
         let node = self.node(id);
+        // `Color.red` is a `Color`.
+        if let Some(of) = self.target(node.children[0]).filter(|&of| self.kind(of) == N::Enum) {
+            return Made(of, vec![]);
+        }
         let of = self.expr(node.children[0], None);
         let (of, maybe) = match of {
             Maybe(some) => ((*some).clone(), self.text(node.operator) == "?."),
@@ -1573,6 +1580,9 @@ impl<'r, 's> Fits<'r, 's> {
         let ty = match (&of, name) {
             (List(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
+            (Tuple(items), "x" | "y" | "z" | "w") => {
+                "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
+            }
             _ => match self.member(&of, name) {
                 Some((member, given)) => Self::with(&self.member_type(member), &given),
                 None => {
@@ -1995,8 +2005,12 @@ impl<'r, 's> Fits<'r, 's> {
         if path == "read_line" {
             return Maybe(TEXT.into());
         }
-        if !path.contains('.') {
-            return Any;
+        match path {
+            "vec2" => return One("vec2"),
+            "vec3" => return One("vec3"),
+            "vec4" => return One("vec4"),
+            _ if !path.contains('.') => return Any,
+            _ => {}
         }
         match (path, &first) {
             // A part of a list or its items in another order are what they were.
