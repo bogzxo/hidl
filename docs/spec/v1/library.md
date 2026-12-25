@@ -59,9 +59,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.int(value: text)` | int | The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none. |
 | `core.text.float(value: text)` | float | The number written in the text, with or without a point. |
 | `core.text.fixed(value: float, decimals: int)` | text | The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `"2.50"`. |
-| `core.text.pad_end(value: text, width: int, fill: text?)` | text | The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns. |
-| `core.text.pad_start(value: text, width: int, fill: text?)` | text | The text with `fill` in front of it until it has `width` letters. `core.text.pad_start("7", 3, "0")` is `"007"`. |
-| `core.text.split(value: text, separator: text)` | list | The parts of the text between the separators. |
+| `core.text.split(value: text, separator: text)` | list<text> | The parts of the text between the separators. |
 | `core.text.join(items: list, separator: text)` | text | One text from the texts of a list, with the separator between them. |
 
 ## list
@@ -79,10 +77,17 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `core.map.keys(value: map)` | list | The keys of the map as a list. |
+| `core.map.keys(value: map)` | list<text> | The keys of the map as a list. |
 | `core.map.values(value: map)` | list | The values of the map as a list. |
 | `core.map.with(value: map, key: text, item: dynamic)` | map | A copy of the map in which the key has this value. |
 | `core.map.without(value: map, key: text)` | map | A copy of the map that doesn't have the key. |
+
+## text
+
+| Call | Gives | What it does |
+| --- | --- | --- |
+| `core.text.pad_end(value: text, width: int, fill: text?)` | text | The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns. |
+| `core.text.pad_start(value: text, width: int, fill: text?)` | text | The text with `fill` in front of it until it has `width` letters. `core.text.pad_start("7", 3, "0")` is `"007"`. |
 
 ## color
 
@@ -108,6 +113,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | --- | --- | --- |
 | `print(value: dynamic)` | unit | Writes to the output, without going to the next line. |
 | `println(value: dynamic)` | unit | Writes a line to the output. |
+| `read_line()` | text? | Waits for a line somebody types into the terminal and gives it without its end, or `null` when no more comes. A game has no terminal, so there it is always `null`. |
 
 ## log
 
@@ -180,8 +186,8 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `csv.parse(source: text, options: map?)` | list | Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list. |
-| `csv.stringify(rows: list, options: map?)` | text | Encode a list of maps or lists as CSV text. |
+| `csv.parse(source: text, options: map?)` | list | Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list. Options: `headers`, `false` if the first row is data already, `delimiter`, and `trim` for spaces around the values. |
+| `csv.stringify(rows: list, options: map?)` | text | Encode a list of maps or lists as CSV text. Options: `headers`, `delimiter`, `trim`. |
 
 ## compress
 

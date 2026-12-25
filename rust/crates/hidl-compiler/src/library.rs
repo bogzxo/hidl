@@ -29,6 +29,18 @@ pub(crate) const MATH: [(&str, usize); 17] = [
     ("move_toward", 3),
 ];
 
+/// The names that stand in the braces of a call such as `csv.parse(source, { headers: false })`. The library refuses any
+/// other, so the check does too. A test of hidl-std tries those that need nothing outside of the program.
+pub const OPTIONS: [(&str, &[&str]); 7] = [
+    ("csv.parse", &["headers", "delimiter", "trim"]),
+    ("csv.stringify", &["headers", "delimiter", "trim"]),
+    ("json.encode", &["pretty", "bytes", "tagged"]),
+    ("process.run", &["cwd", "env", "stdin", "timeout_ms"]),
+    ("http.request", &["method", "url", "headers", "body", "json", "timeout_ms", "follow_redirects"]),
+    ("http.response", &["status", "headers", "content_type", "body", "bytes", "json"]),
+    ("http.server_cors", &["methods", "headers", "expose_headers", "max_age", "credentials"]),
+];
+
 fn names() -> impl Iterator<Item = &'static str> {
     FUNCTIONS.lines().filter_map(|line| Some(line.split_once('(')?.0))
 }

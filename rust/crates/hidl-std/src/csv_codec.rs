@@ -13,6 +13,7 @@ struct Dialect {
     trim: bool,
 }
 
+// Another name here has to go into `library::OPTIONS` of the compiler, or the check refuses it.
 fn dialect(h: &Heap, a: &[V], context: &str) -> Result<Dialect> {
     let mut out = Dialect {
         headers: true,
@@ -213,7 +214,7 @@ pub(crate) const GROUPS: &[Group] = &[(&[], PURE)];
 pub(crate) const DOCS: &[Doc] = &[
     (
         "csv.parse",
-        "Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list.",
+        "Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list. Options: `headers`, `false` if the first row is data already, `delimiter`, and `trim` for spaces around the values.",
     ),
-    ("csv.stringify", "Encode a list of maps or lists as CSV text."),
+    ("csv.stringify", "Encode a list of maps or lists as CSV text. Options: `headers`, `delimiter`, `trim`."),
 ];

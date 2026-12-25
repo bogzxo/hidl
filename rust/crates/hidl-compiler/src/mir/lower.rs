@@ -18,8 +18,10 @@ mod spatial;
 mod structs;
 mod tweens;
 mod variants;
+mod waiting;
 
 use super::*;
+use crate::room::with_room;
 use crate::{File, Resolution, Site, Slot};
 use hidl_syntax::{NodeId, NodeKind as N, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -166,6 +168,8 @@ struct Context<'r, 's> {
     present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// What the `is` of each file say about names.
     narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
+    /// See [`crate::fits::named_calls`], once somebody asked.
+    named_calls: std::cell::OnceCell<BTreeMap<(usize, NodeId), (usize, NodeId)>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -244,6 +248,7 @@ impl<'r, 's> Context<'r, 's> {
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
             narrowings: BTreeMap::new(),
+            named_calls: Default::default(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
             computed: BTreeMap::new(),
@@ -288,6 +293,18 @@ impl<'r, 's> Context<'r, 's> {
     /// Where a class is declared.
     pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
         self.class_places.get(class as usize).copied()
+    }
+
+    /// What a function says it gives back. One that replaces another and leaves it out gives back what that one does.
+    fn gives_back(&mut self, (index, function): crate::bases::Place, parent: Option<usize>) -> Result<Option<Type>> {
+        let files = &self.res.files;
+        let said = annotation(&mut self.module, self.shapes, &self.items, index, &files[index], function)?;
+        let class = parent.map(|parent| &self.res.frames[parent]).map(|frame| (frame.file, frame.owner));
+        let class = class.filter(|&(file, owner)| said.is_none() && files[file].ast.nodes[owner].kind == N::Class);
+        match class.and_then(|class| crate::bases::left_out(files, class, function)) {
+            Some((file, ty)) => written_type(&mut self.module, self.shapes, &self.items, file, &files[file], ty),
+            None => Ok(said),
+        }
     }
 
     /// The member of this name that a class declares, or the nearest one below it.
@@ -533,6 +550,9 @@ pub(crate) fn lower_with_buttons(
     let mode = crate::bytecode::effective_typing_mode(res, None);
     Ok(lower_symbols(res, shapes, buttons, mode, false, false, None)?.0)
 }
+/// The module, what a debugger asks for, and names for a reload.
+type Lowered = (Module, Option<crate::bytecode::Symbols>, crate::bytecode::Names);
+
 /// Everything lowering has to say about the scripts, where [`lower_symbols`] says the first of it. After a mistake
 /// it goes on with the next statement. What only fails because something else did is left out.
 pub(crate) fn all_errors(
@@ -540,12 +560,14 @@ pub(crate) fn all_errors(
     shapes: &crate::shapes::Analysis,
     mode: crate::types::TypingMode,
 ) -> Vec<LowerError> {
-    let mut cx = Context::new(res, shapes, &[], mode, None);
-    cx.gathered = Some(vec![]);
-    if let Err(reason) = cx.build() {
-        cx.note(reason);
-    }
-    cx.gathered.unwrap_or_default()
+    with_room(res, || {
+        let mut cx = Context::new(res, shapes, &[], mode, None);
+        cx.gathered = Some(vec![]);
+        if let Err(reason) = cx.build() {
+            cx.note(reason);
+        }
+        cx.gathered.unwrap_or_default()
+    })
 }
 pub(crate) fn lower_symbols(
     res: &Resolution<'_>,
@@ -555,14 +577,18 @@ pub(crate) fn lower_symbols(
     debug: bool,
     reload: bool,
     world: Option<&crate::gameplay::WorldSchema>,
-) -> std::result::Result<
-    (
-        Module,
-        Option<crate::bytecode::Symbols>,
-        crate::bytecode::Names,
-    ),
-    LowerError,
-> {
+) -> std::result::Result<Lowered, LowerError> {
+    with_room(res, || lower_all(res, shapes, buttons, mode, debug, reload, world))
+}
+fn lower_all(
+    res: &Resolution<'_>,
+    shapes: &crate::shapes::Analysis,
+    buttons: &[&str],
+    mode: crate::types::TypingMode,
+    debug: bool,
+    reload: bool,
+    world: Option<&crate::gameplay::WorldSchema>,
+) -> std::result::Result<Lowered, LowerError> {
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Resolution(e.site));
     }
@@ -651,137 +677,145 @@ fn annotation(
     id: NodeId,
 ) -> Result<Option<Type>> {
     let ast = &file.ast;
-    for &child in &ast.nodes[id].children {
-        let n = &ast.nodes[child];
-        if n.kind == N::Type {
-            if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
-                return Ok(Some(Type::Frozen));
-            }
-            if !shapes.shapes.is_empty()
-                && let Some(ty) = shapes.nominal(index, &crate::shapes::spelling(file, n.span))
-            {
-                return Ok(Some(ty));
-            }
-            let tokens = ast.tokens_in(n.span);
-            if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
-                && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
-            {
-                let fields = n
-                    .children
-                    .iter()
-                    .map(|&id| {
-                        let name = crate::shapes::spelling(file, ast.nodes[id].span);
-                        Element::parse(&name)
-                            .map(Element::ty)
-                            .or_else(|| shapes.nominal(index, &name))
-                            .ok_or("unsupported tuple field")
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                if fields.len() < 2 {
-                    return Err("wrong tuple length");
-                }
-                let index = module
-                    .products
-                    .iter()
-                    .position(|t| *t == fields)
-                    .unwrap_or_else(|| {
-                        module.products.push(fields);
-                        module.products.len() - 1
-                    });
-                return Ok(Some(Type::Product(
-                    index.try_into().map_err(|_| "too many tuple signatures")?,
-                )));
-            }
-            if tokens.len() != 1 {
-                // A trailing '>' may share its scanner token with the initializer '='.
-                let token = |i: usize| {
-                    let mut span = tokens.get(i)?.span;
-                    span.end = span.end.min(n.span.end);
-                    span.text(file.source)
-                };
-                if token(0) == Some("frozen") {
-                    return Ok(Some(Type::Frozen));
-                }
-                if token(0) == Some("Task") {
-                    return Ok(Some(Type::Task));
-                }
-                if tokens.len() == 4
-                    && token(0) == Some("Buffer")
-                    && token(1) == Some("<")
-                    && token(3) == Some(">")
-                    && let Some(kind) = token(2)
-                        .and_then(Element::parse)
-                        .filter(|e| e.to_buffer_elem().is_some())
-                {
-                    return Ok(Some(Type::Buffer(kind)));
-                }
-                if token(0) == Some("Buffer") {
-                    return Ok(Some(Type::Dynamic));
-                }
-                if tokens.len() == 4
-                    && token(0) == Some("list")
-                    && token(1) == Some("<")
-                    && token(3) == Some(">")
-                    && let Some(kind) = token(2).and_then(|name| {
-                        Element::parse(name).or_else(|| items.parse(index, name))
-                    })
-                {
-                    return Ok(Some(Type::List(kind)));
-                }
-                if tokens.len() == 6
-                    && token(0) == Some("map")
-                    && token(1) == Some("<")
-                    && token(2) == Some("text")
-                    && token(3) == Some(",")
-                    && token(5) == Some(">")
-                    && let Some(kind) = token(4).and_then(Element::parse)
-                {
-                    return Ok(Some(Type::Map(kind)));
-                }
-                // Of whatever else, `{}` is a map there and no object.
-                let end = tokens.len().checked_sub(1).and_then(token);
-                if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
-                    && end.is_some_and(|end| end.ends_with('>'))
-                {
-                    return Ok(Some(Type::Map(Element::Any)));
-                }
-                // An instance or a case may be null anyway, so the type says
-                // as much with the mark as without.
-                let nullable = tokens.len() == 2 && token(1) == Some("?");
-                if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| items.named(name).only()) {
-                    return Ok(Some(ty));
-                }
-                return Ok(Some(Type::Dynamic));
-            }
-            return Ok(Some(match tokens[0].span.text(file.source).unwrap() {
-                "int" => Type::Int,
-                "float" | "f64" | "number" => Type::F64,
-                "f32" => Type::F32,
-                "Vec2" | "vec2" => Type::Vec2,
-                "Vec3" | "vec3" => Type::Vec3,
-                "Vec4" | "vec4" => Type::Vec4,
-                "text" => Type::Str,
-                "bool" => Type::Bool,
-                "Task" => Type::Task,
-                "frozen" => Type::Frozen,
-                "dynamic" | "Buffer" => Type::Dynamic,
-                "motion" => Type::Motion,
-                name => match (Unit::parse(name), items.named(name)) {
-                    (Some(unit), _) => Type::Measure(unit),
-                    (_, Named { class: Known::One(id), .. }) => Type::Class(id),
-                    (_, Named { cases: Known::One(id), .. }) => Type::Enum(id),
-                    // A script's own type of this name comes first.
-                    (_, Named { class: Known::Nothing, cases: Known::Nothing }) => match name {
-                        "quat" => Type::Quat,
-                        "mat4" => Type::Mat4,
-                        _ => Type::Dynamic,
-                    },
-                    _ => Type::Dynamic,
-                },
-            }));
-        }
+    let written = ast.nodes[id].children.iter().find(|&&child| ast.nodes[child].kind == N::Type);
+    written.map_or(Ok(None), |&ty| written_type(module, shapes, items, index, file, ty))
+}
+
+/// The type that a node of the kind `Type` says.
+fn written_type(
+    module: &mut Module,
+    shapes: &crate::shapes::Analysis,
+    items: &Items,
+    index: usize,
+    file: &File<'_>,
+    id: NodeId,
+) -> Result<Option<Type>> {
+    let ast = &file.ast;
+    let n = &ast.nodes[id];
+    if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
+        return Ok(Some(Type::Frozen));
     }
-    Ok(None)
+    if !shapes.shapes.is_empty()
+        && let Some(ty) = shapes.nominal(index, &crate::shapes::spelling(file, n.span))
+    {
+        return Ok(Some(ty));
+    }
+    let tokens = ast.tokens_in(n.span);
+    if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
+        && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
+    {
+        let mut fields = vec![];
+        for &part in &n.children {
+            let known = Element::parse(&crate::shapes::spelling(file, ast.nodes[part].span)).map(Element::ty);
+            fields.push(match known {
+                Some(ty) => ty,
+                // A vector, a list, another tuple. What has no type of its own here is looked at when it is used.
+                None => written_type(module, shapes, items, index, file, part)?.unwrap_or(Type::Dynamic),
+            });
+        }
+        if fields.len() < 2 {
+            return Err("wrong tuple length");
+        }
+        let index = module
+            .products
+            .iter()
+            .position(|t| *t == fields)
+            .unwrap_or_else(|| {
+                module.products.push(fields);
+                module.products.len() - 1
+            });
+        return Ok(Some(Type::Product(
+            index.try_into().map_err(|_| "too many tuple signatures")?,
+        )));
+    }
+    if tokens.len() != 1 {
+        // A trailing '>' may share its scanner token with the initializer '='.
+        let token = |i: usize| {
+            let mut span = tokens.get(i)?.span;
+            span.end = span.end.min(n.span.end);
+            span.text(file.source)
+        };
+        if token(0) == Some("frozen") {
+            return Ok(Some(Type::Frozen));
+        }
+        if token(0) == Some("Task") {
+            let may_be_null = token(tokens.len() - 1) == Some("?");
+            return Ok(Some(if may_be_null { Type::Dynamic } else { Type::Task }));
+        }
+        if tokens.len() == 4
+            && token(0) == Some("Buffer")
+            && token(1) == Some("<")
+            && token(3) == Some(">")
+            && let Some(kind) = token(2)
+                .and_then(Element::parse)
+                .filter(|e| e.to_buffer_elem().is_some())
+        {
+            return Ok(Some(Type::Buffer(kind)));
+        }
+        if token(0) == Some("Buffer") {
+            return Ok(Some(Type::Dynamic));
+        }
+        if tokens.len() == 4
+            && token(0) == Some("list")
+            && token(1) == Some("<")
+            && token(3) == Some(">")
+            && let Some(kind) = token(2).and_then(|name| {
+                Element::parse(name).or_else(|| items.parse(index, name))
+            })
+        {
+            return Ok(Some(Type::List(kind)));
+        }
+        if tokens.len() == 6
+            && token(0) == Some("map")
+            && token(1) == Some("<")
+            && token(2) == Some("text")
+            && token(3) == Some(",")
+            && token(5) == Some(">")
+            && let Some(kind) = token(4).and_then(Element::parse)
+        {
+            return Ok(Some(Type::Map(kind)));
+        }
+        // Of whatever else, `{}` is a map there and no object.
+        let end = tokens.len().checked_sub(1).and_then(token);
+        if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
+            && end.is_some_and(|end| end.ends_with('>'))
+        {
+            return Ok(Some(Type::Map(Element::Any)));
+        }
+        // An instance or a case may be null anyway, so the type says
+        // as much with the mark as without.
+        let nullable = tokens.len() == 2 && token(1) == Some("?");
+        if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| items.named(name).only()) {
+            return Ok(Some(ty));
+        }
+        return Ok(Some(Type::Dynamic));
+    }
+    Ok(Some(match tokens[0].span.text(file.source).unwrap() {
+        "int" => Type::Int,
+        "float" | "f64" | "number" => Type::F64,
+        "f32" => Type::F32,
+        "Vec2" | "vec2" => Type::Vec2,
+        "Vec3" | "vec3" => Type::Vec3,
+        "Vec4" | "vec4" => Type::Vec4,
+        "text" => Type::Str,
+        "bool" => Type::Bool,
+        "Task" => Type::Task,
+        "frozen" => Type::Frozen,
+        "dynamic" | "Buffer" => Type::Dynamic,
+        "motion" => Type::Motion,
+        name => match (Unit::parse(name), items.named(name)) {
+            (Some(unit), _) => Type::Measure(unit),
+            (_, Named { class: Known::One(id), .. }) => Type::Class(id),
+            (_, Named { cases: Known::One(id), .. }) => Type::Enum(id),
+            // A script's own type of this name comes first.
+            (_, Named { class: Known::Nothing, cases: Known::Nothing }) => match name {
+                "quat" => Type::Quat,
+                "mat4" => Type::Mat4,
+                _ => Type::Dynamic,
+            },
+            _ => Type::Dynamic,
+        },
+    }))
 }
 impl Context<'_, '_> {
     fn build(&mut self) -> Result<()> {
@@ -798,22 +832,6 @@ impl Context<'_, '_> {
                 path: file.path.clone(),
                 text: file.source.into(),
             });
-            // C1 flattens long operator chains. Bound recursive lowering
-            // separately before entering any expression or nested function.
-            let mut depths = vec![];
-            for n in &ast.nodes {
-                let d = 1 + n
-                    .children
-                    .iter()
-                    .map(|&c| depths[c])
-                    .max()
-                    .unwrap_or(0usize);
-                if d > 48 {
-                    self.site.span = n.span;
-                    return Err("lowering depth limit");
-                }
-                depths.push(d);
-            }
         }
         for r in &self.res.references {
             if let Some(slot) = self.res.target(r) {
@@ -885,9 +903,7 @@ impl Context<'_, '_> {
                             _ => {}
                         }
                     }
-                    if let Some(ty) =
-                        annotation(&mut self.module, self.shapes, &self.items, frame.file, file, frame.owner)?
-                    {
+                    if let Some(ty) = self.gives_back((frame.file, frame.owner), frame.parent)? {
                         f.result = ty;
                         self.known.insert(id);
                     }
@@ -1559,7 +1575,14 @@ impl Body<'_, '_, '_> {
     }
     fn statement(&mut self, id: NodeId) -> Result<()> {
         let around = self.around();
-        let done = self.lower_statement(id);
+        let ast = &self.file.ast;
+        let is_declaration = matches!(
+            ast.nodes[id].kind,
+            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Import
+        );
+        // Which of these a build has isn't chosen here, and lowering never meets an `@if`. `fits` looks at them.
+        let is_open = self.cx.gathered.is_some() && !is_declaration && crate::chosen::is_guarded(ast, id);
+        let done = if is_open { Err(BROKEN) } else { self.lower_statement(id) };
         let done = self.arrived(done);
         self.go_on(done, id, around).map(|_| ())
     }
@@ -1585,6 +1608,7 @@ impl Body<'_, '_, '_> {
         // What it declares has at least a type if one is written there.
         let node = &self.file.ast.nodes[id];
         if matches!(node.kind, N::Let | N::Var | N::Const)
+            && node.name.is_some()
             && let Some(&slot) = self.cx.slots.get(&(self.index, id))
         {
             let (shapes, items) = (self.cx.shapes, &self.cx.items);

@@ -276,12 +276,19 @@ impl Parser<'_> {
                 self.bump();
                 self.condition(false);
                 self.block(false, true);
-                if self.eat("else") {
-                    if self.at("if") {
-                        self.primary(self.mark(), ctx);
-                    } else {
+                let mut begun = vec![];
+                while self.eat("else") {
+                    if !self.at("if") {
                         self.block(false, true);
+                        break;
                     }
+                    begun.push(self.mark());
+                    self.bump();
+                    self.condition(false);
+                    self.block(false, true);
+                }
+                for m in begun.into_iter().rev() {
+                    self.end(m, N::If);
                 }
                 self.end(m, N::If);
             }
@@ -477,9 +484,10 @@ impl Parser<'_> {
                         return self.look(i + 1) == "(";
                     }
                 }
-                "\0" | ";" | "{" | "}" | ")" | "]" => return false,
-                "" => return false,
-                _ => {}
+                "," | "." | "?" => {}
+                // Anything but a name stands in a comparison, as in `N < 3 && 4 > (2)`.
+                word if word.starts_with(|c: char| c.is_alphabetic() || c == '_') => {}
+                _ => return false,
             }
             i += 1;
             if i > 16 {
@@ -554,7 +562,7 @@ impl Parser<'_> {
         }
         self.sequence("}", |p| {
             let arm = p.mark();
-            p.case_from_habit();
+            let has_arrow = p.case_from_habit();
             let mut patterns = 0;
             loop {
                 p.arm_pattern();
@@ -575,7 +583,9 @@ impl Parser<'_> {
                     },
                 );
             }
-            if !p.arrow_of_arm_from_habit() {
+            if has_arrow {
+                p.bump();
+            } else if !p.arrow_of_arm_from_habit() {
                 p.require("=>");
             }
             p.result();

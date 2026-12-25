@@ -251,6 +251,12 @@ fn what_a_layout_reads_has_to_be_there() {
         one("text: \"a\", color: (1, 1, 1)").split(',').next(),
         Some("T011 'color' is a colour")
     );
+    assert_eq!(
+        one("text: \"LIVES \" + scene.Hero.stats.lives"),
+        "T010 A text only goes together with a text. Write `$\"LIVES {scene.Hero.stats.lives}\"`.\
+         $\"LIVES {scene.Hero.stats.lives}\""
+    );
+    assert_eq!(found("text: \"LIVES \" + $\"{scene.Hero.stats.lives}\", width: 3 + scene.Hero.stats.lives"), [""; 0]);
     // In a branch that isn't taken, and in two places at once.
     assert_eq!(
         found("text: if (scene.Hero.stats.lives > 3) { \"a\" } else { b }, bolt").len(),

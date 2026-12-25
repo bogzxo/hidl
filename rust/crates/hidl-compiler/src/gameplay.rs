@@ -714,39 +714,62 @@ pub fn check_script<'a>(
     declared: &Declared,
     strict: bool,
 ) -> Vec<Finding> {
-    check(ast, &|start| Some(world(start)), shadowed, declared, strict, false)
+    check(ast, &|start| Some(world(start)), None, shadowed, declared, strict)
 }
 
 /// Looks for members that the engine's 2D components don't have, and for writes to those that can only be read.
-/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D.
+/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D, `all` does.
 pub fn check_script_2d<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
+    all: &dyn Fn(usize) -> Option<&'a World>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
 ) -> Vec<Finding> {
-    check(ast, world, shadowed, declared, false, true)
+    check(ast, world, Some(all), shadowed, declared, false)
 }
 
+/// With the names of `all` it is the check of the 2D components, which every script comes by.
 fn check<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
+    all: Option<&dyn Fn(usize) -> Option<&'a World>>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
     strict: bool,
-    flat: bool,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let game = words::is_game(ast);
+    let (game, flat) = (words::is_game(ast), all.is_some());
     // Every script comes by here once in 2D, also one of a 3D project.
     let plain = if flat { words::words(ast) } else { BTreeMap::new() };
+    let all = |start| all.and_then(|all| all(start));
     for (&id, kind) in &plain {
         let span = ast.nodes[id].span;
         let Some(name) = span.text(ast.source()) else { continue };
+        // Whose field it is decides, and not its name.
+        let typed = |start| shadowed(start).map(|own| own.ty);
+        let mut tops = ast.nodes[ast.root].children.iter().map(|&id| ast.nodes[id].span);
+        let top = tops.find(|top| top.start <= span.start && span.end <= top.end);
+        let around = words::Around { typed: &typed, world: top.and_then(|top| all(top.start)) };
+        let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &around));
         match shadowed(span.start) {
             // A function is none of the known names, so there is no doubt which is meant.
-            Some(own) if !own.function => findings.extend(own_name(span, name, kind, own.ty.as_deref())),
-            _ => findings.extend(unknown_name(span, name, kind.ty, kind.values, declared)),
+            Some(own) if !own.function => {
+                if holder == words::Holder::Engine || (holder == words::Holder::Unknown && kind.takes(name)) {
+                    findings.extend(own_name(span, name, kind, own.ty.as_deref()));
+                }
+            }
+            _ => {
+                let mut cases = declared.enums.values().flatten();
+                if holder != words::Holder::Engine && cases.any(|case| case == name) {
+                    continue;
+                }
+                let finding = unknown_name(span, name, kind.ty, kind.values, declared);
+                findings.extend(match holder {
+                    words::Holder::Script => finding.map(|_| unknown_own(span, name, declared)),
+                    _ => finding,
+                });
+            }
         }
     }
     for &id in &ast.nodes[ast.root].children {
@@ -823,6 +846,20 @@ impl<'a> Checker<'a> {
 
     fn bind(&mut self, name: &str, ty: Option<Ty<'a>>) {
         self.scopes.last_mut().expect("a scope").insert(name.into(), ty);
+    }
+
+    /// Whether `value` is the name of a constant of this file that holds a written text.
+    fn is_text_of_file(&self, value: NodeId) -> bool {
+        let ast = self.ast;
+        if ast.nodes[value].kind != N::Name || self.local(self.spelled(value)).is_some() {
+            return false;
+        }
+        ast.nodes[ast.root].children.iter().any(|&id| {
+            let node = &ast.nodes[id];
+            matches!(node.kind, N::Let | N::Const)
+                && text(ast, node.name) == Some(self.spelled(value))
+                && node.children.last().is_some_and(|&held| literal_text(ast, held).is_some())
+        })
     }
 
     fn local(&self, name: &str) -> Option<&Option<Ty<'a>>> {
@@ -933,6 +970,10 @@ impl<'a> Checker<'a> {
             N::Call => self.call(id),
             N::Unary => {
                 let ty = self.expr(c[0]);
+                if self.operator(id) == "await" && c.len() == 2 {
+                    self.needs_task(c[0], ty.as_ref(), "within");
+                    self.expr(c[1]);
+                }
                 if self.operator(id) == "!" { Some(Ty::Value("bool".into())) } else { ty }
             }
             N::Binary | N::CompareChain => self.binary(id),
@@ -1187,6 +1228,21 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// Refuses a function of the engine that waits itself, where `word` has to end it. `tween` gives a task and is right.
+    fn needs_task(&mut self, value: NodeId, ty: Option<&Ty<'a>>, word: &str) {
+        let node = &self.ast.nodes[value];
+        let is_method = node.kind == N::Call
+            && node.children.first().is_some_and(|&callee| self.ast.nodes[callee].kind == N::Member);
+        if is_method && ty.is_some_and(|ty| !ty.name().starts_with("Task") && ty.name() != "dynamic") {
+            let text = self.spelled(value);
+            let message = format!(
+                "`{word}` is for tasks, and `{text}` gives none. If it waits, it does so to its end, and nothing can give it a \
+                 limit yet."
+            );
+            self.mistake(node.span, "T010", message);
+        }
+    }
+
     /// Whether somebody waits for what `spawn` doesn't give.
     fn takes_from_spawn(&mut self, value: Option<NodeId>) {
         let Some(value) = value.filter(|&value| self.ast.nodes[value].kind == N::Call) else { return };
@@ -1222,6 +1278,11 @@ impl<'a> Checker<'a> {
                 (value, named, self.expr(value))
             })
             .collect();
+        if matches!(name, "race" | "all") && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
+            for (value, _, ty) in &given {
+                self.needs_task(*value, ty.as_ref(), name);
+            }
+        }
         if let Some(found) = found {
             let Some(method) = found.method else {
                 if found.value && found.ty.as_ref().is_some_and(|ty| family(ty.name()).is_some()) {
@@ -1256,13 +1317,17 @@ impl<'a> Checker<'a> {
             && let Some(&(value, None, ref ty)) = given.first()
         {
             let is_text = ty.as_ref().is_some_and(|ty| ty.name() == "text");
+            let is_text_of_file = ty.is_none() && self.is_text_of_file(value);
             if let Some(text) = literal_text(ast, value) {
                 let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
                 let own = file.rsplit('/').next().unwrap_or(file);
                 let own = if plain_name(own) { own } else { "rock" };
                 let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
                 self.mistake(ast.nodes[value].span, "T010", message);
-            } else if let Some((code, message)) = is_text.then(|| assembled::no_prefab(ast, value, self.declared)).flatten() {
+            } else if (is_text || is_text_of_file)
+                && let Some((code, message)) = assembled::no_prefab(ast, value, self.declared)
+                && (is_text || code == "T010")
+            {
                 self.mistake(ast.nodes[value].span, code, message);
             }
         }
@@ -1653,12 +1718,20 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
         "action" => ("an input action", Some(format!("actions.{name}"))),
         _ => ("a layer", Some(format!("layers.{name}"))),
     };
+    let a = if ty.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
     let message = match (&long, kind.takes(name)) {
-        (Some(long), _) => format!("'{name}' is a {ty} of this script and not {what}. The one of the project is `{long}`."),
-        (None, true) => format!("'{name}' is a {ty} of this script and not {what}. Give the variable another name."),
-        (None, false) => format!("'{name}' is a {ty} of this script and not {what}."),
+        (Some(long), _) => format!("'{name}' is {a} {ty} of this script and not {what}. The one of the project is `{long}`."),
+        (None, true) => format!("'{name}' is {a} {ty} of this script and not {what}. Give the variable another name."),
+        (None, false) => format!("'{name}' is {a} {ty} of this script and not {what}."),
     };
     Some(Finding { span, code: "T010", message, suggestion: long })
+}
+
+/// A name nobody knows, beside a field of the script's own.
+fn unknown_own(span: Span, name: &str, declared: &Declared) -> Finding {
+    let cases = declared.enums.values().flatten().map(String::as_str);
+    let hint = hidl_syntax::layouts::hint(name, cases);
+    Finding { span, code: "T010", message: format!("There is no '{name}' here{}", if hint.is_empty() { "." } else { &hint }), suggestion: None }
 }
 
 /// `name` as the value of a choice, a layer or a tag.

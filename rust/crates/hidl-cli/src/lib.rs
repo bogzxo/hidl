@@ -1413,7 +1413,7 @@ fn resolve_typing_config(
     flags: &project::Flags,
 ) -> (hidl_compiler::TypingMode, Vec<String>) {
     let mut allow_loose = Vec::new();
-    let mut project_mode = hidl_compiler::TypingMode::Loose;
+    let mut project_mode = hidl_compiler::TypingMode::default();
     if res.project.is_some()
         && let Ok(source) = read(Path::new(root))
         && let Ok(recipe) = hidl_compiler::build::Recipe::read(Module {

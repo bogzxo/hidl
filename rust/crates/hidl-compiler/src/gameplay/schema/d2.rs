@@ -378,7 +378,6 @@ pub static D2: EngineSchema = EngineSchema {
                 value("enabled", "bool", "Whether it and everything below it takes part in the game."),
                 value("name", "text", "What the document calls it."),
                 value("tag", "tag", "One of the `tags` of `project.hor`."),
-                value("layer", "layer", "One of the `layers` of `project.hor`."),
                 read_only("id", "int", "A number no other entity has."),
                 value("pose", "Pose", "Its place, rotation and scale in one."),
             ],

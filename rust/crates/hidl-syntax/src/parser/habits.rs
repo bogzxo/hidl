@@ -74,7 +74,8 @@ impl Parser<'_> {
         }
     }
     /// `case calm:` and `default:` in front of an arm.
-    pub(super) fn case_from_habit(&mut self) {
+    /// Whether the arrow behind it has been told of as well.
+    pub(super) fn case_from_habit(&mut self) -> bool {
         if self.at("case") && !matches!(self.look(1), "=>" | "," | "(" | "." | "when") {
             self.old_word(
                 Some(""),
@@ -82,8 +83,11 @@ impl Parser<'_> {
             );
             self.bump();
         } else if self.at("default") && self.look(1) == ":" {
-            self.old_word(Some("_"), "What takes all others is written '_ => …'");
+            let span = Span { start: self.span().start, end: self.token(1).span().end };
+            self.old(span, Some("_ =>"), "What takes all others is written '_ => …'");
+            return true;
         }
+        false
     }
     /// `"+" | "-" =>` and `calm or angry =>`.
     pub(super) fn or_from_habit(&mut self) -> bool {

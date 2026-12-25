@@ -26,7 +26,7 @@ project {
 | `version` | Three numbers |
 | `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. It is a name and no text (T007) and can't be `private` (R002) |
 | `entry_scene` | The scene a game starts with, by its file or its name |
-| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes) |
+| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes). Without it a project is `checked` |
 | `allow_loose` | The namespaces in which a file may say `loose;` |
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |

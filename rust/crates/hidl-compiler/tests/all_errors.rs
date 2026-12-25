@@ -46,6 +46,32 @@ fn a_name_that_nobody_knows_hides_no_other_mistake() {
     assert_eq!(all_errors(&resolve(&modules), None), []);
 }
 
+/// Whoever writes a wrong value for names in brackets hears of that alone, and not of each name.
+#[test]
+fn names_in_brackets_with_a_mistake_hide_no_other_and_make_none() {
+    let source = "func f() { let (a, b): (int, text) = 5; let c: text = b; let d: int = a; let e: int = \"e\"; }";
+    let places: Vec<_> = found(source).iter().map(|(place, _)| *place).collect();
+    assert_eq!(places, ["5", "\"e\""]);
+}
+
+/// An editor sees what stands behind an `@if` as well, whatever it is for.
+#[test]
+fn a_statement_behind_a_condition_is_looked_at_as_any_other() {
+    let source = r#"
+func main(): int {
+    var sum = 1;
+    @if(target.os == "web") sum += 1;
+    @if(target.os == "web") sum = "a";
+    @if(target.os == "web") for (i in 0..3) { let b: int = "b"; }
+    @if(target.os == "web") return "c";
+    return sum;
+}
+"#;
+    let found = found(source);
+    let places: Vec<_> = found.iter().map(|(place, _)| *place).collect();
+    assert_eq!(places, ["\"a\"", "\"b\"", "\"c\""], "{found:?}");
+}
+
 #[test]
 fn each_statement_with_a_mistake_is_reported() {
     let source = r#"
@@ -170,6 +196,13 @@ fn the_first_mistake_is_among_all_of_them() {
         .unwrap();
     let mut sources = vec![];
     scripts(root, &mut sources);
+    // A build chooses what stands behind an `@if` before anything is compiled.
+    let target = hidl_compiler::build::Target::default();
+    let chosen = sources.into_iter().filter_map(|source| {
+        let chosen = hidl_compiler::build::choose(&source, &target).ok()?;
+        Some(chosen.unwrap_or(source))
+    });
+    let sources: Vec<_> = chosen.collect();
     let rounds: usize = std::env::var("HIDL_ROUNDS").map_or(400, |rounds| rounds.parse().unwrap());
     let mut seed = 7u64;
     let mut random = |below: usize| {

@@ -684,6 +684,7 @@ fn stringify_pretty(h: &mut Heap, a: &[V]) -> Result<V> {
 fn encode(h: &mut Heap, a: &[V]) -> Result<V> {
     const CONTEXT: &str = "json.encode";
     let mut options = Options::default();
+    // Another name here has to go into `library::OPTIONS` of the compiler, or the check refuses it.
     for (key, value) in pairs(h, &a[1])? {
         match (key.as_str(), &value) {
             ("pretty", V::Bool(b)) => options.pretty = *b,

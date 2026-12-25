@@ -67,9 +67,9 @@ fn a_project_begins_with_any_main() {
     let wrong = run("let a = 1;\nfunc main(count: int) { print(count); }");
     let nothing = run("func other() {}");
     std::fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(plain, (Some(0), "here\n".into()));
+    assert_eq!(plain, (Some(0), "here".into()));
     assert_eq!(number.0, Some(3), "{}", number.1);
-    assert_eq!(words, (Some(0), "0\n".into()));
+    assert_eq!(words, (Some(0), "0".into()));
     assert_eq!(wrong.0, Some(1));
     assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);
     assert_eq!(nothing.0, Some(1));
@@ -80,7 +80,7 @@ fn a_project_begins_with_any_main() {
 fn a_game_is_debugged_in_the_player() {
     let folder = std::env::temp_dir().join(format!("hidl-debug-game-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("scripts")).unwrap();
-    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
     std::fs::write(folder.join("scripts/Hop.hor"), "behaviour Hop() {}\n").unwrap();
     std::fs::write(folder.join("scripts/Tool.hor"), "func main() { println(1); }\n").unwrap();
     let debug = |path: &str| {

@@ -138,6 +138,7 @@ class Mover { public:
     var speed: f32 = 3;
     var place: vec2 = vec2(1, 2);
     var name = \"a\";
+    var is_open = false;
     let most: f32 = 4;
     func half(): f32 => this.speed / 2;
     func go() { tween(speed, to: 8, time: 1s, ease: \"out_sine\"); }
@@ -155,7 +156,7 @@ fn a_tween_gets_the_object_and_the_name_of_the_field() {
     );
     assert_eq!(
         tell("tween(mover.place, time: 2s, to: mover.place + vec2(1, 0))"),
-        "3 place (2, 2) 2s null"
+        "3 place vec2(2, 2) 2s null"
     );
     assert_eq!(tell("mover.go()"), "3 speed 8 1s out_sine");
     // What stands in front of the field is worked out once.
@@ -182,6 +183,10 @@ fn a_tween_moves_whole_fields_only() {
         ),
         (
             "tween(mover.name, to: \"b\", time: 1s)",
+            "holds nothing that has values in between",
+        ),
+        (
+            "tween(mover.is_open, to: true, time: 1s)",
             "holds nothing that has values in between",
         ),
         (

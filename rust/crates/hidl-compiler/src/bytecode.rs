@@ -558,7 +558,7 @@ pub(crate) fn effective_typing_mode(
             }
         }
     }
-    crate::types::TypingMode::Loose
+    crate::types::TypingMode::default()
 }
 fn compile_inner(
     res: &crate::Resolution<'_>,

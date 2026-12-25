@@ -849,6 +849,11 @@ impl<'a> Reader<'a> {
             },
             N::Interpolation => value("text"),
             N::Range => value("range"),
+            N::Tuple => {
+                let of = |&id: &NodeId| self.clone_expr(id).and_then(|ty| self.spell(ty));
+                let parts: Vec<_> = node.children.iter().map(|id| of(id).unwrap_or_else(|| "dynamic".into())).collect();
+                Some(Ty::Value(format!("({})", parts.join(", "))))
+            }
             N::Group | N::With | N::Try | N::Tail => self.expr(first?),
             N::Block => self.expr(*node.children.last()?),
             N::Construction => value(self.spelled(first?)),
@@ -969,7 +974,12 @@ impl<'a> Reader<'a> {
         let node = &ast.nodes[parent];
         let at = node.children.iter().position(|&child| child == id)?;
         match node.kind {
-            N::Group => self.wanted(parent),
+            N::Group | N::Tail => self.wanted(parent),
+            // The last of a block is the value of an `if`, as in `if most > 1 { word } else { "" }`.
+            N::Block if at + 1 == node.children.len() && ast.nodes[id].kind == N::Tail => {
+                let around = self.parents[parent];
+                (ast.nodes[around].kind == N::If).then(|| self.wanted(parent)).flatten()
+            }
             N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
             N::If | N::Conditional => self.wanted(parent),
             N::Arm if at + 1 == node.children.len() => self.wanted(self.parents[parent]),

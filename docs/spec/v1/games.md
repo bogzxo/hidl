@@ -189,7 +189,8 @@ behaviour Settings() {
 ```
 
 - **`input.next_button()`** waits for a key or a button of a gamepad and gives its
-  name as `project.hor` spells it, or `null` after Escape.
+  name as `project.hor` spells it, or `null` after Escape. It is no task, so
+  `within` and `race` don't work with it and are refused.
 - **`input.rebind(jump, button)`** puts it in the place of the one the same device
   had, and takes it away from any other action. `null` changes nothing.
 - **`input.buttons_of(jump)`** are the names of all an action has, and

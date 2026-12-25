@@ -40,15 +40,14 @@ const HAS: [&str; 8] = [
 const LANES: [&str; 3] = ["x", "y", "z"];
 /// What a list has itself, and what the library does with one.
 const LIST: [&str; 17] = [
-    "all", "any", "concat", "filter", "find", "index_of", "len", "length", "map", "pop", "push",
+    "all", "any", "concat", "filter", "find", "index_of", "join", "length", "map", "pop", "push",
     "remove", "reverse", "slice", "sort", "sort_by", "sum",
 ];
-const TEXT: [&str; 15] = [
+const TEXT: [&str; 14] = [
     "ends_with",
     "float",
     "index_of",
     "int",
-    "len",
     "length",
     "lower",
     "pad_end",
@@ -817,7 +816,7 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     assert_eq!(labels(HEROES, "Boss.|"), ["size"]);
     assert_eq!(labels(HEROES, "hero.|"), ["health", "other"]);
     assert_eq!(labels(HEROES, "Hero.make(\"\").|"), ["health", "other"]);
-    assert_eq!(labels(HEROES, "Hero.most.|"), [""; 0]);
+    assert_eq!(labels(HEROES, "Hero.most.|"), ["fixed"]);
     let inside = HEROES.replace("let a = most", "let a = Hero.|");
     assert_eq!(labels(&inside, ""), ["made", "make", "most"]);
     let words = labels(&HEROES.replace("let a = most", "let a = m|"), "");

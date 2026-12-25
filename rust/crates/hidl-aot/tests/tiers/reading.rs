@@ -92,7 +92,7 @@ func sales(data: text): text {
     for sale in all { said += $"{sale.item} {sale.price * sale.count} {sale.kind == Kind.tool} {sale.sold} {sale.note} {sale.off};"; }
     said
 }
-func pairs(data: text): float { let all: list<(text, float)> = core.csv.parse(data, { header: false }); all[1].y }
+func pairs(data: text): float { let all: list<(text, float)> = core.csv.parse(data, { headers: false }); all[1].y }
 func plain(data: text): dynamic { let all = core.csv.parse(data); all[0]["price"] }
 "#;
 
