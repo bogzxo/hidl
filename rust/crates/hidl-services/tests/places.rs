@@ -1,0 +1,93 @@
+//! What a script is offered where only certain things fit: a type, a case of an enum, a class to build on, the names of
+//! another file.
+use hidl_services::{Analysis, analysis::Position};
+
+const HEAD: &str = "namespace Try;
+enum Mood { Calm, Angry }
+interface Loud { func shout(): text; }
+struct Item { title: text, mood: Mood = Calm }
+class Bag { public: var mood: Mood = Calm; }
+func feel(mood: Mood, times: int = 1): Mood { return mood; }
+";
+
+/// The labels at the `|` of `line`, which stands behind [`HEAD`].
+fn offers(line: &str) -> Vec<String> {
+    let mut app = Analysis::new();
+    app.set_file("tools/shapes.hor", "/// Round.\nclass Ball { }\nprivate func secret() { }\nfunc roll(ball: Ball) { }\n").unwrap();
+    let whole = format!("{HEAD}{line}\n");
+    let caret = whole.find('|').unwrap();
+    let row = whole[..caret].matches('\n').count();
+    let column = caret - whole[..caret].rfind('\n').unwrap() - 1;
+    app.set_file("main.hor", whole.replacen('|', "", 1)).unwrap();
+    let found = app.completions("main.hor", Position::new(row, column)).unwrap();
+    found.into_iter().map(|item| item.candidate.label).collect()
+}
+
+#[test]
+fn the_cases_of_an_enum_come_first_wherever_one_is_wanted() {
+    for line in [
+        "func main() { let mood: Mood = |; }",
+        "func main() { let mood = Mood.Calm; if (mood == |) { } }",
+        "func main() { let bag = Bag(); if (bag.mood != |) { } }",
+        "func main() { var mood: Mood = Calm; mood = |; }",
+        "func main() { let bag = Bag(); bag.mood = |; }",
+        "func main() { let moods: list<Mood> = [|]; }",
+        "func main() { let item = Item { title: \"a\", mood: | }; }",
+        "func now(): Mood { return |; }",
+    ] {
+        let found = offers(line);
+        assert!(found[..3].contains(&"Calm".to_owned()) && found[..3].contains(&"Angry".to_owned()), "{line}: {found:?}");
+    }
+    // The name of the parameter may stand before them.
+    let found = offers("func main() { feel(|); }");
+    assert!(found[..4].contains(&"Calm".to_owned()), "{found:?}");
+    assert!(!offers("func main() { feel(Calm, |); }").contains(&"Calm".to_owned()));
+}
+
+#[test]
+fn a_type_is_offered_where_one_stands_and_nothing_else() {
+    for line in ["func main() { let a = 3 as |; }", "func go(a: |) { }", "func main() { let a: |; }", "func go(): | { }"] {
+        let found = offers(line);
+        for ty in ["int", "float", "vec2", "vec3", "duration", "angle", "color", "Mood", "Item", "Bag"] {
+            assert!(found.iter().any(|name| name == ty), "no {ty} at {line}: {found:?}");
+        }
+        for other in ["abs", "feel", "if", "a:", "s", "px", "Sprite2D"] {
+            assert!(!found.iter().any(|name| name == other), "{other} at {line}");
+        }
+    }
+    assert_eq!(offers("func go(x: dynamic): bool { return x is |; }"), ["Bag"]);
+    for line in ["class Sack : | { }", "class Sack(big: bool = false) : | { }", "class Sack : Bag, | { }"] {
+        let mut found = offers(line);
+        found.retain(|name| name != "Sack");
+        found.sort();
+        assert_eq!(found, ["Bag", "Loud"], "{line}");
+    }
+}
+
+#[test]
+fn an_import_offers_the_files_and_what_they_have() {
+    let import = |line: &str| {
+        let mut app = Analysis::new();
+        app.set_file("tools/shapes.hor", "/// Round.\nclass Ball { }\nprivate func secret() { }\nfunc roll(ball: Ball) { }\n").unwrap();
+        app.set_file("game/other.hor", "let speed = 1;\n").unwrap();
+        app.set_file("game/a.scene.hor", "scene 2d\n").unwrap();
+        let column = line.find('|').unwrap();
+        app.set_file("game/main.hor", line.replacen('|', "", 1)).unwrap();
+        let found = app.completions("game/main.hor", Position::new(0, column)).unwrap();
+        found.into_iter().map(|item| item.candidate.label).collect::<Vec<_>>()
+    };
+    assert_eq!(import("import { | } from \"../tools/shapes.hor\";"), ["Ball", "roll"]);
+    assert_eq!(import("import { Ball, | } from \"../tools/shapes.hor\";"), ["roll"]);
+    assert_eq!(import("import { Ball } from \"|\";"), ["other.hor", "../tools/shapes.hor"]);
+}
+
+#[test]
+fn an_annotation_that_is_offered_is_one_the_check_knows() {
+    let found = offers("@|\nfunc go() { }");
+    assert!(found.iter().any(|name| name == "range") && found.iter().any(|name| name == "if"), "{found:?}");
+    for name in found {
+        let ast = hidl_syntax::parse(&format!("@{name}\nfunc go() {{ }}"), Default::default()).ast;
+        let said = hidl_compiler::inspector::check(&ast, &Default::default());
+        assert!(!said.iter().any(|finding| finding.message.starts_with("There is no")), "{name}: {said:?}");
+    }
+}
