@@ -1550,7 +1550,14 @@ impl Body<'_, '_, '_> {
     }
     fn statement(&mut self, id: NodeId) -> Result<()> {
         let around = self.around();
-        let done = self.lower_statement(id);
+        let ast = &self.file.ast;
+        let is_declaration = matches!(
+            ast.nodes[id].kind,
+            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Import
+        );
+        // Which of these a build has isn't chosen here, and lowering never meets an `@if`. `fits` looks at them.
+        let is_open = self.cx.gathered.is_some() && !is_declaration && crate::chosen::is_guarded(ast, id);
+        let done = if is_open { Err(BROKEN) } else { self.lower_statement(id) };
         let done = self.arrived(done);
         self.go_on(done, id, around).map(|_| ())
     }
