@@ -202,6 +202,50 @@ func outside() { let all = [1]; all[^2] = 3; return all; }
     assert!(results[3].is_err(), "{:?}", results[3]);
 }
 
+/// `hp += hurt();`, where the call changes `hp`: what is added to is the value from before it, wherever that is kept.
+#[test]
+fn what_is_added_to_is_read_before_the_call() {
+    const CALLS: &str = r#"
+class Body {
+    public:
+    var hp: int = 10;
+    var any: dynamic = 10;
+    event died(by: int);
+    func hurt(): int { hp = 4; any = 4; 1 }
+    func own(): int { hp += hurt(); hp }
+    func loose(): dynamic { any -= hurt(); any }
+}
+var top: int = 10;
+func hurt(): int { top = 4; 1 }
+func global(): int { top = 10; top += hurt(); top }
+func own(): int => Body().own();
+func loose(): dynamic => Body().loose();
+func outside(): dynamic { let body: dynamic = Body(); body.hp += body.hurt(); body.hp }
+func taken(): dynamic { let body: dynamic = Body(); body.hp -= body.hurt(); body.hp }
+func times(): dynamic { let body: dynamic = Body(); body.hp *= body.hurt(); body.hp }
+func object(): dynamic {
+    let one: dynamic = new { hp: 10 };
+    let change = () => { one.hp = 4; 1 };
+    one.hp += change();
+    one.hp
+}
+func heard(): dynamic {
+    var sum = 0;
+    let body: dynamic = Body();
+    body.died += by => { sum += by; };
+    body.died(3);
+    sum
+}
+"#;
+    let t = Tiers::in_profiles(|profile| lists::checked(CALLS, profile));
+    let calls = ["global", "own", "loose", "outside", "taken", "times", "object", "heard"];
+    let said = t.check(&calls.map(|name| (name, vec![])));
+    for ((name, (result, _)), wanted) in calls.iter().zip(&said).zip([11, 11, 9, 11, 9, 10, 11, 3]) {
+        let result = result.as_ref().unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert!(result.contains(&format!("Int({wanted})")), "{name}: {result}");
+    }
+}
+
 /// `velocity.y = jump();`, where the call changes the other part.
 #[test]
 fn what_the_new_value_changes_in_the_other_parts_stays() {

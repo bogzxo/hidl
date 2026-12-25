@@ -970,6 +970,11 @@ impl Body<'_, '_, '_> {
             && !self.cx.class_has_event(cid, name)
             && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, name)
         {
+            // `x += f()` adds to the `x` from before the call.
+            let old = match op {
+                "=" => None,
+                _ => Some(self.emit(Op::LoadSlot { class_id: cid, slot: slot_idx }, &[receiver], field_ty, span)?),
+            };
             let value = if self.cx.behaviours.contains(&cid) {
                 let ticks = if field_ty == Type::Int { self.host_ticks(rhs)? } else { None };
                 let mut value = if let Some(ticks) = ticks {
@@ -983,46 +988,28 @@ impl Body<'_, '_, '_> {
                 } else {
                     self.operand(rhs, field_ty)?
                 };
-                if op != "=" {
+                if let Some(old) = old {
                     if matches!(field_ty, Type::F32 | Type::F64)
                         && self.builder.ty(value)? == Type::Dynamic
                     {
                         value = self.emit(Op::CastNum, &[value], field_ty, span)?;
                     }
-                    let old = self.emit(
-                        Op::LoadSlot {
-                            class_id: cid,
-                            slot: slot_idx,
-                        },
-                        &[receiver],
-                        field_ty,
-                        span,
-                    )?;
                     value = self.binary(&op[..1], old, value, span)?;
                 }
                 let of = if op == "=" { self.file.ast.nodes[rhs].span } else { span };
                 self.keep(value, field_ty, of)?
-            } else if op == "=" {
-                match self.field_node(cid, name) {
-                    Some(node) => self.lent(rhs, Some(field_ty), node)?,
-                    None => self.expr(rhs, Some(field_ty))?,
-                }
-            } else {
-                let old = self.emit(
-                    Op::LoadSlot {
-                        class_id: cid,
-                        slot: slot_idx,
-                    },
-                    &[receiver],
-                    field_ty,
-                    span,
-                )?;
+            } else if let Some(old) = old {
                 let mut rhs_val = self.operand(rhs, field_ty)?;
                 if self.builder.ty(rhs_val)? == Type::Dynamic && field_ty.number() {
                     rhs_val = self.coerce(rhs_val, field_ty, span)?;
                 }
                 let updated = self.binary(&op[..1], old, rhs_val, span)?;
                 self.coerce(updated, field_ty, span)?
+            } else {
+                match self.field_node(cid, name) {
+                    Some(node) => self.lent(rhs, Some(field_ty), node)?,
+                    None => self.expr(rhs, Some(field_ty))?,
+                }
             };
             self.emit(
                 Op::StoreSlot {
@@ -1040,10 +1027,28 @@ impl Body<'_, '_, '_> {
             let value = self.handed(rhs)?;
             return self.put_case_field(receiver, name.into(), value, span);
         }
-        let value = self.expr(rhs, Some(Type::Dynamic))?;
-        let after = if matches!(op, "+=" | "-=") {
-            let key = format!("$hidl.event.{name}");
+        // An event has no value to read, so that is asked first. What a field has is read before the right side.
+        let key = format!("$hidl.event.{name}");
+        let member = Op::Member(name.into());
+        let (is_event, old) = if matches!(op, "+=" | "-=") {
             let is_event = self.emit(Op::Has(key.clone()), &[receiver], Type::Bool, span)?;
+            let (event, field, join) = (self.builder.block(), self.builder.block(), self.builder.block());
+            let old = self.builder.param(join, Type::Dynamic)?;
+            self.branch(is_event, event, field, span)?;
+            self.enter(event)?;
+            let nothing = self.emit(Op::Null, &[], Type::Null, span)?;
+            let nothing = self.coerce(nothing, Type::Dynamic, span)?;
+            self.jump(join, &[nothing], span)?;
+            self.enter(field)?;
+            let now = self.emit(member, &[receiver], Type::Dynamic, span)?;
+            self.jump(join, &[now], span)?;
+            self.enter(join)?;
+            (Some(is_event), old)
+        } else {
+            (None, self.emit(member, &[receiver], Type::Dynamic, span)?)
+        };
+        let value = self.expr(rhs, Some(Type::Dynamic))?;
+        let after = if let Some(is_event) = is_event {
             let subscribe = self.builder.block();
             let update = self.builder.block();
             let after = self.builder.block();
@@ -1061,7 +1066,6 @@ impl Body<'_, '_, '_> {
         } else {
             None
         };
-        let old = self.emit(Op::Member(name.into()), &[receiver], Type::Dynamic, span)?;
         let value = self.binary(&op[..1], old, value, span)?;
         self.put_case_field(receiver, name.into(), value, span)?;
         if let Some(after) = after {

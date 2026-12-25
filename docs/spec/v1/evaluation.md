@@ -36,7 +36,10 @@ same mistake at the same place.
 - **`it`** in a place that wants a function with one parameter makes one:
   `list.map(it * 2)`.
 - **Setting something** works out what stands on the left, then what stands on
-  the right, and then sets it. `x += 1` reads `x` before the right side.
+  the right, and then sets it. `x += f()` adds to the `x` from before the call,
+  wherever `x` is kept. Where one part of a value is set, `speed.y = f()`, the
+  others are those from after the call. Only a tuple in a `dynamic` with a vector
+  in it, `any.x.y = f()`, keeps them from before.
 - **`match`** looks at its value once and at the arms from top to bottom. What
   stands behind `when` is asked only if the case fits. The first arm that fits
   is the one, and the others are not worked out. An arm with several cases,

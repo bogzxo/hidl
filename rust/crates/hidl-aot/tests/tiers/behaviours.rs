@@ -255,6 +255,12 @@ fn ticks_agree() {
 }
 
 #[test]
+fn what_is_added_to_is_read_before_the_call() {
+    let seen = check(&tiers(), &[("raised", vec![])]);
+    assert!(seen.last().unwrap().starts_with("Int(11) "), "{seen:?}");
+}
+
+#[test]
 fn values_without_a_type_go_everywhere() {
     let mut calls = Vec::new();
     for which in 0..9 {

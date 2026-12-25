@@ -120,6 +120,8 @@ behaviour Walker(view: View = behind, speed: f32 = 4.5, @range(0, 9) steps: int 
     func not_there() { let gone = nodes.Other; gone.at }
     func wrong(): int { let n: int = me.body.velocity; n }
     func not_a_function() => me.place.at();
+    func drop(): int { this.count = 4; 1 }
+    func raised(): int { this.count = 10; this.count += this.drop(); this.count }
     func deep(n: int): int { let keep = me.body; if (n == 0) return keep.left; this.deep(n - 1) + 1 }
     func grown() {
         this.seen = new { one: 1 };
