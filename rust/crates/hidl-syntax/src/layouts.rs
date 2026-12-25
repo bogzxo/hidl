@@ -79,6 +79,30 @@ fn answers() -> &'static [Property; 2] {
     })
 }
 
+/// What `@design { … }` says, the screen a layout is made for. No part has it, and nothing of a part is in it.
+pub fn design() -> &'static Part {
+    static DESIGN: OnceLock<Part> = OnceLock::new();
+    DESIGN.get_or_init(|| {
+        let shared = table().iter().filter(|part| part.name == "*").flat_map(|part| &part.properties);
+        let of = |name, ty, words, doc| Property { name, ty, words, doc };
+        Part {
+            name: "@design",
+            holds: false,
+            doc: "The screen a layout is made for. On another one it is scaled",
+            properties: vec![
+                of("size", "vec2", vec![], "how big that screen is"),
+                of(
+                    "fit",
+                    "text",
+                    vec!["contain", "stretch"],
+                    "what happens on a screen of another shape, contain leaves the room beside it free, stretch gives it to the layout",
+                ),
+            ],
+            without: shared.map(|property| property.name).collect(),
+        }
+    })
+}
+
 /// Every part that can be written.
 pub fn parts() -> impl Iterator<Item = &'static Part> {
     table()
@@ -272,6 +296,7 @@ pub const NO_HEADER: &str =
     "A layout starts with 'layout', then its first part, as in 'stack page { }'";
 pub const NO_HANDLER: &str =
     "A layout of a game shows and can't do anything yet, so 'on' belongs in a script";
+pub const NO_DESIGN: &str = "Write how big the screen is, as in '@design { size: (1920, 1080) }'";
 pub const NO_BINDING: &str = "A layout only reads, write ':' in place of '<=>'";
 
 /// Something wrong in a layout.
@@ -331,6 +356,9 @@ pub fn check(ast: &Ast) -> Vec<Mistake> {
             _ => {}
         }
     }
+    let inner = top.iter().filter(|&&id| ast.nodes[id].kind == N::Layout).flat_map(|&id| &ast.nodes[id].children);
+    let notes = top.iter().chain(inner).copied().filter(|&id| ast.nodes[id].kind == N::Annotation);
+    check.notes(notes.collect());
     check.mistakes.sort_by_key(|mistake| mistake.span.start);
     check.mistakes
 }
@@ -356,6 +384,42 @@ impl<'a> Check<'a> {
             span: self.ast.nodes[id].span,
             message: message.into(),
         });
+    }
+
+    /// What stands with an `@` at the top.
+    fn notes(&mut self, notes: Vec<NodeId>) {
+        let mut designed = false;
+        for id in notes {
+            let node = &self.ast.nodes[id];
+            let name = node.name.and_then(|name| name.text(self.ast.source())).unwrap_or_default();
+            match (name, node.children.last()) {
+                ("preview", _) => {}
+                ("design", _) if designed => self.wrong(id, "A layout is made for one screen, there is a '@design' already"),
+                ("design", Some(&body)) => {
+                    designed = true;
+                    self.design(id, body);
+                }
+                ("design", None) => self.wrong(id, NO_DESIGN),
+                _ => self.wrong(id, format!("A layout has no '@{name}', only '@preview' and '@design'")),
+            }
+        }
+    }
+
+    fn design(&mut self, id: NodeId, body: NodeId) {
+        let ast = self.ast;
+        self.body(body, Some(design()));
+        let entries = ast.nodes[body].children.iter().map(|&entry| &ast.nodes[entry]);
+        let mut sized = false;
+        for entry in entries.filter(|entry| entry.kind == N::Property) {
+            let Some(&value) = entry.children.last() else { continue };
+            sized |= entry.name.and_then(|name| name.text(ast.source())) == Some("size");
+            if !matches!(ast.nodes[value].kind, N::Literal | N::Tuple | N::Name) {
+                self.wrong(value, "The screen a layout is made for is written out, the game can't change it");
+            }
+        }
+        if !sized {
+            self.wrong(id, NO_DESIGN);
+        }
     }
 
     fn part(&mut self, id: NodeId) {

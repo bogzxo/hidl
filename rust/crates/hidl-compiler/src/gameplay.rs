@@ -714,39 +714,62 @@ pub fn check_script<'a>(
     declared: &Declared,
     strict: bool,
 ) -> Vec<Finding> {
-    check(ast, &|start| Some(world(start)), shadowed, declared, strict, false)
+    check(ast, &|start| Some(world(start)), None, shadowed, declared, strict)
 }
 
 /// Looks for members that the engine's 2D components don't have, and for writes to those that can only be read.
-/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D.
+/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D, `all` does.
 pub fn check_script_2d<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
+    all: &dyn Fn(usize) -> Option<&'a World>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
 ) -> Vec<Finding> {
-    check(ast, world, shadowed, declared, false, true)
+    check(ast, world, Some(all), shadowed, declared, false)
 }
 
+/// With the names of `all` it is the check of the 2D components, which every script comes by.
 fn check<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
+    all: Option<&dyn Fn(usize) -> Option<&'a World>>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
     strict: bool,
-    flat: bool,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let game = words::is_game(ast);
+    let (game, flat) = (words::is_game(ast), all.is_some());
     // Every script comes by here once in 2D, also one of a 3D project.
     let plain = if flat { words::words(ast) } else { BTreeMap::new() };
+    let all = |start| all.and_then(|all| all(start));
     for (&id, kind) in &plain {
         let span = ast.nodes[id].span;
         let Some(name) = span.text(ast.source()) else { continue };
+        // Whose field it is decides, and not its name.
+        let typed = |start| shadowed(start).map(|own| own.ty);
+        let mut tops = ast.nodes[ast.root].children.iter().map(|&id| ast.nodes[id].span);
+        let top = tops.find(|top| top.start <= span.start && span.end <= top.end);
+        let around = words::Around { typed: &typed, world: top.and_then(|top| all(top.start)) };
+        let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &around));
         match shadowed(span.start) {
             // A function is none of the known names, so there is no doubt which is meant.
-            Some(own) if !own.function => findings.extend(own_name(span, name, kind, own.ty.as_deref())),
-            _ => findings.extend(unknown_name(span, name, kind.ty, kind.values, declared)),
+            Some(own) if !own.function => {
+                if holder == words::Holder::Engine || (holder == words::Holder::Unknown && kind.takes(name)) {
+                    findings.extend(own_name(span, name, kind, own.ty.as_deref()));
+                }
+            }
+            _ => {
+                let mut cases = declared.enums.values().flatten();
+                if holder != words::Holder::Engine && cases.any(|case| case == name) {
+                    continue;
+                }
+                let finding = unknown_name(span, name, kind.ty, kind.values, declared);
+                findings.extend(match holder {
+                    words::Holder::Script => finding.map(|_| unknown_own(span, name, declared)),
+                    _ => finding,
+                });
+            }
         }
     }
     for &id in &ast.nodes[ast.root].children {
@@ -1695,12 +1718,20 @@ fn own_name(span: Span, name: &str, kind: &words::Kind, ty: Option<&str>) -> Opt
         "action" => ("an input action", Some(format!("actions.{name}"))),
         _ => ("a layer", Some(format!("layers.{name}"))),
     };
+    let a = if ty.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
     let message = match (&long, kind.takes(name)) {
-        (Some(long), _) => format!("'{name}' is a {ty} of this script and not {what}. The one of the project is `{long}`."),
-        (None, true) => format!("'{name}' is a {ty} of this script and not {what}. Give the variable another name."),
-        (None, false) => format!("'{name}' is a {ty} of this script and not {what}."),
+        (Some(long), _) => format!("'{name}' is {a} {ty} of this script and not {what}. The one of the project is `{long}`."),
+        (None, true) => format!("'{name}' is {a} {ty} of this script and not {what}. Give the variable another name."),
+        (None, false) => format!("'{name}' is {a} {ty} of this script and not {what}."),
     };
     Some(Finding { span, code: "T010", message, suggestion: long })
+}
+
+/// A name nobody knows, beside a field of the script's own.
+fn unknown_own(span: Span, name: &str, declared: &Declared) -> Finding {
+    let cases = declared.enums.values().flatten().map(String::as_str);
+    let hint = hidl_syntax::layouts::hint(name, cases);
+    Finding { span, code: "T010", message: format!("There is no '{name}' here{}", if hint.is_empty() { "." } else { &hint }), suggestion: None }
 }
 
 /// `name` as the value of a choice, a layer or a tag.

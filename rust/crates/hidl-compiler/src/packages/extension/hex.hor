@@ -1,0 +1,169 @@
+// What an extension of Hex can do. A project with `extension` in its `project.hor` has all of it as `hex.…`, without an
+// import. The functions that begin with `__hex_` are those of Hex, and Hex calls the one at the end.
+namespace hex;
+
+/// A place in the file on screen. The first line is 1, and so is the first column.
+public struct Position { line: int, column: int }
+
+/// What is selected, and where. `caret` is one of its two ends.
+public struct Selection { text: text, from: Position, to: Position, caret: Position }
+
+/// How bad something in Problems is.
+public enum Severity { error, warning, info }
+
+/// Something that `problems` shows.
+public struct Problem { message: text, line: int, column: int = 1, severity: Severity = Severity.error }
+
+/// The version of Hex, `"1.4.0"`.
+public func version(): text { return __hex_version(); }
+
+/// The folder the extension is in. An update of the extension replaces what is there.
+public func folder(): text { return __hex_folder(); }
+
+/// The folder for files that the extension keeps for the user, such as `$"{hex.kept_folder()}/mine.hor"`. It is there already, and an
+/// update leaves it alone.
+public func kept_folder(): text { return __hex_kept_folder(); }
+
+/// Writes something small into the title bar, in place of what the extension wrote there before.
+public func title_note(message: text) { __hex_title_note(message); }
+
+/// Says something in the bar at the bottom, behind the name of the extension.
+public func say(message: text) { __hex_say(message, false); }
+
+/// Says in the bar at the bottom what went wrong.
+public func warn(message: text) { __hex_say(message, true); }
+
+/// Changes one of the extension's settings, as if the user had done it.
+public func set_setting(name: text, value: dynamic) { __hex_set_setting(name, value); }
+
+// The file on screen.
+
+/// The path of the file on screen, `null` if there is none or it was never saved.
+public func file(): text? { return __hex_file(); }
+
+/// The lines of the file on screen as they are typed, from `first` to `last` with both, or all of them. `null` if there is no file.
+public func lines(first: int = 1, last: int? = null): list<text>? { return __hex_lines(first, last); }
+
+/// What is selected. `text` is empty and both ends are the caret if nothing is, and it is `null` if there is no file.
+public func selection(): Selection? {
+    let found = __hex_selection();
+    if found == null { return null; }
+    return {
+        text: found.text,
+        from: { line: found.from.line, column: found.from.column },
+        to: { line: found.to.line, column: found.to.column },
+        caret: { line: found.caret.line, column: found.caret.column },
+    };
+}
+
+/// Selects from one place to another, or puts the caret at `from`.
+public func select(from: Position, to: Position? = null) { __hex_select(from, to ?? from); }
+
+/// Puts `written` in place of what is between two places, as one step to undo. The caret then stands behind it, or behind so many
+/// letters of it as `caret` says.
+public func replace(from: Position, to: Position, written: text, caret: int? = null) { __hex_replace(from, to, written, caret); }
+
+/// One step of indentation in the file on screen as Hex uses it there, a tab or some blanks. Without a file it is that of the settings.
+public func indent(): text { return __hex_indent(); }
+
+/// Shows these in Problems for a file, in place of what the extension had shown for it.
+public func problems(file: text, found: list<Problem>) {
+    __hex_problems(file, found.map(one => new {
+        message: one.message,
+        line: one.line,
+        column: one.column,
+        severity: $"{one.severity}",
+    }));
+}
+
+// Other files. A path is one in the folder that is open, in the folder of the extension or in the one for what it keeps.
+
+/// Opens a file, as if the user had picked it.
+public func open(path: text) { __hex_open(path); }
+
+/// Whether there is a file or a folder.
+public func exists(path: text): bool { return __hex_exists(path); }
+
+/// What is in a file, `null` if it isn't there or can't be read.
+public func read(path: text): text? { return __hex_read(path); }
+
+/// What is in a file with data, such as `snippets { "for": { … } }`, as an object with its entries. `null` if it isn't there. If
+/// something is wrong in it, Hex shows that with its line in Problems, and it is `null` as well.
+public func data(path: text): dynamic { return __hex_data(path); }
+
+/// Writes a file, with the folders it needs. The file on screen changes there and can be undone.
+public func write(path: text, content: text) { __hex_write(path, content); }
+
+/// The nearest file or folder of this name in the folders around `from`.
+public func find_up(from: text, name: text): text? { return __hex_find_up(from, name); }
+
+/// Puts a text where Paste takes it from.
+public func copy(content: text) { __hex_copy(content); }
+
+// What waits for the user.
+
+/// Shows a menu and waits until one of these is picked. Gives its place, 0 for the first, or `null` if none was. `about` has something
+/// more for each of them, which stands behind it, small and grey.
+public func menu(choices: list<text>, about: list<text>? = null): int? { return await __hex_menu(choices, about); }
+
+/// Asks for one line of text and waits for it. `null` if the user changed their mind.
+public func prompt(title: text, message: text = "", value: text = "", button: text = "OK"): text? {
+    return await __hex_prompt(title, message, value, button);
+}
+
+// What happens later.
+
+/// Runs something over and over, with `time` between, a tenth of a second at least.
+public func every(time: duration, run: func()) { __hex_timer(keep((what) => { run(); return true; }), time, true); }
+
+/// Runs something once, after `time`.
+public func after(time: duration, run: func()) {
+    let number = kept + 1;
+    keep((what) => {
+        runs = core.map.without(runs, $"{number}");
+        run();
+        return true;
+    });
+    __hex_timer(number, time, false);
+}
+
+/// Runs `run` with the path of a file when it was opened and is on screen.
+public func on_open(run: func(text)) { listen("open", run); }
+
+/// Runs `run` with the path of a file when it was saved.
+public func on_save(run: func(text)) { listen("save", run); }
+
+/// Runs `run` with the path of the file on screen when it was typed into.
+public func on_change(run: func(text)) { listen("change", run); }
+
+/// Runs `run` when Tab is pressed. It says whether it did something, and if not Tab is an indent as always. It has 50 ms for
+/// that, as somebody waits for the key. If it waits for something itself, as for a menu, the key is taken.
+public func on_tab(run: func(): bool) { __hex_listen("tab", keep((what) => run()), null); }
+
+/// Runs `run` with the name of a setting when the user changed it.
+public func on_setting(run: func(text)) { listen("setting", run); }
+
+/// Runs `run` with the path of this file when another program changed it.
+public func watch(path: text, run: func(text)) { listen("file", run, path); }
+
+// Every function that an extension gives away has a number, and Hex knows for each number what it waits for. So Hex calls them one by
+// one, and one that waits or fails doesn't keep the next from its turn.
+private var runs: map<text, func(text): bool> = {};
+private var kept = 0;
+
+private func keep(run: func(text): bool): int {
+    kept += 1;
+    runs[$"{kept}"] = run;
+    return kept;
+}
+
+private func listen(event: text, run: func(text), path: text? = null) {
+    __hex_listen(event, keep((what) => { run(what); return true; }), path);
+}
+
+/// Hex calls this for the function with this number, with the path or the name that belongs to the event, or `""`. For Tab the answer
+/// is whether the key was taken.
+internal func call(number: int, what: text): bool {
+    let run = runs[$"{number}"];
+    return run == null ? false : run(what);
+}

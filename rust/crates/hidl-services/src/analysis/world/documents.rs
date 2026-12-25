@@ -221,7 +221,7 @@ const PROJECT: &[Key] = &[
 ];
 /// The fields of the block `run`.
 const RUN: &[Key] = &[
-    ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing, then a script can't be put right in the middle of the game."),
+    ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
     HISTORY_MEMORY,
     ("states", "true", STATES),
     CHOSEN,
@@ -231,7 +231,7 @@ const RUN: &[Key] = &[
 const BUILD: &[Key] = &[
     ("debug", "false", "A build for people who test. `profile.debug` is true in it, and a mistake in a script stops the game and is shown."),
     ("deny_warnings", "false", "A warning ends the build."),
-    ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing."),
+    ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing. Then a mistake in a script may not show its variables."),
     HISTORY_MEMORY,
     ("states", "false", STATES),
     CHOSEN,
@@ -839,14 +839,17 @@ impl<'a> Desk<'a> {
         let mut paths: Vec<_> = if ending.is_empty() {
             let known = analysis.workspace.assets(&analysis.db).iter();
             let known = known.chain(analysis.knowledge.assets.iter().map(|entry| &entry.path));
-            // A sheet names pictures and is used as one, but it is a text and lies with those.
-            let sheets = analysis.workspace.files(&analysis.db).keys();
-            let takes_sheets = !self.is_3d && kind == "sprites" && field == "asset";
-            let sheets = sheets
-                .filter(|path| takes_sheets && path.to_ascii_lowercase().ends_with(".sheet.hor"));
+            // A sheet names pictures and is used as one, but it is a text and lies with those. So does a painted map.
+            let texts = analysis.workspace.files(&analysis.db).keys();
+            let ending = match kind {
+                "sprites" if !self.is_3d && field == "asset" => Some(".sheet.hor"),
+                "maps" if !self.is_3d && field == "asset" => Some(".tiles.hor"),
+                _ => None,
+            };
+            let texts = texts.filter(|path| ending.is_some_and(|ending| path.to_ascii_lowercase().ends_with(ending)));
             known
                 .filter(|path| asset_kind(path).is_some_and(|own| own == kind))
-                .chain(sheets)
+                .chain(texts)
                 .collect()
         } else {
             let files = analysis.workspace.files(&analysis.db);

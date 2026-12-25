@@ -10,8 +10,9 @@ exactly happens, you are right here.
 3. [What happens when a program runs](evaluation.md)
 4. [Projects and programs](build.md)
 5. [Games: scenes, behaviours, layouts](games.md)
-6. [The codes of errors and warnings](diagnostics.md)
-7. [The standard library](library.md), and
+6. [Extensions of Hex](extensions.md)
+7. [The codes of errors and warnings](diagnostics.md)
+8. [The standard library](library.md), and
    [the names and components of the engine](../../guide/reference.md)
 
 ## Not there yet

@@ -27,7 +27,7 @@ pub struct Flags {
     pub purpose: Purpose,
     /// What the command line says itself, which counts more than that block.
     pub said: Said,
-    /// Explicit `--typing` override; `None` falls back to `project.hor` `typing:` or `Loose`.
+    /// Explicit `--typing` override; `None` falls back to `project.hor` `typing:` or to the usual one.
     pub typing: Option<hidl_compiler::TypingMode>,
     pub strict: bool,
     pub deny_warnings: bool,

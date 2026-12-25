@@ -604,10 +604,9 @@ fn calls_in_calls_are_looked_at_once() {
     let class = "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }";
     let nested = |depth: usize| (0..depth).fold("null".to_owned(), |deep, n| format!("Link({n}, {deep})"));
     takes_all(class, &format!("let all = {};", nested(20)));
-    // Nobody waits for the end of this if each call is looked at twice. It is deeper than what can be made of it.
+    // Nobody waits for the end of this if each call is looked at twice.
     let begun = std::time::Instant::now();
-    let found = errors(&format!("{class} func f() {{ let all = {}; }}", nested(40)));
-    assert!(found.iter().all(|(_, message)| message.contains("depth limit")), "{found:?}");
+    takes_all(class, &format!("let all = {};", nested(40)));
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
 }
 
@@ -630,4 +629,46 @@ fn a_mistake_where_half_a_type_is_wanted_is_said_once() {
     refuses("let xs: list<list> = [1];", "1", "Expected list");
     refuses("let xs: map<text, list> = { a: 1 };", "1", "Expected list");
     refuses("let xs: (list, int) = (1, 2);", "1", "Expected list");
+}
+
+/// Without a word about types in the script, and wherever the value comes from.
+#[test]
+fn a_member_that_nothing_there_has() {
+    let animals = "
+interface Heard { func call(): text; }
+interface Seen: Heard { func look(): text; }
+class Owl: Seen { public: var age: int = 1; func call(): text { return \"hu\"; } func look(): text { return \"o\"; } }
+class Made { public: static func one(): int { return 1; } }
+extend Cat { func purr() { } }
+func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: list<Cat>, two: (Dog, int), animal: Dog) {";
+    let check = |body: &str| errors(&format!("{animals} {body} }}"));
+    for (body, place, says) in [
+        ("all[0].nme = \"b\";", "nme", "T010 Dog has no member 'nme'. Did you mean 'name'?"),
+        ("all[0].bark();", "bark", "T010 Dog has no member 'bark'. It has name."),
+        ("println(by[\"a\"].hp);", "hp", "Dog has no member 'hp'"),
+        ("println(all.find(d => d.name == \"b\").hp);", "hp", "has no member 'hp'"),
+        ("println(two.x.hp);", "hp", "Dog has no member 'hp'"),
+        ("println(sales[0].prize);", "prize", "Did you mean 'price'?"),
+        ("seen.fly();", "fly", "Seen has no member 'fly'. It has look and call."),
+        ("println(seen.age);", "age", "Seen has no member 'age'"),
+        ("if (all[0] is Pug) println(all[0].hp);", "hp", "Write `let one = all[0];` before, and then ask `one is Pug`."),
+        ("if (animal is Pug || animal.name == \"b\") println(animal.hp);", "hp", "Ask for each in an `if` of its own."),
+    ] {
+        let found = check(body);
+        let [(at, message)] = &found[..] else { panic!("{body}\n{found:?}") };
+        assert_eq!(at, place, "{body} {message}");
+        assert!(message.contains(says), "{body} {message}");
+    }
+    for body in [
+        "all[0].name = \"b\"; println(by[\"a\"].name); println(two.x.name); println(sales[0].price);",
+        "println(seen.call()); println(seen.look());",
+        "cats[0].purr();",
+        "if (seen is Owl) println(seen.age);",
+        "if (!(seen is Owl)) return; println(seen.age);",
+        "let one = seen; if (one is Owl && one.age > 1) println(one.age);",
+        "var one = seen; if (one is Owl) println(one.age);",
+        "for (one in all) { if (one is Pug) println(one.name); }",
+    ] {
+        assert_eq!(check(body), [], "{body}");
+    }
 }

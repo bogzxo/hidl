@@ -58,7 +58,6 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
         ("run: { debug: true }", "`debug` belongs in `build`. A project that is run from here always has it"),
         ("run: { deny_warnings: true }", "`deny_warnings` belongs in `build`. Warnings keep nobody from running it"),
         ("run: { code: vm }", "`code` is machine or interpreted, and not 'vm'"),
-        ("run: { histroy: 30s }", "`run` has no field 'histroy'. Did you mean 'history'?"),
         ("build: { debug: yes }", "`debug` is true or false, and not 'yes'"),
         ("build: true", "`build` has fields in braces, such as `build: { debug: true }`"),
         ("options: { cheats: false }, run: { options: { cheets: true } }", "The project has no option 'cheets'. Did you mean 'cheats'?"),
@@ -67,10 +66,54 @@ fn a_project_says_how_it_is_run_and_how_it_is_given_away() {
     ] {
         assert_eq!(read(fields).unwrap_err(), ("C005", said.to_owned()), "{fields}");
     }
-    // These were for a window of Hex, and no game knew of them.
-    for gone in ["profile: debug_vm", "timeline_ticks: 1200", "digest_every: 1"] {
-        assert!(read(gone).is_err(), "{gone}");
+}
+
+#[test]
+fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map_err(|e| (e.code, source[e.start..e.end].to_owned(), e.message));
+    let said = |name: &str, message: &str| (UNKNOWN_FIELD, name.to_owned(), message.to_owned());
+    let one = with("run: { histroy: 30s }");
+    assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
+    assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
+
+    let several = with("workers: 4, tick_rate: 1.2.3, run: { history: 10s, debug: true, sped: 3 }, \"a b\": [1 + 2]");
+    assert_eq!(read(&several).unwrap_err(), said("workers", "A project has no fields 'workers', 'tick_rate' and 'a b'"));
+    let unknown = unknown_fields(file("project.hor", &several));
+    let paths: Vec<_> = unknown.iter().map(|one| one.path.join(".")).collect();
+    assert_eq!(paths, ["workers", "tick_rate", "run.sped", "a b"]);
+    assert!(blocks(file("project.hor", &several)).is_ok());
+    let mut source = several.clone();
+    for one in &unknown {
+        let path: Vec<_> = one.path.iter().map(String::as_str).collect();
+        source = hidl_syntax::data::without_project_entry(&source, &path).unwrap();
     }
+    assert_eq!(source, with("run: { history: 10s, debug: true }"));
+    assert!(unknown_fields(file("project.hor", "project { a: }")).is_empty());
+}
+
+#[test]
+fn an_editor_shows_both_blocks_also_if_a_value_means_nothing() {
+    let source = with(
+        "options: {
+            /// Coins for free.
+            cheats: false, level: 1 },
+        run: { history: 30, states: false, options: { cheats: true, level: \"x\" } }",
+    );
+    let ([run, build], options) = blocks(file("project.hor", &source)).unwrap();
+    assert_eq!((run.settings.states, run.settings.history.as_secs(), &run.settings.options[..]), (false, 30, &["cheats=true".to_owned()][..]));
+    let written: Vec<_> = run.written.keys().map(String::as_str).collect();
+    assert_eq!(written, ["history", "options", "options.cheats", "options.level", "states"]);
+    let wrong: Vec<_> = run.wrong.iter().map(|(field, wrong)| (field.as_str(), &source[wrong.start..wrong.end])).collect();
+    assert_eq!(wrong, [("history", "30"), ("options.level", "\"x\"")]);
+    assert_eq!(run.wrong[0].1.message, "`history` is a time, such as `30s`");
+    assert_eq!(build, Block { settings: Settings::usual(Purpose::Build), written: Default::default(), wrong: vec![] });
+    let options: Vec<_> = options.iter().map(|(name, option)| (name.as_str(), option.default.ty(), option.doc.as_str())).collect();
+    assert_eq!(options, [("cheats", "bool", "Coins for free."), ("level", "int", "")]);
+
+    // Neither a project without a name nor a wrong block keeps the rest from being shown.
+    let ([run, _], _) = blocks(file("project.hor", "project { run: true }")).unwrap();
+    assert_eq!((run.settings, run.wrong[0].0.as_str()), (Settings::usual(Purpose::Run), ""));
+    assert!(blocks(file("project.hor", "project { run: }")).is_err() && blocks(file("project.hor", "let a = 1;")).is_err());
 }
 
 #[test]

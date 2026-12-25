@@ -1,5 +1,6 @@
 use super::*;
-use hidl_syntax::{ParseOptions, parse};
+use hidl_syntax::{Node, ParseOptions, parse};
+use super::extension::LIBRARY;
 use hidl_syntax::TokenKind as K;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub struct Manifest {
     pub uses: Option<Vec<String>>,
     /// `rust_plugins: [..]`: the plugin crates under `plugins/` the project needs.
     pub rust_plugins: Vec<String>,
+    /// Of an extension of Hex, its settings with their types. [`extension::read`](super::extension::read) has the rest.
+    pub extension: Option<BTreeMap<String, &'static str>>,
     /// Who made it, or the first of them.
     pub author: Option<String>,
     /// `save_folder: ".."`: where a game keeps what its players reach, whatever its name is by now.
@@ -186,7 +189,7 @@ fn version(f: &File<'_>, id: NodeId) -> Result<[u32; 3], ManifestError> {
 }
 
 /// What can stand in the braces of a `project`.
-const FIELDS: [&str; 26] = [
+const FIELDS: [&str; 27] = [
     "name",
     "namespace",
     "version",
@@ -206,6 +209,7 @@ const FIELDS: [&str; 26] = [
     "save_folder",
     "run",
     "build",
+    "extension",
     // What an editor keeps with the project, for its own windows.
     "authors",
     "icon",
@@ -215,6 +219,67 @@ const FIELDS: [&str; 26] = [
     "capabilities",
     "window",
 ];
+
+/// The code of a field that isn't known, in the project itself or in `run` and `build`.
+pub const UNKNOWN_FIELD: &str = "C006";
+
+/// A field of a `project.hor` that isn't known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownField {
+    /// Its name behind that of its block, as `hidl_syntax::data::without_project_entry` takes them.
+    pub path: Vec<String>,
+    /// The field it was most likely meant to be.
+    pub near: Option<&'static str>,
+    /// The message of the check. Its place is the name.
+    pub error: ManifestError,
+}
+
+/// All fields that aren't known, where [`parse_manifest`] stops at the first mistake. None if the syntax is wrong.
+pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
+    let parsed = parse(input.source, ParseOptions::default());
+    if !parsed.errors.is_empty() {
+        return vec![];
+    }
+    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
+    let Some(body) = project(&f) else { return vec![] };
+    let mut found = unknown_in(&f, body, None, &FIELDS);
+    for (block, own) in [("run", &settings::RUN[..]), ("build", &settings::BUILD[..])] {
+        let inner = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]).find(|field| name_of(&f, field) == block);
+        let inner = inner.and_then(|field| f.ast.nodes.get(*field.children.last()?)).filter(|value| value.kind == N::Object);
+        if let Some(&inner) = inner.and_then(|value| value.children.last()) {
+            let mut fields = unknown_in(&f, inner, Some(block), own);
+            // `debug` in `run` is known, and there is more to say about it.
+            fields.retain(|one| !settings::BUILD.iter().any(|known| one.path.last().is_some_and(|name| name == known)));
+            found.extend(fields);
+        }
+    }
+    found.sort_by_key(|one| one.error.start);
+    found
+}
+
+/// The name of a field, without the quotes that it may have.
+fn name_of(f: &File<'_>, field: &Node) -> String {
+    let raw = field.name.and_then(|name| name.text(f.source)).unwrap_or_default();
+    graph::decode(raw).unwrap_or_else(|| raw.to_owned())
+}
+
+/// The fields in `body` that aren't `known`. `block` is its name, if it isn't the project itself.
+pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known: &[&'static str]) -> Vec<UnknownField> {
+    let fields = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]);
+    let unknown = fields.filter_map(|field| {
+        let (span, name) = (field.name?, name_of(f, field));
+        if known.contains(&name.as_str()) {
+            return None;
+        }
+        let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
+        let hint = hidl_syntax::layouts::hint(&name, known.iter().copied());
+        let near = hidl_syntax::layouts::nearest(&name, known.iter().copied());
+        let error = error(&f.path, span, UNKNOWN_FIELD, format!("{what} has no field '{name}'{hint}"));
+        let path = block.map(str::to_owned).into_iter().chain([name]).collect();
+        Some(UnknownField { path, near, error })
+    });
+    unknown.collect()
+}
 
 impl Manifest {
     /// What the block for this purpose says.
@@ -250,9 +315,15 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         return Err(error(input.path, n.span, "R003", "Duplicate project block"));
     }
     let props = fields(&f, *block.children.last().unwrap())?;
-    if let Some((key, &id)) = props.iter().find(|(key, _)| !FIELDS.contains(&key.as_str())) {
-        let hint = hidl_syntax::layouts::hint(key, FIELDS.iter().copied());
-        return Err(error(input.path, nodes[id].span, "C005", format!("A project has no field '{key}'{hint}")));
+    let mut unknown = unknown_in(&f, *block.children.last().unwrap(), None, &FIELDS);
+    if unknown.len() > 1 {
+        // All of them are told at once, or somebody takes one out and hears of the next.
+        let names: Vec<_> = unknown.iter().map(|one| format!("'{}'", one.path[0])).collect();
+        let (last, rest) = names.split_last().unwrap();
+        unknown[0].error.message = format!("A project has no fields {} and {last}", rest.join(", "));
+    }
+    if let Some(first) = unknown.into_iter().next() {
+        return Err(first.error);
     }
     let get = |key: &str| {
         props.get(key).copied().ok_or_else(|| {
@@ -318,6 +389,12 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
             dependency_sites.insert(key.clone(), span);
             dependencies.insert(key, version(&f, id)?);
         }
+    }
+    let extension = super::extension::read(input)?;
+    let extension = extension.map(|it| it.settings.into_iter().map(|one| (one.name, one.kind.ty())).collect());
+    if extension.is_some() {
+        dependency_sites.insert(LIBRARY.name.to_owned(), nodes[props["extension"]].span);
+        dependencies.insert(LIBRARY.name.to_owned(), LIBRARY.version);
     }
     let entry = if let Some(&id) = props.get("entry") {
         let span = nodes[id].span;
@@ -427,6 +504,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         lints,
         uses,
         rust_plugins,
+        extension,
         author,
         save_folder,
         run,
@@ -449,7 +527,11 @@ pub(super) fn collect<'a>(
     let mut errors = vec![];
     let mut manifests = BTreeMap::new();
     let mut roots = BTreeMap::new();
-    let mut inputs = inputs.iter().collect::<Vec<_>>();
+    // Who gives it along himself, as an editor does that shows it, has the same one.
+    let is_there = |input: &Package<'_, 'a>| input.manifest.source == LIBRARY.manifest.source;
+    let library = Package { manifest: LIBRARY.manifest, modules: &[LIBRARY.script] };
+    let wanted = inputs.iter().any(|input| super::extension::is_one(input.manifest.source)) && !inputs.iter().any(is_there);
+    let mut inputs = inputs.iter().chain(wanted.then_some(&library)).collect::<Vec<_>>();
     inputs.sort_by_key(|p| (p.manifest.path, p.manifest.source));
     for input in inputs {
         match parse_manifest(input.manifest) {

@@ -28,7 +28,7 @@ project {
 | `version` | Three numbers |
 | `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. It is a name and no text (T007) and can't be `private` (R002) |
 | `entry_scene` | The scene a game starts with, by its file or its name |
-| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes) |
+| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes). Without it a project is `checked` |
 | `allow_loose` | The namespaces in which a file may say `loose;` |
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
@@ -41,6 +41,7 @@ project {
 | `keep` | Files a game is published with although nothing names them |
 | `authors` | Who made it, a text |
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
+| `extension` | That it is an [extension of Hex](extensions.md), and its settings |
 
 `name`, `namespace` and `version` have to be there. The file is only read, so
 nothing in it can be worked out, and a function in it is an error. A few more
@@ -70,8 +71,11 @@ one of the blocks, `run: { history: 60s, options: { cheats: true } }`.
 | `options` | | | Other values for the `options` of the project |
 | `code` | `machine` | `machine` | `interpreted` reads the scripts step by step, which is many times slower. It only shows whether a mistake lies in the compiler |
 
-A field that is unknown, in the wrong block or of the wrong kind is C005. The
-first three only mean something for a game with scenes.
+A field that is unknown is C006, here and in the project itself, and an editor
+offers to take it out. One in the wrong block or of the wrong kind is C005. The
+first three only mean something for a game with scenes. Where nothing is kept, a
+mistake in a script may not show its variables, since the tick before it is
+needed for that.
 
 What the command line says counts more than either block: `--code interpreted`,
 `--debug`, `--deny-warnings` and `-D cheats=true`. With `=false` behind it a

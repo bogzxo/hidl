@@ -539,7 +539,7 @@ pub static D3: EngineSchema = EngineSchema {
                 choice("shadows", QUALITIES, "auto", "Shadows as this quality has them. `auto` for that of the scene."),
                 choice("textures", QUALITIES, "auto", "How sharp textures are, in the same way."),
                 choice("foliage", QUALITIES, "auto", "How many plants there are, in the same way: blades of grass and what is painted among them. Those of a lower quality stand at the same places in a higher one."),
-                field("foliage_amount", "float", "1", "More or fewer plants than the quality has. `0.5` is half of them, and `0` none."),
+                field("foliage_amount", "float", "1", "More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `thins_out: false`."),
                 choice("ambient_occlusion", SWITCH, "auto", "Whether corners and gaps are darker. `auto` leaves it to `quality`."),
                 field("antialiasing", "bool", "true", "Whether edges are smoothed."),
                 choice("reflections", SWITCH, "auto", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`."),

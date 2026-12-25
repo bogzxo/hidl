@@ -70,6 +70,31 @@ fn facts(ast: &Ast, condition: NodeId, truth: bool, sure: &mut Vec<(NodeId, Node
     }
 }
 
+/// What to write where `object` has no such member although an `is` around it asked about the same. The answer only
+/// counts for a name, and only if it is about one class.
+pub(crate) fn advice(ast: &Ast, object: NodeId) -> Option<String> {
+    let text = |id: NodeId| ast.nodes[id].span.text(ast.source());
+    let (span, own) = (ast.nodes[object].span, text(object)?);
+    let holds = |outer: Span, inner: Span| outer.start <= inner.start && inner.end <= outer.end;
+    let mut around = ast.nodes.iter().filter(|node| match node.kind {
+        N::If | N::Conditional | N::While => true,
+        N::Binary => operator(ast, node) == "&&",
+        _ => false,
+    });
+    let question = around.find_map(|node| {
+        let (condition, then) = (ast.nodes[*node.children.first()?].span, ast.nodes[*node.children.get(1)?].span);
+        let about = |one: &&hidl_syntax::Node| one.kind == N::Is && holds(condition, one.span) && text(one.children[0]) == Some(own);
+        ast.nodes.iter().filter(|_| holds(then, span)).find(about)
+    })?;
+    if ast.nodes[object].kind != N::Name {
+        let class = question.children.get(1).and_then(|&class| text(class))?;
+        return Some(format!(" It could be another one by now. Write `let one = {own};` before, and then ask `one is {class}`."));
+    }
+    let counts = |one: &Narrowing| text(one.name) == Some(own) && holds(one.within, span);
+    let known = narrowings(ast).iter().any(counts);
+    (!known).then(|| " It can be of more than one class here. Ask for each in an `if` of its own.".to_owned())
+}
+
 /// Whether nothing after this statement runs.
 fn leaves(ast: &Ast, id: NodeId) -> bool {
     let node = &ast.nodes[id];

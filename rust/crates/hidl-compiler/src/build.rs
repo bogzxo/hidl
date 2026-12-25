@@ -40,7 +40,8 @@ impl Default for Target {
         }
     }
 }
-fn docs(src: &str, at: usize) -> String {
+/// The `///` lines above the entry at `at`.
+pub(crate) fn docs(src: &str, at: usize) -> String {
     let mut lines = src[..at]
         .lines()
         .rev()
@@ -99,7 +100,7 @@ impl Recipe {
         let text = |s: Span| s.text(f.source).unwrap();
         let typing = props
             .get("typing")
-            .map_or("loose", |&i| text(nodes[i].span));
+            .map_or("checked", |&i| text(nodes[i].span));
         if !matches!(typing, "loose" | "checked" | "strict") {
             return Err(invalid(
                 input.path,

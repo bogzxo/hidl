@@ -83,3 +83,36 @@ fn what_the_parser_can_put_right_is_a_fix() {
         assert_eq!(lines.join("\n") + "\n", expected);
     }
 }
+
+#[test]
+fn a_field_that_a_project_does_not_know_gets_another_name_or_goes() {
+    let project = "project {\n    name: \"Shop\",\n    namespace: Shop,\n    version: 1.0.0,\n    entyr: Shop.main,\n    workers: 4, // all\n    run: { sped: 3 },\n}\n";
+    let mut app = Analysis::new();
+    app.set_package_roots(&[""]).unwrap();
+    app.set_file("project.hor", project).unwrap();
+    app.set_file("a.hor", "namespace Shop;\nfunc main() { }\n").unwrap();
+    let found = app.diagnostics("project.hor").unwrap();
+    let said: Vec<_> = found.iter().map(|found| (found.code, found.message.as_str())).collect();
+    assert_eq!(said, [
+        ("C006", "A project has no field 'entyr'. Did you mean 'entry'?"),
+        ("C006", "A project has no field 'workers'"),
+        ("C006", "`run` has no field 'sped'"),
+    ]);
+    let after = |at: usize, title: &str| {
+        let actions = app.code_actions("project.hor", found[at].location.range).unwrap();
+        let titles: Vec<_> = actions.iter().map(|action| action.title.clone()).collect();
+        let action = actions.into_iter().find(|action| action.title == title).unwrap_or_else(|| panic!("{titles:?}"));
+        let edits = &action.edit.changes["project.hor"];
+        assert_eq!(edits.len(), 1, "{edits:?}");
+        let byte = |at: hidl_services::analysis::Position| {
+            let line: usize = project.split_inclusive('\n').take(at.line).map(str::len).sum();
+            line + at.character
+        };
+        let (start, end) = (byte(edits[0].range.start), byte(edits[0].range.end));
+        format!("{}{}{}", &project[..start], edits[0].new_text, &project[end..])
+    };
+    assert_eq!(after(0, "Change to `entry`"), project.replace("entyr", "entry"));
+    assert_eq!(after(0, "Remove this field"), project.replace("    entyr: Shop.main,\n", ""));
+    assert_eq!(after(1, "Remove this field"), project.replace("    workers: 4, // all\n", ""));
+    assert_eq!(after(2, "Remove this field"), project.replace("    run: { sped: 3 },\n", ""));
+}

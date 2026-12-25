@@ -29,6 +29,7 @@ pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
     ParseResult {
         ast: std::sync::Arc::new(Ast {
             root: nodes.root(),
+            deepest: nodes.deepest,
             nodes: nodes.owned(),
             tokens: tokens.into_iter().map(Into::into).collect(),
             source: src.into(),
@@ -86,6 +87,7 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
         word: "",
         last: 0,
         nodes: Nodes::with_room(tokens.len()),
+        levels: Vec::with_capacity(tokens.len()),
         pending: vec![],
         errors,
         depth: 0,
@@ -107,6 +109,11 @@ pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes
     (p.nodes, p.errors)
 }
 
+/// How long a chain may be, such as `a + b + c`, `a.b().c()` or a row of `else if`. Every part is in the next one.
+const LINKS: u16 = 250;
+const TOO_LONG: &str = "This is a chain of more than 100 parts.";
+const SPLIT: &str = "Give a part of it a name, as in `let part = …;`, or make it a function of its own.";
+
 #[derive(Clone, Copy)]
 struct Mark {
     start: usize,
@@ -124,6 +131,8 @@ struct Parser<'a> {
     word: &'a str,
     last: usize,
     nodes: Nodes,
+    /// How many nodes are in each other below each of them, with it.
+    levels: Vec<u16>,
     pending: Vec<u32>,
     errors: Vec<Diagnostic>,
     depth: usize,
@@ -145,6 +154,20 @@ impl<'a> Parser<'a> {
     }
     fn finish(&mut self, m: Mark, kind: N, name: Option<Span>, operator: Option<Span>) -> NodeId {
         let id = self.nodes.list.len();
+        let below = self.pending[m.children..].iter().map(|&child| self.levels[child as usize]).max();
+        let mut level = below.unwrap_or(0) + 1;
+        let mut kind = kind;
+        if level > LINKS && matches!(kind, N::Binary | N::Call | N::Member | N::Index | N::Slice | N::Cast | N::With | N::Switch | N::If) {
+            // Whoever walks through the tree goes down into the first of them. So it ends here, and the next part begins.
+            if !self.errors.iter().any(|known| known.message.starts_with(TOO_LONG)) {
+                let whole = Span::new(m.start, self.last.max(m.start));
+                self.errors.push(Diagnostic::new("P003", whole, format!("{TOO_LONG} {SPLIT}")));
+            }
+            self.pending.truncate(m.children);
+            (level, kind) = (1, N::Error);
+        }
+        self.levels.push(level);
+        self.nodes.deepest = self.nodes.deepest.max(level);
         // A missing child can have a zero-width span at the next token,
         // beyond the last consumed byte when intervening trivia is present.
         let children = &self.pending[m.children..];
@@ -402,7 +425,7 @@ impl<'a> Parser<'a> {
     // chains, operator runs and tree destruction are iterative.
     fn nested(&mut self, f: impl FnOnce(&mut Self)) {
         if self.depth >= 64 {
-            self.error("P003", "Syntax nesting limit exceeded");
+            self.error("P003", format!("Too much is in each other here. {SPLIT}"));
             self.bump();
             return;
         }
@@ -616,8 +639,21 @@ impl<'a> Parser<'a> {
                 if kw != "if" {
                     self.loops -= 1;
                 }
-                if kw == "if" && self.eat("else") {
-                    self.statement(false, false);
+                if kw == "if" {
+                    // Each `else if` is in the one before it. A long row of them needs no room for each here.
+                    let mut begun = vec![];
+                    while self.eat("else") {
+                        if !self.at("if") {
+                            self.statement(false, false);
+                            break;
+                        }
+                        begun.push(self.mark());
+                        self.bump();
+                        self.conditional(false);
+                    }
+                    for m in begun.into_iter().rev() {
+                        self.end(m, N::If);
+                    }
                 }
                 match kw {
                     "if" => N::If,

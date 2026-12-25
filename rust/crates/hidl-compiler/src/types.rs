@@ -6,11 +6,11 @@ use crate::{
 };
 use hidl_syntax::NodeKind as N;
 
-/// Project or file typing strictness (WP-6.6).
+/// How much a script has to say about its types. A script on its own and a project that says nothing are `checked`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TypingMode {
-    #[default]
     Loose,
+    #[default]
     Checked,
     Strict,
 }

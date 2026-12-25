@@ -147,6 +147,29 @@ pub(crate) fn typo<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) ->
     hidl_syntax::layouts::nearest(name, candidates).map(str::to_owned)
 }
 
+/// Says that `what` has no member `name`, and what it has. The member that was probably meant comes beside it.
+pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> (String, Option<String>) {
+    let candidates = || members.iter().map(AsRef::as_ref);
+    let suggestion = habit(name)
+        .filter(|own| candidates().any(|member| member == *own))
+        .map(str::to_owned)
+        .or_else(|| typo(name, candidates()))
+        .or_else(|| longer(name, candidates()));
+    let mut message = format!("{what} has no member '{name}'.");
+    if let Some(member) = &suggestion {
+        message.push_str(&format!(" Did you mean '{member}'?"));
+    } else if let Some((last, rest)) = members.split_last()
+        && members.len() <= 10
+    {
+        let rest: Vec<_> = rest.iter().map(AsRef::as_ref).collect();
+        message.push_str(&match rest[..] {
+            [] => format!(" It has {}.", last.as_ref()),
+            _ => format!(" It has {} and {}.", rest.join(", "), last.as_ref()),
+        });
+    }
+    (message, suggestion)
+}
+
 /// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
 pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));
