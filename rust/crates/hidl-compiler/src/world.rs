@@ -473,7 +473,17 @@ fn is_called(name: &str, new: &str) -> String {
 }
 
 /// The type of a field, and the values it can have if those have names.
-type Field = (String, &'static [&'static str]);
+struct Field {
+    ty: String,
+    values: &'static [&'static str],
+    above_zero: bool,
+}
+
+impl Field {
+    fn new(ty: impl Into<String>, values: &'static [&'static str]) -> Self {
+        Self { ty: ty.into(), values, above_zero: false }
+    }
+}
 
 impl Checker<'_> {
     fn schema(&self) -> &'static EngineSchema {
@@ -571,9 +581,18 @@ impl Checker<'_> {
         fine
     }
 
-    fn property(&mut self, id: NodeId, name: &str, (ty, values): Field) {
-        if let [_, value] = self.ast.nodes[id].children[..] {
-            self.value(value, name, &ty, values);
+    fn property(&mut self, id: NodeId, name: &str, field: Field) {
+        let [_, value] = self.ast.nodes[id].children[..] else { return };
+        let known = self.findings.len();
+        self.value(value, name, &field.ty, field.values);
+        if !field.above_zero || self.findings.len() > known {
+            return;
+        }
+        let span = self.ast.nodes[value].span;
+        let number = span.text(self.ast.source()).and_then(|text| text.replace([' ', '_'], "").parse::<f64>().ok());
+        if number.is_some_and(|number| number <= 0.0) {
+            let message = format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.");
+            self.error(span, "T010", message);
         }
     }
 
@@ -628,7 +647,7 @@ impl Checker<'_> {
         let known: Vec<&str>;
         if let Some(own) = self.around.types.get(component) {
             if let Some(field) = own.children.get(&key.name) {
-                return Some((field.ty.clone(), &[]));
+                return Some(Field::new(field.ty.clone(), &[]));
             }
             if own.open {
                 return None;
@@ -638,7 +657,7 @@ impl Checker<'_> {
             let members = self.engine_component(component)?.members;
             let fields = || members.iter().filter(|m| !m.default.is_empty());
             if let Some(field) = fields().find(|m| m.name == key.name) {
-                return Some((field.ty.into(), field.values));
+                return Some(Field { above_zero: field.above_zero, ..Field::new(field.ty, field.values) });
             }
             if let Some(finding) = Finding::renamed(key.span, component, &key.name)
                 && fields().any(|m| Some(m.name) == finding.suggestion.as_deref())
@@ -663,7 +682,7 @@ impl Checker<'_> {
             let pose = if self.is_3d { POSE_3D } else { POSE_2D };
             let keys = || pose.iter().chain(ENTITY_KEYS);
             if let Some((_, ty, values)) = keys().find(|(name, ..)| *name == key.name) {
-                return Some(((*ty).into(), values));
+                return Some(Field::new(*ty, values));
             }
             if let Some(finding) = Finding::renamed(key.span, "Entity", &key.name)
                 && keys().any(|(name, ..)| Some(*name) == finding.suggestion.as_deref())
@@ -705,7 +724,7 @@ impl Checker<'_> {
     fn value(&mut self, id: NodeId, name: &str, ty: &str, values: &'static [&'static str]) {
         let ast = self.ast;
         let node = &ast.nodes[id];
-        let ty = ty.trim_end_matches('?');
+        let (ty, may_miss) = (ty.trim_end_matches('?'), ty.ends_with('?'));
         let found = match node.kind {
             N::Name | N::Literal | N::Tuple | N::List => kind(ast, id),
             N::Unary => kind(ast, node.children[0]),
@@ -714,6 +733,10 @@ impl Checker<'_> {
             N::Object => "an object",
             _ => return,
         };
+        // An entity can take back what its prefab says.
+        if may_miss && found == "null" {
+            return;
+        }
         let text = literal_text(ast, id).or_else(|| {
             matches!(node.kind, N::Name | N::Member).then(|| node.span.text(ast.source()).map(str::to_owned)).flatten()
         });

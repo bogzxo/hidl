@@ -65,6 +65,8 @@ pub struct Member {
     pub values: &'static [&'static str],
     /// As a document writes it. Empty for what isn't a field of a document.
     pub default: &'static str,
+    /// Of a number that the engine refuses if it is 0 or less.
+    pub above_zero: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +88,7 @@ impl Member {
             params: &[],
             values: &[],
             default: "",
+            above_zero: false,
         }
     }
 
@@ -126,6 +129,13 @@ const fn read_only(name: &'static str, ty: &'static str, doc: &'static str) -> M
 const fn field(name: &'static str, ty: &'static str, default: &'static str, doc: &'static str) -> Member {
     let mut member = value(name, ty, doc);
     member.default = default;
+    member
+}
+
+/// A number that the engine works out if nobody says it. 0 would be neither, so it is refused.
+const fn worked_out(name: &'static str, ty: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, ty, "null", doc);
+    member.above_zero = true;
     member
 }
 
@@ -520,11 +530,13 @@ mod tests {
             for members in members {
                 unique(members.iter().map(|m| m.name).collect());
                 for member in members {
-                    assert!(member.values.is_empty() || member.ty == "choice", "{member:?}");
-                    assert!(member.ty != "choice" || !member.values.is_empty(), "{member:?}");
+                    assert!(member.values.is_empty() || member.ty.trim_end_matches('?') == "choice", "{member:?}");
+                    assert!(member.ty.trim_end_matches('?') != "choice" || !member.values.is_empty(), "{member:?}");
                     if !member.values.is_empty() && !member.default.is_empty() {
                         assert!(member.values.contains(&member.default), "{member:?}");
                     }
+                    // Left out it is worked out, and only `null` says that.
+                    assert!(!member.above_zero || member.ty.ends_with('?') && member.default == "null", "{member:?}");
                     // Only the last parameters can be left out.
                     assert!(member.params.is_sorted_by_key(|p| p.optional), "{member:?}");
                 }

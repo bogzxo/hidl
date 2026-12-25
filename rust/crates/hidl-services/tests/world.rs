@@ -415,6 +415,42 @@ fn a_document_names_a_file_by_its_path() {
 }
 
 #[test]
+fn a_scene_has_weather_water_and_weight() {
+    let mut app = Analysis::new();
+    let mut said = |inside: &str| {
+        let scene = "scenes/Main.scene.hor";
+        app.set_file(scene, format!("scene 3d\nentity Thing {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for fine in [
+        "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, dry_time: 60 },",
+        "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.03, 0.16, 0.14), foam: 0 },",
+        "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
+        "RigidBody3D body { mass: null, friction: null },",
+        "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
+        "StepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, StepSound3D rest { ground: any },",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    let above = |name: &str| vec![format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.")];
+    assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
+    assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
+    assert_eq!(said("WorldEnvironment3D world { detail_error: 0 },"), above("detail_error"));
+    assert_eq!(said("WorldEnvironment3D world { triangle_budget: 0 },"), above("triangle_budget"));
+    // What nothing does anything with is not there.
+    for (wrong, what) in [
+        ("Weather weather { fog: 0.3 },", "Weather has no field 'fog'"),
+        ("WorldEnvironment3D world { wind_strength: 1 },", "WorldEnvironment3D has no field 'wind_strength'"),
+        ("Collider3D hull { made_of: any },", "any"),
+        ("StepSound3D sound { ground: \"old_planks\" },", "old_planks"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
+    }
+}
+
+#[test]
 fn a_path_that_is_put_together_is_not_published() {
     let warns = |head: &str, body: &str, keep: &str| {
         let mut app = doing("");

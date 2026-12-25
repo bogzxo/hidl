@@ -793,6 +793,69 @@ entity Rain {
 
 In Hex the menu for new entities has fire, smoke, sparks, dust, rain and snow to begin with, as `Particles: Fire`.
 
+## Weather and water
+
+One entity of the scene has the weather. Trees, grass, smoke and light things all go with its wind, rain falls around
+whoever looks, and the ground under the open sky gets dark and shiny and dries again:
+
+```hor part=prefabs/sky.prefab.hor
+prefab 3d
+entity Sky {
+    Weather weather {
+        wind: 0.4,
+        wind_direction: 30deg,
+        rain: 0.3,
+        clouds: 0.8,
+        dry_time: 60,
+    },
+}
+```
+
+`wind`, `rain`, `snow` and `clouds` go from 0 to 1, where a wind of 1 is a gale. `gusts: 0` makes it steady. A plant takes
+part when its `NaniteMesh3D` says how it is built, as in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel
+it by themselves, the lighter the more. `wind: 0` on a `RigidBody3D` keeps one where it is, such as a crate that somebody
+has to push to a certain place.
+
+A lake is a box or a disc, and its entity stands in the middle of the surface:
+
+```hor part=prefabs/lake.prefab.hor
+prefab 3d
+entity Lake {
+    at: (0, 0.2, 0),
+    Water3D water {
+        size: (30, 3, 18),
+        shape: disc,
+        visibility: 4,
+    },
+}
+```
+
+The water fills all of it, also inside the ground. So it may not reach into a cellar beside the lake.
+
+## What things weigh
+
+A `RigidBody3D` without a `mass` weighs what its size and its material make it. The material is the `made_of` of its
+collider, or a word in a name, such as `OldPlanks`. A solid cube of stone of one metre weighs two and a half tons, and
+nobody pushes that. `hollow` says how much of it is air:
+
+```hor part=prefabs/barrel.prefab.hor
+prefab 3d
+entity Barrel {
+    at: (0, 0.5, 0),
+    RigidBody3D body { hollow: 0.8 },
+    Collider3D hull {
+        shape: cylinder,
+        radius: 0.3,
+        height: 0.9,
+        made_of: wood,
+    },
+}
+```
+
+What nothing is known of weighs as much as wood. With `mass: 10` it is ten kilograms, whatever it is made of. An entity
+goes back to what the engine works out with `null`, as in `body.mass: null` where its prefab has a number. `friction` works the
+same way: ice is slippery and brick is not, unless a number says something else.
+
 ## Steps that sound like the ground
 
 `Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
@@ -805,7 +868,7 @@ entity Walker {
     at: (0, 0, 0),
     CharacterBody3D body {},
     Footsteps3D steps { audio: "sounds/stone.ogg" },
-    StepSound3D gravel { ground: "gravel", audio: "sounds/gravel.ogg" },
+    StepSound3D gravel { ground: gravel, audio: "sounds/gravel.ogg" },
     entity Model {
         NaniteMesh3D mesh { asset: "models/guard.glb" },
         Animator3D animator { clip: "Walk" },
@@ -813,10 +876,11 @@ entity Walker {
 }
 ```
 
-On a floor with a `Ground3D` the name of the `GroundLayer3D` under the foot has
-to have the word `gravel` in it. Anything else is known by its tag or its name,
-so a bridge called `GravelBridge` sounds like gravel too. Several sounds for the
-same ground take turns.
+What is walked on says it with its `made_of`, a field of `GroundLayer3D`,
+`Material3D`, `PrototypeBlock3D` and `Collider3D`. Left out it is found by a word
+in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sound
+like gravel by themselves. Several sounds for the same ground take turns, and one
+without a `ground` is for whatever no other is for.
 
 A script can do the same by hand. A floor with a `Ground3D` can be stone, gravel
 and grass in one piece, and its `under` tells which layer lies at a place:
