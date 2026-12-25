@@ -72,7 +72,9 @@ one of the blocks, `run: { history: 60s, options: { cheats: true } }`.
 | `code` | `machine` | `machine` | `interpreted` reads the scripts step by step, which is many times slower. It only shows whether a mistake lies in the compiler |
 
 A field that is unknown, in the wrong block or of the wrong kind is C005. The
-first three only mean something for a game with scenes.
+first three only mean something for a game with scenes. Where nothing is kept, a
+mistake in a script may not show its variables, since the tick before it is
+needed for that.
 
 What the command line says counts more than either block: `--code interpreted`,
 `--debug`, `--deny-warnings` and `-D cheats=true`. With `=false` behind it a

@@ -221,7 +221,7 @@ const PROJECT: &[Key] = &[
 ];
 /// The fields of the block `run`.
 const RUN: &[Key] = &[
-    ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing, then a script can't be put right in the middle of the game."),
+    ("history", "30s", "How far a running game can go back in time. `0s` keeps nothing. Then a script can't be put right in the middle of the game, and a mistake in it may not show its variables."),
     HISTORY_MEMORY,
     ("states", "true", STATES),
     CHOSEN,
@@ -231,7 +231,7 @@ const RUN: &[Key] = &[
 const BUILD: &[Key] = &[
     ("debug", "false", "A build for people who test. `profile.debug` is true in it, and a mistake in a script stops the game and is shown."),
     ("deny_warnings", "false", "A warning ends the build."),
-    ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing."),
+    ("history", "0s", "How far the finished game can go back in time, for whoever connects Hex to it. `0s` keeps nothing. Then a mistake in a script may not show its variables."),
     HISTORY_MEMORY,
     ("states", "false", STATES),
     CHOSEN,
