@@ -974,7 +974,12 @@ impl<'a> Reader<'a> {
         let node = &ast.nodes[parent];
         let at = node.children.iter().position(|&child| child == id)?;
         match node.kind {
-            N::Group => self.wanted(parent),
+            N::Group | N::Tail => self.wanted(parent),
+            // The last of a block is the value of an `if`, as in `if most > 1 { word } else { "" }`.
+            N::Block if at + 1 == node.children.len() && ast.nodes[id].kind == N::Tail => {
+                let around = self.parents[parent];
+                (ast.nodes[around].kind == N::If).then(|| self.wanted(parent)).flatten()
+            }
             N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
             N::If | N::Conditional => self.wanted(parent),
             N::Arm if at + 1 == node.children.len() => self.wanted(self.parents[parent]),
