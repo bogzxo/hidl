@@ -45,6 +45,7 @@ fn run_mode(source: &str, mode: TypingMode) -> Result<Value, String> {
         .ok_or_else(|| format!("{:?}", output.diagnostics))?;
     let main = program.lookup("main.hor", "main").ok_or("no main")?;
     let mut vm = Vm::load(program).map_err(|e| e.to_string())?;
+    hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
     let result = vm.call(main, &[]);
     let result = drive(&mut vm, result);
     if let Some(fault) = vm.fault() {
@@ -150,7 +151,6 @@ func main(): int {
     assert_eq!(run(source), Ok(Value::Int(2018)));
 }
 
-#[cfg(feature = "bindings")]
 #[test]
 fn workers_get_the_stateless_effects_of_the_host() {
     let source = "thread func worker(): int {
@@ -218,7 +218,7 @@ func holder(): Holder => Holder {{ items: [1, 2, 3] }};
 func up(x: int): int => x + 1;
 func same(x: int): int => x;
 func all(x: int): bool => x > 0;
-func with(step: func(int): int): int {{
+func through(step: func(int): int): int {{
     let xs = [1, 2, 3];
     let ys = {list}.map(step);
     ys[0] + ys[1] + ys[2]
@@ -227,7 +227,7 @@ func main(): int {{
     let xs = [1, 2, 3];
     let ys = {list}.map(up);
     let zs = {list}.sort_by(up);
-    var sum = ys[0] + ys[1] + ys[2] + zs[0] * 100 + with(up) * 1000;
+    var sum = ys[0] + ys[1] + ys[2] + zs[0] * 100 + through(up) * 1000;
     if {list}.all(all) && {list}.any(all) && {list}.find(all) != null {{ sum += 100000; }}
     sum
 }}
