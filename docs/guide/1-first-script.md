@@ -8,7 +8,9 @@ func main() {
 }
 ```
 
-Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. It prints
+Press F5 in Hex, or run it in a terminal with `hidl run hello.hor`. If there is
+no `hidl` on your computer yet, [the first page](../../README.md) says how to get
+it. The script prints
 
 ```text
 Hello!

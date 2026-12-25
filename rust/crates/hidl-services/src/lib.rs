@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 pub mod analysis;
 mod layout;
 pub mod live;
+pub mod templates;
 #[doc = include_str!("../../../../docs/agent/language/lsp.md")]
 pub mod lsp;
 pub use analysis::Analysis;

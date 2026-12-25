@@ -139,6 +139,7 @@ folder you are in. Behind it stand the folders of the dependencies.
 
 | | |
 | --- | --- |
+| `hidl new NAME` | Makes a folder with a new project, a terminal program or with `--2d` a small 2D game. Nothing that is there is written over |
 | `hidl run` | Runs it. What stands behind `--` are its `args`. A game with scenes runs in the player, which takes them |
 | `hidl check` | Says what is wrong with it without running it. `--perf-report` adds what makes it slow |
 | `hidl test` | Runs its tests |

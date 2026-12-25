@@ -141,7 +141,9 @@ func main() {
 
 ## A project
 
-A program of several files is a folder with a `project.hor`:
+A program of several files is a folder with a `project.hor`. `hidl new Shop`
+makes one with a script and a test in it that runs at once, and this is what we
+put there:
 
 ```hor file=project.hor
 project {

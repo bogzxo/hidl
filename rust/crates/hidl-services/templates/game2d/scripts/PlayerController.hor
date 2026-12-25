@@ -1,0 +1,24 @@
+namespace Starter;
+
+// Hit points of anything that can be hurt.
+component Health {
+    @range(1, 99) max: int = 3,
+    current: int = 3,
+}
+
+// The hero walks with A and D or the arrows and jumps with Space. Escape ends the game. The scene can give every hero
+// its own numbers.
+behaviour PlayerController(
+    @range(10, 600) speed: f32 = 180, // in pixels a second
+    @range(10, 900) jump: f32 = 420, // how fast it leaves the ground
+) for prefabs.player {
+    expects { body: CharacterBody2D, sprite: Sprite2D }
+
+    on fixed_tick(dt) {
+        let walk = input.axis(actions.move_x) * this.speed;
+        let jumps = me.body.on_floor() && input.pressed(actions.jump);
+        me.body.velocity = (walk, jumps ? this.jump : me.body.velocity.y);
+        if walk != 0 { me.sprite.flip_x = walk < 0; }
+        if input.pressed(actions.quit) { quit(); }
+    }
+}
