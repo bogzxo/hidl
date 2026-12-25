@@ -21,7 +21,7 @@ project {
 | `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
 | `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
 | `look_x`, `look_y` | The mouse and the right stick, in 3D |
-| `pointer_x`, `pointer_y` | Where the pointer is, in 3D. `input.pointer()` has both |
+| `pointer_x`, `pointer_y` | Where the pointer is. `input.pointer()` has both |
 | `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
 | `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
 | `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |
@@ -985,7 +985,8 @@ Sky, fog, bounced light, exposure and bloom of the scene.
 | `quality` | auto, performance, balanced, quality, cinematic | `auto` | How much of the graphics card the scene may use. `auto` takes what suits the card. The other fields go before it, and `pipeline3d.set_preset` before all of them. |
 | `shadows` | auto, performance, balanced, quality, cinematic | `auto` | Shadows as this quality has them. `auto` for that of the scene. |
 | `textures` | auto, performance, balanced, quality, cinematic | `auto` | How sharp textures are, in the same way. |
-| `grass` | auto, performance, balanced, quality, cinematic | `auto` | How much grass is drawn, in the same way. |
+| `foliage` | auto, performance, balanced, quality, cinematic | `auto` | How many plants there are, in the same way: blades of grass and what is painted among them. Those of a lower quality stand at the same places in a higher one. |
+| `foliage_amount` | float | `1` | More or fewer plants than the quality has. `0.5` is half of them, and `0` leaves only the kinds with `thins_out: false`. |
 | `ambient_occlusion` | auto, on, off | `auto` | Whether corners and gaps are darker. `auto` leaves it to `quality`. |
 | `antialiasing` | bool | `true` | Whether edges are smoothed. |
 | `reflections` | auto, on, off | `auto` | Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`. |
@@ -1014,9 +1015,9 @@ Bounced light for everything inside its box, also the walls at its edge.
 | `blend` | float | `0.5` | How far outside the box it fades. |
 | `priority` | int | `0` | The higher one wins where boxes overlap. |
 
-### `GrassField3D`
+### `PlantField3D`
 
-Blades of grass on the ground inside its box. It grows on colliders that stand still.
+Grass on the ground inside its box, and what every `PlantKind3D` beside it adds. It grows on colliders that stand still.
 
 | | Type | Without it | |
 | --- | --- | --- | --- |
@@ -1027,7 +1028,8 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `layer` | layers | `all` | The layers of the colliders it grows on. |
 | `grows_on` | any, base, red, green, blue | `any` | The layer of a `Ground3D` it grows on, thinner where another one begins. With `any` it grows on all ground, also on what has no layers. |
 | `density` | float | `1` | How much there is where nothing was painted, from 0 to 1. |
-| `blades` | float | `600` | Blades on a square metre where it is densest. |
+| `blades` | float | `600` | Blades on a square metre where it is densest. `0` for a field with nothing but a `PlantKind3D`. |
+| `leaf_share` | float | `0.375` | How many of the blades are broad leaves close to the ground, from 0 to 1: clover, plantain and old blades. They hide the floor. |
 | `blade_height` | float | `0.35` | Metres. Each blade is half to one and a half times as tall. |
 | `blade_width` | float | `0.010` | Width of a blade in metres. |
 | `full` | float | `8` | Metres up to which every blade is there. |
@@ -1035,6 +1037,28 @@ Blades of grass on the ground inside its box. It grows on colliders that stand s
 | `root` | color | `0x30421f` | The colour of a blade at the ground. Without it a blade has the colour of the ground there if that is a `Ground3D` or has a picture. |
 | `tip` | color | `0x597335` | The colour of a blade at its tip. Without it `ground_color` mixes that of a `Ground3D` or of a picture into it. |
 | `ground_color` | float | `0.7` | How much of the ground's colour goes up to the tips, from 0 to 1. Once it is another number, blocks and plain colours give theirs too. |
+| `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
+
+### `PlantKind3D`
+
+Ferns, flowers, bushes or stones that grow in the `PlantField3D` beside it. An entity can have several, each with a model of its own. Nothing collides with them.
+
+| | Type | Without it | |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | Whether it takes part in the game. |
+| `asset` | asset | `""` | The file of the model. |
+| `density` | float | `1` | How much there is where nothing was painted, from 0 to 1. |
+| `spacing` | float | `0.6` | Metres from one place where one can stand to the next. |
+| `share` | float | `0.5` | How many of these places have one where the density is full, from 0 to 1. |
+| `scale` | float | `1` | A multiple of the size of the model. |
+| `scale_spread` | float | `0.25` | How much smaller or larger than that some are, from 0 to 1. |
+| `slope_limit` | angle | `40deg` | None grow on ground that is steeper. |
+| `lean` | angle | `8deg` | How far they lean at most, each to a side of its own. |
+| `sink` | float | `0` | Metres that they are deep in the ground. |
+| `reach` | float | `60` | Metres from the camera after which none are left. Some end before that, so there is no line. |
+| `wind` | none, grass, bush, tree | `none` | How they move in the wind of `wind_strength`, as on a `NaniteMesh3D`. |
+| `cast_shadows` | bool | `true` | Whether it casts shadows. |
+| `thins_out` | bool | `true` | Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality and distance then. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
 ### `ParticleEmitter3D`

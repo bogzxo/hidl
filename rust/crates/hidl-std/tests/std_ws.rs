@@ -81,6 +81,8 @@ fn accept(listener: &TcpListener) -> TcpStream {
 
 #[test]
 fn text_and_binary_messages_are_echoed() {
+    // Compiled before the server waits for it.
+    let mut vm = vm();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}/echo", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -97,7 +99,6 @@ fn text_and_binary_messages_are_echoed() {
         seen
     });
 
-    let mut vm = vm();
     let got = call(&mut vm, "chat", &[V::Text(url.into())]);
     let V::List(list) = got else {
         panic!("not a list: {got:?}")

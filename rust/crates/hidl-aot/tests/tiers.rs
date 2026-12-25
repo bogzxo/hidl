@@ -296,7 +296,7 @@ fn f64(x: f64) -> Arg {
 }
 
 #[test]
-fn everything_but_the_list_code_is_native() {
+fn everything_is_native() {
     let t = Tiers::new(SOURCE);
     let mut interpreted: Vec<_> = t
         .program
@@ -308,11 +308,7 @@ fn everything_but_the_list_code_is_native() {
     interpreted.sort();
     assert_eq!(
         interpreted,
-        [
-            "<init>: module initialiser",
-            "bad_list: `List` needs the interpreter",
-            "listy: `List` needs the interpreter",
-        ]
+        ["<init>: module initialiser"]
     );
     let simd: Vec<_> = (t.program.mir().functions.iter())
         .filter(|(id, _)| t.jit.eligibility().simd.contains(id))
