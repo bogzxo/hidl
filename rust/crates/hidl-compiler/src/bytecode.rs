@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::sync::OnceLock;
 mod reload;
 pub use reload::{Forgotten, RelinkError};
+use reload::Before;
 pub(crate) use reload::{InitRange, Names, Numbers};
 
 #[derive(Clone, Debug)]
@@ -565,7 +566,7 @@ fn compile_inner(
     res: &crate::Resolution<'_>,
     profile: Profile,
     debug: bool,
-    before: Option<(&Program, &Forgotten)>,
+    before: Option<Before<'_>>,
     world: Option<&crate::gameplay::WorldSchema>,
     typing_override: Option<crate::types::TypingMode>,
 ) -> Result<Program, CompileError> {
@@ -579,8 +580,8 @@ fn compile_inner(
         diagnostics.extend(errors);
     }
     let mut shapes = timed("shapes", || crate::shapes::analyze(res));
-    if let Some((before, _)) = before {
-        shapes.keep_numbers(&before.mir.records);
+    if let Some(before) = &before {
+        shapes.keep_numbers(&before.program.mir.records);
     }
     let res_has_errors = res.errors.iter().any(|d| d.severity.is_error());
     if !res_has_errors && shapes.errors.iter().any(|d| d.severity.is_error()) {
@@ -602,7 +603,7 @@ fn compile_inner(
     let type_reports = timed("typing", || crate::types::check_with_mode(res, mode, &[]));
     diagnostics.extend(type_reports.into_iter().map(|r| r.diagnostic));
     let (mut module, mut symbols, names) =
-        timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.map(|(before, _)| before.numbers()), world)).map_err(|e| {
+        timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.as_ref().map(|before| before.program.numbers()), world)).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
                 crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors, mode)),
@@ -627,9 +628,7 @@ fn compile_inner(
             }
         }
     }
-    let renewals = before.map_or(vec![], |(before, forgotten)| {
-        timed("renewals", || reload::renewals(before, forgotten, &mut module, &names))
-    });
+    let renewals = before.as_ref().map(|before| timed("renewals", || before.renewals(&mut module, &names)));
     // Lowering has looked at its module already, and a reload adds to it.
     if before.is_some() {
         mir::verify(&module).map_err(CompileError::Verify)?;
@@ -644,7 +643,7 @@ fn compile_inner(
     program.gameplay = gameplay;
     program.typing = mode;
     if profile != Profile::Release {
-        program.links = timed("links", || reload::Links::new(&program, res, names, renewals));
+        program.links = timed("links", || reload::Links::new(&program, res, names, renewals.unwrap_or_default()));
     }
     Ok(program)
 }
