@@ -182,11 +182,26 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "where" | "Where" => "filter",
         "select" | "Select" => "map",
         "order_by" | "OrderBy" | "sortBy" | "sort" => "sort_by",
-        "first" | "First" | "FirstOrDefault" | "find_first" => "find",
+        "FirstOrDefault" | "find_first" => "find",
         "some" | "exists" | "Any" => "any",
         "every" | "All" => "all",
         "pop_back" => "pop",
         "size" | "len" | "count" | "Count" | "Length" => "length",
+        _ => return None,
+    })
+}
+
+/// What people ask a list, a text or a map from habit, `of` being how that is written, and how HIDL asks it.
+pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
+    let sample = if module == "list" { "2" } else { "\"a\"" };
+    Some(match name {
+        "contains" | "Contains" | "includes" | "has" | "has_key" | "contains_key" | "ContainsKey" => {
+            format!("`in` asks that, as in `{sample} in {of}`.")
+        }
+        "is_empty" | "isEmpty" | "IsEmpty" | "empty" if module == "map" => format!("Write `core.map.keys({of}).length == 0`."),
+        "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Write `{of}.length == 0`."),
+        "first" | "First" if module == "list" => format!("The first item is `{of}[0]`, and `{of}.find(x => …)` looks for one."),
+        "last" | "Last" if module == "list" => format!("The last item is `{of}[^1]`."),
         _ => return None,
     })
 }

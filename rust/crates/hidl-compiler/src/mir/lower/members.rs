@@ -19,6 +19,20 @@ impl Body<'_, '_, '_> {
                 && name.chars().all(|c| letters.contains(&c.to_string().as_str()));
             (swizzle, owned(letters))
         };
+        let module = match receiver {
+            Type::Str => "text",
+            Type::List(_) => "list",
+            Type::Map(..) => "map",
+            _ => "",
+        };
+        if !module.is_empty() {
+            let of = n.children.first().and_then(|&of| self.file.ast.nodes[of].span.text(source));
+            let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or(module);
+            if let Some(how) = crate::names::asked(module, of, name) {
+                let message = format!("{} has no member '{name}'. {how}", self.spelled(receiver));
+                return self.refuse(at, message);
+            }
+        }
         let members: Vec<String> = match receiver {
             Type::List(_) => owned(&["length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"]),
             Type::Str | Type::Buffer(_) => owned(&["length"]),
@@ -80,11 +94,6 @@ impl Body<'_, '_, '_> {
             .or_else(|| crate::names::typo(name, candidates()))
             .or_else(|| crate::names::longer(name, candidates()));
         let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
-        let module = match receiver {
-            Type::Str => "text",
-            Type::List(_) => "list",
-            _ => "",
-        };
         if let Some(class) = self.has_static(receiver, name) {
             message = format!("'{name}' is a static member. Write `{class}.{name}`.");
         } else if matches!(receiver, Type::Enum(_)) {
@@ -96,7 +105,7 @@ impl Body<'_, '_, '_> {
         } else if let Some(member) = &suggestion {
             message.push_str(&format!(" Did you mean '{member}'?"));
         } else if let Some((last, rest)) = members.split_last()
-            && members.len() <= 8
+            && members.len() <= 10
         {
             message.push_str(&match rest {
                 [] => format!(" It has {last}."),

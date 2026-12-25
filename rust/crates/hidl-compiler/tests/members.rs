@@ -93,7 +93,12 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
 #[test]
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
-        ("list<int>", "contains", "It has length, len, push, pop, remove, map and filter."),
+        ("list<int>", "insert", "It has length, push, pop, remove, map, filter, find, any, all and sort_by."),
+        ("list<int>", "contains", "`in` asks that, as in `2 in it_is`."),
+        ("text", "contains", "`in` asks that, as in `\"a\" in it_is`."),
+        ("list<int>", "is_empty", "Write `it_is.length == 0`."),
+        ("list<int>", "first", "The first item is `it_is[0]`, and `it_is.find(x => …)` looks for one."),
+        ("list<int>", "last", "The last item is `it_is[^1]`."),
         ("vec2", "z", "It has x and y."),
         ("Door", "zz", "It has angle, opened, open and close."),
         ("Van", "zz", "It has speed, stop and load."),
