@@ -650,6 +650,8 @@ impl Analysis {
 
         let world = self.world_semantic(path)?;
         let mut tokens = Vec::new();
+        // The values the inspector shows, of each file that has a name of this one.
+        let mut shown = std::collections::HashMap::new();
         for tok in &ast.tokens {
             let (kind, modifiers) = match tok.kind {
                 K::Measure => ("unit", 0),
@@ -676,7 +678,12 @@ impl Analysis {
                         else {
                             continue;
                         };
-                        (kind, modifiers | declaration)
+                        let shown = shown.entry(sym.file).or_insert_with(|| hidl_compiler::inspector::shown(resolved));
+                        if shown.contains(&sym.node) {
+                            ("property", modifiers | declaration | EXPORTED)
+                        } else {
+                            (kind, modifiers | declaration)
+                        }
                     } else if let Some(&(kind, modifiers)) = known.get(&tok.span.start) {
                         (kind, modifiers)
                     } else if let Some(word) = tok.span.text(src) {
@@ -1803,7 +1810,7 @@ fn semantic_symbol(
     node: &hidl_syntax::Node,
     ty: Option<&str>,
 ) -> Option<(&'static str, u32)> {
-    let mut kind = match node.kind {
+    let kind = match node.kind {
         N::Namespace => "namespace",
         N::Class => "class",
         N::Interface => "interface",
@@ -1822,29 +1829,11 @@ fn semantic_symbol(
         N::Let | N::Var | N::Const | N::Pattern | N::Name => "variable",
         _ => return None,
     };
-    let mut mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {
+    let mods = if matches!(node.kind, N::Let | N::Const | N::Variant) {
         READONLY
     } else {
         0
     };
-    for annotation in node.children.iter().map(|&id| &ast.nodes[id]) {
-        if annotation.kind != N::Annotation {
-            continue;
-        }
-        match annotation.name.and_then(|span| span.text(ast.source())) {
-            Some("export")
-                if matches!(
-                    node.kind,
-                    N::Field | N::Property | N::Computed | N::Let | N::Var | N::Const
-                ) =>
-            {
-                kind = "property";
-                mods |= EXPORTED;
-            }
-            Some("effect") if kind == "function" => mods |= EFFECT,
-            _ => {}
-        }
-    }
     Some((kind, mods))
 }
 

@@ -61,3 +61,20 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
     assert_kind("fs.read_text", "fs.".len(), "function", None);
     assert_kind("12fr", 0, "unit", None);
 }
+
+#[test]
+fn what_the_inspector_shows_has_a_colour_of_its_own() {
+    let mut analysis = Analysis::new();
+    let source = "component Lamp { glow: float = 2 }\nstruct Bulb { watts: int = 40 }\n";
+    analysis.set_file("lamp.hor", source).unwrap();
+    let tokens = analysis.semantic_tokens("lamp.hor").unwrap();
+    let bit = SEMANTIC_TOKEN_MODIFIERS.iter().position(|&name| name == "exported").unwrap();
+    let is_shown = |name: &str| {
+        let at = analysis.position("lamp.hor", source.find(name).unwrap()).unwrap();
+        let token = tokens.iter().find(|token| token.line == at.line && token.start == at.character);
+        let token = token.unwrap_or_else(|| panic!("{name} has no colour: {tokens:?}"));
+        token.modifiers & (1 << bit) != 0
+    };
+    assert!(is_shown("glow"));
+    assert!(!is_shown("watts"));
+}
