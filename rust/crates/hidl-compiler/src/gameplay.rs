@@ -322,6 +322,8 @@ pub struct Declared {
     pub functions: BTreeMap<String, Vec<(String, String)>>,
     /// The patterns under `keep`, for files that a published game has though nothing names them.
     pub keep: Vec<String>,
+    /// The fields and parameters with an `@asset("prefab")`.
+    pub prefabs: BTreeSet<String>,
 }
 
 /// Something wrong in one file.
@@ -1249,14 +1251,17 @@ impl<'a> Checker<'a> {
             && self.local(name).is_none()
             && !self.declared.functions.contains_key(name)
             && let Some(&(value, None, ref ty)) = given.first()
-            && let Some(text) = literal_text(ast, value)
-                .or_else(|| ty.as_ref().is_some_and(|ty| ty.name() == "text").then(String::new))
         {
-            let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
-            let own = file.rsplit('/').next().unwrap_or(file);
-            let own = if plain_name(own) { own } else { "rock" };
-            let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
-            self.mistake(ast.nodes[value].span, "T010", message);
+            let is_text = ty.as_ref().is_some_and(|ty| ty.name() == "text");
+            if let Some(text) = literal_text(ast, value) {
+                let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
+                let own = file.rsplit('/').next().unwrap_or(file);
+                let own = if plain_name(own) { own } else { "rock" };
+                let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
+                self.mistake(ast.nodes[value].span, "T010", message);
+            } else if let Some((code, message)) = is_text.then(|| assembled::no_prefab(ast, value, self.declared)).flatten() {
+                self.mistake(ast.nodes[value].span, code, message);
+            }
         }
         if target.kind == N::Name && self.local(name).is_none() {
             if let Some(params) = self.declared.functions.get(name) {

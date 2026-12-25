@@ -446,9 +446,44 @@ fn a_path_that_is_put_together_is_not_published() {
         ("func path(n: int): text => match n { 1 => \"assets/audio/coin.wav\", _ => \"assets/audio/coin.wav\" };", "play_sound(path(1));"),
         ("", "let sounds = { step1: \"assets/audio/coin.wav\" }; play_sound(sounds[$\"step{1}\"]);"),
         ("", "let label = $\"{1} coins\";"),
+        // What an `if` asks for is no path.
+        ("func file(n: text): text { if core.text.contains(n, \"a\") { return \"assets/audio/coin.wav\"; } return \"assets/audio/coin.wav\"; }", "play_sound(file(\"a\"));"),
     ] {
         assert_eq!(warns(head, body, "").len(), 0, "{head} {body}");
     }
+}
+
+#[test]
+fn a_script_takes_a_prefab_as_a_parameter() {
+    let says = |head: &str, takes: &str, body: &str, keep: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], keep: [{keep}] }}");
+        app.set_file("project.hor", project).unwrap();
+        app.set_file("Loot.hor", "namespace A; component Loot { @asset(\"prefab\") drop: text = \"\", label: text = \"\" }").unwrap();
+        let script = format!("namespace A; {head} behaviour PlayerController({takes}) for prefabs.player {{ on ready {{ {body} }} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        found.iter().map(|d| (d.code.to_string(), d.message.clone())).collect::<Vec<_>>()
+    };
+    for (takes, body) in [
+        ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.at);"),
+        ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.at);"),
+        ("loot: Loot = Loot()", "spawn(this.loot.drop, at: me.at);"),
+    ] {
+        assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
+    }
+    for (head, takes, body, code, why) in [
+        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.at);", "T010", "Write `spawn(prefabs.coin, …)`"),
+        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.at);", "T010", "'what' is a sound"),
+        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.at);", "T010", "is no prefab"),
+        ("", "what: text = \"\"", "spawn(this.what, at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
+        ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
+    ] {
+        let found = says(head, takes, body, "");
+        assert!(matches!(&found[..], [(is, said)] if is == code && said.contains(why)), "{takes} {body} {found:?}");
+    }
+    let kept = says("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "\"prefabs/**\"");
+    assert_eq!(kept, []);
 }
 
 #[test]

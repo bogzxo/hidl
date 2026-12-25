@@ -291,8 +291,22 @@ const ASSET_KINDS: &[(&str, &[&str])] = &[
 ];
 
 /// Whether something can have annotations that say more of its value.
-fn is_declared(kind: N) -> bool {
+pub(crate) fn is_declared(kind: N) -> bool {
     matches!(kind, N::Parameter | N::Field | N::Let | N::Var | N::Const)
+}
+
+/// The kind of file in the `@asset` of a declaration.
+pub(crate) fn asset_of(ast: &Ast, declaration: NodeId) -> Option<&str> {
+    let span = ast.nodes[annotation(ast, declaration, "asset")?].span;
+    let kind = ast.tokens_in(span).iter().find(|t| t.kind == TokenKind::String)?;
+    Some(kind.span.text(ast.source())?.trim_matches('"'))
+}
+
+/// The names of everything in a file that has an `@asset("prefab")`.
+pub fn prefabs_in(ast: &Ast) -> impl Iterator<Item = &str> {
+    let declared = ast.nodes.iter().enumerate().filter(|(_, node)| is_declared(node.kind));
+    let prefabs = declared.filter(|&(id, _)| asset_of(ast, id) == Some("prefab"));
+    prefabs.filter_map(|(_, node)| node.name?.text(ast.source()))
 }
 
 /// Checks that what has a `@range` begins in it. That needs to know nothing of a project.

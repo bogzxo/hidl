@@ -1,7 +1,7 @@
 //! Paths that a script puts together, as in `play_sound($"assets/audio/step{n}.wav")`. A game that is published takes
 //! only files along that are named somewhere, so these would be missing there and nowhere else.
 use super::{
-    Finding, Own,
+    Declared, Finding, Own,
     schema::{D2, D3, Member},
     text,
 };
@@ -61,6 +61,47 @@ pub fn check(ast: &Ast, shadowed: &dyn Fn(usize) -> Option<Own>, kept: &[String]
     findings
 }
 
+/// What is wrong with a text that `spawn` is given, if it isn't written there. One that comes from a field with
+/// `@asset("prefab")` is a prefab. The scene that fills the field in names the file, and so it is published.
+pub(super) fn no_prefab(ast: &Ast, value: NodeId, declared: &Declared) -> Option<(&'static str, String)> {
+    let mut value = value;
+    for _ in 0..DEEPEST {
+        let node = &ast.nodes[value];
+        let name = match node.kind {
+            N::Name => text(ast, Some(node.span)),
+            N::Member => text(ast, node.name),
+            _ => None,
+        };
+        let Some(name) = name else { break };
+        if declared.prefabs.contains(name) {
+            return None;
+        }
+        let is_it = |id: &NodeId| crate::world::is_declared(ast.nodes[*id].kind) && text(ast, ast.nodes[*id].name) == Some(name);
+        let mut all = (0..ast.nodes.len()).filter(is_it);
+        // Of two with one name nobody knows here which is meant.
+        let Some(only) = all.next().filter(|_| all.next().is_none()) else { break };
+        if let Some(kind) = crate::world::asset_of(ast, only) {
+            return Some(("T010", format!("'{name}' is a {kind}, and `spawn` takes a prefab.")));
+        }
+        if !matches!(ast.nodes[only].kind, N::Let | N::Const) {
+            break;
+        }
+        let Some(&given) = ast.nodes[only].children.last() else { break };
+        if let Some(path) = super::literal_text(ast, given)
+            && !path.ends_with(".prefab.hor")
+        {
+            return Some(("T010", format!("'{path}' is no prefab, and `spawn` takes one, as in `spawn(prefabs.rock, …)`.")));
+        }
+        value = given;
+    }
+    let start = start(ast, value, DEEPEST).unwrap_or_default();
+    let is_kept = declared.keep.iter().any(|pattern| may_keep(pattern, &start));
+    let message = "Nobody knows which prefab this text names, so a published game may lack it. Put `@asset(\"prefab\")` in \
+                   front of the field or parameter that it comes from, as in `@asset(\"prefab\") what: text`, or write \
+                   `prefabs.rock`.";
+    (!is_kept).then(|| ("W005", message.to_owned()))
+}
+
 /// Whether a component of the engine has a field of this name that a script can give a file.
 fn is_file(name: &str) -> bool {
     let is_it = |member: &Member| member.name == name && member.ty == "asset" && member.writable;
@@ -118,8 +159,8 @@ fn start(ast: &Ast, id: NodeId, depth: usize) -> Option<String> {
         // The body comes last.
         N::Function => of(*c.last()?),
         // What it asks for comes first.
-        N::Switch => c.iter().skip(1).find_map(|&arm| of(arm)),
-        N::Group | N::Tail | N::Block | N::Return | N::If | N::Conditional | N::Arm => {
+        N::Switch | N::If | N::Conditional => c.iter().skip(1).find_map(|&part| of(part)),
+        N::Group | N::Tail | N::Block | N::Return | N::Arm => {
             c.iter().find_map(|&child| of(child))
         }
         _ => None,

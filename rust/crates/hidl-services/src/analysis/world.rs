@@ -192,6 +192,8 @@ struct Authored {
     manifest: bool,
     /// Its patterns under `keep`.
     keep: Vec<String>,
+    /// What has an `@asset("prefab")`.
+    prefabs: Vec<String>,
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
@@ -247,6 +249,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
     let mut result = Authored {
         tree: document_tree(db, file).clone(),
         fields: world::component_types(ast),
+        prefabs: world::prefabs_in(ast).map(str::to_owned).collect(),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -1297,6 +1300,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
         project.declared.keep.extend(source.keep.iter().cloned());
+        project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
             functions.entry(name.clone()).or_default().push(params);
         }

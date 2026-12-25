@@ -286,6 +286,19 @@ neither here nor in the prefab nor in the behaviour. The value counts before tha
 the prefab. If the prefab isn't named in the call, as in `spawn(all[i], at: place)`,
 no values can go along.
 
+A scene can choose what a script makes. The parameter is a `text` with
+[`@asset("prefab")`](types.md) then, and Hex offers the prefabs for it:
+
+```hor
+behaviour Chest(@asset("prefab") loot: text = "prefabs/coin.prefab.hor") {
+    on destroy { spawn(this.loot, at: me.at); }
+}
+```
+
+A path that is written at the call is an error (T010), as `prefabs.coin` says the same
+and is checked. For any other `text` nobody knows whether it names a prefab, and the
+checker warns of it (W005).
+
 **`destroy(entity)`**
 takes an entity and all inside it out at the end of the tick. Until then
 everything in it still works. A script may hold an entity that is gone. Its
