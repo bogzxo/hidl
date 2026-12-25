@@ -711,6 +711,7 @@ fn annotation(
 }
 
 /// Whether a function plainly gives nothing: no `return` has a value, and what stands at the end is no value either.
+/// Whatever `main` ends with is no value, since only `func main(): int` hands a number to whoever started the program.
 fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     fn returns(ast: &Ast, id: NodeId) -> bool {
         let node = &ast.nodes[id];
@@ -723,7 +724,8 @@ fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
     let node = &ast.nodes[function];
     let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Block);
     let thread = node.operator.and_then(|word| word.text(ast.source())) == Some("thread");
-    !thread && body.is_some_and(|&body| is_silent(ast, body) && !returns(ast, body))
+    let main = node.name.and_then(|name| name.text(ast.source())) == Some("main");
+    !thread && body.is_some_and(|&body| (main || is_silent(ast, body)) && !returns(ast, body))
 }
 /// Whether nothing comes out of this by its form alone. What a call gives isn't known here.
 fn is_silent(ast: &Ast, id: NodeId) -> bool {
