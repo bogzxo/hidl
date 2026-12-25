@@ -34,7 +34,7 @@ impl Body<'_, '_, '_> {
             }
         }
         let members: Vec<String> = match receiver {
-            Type::List(_) => owned(&["length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"]),
+            Type::List(_) => owned(&["length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by"]),
             Type::Str | Type::Buffer(_) => owned(&["length"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {
@@ -73,12 +73,15 @@ impl Body<'_, '_, '_> {
                 None => return Ok(()),
             },
             Type::Enum(_) => vec![],
+            Type::Map(..) if ["length", "remove", "clear"].contains(&name) => return Ok(()),
             Type::Map(..) => {
                 let map = self.file.ast.nodes[n.children[0]].span;
                 let map = map.text(self.file.source).unwrap_or("map");
-                let message = format!(
-                    "A map has no members. {map}[\"{name}\"] reads what stands at a key, and core.map.keys({map}).length counts them."
-                );
+                let own = crate::names::habit(name).filter(|own| ["length", "remove", "clear"].contains(own));
+                let message = match own {
+                    Some(own) => format!("A map has no member '{name}'. It is called '{own}'."),
+                    None => format!("A map has length, remove and clear. {map}[\"{name}\"] reads what stands at a key."),
+                };
                 return self.refuse(at, message);
             }
             _ => return Ok(()),

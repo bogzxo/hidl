@@ -1584,7 +1584,7 @@ impl<'r, 's> Fits<'r, 's> {
         };
         let name = self.text(node.name);
         let ty = match (&of, name) {
-            (List(_) | One("text"), "length") => INT,
+            (List(_) | Map(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
             (Tuple(items), "x" | "y" | "z" | "w") => {
                 "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
@@ -1889,11 +1889,11 @@ impl<'r, 's> Fits<'r, 's> {
                 self.expr(value, Some(&Func(vec![(**item).clone()], Any.into())));
                 List(item.clone())
             }
-            (List(item), "sort_by" | "find" | "any" | "all", &[value]) => {
+            (List(item), "sort_by" | "find" | "min_by" | "max_by" | "any" | "all", &[value]) => {
                 self.expr(value, Some(&Func(vec![(**item).clone()], Any.into())));
                 match name {
                     "sort_by" => List(item.clone()),
-                    "find" => Self::with(&Maybe(item.clone()), &Given::new()),
+                    "find" | "min_by" | "max_by" => Self::with(&Maybe(item.clone()), &Given::new()),
                     _ => BOOL,
                 }
             }
@@ -1901,8 +1901,28 @@ impl<'r, 's> Fits<'r, 's> {
                 self.fits(at, &INT);
                 (**item).clone()
             }
-            (List(_), "push" | "remove" | "map" | "filter" | "sort_by" | "find" | "any" | "all", _) => {
+            (List(item), "insert", &[at, value]) => {
+                self.fits(at, &INT);
+                self.fits(value, item);
+                Any
+            }
+            (List(_), "insert", _) => {
+                self.count_given(id, name, 2, 2);
+                self.arguments(given);
+                Any
+            }
+            (Map(item), "remove", &[key]) => {
+                self.fits(key, &TEXT);
+                Self::with(&Maybe(item.clone()), &Given::new())
+            }
+            (Map(_), "remove", _)
+            | (List(_), "push" | "remove" | "map" | "filter" | "sort_by" | "min_by" | "max_by" | "find" | "any" | "all", _) => {
                 self.count_given(id, name, 1, 1);
+                self.arguments(given);
+                Any
+            }
+            (List(_) | Map(_), "clear", _) => {
+                self.count_given(id, name, 0, 0);
                 self.arguments(given);
                 Any
             }
@@ -2022,7 +2042,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         match (path, &first) {
             // A part of a list or its items in another order are what they were.
-            ("list.slice" | "list.reverse" | "list.sort", List(_)) => return first.clone(),
+            ("list.slice" | "list.reverse" | "list.sort" | "random.shuffle", List(_)) => return first.clone(),
             ("map.values", Map(item)) => return List(item.clone()),
             ("map.without", Map(_)) => return first.clone(),
             ("random.pick", List(item)) => return (**item).clone(),

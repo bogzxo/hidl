@@ -110,9 +110,9 @@ fn what_people_try_first_gets_a_sentence() {
     says("struct Pair<A, B> { a: A, b: B } let p: Pair<int, text> = { a: 1 };", "{ a: 1 }", "Pair requires b");
     let own = "let math = { \"a\": 1 }; func f(): dynamic => math.a;";
     assert!(errors(own, TypingMode::Loose).is_empty());
-    let map = "func f() { let m: map<text, int> = { \"b\": 1 }; let n = m.length; }";
+    let map = "func f() { let m: map<text, int> = { \"b\": 1 }; let n = m.b; }";
     let found = errors(map, TypingMode::Checked);
-    assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has no members.")), "{found:?}");
+    assert!(matches!(&found[..], [("T010", _, says)] if says.starts_with("A map has length, remove and clear. m[\"b\"] reads")), "{found:?}");
 }
 
 #[test]

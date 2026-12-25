@@ -129,6 +129,7 @@ json.stringify_pretty(dynamic) text
 json.try_parse(text) dynamic
 json.write_file(text, dynamic, bool?, ..) unit
 list.concat(list, list) list
+list.equal(list, list) bool
 list.index_of(list, dynamic) int
 list.reverse(list) list
 list.slice(list, int, int) list
@@ -137,6 +138,7 @@ list.sum(list) dynamic
 log.error(dynamic) unit
 log.info(dynamic) unit
 log.warn(dynamic) unit
+map.equal(map, map) bool
 map.keys(map) list<text>
 map.values(map) list
 map.with(map, text, dynamic) map
@@ -196,6 +198,7 @@ random.float(float, float) float
 random.int(int, int) int
 random.pick(list) dynamic
 random.seed(int) unit
+random.shuffle(list) list
 random.unit(int, int) float
 read_line() text?
 regex.captures(text, text) dynamic
@@ -216,6 +219,7 @@ text.join(list, text) text
 text.lower(text) text
 text.pad_end(text, int, text?, ..) text
 text.pad_start(text, int, text?, ..) text
+text.repeat(text, int) text
 text.replace(text, text, text) text
 text.slice(text, int, int) text
 text.split(text, text) list<text>

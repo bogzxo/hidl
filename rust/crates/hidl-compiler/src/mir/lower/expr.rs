@@ -1236,7 +1236,7 @@ impl Body<'_, '_, '_> {
             }
             if matches!(self.builder.ty(v)?, Type::List(_))
                 && n.kind == N::Member
-                && let Some(method @ ("push" | "map" | "filter" | "find" | "any" | "all" | "sort_by")) =
+                && let Some(method @ ("push" | "map" | "filter" | "find" | "any" | "all" | "sort_by" | "min_by" | "max_by")) =
                     n.name.and_then(|s| s.text(self.file.source))
                 && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                 && let Some(&next) = chain.peek()
@@ -1271,17 +1271,24 @@ impl Body<'_, '_, '_> {
                 && let Some(&next) = chain.peek()
                 && ast.nodes[next].kind == N::Call
                 && ast.nodes[next].children.len() == 1
-                && (matches!(receiver, Type::List(_) | Type::Str | Type::Buffer(_))
+                && (matches!(receiver, Type::List(_) | Type::Map(_) | Type::Str | Type::Buffer(_))
                     || receiver == Type::Dynamic && !self.cx.named_function("length"))
             {
                 let shown = n.span.text(self.file.source).unwrap_or("length");
                 return self.refuse(ast.nodes[next].span, format!("`length` is a number and no function. Write `{shown}`."));
             }
+            if let Some((value, called)) = self.own_member(v, n, chain.peek().map(|&next| &ast.nodes[next]))? {
+                v = value;
+                if called {
+                    chain.next();
+                }
+                continue;
+            }
             // A list whose type is not written down. An object of a class of
             // this program may have a function of that name.
             if self.builder.ty(v)? == Type::Dynamic
                 && n.kind == N::Member
-                && let Some(method @ ("map" | "filter" | "find" | "any" | "all" | "sort_by")) =
+                && let Some(method @ ("map" | "filter" | "find" | "any" | "all" | "sort_by" | "min_by" | "max_by")) =
                     n.name.and_then(|s| s.text(self.file.source))
                 && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                 && let Some(&next) = chain.peek()
@@ -2287,6 +2294,10 @@ impl Body<'_, '_, '_> {
                         s,
                         IN_BRACKETS.into(),
                     );
+                }
+                if matches!(op, "==" | "!=") {
+                    self.never_the_same(op, (c[0], lhs), (c[1], rhs))?;
+                    self.never_the_same(op, (c[1], rhs), (c[0], lhs))?;
                 }
                 self.binary(op, lhs, rhs, s)?
             }

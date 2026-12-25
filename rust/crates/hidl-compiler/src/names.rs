@@ -208,7 +208,11 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "FirstOrDefault" | "find_first" => "find",
         "some" | "exists" | "Any" => "any",
         "every" | "All" => "all",
+        "MinBy" | "minBy" | "min" => "min_by",
+        "MaxBy" | "maxBy" | "max" => "max_by",
+        "Insert" | "insert_at" => "insert",
         "pop_back" => "pop",
+        "Clear" | "remove_all" | "removeAll" | "delete_all" => "clear",
         "size" | "len" | "count" | "Count" | "Length" => "length",
         _ => return None,
     })
@@ -221,7 +225,10 @@ pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
         "contains" | "Contains" | "includes" | "has" | "has_key" | "contains_key" | "ContainsKey" => {
             format!("`in` asks that, as in `{sample} in {of}`.")
         }
-        "is_empty" | "isEmpty" | "IsEmpty" | "empty" if module == "map" => format!("Write `core.map.keys({of}).length == 0`."),
+        "keys" | "Keys" | "values" | "Values" | "with" | "without" if module == "map" => {
+            format!("Write `core.map.{}({})`.", name.to_lowercase(), if name.starts_with("with") { "…" } else { of })
+        }
+        "add" | "Add" | "set" | "put" | "insert" if module == "map" => format!("Write `{of}[\"a\"] = value;`."),
         "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Write `{of}.length == 0`."),
         "first" | "First" if module == "list" => format!("The first item is `{of}[0]`, and `{of}.find(x => …)` looks for one."),
         "last" | "Last" if module == "list" => format!("The last item is `{of}[^1]`."),
