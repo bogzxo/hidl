@@ -129,6 +129,20 @@ const WEATHER: &[Member] = &[
     ),
 ];
 
+const RIVER_POINTS: Member = {
+    let doc = "The middle of its surface, seen from the entity, in the order in which it flows. A smooth line goes through them.";
+    let mut points = field("points", "list<vec3>", "[(-10, 0, 0), (10, 0, 0)]", doc);
+    points.least = 2;
+    points
+};
+
+const RIVER_WIDTHS: Member = {
+    let doc = "Metres from bank to bank at each of the `points`, as in `[4, 2.5]`. `width` counts where nothing stands.";
+    let mut widths = positive("widths", "list<float>", "[]", doc);
+    widths.belongs_to = "points";
+    widths
+};
+
 const WATER: &[Member] = &[
     method(
         "at",
@@ -147,11 +161,11 @@ const WATER: &[Member] = &[
 
 const WATER_AT: &[Member] = &[
     read_only("depth", "float", "Metres from the place up to the surface."),
-    read_only("entity", "Entity", "The one with the `Water3D`."),
+    read_only("entity", "Entity", "The one with the `Water3D` or the `River3D`."),
 ];
 
 const WATER_TOUCH: &[Member] = &[
-    read_only("entity", "Entity", "The one with the `Water3D`. `null` if they are apart because it left the game."),
+    read_only("entity", "Entity", "The one with the `Water3D` or the `River3D`. `null` if they are apart because it left the game."),
     read_only("began", "bool", "Whether it got into the water. Off when it is out again."),
     read_only("point", "vec3", "Where, in the world."),
     read_only("speed", "float", "Metres a second at which it met the surface, up or down, before the water slowed it."),
@@ -668,6 +682,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them everything dries more slowly."),
                 field("temperature", "float", "15", "Degrees Celsius. Warm air dries faster, and snow melts above 0."),
                 field("dry_time", "float", "180", "Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind."),
+                field("volume", "float", "1", "How loud wind and rain are heard, from 0 to 1."),
             ],
         },
         Component {
@@ -681,6 +696,22 @@ pub static D3: EngineSchema = EngineSchema {
                 field("visibility", "float", "5", "Metres that one can see into it."),
                 field("color", "color", "(0.19, 0.44, 0.41, 1)", "The colour of deep water."),
                 field("foam", "float", "1", "How much foam there is at the shore and around what lies in it, from 0 to 1."),
+            ],
+        },
+        Component {
+            name: "River3D",
+            doc: "A river or a brook. It flows from its first point to its last one and takes along what floats in it.",
+            members: &[
+                ENABLED,
+                RIVER_POINTS,
+                RIVER_WIDTHS,
+                positive("width", "float", "4", "Metres from bank to bank where `widths` says nothing."),
+                positive("depth", "float", "1", "Metres down to its ground."),
+                field("speed", "float", "1", "Metres a second in the middle, where it is as wide as `width`. Where it is narrower it flows faster."),
+                field("rise", "float", "0", "Metres by which it is higher after minutes of the strongest rain."),
+                field("visibility", "float", "3", "Metres that one can see into it."),
+                field("color", "color", "(0.19, 0.44, 0.41, 1)", "The colour of deep water."),
+                field("foam", "float", "1", "How much foam there is where it is fast and around what lies in it, from 0 to 1."),
             ],
         },
         Component {
@@ -1046,7 +1077,7 @@ pub static D3: EngineSchema = EngineSchema {
         Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world." },
         Root { name: "pipeline3d", members: PIPELINE, doc: "How the scene is rendered." },
         Root { name: "weather", members: WEATHER, doc: "The weather of the scene as it is now. The `Weather` in the scene says where it is going." },
-        Root { name: "water3d", members: WATER, doc: "Questions to the lakes and pools of the scene." },
+        Root { name: "water3d", members: WATER, doc: "Questions to the lakes, pools and rivers of the scene." },
     ],
     shapes: &[
         Shape { name: "Entity", members: ENTITY, doc: "" },

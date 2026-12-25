@@ -68,8 +68,12 @@ pub struct Member {
     pub values: &'static [&'static str],
     /// As a document writes it. Empty for what isn't a field of a document.
     pub default: &'static str,
-    /// Of a number that the engine refuses if it is 0 or less.
+    /// Of a number that the engine refuses if it is 0 or less, and of a list of them.
     pub above_zero: bool,
+    /// Of a list, how many items the engine can't do without.
+    pub least: usize,
+    /// Of a list, the other list of the same component whose items these belong to. More of these would belong to nothing.
+    pub belongs_to: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +96,20 @@ impl Member {
             values: &[],
             default: "",
             above_zero: false,
+            least: 0,
+            belongs_to: "",
         }
+    }
+
+    /// How many items a list has if nobody writes it.
+    pub fn default_length(&self) -> usize {
+        let inside = self.default.trim_start_matches('[').trim_end_matches(']');
+        let mut depth = 0;
+        let commas = inside.chars().filter(|&c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            c == ',' && depth == 0
+        });
+        commas.count() + usize::from(!inside.trim().is_empty())
     }
 
     /// Whether a script can't put anything in its place. To an event it adds a function.
@@ -145,6 +162,13 @@ const fn field(name: &'static str, ty: &'static str, default: &'static str, doc:
 /// A number that the engine works out if nobody says it. 0 would be neither, so it is refused.
 const fn worked_out(name: &'static str, ty: &'static str, doc: &'static str) -> Member {
     let mut member = field(name, ty, "null", doc);
+    member.above_zero = true;
+    member
+}
+
+/// A number that makes no sense at 0 or below.
+const fn positive(name: &'static str, ty: &'static str, default: &'static str, doc: &'static str) -> Member {
+    let mut member = field(name, ty, default, doc);
     member.above_zero = true;
     member
 }
@@ -545,13 +569,27 @@ mod tests {
                     if !member.values.is_empty() && !member.default.is_empty() {
                         assert!(member.values.contains(&member.default), "{member:?}");
                     }
-                    // Left out it is worked out, and only `null` says that.
-                    assert!(!member.above_zero || member.ty.ends_with('?') && member.default == "null", "{member:?}");
+                    // Left out it is worked out, and only `null` says that, or it has a value that is allowed.
+                    let is_fine = match member.default {
+                        "null" => member.ty.ends_with('?'),
+                        "[]" => member.ty.starts_with("list<"),
+                        number => number.parse::<f64>().is_ok_and(|number| number > 0.0),
+                    };
+                    assert!(!member.above_zero || is_fine, "{member:?}");
+                    let is_list = member.ty.starts_with("list<");
+                    assert!(is_list || member.least == 0 && member.belongs_to.is_empty(), "{member:?}");
+                    assert!(!is_list || member.default.is_empty() || member.default_length() >= member.least, "{member:?}");
+                    if !member.belongs_to.is_empty() {
+                        let other = members.iter().find(|other| other.name == member.belongs_to).unwrap();
+                        assert!(other.ty.starts_with("list<") && other.default_length() >= member.default_length(), "{member:?}");
+                    }
                     // Only the last parameters can be left out.
                     assert!(member.params.is_sorted_by_key(|p| p.optional), "{member:?}");
                 }
             }
         }
+        let points = D3.component("River3D").unwrap().members.iter().find(|member| member.name == "points").unwrap();
+        assert_eq!(points.default_length(), 2);
         for name in NAMES_3D {
             assert!(D3.root(name).is_some() && D2.root(name).is_none());
         }

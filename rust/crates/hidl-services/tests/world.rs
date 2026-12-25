@@ -453,6 +453,9 @@ fn a_scene_has_weather_water_and_weight() {
     for fine in [
         "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, dry_time: 60 },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
+        "Weather weather { rain: 1, volume: 0.5 },",
+        "River3D brook { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3, depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
+        "River3D brook { widths: [4, 2.5] }, River3D other { widths: [] },",
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
@@ -465,6 +468,20 @@ fn a_scene_has_weather_water_and_weight() {
     assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
     assert_eq!(said("WorldEnvironment3D world { detail_error: 0 },"), above("detail_error"));
     assert_eq!(said("WorldEnvironment3D world { triangle_budget: 0 },"), above("triangle_budget"));
+    for (wrong, what) in [
+        ("points: [(0, 0, 0)]", "'points' needs 2 items at least, and these are 1."),
+        ("points: (0, 0, 0)", "'points' is a list of points such as `[(0, 0, 0), (4, 0, 0)]`, and this is a vector."),
+        ("points: [(0, 0, 0), (1, 2)]", "'points[1]' is three numbers like (1, 2, 3), and this is a vector of 2."),
+        ("points: [(0, 0, 0), 4]", "'points[1]' is three numbers like (1, 2, 3), and this is a number."),
+        ("widths: 4", "'widths' is a list of numbers such as `[4, 2.5]`, and this is a number."),
+        ("widths: [4, 0]", "Everything in 'widths' has to be more than 0."),
+        ("widths: [4, 2, 1]", "'widths' has 3 items and 'points' only 2, so this one belongs to nothing."),
+        ("points: [(0, 0, 0), (1, 0, 0), (2, 0, 0)], widths: [4, 2, 1, 1]", "'widths' has 4 items and 'points' only 3, so this one belongs to nothing."),
+        ("width: 0", "'width' has to be more than 0."),
+        ("depth: -1", "'depth' has to be more than 0."),
+    ] {
+        assert_eq!(said(&format!("River3D brook {{ {wrong} }},")), [what], "{wrong}");
+    }
     // What nothing does anything with is not there.
     for (wrong, what) in [
         ("Weather weather { fog: 0.3 },", "Weather has no field 'fog'"),
@@ -474,6 +491,21 @@ fn a_scene_has_weather_water_and_weight() {
     ] {
         let found = said(wrong);
         assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
+    }
+}
+
+#[test]
+fn a_list_of_points_is_offered_with_a_stop_at_each_number() {
+    let mut app = Analysis::new();
+    let scene = "scenes/Main.scene.hor";
+    app.set_file(scene, "scene 3d\nentity Brook {\n    River3D water { points: , widths:  }\n}\n").unwrap();
+    for (after, label, snippet) in [
+        ("points: ", "[(0, 0, 0), (4, 0, 0)]", "[(${1:0}, ${2:0}, ${3:0}), (${4:4}, ${5:0}, ${6:0})]"),
+        ("widths: ", "[1]", "[${1:1}]"),
+    ] {
+        let offers = app.completions(scene, pos(&app, scene, after, after.len())).unwrap();
+        let offer = offers.iter().find(|offer| offer.candidate.label == label).unwrap_or_else(|| panic!("{after}"));
+        assert_eq!(offer.candidate.insert_text.as_deref(), Some(snippet));
     }
 }
 
@@ -492,6 +524,7 @@ fn a_script_asks_the_weather_and_the_water() {
         "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.at) { me.at += weather.wind_at(me.at) * dt; } }",
         "on fixed_tick(dt) { let water = water3d.at(me.at); if water != null && water.depth > 2 { destroy(me); } }",
         "on fixed_tick(dt) { me.at.y = water3d.surface(me.at) ?? me.at.y; }",
+        "expects { brook: River3D } on ready { me.brook.points = [vec3(0, 0, 0), vec3(4, -1, 0)]; me.brook.widths = [3.0, 2.0]; me.brook.speed *= 2; }",
         "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
         "func on_contact(contact) { if contact.made_of == metal { destroy(me); } }",
     ] {
