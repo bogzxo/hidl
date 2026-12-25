@@ -286,6 +286,7 @@ impl Program {
         };
         let mut next = compile_inner(res, profile, symbols, Some((self, forgotten)), None, Some(self.typing))
             .map_err(RelinkError::Compile)?;
+        let _step = crate::phases::Step::new("relink");
         let old = self.identities()?;
         next.identities()?;
         // The host gives an instance of a behaviour what it lacks, so its
