@@ -71,9 +71,15 @@ fn what_comes_out_of_a_namespace_has_its_members() {
 fn constants_that_name_each_other_are_quick() {
     let many: String = (0..30).map(|at| format!("const N{at}: int = Game.N{} + Game.N{};\n", (at + 1) % 30, (at + 2) % 30)).collect();
     let many = many.replace(": int", "");
-    let begun = std::time::Instant::now();
-    assert_eq!(labels(&format!("namespace Game;\n{many}func f() {{ Game.N7.| }}\n")), [""; 0]);
-    assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+    let time = |constants: &str| {
+        let begun = std::time::Instant::now();
+        assert_eq!(labels(&format!("namespace Game;\n{constants}func f() {{ Game.N7.| }}\n")), [""; 0]);
+        begun.elapsed()
+    };
+    // Beside other work everything takes longer. Following each constant twice would take a billion steps.
+    let few = time("const N7 = 1 + 1;\n");
+    let all = time(&many);
+    assert!(all < few * 3 + std::time::Duration::from_secs(1), "{all:?} where one of them takes {few:?}");
 }
 
 #[test]

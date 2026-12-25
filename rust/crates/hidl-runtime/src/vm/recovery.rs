@@ -119,6 +119,8 @@ impl Vm {
                 dst,
                 op:
                     Op::Index
+                    | Op::ListGet { .. }
+                    | Op::ListPop
                     | Op::IndexFromEnd
                     | Op::Slice { .. }
                     | Op::Tuple

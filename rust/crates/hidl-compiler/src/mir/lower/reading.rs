@@ -548,6 +548,14 @@ impl Body<'_, '_, '_> {
             );
             return self.refuse(s, message);
         }
+        if !quiet && !matches!(wanted, Wanted::Optional(_)) && self.has_default(id) {
+            let mut message = "`??` is for a value that can be `null`, and this one can't.".to_owned();
+            let other = name.replace(".parse", ".try_parse");
+            if READS.iter().any(|(known, quiet)| *known == other && *quiet) {
+                message += &format!(" `core.{other}` gives `null` for data that doesn't fit.");
+            }
+            return self.refuse(s, message);
+        }
         let layout = self.cx.description(&wanted, name, quiet);
         let core = self.emit(Op::Core, &[], Type::Dynamic, s)?;
         let json = self.emit(Op::Member("json".into()), &[core], Type::Dynamic, s)?;
@@ -559,6 +567,19 @@ impl Body<'_, '_, '_> {
             true => self.finish_read(fitted, &Wanted::Optional(wanted.into()), s),
             false => self.finish_read(fitted, &wanted, s),
         }
+    }
+
+    /// Whether `id` stands in front of a `??`.
+    fn has_default(&self, mut id: NodeId) -> bool {
+        let nodes = &self.file.ast.nodes;
+        while let Some((up, node)) = nodes.iter().enumerate().find(|(_, node)| node.children.contains(&id)) {
+            if node.kind != N::Group {
+                let is_default = node.operator.and_then(|s| s.text(self.file.source)) == Some("??");
+                return node.kind == N::Binary && is_default && node.children[0] == id;
+            }
+            id = up;
+        }
+        false
     }
 
     /// The type somebody wrote for the value of `id`, with its file, and whether a `??` takes care of `null`.
