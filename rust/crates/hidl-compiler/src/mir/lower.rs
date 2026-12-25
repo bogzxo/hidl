@@ -1220,9 +1220,21 @@ impl Context<'_, '_> {
         }
         let tail = if node.kind == N::File {
             for child in file.ast.top() {
+                if body.current.is_none() {
+                    // Behind a loop that never ends. What is declared there would never have a value.
+                    let child = &file.ast.nodes[child];
+                    if matches!(child.kind, N::Let | N::Var | N::Const) {
+                        body.at(child.span);
+                        return Err("nothing gets here, the loop before it never ends");
+                    }
+                    continue;
+                }
                 let start = body.position()?;
                 let first = body.cx.module.globals.len();
                 body.statements(&[child], false)?;
+                if body.current.is_none() {
+                    continue;
+                }
                 let end = body.position()?;
                 if start != end {
                     let globals = first..body.cx.module.globals.len();
