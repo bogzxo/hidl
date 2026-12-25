@@ -18,7 +18,7 @@ mod math;
 pub(crate) mod measures;
 pub mod native;
 mod reach;
-pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier};
+pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier, Stop};
 pub use measures::UnitContext;
 mod ops;
 pub mod routes;
@@ -278,6 +278,7 @@ pub struct Vm {
     /// Interned identity of each enum case, by its tag.
     variant_names: Vec<Option<Text>>,
     native: native::NativeSlot,
+    /// The texts that each function writes out, by the place in its code. None as long as it hasn't needed one.
     literals: Vec<Vec<Option<Text>>>,
     field_positions: Box<[usize]>,
     field_ic: Box<[crate::IcSlot]>,
@@ -351,10 +352,15 @@ impl Vm {
     /// Share verified bytecode across isolated worlds and worker threads via `Arc<Program>`.
     /// No heap, globals, capabilities, cancellation state or caches are shared.
     pub fn from_shared_arc(program: Arc<Program>, limits: Limits) -> Host<Self> {
+        let names = Arc::new(crate::TypeNames::of(&program));
+        Self::with_names(program, names, limits)
+    }
+    /// `names` are the type names of `program`.
+    fn with_names(program: Arc<Program>, names: Arc<crate::TypeNames>, limits: Limits) -> Host<Self> {
         if program.error().is_some() {
             return Err(Trap::InvalidProgram);
         }
-        let literals = Self::literals(&program);
+        let literals = vec![vec![]; program.bytecode().len()];
         let initializer_bits = Self::initializer_bits(&program);
         let variant_keys = std::array::from_fn(|i| Text::from(VARIANT_KEY_NAMES[i]));
         let mut heap = Heap::with_limit(limits.heap_bytes)?;
@@ -419,7 +425,7 @@ impl Vm {
             concurrency: concurrency::ConcurrencyState::default(),
         };
         vm.heap.set_flag(vm.cancel.clone());
-        vm.publish_type_names();
+        vm.heap.set_type_names(names);
         Ok(vm)
     }
     fn initializer_bits(program: &Program) -> Box<[bool]> {
@@ -438,24 +444,17 @@ impl Vm {
             .copied()
             .unwrap_or(false)
     }
-    fn literals(program: &Program) -> Vec<Vec<Option<Text>>> {
-        program
-            .bytecode()
-            .iter()
-            .map(|entry| {
-                entry
-                    .code
-                    .iter()
-                    .map(|code| match code {
-                        Code::Text(_, s) => Some(Text::from(s.as_str())),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .collect()
+    /// Makes the texts that `id` writes out.
+    #[cold]
+    fn write_out(&mut self, id: FnId) {
+        let texts = self.program.bytecode()[id.0 as usize].code.iter().map(|code| match code {
+            Code::Text(_, s) => Some(Text::from(s.as_str())),
+            _ => None,
+        });
+        self.literals[id.0 as usize] = texts.collect();
     }
     fn switch(&mut self, program: Arc<Program>) {
-        self.literals = Self::literals(&program);
+        self.literals = vec![vec![]; program.bytecode().len()];
         self.initializer_bits = Self::initializer_bits(&program);
         self.variant_names.clear();
         self.heap.state.cases.clear();
@@ -842,38 +841,6 @@ impl Vm {
                 self.record(reason, site)
             }
         }
-    }
-    /// Publish the nominal type names of the current program to the heap, for
-    /// host callbacks that encode or decode typed data.
-    fn publish_type_names(&mut self) {
-        let program = &self.program;
-        let names = crate::TypeNames {
-            classes: program
-                .classes()
-                .iter()
-                .map(|class| crate::ClassNames {
-                    name: class.name.clone(),
-                    fields: class.fields.iter().map(|(name, _)| name.clone()).collect(),
-                })
-                .collect(),
-            records: program.mir().records.clone(),
-            variants: program
-                .enums()
-                .iter()
-                .flat_map(|layout| {
-                    layout.variants.iter().map(|variant| crate::VariantNames {
-                        identity: variant.identity.clone(),
-                        enum_name: layout.name.clone(),
-                        case: variant.name.clone(),
-                        tag: variant.tag,
-                        keys: (0..variant.payload_types.len())
-                            .map(|index| format!("$hidl.{index}"))
-                            .collect(),
-                    })
-                })
-                .collect(),
-        };
-        self.heap.set_type_names(Arc::new(names));
     }
     fn push(&mut self, id: FnId, entry: &Entry) -> Result<()> {
         if self.depth() >= self.limits.depth {
@@ -1528,15 +1495,13 @@ impl Vm {
                         pc += 1;
                         continue;
                     }
-                    Code::Text(d, _) => (
-                        *d,
-                        Value::Text(
-                            self.literals[id.0 as usize][pc as usize]
-                                .as_ref()
-                                .unwrap()
-                                .clone(),
-                        ),
-                    ),
+                    Code::Text(d, _) => {
+                        if self.literals[id.0 as usize].is_empty() {
+                            self.write_out(id);
+                        }
+                        let text = self.literals[id.0 as usize][pc as usize].as_ref();
+                        (*d, Value::Text(text.unwrap().clone()))
+                    }
                     Code::Copy(d, r) => {
                         let v = scalar_clone(reg(r));
                         self.regs[base + *d as usize] = v;

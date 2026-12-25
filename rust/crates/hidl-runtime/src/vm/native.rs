@@ -9,6 +9,7 @@ use super::{
     *,
 };
 use crate::{Object, SharedCase};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -102,13 +103,38 @@ pub trait NativeTier: Send + Sync {
     }
 }
 
+/// Says to a compiler that nobody waits for its code any more, because the
+/// program was replaced or the machine is gone.
+#[derive(Clone, Default)]
+pub struct Stop(Arc<AtomicBool>);
+impl Stop {
+    pub fn set(&self) {
+        // It guards no other data.
+        self.0.store(true, Ordering::Relaxed);
+    }
+    pub fn is_set(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+/// A compiler at work. It hears when nobody waits any more, because this is gone.
+struct AtWork {
+    done: Receiver<Option<Arc<dyn NativeTier>>>,
+    stop: Stop,
+}
+impl Drop for AtWork {
+    fn drop(&mut self) {
+        self.stop.set();
+    }
+}
+
 /// Makes a [`NativeTier`] for [`Vm::compile_with`].
 pub trait NativeCompiler: Send + Sync {
     /// Called on a thread of its own. `None` leaves the program to the
-    /// interpreter.
-    fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>>;
+    /// interpreter. Once `stop` is set nobody takes the code, so it should end
+    /// soon then.
+    fn compile(&self, program: Arc<Program>, stop: &Stop) -> Option<Arc<dyn NativeTier>>;
     /// The same for code that counts, see [`NativeTier::counts`].
-    fn compile_counting(&self, _program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
+    fn compile_counting(&self, _program: Arc<Program>, _stop: &Stop) -> Option<Arc<dyn NativeTier>> {
         None
     }
 }
@@ -116,7 +142,7 @@ pub trait NativeCompiler: Send + Sync {
 enum Pending {
     /// Nothing ran since the program changed.
     Wanted,
-    Running(Receiver<Option<Arc<dyn NativeTier>>>),
+    Running(AtWork),
 }
 /// A way into the middle of a function.
 struct Way {
@@ -336,8 +362,8 @@ impl Vm {
     pub fn await_native(&mut self, at_most: Duration) -> bool {
         self.start_compiler();
         if self.current.is_none()
-            && let Some(Pending::Running(done)) = &self.native.now.pending
-            && let Ok(tier) = done.recv_timeout(at_most)
+            && let Some(Pending::Running(at_work)) = &self.native.now.pending
+            && let Ok(tier) = at_work.done.recv_timeout(at_most)
         {
             self.take_compiled(tier);
         }
@@ -350,15 +376,17 @@ impl Vm {
             let counting = self.native.counting;
             let (give, done) = channel();
             let program = self.program.clone();
+            let stop = Stop::default();
+            let at_work = AtWork { done, stop: stop.clone() };
             let thread = std::thread::Builder::new().name("hidl compiler".into());
             let started = thread.spawn(move || {
                 // Nobody waits if the program changed in the meantime.
-                let _ = give.send(match counting {
-                    true => compiler.compile_counting(program),
-                    false => compiler.compile(program),
-                });
+                let _ = give.send(hidl_compiler::phases::timed("machine code", || match counting {
+                    true => compiler.compile_counting(program, &stop),
+                    false => compiler.compile(program, &stop),
+                }));
             });
-            self.native.now.pending = started.is_ok().then_some(Pending::Running(done));
+            self.native.now.pending = started.is_ok().then_some(Pending::Running(at_work));
         }
     }
     fn take_compiled(&mut self, tier: Option<Arc<dyn NativeTier>>) {
@@ -374,9 +402,9 @@ impl Vm {
         if self.current.is_some() {
             return;
         }
-        if let Some(Pending::Running(done)) = &self.native.now.pending {
-            match done.try_recv() {
-                Ok(tier) => self.take_compiled(tier),
+        if let Some(Pending::Running(at_work)) = &self.native.now.pending {
+            match at_work.done.try_recv() {
+                Ok(tier) => hidl_compiler::phases::timed("machine code taken", || self.take_compiled(tier)),
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => self.native.now.pending = None,
             }

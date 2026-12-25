@@ -25,6 +25,18 @@ pub(crate) fn of_each<T: Sync, R: Send>(
     all.map(|(at, item)| work(at, item)).collect()
 }
 
+/// From how many bytes of source on more than one core is worth it to read them.
+const MUCH: usize = 16 * 1024;
+
+/// What `work` makes of each of `files`, by its place.
+pub(crate) fn of_files<R: Send>(files: &[crate::File<'_>], work: impl Fn(usize) -> R + Sync) -> Vec<R> {
+    let much = files.len() > 1 && files.iter().map(|file| file.source.len()).sum::<usize>() >= MUCH;
+    match much {
+        true => (0..files.len()).into_par_iter().with_max_len(1).map(|at| work(at)).collect(),
+        false => (0..files.len()).map(work).collect(),
+    }
+}
+
 /// The same for work that changes them.
 pub(crate) fn in_each<T: Send, R: Send>(
     items: &mut [T],

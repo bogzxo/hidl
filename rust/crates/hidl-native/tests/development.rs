@@ -3,7 +3,7 @@
 //! script does.
 use hidl_compiler::{Module, Profile, Program, compile, gameplay::Lifecycle, resolve};
 use hidl_native::Compiler;
-use hidl_runtime::vm::{NativeCompiler, NativeTier};
+use hidl_runtime::vm::{NativeCompiler, NativeTier, Stop};
 use hidl_runtime::{Value, Vm};
 use std::sync::Arc;
 use std::time::Duration;
@@ -75,6 +75,49 @@ fn a_reload_is_compiled_again() {
     assert!(vm.await_native(LONG));
     assert_eq!(call(&mut vm, "work", 10), first);
     assert_ne!(call(&mut machine(), "work", 10).0, first.0);
+}
+
+/// Compiles until it is told to stop, and says so.
+struct Patient(std::sync::mpsc::Sender<()>);
+impl NativeCompiler for Patient {
+    fn compile(&self, _: Arc<Program>, stop: &Stop) -> Option<Arc<dyn NativeTier>> {
+        while !stop.is_set() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.0.send(()).unwrap();
+        None
+    }
+}
+
+#[test]
+fn a_compiler_hears_that_nobody_waits_for_it() {
+    let (says, stopped) = std::sync::mpsc::channel();
+    let mut vm = machine();
+    vm.compile_with(Arc::new(Patient(says)));
+    // This starts it.
+    assert!(!vm.await_native(Duration::ZERO));
+    call(&mut vm, "work", 10);
+    assert!(stopped.try_recv().is_err(), "the code is still wanted");
+
+    let changed = SOURCE.replace("i * 7", "i + 9");
+    let sources = [Module { path: "a.hor", source: &changed }];
+    let change = vm.prepare_reload("a.hor", &resolve(&sources)).unwrap();
+    assert!(stopped.try_recv().is_err(), "the program still runs");
+    vm.apply_reload(change).unwrap();
+    stopped.recv_timeout(LONG).expect("a reload stops it");
+
+    assert!(!vm.await_native(Duration::ZERO));
+    vm.remove_native();
+    stopped.recv_timeout(LONG).expect("and taking the code away");
+}
+
+#[test]
+fn code_nobody_waits_for_is_not_made() {
+    let stop = Stop::default();
+    assert!(Compiler.compile(program(SOURCE), &stop).is_some());
+    stop.set();
+    assert!(Compiler.compile(program(SOURCE), &stop).is_none());
+    assert!(Compiler.compile_counting(program(SOURCE), &stop).is_none());
 }
 
 #[test]
@@ -168,13 +211,13 @@ fn a_rewind_keeps_the_code() {
 fn without_code_the_interpreter_goes_on() {
     struct Nothing;
     impl NativeCompiler for Nothing {
-        fn compile(&self, _: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
+        fn compile(&self, _: Arc<Program>, _: &Stop) -> Option<Arc<dyn NativeTier>> {
             None
         }
     }
     struct Broken;
     impl NativeCompiler for Broken {
-        fn compile(&self, _: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
+        fn compile(&self, _: Arc<Program>, _: &Stop) -> Option<Arc<dyn NativeTier>> {
             panic!("a compiler with a fault")
         }
     }

@@ -5,6 +5,7 @@ use hidl_compiler::{
     Resolution,
     bytecode::RelinkError,
     mir::{Element, Module as Mir},
+    phases::Step,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,10 +39,21 @@ type Checked<T> = std::result::Result<T, Error>;
 pub struct Prepared {
     base: Arc<Program>,
     next: Arc<Program>,
+    /// The type names of `next`.
+    names: Arc<crate::TypeNames>,
     /// The files that changed, by their numbers in `base`.
     files: Vec<usize>,
 }
 impl Prepared {
+    /// Does here what only depends on the two programs, so that little is left for the machine that takes the next one.
+    fn new(base: Arc<Program>, next: Program, files: Vec<usize>) -> Self {
+        let _step = Step::new("look around");
+        base.look_around();
+        next.look_around();
+        let names = Arc::new(crate::TypeNames::of(&next));
+        Self { base, next: Arc::new(next), names, files }
+    }
+
     /// The program that is to run.
     pub fn program(&self) -> &Program {
         &self.next
@@ -92,11 +104,7 @@ impl Replacing {
         let next = base
             .replacement_with(res, symbols, &self.forgotten)
             .map_err(Error::Compile)?;
-        Ok(Prepared {
-            base: base.clone(),
-            next: Arc::new(next),
-            files: changed,
-        })
+        Ok(Prepared::new(base.clone(), next, changed))
     }
 }
 /// What the objects of a class didn't get from a reload.
@@ -188,11 +196,7 @@ impl Vm {
         let next = base
             .replacement_with(res, symbols, &Default::default())
             .map_err(Error::Compile)?;
-        Ok(Prepared {
-            base: base.clone(),
-            next: Arc::new(next),
-            files: vec![],
-        })
+        Ok(Prepared::new(base.clone(), next, vec![]))
     }
 
     /// This program with something more at the end of `path`, for
@@ -218,7 +222,8 @@ impl Vm {
         if !Arc::ptr_eq(&self.program, &change.base) {
             return Err(Error::Stale);
         }
-        let mut vm = Vm::from_shared_arc(change.next.clone(), self.limits)?;
+        let mut step = Step::new("a machine");
+        let mut vm = Vm::with_names(change.next.clone(), change.names.clone(), self.limits)?;
         // The candidate has no host callbacks or debugger fuel. Existing
         // registrations stay with the live heap, including across rollback.
         // The two share every page from here on.
@@ -234,6 +239,7 @@ impl Vm {
         vm.contracts = self.contracts.clone();
         Rc::make_mut(&mut vm.functions)[..self.functions.len()].clone_from_slice(&self.functions);
         vm.globals[..self.globals.len()].clone_from_slice(&self.globals);
+        step.next("retag");
         // First of all, because what follows checks types and makes objects,
         // both with the numbers of the new program.
         vm.retag(&self.program)?;
@@ -244,6 +250,7 @@ impl Vm {
             now.is_some()
         });
         vm.heap.state.cases.clear();
+        step.next("globals");
         let mut hooks = vec![];
         for &file in &change.files {
             let path = &self.program.mir().files[Source(file as u32)].path;
@@ -284,6 +291,7 @@ impl Vm {
             vm.initialized = vm.program.mir().initializers.len();
         }
         vm.migrating = false;
+        step.next("structs");
         let roots = self.globals.iter().flatten().cloned().chain(
             self.suspended
                 .iter()
@@ -302,21 +310,17 @@ impl Vm {
             let Some(name) = row.data.shape() else {
                 continue;
             };
-            let Some(before) = self.program.shapes().iter().find(|s| s.identity() == name) else {
+            let Some(before) = self.program.shape(name) else {
                 continue;
             };
             if !change.files.contains(&before.site.file) {
                 continue;
             }
-            let after = change
-                .next
-                .shapes()
-                .iter()
-                .find(|s| s.identity() == name)
-                .ok_or_else(|| Error::Shape(name.to_owned()))?;
+            let after = change.next.shape(name).ok_or_else(|| Error::Shape(name.to_owned()))?;
             vm.migrate_row(index, &row.data, before, after)?;
             report.migrated += 1;
         }
+        step.next("exchange");
         for (id, old) in hooks {
             if vm.call(id, &[old]).is_err() || vm.fault.is_some() {
                 return Err(Error::Hook(vm.fault));
@@ -348,7 +352,7 @@ impl Vm {
         self.initialized = vm.initialized;
         self.heap.known.forget_all();
         self.heap.state = vm.heap.state;
-        self.publish_type_names();
+        self.heap.set_type_names(change.names);
         self.fault = None;
         self.debug_fuel = None;
         Ok(report)
@@ -359,27 +363,21 @@ impl Vm {
     /// slot order: fields the class gained start null, dropped ones go last.
     fn retag(&mut self, before: &Program) -> Checked<()> {
         let program = self.program.clone();
+        let next_of: Vec<_> = before.classes().iter().map(|old| program.only_class(&old.name)).collect();
         for index in 0..self.heap.state.slabs.objects.len {
             let Row::Live(row) = self.heap.state.slabs.objects.entry(index) else {
                 continue;
             };
             let Some(tag) = row.data.3.get() else { continue };
             if tag & CLASS_TAG == 0 {
-                let next = row.data.shape().and_then(|shape| {
-                    let mut variants = program.enums().iter().flat_map(|e| &e.variants);
-                    variants.find(|v| v.identity == shape).map(|v| v.tag)
-                });
+                let next = row.data.shape().and_then(|shape| program.case(shape));
                 if next != Some(tag) {
                     self.heap.state.slabs.objects[index].data.3 = next.map_or(OwnTag::NONE, OwnTag::from);
                 }
                 continue;
             }
             let id = (tag & !CLASS_TAG) as usize;
-            let next = before.classes().get(id).and_then(|old| {
-                let mut same = program.classes().iter().filter(|c| c.name == old.name);
-                same.next().filter(|_| same.next().is_none())
-            });
-            let Some(next) = next else {
+            let Some(next) = next_of.get(id).copied().flatten() else {
                 self.heap.state.slabs.objects[index].data.3 = OwnTag::NONE;
                 continue;
             };
@@ -408,7 +406,10 @@ impl Vm {
                 self.heap.state.used += grown;
                 self.heap.state.slabs.objects[index].data.0 = slots;
             }
-            self.heap.state.slabs.objects[index].data.3 = (CLASS_TAG | next.id).into();
+            // Writing copies the page, which the history has too.
+            if tag != CLASS_TAG | next.id {
+                self.heap.state.slabs.objects[index].data.3 = (CLASS_TAG | next.id).into();
+            }
         }
         Ok(())
     }
@@ -417,11 +418,7 @@ impl Vm {
     /// something that the one of today gives it, as `type_name` has a new field,
     /// method or hook, or a field of another type.
     pub fn outgrown(&self, before: &Program, type_name: &str, make: FnId) -> bool {
-        let class = |program: &Program| {
-            let mut classes = program.classes().iter();
-            classes.find(|c| c.name == type_name).cloned()
-        };
-        let (Some(old), Some(new)) = (class(before), class(&self.program)) else {
+        let (Some(old), Some(new)) = (before.class(type_name), self.program.class(type_name)) else {
             return true;
         };
         let known = |(name, ty): &(String, Type)| {
@@ -462,19 +459,15 @@ impl Vm {
         if args.len() != renewal.arguments {
             return Ok(None);
         }
-        let layout = |program: &Program, name: &str| {
-            let mut classes = program.classes().iter();
-            classes.find(|class| class.name == name).cloned()
-        };
         let new = &program.classes()[renewal.class as usize];
-        let old = layout(before, &new.name);
+        let old = before.class(&new.name);
         let ty = |program: &Program, class: &hidl_compiler::mir::ClassLayout, name: &str| {
             let field = class.fields.iter().find(|(field, _)| field == name);
             field.map(|(_, ty)| program.mir().spelled(*ty))
         };
         let mut args = args.to_vec();
         for (at, (name, given)) in renewal.parameters.iter().enumerate() {
-            let was = old.as_ref().and_then(|old| ty(before, old, name));
+            let was = old.and_then(|old| ty(before, old, name));
             if was.is_none() || was != ty(&program, new, name) || renewal.gained.contains(name) {
                 continue;
             }
@@ -625,17 +618,16 @@ impl Vm {
         type_name: &str,
         object: Handle<Object>,
     ) -> std::result::Result<(), Trap> {
-        let fields = |program: &Program| {
-            let mut classes = program.classes().iter();
-            let class = classes.find(|c| c.name == type_name);
-            class.map_or(vec![], |c| c.fields.clone())
-        };
-        let now = fields(&self.program);
+        let program = self.program.clone();
+        let now = program.class(type_name).map_or(&[][..], |class| &class.fields);
+        let had = before.class(type_name).map_or(&[][..], |class| &class.fields);
+        let mut gone = had.iter().filter(|(name, _)| !now.iter().any(|(kept, _)| kept == name)).peekable();
+        if gone.peek().is_none() {
+            return Ok(());
+        }
         let tag = self.heap.object(object)?.variant_tag();
-        for (name, _) in fields(before) {
-            if !now.iter().any(|(kept, _)| *kept == name) {
-                self.heap.remove_field(object, &name)?;
-            }
+        for (name, _) in gone {
+            self.heap.remove_field(object, name)?;
         }
         // They came after all that the class has now, whose places are the same.
         if let Some(tag) = tag {
@@ -661,7 +653,7 @@ impl Vm {
             class.filter(|_| tag & CLASS_TAG != 0).cloned()
         };
         let fields = class(&self.program, fresh).map_or(vec![], |class| {
-            let had = before.classes().iter().find(|c| c.name == class.name);
+            let had = before.class(&class.name);
             let had = had.map_or(vec![], |c| c.fields.clone());
             let renewals = self.program.renewals().iter();
             let gained: Vec<&String> =
