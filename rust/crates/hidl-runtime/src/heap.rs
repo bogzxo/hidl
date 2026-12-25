@@ -7,7 +7,7 @@ use crate::{
     task::TaskHandleData,
     value::Kind,
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 /// Insertion order is authoritative. Replacing a value keeps its position.
 #[derive(Clone, Default)]
@@ -175,7 +175,8 @@ impl SharedCase {
 pub(crate) struct State {
     pub table: Table,
     pub slabs: Slabs,
-    pub names: BTreeSet<Text>,
+    /// Shared with the snapshots until there is another one.
+    pub names: Rc<BTreeSet<Text>>,
     pub used: usize,
     pub limit: usize,
     pub gc_interval: std::num::NonZeroU64,
@@ -445,7 +446,7 @@ impl Heap {
             state: State {
                 table: Table::default(),
                 slabs: Slabs::default(),
-                names: BTreeSet::new(),
+                names: Rc::default(),
                 used: 0,
                 limit: bytes,
                 last_gc: 0,
@@ -678,7 +679,7 @@ impl Heap {
     fn commit_intern(&mut self, name: &str, existing: Option<Text>) -> Text {
         existing.unwrap_or_else(|| {
             let text = Text::from(name);
-            self.state.names.insert(text.clone());
+            Rc::make_mut(&mut self.state.names).insert(text.clone());
             text
         })
     }
@@ -1631,7 +1632,7 @@ impl Heap {
         self.known.forget_all();
         self.state.table = Table::default();
         self.state.slabs = Slabs::default();
-        self.state.names.clear();
+        self.state.names = Rc::default();
         #[cfg(feature = "vm")]
         self.literals.clear();
         self.era = fresh_branch().unwrap_or(0);

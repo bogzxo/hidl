@@ -235,7 +235,7 @@ impl Vm {
         vm.core = self.core.clone();
         vm.unit_context = self.unit_context;
         vm.contracts = self.contracts.clone();
-        vm.functions[..self.functions.len()].clone_from_slice(&self.functions);
+        Rc::make_mut(&mut vm.functions)[..self.functions.len()].clone_from_slice(&self.functions);
         vm.globals[..self.globals.len()].clone_from_slice(&self.globals);
         step.next("retag");
         // First of all, because what follows checks types and makes objects,

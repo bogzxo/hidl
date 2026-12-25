@@ -1,7 +1,7 @@
 //! What the compiler makes of calls of the engine's functions, with a prelude as the gameplay host has it.
 #![cfg(feature = "vm")]
 
-use hidl_compiler::{Module, Profile, compile, resolve};
+use hidl_compiler::{Module, Profile, TypingMode, compile, resolve};
 use hidl_runtime::{Value, Vm};
 
 const PRELUDE: &str = r#"loose; var last: dynamic = null;
@@ -16,6 +16,8 @@ func tween(target: dynamic, field: text, to: dynamic, time: dynamic, ease: dynam
     last = $"{target.speed} {field} {to} {time} {ease}";
     all()
 }
+func spawn(prefab: dynamic, at: dynamic, values: dynamic): dynamic { last = $"{prefab} {at} {values}"; null }
+func change_scene(scene: dynamic, values: dynamic, fade: dynamic) { last = $"{scene} {values} {fade}"; }
 "#;
 
 fn modules(script: &str) -> [Module<'_>; 2] {
@@ -74,6 +76,31 @@ fn a_sound_takes_what_it_is_given_by_name() {
         play("play_sound(\"coin.wav\", bus: \"music\", pitch: 2)"),
         "coin.wav null null 2 music"
     );
+}
+
+/// The functions of the prelude take more than a call has to give. The compiler adds the rest.
+#[test]
+fn strict_scripts_leave_out_what_the_compiler_gives() {
+    let script = "
+import { change_scene, debug, play_sound, spawn, tween } from \"horizon.hor\";
+class Mover { public: var speed: f32 = 3; }
+let mover = Mover();
+func test(coin: dynamic) {
+    spawn(coin, at: vec2(0, 0));
+    change_scene(coin);
+    play_sound(\"coin.wav\", volume: 0.5);
+    debug.circle(vec2(1, 2), 4);
+    tween(mover.speed, to: 8, time: 1s);
+}
+";
+    let modules = modules(script);
+    let resolution = resolve(&modules);
+    assert!(resolution.errors.is_empty(), "{:?}", resolution.errors);
+    let said = hidl_compiler::types::all_errors(&resolution, Some(TypingMode::Strict));
+    let said: Vec<_> = said.iter().filter(|said| said.severity.is_error()).map(|said| &said.message).collect();
+    assert!(said.is_empty(), "{said:?}");
+    let program = hidl_compiler::compile_report(&modules, Profile::Debug, TypingMode::Strict).program;
+    assert!(program.is_some_and(|program| program.error().is_none()));
 }
 
 #[test]

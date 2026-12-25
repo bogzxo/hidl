@@ -1446,6 +1446,10 @@ impl<'r, 's> Fits<'r, 's> {
         if let Some(place) = place
             && let Some(callable) = self.callable(place)
         {
+            if self.is_of_engine(place) {
+                self.arguments(given);
+                return Any;
+            }
             self.count(id, &callable);
             return self.call_known(&callable, given, want);
         }
@@ -1726,6 +1730,10 @@ impl<'r, 's> Fits<'r, 's> {
             }
             _ => match self.member(&of, name) {
                 Some((member, stand)) => match self.callable(member) {
+                    Some(_) if self.is_of_engine(member) => {
+                        self.arguments(given);
+                        Any
+                    }
                     Some(callable) => {
                         let callable = Callable {
                             given: stand,
@@ -1749,6 +1757,12 @@ impl<'r, 's> Fits<'r, 's> {
             true => Self::with(&Maybe(gives.into()), &Given::new()),
             false => gives,
         }
+    }
+
+    /// Whether the host adds this. Lowering knows what a call of it can leave out, and gives the rest itself, so what
+    /// stands in the host's script isn't what a call has to look like.
+    fn is_of_engine(&self, place: Place) -> bool {
+        self.of(place.0).path == crate::gameplay::ENGINE
     }
 
     /// Whether a path begins with `core` or a module of the library.
