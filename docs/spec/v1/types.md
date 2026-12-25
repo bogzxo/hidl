@@ -204,8 +204,8 @@ func main() {
 a parameter can have a default value for calls that leave it out. No parameter
 without one stands behind it. Functions with a name, functions of a class or an
 `extend` and a `thread func` can have them. Lambdas, events, handlers and
-interfaces can't, and no function can be written inside of a default value. All
-of that is T010.
+interfaces can't, and no function can be written inside of a default value, also
+in that of a struct's field. All of that is T010.
 
 ```hor run
 func damage(by: int, armor: int = 2, least: int = by / 2): int {
