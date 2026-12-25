@@ -142,8 +142,8 @@ component SpawnPoint { team: Team = red, @range(0, 10) wait: int = 0 }
 
 `picture` is one of a fixed set that Hex shows, `color` has six digits. `shape` is `point`, or `figure` for somebody of
 1.8 m who stands there and looks ahead, or `volume` for the colliders of the entity, which then are `sensor: true`.
-`@needs(each: team)` lets the checks of Hex say which team has no place to begin. The game takes no notice of
-either annotation.
+`@needs(each: team)` lets `hidl check` and the checks of Hex say which team has no place to begin in a scene that has
+some, as the warning W007. The game takes no notice of either annotation.
 
 `world.all(SpawnPoint)` gives the component of every such entity, and the `entity` of each is what it is on:
 

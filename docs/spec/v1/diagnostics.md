@@ -57,6 +57,7 @@ another mistake is left out.
 | W004 | A line that a published game leaves out changes the game |
 | W005 | A script puts the path of a file together, or takes a prefab from a plain `text`, so a published game may lack that file |
 | W006 | A printed text holds the name of a value in braces and has no `$` in front of it |
+| W007 | A scene lacks a marker that the `@needs` of its kind asks for |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

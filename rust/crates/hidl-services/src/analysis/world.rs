@@ -4,6 +4,7 @@ use hidl_compiler::gameplay::{
     self, Declared, Finding, Place,
     schema::{self, D2, D3, EngineSchema, Member as EngineMember, MemberKind},
 };
+use hidl_compiler::markers::{self, Kind};
 use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
@@ -438,6 +439,8 @@ pub struct ResolvedEntity {
     pub is_3d: bool,
     /// The components and fields that have a value in a document. Without a component it can be a field of any.
     given: BTreeSet<(Option<String>, String)>,
+    /// The markers with a `@needs` among its components, with the field it asks for and what a document writes there.
+    asked: BTreeMap<String, (String, Option<String>)>,
 }
 
 impl ResolvedEntity {
@@ -459,6 +462,37 @@ impl ResolvedEntity {
             }
             [] => {}
         }
+    }
+
+    /// Notes what a document writes for what `path` names from here, if a `@needs` asks for it.
+    fn answer(&mut self, path: &[Segment], value: &str) {
+        let mut set = |of: Option<&str>, field: &str| {
+            for (component, (asked, written)) in &mut self.asked {
+                if asked == field && of.is_none_or(|of| of == component) {
+                    *written = Some(value.into());
+                }
+            }
+        };
+        match path {
+            [field] => set(None, &field.name),
+            [component, field] if self.components.contains_key(&component.name) => set(Some(&component.name), &field.name),
+            [child, rest @ ..] => {
+                if let Some(child) = self.children.get_mut(&child.name) {
+                    child.answer(rest, value);
+                }
+            }
+            [] => {}
+        }
+    }
+
+    /// What the markers of `kind` here and below have in the field that is asked for.
+    fn answers<'a>(&'a self, kind: &str, out: &mut Vec<Option<&'a str>>) {
+        for (name, (_, written)) in &self.asked {
+            if self.components.get(name).is_some_and(|component| component.ty == kind) {
+                out.push(written.as_deref());
+            }
+        }
+        self.children.values().for_each(|child| child.answers(kind, out));
     }
 
     /// The parameters of the behaviours on this entity that nothing has a value for, with the component they are of.
@@ -550,6 +584,8 @@ struct Project {
     declared: Declared,
     namespaces: Members,
     documents: BTreeMap<String, BTreeMap<String, ResolvedEntity>>,
+    /// The kinds of marker with a `@needs`.
+    asking: BTreeMap<String, Kind>,
     effective: BTreeMap<Anchor, ResolvedEntity>,
     /// The prefab of an entity that names its file, by where it does.
     files: BTreeMap<Anchor, String>,
@@ -636,6 +672,14 @@ impl Resolver<'_> {
         })
     }
 
+    /// The value behind a key of a document, if it is a single word or number.
+    fn written(&self, path: &str, key: Span) -> &str {
+        let Some(&file) = self.workspace.files(self.db).get(path) else { return "" };
+        let source = queries::parse(self.db, file).ast.source();
+        let rest = source.get(key.end..).unwrap_or("").trim_start().strip_prefix(':').unwrap_or("");
+        rest.split([',', '}', '\n', ';']).next().unwrap_or("").trim()
+    }
+
     fn document(&mut self, path: &str) {
         if self.project.documents.contains_key(path) || !self.busy.insert(path.into()) {
             return;
@@ -708,6 +752,7 @@ impl Resolver<'_> {
                     children: BTreeMap::new(),
                     is_3d: self.is_3d(path),
                     given: BTreeSet::new(),
+                    asked: BTreeMap::new(),
                 });
             } else {
                 unknown_base = true;
@@ -732,12 +777,14 @@ impl Resolver<'_> {
             children: BTreeMap::new(),
             is_3d: false,
             given: BTreeSet::new(),
+            asked: BTreeMap::new(),
         });
         entity.is_3d = self.is_3d(path);
         // Without its prefab nobody knows what else it has.
         entity.entity.partial |= entity.is_3d && unknown_base;
         for removal in &raw.removed {
             let component = entity.components.remove(&removal.name).is_some();
+            entity.asked.remove(&removal.name);
             let child = entity.children.remove(&removal.name).is_some();
             if entity.is_3d && !component && !child && !entity.entity.partial {
                 self.project.issues.push(Issue {
@@ -775,6 +822,13 @@ impl Resolver<'_> {
                 }
             } else {
                 entity.given.retain(|(of, _)| of.as_ref() != Some(&component.name.name));
+                entity.asked.remove(&component.name.name);
+            }
+            if let Some(needs) = self.project.asking.get(&component.ty.name).and_then(|kind| kind.needs.as_ref()) {
+                let own = component.fields.iter().filter_map(|field| field.first()).rfind(|key| key.name == needs.field);
+                let own = own.map(|key| self.written(path, key.span).to_owned());
+                let (_, written) = entity.asked.entry(component.name.name.clone()).or_insert_with(|| (needs.field.clone(), None));
+                *written = own.or(written.take());
             }
             for field in &component.fields {
                 let Some(key) = field.first() else {
@@ -803,6 +857,9 @@ impl Resolver<'_> {
         }
         for value in &raw.overrides {
             entity.give(value);
+            if let Some(key) = value.last().filter(|_| !self.project.asking.is_empty()) {
+                entity.answer(value, self.written(path, key.span));
+            }
         }
         self.hidden_children(path, raw, &entity);
         self.project.effective.insert(origin, entity.clone());
@@ -1255,6 +1312,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
             );
         }
     }
+    resolver.project.asking = asking(db, workspace, &sources);
     for path in sources.keys().filter(|path| sources[*path].tree.is_some()) {
         resolver.document(path);
     }
@@ -1291,6 +1349,43 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
 fn declaration(tree: &DocumentTree) -> Span {
     let first = || tree.entities.first().map_or_else(Span::default, |e| e.span);
     tree.name.as_ref().map_or_else(first, |name| name.span)
+}
+
+/// The kinds of marker with a `@needs`, by their names.
+fn asking(db: &dyn Db, workspace: Workspace, sources: &BTreeMap<String, &Authored>) -> BTreeMap<String, Kind> {
+    let scripts = workspace.files(db).iter().filter(|(path, _)| sources[*path].tree.is_none());
+    let scripts = scripts.map(|(_, &file)| &queries::parse(db, file).ast);
+    let scripts: Vec<_> = scripts.filter(|ast| ast.source().contains("@needs")).collect();
+    if scripts.is_empty() {
+        return BTreeMap::new();
+    }
+    let mut enums: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, cases) in sources.values().flat_map(|source| &source.enums) {
+        enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
+    }
+    let kinds = scripts.into_iter().flat_map(|ast| markers::kinds(ast, &enums)).filter(|kind| kind.needs.is_some());
+    kinds.map(|kind| (kind.name.clone(), kind)).collect()
+}
+
+/// The markers that a scene lacks although the `@needs` of their kind asks for them, told at the first one it has.
+fn lacking(path: &str, tree: &DocumentTree, project: &Project) -> Vec<Finding> {
+    if !matches!(doc_key(path, tree), Some(("scenes", _))) {
+        return vec![];
+    }
+    let mut findings = vec![];
+    for (name, kind) in &project.asking {
+        let (mut there, mut first) = (vec![], None);
+        for raw in &tree.entities {
+            let Some(entity) = project.effective.get(&Anchor::new(path, raw.name.span)) else { continue };
+            entity.answers(name, &mut there);
+            first = first.or_else(|| (!there.is_empty()).then_some(raw.name.span));
+        }
+        if let Some((span, says)) = first.zip(kind.lacking(there)) {
+            let message = format!("{says}. `@needs` of {name} asks for one of each.");
+            findings.push(Finding { span, code: "W007", message, suggestion: None });
+        }
+    }
+    findings
 }
 
 /// Collects what the texts, calls and values of a project can name.
@@ -1577,6 +1672,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         collect_authored_entities(&tree.entities, &mut entities);
         let places = places_of(project, path, Some(tree));
         let mut findings = missing_values(db, workspace, path, &tree, project, &entities);
+        findings.extend(lacking(path, &tree, project));
         findings.extend(world::check_document(
             ast,
             &surroundings(project, &|name| places.get(&name.start), &|asset| missing_file(db, workspace, path, asset)),

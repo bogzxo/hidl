@@ -99,6 +99,7 @@ const LINTS: &[Key] = &[
     ("W004", "", "A line that a published game leaves out changes the game."),
     ("W005", "", "A script puts the path of a file together, so a published game may lack that file."),
     ("W006", "", "A printed text holds the name of a value in braces and has no `$` in front of it."),
+    ("W007", "", "A scene lacks a marker that the `@needs` of its kind asks for."),
 ];
 const LEVELS: &[Key] = &[
     ("allow", "", "Nothing is said."),

@@ -6,7 +6,7 @@ use crate::{
     world::annotation,
 };
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The pictures a marker can have, as Hex shows them for a choice.
 pub const PICTURES: &[&str] = &[
@@ -49,8 +49,34 @@ pub struct Kind {
     /// Where the name stands.
     pub span: Span,
     pub marker: Marker,
-    /// The field of `@needs`, with every value it can have as a document writes them.
-    pub needs: Option<(String, Vec<String>)>,
+    pub needs: Option<Needs>,
+}
+
+/// What `@needs` asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Needs {
+    pub field: String,
+    /// Every value it can have, as a document writes them.
+    pub values: Vec<String>,
+    /// The one it has where a document writes none.
+    pub usual: String,
+}
+
+impl Kind {
+    /// What to say if a scene has these markers of the kind, each with the value that is written for it, and lacks one that
+    /// `@needs` asks for. A scene without any of them lacks nothing. Hex and the check both ask here.
+    pub fn lacking<'a>(&'a self, there: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+        let needs = self.needs.as_ref()?;
+        let has: BTreeSet<&str> = there.into_iter().map(|value| value.map_or(&*needs.usual, case)).collect();
+        let lacks: Vec<&str> = needs.values.iter().map(|value| &**value).filter(|value| !has.contains(value)).collect();
+        (!has.is_empty() && !lacks.is_empty())
+            .then(|| format!("No {} here has {} {}", self.name, needs.field, lacks.join(", or ")))
+    }
+}
+
+/// `Team.red` as a document writes it.
+fn case(value: &str) -> &str {
+    value.rsplit('.').next().unwrap_or(value).trim()
 }
 
 type Checked<T> = Result<T, (Span, String)>;
@@ -105,7 +131,7 @@ fn marker(ast: &Ast, id: NodeId) -> Checked<Marker> {
 }
 
 /// The field `@needs` asks for, with every value that it can have.
-fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<String>>) -> Checked<(String, Vec<String>)> {
+fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<String>>) -> Checked<Needs> {
     let span = ast.nodes[id].span;
     let [(each, value)] = &named(ast, id, NEEDS)?[..] else { return Err((span, NEEDS.into())) };
     if each != "each" {
@@ -125,8 +151,13 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
         let cases = node.children.iter().map(|&case| &ast.nodes[case]).filter(|case| case.kind == N::Variant);
         cases.filter_map(|case| Some(text(ast, case.name?).to_owned())).collect()
     });
+    let is_value = |id: &&NodeId| !matches!(ast.nodes[**id].kind, N::Type | N::Annotation);
+    let usual = ast.nodes[field].children.iter().find(is_value).map(|&id| case(text(ast, ast.nodes[id].span)).replace('_', ""));
+    // Without a value it begins with the first case, `false` or 0.
+    let needs = |values: Vec<String>, first: &str| Needs { field: name.into(), usual: usual.unwrap_or_else(|| first.into()), values };
     if let Some(cases) = cases.or_else(|| enums.get(ty).cloned()) {
-        return Ok((name.into(), cases));
+        let first = cases.first().cloned().unwrap_or_default();
+        return Ok(needs(cases, &first));
     }
     let values = match ty {
         "bool" => Some(vec!["true".to_owned(), "false".to_owned()]),
@@ -141,7 +172,8 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
     let message = || {
         format!("`@needs` goes through the values of an enum, a bool, or a whole number with a `@range` of at most {MOST}, and '{name}' is {ty}.")
     };
-    values.map(|values| (name.to_owned(), values)).ok_or_else(|| (at, message()))
+    let first = if ty == "bool" { "false" } else { "0" };
+    values.map(|values| needs(values, first)).ok_or_else(|| (at, message()))
 }
 
 /// Every kind of marker that a script declares, without those that are written wrong. `enums` are the cases of the enums
@@ -195,9 +227,24 @@ mod tests {
         let kinds = kinds(&ast, &BTreeMap::new());
         assert_eq!(kinds.iter().map(|kind| &*kind.name).collect::<Vec<_>>(), ["SpawnPoint", "Lock"]);
         assert_eq!(kinds[0].marker, Marker { picture: "person", color: 0x5AA9E6, shape: Shape::Figure });
-        assert_eq!(kinds[0].needs, Some(("side".into(), vec!["red".into(), "blue".into()])));
+        let sides = Needs { field: "side".into(), values: vec!["red".into(), "blue".into()], usual: "red".into() };
+        assert_eq!(kinds[0].needs, Some(sides));
         assert_eq!(kinds[1].marker.shape, Shape::Point);
-        assert_eq!(kinds[1].needs.as_ref().unwrap().1, ["1", "2", "3"]);
+        assert_eq!(kinds[1].needs.as_ref().unwrap().values, ["1", "2", "3"]);
+    }
+
+    #[test]
+    fn a_value_that_no_marker_has_is_told() {
+        let source = "enum Side { red, blue, green }\n\
+                      @marker(picture: person, color: 0x5AA9E6) @needs(each: side) component Start { side: Side = Side.blue }\n\
+                      @marker(picture: key, color: 0xE9D35B) component Lock { }";
+        let kinds = kinds(&hidl_syntax::parse(source, Default::default()).ast, &BTreeMap::new());
+        let lacking = |there: &[Option<&str>]| kinds[0].lacking(there.iter().copied());
+        assert_eq!(lacking(&[Some("red"), Some("red")]).as_deref(), Some("No Start here has side blue, or green"));
+        assert_eq!(lacking(&[Some("red"), None]).as_deref(), Some("No Start here has side green"), "one that says nothing is blue");
+        assert_eq!(lacking(&[Some("red"), None, Some("Side.green")]), None);
+        assert_eq!(lacking(&[]), None, "a scene without any of them wants none");
+        assert_eq!(kinds[1].lacking([None]), None);
     }
 
     #[test]
