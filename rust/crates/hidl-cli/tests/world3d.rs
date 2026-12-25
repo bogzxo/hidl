@@ -112,13 +112,11 @@ fn misspelled_3d_member_is_an_error() {
     check("physics3d.raycast", "physics3d.raycst", &["T019", "Did you mean 'raycast'"]);
     check("me.transform.at", "me.transform.att", &["T019", "It has at,"]);
     check("input.capture_mouse", "input.capture_mous", &["T019", "Did you mean 'capture_mouse'"]);
-    // What may be `null`, if the project is strict about that.
-    let strict = |hit| {
-        project.with_args(SCRIPT, "if (hit != null) wanted = true;", hit, &["check", "--typing", "strict", "."])
-    };
-    let guarded = strict("if (hit != null) wanted = hit.distance > 0.1;");
+    // What may be `null`.
+    let instead = |hit| project.with(SCRIPT, "if (hit != null) wanted = true;", hit);
+    let guarded = instead("if (hit != null) wanted = hit.distance > 0.1;");
     assert_eq!(guarded, (0, CLEAN.into()));
-    let (code, text) = strict("wanted = hit.distance > 0.1;");
+    let (code, text) = instead("wanted = hit.distance > 0.1;");
     assert!(code == 1 && text.contains("T016") && text.contains("'hit'"), "{text}");
     // Calls, values and names.
     check(", world)", ", wrld)", &["T019", "Did you mean 'world'"]);

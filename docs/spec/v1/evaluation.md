@@ -48,9 +48,8 @@ same mistake at the same place.
   A name in front of the arrow is a case, or a text beside a text, and never a
   `let`. One that can't fit is T010, `_ when n == most => …` asks for a value.
   Where a type is wanted that can't be `null`, every arm has to give a value of
-  it (T010), and there has to be an arm for each value that can come (T006). A
-  strict script needs one for `null` too if the value may be that. Elsewhere a
-  `null` that is left out is first noticed while the script runs.
+  it (T010), and there has to be an arm for each value that can come (T006), for
+  `null` too if the value may be that.
 
 ```hor run
 func less(a: int, b: int): int => a - b;

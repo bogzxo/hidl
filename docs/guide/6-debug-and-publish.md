@@ -81,8 +81,8 @@ func main() { println(hurt(3, 1)); }
 2
 ```
 
-`typing: strict` in `project.hor` asks for a type everywhere and for a check
-before you use what may be `null`. That is worth it for a game that grows.
+`typing: strict` in `project.hor` asks for a type everywhere. That is worth it
+for a game that grows.
 
 ## Only here, only there
 

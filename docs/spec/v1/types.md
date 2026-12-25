@@ -97,7 +97,7 @@ How much has to be written down is up to the project, or to the command with
 | A parameter, a result or a variable whose type nobody knows | allowed | warning T014 | error T014 |
 | A member that the class, the struct or the interface of a value doesn't have | error | error | error |
 | `dynamic`, written down | allowed | allowed | allowed |
-| A value that may be `null` where it has to be something | checked when it runs | checked when it runs | error T016 |
+| A value that may be `null` where it has to be something | error T016 | error T016 | error T016 |
 | `new { a: 1 }` where a struct could stand | allowed | allowed | error T015 |
 
 `checked` is the usual one, for a script on its own and for a project that says
@@ -139,9 +139,30 @@ V002
 
 **`T?`** is a `T` or `null`. A comparison with `null` in front of it, or a
 `return` behind one, is enough for HIDL to know which of the two it is. That goes
-for a name and for a path like `this.target`, until it gets another value. In a
-strict file everything that needs a `T` asks for that. An entry a map doesn't
-have is `null` too, without a `?` in its type, so write `scores["Ann"] ?? 0`.
+for a name, for a path like `this.target` and for an item like `slots[i]`, until
+it or its key gets another value. Everything that needs a `T` asks for that
+(T016), in every mode. A `dynamic` is only checked when the program runs.
+
+What is read from a `map<text, T>` with `scores["Ann"]` is a `T?`, because the
+map may not have the key. Write `scores["Ann"] ?? 0`, or ask first. Behind
+`if name in scores` and `scores[name] = 1` the item is there, until something is
+taken out of the map.
+
+```hor run
+func main() {
+    let words = ["a", "b", "a"];
+    let count: map<text, int> = {};
+    for word in words {
+        if word in count { count[word] += 1; } else { count[word] = 1; }
+    }
+    println(count);
+    println((count["c"] ?? 0) + 1);
+}
+```
+```text
+{ "a": 2, "b": 1 }
+1
+```
 
 ```hor run
 struct Hero { name: text, friend: Hero? }

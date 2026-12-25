@@ -803,9 +803,8 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if terminal::player().is_some() {
             flags.settle(&paths[0]);
-            let is_wrong = with_sources(&paths, only_resolve, &flags, |res, root, _, trees| {
-                let typing = resolve_typing_config(res, root, &flags).0;
-                Ok(emit_diagnostics(res, &res.errors, &flags, false)? || project::check_world(trees, typing)?.say(&flags)?)
+            let is_wrong = with_sources(&paths, only_resolve, &flags, |res, _, _, trees| {
+                Ok(emit_diagnostics(res, &res.errors, &flags, false)? || project::check_world(trees)?.say(&flags)?)
             })?;
             if is_wrong {
                 return Ok(1);
@@ -889,7 +888,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 }
                 // Neither needs the other, and in a large game they take about as long as each other.
                 let (world, launch) = std::thread::scope(|scope| {
-                    let world = scope.spawn(|| timed("world", || project::check_world(trees, typing_mode)));
+                    let world = scope.spawn(|| timed("world", || project::check_world(trees)));
                     let launch = execute::link_as(res, root, mode, hidl_compiler::Profile::Dev, typing_mode);
                     (world.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), launch)
                 });

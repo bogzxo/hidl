@@ -312,7 +312,8 @@ nobody
 
 After the check for `null` the value is safe to use. `?.` gives `null` instead
 of a mistake if there is nothing in front of it, and `??` says what to take then.
-A project with `typing: strict` doesn't run before each of these places asks.
+A program doesn't start before each of these places asks. That goes for a map as
+well, because `ages["Zed"]` may not be there.
 
 ## Vectors
 

@@ -1,5 +1,5 @@
-//! Where a name or a path like `this.target` can't be `null` any more, because the script asked for it or gave it a
-//! value. Follows the branches of a function. What the types of these names are is for [`crate::fits`] to know.
+//! Where a name or a path like `this.target` or `prices[name]` can't be `null` any more, because the script asked for it or
+//! gave it a value. Follows the branches of a function. What the types of these names are is for [`crate::fits`] to know.
 use hidl_syntax::{Ast, NodeId, NodeKind as N, TokenKind};
 use std::collections::BTreeMap;
 
@@ -17,8 +17,8 @@ struct Walk<'a> {
 }
 
 pub(crate) fn sure(ast: &Ast) -> Sure {
-    // Without the word there is nothing to ask for.
-    if !ast.source().contains('?') && !ast.source().contains("null") {
+    // Without a `null` or an item there is nothing to ask for.
+    if !ast.source().contains(['?', '[']) && !ast.source().contains("null") {
         return Sure::new();
     }
     let mut walk = Walk { ast, state: State::new(), functions: 0, sure: Sure::new() };
@@ -50,10 +50,34 @@ pub(crate) fn parts(ast: &Ast, id: NodeId) -> &[NodeId] {
     &node.children[notes..]
 }
 
+/// Everything in `id`, with itself.
+fn within(ast: &Ast, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    let mut left = vec![id];
+    std::iter::from_fn(move || {
+        let id = left.pop()?;
+        left.extend(&ast.nodes[id].children);
+        Some(id)
+    })
+}
+
+/// Whether `?.` stands in the chain up to `id`, so that nothing behind it is worked out if there is nothing there.
+pub(crate) fn is_left_out(ast: &Ast, mut id: NodeId) -> bool {
+    loop {
+        let node = &ast.nodes[id];
+        if !matches!(node.kind, N::Member | N::Index | N::Slice | N::Call) {
+            return false;
+        }
+        if node.operator.and_then(|operator| operator.text(ast.source())) == Some("?.") {
+            return true;
+        }
+        id = node.children[0];
+    }
+}
+
 /// What is said about a value that may be `null` where it has to be something. `instead` is another way to write it.
 pub(crate) fn message(what: &str, instead: Option<String>) -> String {
     let or = instead.map_or_else(String::new, |instead| format!(", or write `{instead}`"));
-    let is_path = what.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '?'));
+    let is_path = what.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '?' | '[' | ']' | '"'));
     match is_path {
         true => format!("'{what}' may be null here. Ask `if ({what} != null)` first{or}."),
         false => format!("This may be null here. Give it a name and ask for that first{or}."),
@@ -62,7 +86,29 @@ pub(crate) fn message(what: &str, instead: Option<String>) -> String {
 
 /// Whether `path` is `of` or a part of it.
 fn is_part(path: &str, of: &str) -> bool {
-    path.strip_prefix(of).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    path.strip_prefix(of).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+}
+
+/// Whether `path` is an item, `prices[name]`, and `of` is in its key.
+fn has_in_key(path: &str, of: &str) -> bool {
+    path.match_indices('[').any(|(at, _)| {
+        path[at + 1..].strip_prefix(of).is_some_and(|rest| rest.starts_with(['.', '[', ']']))
+    })
+}
+
+/// The list or the map of an item, `prices` for `prices[name]`.
+fn holder(path: &str) -> Option<&str> {
+    let mut depth = 0;
+    let start = path.strip_suffix(']')?.char_indices().rev().find(|&(_, c)| {
+        depth += i32::from(c == ']') - i32::from(c == '[');
+        depth < 0
+    });
+    start.map(|(at, _)| &path[..at])
+}
+
+/// Whether `path` is an item of `holder` or a part of one.
+fn is_item(path: &str, holder: &str) -> bool {
+    path.strip_prefix(holder).is_some_and(|rest| rest.starts_with('['))
 }
 
 impl Walk<'_> {
@@ -96,19 +142,42 @@ impl Walk<'_> {
                 path.push_str(self.name(id)?);
                 Some(path)
             }
+            N::Index if node.children.len() == 2 => self.item(node.children[0], node.children[1]),
             _ => None,
         }
     }
 
-    /// What was known about `path` and its parts isn't any more.
+    /// The path of `of[key]`, if the key is a name, a path or written out.
+    fn item(&self, of: NodeId, key: NodeId) -> Option<String> {
+        let key = match self.ast.nodes[key].kind {
+            N::Literal => self.text(key).to_owned(),
+            _ => self.path(key)?,
+        };
+        Some(format!("{}[{key}]", self.path(of)?))
+    }
+
+    /// What was known about `path` and its parts isn't any more, and what was known of items with it as their key neither.
     fn forget(&mut self, path: &str) {
-        self.state.retain(|known, _| !is_part(known, path));
+        self.state.retain(|known, _| !is_part(known, path) && !has_in_key(known, path));
     }
 
     /// `path` is what `value` is from here on.
     fn becomes(&mut self, path: String, value: NodeId) {
         self.forget(&path);
+        if let Some(holder) = holder(&path) {
+            // Another key may be the same one.
+            let items = self.state.iter_mut().filter(|(known, _)| is_item(known, holder));
+            items.for_each(|(_, values)| values.push(value));
+        }
         self.state.insert(path, vec![value]);
+    }
+
+    /// The list or the map that the call at `id` takes something out of, or puts something into in front of the rest.
+    fn emptied(&self, id: NodeId) -> Option<String> {
+        let &callee = self.ast.nodes[id].children.first()?;
+        let node = &self.ast.nodes[callee];
+        let takes = node.kind == N::Member && matches!(self.name(callee)?, "remove" | "clear" | "pop" | "insert");
+        if takes { self.path(node.children[0]) } else { None }
     }
 
     /// Visits `id`, whose declarations end with it.
@@ -143,8 +212,8 @@ impl Walk<'_> {
             .collect()
     }
 
-    /// The paths that aren't `null` if `condition` came out as `truth`.
-    fn asked(&self, condition: NodeId, truth: bool) -> Vec<String> {
+    /// The paths that aren't `null` if `condition` came out as `truth`, each with the values that this depends on.
+    fn asked(&self, condition: NodeId, truth: bool) -> Vec<(String, Vec<NodeId>)> {
         let c = &self.ast.nodes[condition].children;
         match (self.ast.nodes[condition].kind, self.operator(condition)) {
             (N::Group, _) => self.asked(c[0], truth),
@@ -159,12 +228,14 @@ impl Walk<'_> {
             },
             // An object of a class is one.
             (N::Is, _) if truth => self.there(c[0]),
+            // A map has an item for the key. Whether it is a map is for the types to say.
+            (N::Binary, "in") if truth => self.item(c[1], c[0]).map(|path| (path, vec![condition])).into_iter().collect(),
             _ => vec![],
         }
     }
 
     /// If `a?.b` is something, `a` is something too.
-    fn there(&self, id: NodeId) -> Vec<String> {
+    fn there(&self, id: NodeId) -> Vec<(String, Vec<NodeId>)> {
         let mut found: Vec<_> = self.path(id).into_iter().collect();
         let mut at = id;
         while !found.is_empty() && self.ast.nodes[at].kind == N::Member {
@@ -174,11 +245,11 @@ impl Walk<'_> {
             }
             at = below;
         }
-        found
+        found.into_iter().map(|path| (path, vec![])).collect()
     }
 
-    fn narrow(&mut self, paths: Vec<String>) {
-        self.state.extend(paths.into_iter().map(|path| (path, vec![])));
+    fn narrow(&mut self, paths: Vec<(String, Vec<NodeId>)>) {
+        self.state.extend(paths);
     }
 
     /// Whether nothing after this statement runs.
@@ -228,17 +299,24 @@ impl Walk<'_> {
 
     /// Visits a body that may run again after what it did.
     fn again(&mut self, body: &[NodeId]) {
+        let ast = self.ast;
         for &id in body {
-            let span = self.ast.nodes[id].span;
-            for node in &self.ast.nodes {
-                if node.kind == N::Assignment
-                    && span.start <= node.span.start
-                    && node.span.end <= span.end
-                    && let [.., to, value] = node.children[..]
-                    && let Some(path) = self.path(to)
-                    && !is_something(self.ast, value)
-                {
-                    self.forget(&path);
+            for id in within(ast, id) {
+                let node = &ast.nodes[id];
+                match node.kind {
+                    N::Assignment if let [.., to, value] = node.children[..] && let Some(path) = self.path(to) => {
+                        match is_something(ast, value) {
+                            true => self.state.retain(|known, _| !has_in_key(known, &path)),
+                            false => {
+                                self.forget(&path);
+                                if let Some(holder) = holder(&path) {
+                                    self.state.retain(|known, _| !is_item(known, holder));
+                                }
+                            }
+                        }
+                    }
+                    N::Call if let Some(of) = self.emptied(id) => self.state.retain(|known, _| !is_item(known, &of)),
+                    _ => {}
                 }
             }
         }
@@ -249,7 +327,7 @@ impl Walk<'_> {
         let node = &ast.nodes[id];
         let c = parts(ast, id);
         match node.kind {
-            N::Name | N::Member => {
+            N::Name | N::Member | N::Index => {
                 if let Some(path) = self.path(id)
                     && let Some(values) = self.state.get(&path)
                 {
@@ -278,6 +356,21 @@ impl Walk<'_> {
                 self.visit(value);
                 if let Some(path) = self.path(to) {
                     self.becomes(path, value);
+                }
+            }
+            // Of `i += 1` it is known that `i` isn't `null`, but `list[i]` is another item.
+            N::Assignment => {
+                self.all(c);
+                if let [.., to, _] = c[..]
+                    && let Some(path) = self.path(to)
+                {
+                    self.state.retain(|known, _| !has_in_key(known, &path));
+                }
+            }
+            N::Call => {
+                self.all(c);
+                if let Some(of) = self.emptied(id) {
+                    self.state.retain(|known, _| !is_item(known, &of));
                 }
             }
             N::If | N::Conditional if c.len() >= 2 => {
@@ -319,12 +412,7 @@ impl Walk<'_> {
                 self.visit(c[1]);
                 self.state = before;
                 // A `break` gets out without the condition.
-                let body = ast.nodes[c[1]].span;
-                let breaks = ast
-                    .nodes
-                    .iter()
-                    .any(|n| n.kind == N::Break && body.start <= n.span.start && n.span.end <= body.end);
-                if !breaks {
+                if !within(ast, c[1]).any(|id| ast.nodes[id].kind == N::Break) {
                     self.narrow(self.asked(c[0], false));
                 }
             }

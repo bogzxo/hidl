@@ -148,6 +148,7 @@ Box!
 - An arm takes several cases, `calm, wary => 1,`, and a condition, `_ when n > 9 => 2,`. A loop has the place in front,
   `for i, item in items`, and takes pairs apart, `for (name, count) in pairs`.
 - `null` is only allowed where the type has a `?`. After `if x != null` it can be used. `?.` and `??` deal with it.
+  `scores["Ann"]` of a map may be `null` too, so write `scores["Ann"] ?? 0`, or ask `if "Ann" in scores` first.
 - `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library. Every other way needs
   an `as`, `x as int`, `math.pow(x, 2) as f32`. A condition is a `bool`, `if count > 0`.
 - `sin`, `sqrt`, `min`, `clamp`, `round`, `length`, `distance` and `pi` stand alone. `math.` has the rest, such as

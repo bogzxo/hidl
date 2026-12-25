@@ -823,18 +823,17 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     if !files::is_document(file.path(db)) && directory(file.workspace(db).roots(db), file.path(db)).is_some() {
         result.extend(config.unfinished.iter().cloned());
     }
-    let strict = config.typing.get(package_root(db, *file.workspace(db), file.path(db)))
-        == Some(&hidl_compiler::TypingMode::Strict);
-    // A value of the wrong type is told once, where the language itself has seen it as well.
-    let wrong: Vec<_> = result.iter().filter(|known| known.code == "T010").map(|known| known.location.range).collect();
+    // A value of the wrong type, or one that may be `null`, is told once, where the language itself has seen it as well.
+    let wrong = result.iter().filter(|known| matches!(known.code, "T010" | "T016"));
+    let wrong: Vec<_> = wrong.map(|known| (known.code, known.location.range)).collect();
     let is_said = |finding: &hidl_compiler::gameplay::Finding| {
         let here = location(db, file, finding.span).range;
-        let holds = |known: &Range| {
-            known.start.line == here.start.line && known.start <= here.start && here.end <= known.end
+        let holds = |(code, known): &(&str, Range)| {
+            *code == finding.code && known.start.line == here.start.line && known.start <= here.start && here.end <= known.end
         };
-        finding.code == "T010" && wrong.iter().any(holds)
+        wrong.iter().any(holds)
     };
-    let findings = world::findings(db, file, strict).iter().filter(|finding| !is_said(finding));
+    let findings = world::findings(db, file).iter().filter(|finding| !is_said(finding));
     result.extend(findings.map(|finding| Diagnostic {
         code: finding.code,
         severity: finding.severity(),

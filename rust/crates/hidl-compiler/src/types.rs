@@ -340,7 +340,7 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         if early.clone().any(|d| d.code.starts_with(['L', 'P'])) {
             return vec![];
         }
-        let mut found = crate::fits::check(res, crate::bytecode::effective_typing_mode(res, mode));
+        let mut found = crate::fits::check(res);
         found.retain(|d| !early.clone().any(|known| overlap(d, known)));
         return found;
     }
@@ -356,7 +356,7 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
                 result.extend(errors);
             }
         }
-        result = with_unfit(res, result, mode);
+        result = with_unfit(res, result);
     }
     // A number that is written out is told of once, with what is wrong about the number.
     let numbers: Vec<_> = result.iter().filter(|d| d.code == "T009").map(|d| d.site).collect();
@@ -373,8 +373,8 @@ fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
 
 /// What lowering found, and what [`crate::fits`] knows besides. Where both say something, lowering has more to say
 /// about it, except about how many values a call gives and which cases there are.
-pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>, mode: TypingMode) -> Vec<Diagnostic> {
-    let mut unfit = crate::fits::check(res, mode);
+pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut unfit = crate::fits::check(res);
     let counts = |known: &Diagnostic| known.message.contains(" another number of values") || known.message.starts_with("There is no such case");
     found.retain(|known| !counts(known) || !unfit.iter().any(|d| overlap(d, known)));
     unfit.retain(|d| {

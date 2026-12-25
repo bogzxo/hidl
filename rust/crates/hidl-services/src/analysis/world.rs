@@ -1571,7 +1571,7 @@ fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
 /// do with the components of the engine.
 #[salsa::tracked(returns(ref))]
-pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> {
+pub(super) fn findings(db: &dyn Db, file: Source) -> Vec<Finding> {
     let workspace = *file.workspace(db);
     let in_3d = is_3d(db, workspace);
     let project = project_world(db, workspace);
@@ -1685,7 +1685,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         return findings;
     }
     let world = |start| deep.get(&start).unwrap_or(&engine);
-    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
+    findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared));
     findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
     findings
 }
@@ -2084,7 +2084,7 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
     Some(names)
 }
 
-fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) -> Vec<Finding> {
+fn everything_in(db: &dyn Db, workspace: Workspace, file: Source) -> Vec<Finding> {
     let path = file.path(db);
     let mut result = vec![];
     if queries::is_document(path) || queries::is_layout(path) {
@@ -2096,7 +2096,7 @@ fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) 
         };
         result.extend(queries::parse(db, file).errors.iter().map(finding));
     }
-    result.extend(findings(db, file, strict).iter().cloned());
+    result.extend(findings(db, file).iter().cloned());
     let issues = &project_world(db, workspace).issues;
     result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
         span: issue.at.span,
@@ -2128,15 +2128,15 @@ impl Analysis {
 
     /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
     /// is checked for.
-    pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
-        Ok(everything_in(&self.db, self.workspace, self.source(path)?, strict))
+    pub fn findings_3d(&self, path: &str) -> Result<Vec<Finding>> {
+        Ok(everything_in(&self.db, self.workspace, self.source(path)?))
     }
 
-    /// [`Self::findings_3d`] of many files, each with whether it is strict, on all cores.
-    pub fn findings_3d_of(&self, files: &[(&str, bool)]) -> Result<Vec<Vec<Finding>>> {
+    /// [`Self::findings_3d`] of many files, on all cores.
+    pub fn findings_3d_of(&self, files: &[&str]) -> Result<Vec<Vec<Finding>>> {
         /// For how many files a thread is worth it.
         const SHARE: usize = 8;
-        let files = files.iter().map(|&(path, strict)| Ok((self.source(path)?, strict)));
+        let files = files.iter().map(|path| self.source(path));
         let files = files.collect::<Result<Vec<_>>>()?;
         let workspace = self.workspace;
         let next = AtomicUsize::new(0);
@@ -2144,8 +2144,8 @@ impl Analysis {
             let mut found = vec![];
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
-                let Some(&(file, strict)) = files.get(at) else { return found };
-                found.push((at, everything_in(&db, workspace, file, strict)));
+                let Some(&file) = files.get(at) else { return found };
+                found.push((at, everything_in(&db, workspace, file)));
             }
         };
         // These are threads of their own and not the ones the compiler shares out its work to. One of those would take

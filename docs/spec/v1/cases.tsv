@@ -25,7 +25,7 @@ types.md	Making values	table_width	script	check	T008	| 1 |	says=Expected 2 colum
 types.md	Typing modes	nullable	strict	pass	-	-	count(null)=int:0|supplied("bad")=int:0|maybe(null)=int:0	@
 types.md	Typing modes	unchecked	checked	warn	T014	x	-	@
 types.md	Typing modes	untyped	strict	check	T014	x	-	@
-types.md	Typing modes	null_read	strict	check	T016	value.n	-	@
+types.md	Typing modes	null_read	checked	check	T016	value.n	-	@
 types.md	Typing modes	cast	strict	trap	V002	raw as int	entry=read("bad")|expected=int|actual=text	@
 types.md	Typing modes	guard_failure	script	trap	V002	raw@39	entry=init|expected=int|actual=text	func require_int(raw: dynamic): int => raw; let invalid = require_int("bad");
 types.md	Files and names	imports	package	pass	-	-	using=sequence:Move,Loop,Fighter.Support	@

@@ -121,9 +121,11 @@ func bag(): Bag? => null;
 func add(a: int, b: int = 1): int => a + b;
 ";
 
-/// Where a strict script uses something that may be `null` as if it were there.
+/// Where a script uses something that may be `null` as if it were there, whatever it has to say about its types.
 fn missing(body: &str) -> Vec<String> {
-    let found = errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    let source = format!("{MAY_BE_NULL}func f() {{ {body} }}");
+    let [found, checked, loose] = [TypingMode::Strict, TypingMode::Checked, TypingMode::Loose].map(|mode| errors_in(&source, mode));
+    assert!(found == checked && found == loose, "{body}\n{found:?}\n{checked:?}\n{loose:?}");
     assert!(found.iter().all(|(_, message)| message.starts_with("T016 ")), "{body}\n{found:?}");
     found.into_iter().map(|(at, _)| at).collect()
 }
@@ -169,6 +171,15 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
         ("let m: map<text, int> = {}; let x: int = m.remove(\"a\");", "m.remove(\"a\")"),
         ("let m: map<text, int> = {}; let x = m.remove(\"a\") + 1;", "m.remove(\"a\")"),
         ("let xs = [1]; let x: int = xs.find(y => y > 1);", "xs.find(y => y > 1)"),
+        // A map may have nothing for a key.
+        ("let m: map<text, int> = {}; let x: int = m[\"a\"];", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; let x = m[\"a\"] + 1;", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; m[\"a\"] += 1;", "m[\"a\"]"),
+        ("let m: map<text, Bag> = {}; let x = m[\"a\"].items;", "m[\"a\"].items"),
+        ("let m: map<text, list<int>> = {}; let x = m[\"a\"][0];", "m[\"a\"]"),
+        ("let m: map<text, map<text, int>> = {}; m[\"a\"][\"b\"] = 1;", "m[\"a\"]"),
+        ("let m: map<text, list<int>> = {}; for x in m[\"a\"] { print(x); }", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; let k = \"a\"; let x = add(m[k]);", "m[k]"),
     ] {
         assert_eq!(missing(&format!("{n}{use_}")), [at], "{use_}");
     }
@@ -178,8 +189,6 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
     assert_eq!(message, "T016 'n' may be null here. Ask `if (n != null)` first, or write `n ?? 0`.");
     assert_eq!(results("func g(): int => find();").len(), 1);
     assert_eq!(results("func g(): int? => find();"), []);
-    // Only strict scripts are asked for it.
-    takes("let n: int? = null; let x = n + 1;");
 }
 
 #[test]
@@ -212,6 +221,15 @@ fn what_was_asked_for_can_be_used() {
         "let b = bag(); print(b?.inner?.items); print(b?.marks?.length);",
         "let b = bag(); if (b?.inner != null) { print(b?.inner.items); }",
         "let n = find(); let k = 1; let x: int = match k { 1 when n != null => n + 1, _ => 0 };",
+        "let m: map<text, int> = {}; let x: int = m[\"a\"] ?? 0; let y: int? = m[\"a\"]; print(m[\"a\"]);",
+        "let m: map<text, int> = {}; m[\"a\"] = 1; let x = m[\"a\"] + 1; m[\"a\"] += 1;",
+        "let m: map<text, int> = {}; if m[\"a\"] != null { let x: int = m[\"a\"]; }",
+        "let m: map<text, int> = {}; for k in [\"a\", \"b\"] { m[k] = (m[k] ?? 0) + 1; print(m[k] + 1); }",
+        "let m: map<text, int> = {}; for k in [\"a\", \"b\"] { if k in m { m[k] += 1; } else { m[k] = 1; } }",
+        "let m: map<text, int> = {}; if !(\"a\" in m) { return; } let x: int = m[\"a\"];",
+        "let m: map<text, Bag> = {}; if m[\"a\"] == null { m[\"a\"] = Bag { }; } m[\"a\"].items.push(1);",
+        "let m: map<text, Bag> = {}; let x = m[\"a\"]?.items.length ?? 0; for k, bag in m { print(bag.items); }",
+        "let xs: list<int?> = [1, null]; let i = 0; if xs[i] != null { print(xs[i] + 1); }",
     ] {
         assert_eq!(missing(fine), [""; 0], "{fine}");
     }
@@ -230,6 +248,16 @@ fn what_was_asked_for_can_be_used() {
         ("let b = bag(); let x: int = b?.works[0](1);", "b?.works[0](1)"),
         ("let b = bag(); print(b?.marks[0]);", "b?.marks"),
         ("let b = bag(); print(b?.marks[0..1]);", "b?.marks"),
+        // The key means another item, or the item is gone.
+        ("let m: map<text, int> = {}; var k = \"a\"; if k in m { k = \"b\"; print(m[k] + 1); }", "m[k]"),
+        ("let xs: list<int?> = [1, null]; var i = 0; if xs[i] != null { i += 1; print(xs[i] + 1); }", "xs[i]"),
+        ("let xs: list<int?> = [1, null]; var i = 0; if xs[i] == null { return; } while i < 2 { print(xs[i] + 1); i += 1; }", "xs[i]"),
+        ("let m: map<text, int> = {}; m[\"a\"] = 1; m.remove(\"a\"); print(m[\"a\"] + 1);", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; m[\"a\"] = 1; for i in 0..2 { print(m[\"a\"] + 1); m.clear(); }", "m[\"a\"]"),
+        ("let m: map<text, int?> = {}; let (j, k) = (\"a\", \"b\"); m[k] = 1; m[j] = null; print(m[k] + 1);", "m[k]"),
+        ("let m: map<text, int?> = {}; if \"a\" in m { print(m[\"a\"] + 1); }", "m[\"a\"]"),
+        ("var m: map<text, int> = {}; m[\"a\"] = 1; m = {}; print(m[\"a\"] + 1);", "m[\"a\"]"),
+        ("let m: map<text, int> = {}; if \"a\" in m { print(m[\"b\"] + 1); }", "m[\"b\"]"),
     ] {
         assert_eq!(missing(gone), [at], "{gone}");
     }
@@ -237,14 +265,13 @@ fn what_was_asked_for_can_be_used() {
 
 #[test]
 fn a_match_has_an_arm_for_null() {
-    let strict = |body: &str| errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    let said = |body: &str| errors(&format!("{MAY_BE_NULL}func f() {{ {body} }}"));
     let left_out = "T006 There is no arm for `null`, which has to give int too. Write `null => …`.";
     for lacks in [
         "let w: Color? = null; let x: int = match w { red => 1, green => 2 };",
         "let b: bool? = null; let x: int = match b { true => 1, false => 2 };",
     ] {
-        assert_eq!(strict(lacks), [("match".to_owned(), left_out.to_owned())], "{lacks}");
-        takes(lacks);
+        assert_eq!(said(lacks), [("match".to_owned(), left_out.to_owned())], "{lacks}");
     }
     for fine in [
         "let w: Color? = null; let x: int = match w { red => 1, green => 2, null => 3 };",
@@ -254,7 +281,7 @@ fn a_match_has_an_arm_for_null() {
         "let w: Color = Color.red; let x: int = match w { red => 1, green => 2 };",
         "let w: Color? = null; match w { red => print(1), green => print(2) };",
     ] {
-        assert_eq!(strict(fine), [], "{fine}");
+        assert_eq!(said(fine), [], "{fine}");
     }
 }
 

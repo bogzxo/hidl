@@ -271,7 +271,7 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
 /// Checks what the scripts and documents of a project say about the engine's world, with what the editor uses for
 /// that. In 2D that is what scripts do with the engine's components. Prints nothing, so the project can be compiled
 /// meanwhile.
-pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> Result<WorldReport<'_>, String> {
+pub fn check_world(trees: &[SourceTree]) -> Result<WorldReport<'_>, String> {
     // Without a scene or a prefab there is no engine.
     if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(WorldReport::default());
@@ -317,10 +317,9 @@ pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> R
     let roots: Vec<_> = names.iter().map(String::as_str).collect();
     analysis.set_package_roots(&roots).map_err(|e| failed("project.hor", e))?;
     analysis.set_all_at_once(true);
-    let is_strict = |source| typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(source);
-    let files: Vec<_> = sources.iter().map(|(path, &source)| (path.as_str(), is_strict(source))).collect();
+    let files: Vec<_> = sources.keys().map(String::as_str).collect();
     let found = analysis.findings_3d_of(&files).map_err(|e| failed("project.hor", e))?;
-    let found = files.iter().zip(found).flat_map(|(&(path, _), found)| found.into_iter().map(move |f| (path.to_owned(), f)));
+    let found = files.iter().zip(found).flat_map(|(&path, found)| found.into_iter().map(move |f| (path.to_owned(), f)));
     let found: Vec<_> = found.collect();
     Ok(WorldReport { sources, found, damaged })
 }

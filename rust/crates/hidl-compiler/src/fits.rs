@@ -4,14 +4,14 @@
 //! a `T?`. The compiled program only knows the outside of these types.
 //!
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
-//! that fits everywhere, as a `dynamic` does. In strict files a value that may
-//! be `null` is told too, wherever it has to be something.
+//! that fits everywhere, as a `dynamic` does. A value that may be `null` is told
+//! too, wherever it has to be something.
 use crate::mir::{gives, leaves};
 use crate::narrow::Narrowing;
 use crate::nulls::{self, Sure};
 use crate::room::with_room;
 use crate::shapes::spelling;
-use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, TypingMode, bases, library};
+use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -99,6 +99,16 @@ struct Callable {
     given: Given,
 }
 
+/// What happens to an item of a list or a map.
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Read,
+    /// It gets another value, whatever it was.
+    Set,
+    /// The new value is made out of the old one, as with `+=`.
+    Change,
+}
+
 struct Fits<'r, 's> {
     res: &'r Resolution<'s>,
     file: usize,
@@ -124,9 +134,9 @@ struct Fits<'r, 's> {
     named_calls: BTreeMap<Place, Place>,
     /// What the functions around give back.
     results: Vec<Ty>,
-    /// Whether a file is strict. Of none if nobody asked for that.
-    strict: Vec<bool>,
-    /// Of each strict file that was looked into, where a name was asked whether it is `null`.
+    /// Whether anybody wants to know about `null`.
+    asks_null: bool,
+    /// Of each file that was looked into, where a name was asked whether it is `null`.
     sure: Vec<OnceCell<Sure>>,
     /// Members, items and calls that may be `null` themselves, also if a `?.` in front of them finds something.
     may_lack: BTreeSet<Place>,
@@ -137,13 +147,11 @@ struct Fits<'r, 's> {
 type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
-pub(crate) fn check(res: &Resolution<'_>, mode: TypingMode) -> Vec<Diagnostic> {
+pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
     with_room(res, || {
         let mut fits = Fits::new(res);
-        if mode == TypingMode::Strict {
-            fits.strict = res.files.iter().map(|file| !crate::types::has_loose_header(file.source)).collect();
-            fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
-        }
+        fits.asks_null = true;
+        fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
         fits.of_all().found
     })
 }
@@ -250,7 +258,7 @@ impl<'r, 's> Fits<'r, 's> {
             members: BTreeMap::new(),
             named_calls: BTreeMap::new(),
             results: vec![],
-            strict: vec![],
+            asks_null: false,
             sure: vec![],
             may_lack: BTreeSet::new(),
             there: BTreeSet::new(),
@@ -515,10 +523,9 @@ impl<'r, 's> Fits<'r, 's> {
         ty
     }
 
-    /// A variable without a type that gets another value can hold anything. A strict script is asked whether it is `null` if
-    /// one of its values may be.
+    /// A variable without a type that gets another value can hold anything. It may be `null` if one of its values may be.
     fn may_get_null(&mut self, place: Place) -> Ty {
-        let Some(given) = self.given.get(&place).cloned().filter(|_| self.strict.get(place.0) == Some(&true)) else {
+        let Some(given) = self.given.get(&place).cloned().filter(|_| self.asks_null) else {
             return Any;
         };
         let values = self.initial(place).map(|value| (place.0, value)).into_iter().chain(given);
@@ -862,13 +869,14 @@ impl<'r, 's> Fits<'r, 's> {
                 let [.., to, value] = node.children[..] else {
                     return self.all(&node.children);
                 };
+                let replaces = self.text(node.operator) == "=";
                 let want = match self.node(to).kind {
-                    N::Index if self.node(to).children.len() == 2 => self.item(to, true),
+                    N::Index if self.node(to).children.len() == 2 => self.item(to, if replaces { Use::Set } else { Use::Change }),
                     _ => self.expr(to, None),
                 };
-                match self.text(node.operator) {
-                    "=" => self.fits(value, &want),
-                    _ => {
+                match replaces {
+                    true => self.fits(value, &want),
+                    false => {
                         self.needs(to, want);
                         self.some(value);
                     }
@@ -1126,7 +1134,7 @@ impl<'r, 's> Fits<'r, 's> {
             return;
         }
         let covers_all = names_cases || covered.contains("true") && covered.contains("false");
-        let lacks_null = self.is_strict() && matches!(of, Maybe(_)) && !covered.contains("null");
+        let lacks_null = self.asks_null && matches!(of, Maybe(_)) && !covered.contains("null");
         let (left_out, pattern) = match covers_all {
             true if lacks_null => ("`null`, which has", "null"),
             true => return,
@@ -1215,19 +1223,15 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     fn may_be_null(&mut self, id: NodeId, what: &str, instead: Option<String>) {
-        if self.is_strict() {
+        if self.asks_null {
             let site = Site { file: self.file, span: self.node(id).span };
             self.found.push(site.error("T016", nulls::message(what, instead)));
         }
     }
 
-    fn is_strict(&self) -> bool {
-        self.strict.get(self.file) == Some(&true)
-    }
-
     /// A name that gets the value at `id` isn't `null` behind that. A value of which nothing is known counts as one.
     fn remember(&mut self, id: NodeId, of: &Ty) {
-        if self.is_strict() && (!matches!(of, Maybe(_) | Null) || nulls::is_something(self.ast(), id)) {
+        if self.asks_null && (!matches!(of, Maybe(_) | Null) || nulls::is_something(self.ast(), id)) {
             self.there.insert((self.file, id));
         }
     }
@@ -1235,7 +1239,7 @@ impl<'r, 's> Fits<'r, 's> {
     /// The type of the name or path at `id`, which has the type `of` as long as nobody asked whether it is `null`.
     fn asked(&self, id: NodeId, of: Ty) -> Ty {
         let Maybe(some) = &of else { return of };
-        if !self.is_strict() {
+        if !self.asks_null {
             return of;
         }
         let sure = self.sure[self.file].get_or_init(|| nulls::sure(self.ast()));
@@ -1467,6 +1471,10 @@ impl<'r, 's> Fits<'r, 's> {
                 if !matches!(operator, "==" | "!=" | "??") {
                     b = self.needs(c[1], b);
                 }
+                // What has the key has an item for it.
+                if operator == "in" && matches!(&b, Map(item) if !matches!(**item, Maybe(_) | Null)) {
+                    self.there.insert((self.file, id));
+                }
                 match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
                     ("??", Maybe(some), b) if *some == b => b,
@@ -1545,7 +1553,7 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 of
             }
-            N::Index if c.len() == 2 => self.item(id, false),
+            N::Index if c.len() == 2 => self.item(id, Use::Read),
             N::Slice => {
                 let (of, is_left_out) = self.before(c[0]);
                 for &end in &c[1..] {
@@ -1842,15 +1850,16 @@ impl<'r, 's> Fits<'r, 's> {
         }
     }
 
-    /// `of[at]`, and whether it gets another value.
-    fn item(&mut self, id: NodeId, changes: bool) -> Ty {
+    /// `of[at]`. A map may have nothing for a key, so what is read there may be `null`.
+    fn item(&mut self, id: NodeId, used: Use) -> Ty {
         let node = self.node(id);
         let (of, at) = (node.children[0], node.children[1]);
         let mut is_text = false;
         let (before, is_left_out) = self.before(of);
         let (ty, result) = match before {
             List(item) => (INT, (*item).clone()),
-            Map(item) => (TEXT, (*item).clone()),
+            Map(item) if used == Use::Set => (TEXT, (*item).clone()),
+            Map(item) => (TEXT, Self::with(&Maybe(item), &Given::new())),
             TEXT => {
                 is_text = true;
                 (INT, TEXT)
@@ -1879,11 +1888,12 @@ impl<'r, 's> Fits<'r, 's> {
             }
         };
         self.fits(at, &ty);
-        if changes && is_text {
+        if used != Use::Read && is_text {
             let message = "A text can't be changed, only replaced as a whole.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
         }
-        self.or_null(id, result, is_left_out)
+        let result = self.or_null(id, result, is_left_out);
+        if used == Use::Set { result } else { self.asked(id, result) }
     }
 
     fn read_member(&mut self, id: NodeId) -> Ty {
@@ -1935,18 +1945,8 @@ impl<'r, 's> Fits<'r, 's> {
         (some, maybe)
     }
 
-    /// Whether `?.` stands in the chain up to `id`, so that nothing behind it is worked out if there is nothing there.
-    fn is_left_out(&self, mut id: NodeId) -> bool {
-        loop {
-            let node = self.node(id);
-            if !matches!(node.kind, N::Member | N::Index | N::Slice | N::Call) {
-                return false;
-            }
-            if self.text(node.operator) == "?." {
-                return true;
-            }
-            id = node.children[0];
-        }
+    fn is_left_out(&self, id: NodeId) -> bool {
+        nulls::is_left_out(self.ast(), id)
     }
 
     /// The same for what isn't a member, `a?.b[0]`.

@@ -380,7 +380,7 @@ fn doing(body: &str) -> Analysis {
 }
 
 fn said(body: &str) -> Vec<String> {
-    let findings = doing(body).findings_3d(SCRIPT, false).unwrap();
+    let findings = doing(body).findings_3d(SCRIPT).unwrap();
     findings.into_iter().map(|finding| finding.message.clone()).collect()
 }
 
@@ -530,7 +530,7 @@ fn a_script_asks_the_weather_and_the_water() {
     app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Thing {\n    Asking asking {},\n}\n").unwrap();
     let mut said = |inside: &str| {
         app.set_file("scripts/Asking.hor", format!("behaviour Asking {{\n    {inside}\n}}\n")).unwrap();
-        let found = app.findings_3d("scripts/Asking.hor", true).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor").unwrap();
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
@@ -662,7 +662,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
         let mut app = project();
         app.set_file("Kind.hor", "enum Kind { near, ranged }").unwrap();
         app.set_file(SCRIPT, format!("behaviour PlayerController({parameters}) for prefabs.player {{}}")).unwrap();
-        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
+        app.findings_3d(SCRIPT).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
     };
     let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
                  @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";
