@@ -1,5 +1,6 @@
 //! What isn't in the language yet says so, once, where it stands, in every typing mode.
 use hidl_compiler::build::{Data, Target, choose};
+use hidl_compiler::gameplay::drawings::undrawn;
 use hidl_compiler::{Module, Profile, TypingMode, compile_report};
 
 fn errors(source: &str, mode: TypingMode) -> Vec<(&'static str, String, String)> {
@@ -124,6 +125,7 @@ fn a_published_game_leaves_out_what_is_drawn_for_its_author() {
     let published = Target { debug: false, ..Target::default() };
     let left = |source: &str| {
         let chosen = choose(source, &published).unwrap().unwrap_or_else(|| source.to_owned());
+        let chosen = undrawn(&[(None, &chosen)]).remove(0).unwrap_or(chosen);
         assert_eq!(chosen.len(), source.len());
         chosen.split_whitespace().collect::<Vec<_>>().join(" ")
     };
@@ -135,7 +137,33 @@ fn a_published_game_leaves_out_what_is_drawn_for_its_author() {
     for own in ["let debug = Log(); func f() { debug.line(1, 2); }", "func f(debug: Log) { debug.line(1, 2); }"] {
         assert_eq!(left(own), own);
     }
-    assert_eq!(choose("func f() { debug.line(a, b); }", &Target::default()).unwrap(), None);
+}
+
+/// What another file calls `debug` is none of the engine's either.
+#[test]
+fn a_debug_of_another_file_stays_in_a_published_game() {
+    let uses = "func f() { debug.note(count()); }";
+    let stays = |own: &str, uses: &str| undrawn(&[(Some("Game"), own), (Some("Game"), uses)])[1].is_none();
+    for (own, head) in [
+        // The files of a namespace see each other, and one that names none is in that of its project.
+        ("internal let debug = Log();", ""),
+        ("namespace Game; internal let debug = Log();", ""),
+        ("internal let debug = Log();", "namespace Game;"),
+        ("namespace Game.Deep; internal let debug = Log();", "namespace Game . Deep;"),
+        ("namespace Tools; public let debug = Log();", "using Tools;"),
+        ("namespace Tools; public let debug = Log();", "using Tools.{debug};"),
+        ("namespace Tools; public class debug { }", "namespace Game; using Tools.{other, debug};"),
+    ] {
+        assert!(stays(own, &format!("{head} {uses}")), "{own} {head}");
+    }
+    for (own, head) in [
+        ("func other() { }", ""),
+        ("namespace Tools; public let debug = Log();", ""),
+        ("namespace Tools; public let debug = Log();", "using Tools.{other};"),
+        ("func g() { let debug = Log(); debug.note(1); }", ""),
+    ] {
+        assert!(!stays(own, &format!("{head} {uses}")), "{own} {head}");
+    }
 }
 
 /// A thread is handed its values and sees nothing of the function that starts it.

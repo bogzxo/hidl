@@ -51,8 +51,30 @@ fn statement(ast: &Ast, call: NodeId) -> Option<(NodeId, NodeId)> {
     Some((statement, holder(statement)?))
 }
 
-/// Whether the file has something of its own by that name.
-fn is_taken(ast: &Ast) -> bool {
+/// The namespace in this declaration, as `Game.Items`.
+fn space(ast: &Ast, declaration: &hidl_syntax::Node) -> Option<String> {
+    let path = ast.nodes[*declaration.children.first()?].span;
+    Some(path.text(ast.source())?.split_whitespace().collect())
+}
+
+/// The namespace of a file, which is that of its project if it names none.
+fn space_of(ast: &Ast, project: Option<&str>) -> Option<String> {
+    let mut top = ast.nodes[ast.root].children.iter().map(|&id| &ast.nodes[id]);
+    let named = top.find(|node| node.kind == N::Namespace);
+    named.and_then(|node| space(ast, node)).or_else(|| project.map(str::to_owned))
+}
+
+/// Whether other files of its namespace see something in it by that name.
+fn declares(ast: &Ast) -> bool {
+    let mut top = ast.nodes[ast.root].children.iter().map(|&id| &ast.nodes[id]);
+    top.any(|node| text(ast, node.name) == Some(NAME))
+}
+
+/// Whether the file has something of its own by that name. `spaces` are the namespaces that have.
+fn is_taken(ast: &Ast, own: Option<&str>, spaces: &BTreeSet<String>) -> bool {
+    if own.is_some_and(|own| spaces.contains(own)) {
+        return true;
+    }
     ast.nodes.iter().any(|node| match node.kind {
         N::Import => {
             let source = node.span.text(ast.source()).unwrap_or("");
@@ -62,6 +84,12 @@ fn is_taken(ast: &Ast) -> bool {
                     .iter()
                     .any(|token| token.span.text(ast.source()) == Some(NAME))
         }
+        // `using Tools;` brings everything in, and `using Tools.{debug};` what it names.
+        N::Using => match &node.children[..] {
+            [_] => space(ast, node).is_some_and(|space| spaces.contains(&space)),
+            [_, named @ ..] => named.iter().any(|&name| text(ast, Some(ast.nodes[name].span)) == Some(NAME)),
+            [] => false,
+        },
         N::Let
         | N::Var
         | N::Const
@@ -78,12 +106,45 @@ fn is_taken(ast: &Ast) -> bool {
     })
 }
 
-/// What a published game leaves out of a script: which bytes, and whether an empty block has to stand there, because
-/// something such as an `if` needs a statement.
-pub(crate) fn left_out(ast: &Ast) -> Vec<(Range<usize>, bool)> {
-    if !ast.source().contains("debug.") || is_taken(ast) {
-        return vec![];
+/// The scripts of a program as a published game has them, or nothing for those that stay as they are. It takes all
+/// scripts at once, each with the namespace of its project, because one file may have a `debug` that another one uses.
+///
+/// No byte moves: what is left out becomes blank. A script with mistakes in its syntax stays as it is, and whoever
+/// compiles it reports them.
+pub fn undrawn(files: &[(Option<&str>, &str)]) -> Vec<Option<String>> {
+    let mut out = vec![None; files.len()];
+    if !files.iter().any(|(_, source)| source.contains("debug.")) {
+        return out;
     }
+    let read = |&(project, source): &(Option<&str>, &str)| {
+        let parsed = source.contains(NAME).then(|| crate::parsed::one(source)).flatten()?;
+        let own = space_of(&parsed.ast, project);
+        parsed.errors.is_empty().then_some((parsed, own))
+    };
+    let read: Vec<_> = files.iter().map(read).collect();
+    let declaring = read.iter().flatten().filter(|(parsed, _)| declares(&parsed.ast));
+    let spaces: BTreeSet<_> = declaring.filter_map(|(_, own)| own.clone()).collect();
+    for ((out, file), (_, source)) in out.iter_mut().zip(&read).zip(files) {
+        let Some((parsed, own)) = file else { continue };
+        let places = left_out(&parsed.ast);
+        if places.is_empty() || is_taken(&parsed.ast, own.as_deref(), &spaces) {
+            continue;
+        }
+        let mut text = source.as_bytes().to_vec();
+        for (place, _) in &places {
+            text[place.clone()].iter_mut().filter(|byte| !matches!(byte, b'\n' | b'\r')).for_each(|byte| *byte = b' ');
+        }
+        // Behind an `if` something has to stand, unless that went as well.
+        for (place, _) in places.iter().filter(|(_, needs_block)| *needs_block) {
+            text[place.start..place.start + 2].copy_from_slice(b"{}");
+        }
+        *out = Some(String::from_utf8(text).expect("only whole tokens became blanks"));
+    }
+    out
+}
+
+/// Which bytes go, and whether an empty block has to stand there, because something such as an `if` needs a statement.
+fn left_out(ast: &Ast) -> Vec<(Range<usize>, bool)> {
     let out = |(call, _)| {
         let (statement, holder) = statement(ast, call)?;
         let span = ast.nodes[statement].span;

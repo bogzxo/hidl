@@ -2,6 +2,7 @@ use super::*;
 use hidl_compiler::{
     Profile,
     build::{Recipe, Target, choose},
+    gameplay::drawings,
 };
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
@@ -175,7 +176,7 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
         .map(|t| Recipe::read(t.manifest.view()))
         .collect::<Result<Vec<_>, _>>()?;
     let lock = lock_text(trees, &recipes);
-    for (i, (recipe, tree)) in recipes.iter().zip(trees).enumerate() {
+    for (i, (recipe, tree)) in recipes.iter().zip(trees.iter_mut()).enumerate() {
         let prefix = format!("{}/", recipe.manifest.name);
         let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
         recipe.check_namespaces(&names.collect())?;
@@ -183,6 +184,16 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
         tree.modules.sort_by(|a, b| a.path.cmp(&b.path));
         for module in &mut tree.modules {
             choose_in(module, &target)?;
+        }
+    }
+    if !target(flags).debug {
+        let spaces = recipes.iter().map(|recipe| Some(&recipe.manifest.namespace[..]));
+        let files: Vec<_> = spaces.zip(&*trees).flat_map(|(space, tree)| tree.modules.iter().map(move |file| (space, &file.source[..]))).collect();
+        let undrawn = drawings::undrawn(&files);
+        for (module, undrawn) in trees.iter_mut().flat_map(|tree| &mut tree.modules).zip(undrawn) {
+            if let Some(undrawn) = undrawn {
+                module.source = undrawn;
+            }
         }
     }
     Ok(lock)

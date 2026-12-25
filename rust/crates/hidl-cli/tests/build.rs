@@ -1,6 +1,27 @@
 use hidl_compiler::mir;
 use std::{fs, process::Command};
 
+/// Only what the engine draws is left out of a release build.
+#[test]
+fn a_release_build_keeps_a_debug_of_the_project() {
+    let folder = std::env::temp_dir().join(format!("hidl-own-debug-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir(&folder).unwrap();
+    for (file, text) in [
+        ("project.hor", "project { name: \"notes\", namespace: Notes, version: 1.0.0, entry: Notes.main }"),
+        ("log.hor", "class Log { public: func note(n: int) { print(n); } }\ninternal let debug = Log();\n"),
+        ("main.hor", "func count(): int { return 7; }\nfunc main() { debug.note(count()); }\n"),
+    ] {
+        fs::write(folder.join(file), text).unwrap();
+    }
+    let build = ["build", "--emit-mir", "--profile", "release"];
+    let out = Command::new(env!("CARGO_BIN_EXE_hidl")).current_dir(&folder).args(build).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let module = mir::parse(&String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")).unwrap();
+    assert!(module.functions.values().any(|f| f.name == "count"), "the call is gone");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_program_has_what_its_target_and_its_options_ask_for() {
     let folder = std::env::temp_dir().join(format!("hidl-build-{}", std::process::id()));

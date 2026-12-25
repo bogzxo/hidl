@@ -1,10 +1,7 @@
 //! `@if(…)`: leaves a declaration or a statement out of the program, by the machine it is made for, by whether it
-//! is made to look for mistakes, and by the options of its project. What a script draws for its author goes as well, see
-//! [`drawings`]. No byte moves: what is left out becomes blank.
-use crate::{
-    build::{OS, PROCESSORS, Target},
-    gameplay::drawings,
-};
+//! is made to look for mistakes, and by the options of its project. No byte moves: what is left out becomes blank.
+//! What a script draws for its author is left out by [`drawings`](crate::gameplay::drawings).
+use crate::build::{OS, PROCESSORS, Target};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span};
 
 /// The value of an option or of a part of a condition.
@@ -59,8 +56,7 @@ type Result<T> = std::result::Result<T, Wrong>;
 /// `source` as it is for `target`, or nothing if it is the same for every one. A text with mistakes in its syntax
 /// stays as it is, and whoever compiles it reports them.
 pub fn choose(source: &str, target: &Target) -> std::result::Result<Option<String>, Vec<Wrong>> {
-    let drawn = !target.debug && source.contains("debug.");
-    if !source.contains('@') && !drawn {
+    if !source.contains('@') {
         return Ok(None);
     }
     let Some(parsed) = crate::parsed::one(source) else {
@@ -78,7 +74,7 @@ pub fn choose(source: &str, target: &Target) -> std::result::Result<Option<Strin
             }
         }
     };
-    let (mut changed, mut blocks) = (false, vec![]);
+    let mut changed = false;
     for (guard, of) in guards(ast) {
         changed = true;
         match condition(ast, guard).and_then(|node| holds(ast, node, target)) {
@@ -100,18 +96,6 @@ pub fn choose(source: &str, target: &Target) -> std::result::Result<Option<Strin
             }
             Err(found) => wrong.push(found),
         }
-    }
-    let drawings = if drawn { drawings::left_out(ast) } else { vec![] };
-    for (place, needs_block) in drawings {
-        changed = true;
-        blank(Span { start: place.start, end: place.end });
-        // Behind an `if` something has to stand, unless that went as well.
-        if needs_block {
-            blocks.push(place.start);
-        }
-    }
-    for at in blocks {
-        out[at..at + 2].copy_from_slice(b"{}");
     }
     match wrong.is_empty() {
         true => {
