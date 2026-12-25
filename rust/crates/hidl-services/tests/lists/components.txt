@@ -418,7 +418,8 @@ WorldEnvironment3D
   quality  [Field]  choice
   shadows  [Field]  choice
   textures  [Field]  choice
-  grass  [Field]  choice
+  foliage  [Field]  choice
+  foliage_amount  [Field]  float
   ambient_occlusion  [Field]  choice
   antialiasing  [Field]  bool
   reflections  [Field]  choice
@@ -438,7 +439,7 @@ LightProbeVolume3D
   priority  [Field]  int
   enabled  [Field]  bool
 
-GrassField3D
+PlantField3D
   size  [Field]  vec3
   spacing  [Field]  float
   slope_limit  [Field]  angle
@@ -446,6 +447,7 @@ GrassField3D
   grows_on  [Field]  choice
   density  [Field]  float
   blades  [Field]  float
+  leaf_share  [Field]  float
   blade_height  [Field]  float
   blade_width  [Field]  float
   full  [Field]  float
@@ -453,6 +455,23 @@ GrassField3D
   root  [Field]  color
   tip  [Field]  color
   ground_color  [Field]  float
+  painted  [Field]  text
+  enabled  [Field]  bool
+
+PlantKind3D
+  asset  [Field]
+  density  [Field]  float
+  spacing  [Field]  float
+  share  [Field]  float
+  scale  [Field]  float
+  scale_spread  [Field]  float
+  slope_limit  [Field]  angle
+  lean  [Field]  angle
+  sink  [Field]  float
+  reach  [Field]  float
+  wind  [Field]  choice
+  cast_shadows  [Field]  bool
+  thins_out  [Field]  bool
   painted  [Field]  text
   enabled  [Field]  bool
 
