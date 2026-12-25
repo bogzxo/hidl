@@ -4,9 +4,11 @@
 //! a `T?`. The compiled program only knows the outside of these types.
 //!
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
-//! that fits everywhere, as a `dynamic` does.
+//! that fits everywhere, as a `dynamic` does. In strict files a value that may
+//! be `null` is told too, wherever it has to be something.
+use crate::nulls::{self, Sure};
 use crate::shapes::spelling;
-use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
+use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, TypingMode, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -110,13 +112,21 @@ struct Fits<'r, 's> {
     members: BTreeMap<Place, Rc<Members<'r>>>,
     /// What the functions around give back.
     results: Vec<Ty>,
+    /// Of each strict file, where a name was asked whether it is `null`.
+    sure: Vec<Option<Sure>>,
+    /// The values that names got and that certainly aren't `null`.
+    there: BTreeSet<Place>,
     found: Vec<Diagnostic>,
 }
 type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
-pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
+pub(crate) fn check(res: &Resolution<'_>, mode: TypingMode) -> Vec<Diagnostic> {
     let mut fits = Fits::new(res);
+    if mode == TypingMode::Strict {
+        let strict = |file: &File<'_>| !crate::types::has_loose_header(file.source);
+        fits.sure = res.files.iter().map(|file| strict(file).then(|| nulls::sure(&file.ast))).collect();
+    }
     for file in 0..res.files.len() {
         if res.part.as_ref().is_none_or(|part| part.file == file) {
             fits.file(file);
@@ -191,6 +201,8 @@ impl<'r, 's> Fits<'r, 's> {
             replacing,
             members: BTreeMap::new(),
             results: vec![],
+            sure: vec![],
+            there: BTreeSet::new(),
             found: vec![],
         }
     }
@@ -327,7 +339,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn clash(&self, want: &Ty, got: &Ty) -> bool {
         let each = |a: &[Ty], b: &[Ty]| a.iter().zip(b).any(|(a, b)| self.clash(a, b));
         match (want, got) {
-            // Whether there may be `null` is asked elsewhere.
+            // Whether there may be `null` is asked in `needs`.
             (Any | Param(_) | Null, _) | (_, Any | Param(_) | Null) => false,
             (Maybe(want), Maybe(got)) => self.clash(want, got),
             (Maybe(want), got) => self.clash(want, got),
@@ -639,6 +651,7 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                     None => {
                         let ty = self.expr(initial, None);
+                        self.remember(initial, &ty);
                         if !self.changed.contains(&place) && node.kind != N::Parameter {
                             // So nobody who asks for it has to look at the value again.
                             let kept = self.kept(initial, ty.clone());
@@ -673,12 +686,15 @@ impl<'r, 's> Fits<'r, 's> {
             }
             N::Assignment if node.children.len() == 2 => {
                 let (to, value) = (node.children[0], node.children[1]);
-                let want = self.expr(to, None);
-                let plain = self.text(node.operator) == "=";
-                match plain {
-                    true => self.fits(value, &want),
-                    false => {
-                        self.expr(value, None);
+                let want = match self.node(to).kind {
+                    N::Index if self.node(to).children.len() == 2 => self.item(to, true),
+                    _ => self.expr(to, None),
+                };
+                match self.text(node.operator) {
+                    "=" => self.fits(value, &want),
+                    _ => {
+                        self.needs(to, want);
+                        self.some(value);
                     }
                 }
             }
@@ -688,7 +704,7 @@ impl<'r, 's> Fits<'r, 's> {
                         self.expr(node.children[1], None);
                         List(INT.into())
                     }
-                    _ => self.expr(node.children[1], None),
+                    _ => self.some(node.children[1]),
                 };
                 self.each(node.children[0], &of);
                 self.visit(node.children[2]);
@@ -699,10 +715,15 @@ impl<'r, 's> Fits<'r, 's> {
             | N::Extend
             | N::Static
             | N::Statement
-            | N::While
             | N::Break
             | N::Continue => {
                 self.all(&node.children);
+            }
+            N::While => {
+                if let Some((&condition, body)) = node.children.split_first() {
+                    self.some(condition);
+                    self.all(body);
+                }
             }
             _ => {
                 self.expr(id, None);
@@ -836,42 +857,49 @@ impl<'r, 's> Fits<'r, 's> {
         self.fitted(id, want);
     }
 
-    /// The same, and the type it has. One of several ways to a value is looked at by itself.
+    /// The same, and the type it has.
     fn fitted(&mut self, id: NodeId, want: &Ty) -> Ty {
+        let got = self.fitting(id, want, matches!(want, Any | Null | Param(_) | Maybe(_)));
+        self.remember(id, &got);
+        got
+    }
+
+    /// The same, where `null` may be a value or not. One of several ways to a value is looked at by itself.
+    fn fitting(&mut self, id: NodeId, want: &Ty, null: bool) -> Ty {
         let node = self.node(id);
         let c = &node.children;
         match node.kind {
-            N::Group | N::Tail if c.len() == 1 => return self.fitted(c[0], want),
+            N::Group | N::Tail if c.len() == 1 => return self.fitting(c[0], want, null),
             N::Block => {
                 let Some((&last, before)) = c.split_last() else {
                     return Any;
                 };
                 self.all(before);
                 if self.node(last).kind == N::Tail {
-                    return self.fitted(last, want);
+                    return self.fitting(last, want, null);
                 }
                 self.visit(last);
                 return Any;
             }
             N::If | N::Conditional if c.len() >= 2 => {
-                self.expr(c[0], None);
-                let ty = self.ways(&c[1..], want);
+                self.some(c[0]);
+                let ty = self.ways(&c[1..], want, null);
                 return if c.len() == 3 { ty } else { Any };
             }
-            N::Try if c.len() == 2 => return self.ways(c, want),
+            N::Try if c.len() == 2 => return self.ways(c, want, null),
             N::Switch if c.len() > 1 => {
                 let of = self.expr(c[0], None);
                 let mut all = None;
                 for &arm in &c[1..] {
                     if let Some(result) = self.arm(arm, &of) {
-                        let ty = self.fitted(result, want);
+                        let ty = self.fitting(result, want, null);
                         all = Some(self.also(all, ty));
                     }
                 }
                 return all.unwrap_or(Any);
             }
             N::Binary if self.text(node.operator) == "??" && c.len() == 2 => {
-                let (a, b) = (self.fitted(c[0], want), self.fitted(c[1], want));
+                let (a, b) = (self.fitting(c[0], want, true), self.fitting(c[1], want, null));
                 return match a {
                     Maybe(some) if *some == b => b,
                     _ => Any,
@@ -881,13 +909,16 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let got = self.expr(id, Some(want));
         self.compare(id, want, &got);
-        got
+        match null {
+            true => got,
+            false => self.needs(id, got),
+        }
     }
 
-    fn ways(&mut self, ways: &[NodeId], want: &Ty) -> Ty {
+    fn ways(&mut self, ways: &[NodeId], want: &Ty, null: bool) -> Ty {
         let mut all = None;
         for &way in ways {
-            let ty = self.fitted(way, want);
+            let ty = self.fitting(way, want, null);
             all = Some(self.also(all, ty));
         }
         all.unwrap_or(Any)
@@ -898,6 +929,61 @@ impl<'r, 's> Fits<'r, 's> {
         match before {
             Some(before) => self.either(before, ty),
             None => ty,
+        }
+    }
+
+    /// The type of a value that has to be something.
+    fn some(&mut self, id: NodeId) -> Ty {
+        let ty = self.expr(id, None);
+        self.needs(id, ty)
+    }
+
+    /// Says so if the value at `id`, which has the type `of`, may be `null`, and gives the type it has otherwise.
+    fn needs(&mut self, id: NodeId, of: Ty) -> Ty {
+        let Maybe(some) = of else { return of };
+        let what = self.spelled(id);
+        let other = match &*some {
+            One("int") => "0",
+            One("float" | "f32") => "0.0",
+            One("text") => "\"\"",
+            One("bool") => "false",
+            List(_) => "[]",
+            _ => "",
+        };
+        let is_short = what.len() < 40 && !what.contains('\n') && !other.is_empty();
+        let instead = is_short.then(|| match self.node(id).kind {
+            N::Name | N::Member | N::Call | N::Index | N::Group => format!("{what} ?? {other}"),
+            _ => format!("({what}) ?? {other}"),
+        });
+        self.may_be_null(id, what, instead);
+        (*some).clone()
+    }
+
+    fn may_be_null(&mut self, id: NodeId, what: &str, instead: Option<String>) {
+        if self.is_strict() {
+            let site = Site { file: self.file, span: self.node(id).span };
+            self.found.push(site.error("T016", nulls::message(what, instead)));
+        }
+    }
+
+    fn is_strict(&self) -> bool {
+        self.sure.get(self.file).is_some_and(Option::is_some)
+    }
+
+    /// A name that gets the value at `id` isn't `null` behind that.
+    fn remember(&mut self, id: NodeId, of: &Ty) {
+        if self.is_strict() && (!matches!(of, Maybe(_) | Null | Any) || nulls::is_something(self.ast(), id)) {
+            self.there.insert((self.file, id));
+        }
+    }
+
+    /// The type of the name or path at `id`, which has the type `of` as long as nobody asked whether it is `null`.
+    fn asked(&self, id: NodeId, of: Ty) -> Ty {
+        let Maybe(some) = &of else { return of };
+        let sure = self.sure.get(self.file).and_then(Option::as_ref);
+        match sure.and_then(|sure| sure.get(&id)) {
+            Some(values) if values.iter().all(|&value| self.there.contains(&(self.file, value))) => (**some).clone(),
+            _ => of,
         }
     }
 
@@ -939,7 +1025,9 @@ impl<'r, 's> Fits<'r, 's> {
                 }
             }
         }
-        self.all(arm.guard.as_slice());
+        if let Some(guard) = arm.guard {
+            self.some(guard);
+        }
         Some(arm.result)
     }
 
@@ -976,6 +1064,7 @@ impl<'r, 's> Fits<'r, 's> {
             (Null, Any) | (Any, Null) => Any,
             (Null, some) | (some, Null) => Maybe(some.into()),
             (a, b) if a == b => a,
+            (Maybe(a), b) | (b, Maybe(a)) if *a == b => Maybe(a),
             _ => Any,
         }
     }
@@ -994,7 +1083,10 @@ impl<'r, 's> Fits<'r, 's> {
                 self.all(c);
                 TEXT
             }
-            N::Name => self.named(id),
+            N::Name => {
+                let ty = self.named(id);
+                self.asked(id, ty)
+            }
             N::Group | N::Tail if c.len() == 1 => self.expr(c[0], want),
             N::Block => {
                 let Some((&last, before)) = c.split_last() else {
@@ -1007,8 +1099,13 @@ impl<'r, 's> Fits<'r, 's> {
                 self.visit(last);
                 Any
             }
+            N::If if c.len() == 2 => {
+                self.some(c[0]);
+                self.visit(c[1]);
+                Any
+            }
             N::If | N::Conditional if c.len() == 3 => {
-                self.expr(c[0], None);
+                self.some(c[0]);
                 let (a, b) = (self.expr(c[1], want), self.expr(c[2], want));
                 self.either(a, b)
             }
@@ -1029,8 +1126,11 @@ impl<'r, 's> Fits<'r, 's> {
                 all.unwrap_or(Any)
             }
             N::Unary if !c.is_empty() => {
-                let of = self.expr(c[0], None);
+                let mut of = self.expr(c[0], None);
                 self.all(&c[1..]);
+                if matches!(self.text(node.operator), "!" | "-" | "+") {
+                    of = self.needs(c[0], of);
+                }
                 match (self.text(node.operator), of) {
                     ("!", _) => BOOL,
                     ("await", Task(gives)) if c.len() == 1 => (*gives).clone(),
@@ -1047,8 +1147,15 @@ impl<'r, 's> Fits<'r, 's> {
                 }
             }
             N::Binary if c.len() == 2 => {
-                let (a, b) = (self.expr(c[0], None), self.expr(c[1], None));
-                match (self.text(node.operator), a, b) {
+                let (mut a, mut b) = (self.expr(c[0], None), self.expr(c[1], None));
+                let operator = self.text(node.operator);
+                if !matches!(operator, "==" | "!=" | "??" | "in") {
+                    a = self.needs(c[0], a);
+                }
+                if !matches!(operator, "==" | "!=" | "??") {
+                    b = self.needs(c[1], b);
+                }
+                match (operator, a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
                     ("??", Maybe(some), b) if *some == b => b,
                     ("+" | "-" | "*" | "/" | "%", One(a), One(b)) if a == b && is_number(a) => {
@@ -1058,13 +1165,29 @@ impl<'r, 's> Fits<'r, 's> {
                     _ => Any,
                 }
             }
-            N::CompareChain | N::Is => {
+            N::CompareChain => {
+                for &one in c {
+                    self.some(one);
+                }
+                BOOL
+            }
+            N::Is => {
                 self.all(c);
                 BOOL
             }
+            N::Range => {
+                for &end in c {
+                    self.some(end);
+                }
+                Any
+            }
             N::Cast if c.len() == 2 => {
-                self.expr(c[0], None);
-                self.read(self.file, c[1])
+                let of = self.expr(c[0], None);
+                let ty = self.read(self.file, c[1]);
+                if !matches!(ty, Maybe(_) | Any | Param(_)) {
+                    self.needs(c[0], of);
+                }
+                ty
             }
             N::Lambda => self.lambda(id, wanted),
             N::List => {
@@ -1100,6 +1223,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Construction if c.len() == 2 => self.construction(c[0], c[1], wanted),
             N::With if c.len() == 2 => {
                 let of = self.expr(c[0], want);
+                let of = self.needs(c[0], of);
                 match &of {
                     Made(place, args) if self.kind(*place) == N::Shape => {
                         let given = self.given(*place, args);
@@ -1109,24 +1233,21 @@ impl<'r, 's> Fits<'r, 's> {
                 }
                 of
             }
-            N::Index if c.len() == 2 => {
-                let of = self.expr(c[0], None);
-                self.expr(c[1], None);
-                match of {
-                    List(item) | Map(item) => (*item).clone(),
-                    _ => Any,
-                }
-            }
+            N::Index if c.len() == 2 => self.item(id, false),
             N::Slice => {
-                let of = c.first().map_or(Any, |&of| self.expr(of, None));
-                self.all(c.get(1..).unwrap_or_default());
+                let (of, is_left_out) = self.before(c[0]);
+                for &end in &c[1..] {
+                    self.some(end);
+                }
                 match of {
-                    List(item) => List(item),
-                    TEXT => TEXT,
+                    List(_) | TEXT => Self::or_null(of, is_left_out),
                     _ => Any,
                 }
             }
-            N::Member => self.read_member(id),
+            N::Member => {
+                let ty = self.read_member(id);
+                self.asked(id, ty)
+            }
             N::Call => self.call(id, wanted),
             N::Assignment
             | N::Return
@@ -1240,8 +1361,8 @@ impl<'r, 's> Fits<'r, 's> {
                     let mut all = None;
                     for &entry in &self.node(body).children {
                         let ty = match self.node(entry).kind {
-                            N::Property if self.node(entry).children.len() == 1 => {
-                                self.fitted(self.node(entry).children[0], item)
+                            N::Property if let Some(&value) = self.node(entry).children.last() => {
+                                self.fitted(value, item)
                             }
                             _ => {
                                 self.visit(entry);
@@ -1280,7 +1401,8 @@ impl<'r, 's> Fits<'r, 's> {
                 .filter(|(field, _)| self.kind(*field) == N::Field);
             let want = field.map_or(Any, |&(field, _)| self.written(field).unwrap_or(Any));
             let want = Self::with(&want, given);
-            match (node.kind, node.children.first()) {
+            // The name is in front of the value.
+            match (node.kind, node.children.last()) {
                 (N::Property, Some(&value)) => self.fits(value, &want),
                 _ => self.all(&node.children),
             }
@@ -1316,7 +1438,7 @@ impl<'r, 's> Fits<'r, 's> {
             let field = members
                 .get(self.text(node.name))
                 .map(|&(field, _)| self.written(field).unwrap_or(Any));
-            match (node.kind, node.children.first(), field) {
+            match (node.kind, node.children.last(), field) {
                 (N::Property, Some(&value), Some(field)) => {
                     self.argument(value, &field, &own, &mut given)
                 }
@@ -1399,17 +1521,51 @@ impl<'r, 's> Fits<'r, 's> {
         }
     }
 
+    /// `of[at]`, and whether it gets another value.
+    fn item(&mut self, id: NodeId, changes: bool) -> Ty {
+        let node = self.node(id);
+        let (of, at) = (node.children[0], node.children[1]);
+        let mut is_text = false;
+        let (before, is_left_out) = self.before(of);
+        let (ty, result) = match before {
+            List(item) => (INT, (*item).clone()),
+            Map(item) => (TEXT, (*item).clone()),
+            TEXT => {
+                is_text = true;
+                (INT, TEXT)
+            }
+            One(vector) if let Some(lanes) = lanes(vector) => {
+                self.expr(at, None);
+                let names = &["x", "y", "z", "w"][..lanes];
+                let of = self.spelled(of);
+                let error = |message: String| Site { file: self.file, span: node.span }.error("T010", message);
+                let meant = self.spelled(at).parse().ok().and_then(|at: usize| names.get(at));
+                self.found.push(match meant {
+                    Some(name) => error(format!("The parts of a {vector} have names, `{of}.{name}`.")).instead(format!("{of}.{name}")),
+                    None => error(format!("The parts of a {vector} have names, {}.", names.join(", "))),
+                });
+                return One("f32");
+            }
+            _ => {
+                self.expr(at, None);
+                return Any;
+            }
+        };
+        self.fits(at, &ty);
+        if changes && is_text {
+            let message = "A text can't be changed, only replaced as a whole.";
+            self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
+        }
+        Self::or_null(result, is_left_out)
+    }
+
     fn read_member(&mut self, id: NodeId) -> Ty {
         if self.target(id).is_some() {
             return self.named(id);
         }
         let node = self.node(id);
-        let of = self.expr(node.children[0], None);
-        let (of, maybe) = match of {
-            Maybe(some) => ((*some).clone(), self.text(node.operator) == "?."),
-            of => (of, false),
-        };
         let name = self.text(node.name);
+        let (of, maybe) = self.receiver(id);
         let ty = match (&of, name) {
             (List(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
@@ -1418,9 +1574,53 @@ impl<'r, 's> Fits<'r, 's> {
                 None => Any,
             },
         };
-        match maybe {
-            true => Self::with(&Maybe(ty.into()), &Given::new()),
-            false => ty,
+        Self::or_null(ty, maybe)
+    }
+
+    /// The type of what stands in front of the point of a member, and whether nothing comes out if that is `null`.
+    fn receiver(&mut self, member: NodeId) -> (Ty, bool) {
+        let node = self.node(member);
+        let below = node.children[0];
+        let some = match self.expr(below, None) {
+            Maybe(some) => (*some).clone(),
+            of => return (of, false),
+        };
+        let maybe = self.text(node.operator) == "?." || self.is_left_out(below);
+        if !maybe {
+            let what = self.spelled(below);
+            let instead = format!("{what}?.{}", self.text(node.name));
+            self.may_be_null(member, what, Some(instead).filter(|instead| instead.len() < 40));
+        }
+        (some, maybe)
+    }
+
+    /// Whether `?.` stands in the chain up to `id`, so that nothing behind it is worked out if there is nothing there.
+    fn is_left_out(&self, mut id: NodeId) -> bool {
+        loop {
+            let node = self.node(id);
+            if !matches!(node.kind, N::Member | N::Index | N::Slice | N::Call) {
+                return false;
+            }
+            if self.text(node.operator) == "?." {
+                return true;
+            }
+            id = node.children[0];
+        }
+    }
+
+    /// The same for what isn't a member, `a?.b[0]`.
+    fn before(&mut self, id: NodeId) -> (Ty, bool) {
+        match self.expr(id, None) {
+            Maybe(some) if self.is_left_out(id) => ((*some).clone(), true),
+            of => (self.needs(id, of), false),
+        }
+    }
+
+    /// `of`, or `null` if a chain is left out.
+    fn or_null(of: Ty, is_left_out: bool) -> Ty {
+        match is_left_out {
+            true => Self::with(&Maybe(of.into()), &Given::new()),
+            false => of,
         }
     }
 
@@ -1453,11 +1653,10 @@ impl<'r, 's> Fits<'r, 's> {
             self.count(id, &callable);
             return self.call_known(&callable, given, want);
         }
-        let ty = match place {
-            Some(_) => self.named(callee),
-            None if self.node(callee).kind == N::Name => return self.call_library(id),
-            None => self.expr(callee, None),
-        };
+        if place.is_none() && self.node(callee).kind == N::Name {
+            return self.call_library(id);
+        }
+        let (ty, _) = self.before(callee);
         self.call_value(&ty, given)
     }
 
@@ -1684,12 +1883,7 @@ impl<'r, 's> Fits<'r, 's> {
         if self.is_library(callee) {
             return self.call_library(id);
         }
-        let of = self.expr(below, None);
-        let maybe = matches!(of, Maybe(_)) && self.text(node.operator) == "?.";
-        let of = match of {
-            Maybe(some) => (*some).clone(),
-            of => of,
-        };
+        let (of, maybe) = self.receiver(callee);
         let values: Vec<_> = given
             .iter()
             .filter_map(|&argument| self.value_of(argument))
@@ -1753,10 +1947,7 @@ impl<'r, 's> Fits<'r, 's> {
                 }
             },
         };
-        match maybe {
-            true => Self::with(&Maybe(gives.into()), &Given::new()),
-            false => gives,
-        }
+        Self::or_null(gives, maybe)
     }
 
     /// Whether the host adds this. Lowering knows what a call of it can leave out, and gives the rest itself, so what
@@ -1784,21 +1975,11 @@ impl<'r, 's> Fits<'r, 's> {
             .children
             .split_first()
             .expect("a call has something it calls");
-        let first = match given.split_first() {
-            Some((&first, more)) if self.node(first).children.len() == 1 => {
-                let first = self.expr(self.node(first).children[0], None);
-                self.arguments(more);
-                first
-            }
-            _ => {
-                self.arguments(given);
-                Any
-            }
-        };
         let spelled = self.spelled(callee);
         if !spelled.contains('.')
             && (self.target(callee).is_some() || self.res.effects.contains(&spelled))
         {
+            self.arguments(given);
             return Any;
         }
         let path = spelled;
@@ -1806,7 +1987,24 @@ impl<'r, 's> Fits<'r, 's> {
             .strip_prefix("core.")
             .or_else(|| path.strip_prefix("std."))
             .unwrap_or(path);
-        if let Some(signature) = library::signature(path) {
+        let signature = library::signature(path);
+        let calculates = signature.is_none() && library::MATH.iter().any(|(name, _)| *name == path);
+        let mut first = Any;
+        for (at, &argument) in given.iter().enumerate() {
+            let &[value] = &self.node(argument).children[..] else {
+                self.arguments(&[argument]);
+                continue;
+            };
+            let mut ty = self.expr(value, None);
+            let takes = signature.as_ref().and_then(|signature| signature.params.get(at));
+            if calculates || lanes(path).is_some() || takes.is_some_and(|&takes| takes != "dynamic" && !takes.ends_with('?')) {
+                ty = self.needs(value, ty);
+            }
+            if at == 0 {
+                first = ty;
+            }
+        }
+        if let Some(signature) = signature {
             let least = signature
                 .params
                 .iter()

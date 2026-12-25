@@ -1056,7 +1056,7 @@ impl<'a> Checker<'a> {
         let of = self.expr(receiver)?;
         if self.strict && self.operator(id) != "?." && of.name().ends_with('?') && members_of(of.name()).is_some() {
             let what = self.spelled(receiver);
-            self.error(span, "T016", format!("Nullable value '{what}' must be null-checked before member access"));
+            self.error(span, "T016", crate::nulls::message(what, Some(format!("{what}?.{name}"))));
         }
         let members = if self.flat {
             let ty = if of.name().trim_end_matches('?') == "Entity" { "me" } else { of.name() };

@@ -73,7 +73,7 @@ How much has to be written down is up to the project, or to the command with
 | Something that can't be right | error | error | error |
 | A parameter, a result or a variable whose type nobody knows | allowed | warning T014 | error T014 |
 | `dynamic`, written down | allowed | allowed | allowed |
-| A member of a value that may be `null` | checked when it runs | checked when it runs | error T016 |
+| A value that may be `null` where it has to be something | checked when it runs | checked when it runs | error T016 |
 | `new { a: 1 }` where a struct could stand | allowed | allowed | error T015 |
 
 A new project is `checked`, a script on its own `loose`. In a project one file
@@ -113,7 +113,10 @@ V002
 ```
 
 **`T?`** is a `T` or `null`. A comparison with `null` in front of it, or a
-`return` behind one, is enough for HIDL to know which of the two it is.
+`return` behind one, is enough for HIDL to know which of the two it is. That goes
+for a name and for a path like `this.target`, until it gets another value. In a
+strict file everything that needs a `T` asks for that. An entry a map doesn't
+have is `null` too, without a `?` in its type, so write `scores["Ann"] ?? 0`.
 
 ```hor run
 struct Hero { name: text, friend: Hero? }
