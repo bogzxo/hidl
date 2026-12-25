@@ -302,3 +302,19 @@ fn a_dependency_has_its_options_without_its_run() {
         assert_eq!(used.0, Some(0), "{}", used.1);
     }
 }
+/// A game with scenes reads its options from `project.hor`, and what is said can be written there as it is.
+#[test]
+fn an_option_for_a_game_is_told_as_the_project_writes_it() {
+    let folder = std::env::temp_dir().join(format!("hidl-option-game-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    let said = ["title=Hello", "level=2", "cheats"].map(|define| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        command.args(["run", "-D", define]).arg(&folder).env("PATH", "");
+        String::from_utf8(command.output().unwrap().stderr).unwrap()
+    });
+    fs::remove_dir_all(&folder).unwrap();
+    for (said, written) in said.iter().zip(["{ title: \"Hello\" }", "{ level: 2 }", "{ cheats: true }"]) {
+        assert!(said.contains(written), "{said}");
+    }
+}

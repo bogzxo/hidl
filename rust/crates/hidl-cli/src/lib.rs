@@ -1271,6 +1271,11 @@ fn switch(arg: &std::ffi::OsStr, name: &str) -> Result<Option<bool>, String> {
 fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
     if let Some(define) = flags.defines.first() {
         let (name, value) = define.split_once('=').unwrap_or((define, "true"));
+        // A text has quotes there.
+        let value = match hidl_compiler::build::Data::read(value) {
+            Some(_) => value.to_owned(),
+            None => format!("{value:?}"),
+        };
         return Err(format!(
             "A game with scenes takes its options from project.hor. Write `run: {{ options: {{ {name}: {value} }} }}` there"
         ));
