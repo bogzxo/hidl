@@ -123,8 +123,8 @@ const WEATHER: &[Member] = &[
         "lightning",
         &[optional("at", "vec3")],
         "void",
-        "Lightning strikes at this place, or somewhere around the camera without one. Its thunder comes later, by a second for each \
-         343 metres. A player who wants soft flashes sees it swell and fade instead, see `pipeline3d.soft_flashes`.",
+        "Lightning strikes at this place, or somewhere around the camera without one. A place as high as the clouds, about 1000 metres \
+         up, has it stay in them and light them from inside. Its thunder comes later, by a second for each 343 metres. A player who wants soft flashes sees it swell and fade instead, see `pipeline3d.soft_flashes`.",
     ),
     method(
         "wind_at",
