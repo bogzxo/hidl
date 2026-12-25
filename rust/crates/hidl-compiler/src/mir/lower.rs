@@ -22,7 +22,7 @@ mod variants;
 use super::*;
 use crate::{File, Resolution, Site, Slot};
 use hidl_syntax::{NodeId, NodeKind as N, TokenKind as K};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LowerError {
@@ -45,9 +45,48 @@ struct Items {
     /// Classes whose instances are described by their layout. The host adds
     /// members of its own to the others.
     classes: BTreeSet<u32>,
+    /// The classes and enums by their names.
+    named: HashMap<String, Named>,
+}
+
+/// What has a name.
+#[derive(Clone, Copy, Default)]
+struct Named {
+    class: Known,
+    cases: Known,
+}
+
+#[derive(Clone, Copy, Default)]
+enum Known {
+    #[default]
+    Nothing,
+    One(u32),
+    /// Two modules declare it. A name alone does not say which of them it means, so it stays dynamic.
+    Several,
+}
+impl Known {
+    fn add(&mut self, id: u32) {
+        *self = match self {
+            Self::Nothing => Self::One(id),
+            _ => Self::Several,
+        };
+    }
+}
+impl Named {
+    /// The class or enum, if there is only one with the name.
+    fn only(self) -> Option<Type> {
+        match (self.class, self.cases) {
+            (Known::One(id), Known::Nothing) => Some(Type::Class(id)),
+            (Known::Nothing, Known::One(id)) => Some(Type::Enum(id)),
+            _ => None,
+        }
+    }
 }
 impl Items {
-    fn parse(&self, module: &Module, file: usize, name: &str) -> Option<Element> {
+    fn named(&self, name: &str) -> Named {
+        self.named.get(name).copied().unwrap_or_default()
+    }
+    fn parse(&self, file: usize, name: &str) -> Option<Element> {
         if !self.typed[file] {
             return None;
         }
@@ -56,13 +95,12 @@ impl Items {
             "Vec3" | "vec3" => Element::Vec3,
             "Vec4" | "vec4" => Element::Vec4,
             _ => {
-                let class = single(module.classes.iter().filter(|c| c.name == name).map(|c| c.id));
-                let cases = single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id));
+                let Named { class, cases } = self.named(name);
                 match (class, cases) {
-                    (Some(id), None) if self.classes.contains(&id) => Element::Class(id),
-                    (None, Some(id)) => Element::Enum(id),
-                    (None, None) if name == "quat" => Element::Quat,
-                    (None, None) if name == "mat4" => Element::Mat4,
+                    (Known::One(id), Known::Nothing | Known::Several) if self.classes.contains(&id) => Element::Class(id),
+                    (Known::Nothing | Known::Several, Known::One(id)) => Element::Enum(id),
+                    (Known::Nothing | Known::Several, Known::Nothing | Known::Several) if name == "quat" => Element::Quat,
+                    (Known::Nothing | Known::Several, Known::Nothing | Known::Several) if name == "mat4" => Element::Mat4,
                     _ => return None,
                 }
             }
@@ -158,6 +196,7 @@ impl<'r, 's> Context<'r, 's> {
                     .map(|f| strictly && !crate::types::has_loose_header(f.source))
                     .collect(),
                 classes: BTreeSet::new(),
+                named: HashMap::new(),
             },
             mismatch: None,
             code: "T010",
@@ -308,6 +347,7 @@ impl<'r, 's> Context<'r, 's> {
                         let sealed = !can_be_built_on.iter().any(|w| crate::bases::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         self.class_places.push((file_idx, id));
+                        self.items.named.entry(name.to_owned()).or_default().class.add(cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
                         } else {
@@ -325,6 +365,7 @@ impl<'r, 's> Context<'r, 's> {
                     N::Enum | N::Union => {
                         let eid = self.module.enums.len() as u32;
                         self.enum_ids.insert((file_idx, id), eid);
+                        self.items.named.entry(name.to_owned()).or_default().cases.add(eid);
                         self.module.enums.push(EnumLayout {
                             id: eid,
                             name: name.to_owned(),
@@ -581,13 +622,6 @@ pub(crate) fn lower_symbols(
     Ok((cx.module, cx.symbols, names))
 }
 
-/// The only item. A name two modules declare stays dynamic here: the
-/// annotation text alone does not say which declaration it means.
-fn single<T>(mut ids: impl Iterator<Item = T>) -> Option<T> {
-    let first = ids.next()?;
-    ids.next().is_none().then_some(first)
-}
-
 /// The type a declaration like `x: f32?` has without its mark, for the types
 /// that do not have room for null themselves.
 fn present(file: &File<'_>, id: NodeId) -> Option<Type> {
@@ -689,7 +723,7 @@ fn annotation(
                     && token(1) == Some("<")
                     && token(3) == Some(">")
                     && let Some(kind) = token(2).and_then(|name| {
-                        Element::parse(name).or_else(|| items.parse(module, index, name))
+                        Element::parse(name).or_else(|| items.parse(index, name))
                     })
                 {
                     return Ok(Some(Type::List(kind)));
@@ -714,12 +748,7 @@ fn annotation(
                 // An instance or a case may be null anyway, so the type says
                 // as much with the mark as without.
                 let nullable = tokens.len() == 2 && token(1) == Some("?");
-                if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| {
-                    let classes = module.classes.iter().filter(|c| c.name == name);
-                    let enums = module.enums.iter().filter(|e| e.name == name);
-                    let class = classes.map(|c| Type::Class(c.id));
-                    single(class.chain(enums.map(|e| Type::Enum(e.id))))
-                }) {
+                if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| items.named(name).only()) {
                     return Ok(Some(ty));
                 }
                 return Ok(Some(Type::Dynamic));
@@ -737,30 +766,18 @@ fn annotation(
                 "frozen" => Type::Frozen,
                 "dynamic" | "Buffer" => Type::Dynamic,
                 "motion" => Type::Motion,
-                name => {
-                    if let Some(u) = Unit::parse(name) {
-                        Type::Measure(u)
-                    } else if let Some(id) =
-                        single(module.classes.iter().filter(|c| c.name == name).map(|c| c.id))
-                    {
-                        Type::Class(id)
-                    } else if let Some(id) =
-                        single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id))
-                    {
-                        Type::Enum(id)
-                    } else if module.classes.iter().any(|c| c.name == name)
-                        || module.enums.iter().any(|e| e.name == name)
-                    {
-                        Type::Dynamic
-                    } else {
-                        // A script's own type of this name comes first.
-                        match name {
-                            "quat" => Type::Quat,
-                            "mat4" => Type::Mat4,
-                            _ => Type::Dynamic,
-                        }
-                    }
-                }
+                name => match (Unit::parse(name), items.named(name)) {
+                    (Some(unit), _) => Type::Measure(unit),
+                    (_, Named { class: Known::One(id), .. }) => Type::Class(id),
+                    (_, Named { cases: Known::One(id), .. }) => Type::Enum(id),
+                    // A script's own type of this name comes first.
+                    (_, Named { class: Known::Nothing, cases: Known::Nothing }) => match name {
+                        "quat" => Type::Quat,
+                        "mat4" => Type::Mat4,
+                        _ => Type::Dynamic,
+                    },
+                    _ => Type::Dynamic,
+                },
             }));
         }
     }
