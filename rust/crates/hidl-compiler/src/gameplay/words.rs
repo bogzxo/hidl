@@ -31,6 +31,8 @@ struct Table {
     fields: BTreeMap<&'static str, Vec<Kind>>,
     /// The methods of an engine name have it in front, as in `world.query`.
     methods: BTreeMap<String, &'static [Param]>,
+    /// The functions of a behaviour that the engine calls with such a name.
+    calls: BTreeMap<&'static str, &'static [Param]>,
 }
 
 fn table() -> &'static Table {
@@ -38,6 +40,8 @@ fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut table = Table::default();
         for schema in [&D2, &D3] {
+            let calls = schema.calls.iter().filter(|call| call.params.iter().any(|p| Kind::of(p.ty, p.values).is_some()));
+            table.calls.extend(calls.map(|call| (call.name, call.params)));
             let places = (schema.components.iter().map(|c| ("", c.members)))
                 .chain(schema.shapes.iter().map(|s| ("", s.members)))
                 .chain(schema.roots.iter().map(|r| (r.name, r.members)));
@@ -95,13 +99,28 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
             }
         }
     };
+    // What the engine hands to a function, by the name it has there, such as the `state` of `func on_limp(state)`.
+    let mut handed = vec![];
+    for node in ast.nodes.iter().filter(|node| node.kind == N::Function) {
+        let Some(params) = table().calls.get(text(node.name)) else { continue };
+        let own = node.children.iter().map(|&id| &ast.nodes[id]).filter(|child| child.kind == N::Parameter);
+        for (own, param) in own.zip(*params) {
+            handed.extend(Kind::of(param.ty, param.values).map(|kind| (node.span, text(own.name), kind)));
+        }
+    }
     for node in &ast.nodes {
         let c = &node.children;
         let field = |id: NodeId| {
             let node = &ast.nodes[id];
+            if node.kind == N::Name {
+                let is = |(whole, name, _): &&(hidl_syntax::Span, &str, Kind)| {
+                    *name == text(Some(node.span)) && whole.start <= node.span.start && node.span.end <= whole.end
+                };
+                return handed.iter().find(is).map(|(.., kind)| std::slice::from_ref(kind));
+            }
             // `this.layer` is a field of the script's own.
             let of_engine = node.kind == N::Member && text(Some(ast.nodes[node.children[0]].span)) != "this";
-            of_engine.then(|| table().fields.get(text(node.name))).flatten()
+            of_engine.then(|| table().fields.get(text(node.name))).flatten().map(Vec::as_slice)
         };
         match node.kind {
             N::Assignment | N::Binary if c.len() >= 2 => {

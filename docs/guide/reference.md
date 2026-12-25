@@ -679,6 +679,7 @@ What `on_contact` is told.
 | --- | --- | --- |
 | `on_contact(contact: Contact3D)` |  | Called when something touches the entity and when it lets go. The contact has `entity`, the other one, `began`, `sensor`, `point` and `normal`. |
 | `on_finished(clip: text)` |  | Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on this entity or on one below it. |
+| `on_limp(state: choice)` |  | Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once. |
 | `on_pressed(name: text)` |  | Called when somebody presses a button of a layout over the scene. `name` is what the button has as its `on_pressed`. Every behaviour of the scene that has this function is told. |
 | `on_changed(name: text, value: dynamic)` |  | Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what the part has as its `on_changed`, and `value` the number, the text, or whether it is on. |
 
@@ -758,9 +759,8 @@ Lets the model beside it go limp and fall, with the bones it has. It goes on fro
 | `friction` | float | `0.6` | How much it holds on to what it lies on. 0 slides like on ice. |
 | `layer` | layers | `[1]` | The layers its parts are on while it is limp. |
 | `mask` | layers | `all` | The layers its parts touch. |
-| `still` | bool | | Only to read. Whether it is limp and has been lying still for a moment. |
+| `state` | up, falling, lying, rising | | Only to read. What it does. `up` moves by its animation. `falling` is limp, and `lying` once it has been still for a moment. `rising` gets up with one of its two clips, and the character goes along with that clip and takes no steps of its own. |
 | `face_up` | bool | | Only to read. Whether it is limp with its front to the sky, for the animation with which it gets up. |
-| `rising` | bool | | Only to read. Whether it gets up with one of its two clips. The character goes along with that clip and takes no steps of its own. |
 | `push(impulse: vec3, at?: vec3)` |  | | Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. All of it goes along, and the parts near that point most. It counts only while it is limp. |
 
 ### `BoneAttachment3D`

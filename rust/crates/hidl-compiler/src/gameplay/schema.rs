@@ -116,6 +116,13 @@ const fn read_only(name: &'static str, ty: &'static str, doc: &'static str) -> M
     member
 }
 
+/// One of a few names, which only the engine changes.
+const fn read_only_choice(name: &'static str, values: &'static [&'static str], doc: &'static str) -> Member {
+    let mut member = read_only(name, "choice", doc);
+    member.values = values;
+    member
+}
+
 /// A field of a document, with its default.
 const fn field(name: &'static str, ty: &'static str, default: &'static str, doc: &'static str) -> Member {
     let mut member = value(name, ty, doc);

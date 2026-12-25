@@ -610,23 +610,29 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
 
     on fixed_tick(dt) {
         let ragdoll = nodes.Model.ragdoll;
-        if !ragdoll.still { return; }
+        if ragdoll.state != lying { return; }
         this.lies += dt;
         if this.lies > this.rests {
             ragdoll.limp = false;
         }
     }
+
+    func on_limp(state) {
+        if state == up { nodes.Model.animator.play("Idle"); }
+    }
 }
 ```
 
+- `state` of the figure is `falling` while it is limp and moves, `lying` once it has been still for a moment, `rising` while
+  it gets up and `up` when it stands. `on_limp` is called with each new one.
 - The bones are found by the names that Mixamo, Blender and most other tools give them. Knees and elbows bend one way
   only, and hair, fingers and clothes go with what they hang on.
 - The character of a limp figure doesn't walk and stands in nobody's way. It goes along on the ground below, so it gets up
   where it lies. A ray that hits a limp figure finds the entity with the `Ragdoll3D`.
 - When `limp` goes off, the figure gets up with `up_from_back` or `up_from_front`, whichever goes with the way it lies.
   The clip is turned the way the figure lies, and the character goes along with it, so no hand and no foot slides. As
-  long as `rising` is true the character takes no steps of its own, whatever its script asks for. After that the
-  animation of the script takes over within `fade` seconds, and without such a clip it does at once.
+  long as it is `rising` the character takes no steps of its own, whatever its script asks for. Then it is `up`, and the
+  animation of the script takes over within `fade` seconds. Without such a clip it is `up` at once.
 - `muscles` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
 - `tone` is how much somebody still holds themselves up at first, and `tone_fade` how soon that is over. With 0 they drop
   at once.

@@ -954,7 +954,7 @@ impl Analysis {
                 offers.extend(schema.calls.iter().map(|call| {
                     let label = format!("func {}", call.name);
                     let params = call.params.iter().map(|p| match p.ty {
-                        "dynamic" => p.name.to_owned(),
+                        "dynamic" | "choice" => p.name.to_owned(),
                         ty => format!("{}: {ty}", p.name),
                     });
                     let params = params.collect::<Vec<_>>().join(", ");
