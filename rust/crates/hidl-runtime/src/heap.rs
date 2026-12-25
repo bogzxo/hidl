@@ -225,6 +225,10 @@ pub struct Heap {
     touched: Vec<Key>,
     pub(crate) roots: crate::gc::Roots,
     pub(crate) managed: bool,
+    /// From here on the script is asked to tidy at the next end of a loop, up to the limit of the state. Tidying in time
+    /// is only for a machine, which has a flag for it.
+    soft: std::cell::Cell<usize>,
+    flag: Option<std::sync::Arc<crate::StopFlag>>,
     pub(crate) world: u32,
     pub(crate) branch: u32,
     cells_set: u64,
@@ -435,6 +439,8 @@ impl Heap {
             touched: vec![],
             roots: Default::default(),
             managed: false,
+            soft: std::cell::Cell::new(bytes),
+            flag: None,
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             #[cfg(feature = "vm")]
@@ -566,8 +572,40 @@ impl Heap {
             .used
             .checked_sub(removed)
             .and_then(|used| used.checked_add(added))
-            .filter(|&n| n <= self.state.limit)
+            .filter(|&n| n <= self.soft.get() || self.fills_up(n))
             .ok_or(Trap::HeapLimit)
+    }
+    /// Whether there is room for that much after all. The script tidies as soon as it can.
+    #[cold]
+    fn fills_up(&self, used: usize) -> bool {
+        self.soft.set(self.state.limit);
+        if let Some(flag) = &self.flag {
+            flag.ask_to_tidy();
+        }
+        used <= self.state.limit
+    }
+    /// The flag to raise when the heap fills up, which is half of the limit at first.
+    #[cfg(feature = "vm")]
+    pub(crate) fn set_flag(&mut self, flag: std::sync::Arc<crate::StopFlag>) {
+        self.flag = Some(flag);
+        self.set_soft_limit();
+    }
+    /// After tidying: lets half of the room that is left fill up before the next time. When next to nothing is left the
+    /// script goes on up to the limit, or it would do nothing but tidy.
+    pub(crate) fn set_soft_limit(&mut self) {
+        let Some(flag) = &self.flag else { return };
+        if flag.is_full() {
+            flag.tidied();
+        }
+        let room = self.state.limit.saturating_sub(self.state.used);
+        self.soft.set(match room > self.state.limit / 16 {
+            true => self.state.used + room / 2,
+            false => self.state.limit,
+        });
+    }
+    /// Whether it filled up and nobody has tidied since.
+    pub(crate) fn is_full(&self) -> bool {
+        self.flag.as_ref().is_some_and(|flag| flag.is_full())
     }
 
     fn allocate<T, D: Clone>(
@@ -725,6 +763,15 @@ impl Heap {
         roots: impl Iterator<Item = Value>,
         strict: bool,
     ) -> Result<Vec<bool>, Trap> {
+        self.trace_with(roots, None, strict)
+    }
+    /// [`Self::trace`], where everything that is not among the slots `young` stays, with all it leads to.
+    pub(crate) fn trace_with(
+        &self,
+        roots: impl Iterator<Item = Value>,
+        young: Option<&[u32]>,
+        strict: bool,
+    ) -> Result<Vec<bool>, Trap> {
         let table = &self.state.table;
         let mut visited = Vec::new();
         visited.try_reserve_exact(table.slots.len())?;
@@ -732,6 +779,18 @@ impl Heap {
         let mut pending = Vec::new();
         // Bound the initial work list by the number of distinct slots.
         pending.try_reserve_exact(roots.size_hint().0.min(table.slots.len()))?;
+        if let Some(young) = young {
+            visited.fill(true);
+            for &slot in young {
+                visited[slot as usize] = false;
+            }
+            for (slot, stays) in table.slots.iter().zip(&visited) {
+                if let (Location::Occupied(kind, row), true) = (slot.location, *stays) {
+                    pending.try_reserve(1)?;
+                    pending.push((kind, row as usize));
+                }
+            }
+        }
         let mut enqueue = |pending: &mut Vec<(Kind, usize)>, value: &Value| -> Result<(), Trap> {
             if let Some((kind, key)) = value.reference() {
                 // A host release or restore can leave stale edges. They cannot

@@ -69,7 +69,7 @@ impl Vm {
             || self.fault.is_some()
             || self.deferred_entry.is_some()
             || self.patch.is_some()
-            || self.cancel.load(Ordering::Relaxed)
+            || self.cancel.is_cancelled()
             || self.initialized > self.program.mir().initializers.len()
         {
             return Err(Trap::Busy);

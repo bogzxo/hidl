@@ -7,7 +7,6 @@ use hidl_runtime::{
     Heap, Trap, Value, Vm,
     vm::{Limits, Reason, Status},
 };
-use std::sync::atomic::Ordering;
 
 fn load(src: &str, profile: Profile, limits: Limits) -> Vm {
     let program = compile(
@@ -131,7 +130,7 @@ fn tick_budget_is_shared_and_cancellation_reaches_all_profiles() {
             vm.abandon();
         }
         vm.finish_tick().unwrap();
-        vm.cancellation().store(true, Ordering::Relaxed);
+        vm.cancellation().cancel();
         let _ = vm.call(spin, &[]);
         assert_eq!(vm.fault().unwrap().reason, Reason::Cancelled);
         assert_eq!(vm.steps(), 0);

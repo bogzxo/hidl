@@ -1,8 +1,9 @@
 //! Deterministic `TaskId`, task descriptors, replay records, and counter-based
 //! `par map` random number generation (C3, C4, C5).
 
+use crate::StopFlag;
 use crate::portable::PortableValue;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::Arc;
 
 /// Fixed logical chunk size for `par map` (C5).
 /// Independent of CPU core count so 1, 4, and 16 workers produce bit-identical results!
@@ -89,7 +90,7 @@ pub struct TaskRecord {
     #[cfg(feature = "vm")]
     pub program: Option<Arc<hidl_compiler::bytecode::Program>>,
     pub owner: Option<u64>,
-    pub cancel: Arc<AtomicBool>,
+    pub cancel: Arc<StopFlag>,
     pub deliver_after_tick: u64,
     pub deadline_tick: Option<u64>,
     pub deadline_nanos: Option<u64>,

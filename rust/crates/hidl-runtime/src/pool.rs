@@ -13,7 +13,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Condvar, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -51,7 +51,7 @@ enum WorkItem {
         program: Arc<Program>,
         fn_id: FnId,
         args: Vec<PortableValue>,
-        cancel: Arc<AtomicBool>,
+        cancel: Arc<StopFlag>,
         limits: Limits,
         count_hits: bool,
         random: i64,
@@ -200,7 +200,7 @@ impl WorkerPool {
         program: Arc<Program>,
         fn_id: FnId,
         args: Vec<PortableValue>,
-        cancel: Arc<AtomicBool>,
+        cancel: Arc<StopFlag>,
         limits: Limits,
         count_hits: bool,
         random: i64,
@@ -385,7 +385,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
             if delay_ns > 0 {
                 // Sleep in tiny slices so cancellation remains `< 1 ms` responsive!
                 let mut remaining = delay_ns;
-                while remaining > 0 && !cancel.load(Ordering::Relaxed) {
+                while remaining > 0 && !cancel.is_cancelled() {
                     let step = remaining.min(500_000);
                     thread::sleep(Duration::from_nanos(step));
                     remaining = remaining.saturating_sub(step);
@@ -393,7 +393,7 @@ fn do_work(work: WorkItem, shared: &PoolShared, isolate: &mut Option<Box<Vm>>, w
             }
 
             let mut output = String::new();
-            let (outcome, cancelled, pc_hits) = if cancel.load(Ordering::Relaxed) {
+            let (outcome, cancelled, pc_hits) = if cancel.is_cancelled() {
                 (Err("cancelled".into()), true, None)
             } else {
                 // Whoever waits for the task has to hear of it, whatever happens in here.
@@ -517,7 +517,7 @@ fn execute_task_on_isolate(
     program: &Arc<Program>,
     fn_id: FnId,
     args: Vec<PortableValue>,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<StopFlag>,
     limits: Limits,
     count_hits: bool,
     random: i64,
@@ -544,7 +544,7 @@ fn execute_task_on_isolate(
     vm.heap_mut().seed_random(random);
     let call_res = vm.call_worker_fn(fn_id, &vm_args);
     *output = vm.take_output();
-    let was_cancelled = cancel.load(Ordering::Relaxed);
+    let was_cancelled = cancel.is_cancelled();
     let pc_hits = if count_hits {
         vm.snapshot_pc_hits()
     } else {

@@ -701,6 +701,8 @@ impl Vm {
     /// host that called the tier itself.
     #[doc(hidden)]
     pub fn finish_left(&mut self) -> Host<Value> {
+        // Such a host didn't say when it began, so all that is there now counts as its own.
+        self.made_before = self.heap.state.nursery.len();
         let program = self.program.clone();
         match self.take_over(&program) {
             Some(end) => end,
@@ -1023,8 +1025,8 @@ impl Vm {
         &mut self.native.stack_limit
     }
     #[doc(hidden)]
-    pub fn cancel_flag(&self) -> &AtomicBool {
-        &self.cancel
+    pub fn cancel_flag(&self) -> *const u8 {
+        self.cancel.byte()
     }
     #[doc(hidden)]
     pub fn global_slots(&mut self) -> &mut [Option<Value>] {
@@ -1050,11 +1052,11 @@ impl Vm {
     }
     /// What makes a program for a debugger pause, see `Vm::attention`.
     #[doc(hidden)]
-    pub fn pause_flag(&self) -> &AtomicBool {
+    pub fn pause_flag(&self) -> *const u8 {
         #[cfg(feature = "debugger")]
-        return self.attention_flag();
+        return std::ptr::from_ref(self.attention_flag()).cast();
         #[cfg(not(feature = "debugger"))]
-        &self.cancel
+        self.cancel.byte()
     }
     /// By function, whether compiled code may call it directly.
     #[doc(hidden)]

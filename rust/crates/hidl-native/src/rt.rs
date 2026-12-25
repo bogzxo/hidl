@@ -5,7 +5,8 @@
 //! Compiled code reads and writes slots of live class instances, packed
 //! buffers and globals in place. Three rules keep that sound:
 //!
-//! - Nothing is collected during a call. Collection needs `finish_tick`.
+//! - Nothing is collected while compiled code runs. When memory fills up it
+//!   hands over at the end of a loop, and the interpreter tidies.
 //! - Addresses come from the mutable accessors of the heap, so the page behind
 //!   them is not shared with a snapshot, and heap pages never move.
 //! - Interpreted code may grow an instance or move a buffer away, and `push`
@@ -58,7 +59,7 @@ pub struct JitContext {
     pub stack_limit: u64,
     /// Operands of the last fault: `Zero(l, r)` or `Bounds { index, length }`.
     pub operands: [i64; 2],
-    /// The VM's cancellation flag, polled on every back edge.
+    /// The byte of the VM's [`StopFlag`](hidl_runtime::StopFlag), polled on every back edge.
     cancel: *const u8,
     /// First element of the VM's global table.
     globals: *mut u8,
@@ -1320,7 +1321,7 @@ impl NativeCode {
             max_depth,
             stack_limit,
             operands: [0; 2],
-            cancel: std::ptr::from_ref(vm.cancel_flag()).cast(),
+            cancel: vm.cancel_flag(),
             globals: vm.global_slots().as_mut_ptr().cast(),
             absent: ABSENT.as_ptr().cast(),
             epoch: vm.next_epoch(),
@@ -1333,7 +1334,7 @@ impl NativeCode {
             steps: vm.steps(),
             step_limit: vm.step_limit(),
             ready: vm.ready_flags().as_ptr().cast(),
-            attention: std::ptr::from_ref(vm.pause_flag()).cast(),
+            attention: vm.pause_flag(),
             depth,
             exit: vm.exit_words(self.layouts.exit_words).as_mut_ptr(),
             bound: vm.method_words(BOUND * size_of::<Bound>() / 8).cast(),

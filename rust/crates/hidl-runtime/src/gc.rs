@@ -89,8 +89,9 @@ impl Drop for Registration {
     }
 }
 
-/// A host-owned reference across tick boundaries. The last drop unregisters
-/// it. Explicit host release, continuation consumption and rewind can still
+/// A host-owned reference across tick boundaries, and across the end of a
+/// function a script called: a long loop can lose what it no longer has
+/// itself. The last drop unregisters it. Explicit host release, continuation consumption and rewind can still
 /// invalidate the handle. All accesses retain their normal generation checks.
 #[must_use]
 #[derive(Clone)]
@@ -712,7 +713,7 @@ impl Heap {
 
     #[inline]
     pub(crate) fn collection_due(&self) -> bool {
-        self.allocations() - self.state.last_gc >= self.state.gc_interval.get()
+        self.allocations() - self.state.last_gc >= self.state.gc_interval.get() || self.is_full()
     }
 
     pub(crate) fn collect_due(
@@ -765,5 +766,45 @@ impl Heap {
             reclaimed,
             freed_bytes: before - self.used_bytes(),
         }))
+    }
+
+    /// Reclaims in the middle of a call what it has made and nothing leads to any more. `since` is how long the list of
+    /// young slots was when the call began. What was there before stays, because the host may hold on to it until the tick
+    /// is over, and so does all that leads from there.
+    #[cfg(feature = "vm")]
+    pub(crate) fn collect_since(
+        &mut self,
+        since: usize,
+        vm: impl Iterator<Item = Value>,
+    ) -> Result<Collection, Trap> {
+        let young = self.state.nursery.get(since..).unwrap_or_default();
+        let marks = self.trace_with(vm.chain(self.kept()), Some(young), false)?;
+        let before = self.used_bytes();
+        let young = self
+            .state
+            .nursery
+            .split_off(since.min(self.state.nursery.len()));
+        let (mut survivors, mut reclaimed) = (0, 0);
+        for slot in young {
+            // A slot is in there twice if what had it first was released.
+            let Location::Occupied(kind, row) = self.state.table.slots[slot as usize].location
+            else {
+                continue;
+            };
+            if marks[slot as usize] {
+                self.state.nursery.push(slot);
+                survivors += 1;
+            } else {
+                self.remove_row(kind, row as usize)?;
+                reclaimed += 1;
+            }
+        }
+        self.minor_collections = self.minor_collections.saturating_add(1);
+        self.set_soft_limit();
+        Ok(Collection {
+            survivors,
+            reclaimed,
+            freed_bytes: before - self.used_bytes(),
+        })
     }
 }

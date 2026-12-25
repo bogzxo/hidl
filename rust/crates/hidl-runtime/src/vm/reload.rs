@@ -226,7 +226,7 @@ impl Vm {
         vm.heap.known.forget_all();
         vm.heap.state = self.heap.state.clone();
         vm.heap.branch = self.heap.branch;
-        vm.cancel = self.cancel.clone();
+        vm.use_flag(self.cancel.clone());
         vm.core = self.core.clone();
         vm.unit_context = self.unit_context;
         vm.contracts = self.contracts.clone();
