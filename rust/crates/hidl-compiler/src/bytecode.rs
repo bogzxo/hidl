@@ -5,8 +5,9 @@ use crate::{
     resolve,
 };
 use crate::phases::timed;
-use std::collections::BTreeMap;
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::sync::OnceLock;
 mod reload;
 pub use reload::{Forgotten, RelinkError};
 pub(crate) use reload::{InitRange, Names};
@@ -264,8 +265,70 @@ pub struct Program {
     gameplay: crate::gameplay::Gameplay,
     diagnostics: Vec<crate::Diagnostic>,
     thread_fn_bits: Vec<bool>,
+    found: OnceLock<Places>,
+}
+
+/// Where everything is that is asked for by its name.
+#[derive(Clone, Debug, Default)]
+struct Places {
+    /// The first class of each name, and whether it is the only one.
+    classes: HashMap<String, (u32, bool)>,
+    /// The number of a case by its identity.
+    cases: HashMap<String, u32>,
+    shapes: HashMap<String, usize>,
+    /// The first function of each name in each file.
+    functions: HashMap<String, HashMap<String, FnId>>,
+}
+impl Places {
+    fn of(program: &Program) -> Self {
+        let mut places = Self::default();
+        for class in program.classes() {
+            let known = places.classes.entry(class.name.clone());
+            known.and_modify(|(_, only)| *only = false).or_insert((class.id, true));
+        }
+        for case in program.enums().iter().flat_map(|layout| &layout.variants) {
+            places.cases.entry(case.identity.clone()).or_insert(case.tag);
+        }
+        for (at, shape) in program.shapes.iter().enumerate() {
+            places.shapes.entry(shape.identity()).or_insert(at);
+        }
+        for (at, function) in program.table.iter().enumerate() {
+            if !places.functions.contains_key(&function.path) {
+                places.functions.insert(function.path.clone(), HashMap::new());
+            }
+            let of_file = places.functions.get_mut(&function.path);
+            of_file.unwrap().entry(function.name.clone()).or_insert(FnId(at as u32));
+        }
+        places
+    }
 }
 impl Program {
+    /// Makes what the questions for a name need. It is made with the first of them otherwise, which may be in the
+    /// middle of a game.
+    pub fn look_around(&self) {
+        self.places();
+    }
+    fn places(&self) -> &Places {
+        self.found.get_or_init(|| Places::of(self))
+    }
+    /// The first class of this name.
+    pub fn class(&self, name: &str) -> Option<&mir::ClassLayout> {
+        let &(id, _) = self.places().classes.get(name)?;
+        self.classes().get(id as usize)
+    }
+    /// The class of this name, if there is only one.
+    pub fn only_class(&self, name: &str) -> Option<&mir::ClassLayout> {
+        let &(id, only) = self.places().classes.get(name)?;
+        self.classes().get(id as usize).filter(|_| only)
+    }
+    /// The number of the case with this identity.
+    pub fn case(&self, identity: &str) -> Option<u32> {
+        self.places().cases.get(identity).copied()
+    }
+    pub fn shape(&self, identity: &str) -> Option<&crate::shapes::Shape> {
+        self.places().shapes.get(identity).map(|&at| &self.shapes[at])
+    }
+
     pub fn gameplay(&self) -> &crate::gameplay::Gameplay {
         &self.gameplay
     }
@@ -327,10 +390,7 @@ impl Program {
         }
     }
     pub fn lookup(&self, path: &str, name: &str) -> Option<FnId> {
-        self.table
-            .iter()
-            .position(|f| f.path == path && f.name == name)
-            .map(|i| FnId(i as u32))
+        self.places().functions.get(path)?.get(name).copied()
     }
 }
 
@@ -349,6 +409,7 @@ pub fn compile(modules: &[Module<'_>], profile: Profile) -> Program {
         gameplay: Default::default(),
         diagnostics: Vec::new(),
         thread_fn_bits: Vec::new(),
+        found: OnceLock::new(),
     })
 }
 
@@ -508,7 +569,7 @@ fn compile_inner(
     typing_override: Option<crate::types::TypingMode>,
 ) -> Result<Program, CompileError> {
     let mut diagnostics = Vec::new();
-    let gameplay = crate::gameplay::collect(res);
+    let gameplay = timed("gameplay", || crate::gameplay::collect(res));
     if let Some(schema) = world {
         let errors = schema.validate(res, &gameplay);
         if errors.iter().any(|d| d.severity.is_error()) {
@@ -563,7 +624,7 @@ fn compile_inner(
         }
     }
     let renewals = before.map_or(vec![], |(before, forgotten)| {
-        reload::renewals(before, forgotten, &mut module, &names)
+        timed("renewals", || reload::renewals(before, forgotten, &mut module, &names))
     });
     // Lowering has looked at its module already, and a reload adds to it.
     if before.is_some() {
@@ -690,6 +751,7 @@ fn emit_table(
         gameplay: Default::default(),
         diagnostics: Vec::new(),
         thread_fn_bits,
+        found: OnceLock::new(),
     })
 }
 
