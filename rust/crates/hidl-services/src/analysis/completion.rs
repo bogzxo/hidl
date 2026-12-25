@@ -434,9 +434,12 @@ impl Analysis {
         }
         let start = prefix_start(text, byte);
         let dot = before(ast, start).filter(|s| matches!(s.text(text), Some("." | "?.")));
-        if let Some(dot) = dot
-            && !queries::is_document(path)
-            && let Some((members, wanted)) = self.member_completions(file, dot.start, byte)
+        let after_dot = || {
+            let found = dot.and_then(|dot| self.member_completions(file, dot.start, byte));
+            found.or_else(|| Some((self.space_completions(file, start)?, None)))
+        };
+        if !queries::is_document(path)
+            && let Some((members, wanted)) = after_dot()
         {
             let prefix = &text[start..byte];
             let replacement = Range {
@@ -948,6 +951,13 @@ impl Analysis {
                     let mut c = Candidate::new(module);
                     c.kind = CompletionKind::Module;
                     c.detail = Some("standard library".to_owned());
+                    push_candidate(c, usize::MAX, 0);
+                }
+                let spaces = queries::space(db, file, "").into_iter().flat_map(|all| all.below);
+                for name in spaces {
+                    let mut c = Candidate::new(name);
+                    c.kind = CompletionKind::Module;
+                    c.detail = Some("namespace".to_owned());
                     push_candidate(c, usize::MAX, 0);
                 }
             }

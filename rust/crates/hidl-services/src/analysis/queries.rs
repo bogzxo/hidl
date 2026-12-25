@@ -211,6 +211,8 @@ fn directory<'a>(dirs: &'a BTreeSet<String>, path: &str) -> Option<&'a str> {
 struct Project {
     manifests: BTreeMap<String, Source>,
     identities: BTreeMap<String, (String, String)>,
+    /// The names of the packages each one says it uses.
+    dependencies: BTreeMap<String, Vec<String>>,
     typing: BTreeMap<String, hidl_compiler::TypingMode>,
     errors: Vec<Diagnostic>,
 }
@@ -219,6 +221,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
     let mut config = Project {
         manifests: BTreeMap::new(),
         identities: BTreeMap::new(),
+        dependencies: BTreeMap::new(),
         typing: BTreeMap::new(),
         errors: vec![],
     };
@@ -237,6 +240,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
             };
             match packages::parse_manifest(module) {
                 Ok(m) => {
+                    config.dependencies.insert(dir.clone(), m.dependencies.into_keys().collect());
                     config.identities.insert(dir.clone(), (m.name, m.namespace));
                     let mode = hidl_compiler::build::Recipe::read(module)
                         .ok()
@@ -316,6 +320,80 @@ pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str)
     directory(workspace.roots(db), path).unwrap_or("")
 }
 
+/// The scripts of all packages by the namespace they are in.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Spaces {
+    files: BTreeMap<String, Vec<Source>>,
+    /// The namespace of each script, by its path.
+    of: BTreeMap<String, String>,
+}
+
+#[salsa::tracked(returns(ref))]
+fn spaces(db: &dyn Db, ws: Workspace) -> Spaces {
+    let config = project(db, ws);
+    let mut out = Spaces::default();
+    for (path, &file) in ws.files(db) {
+        let Some(dir) = directory(ws.roots(db), path) else {
+            continue;
+        };
+        let Some((_, root)) = config.identities.get(dir) else {
+            continue;
+        };
+        if config.manifests.get(dir) == Some(&file) || files::is_document(path) {
+            continue;
+        }
+        let space = items(db, file).namespace.as_ref().unwrap_or(root);
+        out.files.entry(space.clone()).or_default().push(file);
+        out.of.insert(path.clone(), space.clone());
+    }
+    out
+}
+
+/// What a script can name by its namespace.
+pub(super) struct Space<'a> {
+    /// The scripts that are in it.
+    pub files: &'a [Source],
+    /// The namespaces that begin with it, by the word that comes next.
+    pub below: BTreeSet<&'a str>,
+    /// Whether it is one of the script's own package, which sees more of it.
+    pub is_own: bool,
+}
+
+/// The namespace `path` as `file` sees it, where an empty path is what all of them begin with. A script sees those of its own
+/// package and of the packages that `dependencies` names.
+pub(super) fn space<'a>(db: &'a dyn Db, file: Source, path: &str) -> Option<Space<'a>> {
+    let ws = *file.workspace(db);
+    let own = directory(ws.roots(db), file.path(db))?;
+    let config = project(db, ws);
+    let is_known = |dir: &str| {
+        let uses = config.dependencies.get(own);
+        dir == own || config.identities.get(dir).is_some_and(|(name, _)| uses.is_some_and(|uses| uses.contains(name)))
+    };
+    let mut found = Space { files: &[], below: BTreeSet::new(), is_own: false };
+    for (space, files) in &spaces(db, ws).files {
+        let rest = match path {
+            "" => Some(space.as_str()),
+            _ => space.strip_prefix(path),
+        };
+        // `Shop` isn't what `Shopping` begins with.
+        let Some(rest) = rest.filter(|rest| path.is_empty() || rest.is_empty() || rest.starts_with('.')) else {
+            continue;
+        };
+        let Some(dir) = files.first().and_then(|first| directory(ws.roots(db), first.path(db))) else {
+            continue;
+        };
+        if !is_known(dir) {
+            continue;
+        }
+        found.is_own |= dir == own;
+        match rest.trim_start_matches('.').split('.').next().filter(|next| !next.is_empty()) {
+            Some(next) => drop(found.below.insert(next)),
+            None => found.files = files,
+        }
+    }
+    (!found.files.is_empty() || !found.below.is_empty()).then_some(found)
+}
+
 #[salsa::tracked(returns(ref))]
 fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
     let ws = file.workspace(db);
@@ -323,8 +401,7 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
     let dirs = ws.roots(db);
     let mut seen = BTreeSet::new();
     let mut stack = vec![file];
-    let mut namespaces: BTreeMap<&str, Vec<Source>> = BTreeMap::new();
-    let mut modules = BTreeMap::new();
+    let mut known = None;
     if directory(dirs, file.path(db)).is_some() {
         let p = project(db, *ws);
         if !p.errors.is_empty()
@@ -333,19 +410,7 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
         {
             return vec![];
         }
-        for (path, &dep) in files {
-            if let Some(dir) = directory(dirs, path)
-                && dep != p.manifests[dir]
-                && !files::is_document(path)
-            {
-                let namespace = items(db, dep)
-                    .namespace
-                    .as_deref()
-                    .unwrap_or(&p.identities[dir].1);
-                namespaces.entry(namespace).or_default().push(dep);
-                modules.insert(path.as_str(), namespace);
-            }
-        }
+        known = Some(spaces(db, *ws));
     }
     let mut expanded = BTreeSet::new();
     while let Some(dep) = stack.pop() {
@@ -354,12 +419,12 @@ fn inputs(db: &dyn Db, file: Source) -> Vec<Source> {
             continue;
         }
         let header = items(db, dep);
-        if let Some(ns) = modules.get(path) {
-            for (name, group) in &namespaces {
+        if let Some((ns, known)) = known.and_then(|known| Some((known.of.get(path)?, known))) {
+            for (name, group) in &known.files {
                 if (name == ns
-                    || header.uses.contains(*name)
+                    || header.uses.contains(name)
                     || header.roots.contains(name.split('.').next().unwrap()))
-                    && expanded.insert(*name)
+                    && expanded.insert(name)
                 {
                     stack.extend(group);
                 }

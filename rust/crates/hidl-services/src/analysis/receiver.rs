@@ -27,6 +27,8 @@ enum Ty {
     /// An object without a type, by the node of its body.
     Object(NodeId),
     World(world::Member),
+    /// A namespace, or the first words of one.
+    Space(String),
 }
 
 /// Where the members of a declaration are asked for.
@@ -613,7 +615,7 @@ impl<'a> Reader<'a> {
         let node = &self.ast.nodes[id];
         match node.kind {
             kind if is_type(kind) => return Some(Ty::Name(self.name(id)?.to_owned())),
-            N::Lambda => return self.implicit(id),
+            N::Lambda => return self.implicit(id).or_else(|| self.handed(id, 0)),
             N::Function => {
                 let written = self.written_type(id).map(str::to_owned);
                 let result = written.or_else(|| {
@@ -678,7 +680,9 @@ impl<'a> Reader<'a> {
         if node.kind == N::Parameter {
             let around = self.parents[id];
             if self.ast.nodes[around].kind == N::Lambda {
-                return self.implicit(around);
+                let is_param = |&(_, kind): &(NodeId, N)| kind == N::Parameter;
+                let at = self.children(around).filter(is_param).position(|(param, _)| param == id)?;
+                return self.implicit(around).or_else(|| self.handed(around, at));
             }
             if matches!(self.name(around), Some("tick" | "fixed_tick"))
                 && self.operator(around) == "on"
@@ -711,6 +715,18 @@ impl<'a> Reader<'a> {
             Ty::World(member) => Some(member.ty),
             _ => None,
         }
+    }
+
+    /// What a function without a name is called with, by the type of the place it stands in, `func(text, int): bool`.
+    fn handed(&mut self, lambda: NodeId, at: usize) -> Option<Ty> {
+        let wanted = self.wanted(lambda)?;
+        let inside = plain(&wanted).strip_prefix("func(")?;
+        let mut depth = 1;
+        let end = inside.find(|c: char| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth == 0
+        })?;
+        Some(Ty::Value(part(&format!("({})", &inside[..end]), at)?.to_owned()))
     }
 
     /// The item of the list whose `filter` or `map` the node is an argument of.
@@ -801,6 +817,9 @@ impl<'a> Reader<'a> {
                 return Some(Ty::Value(ty.to_owned()));
             }
             return self.declared(declaration, name);
+        }
+        if queries::space(&self.app.db, self.file, name).is_some() {
+            return Some(Ty::Space(name.to_owned()));
         }
         if let Some(member) = self
             .app
@@ -1174,6 +1193,7 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
+            Ty::Space(path) => self.of_space(path, &mut out),
             Ty::Value(ty) => return self.of_type(ty),
         }
         Some(out)
@@ -1308,6 +1328,41 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// What a script finds behind a namespace: the ones below it, and what its files declare for others.
+    fn of_space(&self, path: &str, out: &mut Vec<Entry>) {
+        let Some(space) = queries::space(&self.app.db, self.file, path) else {
+            return;
+        };
+        out.extend(space.below.iter().map(|name| Entry {
+            label: (*name).to_owned(),
+            kind: CompletionKind::Module,
+            ty: None,
+            detail: None,
+            documentation: None,
+            symbol: None,
+            definition: None,
+            value: Some(Ty::Space(if path.is_empty() { (*name).to_owned() } else { format!("{path}.{name}") })),
+        }));
+        for &file in space.files {
+            let mut there = Reader::new(self.app, file, self.steps);
+            let parts: Vec<_> = there.children(there.ast.root).collect();
+            for (id, kind) in parts {
+                let names = is_type(kind) || matches!(kind, N::Function | N::Let | N::Var | N::Const);
+                let first = there.ast.tokens_in(there.ast.nodes[id].span).first();
+                let is_seen = match first.and_then(|word| there.text(Some(word.span))) {
+                    Some("private") => file == self.file,
+                    Some("internal") => space.is_own,
+                    _ => true,
+                };
+                if names && is_seen {
+                    // One long value in there leaves the steps of the others alone.
+                    there.steps = self.steps;
+                    out.extend(there.entry(id));
+                }
+            }
+        }
+    }
+
     /// The row for a declaration of the user.
     fn entry(&mut self, id: NodeId) -> Option<Entry> {
         let node = &self.ast.nodes[id];
@@ -1334,6 +1389,10 @@ impl<'a> Reader<'a> {
             N::Event => CompletionKind::Event,
             N::Const => CompletionKind::Constant,
             N::Variant => CompletionKind::EnumMember,
+            N::Shape | N::Union => CompletionKind::Struct,
+            N::Class => CompletionKind::Class,
+            N::Interface => CompletionKind::Interface,
+            N::Enum => CompletionKind::Enum,
             _ => CompletionKind::Field,
         };
         let parameters = || {
@@ -1713,6 +1772,47 @@ impl Analysis {
             }
         }
         Some((out, wanted))
+    }
+
+    /// What a namespace has where no value stands before the dot: in a type and behind `using`. `None` anywhere else.
+    pub(super) fn space_completions(
+        &self,
+        file: Source,
+        start: usize,
+    ) -> Option<Vec<(Candidate, Option<Symbol>, Option<Location>)>> {
+        let ast = &queries::parse(&self.db, file).ast;
+        let count = ast.tokens.partition_point(|t| t.span.end <= start && t.kind != K::Eof);
+        let word = |at: usize| ast.tokens[at].span.text(ast.source()).unwrap_or("");
+        let from = (0..count).rfind(|&at| matches!(word(at), ";" | "}")).map_or(0, |at| at + 1);
+        let using = from < count && word(from) == "using";
+        let (path, listed) = if using {
+            let rest: Vec<_> = (from + 1..count).map(word).collect();
+            let listed = rest.iter().position(|&word| word == "{");
+            (rest[..listed.unwrap_or(rest.len())].concat(), listed.is_some())
+        } else {
+            let mut first = count;
+            while first >= from + 2 && word(first - 1) == "." && ast.tokens[first - 2].kind == K::Word {
+                first -= 2;
+            }
+            ((first..count).map(word).collect(), false)
+        };
+        let path = path.trim_end_matches('.');
+        if path.is_empty() && !using {
+            return None;
+        }
+        queries::space(&self.db, file, path)?;
+        let reader = Reader::new(self, file, MOST_STEPS);
+        let mut found = Vec::new();
+        reader.of_space(path, &mut found);
+        let is_type = |kind| {
+            use CompletionKind as C;
+            matches!(kind, C::Struct | C::Class | C::Interface | C::Enum)
+        };
+        found.retain(|entry| match entry.kind {
+            CompletionKind::Module => !listed,
+            kind => listed || !using && is_type(kind),
+        });
+        Some(found.into_iter().map(candidate).collect())
     }
 
     /// What the library does with a value of this type. It is written `core.text.upper(name)`, so choosing it behind
