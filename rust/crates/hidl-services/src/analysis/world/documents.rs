@@ -87,6 +87,24 @@ const ENTITY: &[Key] = &[
         "`none` for an entity without a place in the world, such as one that only runs a script.",
     ),
 ];
+/// The warnings `lints` can set, as `docs/spec/v1/diagnostics.md` lists them.
+const LINTS: &[Key] = &[
+    ("P001", "", "Calculating with a value whose type isn't known."),
+    ("P002", "", "A parameter without a type, although all calls give the same one."),
+    ("P006", "", "`freeze` in a loop."),
+    ("P007", "", "A list, an object or a function is made in a loop."),
+    ("P011", "", "`f32` and `f64` in one calculation."),
+    ("P012", "", "An index of a buffer that is checked each time."),
+    ("P016", "", "A function that a built program doesn't have as machine code, and why."),
+    ("W004", "", "A line that a published game leaves out changes the game."),
+    ("W005", "", "A script puts the path of a file together, so a published game may lack that file."),
+    ("W006", "", "A printed text holds the name of a value in braces and has no `$` in front of it."),
+];
+const LEVELS: &[Key] = &[
+    ("allow", "", "Nothing is said."),
+    ("warn", "", "It is told, and the program still runs."),
+    ("deny", "", "It is an error."),
+];
 const ORIGINS: &[&str] = &[
     "center",
     "bottom",
@@ -588,6 +606,11 @@ impl<'a> Spot<'a> {
         range.map(|at| self.word(at)).collect()
     }
 
+    /// What the bracket belongs to that is around all others here.
+    fn outermost(&self) -> Vec<&'a str> {
+        self.frames.get(1).map_or_else(Vec::new, |frame| self.words(frame.header.clone()))
+    }
+
     pub fn frame(&self) -> &Frame {
         self.frames.last().expect("the file itself")
     }
@@ -705,6 +728,8 @@ enum Block<'a> {
     Purpose(&'static [Key]),
     /// `options` in one of these.
     Chosen,
+    Dependencies,
+    Lints,
     Other,
 }
 
@@ -768,9 +793,24 @@ impl<'a> Desk<'a> {
         match name {
             "run" if is_project(around.first()) => Block::Purpose(RUN),
             "build" if is_project(around.first()) => Block::Purpose(BUILD),
+            "dependencies" if is_project(around.first()) => Block::Dependencies,
+            "lints" if is_project(around.first()) => Block::Lints,
             "options" if is_project(around.get(1)) && around.first().is_some_and(is_purpose) => Block::Chosen,
             _ => Block::Other,
         }
+    }
+
+    /// The other packages of the workspace, with the version they have.
+    fn packages(&self, used: &BTreeSet<&str>) -> Vec<Offer> {
+        let analysis = self.analysis;
+        let own = queries::package_root(&analysis.db, analysis.workspace, self.path);
+        let packages = queries::packages(&analysis.db, analysis.workspace);
+        let others = packages.filter(|(folder, name, _)| *folder != own && !used.iter().any(|key| hidl_syntax::spoken(key) == *name));
+        let rows = others.map(|(folder, name, version)| {
+            let key = if name.contains(['-', ' ']) { format!("\"{name}\"") } else { name.to_owned() };
+            row(name, CompletionKind::Module, folder, "A package of this workspace.").inserts(format!("{key}: {version}"))
+        });
+        rows.collect()
     }
 
     /// The options of the project, which it has in a block of its own.
@@ -1587,6 +1627,13 @@ impl Analysis {
             },
             Block::Chosen if entry.is_empty() => desk.options(&used),
             Block::Chosen => Vec::new(),
+            Block::Dependencies if entry.is_empty() => desk.packages(&used),
+            Block::Dependencies => Vec::new(),
+            Block::Lints => match entry.as_slice() {
+                [] => LINTS.iter().filter(|(name, ..)| !used.contains(name)).map(key_row).collect(),
+                [_, ":"] => LEVELS.iter().map(|&(name, _, doc)| row(name, CompletionKind::EnumMember, "", doc)).collect(),
+                _ => Vec::new(),
+            },
             Block::Entity(name) => match entry.as_slice() {
                 [] => {
                     let mut rows = desk.inherited(name);
@@ -1616,7 +1663,8 @@ impl Analysis {
                 [key, ":"] => desk.field_values(ty, key),
                 _ => Vec::new(),
             },
-            Block::Other if manifest => return None,
+            // Functions beside the project have the names of the language in them, and nothing in its brackets has.
+            Block::Other if manifest && place.outermost().first() != Some(&"project") => return None,
             Block::Other => Vec::new(),
         };
         if quoted && entry.is_empty() {
