@@ -1094,6 +1094,7 @@ fn a_host_ends_a_task_of_its_own() {
     assert!(!vm.hold_task(kept), "it is held already");
     let Err(Trap::Suspended(_)) = vm.call(wait, &[task]) else { panic!("it doesn't wait") };
     vm.cancel_owner(5);
+    vm.finish_tick().unwrap();
     let saved = vm.checkpoint().unwrap();
     for _ in 0..2 {
         assert_eq!(vm.drain_completed_tasks(4).unwrap(), [plain]);

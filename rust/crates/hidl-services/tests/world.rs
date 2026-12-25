@@ -459,6 +459,7 @@ fn a_script_takes_a_prefab_as_a_parameter() {
         let mut app = doing("");
         let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], keep: [{keep}] }}");
         app.set_file("project.hor", project).unwrap();
+        app.set_package_roots(&[""]).unwrap();
         app.set_file("Loot.hor", "namespace A; component Loot { @asset(\"prefab\") drop: text = \"\", label: text = \"\" }").unwrap();
         let script = format!("namespace A; {head} behaviour PlayerController({takes}) for prefabs.player {{ on ready {{ {body} }} }}");
         app.set_file(SCRIPT, script).unwrap();
@@ -468,7 +469,7 @@ fn a_script_takes_a_prefab_as_a_parameter() {
     for (takes, body) in [
         ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.at);"),
         ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.at);"),
-        ("loot: Loot = Loot()", "spawn(this.loot.drop, at: me.at);"),
+        ("loot: Loot = Loot {}", "spawn(this.loot.drop, at: me.at);"),
     ] {
         assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
     }

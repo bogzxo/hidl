@@ -15,14 +15,15 @@ const PURE: &[(&str, &str)] = &[
         "exp exp2 log log2 log10 cbrt trunc pow hypot",
     ),
     ("random", "int float pick seed bits unit"),
-    ("value", "len typeof"),
+    ("value", "typeof"),
     ("format", "render"),
-    ("text", "length trim upper lower slice starts_with ends_with replace index_of int float split join"),
-    ("list", "slice concat reverse index_of sort"),
+    ("text", "trim upper lower slice starts_with ends_with replace index_of int float fixed split join"),
+    ("list", "slice concat reverse index_of sort sum"),
     ("map", "keys values with without"),
+    ("text", "pad_end pad_start"),
     ("color", "from_hex oklch to_oklch lighter darker gradient"),
     ("hidl", "parse stringify"),
-    ("", "print println"),
+    ("", "print println read_line"),
     ("log", "info warn error"),
     ("json", "parse try_parse stringify stringify_pretty encode get_path"),
     ("hor", "encode encode_pretty decode try_decode apply"),
@@ -65,7 +66,7 @@ fn the_pure_library_has_exactly_these_exports() {
         .collect();
     let exports: Vec<_> = named().collect();
     assert_eq!(exports, expected);
-    assert_eq!(exports.len(), 113);
+    assert_eq!(exports.len(), 116);
 }
 
 /// The catalogue is what editors show. It lists the rest only where it exists.

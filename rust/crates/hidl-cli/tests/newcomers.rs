@@ -144,7 +144,7 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
 const SCRIPT: &str = "namespace Coins;
 let levels = [scenes.Main];
 behaviour Coin() for prefabs.coin {
-    func on_finish() { }
+    func finish() { }
     on fixed_tick(dt) { me.at += vec2(1, 0); }
 }
 func worth(coins: int): int => coins * 2;
@@ -266,7 +266,7 @@ fn the_tests_of_a_game_run_without_the_game() {
 #[test]
 fn what_the_engine_would_never_call_is_reported() {
     let game = game("calls");
-    let with = |line: &str| SCRIPT.replace("func on_finish() { }", line);
+    let with = |line: &str| SCRIPT.replace("func finish() { }", line);
     for (line, why) in [
         (
             "func on_hitt(hit) { }",
