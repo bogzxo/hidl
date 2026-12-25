@@ -60,15 +60,7 @@ impl Body<'_, '_, '_> {
         let value = self.emit(Op::CallDyn, &[function], Type::Dynamic, s)?;
         let frame = &self.cx.res.frames[of.0 as usize];
         let (index, node) = (frame.file, frame.owner);
-        let file = &self.cx.res.files[index];
-        match annotation(
-            &mut self.cx.module,
-            self.cx.shapes,
-            &self.cx.items,
-            index,
-            file,
-            node,
-        )? {
+        match self.cx.gives_back((index, node), frame.parent)? {
             Some(ty) if ty != Type::Dynamic && ty.public() => self.emit(Op::Guard, &[value], ty, s),
             _ => {
                 self.declared_present(value, index, node);

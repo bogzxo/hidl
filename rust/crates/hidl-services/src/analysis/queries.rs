@@ -245,7 +245,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                     let mode = hidl_compiler::build::Recipe::read(module)
                         .ok()
                         .and_then(|r| hidl_compiler::TypingMode::parse(&r.typing))
-                        .unwrap_or(hidl_compiler::TypingMode::Loose);
+                        .unwrap_or_default();
                     config.typing.insert(dir.clone(), mode);
                 }
                 Err(e) => config.errors.push(manifest_error(db, files, e)),
@@ -501,7 +501,7 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
             })
             .collect::<Vec<_>>();
         let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
-        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose);
+        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::default());
     }
     let config = project(db, *ws);
     if !config.errors.is_empty() {
@@ -512,7 +512,7 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
         .typing
         .get(file_dir)
         .copied()
-        .unwrap_or(hidl_compiler::TypingMode::Loose);
+        .unwrap_or_default();
     with_packages(db, *ws, selected, |packages, paths, effects| {
         let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
         // Only this script is looked into, of the others what they declare.

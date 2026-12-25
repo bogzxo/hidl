@@ -21,6 +21,7 @@ mod variants;
 mod waiting;
 
 use super::*;
+use crate::room::with_room;
 use crate::{File, Resolution, Site, Slot};
 use hidl_syntax::{NodeId, NodeKind as N, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,6 +130,8 @@ struct Context<'r, 's> {
     present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// What the `is` of each file say about names.
     narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
+    /// See [`crate::fits::named_calls`], once somebody asked.
+    named_calls: std::cell::OnceCell<BTreeMap<(usize, NodeId), (usize, NodeId)>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -206,6 +209,7 @@ impl<'r, 's> Context<'r, 's> {
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
             narrowings: BTreeMap::new(),
+            named_calls: Default::default(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
             computed: BTreeMap::new(),
@@ -250,6 +254,18 @@ impl<'r, 's> Context<'r, 's> {
     /// Where a class is declared.
     pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
         self.class_places.get(class as usize).copied()
+    }
+
+    /// What a function says it gives back. One that replaces another and leaves it out gives back what that one does.
+    fn gives_back(&mut self, (index, function): crate::bases::Place, parent: Option<usize>) -> Result<Option<Type>> {
+        let files = &self.res.files;
+        let said = annotation(&mut self.module, self.shapes, &self.items, index, &files[index], function)?;
+        let class = parent.map(|parent| &self.res.frames[parent]).map(|frame| (frame.file, frame.owner));
+        let class = class.filter(|&(file, owner)| said.is_none() && files[file].ast.nodes[owner].kind == N::Class);
+        match class.and_then(|class| crate::bases::left_out(files, class, function)) {
+            Some((file, ty)) => written_type(&mut self.module, self.shapes, &self.items, file, &files[file], ty),
+            None => Ok(said),
+        }
     }
 
     /// The member of this name that a class declares, or the nearest one below it.
@@ -493,6 +509,9 @@ pub(crate) fn lower_with_buttons(
     let mode = crate::bytecode::effective_typing_mode(res, None);
     Ok(lower_symbols(res, shapes, buttons, mode, false, false, None)?.0)
 }
+/// The module, what a debugger asks for, and names for a reload.
+type Lowered = (Module, Option<crate::bytecode::Symbols>, crate::bytecode::Names);
+
 /// Everything lowering has to say about the scripts, where [`lower_symbols`] says the first of it. After a mistake
 /// it goes on with the next statement. What only fails because something else did is left out.
 pub(crate) fn all_errors(
@@ -500,12 +519,14 @@ pub(crate) fn all_errors(
     shapes: &crate::shapes::Analysis,
     mode: crate::types::TypingMode,
 ) -> Vec<LowerError> {
-    let mut cx = Context::new(res, shapes, &[], mode, None);
-    cx.gathered = Some(vec![]);
-    if let Err(reason) = cx.build() {
-        cx.note(reason);
-    }
-    cx.gathered.unwrap_or_default()
+    with_room(res, || {
+        let mut cx = Context::new(res, shapes, &[], mode, None);
+        cx.gathered = Some(vec![]);
+        if let Err(reason) = cx.build() {
+            cx.note(reason);
+        }
+        cx.gathered.unwrap_or_default()
+    })
 }
 pub(crate) fn lower_symbols(
     res: &Resolution<'_>,
@@ -515,14 +536,18 @@ pub(crate) fn lower_symbols(
     debug: bool,
     reload: bool,
     world: Option<&crate::gameplay::WorldSchema>,
-) -> std::result::Result<
-    (
-        Module,
-        Option<crate::bytecode::Symbols>,
-        crate::bytecode::Names,
-    ),
-    LowerError,
-> {
+) -> std::result::Result<Lowered, LowerError> {
+    with_room(res, || lower_all(res, shapes, buttons, mode, debug, reload, world))
+}
+fn lower_all(
+    res: &Resolution<'_>,
+    shapes: &crate::shapes::Analysis,
+    buttons: &[&str],
+    mode: crate::types::TypingMode,
+    debug: bool,
+    reload: bool,
+    world: Option<&crate::gameplay::WorldSchema>,
+) -> std::result::Result<Lowered, LowerError> {
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Resolution(e.site));
     }
@@ -790,22 +815,6 @@ impl Context<'_, '_> {
                 path: file.path.clone(),
                 text: file.source.into(),
             });
-            // C1 flattens long operator chains. Bound recursive lowering
-            // separately before entering any expression or nested function.
-            let mut depths = vec![];
-            for n in &ast.nodes {
-                let d = 1 + n
-                    .children
-                    .iter()
-                    .map(|&c| depths[c])
-                    .max()
-                    .unwrap_or(0usize);
-                if d > 48 {
-                    self.site.span = n.span;
-                    return Err("lowering depth limit");
-                }
-                depths.push(d);
-            }
         }
         for r in &self.res.references {
             if let Some(slot) = self.res.target(r) {
@@ -877,9 +886,7 @@ impl Context<'_, '_> {
                             _ => {}
                         }
                     }
-                    if let Some(ty) =
-                        annotation(&mut self.module, self.shapes, &self.items, frame.file, file, frame.owner)?
-                    {
+                    if let Some(ty) = self.gives_back((frame.file, frame.owner), frame.parent)? {
                         f.result = ty;
                         self.known.insert(id);
                     }

@@ -1620,8 +1620,9 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         let own = types.starting_at(byte)?;
         Some(gameplay::Own { function: own.kind == N::Function, ty: own.ty.clone() })
     };
-    let flat = worlds(false);
-    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
+    let (flat, deep) = (worlds(false), worlds(true));
+    let all = |start| flat.get(&start).or_else(|| deep.get(&start));
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &all, &shadowed, &project.declared);
     if project.declared.layers.is_some() {
         findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
         if ast.source().contains("change_scene") || ast.source().contains("spawn") {
@@ -1652,8 +1653,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     if !in_3d {
         return findings;
     }
-    let worlds = worlds(true);
-    let world = |start| worlds.get(&start).unwrap_or(&engine);
+    let world = |start| deep.get(&start).unwrap_or(&engine);
     findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
     findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
     findings
