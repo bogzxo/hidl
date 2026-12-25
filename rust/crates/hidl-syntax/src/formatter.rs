@@ -129,6 +129,8 @@ struct Layout {
     between_types: BTreeSet<usize>,
     /// The opening brackets that have their closing one on a line of its own.
     wide: BTreeSet<usize>,
+    /// The opening braces of blocks. A comma in one is part of a statement, as in `for i, x in xs`.
+    blocks: BTreeSet<usize>,
     interpolations: std::collections::BTreeMap<usize, usize>,
     /// The ends of annotations, which may have a line of their own.
     annotations: BTreeSet<usize>,
@@ -152,6 +154,12 @@ impl Layout {
                     if matches!(n.kind, N::Row | N::HeaderRow) {
                         l.split.insert(end);
                     }
+                }
+                N::Block => {
+                    l.blocks.insert(start);
+                    // Whatever word a statement starts with, it has a line of its own.
+                    let after = n.children.iter().skip(1);
+                    l.entries.extend(after.map(|id| ast.nodes[*id].span.start));
                 }
                 N::Interpolation => {
                     l.interpolations.insert(start, end);
@@ -358,6 +366,8 @@ fn comma_after(ast: &Ast, end: usize) -> Option<usize> {
 /// A bracket that is open.
 struct Bracket {
     brace: bool,
+    /// Whether it holds statements.
+    block: bool,
     wide: bool,
     /// The indentation outside.
     outside: usize,
@@ -406,6 +416,7 @@ impl Writer {
             && prev.is_some_and(|x| !x.kind.is_trivia() || breaks > 0 || gap.contains(','));
         let wide = self.open.last().is_some_and(|b| b.wide);
         let brace = self.open.last().is_some_and(|b| b.brace);
+        let block = self.open.last().is_some_and(|b| b.block);
         let listed = !wide && !self.open.is_empty();
         // A line that ended in the middle of an expression does so again.
         let within = breaks > 0
@@ -416,7 +427,7 @@ impl Writer {
             && match p {
                 ";" => false,
                 "," => listed,
-                "}" => goes_on(word) && !matches!(word, "+" | "-"),
+                "}" => goes_on(word) && !matches!(word, "+" | "-") || word == ":" && l.ternary.contains(&start),
                 "?" if l.tight_left.contains(&(prev_end - 1)) => goes_on(word),
                 _ if line_comment => goes_on(word) && !matches!(word, "+" | "-"),
                 _ => {
@@ -445,7 +456,7 @@ impl Writer {
                 || p == ";" && (!closing || wide)
                 || within
                 || wide && opened != closing
-                || wide && p == "," && (brace && !l.between_types.contains(&prev_end) || breaks > 0)
+                || wide && p == "," && !block && (brace && !l.between_types.contains(&prev_end) || breaks > 0)
                 || (p == "}"
                     && !matches!(
                         word,
@@ -492,6 +503,7 @@ impl Writer {
             let wide = l.wide.contains(&start);
             self.open.push(Bracket {
                 brace: word == "{",
+                block: l.blocks.contains(&start),
                 wide,
                 outside: self.indent,
                 line: self.line,
