@@ -113,7 +113,7 @@ impl Scanner<'_> {
     }
     fn open(&mut self, mode: Mode, start: usize) {
         if self.line.stack.len() >= 65_536 {
-            self.error("L003", start, "String nesting limit exceeded", None);
+            self.error("L003", start, "Too many texts are in each other here. Give a part of it a name, as in `let part = …;`", None);
         } else {
             self.line.stack.push(Frame {
                 mode,
@@ -131,7 +131,7 @@ impl Scanner<'_> {
                 digit = true;
             } else if b == b'_' {
                 if !digit {
-                    issue.get_or_insert((self.pos, "Misplaced numeric separator"));
+                    issue.get_or_insert((self.pos, "A `_` in a number stands between two digits, as in 1_000"));
                 }
                 digit = false;
             } else {
@@ -140,9 +140,9 @@ impl Scanner<'_> {
             self.pos += 1;
         }
         if self.pos == begin {
-            Some((begin, "Missing digits"))
+            Some((begin, "This number has no digits, as in 0xff or 2e6"))
         } else if !digit {
-            issue.or(Some((self.pos - 1, "Trailing numeric separator")))
+            issue.or(Some((self.pos - 1, "A `_` in a number stands between two digits, as in 1_000")))
         } else {
             issue
         }
@@ -159,7 +159,7 @@ impl Scanner<'_> {
             if self.peek() == b'x' {
                 self.pos += 1;
                 if self.src.as_bytes()[start] == b'0' {
-                    issue = Some((start, "Size width cannot start with zero"));
+                    issue = Some((start, "The width of a size doesn't begin with 0, as in 320x240"));
                 }
                 issue = issue.or(self.digits(false));
                 kind = K::Size;
@@ -184,7 +184,7 @@ impl Scanner<'_> {
                                     .checked_mul(10)
                                     .and_then(|n| n.checked_add(u32::from(b - b'0')))
                                 else {
-                                    issue = Some((start + i, "Version component exceeds u32"));
+                                    issue = Some((start + i, "This part of the version is too large"));
                                     break;
                                 };
                                 component = next;
@@ -212,7 +212,7 @@ impl Scanner<'_> {
             }
         }
         while self.peek().is_ascii_alphanumeric() || self.peek() == b'_' {
-            issue.get_or_insert((self.pos, "Invalid numeric suffix"));
+            issue.get_or_insert((self.pos, "This belongs to no number. The units are px, pt, em, %, deg, ms, s and fr"));
             self.pos += 1;
         }
         if let Some((at, message)) = issue {
@@ -250,7 +250,7 @@ impl Scanner<'_> {
             matches!(ch, b'"' | b'\\' | b'n' | b'r' | b't' | b'0')
         };
         if !good {
-            self.error("L003", start, "Invalid string escape", Some(opener));
+            self.error("L003", start, "There is no such `\\` in a text. A `\\` itself is written twice", Some(opener));
         }
     }
     fn quoted(&mut self, start: usize) {
@@ -270,7 +270,7 @@ impl Scanner<'_> {
         }
         self.line
             .errors
-            .push(Diagnostic::new("L003", opener, "Unterminated string"));
+            .push(Diagnostic::new("L003", opener, OPEN_TEXT));
     }
     fn text(&mut self, start: usize, opener: Span) -> K {
         while self.pos < self.bytes.len() {
@@ -295,7 +295,7 @@ impl Scanner<'_> {
                     self.line.errors.push(Diagnostic::new(
                         "L003",
                         opener,
-                        "Unterminated interpolation",
+                        OPEN_VALUE,
                     ));
                     self.line.stack.pop();
                     self.pos = self.bytes.len();
@@ -304,7 +304,7 @@ impl Scanner<'_> {
                 b'}' => {
                     let p = self.pos;
                     self.pos += 1;
-                    self.error("L003", p, "Unmatched interpolation brace", Some(opener));
+                    self.error("L003", p, "This `}` closes nothing. In a text with `$` a brace itself is written twice", Some(opener));
                 }
                 _ => self.pos += 1,
             }
@@ -425,7 +425,7 @@ impl Scanner<'_> {
                     self.advance();
                     let message = match self.src.as_bytes()[start] {
                         b'#' => "A comment starts with '//'",
-                        _ => "Invalid source character",
+                        _ => "No script has this sign",
                     };
                     self.error("L001", start, message, None);
                     K::Invalid
@@ -691,6 +691,9 @@ impl Frame {
     }
 }
 
+const OPEN_TEXT: &str = "This text has no end. It needs a `\"` in the same line";
+const OPEN_VALUE: &str = "The `{` of this value in the text is never closed";
+
 fn finish(
     mut tokens: Vec<Tok>,
     mut errors: Vec<Diagnostic>,
@@ -699,9 +702,9 @@ fn finish(
 ) -> Scanned {
     if let Some(frame) = stack.last() {
         let message = if frame.mode == Mode::Comment {
-            "Unterminated block comment"
+            "This comment has no end. `*/` closes it"
         } else {
-            "Unterminated interpolation"
+            OPEN_VALUE
         };
         errors.push(Diagnostic::new("L003", frame.opener, message));
     }
@@ -730,10 +733,7 @@ impl From<Scanned> for Lexed {
 pub(crate) fn over_lines(src: &str, tokens: &[Tok], errors: &[Diagnostic]) -> Option<Scanned> {
     let open = |d: &&Diagnostic| {
         d.code == "L003"
-            && matches!(
-                &*d.message,
-                "Unterminated string" | "Unterminated interpolation"
-            )
+            && matches!(&*d.message, OPEN_TEXT | OPEN_VALUE)
     };
     let mut left = errors.iter().filter(open);
     let first = left.next()?.span.start;

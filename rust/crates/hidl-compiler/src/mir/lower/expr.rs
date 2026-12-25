@@ -314,7 +314,11 @@ impl Body<'_, '_, '_> {
             && !matches!(l, Type::Dynamic | Type::Null)
             && !matches!(r, Type::Dynamic | Type::Null)
         {
-            let ty = Unit::result(bin, l, r).ok_or("incompatible units")?;
+            let wrong = match bin {
+                Binary::Mul | Binary::Div | Binary::Rem => "invalid unit product",
+                _ => "incompatible units",
+            };
+            let ty = Unit::result(bin, l, r).ok_or(wrong)?;
             return self.emit(Op::Binary(bin), &[a, b], ty, s);
         }
         if matches!(bin, Binary::Eq | Binary::Ne)

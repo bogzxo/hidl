@@ -385,16 +385,17 @@ fn emit_p002(
             file: file_idx,
             span: p_node.span,
         };
+        let has = if ty_child.is_some() { "takes any type" } else { "has no type" };
         let mut diag = Diagnostic::with_severity(
             site.warning(
                 "P002",
-                format!("Parameter `{p_name}` is dynamic, but every call site passes `{ty_name}`"),
+                format!("`{p_name}` {has}, although every call gives it {ty_name}"),
             ),
             severity,
         )
-        .with_cost("unnecessary boxing at call boundary")
+        .with_cost("its type is looked up again wherever it is used")
         .with_help(format!(
-            "Annotate `{p_name}: {ty_name}` so the compiler can specialize and unbox it."
+            "Write `{p_name}: {ty_name}`."
         ));
         if is_hot {
             diag = diag.mark_hot();
@@ -406,7 +407,7 @@ fn emit_p002(
                 span: nodes[ty_id].span,
             };
             diag = diag.with_fix(Fix {
-                title: format!("Change parameter type to `{ty_name}`"),
+                title: format!("Change the type to `{ty_name}`"),
                 edits: vec![(edit_site, ty_name.to_owned())],
                 applicability: Applicability::MachineApplicable,
             });
@@ -419,7 +420,7 @@ fn emit_p002(
                 },
             };
             diag = diag.with_fix(Fix {
-                title: format!("Annotate `{p_name}` as `{ty_name}`"),
+                title: format!("Write `{p_name}: {ty_name}`"),
                 edits: vec![(insert_site, format!(": {ty_name}"))],
                 applicability: Applicability::MachineApplicable,
             });
@@ -469,12 +470,12 @@ fn emit_hot_fn_diags(
                     out.push(
                         site.warning(
                             "P012",
-                            "Buffer bounds check inside hot loop could not be eliminated",
+                            "Each round of this loop checks that the index is inside of the buffer",
                         )
                         .mark_hot()
-                        .with_cost("per-iteration bounds check on hot buffer loop")
+                        .with_cost("a check in every round")
                         .with_help(
-                            "Rewrite the loop as `for i in 0..buf.length` so bounds-check elimination can prove index safety.",
+                            "Write the loop as `for i in 0..buf.length`, then the index is known to be inside.",
                         ),
                     );
                 }
@@ -487,12 +488,12 @@ fn emit_hot_fn_diags(
                     out.push(
                         site.warning(
                             "P006",
-                            "Implicit or explicit `freeze` inside a hot loop runs every iteration",
+                            "Each round of this loop freezes the value again",
                         )
                         .mark_hot()
-                        .with_cost("deep-copies and freezes graph every loop iteration")
+                        .with_cost("a copy of everything in it in every round")
                         .with_help(
-                            "Hoist `freeze(...)` above the loop so the snapshot is created once.",
+                            "Call `freeze` once above the loop.",
                         ),
                     );
                 }
@@ -510,15 +511,14 @@ fn emit_hot_fn_diags(
                     let kind = match inst.op {
                         Op::List | Op::ListNew => "list",
                         Op::Map => "map",
-                        Op::Record(_) | Op::PartialRecord(_, _) => "record",
-                        Op::Closure(_) => "closure",
-                        _ => "heap object",
+                        Op::Closure(_) => "function",
+                        _ => "struct",
                     };
                     out.push(
-                        site.warning("P007", format!("Heap {kind} allocation inside a hot loop"))
+                        site.warning("P007", format!("Each round of this loop makes a new {kind}"))
                             .mark_hot()
-                            .with_cost("heap allocation every loop iteration")
-                            .with_help("Hoist or reuse this allocation outside the loop."),
+                            .with_cost("memory for another one in every round")
+                            .with_help("Make it once above the loop, if all rounds can use the same one."),
                     );
                 }
                 continue;
@@ -542,12 +542,12 @@ fn emit_hot_fn_diags(
                     let mut diag = site
                         .warning(
                             "P011",
-                            "Mixed `f32` and `f64` arithmetic widens on a hot path",
+                            "An `f32` and a `float` stand in one calculation",
                         )
                         .mark_hot()
-                        .with_cost("implicit f32-to-f64 conversion every operation")
+                        .with_cost("a conversion every time")
                         .with_help(
-                            "Use consistent `f32` or `f64` operands to avoid widening conversions.",
+                            "Give both sides the same type.",
                         );
                     if let Def::Inst(other_inst_id) = f.values[other_arg].def
                         && matches!(f.insts[other_inst_id].op, Op::F64(_))
@@ -555,7 +555,7 @@ fn emit_hot_fn_diags(
                         let lit_span = f.insts[other_inst_id].span;
                         if let Some(lit_text) = lit_span.text(file.source) {
                             diag = diag.with_fix(Fix {
-                                title: format!("Narrow literal `{lit_text}` to `f32`"),
+                                title: format!("Make `{lit_text}` an `f32`"),
                                 edits: vec![(
                                     Site {
                                         file: file_idx,
@@ -588,12 +588,12 @@ fn emit_hot_fn_diags(
                     out.push(
                         site.warning(
                             "P001",
-                            "Operation on hot path remains `dynamic` after type inference",
+                            "The type of a value here isn't known, and this runs often",
                         )
                         .with_severity(severity)
                         .mark_hot()
-                        .with_cost("boxed dynamic dispatch instead of unboxed arithmetic")
-                        .with_help("Add concrete type annotations to operands so this operation stays unboxed."),
+                        .with_cost("the types are looked up every time")
+                        .with_help("Write the types of what stands in it, as in `let n: int = …`."),
                     );
                 }
             }

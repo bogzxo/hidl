@@ -152,7 +152,7 @@ impl Parser<'_> {
             // matching each occupy the entire relation production.
             if power == 6 {
                 if relation {
-                    self.error("P003", "Parenthesize nested relations");
+                    self.error("P003", "Two comparisons in a row need brackets, as in '(a in b) == c'");
                 }
                 relation = true;
             }
@@ -203,7 +203,7 @@ impl Parser<'_> {
                 ".." => {
                     if range {
                         self.errors
-                            .push(Diagnostic::new("P003", op, "Range is not associative"));
+                            .push(Diagnostic::new("P003", op, "A range has one start and one end, as in '0..10'"));
                     }
                     range = true;
                     self.last_from_habit();

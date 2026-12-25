@@ -1208,3 +1208,29 @@ fn what_is_private_stays_in_its_class() {
         assert!(refused(body).is_empty(), "{body} {:?}", refused(body));
     }
 }
+
+/// What is wrong stands there in a sentence, and none of them is about the inside of the compiler.
+#[test]
+fn a_mistake_is_told_in_a_sentence() {
+    for (line, says) in [
+        ("let x = 5px + 3s;", "Only units of the same kind go together, as in `5px + 3px`, and a plain number has none: 5px + 3s"),
+        ("let x = 1s + 1;", "Only units of the same kind go together"),
+        ("let x = 10deg * 2deg;", "Something with a unit is multiplied and divided by a plain number"),
+        ("let x = 2s / 1px;", "or divided by another one of its kind: 2s / 1px"),
+        ("let x: motion = \"9Z\";", "'Z' doesn't belong in a motion."),
+        ("let x = Buffer<int>();", "A `Buffer` is made with its length, as in `Buffer<f32>(100)`"),
+        ("let x = Buffer<text>(3);", "A `Buffer` holds only `u8`, `int`, `f32` or `float`."),
+        ("let x = ivec2(1);", "`ivec2` takes two whole numbers: ivec2(1)"),
+        ("let x = vec2(1, 2, 3);", "`vec2` takes two numbers: vec2(1, 2, 3)"),
+        ("let f = (x: int) => { }; let y = f(1);", "This gives nothing that a name could hold: f(1)"),
+        ("break;", "'break' only stands in a loop"),
+        ("let x = 0x;", "This number has no digits"),
+        ("let x = 5foo;", "This belongs to no number. The units are px, pt, em, %, deg, ms, s and fr"),
+    ] {
+        let found = errors(&format!("func f() {{ {line} }}"));
+        assert!(found.iter().any(|(_, message)| message.contains(says)), "{line} {found:?}");
+    }
+    let strict = errors_in("func f(n) { println(n); }", TypingMode::Strict);
+    let says = "'n' has no type, so nothing checks what it is given. Write one, as in `n: int`.";
+    assert!(strict.iter().any(|(_, message)| message.contains(says)), "{strict:?}");
+}

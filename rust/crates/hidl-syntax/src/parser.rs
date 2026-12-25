@@ -549,19 +549,19 @@ impl<'a> Parser<'a> {
                     self.errors.push(Diagnostic::new(
                         "P004",
                         self.tokens[pos].span(),
-                        "Duplicate top-level construct",
+                        "A file has only one of these",
                     ));
                 }
             }
             self.progress(pos);
         }
         if self.layout && roots == 0 {
-            self.error("P004", "Layout requires a root component");
+            self.error("P004", "A layout has one component that holds all others");
         }
     }
     fn block(&mut self, items: bool, tail: bool) {
         if !self.at("{") {
-            self.error("P003", "Expected block");
+            self.error("P003", "Expected '{'");
             return;
         }
         let m = self.mark();
@@ -601,7 +601,7 @@ impl<'a> Parser<'a> {
         }
         let kind = match self.word() {
             "namespace" | "using" | "import" if items => {
-                self.error("P004", "Misplaced or duplicate file header");
+                self.error("P004", "This stands once and at the top of the file, first 'namespace' and then 'using'");
                 self.bump();
                 while !self.boundary() {
                     self.bump();
@@ -616,10 +616,10 @@ impl<'a> Parser<'a> {
             "return" | "break" | "continue" => {
                 let kw = self.word();
                 if kw == "return" && self.functions == 0 {
-                    self.error("P005", "Return outside function");
+                    self.error("P005", "'return' only stands in a function");
                 }
                 if kw != "return" && self.loops == 0 {
-                    self.error("P005", "Loop control outside loop");
+                    self.error("P005", format!("'{kw}' only stands in a loop"));
                 }
                 self.bump();
                 if kw == "return" && !self.at(";") {
@@ -698,7 +698,7 @@ impl<'a> Parser<'a> {
                         self.errors.push(Diagnostic::new(
                             "P005",
                             lhs.span(),
-                            "Invalid assignment target",
+                            "This can't be set. A variable, a member and an item can",
                         ));
                     }
                     let op = self.bump();

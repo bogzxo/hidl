@@ -180,7 +180,7 @@ fn what_it_can_be() {
     refuses(
         "let n = A.n; class A { public: static let n = 1; }",
         "n",
-        "R004 Read of 'A.n' before initialization",
+        "R004 'A.n' has no value yet here",
     );
     refuses(
         "class A { public: static var n: int = 1; } thread func f(): int => A.n;",

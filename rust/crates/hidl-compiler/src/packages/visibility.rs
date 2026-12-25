@@ -148,7 +148,7 @@ pub(super) fn register(
                     {
                         continue;
                     }
-                    let mut e = site.error("R003", format!("Duplicate member '{name}'"));
+                    let mut e = site.error("R003", format!("'{name}' is there twice"));
                     e.related.push(prev.site);
                     out.errors.push(e);
                 } else {

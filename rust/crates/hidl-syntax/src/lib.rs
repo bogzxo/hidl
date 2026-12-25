@@ -484,7 +484,7 @@ pub fn parse_bytes(src: &[u8], opts: ParseOptions) -> ParseResult {
             result.errors.push(Diagnostic::new(
                 "L001",
                 Span::new(start, end),
-                "Invalid UTF-8 sequence",
+                "These bytes are no text. A script is saved as UTF-8",
             ));
             result
         }

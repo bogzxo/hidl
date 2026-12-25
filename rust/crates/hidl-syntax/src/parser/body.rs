@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 self.errors.push(Diagnostic::new(
                     "P004",
                     span,
-                    "Duplicate sibling entity or component name",
+                    "Something in the same place has this name already",
                 ));
             }
         }

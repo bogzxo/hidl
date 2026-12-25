@@ -165,6 +165,11 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     (message, suggestion)
 }
 
+/// What is said about a name that has no value yet where it is read.
+pub(crate) fn too_early(name: &str) -> String {
+    format!("'{name}' has no value yet here. What stands above it runs first")
+}
+
 /// What is said to somebody who isn't in `class` about something it keeps for itself.
 pub(crate) fn private(name: &str, class: &str) -> String {
     format!("'{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")

@@ -171,7 +171,7 @@ pub fn check_with_mode(
                                 .error(
                                     "T014",
                                     format!(
-                                        "Parameter '{name}' is implicitly dynamic in {mode:?} mode"
+                                        "'{name}' has no type, so nothing checks what it is given. Write one, as in `{name}: int`."
                                     ),
                                 )
                                 .with_severity(diag_severity),
@@ -186,7 +186,7 @@ pub fn check_with_mode(
                             severity: TypeSeverity::Error,
                             diagnostic: site.error(
                                 "T015",
-                                "Object literal requires a target struct annotation in strict mode",
+                                "Nobody knows which struct this is. Write its name in front of the `{`.",
                             ),
                         });
                     }
@@ -429,9 +429,9 @@ pub fn explained(
         _ => "T010",
     };
     let message = match code {
-        "T004" => format!(
-            "Incompatible dimensions in '{text}'. Use compatible units or an explicit conversion with layout context or a frame rate."
-        ),
+        "T005" if reason == "motion requires constant text" => {
+            format!("A motion is checked before the program runs, so it stands here as a text, such as \"236P\": {line}")
+        }
         "T005" => {
             let buttons = if buttons.is_empty() {
                 &["P", "K"]
@@ -444,8 +444,8 @@ pub fn explained(
                 .and_then(|t| invalid_motion(t, buttons))
                 .unwrap_or(text);
             format!(
-                "Invalid segment '{bad}'. Expected constant text with directions 1-9 followed by distinct buttons from {}.",
-                buttons.join(", ")
+                "'{bad}' doesn't belong in a motion. It has the directions 1 to 9 first and then buttons, each of them once. There are {}.",
+                crate::bases::listed(&buttons.iter().copied().collect())
             )
         }
         _ => match said(reason, text) {
@@ -486,6 +486,14 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
         "fraction cannot initialize int" => ("An int has no fraction", true),
         "unsupported arithmetic types" if text.contains('"') => (
             "A text is only added to a text. $\"{value}\" makes one of any value",
+            true,
+        ),
+        "incompatible units" => (
+            "Only units of the same kind go together, as in `5px + 3px`, and a plain number has none",
+            true,
+        ),
+        "invalid unit product" => (
+            "Something with a unit is multiplied and divided by a plain number, or divided by another one of its kind",
             true,
         ),
         "arithmetic with a list" => (
@@ -563,7 +571,59 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
         "unsupported expression" => ("This can't stand here", true),
         "unknown overlay key" => ("The struct has no such field", true),
         "duplicate overlay key" => ("A field stands here twice", true),
-        "layer requires compatible records" | "layer requires at least two records" => (
+        "unsupported overlay property" | "qualified field" => (
+            "Behind `with` stand fields of the struct itself, as in `with { place: 3 }`",
+            true,
+        ),
+        "binding requires a value" => ("This gives nothing that a name could hold", true),
+        "unsupported destructuring pattern" => (
+            "Several names at once stand in brackets, as in `let (a, b) = pair`",
+            true,
+        ),
+        "nonlocal assignment target" => ("This can't be set. A variable, a member and an item can", true),
+        "Buffer<T>(len) requires a length" | "missing buffer length" => (
+            "A `Buffer` is made with its length, as in `Buffer<f32>(100)`",
+            true,
+        ),
+        "unsupported Buffer element type" => (
+            "A `Buffer` holds only `u8`, `int`, `f32` or `float`. For everything else there is a `list`",
+            true,
+        ),
+        "ivec2 requires two lanes" => ("`ivec2` takes two whole numbers", true),
+        "vec2 takes two numbers" => ("`vec2` takes two numbers", true),
+        "vec3 takes three numbers" => ("`vec3` takes three numbers", true),
+        "vec4 takes four numbers" => ("`vec4` takes four numbers", true),
+        "expected a numeric lane" => (
+            "A vector is made of numbers in their order, without names",
+            true,
+        ),
+        "cyclic or deeply nested struct default" => (
+            "The default values of this struct need themselves, or go more than 8 deep",
+            true,
+        ),
+        "struct nesting limit" => ("Structs stand more than 16 deep in each other here", true),
+        "struct expansion limit" => (
+            "The structs in this project have too many fields together, more than 65536",
+            false,
+        ),
+        "uninitialized receiver field" => (
+            "This field has no value yet. The fields of a struct get theirs from top to bottom",
+            true,
+        ),
+        "plural requires a count and at least one form" | "missing plural count" => (
+            "`plural` takes a number and the word for one, and then the one for several",
+            true,
+        ),
+        "par map requires (list, func)" => (
+            "`par map` takes a list and a function, as in `par map(xs, x => x * 2)`",
+            true,
+        ),
+        "object property required" => ("Between these braces stand names with values, as in `{ hp: 3 }`", true),
+        "unsupported statement or declaration" => ("This can't stand in a function", true),
+        "destructuring or annotations" => ("An annotation has nothing to say about a variable in a function", true),
+        "layer requires compatible records"
+        | "layer requires at least two records"
+        | "expected a record argument" => (
             "`layer` puts two or more structs of one type over each other",
             true,
         ),

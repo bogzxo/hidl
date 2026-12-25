@@ -612,7 +612,7 @@ impl Walk<'_, '_> {
                         .get(slot.frame)
                         .is_some_and(|&len| slot.index < len))
             {
-                let mut err = site.error("R004", format!("Read of '{name}' before initialization"));
+                let mut err = site.error("R004", crate::names::too_early(name));
                 if let Some(import) = self.imports.iter().find(|e| {
                     e.site.file == self.index && e.selections.iter().any(|(_, s)| *s == slot)
                 }) {
@@ -624,7 +624,7 @@ impl Walk<'_, '_> {
             }
             self.access(slot)
         } else if let Some(Found::Ambiguous(slots)) = found {
-            let mut error = site.error("R001", format!("Ambiguous name '{name}'"));
+            let mut error = site.error("R001", format!("'{name}' means several things here. Write what it belongs to in front of it"));
             let place = |s: &Slot| self.frames[s.frame].slots[s.index].site;
             error.related = slots.iter().map(place).collect();
             self.errors.push(error);
@@ -840,7 +840,7 @@ impl Walk<'_, '_> {
             let access = Access::Global(found);
             if self.current == self.index && self.pending.contains(&found) && self.package.is_none() {
                 let binding = &self.frames[found.frame].slots[found.index];
-                let mut error = site.error("R004", format!("Read of '{}' before initialization", binding.name));
+                let mut error = site.error("R004", crate::names::too_early(&binding.name));
                 error.related.push(binding.site);
                 self.errors.push(error);
             }
