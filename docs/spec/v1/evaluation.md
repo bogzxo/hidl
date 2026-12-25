@@ -45,6 +45,9 @@ same mistake at the same place.
   is the one, and the others are not worked out. An arm with several cases,
   `0, 1 => "few"`, fits if one of them does. Those of a union can't name what
   they hold then, only `circle(_), box(_, _) => …` (P004).
+  Where a type is wanted that can't be `null`, every arm has to give a value of
+  it (T010), and there has to be an arm for each value that can come (T006). Only
+  a `null` that is left out is first noticed while the script runs.
 
 ```hor run
 func less(a: int, b: int): int => a - b;

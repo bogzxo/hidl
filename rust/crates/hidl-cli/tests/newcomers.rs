@@ -286,6 +286,12 @@ fn what_the_engine_would_never_call_is_reported() {
             "func go() { let one = spawn(prefabs.coin, at: me.at); one.at = me.at; }",
             "`spawn` gives nothing back",
         ),
+        (
+            "func go() { println(time.instant_ns()); }",
+            "A game has no `time.instant_ns`, only programs and tests have it. `await 2s` waits",
+        ),
+        ("func go() { println(core.fs.exists(\"a\")); }", "A game has no `fs.exists`"),
+        ("func go() { println(crypto.random_int(1, 6)); }", "`random.int(1, 6)`"),
     ] {
         game.put("scripts/Coin.hor", &with(line));
         game.refuses(&["check"], why);
@@ -293,8 +299,10 @@ fn what_the_engine_would_never_call_is_reported() {
     // One that the script calls itself has a name of its own.
     game.put(
         "scripts/Coin.hor",
-        &with("func on_hitt() { }\n    func go() { on_hitt(); }"),
+        &with("func on_hitt() { }\n    func go() { on_hitt(); println(json.stringify([1])); }"),
     );
+    // Tests run without the engine and have the whole library.
+    game.put("scripts/Tests.hor", "namespace Coins;\nfunc test_clock(): bool => time.now_ms() > 0;\n");
     let (well, said) = hidl(&game.0, &["check"]);
     assert!(well, "{said}");
 }

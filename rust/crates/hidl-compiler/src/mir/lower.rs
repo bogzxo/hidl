@@ -23,7 +23,7 @@ mod waiting;
 use super::*;
 use crate::room::with_room;
 use crate::{File, Resolution, Site, Slot};
-use hidl_syntax::{NodeId, NodeKind as N, TokenKind as K};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +143,10 @@ struct Context<'r, 's> {
     broken: BTreeSet<Slot>,
     /// The functions without a declared result that have a mistake.
     unclear: BTreeSet<FnId>,
+    /// Functions that plainly give nothing, though it isn't written down, so that they can call themselves and each other.
+    silent: BTreeSet<FnId>,
+    /// What nobody asks for a value: a `match` that stands as a statement, and what its arms do.
+    unasked: BTreeSet<(usize, NodeId)>,
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -216,6 +220,8 @@ impl<'r, 's> Context<'r, 's> {
             gathered: None,
             broken: BTreeSet::new(),
             unclear: BTreeSet::new(),
+            silent: BTreeSet::new(),
+            unasked: BTreeSet::new(),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes
@@ -647,6 +653,92 @@ fn annotation(
     written.map_or(Ok(None), |&ty| written_type(module, shapes, items, index, file, ty))
 }
 
+/// Whether a function plainly gives nothing: no `return` has a value, and what stands at the end is no value either.
+fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
+    fn returns(ast: &Ast, id: NodeId) -> bool {
+        let node = &ast.nodes[id];
+        match node.kind {
+            N::Function | N::Lambda | N::Class => false,
+            N::Return => !node.children.is_empty(),
+            _ => node.children.iter().any(|&child| returns(ast, child)),
+        }
+    }
+    let node = &ast.nodes[function];
+    let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Block);
+    let thread = node.operator.and_then(|word| word.text(ast.source())) == Some("thread");
+    !thread && body.is_some_and(|&body| is_silent(ast, body) && !returns(ast, body))
+}
+/// Whether nothing comes out of this by its form alone. What a call gives isn't known here.
+fn is_silent(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let c = &node.children;
+    match node.kind {
+        N::Block => c.last().is_none_or(|&last| is_silent(ast, last)),
+        N::Tail | N::Group => is_silent(ast, c[0]),
+        N::Switch => c[1..].iter().all(|&arm| ast.arm(arm).is_some_and(|arm| is_silent(ast, arm.result))),
+        N::If => c[1..].iter().all(|&way| is_silent(ast, way)),
+        N::Statement | N::Assignment | N::While | N::For | N::Let | N::Var | N::Const => true,
+        N::Return | N::Break | N::Continue => true,
+        _ => false,
+    }
+}
+/// Whether this is a `match` in which every arm is a call or gives nothing, so that it may be there for what it does.
+fn only_does(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let does = |&arm: &NodeId| {
+        ast.arm(arm).is_some_and(|arm| {
+            is_silent(ast, arm.result) || ast.nodes[arm.result].kind == N::Call || only_does(ast, arm.result)
+        })
+    };
+    node.kind == N::Switch && node.children[1..].iter().all(does)
+}
+/// Whether no way through this gets to its end.
+pub(crate) fn leaves(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let c = &node.children;
+    let is = |id: NodeId, word: &str| ast.nodes[id].span.text(ast.source()).map(str::trim) == Some(word);
+    match node.kind {
+        N::Return | N::Break | N::Continue => true,
+        N::Block => c.iter().any(|&child| leaves(ast, child)),
+        N::While => c.len() == 2 && is(c[0], "true") && !breaks(ast, c[1]),
+        N::Statement | N::Tail | N::Group => c.last().is_some_and(|&last| leaves(ast, last)),
+        N::If => c.len() == 3 && leaves(ast, c[1]) && leaves(ast, c[2]),
+        N::Switch => {
+            let body = |&arm: &NodeId| ast.nodes[arm].children.last().copied();
+            // The last arm is `_ => …` without a condition.
+            let takes_all = c.last().is_some_and(|&arm| match ast.nodes[arm].children[..] {
+                [pattern, _] => is(pattern, "_"),
+                _ => false,
+            });
+            takes_all && c[1..].iter().all(|arm| body(arm).is_some_and(|body| leaves(ast, body)))
+        }
+        _ => false,
+    }
+}
+/// Whether this is an `if … else …` whose blocks end with a value.
+pub(crate) fn gives(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let &[_, yes, no] = node.children.as_slice() else {
+        return false;
+    };
+    let value = |id: NodeId| {
+        let node = &ast.nodes[id];
+        let last = node.children.last().filter(|_| node.kind == N::Block);
+        last.is_some_and(|&last| ast.nodes[last].kind == N::Tail || gives(ast, last))
+    };
+    let way = |id| gives(ast, id) || value(id) || leaves(ast, id);
+    node.kind == N::If && way(yes) && way(no) && !leaves(ast, id)
+}
+/// Whether there is a `break` in the body of a loop that ends this one.
+fn breaks(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    match node.kind {
+        N::Break => true,
+        N::While | N::For | N::Function | N::Lambda | N::Class => false,
+        _ => node.children.iter().any(|&child| breaks(ast, child)),
+    }
+}
+
 /// The type that a node of the kind `Type` says.
 fn written_type(
     module: &mut Module,
@@ -889,6 +981,10 @@ impl Context<'_, '_> {
                     if let Some(ty) = self.gives_back((frame.file, frame.owner), frame.parent)? {
                         f.result = ty;
                         self.known.insert(id);
+                    } else if node.kind == N::Function && ast.is_top(frame.owner) && gives_nothing(ast, frame.owner) {
+                        f.result = Type::Unit;
+                        self.known.insert(id);
+                        self.silent.insert(id);
                     }
                 }
                 N::Class => {
@@ -1134,6 +1230,7 @@ impl Context<'_, '_> {
         if body.failed {
             return Ok(true);
         }
+        let tail = tail.filter(|_| !body.cx.silent.contains(&id));
         if body.current.is_some() {
             let mut exit = node.span;
             if body.cx.symbols.is_some()
@@ -1485,6 +1582,10 @@ impl Body<'_, '_, '_> {
                 let value = self.arrived(value);
                 tail = self.go_on(value, id, around)?.flatten();
             } else if node.kind == N::Tail {
+                let ast = &self.file.ast;
+                if !result_context || self.result.is_none_or(|ty| ty == Type::Unit) && only_does(ast, node.children[0]) {
+                    self.unasked(node.children[0]);
+                }
                 let value = match result_context {
                     true => self.given_back(node.children[0]),
                     false => self.expr(node.children[0], None),
@@ -1509,52 +1610,32 @@ impl Body<'_, '_, '_> {
             value => value.map(Some),
         }
     }
-    /// Whether no way through this node gets to its end.
-    fn leaves(&self, id: NodeId) -> bool {
-        let node = &self.file.ast.nodes[id];
-        let c = &node.children;
-        match node.kind {
-            N::Return | N::Break | N::Continue => true,
-            N::Block => c.iter().any(|&child| self.leaves(child)),
-            N::Statement | N::Tail | N::Group => {
-                c.last().is_some_and(|&last| self.leaves(last))
-            }
-            N::If => c.len() == 3 && self.leaves(c[1]) && self.leaves(c[2]),
-            N::Switch => {
-                let body = |&arm: &NodeId| self.file.ast.nodes[arm].children.last().copied();
-                self.takes_all(c.last().copied())
-                    && c[1..].iter().all(|arm| body(arm).is_some_and(|body| self.leaves(body)))
-            }
-            _ => false,
-        }
-    }
-    /// Whether this is an `if … else …` whose blocks end with a value. At the end
-    /// of a function it is what the function gives back.
+    /// Whether this is what the function gives back, an `if … else …` at its end whose blocks end with a value.
     fn gives(&self, id: NodeId) -> bool {
-        let node = &self.file.ast.nodes[id];
-        let &[_, yes, no] = node.children.as_slice() else {
-            return false;
-        };
-        let value = |id: NodeId| {
-            let node = &self.file.ast.nodes[id];
-            let last = node.children.last().filter(|_| node.kind == N::Block);
-            last.is_some_and(|&last| self.file.ast.nodes[last].kind == N::Tail || self.gives(last))
-        };
-        let way = |id| self.gives(id) || value(id) || self.leaves(id);
-        node.kind == N::If
-            && self.result != Some(Type::Unit)
-            && way(yes)
-            && way(no)
-            && !self.leaves(id)
+        self.result != Some(Type::Unit) && gives(&self.file.ast, id)
     }
-    /// Whether this is an arm `_ => …` without a condition.
-    fn takes_all(&self, arm: Option<NodeId>) -> bool {
-        let nodes = &self.file.ast.nodes;
-        let arm = arm.map(|arm| nodes[arm].children.as_slice());
-        let Some(&[pattern, _]) = arm else {
-            return false;
-        };
-        nodes[pattern].span.text(self.file.source).map(str::trim) == Some("_")
+    /// Notes that nobody asks this for a value. In a `match` that goes for its arms too.
+    fn unasked(&mut self, id: NodeId) {
+        let ast = &self.file.ast;
+        let c = &ast.nodes[id].children;
+        match ast.nodes[id].kind {
+            N::Switch => {
+                self.cx.unasked.insert((self.index, id));
+                for arm in c[1..].iter().filter_map(|&arm| ast.arm(arm)) {
+                    self.unasked(arm.result);
+                }
+            }
+            N::Call => {
+                self.cx.unasked.insert((self.index, id));
+            }
+            N::Group => self.unasked(c[0]),
+            N::Block => {
+                if let Some(&last) = c.last().filter(|&&last| ast.nodes[last].kind == N::Tail) {
+                    self.unasked(ast.nodes[last].children[0]);
+                }
+            }
+            _ => {}
+        }
     }
     fn statement(&mut self, id: NodeId) -> Result<()> {
         let around = self.around();
@@ -1676,6 +1757,7 @@ impl Body<'_, '_, '_> {
             }
             N::Assignment => self.assign(id)?,
             N::Statement => {
+                self.unasked(c[0]);
                 self.expr(c[0], None)?;
             }
             N::Return => {
@@ -1752,11 +1834,17 @@ impl Body<'_, '_, '_> {
             N::While => {
                 let head = self.builder.block();
                 let body = self.builder.block();
-                let exit = self.builder.block();
+                // Nothing comes behind `while true` without a `break`.
+                let endless = leaves(&self.file.ast, id);
+                let exit = if endless { head } else { self.builder.block() };
                 self.jump(head, &[], s)?;
                 self.current = Some(head);
-                let cond = self.expr(c[0], Some(Type::Bool))?;
-                self.branch(cond, body, exit, ast.nodes[c[0]].span)?;
+                if endless {
+                    self.jump(body, &[], ast.nodes[c[0]].span)?;
+                } else {
+                    let cond = self.expr(c[0], Some(Type::Bool))?;
+                    self.branch(cond, body, exit, ast.nodes[c[0]].span)?;
+                }
                 self.enter(body)?;
                 self.loops.push((head, exit));
                 self.statement(c[1])?;
@@ -1765,7 +1853,11 @@ impl Body<'_, '_, '_> {
                     self.jump(head, &[], s)?;
                 }
                 self.builder.seal(head)?;
-                self.enter(exit)?;
+                if endless {
+                    self.current = None;
+                } else {
+                    self.enter(exit)?;
+                }
             }
             N::Break | N::Continue => {
                 let &(head, exit) = self.loops.last().ok_or("outside loop")?;

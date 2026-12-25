@@ -1289,7 +1289,7 @@ impl Body<'_, '_, '_> {
                 && ast.nodes[next].kind == N::Call
                 && ast.nodes[argument].name.is_none()
                 && let &[given] = ast.nodes[argument].children.as_slice()
-                && (ast.nodes[given].kind == N::Lambda || self.names_item(given))
+                && (ast.nodes[given].kind == N::Lambda || self.names_item(given) || self.names_function(given))
                 && !self.cx.named_function(method)
             {
                 v = self.transform(v, None, given, method, ast.nodes[next].span)?;
@@ -1982,7 +1982,7 @@ impl Body<'_, '_, '_> {
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let then_b = self.builder.block();
                 let else_b = self.builder.block();
-                if self.leaves(id) {
+                if super::leaves(&self.file.ast, id) {
                     self.branch(cond, then_b, else_b, s)?;
                     self.enter(then_b)?;
                     self.statement(c[1])?;
@@ -2168,7 +2168,7 @@ impl Body<'_, '_, '_> {
                 self.enter(done)?;
                 value
             }
-            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), variants::arrives_as(expected), s)?,
+            N::Switch if !c.is_empty() => self.lower_switch(c, super::leaves(&self.file.ast, id), variants::arrives_as(expected), s)?,
             N::Try if c.len() == 2 => {
                 // `try expr else fallback`: the fallback runs only when a
                 // recoverable fault in `expr` unwinds to this handler.

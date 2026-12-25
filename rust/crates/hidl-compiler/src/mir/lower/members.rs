@@ -34,7 +34,7 @@ impl Body<'_, '_, '_> {
             }
         }
         let members: Vec<String> = match receiver {
-            Type::List(_) => owned(&["length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"]),
+            Type::List(_) => owned(crate::names::LIST),
             Type::Str | Type::Buffer(_) => owned(&["length"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {

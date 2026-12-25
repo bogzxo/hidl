@@ -1,8 +1,9 @@
 //! How scripts reach the library: module aliases, shadowing, bound handle methods,
 //! capability gating and recoverable host failures.
-use hidl_compiler::{Module, Profile, STD_MODULES, try_compile};
+use hidl_compiler::{Module, Profile, STD_MODULES, library, try_compile};
 use hidl_runtime::{Trap, Value as V, Vm, bindings::Error, vm::Reason};
 use hidl_std::{Capabilities, install};
+use std::collections::BTreeSet;
 
 const PROFILES: [Profile; 3] = [Profile::Debug, Profile::Dev, Profile::Release];
 
@@ -66,6 +67,18 @@ fn the_compiler_knows_every_function() {
     }
     let known = hidl_compiler::library::FUNCTIONS.replace("\r\n", "\n");
     assert!(known == list, "run this test with HIDL_WRITE_LISTS=1");
+}
+
+/// A game gets the functions that need no right. The check knows the others, and says so before the game runs.
+#[test]
+fn the_compiler_knows_what_a_game_has_not() {
+    let mut useless: BTreeSet<_> = library::OUTSIDE.into_iter().collect();
+    for entry in hidl_std::catalog() {
+        let name = entry.name.strip_prefix("core.").unwrap_or(entry.name);
+        assert_eq!(library::is_outside(name), !entry.requires.is_empty(), "{name}");
+        useless.retain(|outside| *outside != name && *outside != entry.module);
+    }
+    assert!(useless.is_empty(), "{useless:?} is in no library");
 }
 
 #[test]

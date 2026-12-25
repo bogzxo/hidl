@@ -627,7 +627,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "How they move in the wind of `wind_strength`, as on a `NaniteMesh3D`.",
                 ),
                 field("cast_shadows", "bool", "true", SHADOWS),
-                field("thins_out", "bool", "true", "Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality and distance then."),
+                field("thins_out", "bool", "true", "Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then."),
                 field("painted", "text", "\"\"", "Where it was painted in Hex. Paint it there instead of writing it."),
             ],
         },

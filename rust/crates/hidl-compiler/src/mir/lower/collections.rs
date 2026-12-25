@@ -128,7 +128,13 @@ impl Body<'_, '_, '_> {
     }
     pub(super) fn slice(&mut self, c: &[NodeId], s: Span) -> Result<Value> {
         let ast = &self.file.ast;
-        let target = self.expr(c[0], Some(Type::Dynamic))?;
+        let whole = self.expr(c[0], None)?;
+        // A part of a list holds what the list holds.
+        let gives = match self.builder.ty(whole)? {
+            Type::List(el) if self.typed() => Type::List(el),
+            _ => Type::Dynamic,
+        };
+        let target = self.coerce(whole, Type::Dynamic, ast.nodes[c[0]].span)?;
         let mut from_end = [false; 2];
         let mut args = Args::new();
         args.push(target);
@@ -159,7 +165,7 @@ impl Body<'_, '_, '_> {
             };
             args.push(arg);
         }
-        self.emit(
+        let part = self.emit(
             Op::Slice {
                 lower_end: from_end[0],
                 upper_end: from_end[1],
@@ -167,7 +173,24 @@ impl Body<'_, '_, '_> {
             &args,
             Type::Dynamic,
             s,
-        )
+        )?;
+        self.coerce(part, gives, s)
+    }
+
+    /// Whether this is a function by its name, or something that is declared as one, `step: func(int): int`.
+    pub(super) fn names_function(&self, expr: NodeId) -> bool {
+        if self.file.ast.nodes[expr].kind != N::Name {
+            return false;
+        }
+        let Ok(slot) = self.target(expr) else { return false };
+        if matches!(self.slot_type(slot), Some(Type::Func(_))) {
+            return true;
+        }
+        let binding = self.cx.res.binding(slot);
+        let file = &self.cx.res.files[binding.site.file];
+        let nodes = &file.ast.nodes;
+        let written = nodes[binding.node].children.iter().find(|&&child| nodes[child].kind == N::Type);
+        written.is_some_and(|&ty| file.ast.tokens_in(nodes[ty].span).first().is_some_and(|t| t.span.text(file.source) == Some("func")))
     }
 
     /// Whether the test or the change that `filter` or `map` got is written with
