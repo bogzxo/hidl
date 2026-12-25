@@ -919,6 +919,13 @@ impl Walk<'_, '_> {
         }
         match n.kind {
             N::Import | N::Header | N::HeaderRow | N::Error | N::Flag => {}
+            // It is no code, and so its names are none of the script's.
+            N::Layout if !self.layout && hidl_syntax::data::is_data(&self.file.ast) => {
+                for wrong in hidl_syntax::data::mistakes(&self.file.ast) {
+                    let site = self.site(wrong.span);
+                    self.errors.push(site.error(wrong.code, wrong.message));
+                }
+            }
             N::Using
             | N::Namespace
             | N::Project

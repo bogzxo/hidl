@@ -4,7 +4,7 @@
    are, and which rule wins where two of them fit. *)
 
 (* Files *)
-file = header { use } ( document | layout | { item } ) EOF ;
+file = header { use } ( document | layout | data | { item } ) EOF ;
 header = [ 'layout' ] [ 'loose' ';' ] [ 'namespace' path ';' ] ;
 use = 'using' path [ '.' selection ] ';' | 'import' selection 'from' string ';' ;
 selection = '{' name { ',' name } [ ',' ] '}' ;
@@ -17,6 +17,7 @@ declaration = binding | function | struct | class | interface | extension | enum
 visibility = 'public' | 'private' | 'internal' ;
 annotation = '@' name [ arguments ] ;
 project = 'project' body ;
+data = name body ;
 
 binding = ( 'let' | 'var' | 'const' ) pattern [ ':' type ] '=' expression ';' ;
 pattern = name | '(' pattern ',' pattern { ',' pattern } ')' | '[' name { ',' name } ']' | selection ;
