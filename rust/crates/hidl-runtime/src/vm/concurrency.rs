@@ -416,6 +416,7 @@ impl Vm {
         self.contracts.get_mut().clear();
         self.signed = Default::default();
         self.core = None;
+        #[cfg(feature = "bindings")]
         self.hosts.clear();
         self.heap.reset_for_task();
         self.use_flag(Arc::default());
