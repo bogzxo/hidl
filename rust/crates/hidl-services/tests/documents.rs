@@ -431,6 +431,36 @@ fn a_project_file_offers_its_keys_and_their_values() {
     assert_eq!(project("actions: { map: [Pad.|] }")[..2], ["A", "B"]);
     assert_eq!(project("actions: { zoom: { minus: [Q], | } }"), ["plus"]);
     assert!(project("version: |").is_empty());
+    for block in ["window: { | }", "icon: { | }", "colours: { | }", "colours { | }", "window: { run: { | } }"] {
+        assert!(project(block).is_empty(), "{block}");
+    }
+}
+
+#[test]
+fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
+    let offers = |line: &str| {
+        let mut analysis = Analysis::new();
+        analysis.set_file("tools/project.hor", "project { name: \"tools\", namespace: Tools, version: 1.2.0 }").unwrap();
+        analysis.set_file("ui/project.hor", "project { name: \"small-ui\", namespace: Ui, version: 0.3.1 }").unwrap();
+        let text = format!("project {{\n    name: \"game\", namespace: Game, version: 1.0.0,\n    {line}\n}}");
+        let column = text.rsplit('\n').nth(1).unwrap().find('|').unwrap();
+        analysis.set_file("game/project.hor", text.replacen('|', "", 1)).unwrap();
+        let offers = analysis.completions("game/project.hor", Position::new(2, column)).unwrap().into_iter().map(|item| item.candidate);
+        offers.map(|offer| offer.insert_text.unwrap_or(offer.label)).collect::<Vec<_>>()
+    };
+    let mut all = offers("dependencies: { | },");
+    all.sort();
+    assert_eq!(all, ["\"small-ui\": 0.3.1", "tools: 1.2.0"]);
+    assert_eq!(offers("dependencies: { tools: 1.2.0, | },"), ["\"small-ui\": 0.3.1"]);
+    assert!(offers("dependencies: { tools: | },").is_empty());
+    assert_eq!(offers("lints: { P001: | },"), ["allow", "warn", "deny"]);
+    let lints = offers("lints: { P001: deny, | },");
+    let table = include_str!("../../../../docs/spec/v1/diagnostics.md").lines();
+    let speed: Vec<_> = table.filter_map(|line| line.strip_prefix("| P0")).map(|row| format!("P0{}", &row[..2])).collect();
+    for code in &speed {
+        assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "P001", "{code} in {lints:?}");
+    }
+    assert!(lints.iter().any(|text| text.starts_with("W005")), "{lints:?}");
 }
 
 /// Nothing of the language itself can stand in a document.

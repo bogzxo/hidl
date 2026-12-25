@@ -214,6 +214,7 @@ fn directory<'a>(dirs: &'a BTreeSet<String>, path: &str) -> Option<&'a str> {
 struct Project {
     manifests: BTreeMap<String, Source>,
     identities: BTreeMap<String, (String, String)>,
+    versions: BTreeMap<String, [u32; 3]>,
     /// The names of the packages each one says it uses.
     dependencies: BTreeMap<String, Vec<String>>,
     /// A number that all projects have in common that one of them uses, or that use the same one. Two that have nothing to
@@ -240,6 +241,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
     let mut config = Project {
         manifests: BTreeMap::new(),
         identities: BTreeMap::new(),
+        versions: BTreeMap::new(),
         dependencies: BTreeMap::new(),
         groups: BTreeMap::new(),
         typing: BTreeMap::new(),
@@ -274,6 +276,7 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
             }
             if let Ok(m) = manifest {
                 config.dependencies.insert(dir.clone(), m.dependencies.keys().cloned().collect());
+                config.versions.insert(dir.clone(), m.version);
                 config.identities.insert(dir.clone(), (m.called().to_owned(), m.namespace.clone()));
                 read.push((dir, m));
             }
@@ -389,6 +392,16 @@ pub(super) fn is_layout(path: &str) -> bool {
 /// The folder of the `project.hor` a file belongs to.
 pub(super) fn package_root<'a>(db: &'a dyn Db, workspace: Workspace, path: &str) -> &'a str {
     directory(workspace.roots(db), path).unwrap_or("")
+}
+
+/// The packages somebody can use, each with its folder, its name and its version.
+pub(super) fn packages(db: &dyn Db, ws: Workspace) -> impl Iterator<Item = (&str, &str, String)> {
+    let config = project(db, ws);
+    let packages = config.identities.iter().filter(|(folder, _)| *folder != LIBRARY_FOLDER);
+    packages.map(|(folder, (name, _))| {
+        let [major, minor, patch] = config.versions[folder];
+        (folder.as_str(), name.as_str(), format!("{major}.{minor}.{patch}"))
+    })
 }
 
 /// The scripts of the packages of a group by the namespace they are in.
