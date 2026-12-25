@@ -783,13 +783,24 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         println!("{}", terminal::help(mode));
         return Ok(0);
     }
-    // The player reads and checks the game itself, so it starts one the same way here and in the debugger.
+    // The player reads the game itself, so it starts one the same way here and in the debugger. It hears what the language
+    // says of the scripts. Whether they fit the scenes and prefabs is asked here, so that nothing starts that `check` refuses.
     if mode == "run"
         && (paths[0].is_dir() || paths[0].file_name().is_some_and(|name| name == "project.hor"))
         && let Some((name, folder)) = debug::game(&paths[0])
     {
         if flags.build_plugins {
             plugin::ensure_built(&folder)?;
+        }
+        if terminal::player().is_some() {
+            flags.settle(&paths[0]);
+            let is_wrong = with_sources(&paths, only_resolve, &flags, |res, root, _, trees| {
+                let typing = resolve_typing_config(res, root, &flags).0;
+                Ok(emit_diagnostics(res, &res.errors, &flags, false)? || project::check_world(trees, typing)?.say(&flags)?)
+            })?;
+            if is_wrong {
+                return Ok(1);
+            }
         }
         return play(&name, &folder, &told_to_player(&flags, inputs)?);
     }
@@ -1317,7 +1328,7 @@ fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {
 /// The name of a project that begins with a scene, and has no function to begin with.
 fn game<'a>(res: &'a Resolution<'_>, root: &str) -> Option<&'a str> {
     let manifest = res.project.as_ref()?.manifests.values().find(|m| m.path == root)?;
-    (manifest.has_entry_scene && manifest.entry.is_none()).then_some(manifest.name.as_str())
+    (manifest.entry_scene.is_some() && manifest.entry.is_none()).then_some(manifest.name.as_str())
 }
 /// Puts spaces and line breaks where they belong, in one file or in all of a folder.
 fn layout(path: &Path, check: bool) -> Result<u8, String> {
@@ -1377,7 +1388,7 @@ fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String
         .values()
         .find(|m| m.path == manifest_path)?;
     let mut names = manifest.uses.clone()?;
-    if manifest.has_entry_scene {
+    if manifest.entry_scene.is_some() {
         names.push("ui".into());
     }
     Some(names)

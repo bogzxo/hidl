@@ -145,6 +145,18 @@ fn static_manifest() {
         );
     }
 }
+#[test]
+fn a_project_names_its_first_scene() {
+    let read = |source: &str| parse_manifest(file("project.hor", source)).map(|m| m.entry_scene).map_err(|e| (e.code, e.message));
+    let scene = Ok(Some("scenes/Main.scene.hor".to_owned()));
+    assert_eq!(read("project { name: \"A\", entry_scene: \"scenes/Main.scene.hor\" }"), scene);
+    assert_eq!(read("project {\n    entry_scene: \"scenes/Main.scene.hor\", // the first\n    name: \"A\",\n}\n"), scene);
+    assert_eq!(read("project { entry_scene: \"\" }"), Ok(Some(String::new())));
+    assert_eq!(read("project { name: \"A\" }"), Ok(None));
+    let (code, message) = read("project { entry_scene: Main }").unwrap_err();
+    assert!(code == "R001" && message.starts_with("Expected the path of a scene in quotes"), "{code} {message}");
+}
+
 /// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {

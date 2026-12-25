@@ -104,6 +104,30 @@ entity Fly { at: (0, 0), tags: [sign], Fly fly {} }";
     }
 }
 
+/// There is no player among these tests. A copy of this program under its name says that it was asked.
+#[test]
+fn a_game_that_the_check_refuses_does_not_start() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("world2d_starts");
+    let _ = fs::remove_dir_all(&root);
+    for folder in ["game/scenes", "game/scripts", "bin"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let own = env!("CARGO_BIN_EXE_hidl");
+    fs::copy(own, root.join(format!("bin/horizon-player{}", std::env::consts::EXE_SUFFIX))).unwrap();
+    // On one line, as the specification writes it.
+    let project = "project { name: \"Flat\", namespace: Flat, version: 1.0.0, entry_scene: \"scenes/Main.scene.hor\" }";
+    fs::write(root.join("game/project.hor"), project).unwrap();
+    fs::write(root.join("game/scenes/Main.scene.hor"), "scene 2d\nentity Sign { Sprite2D look {}, Sign sign {} }\n").unwrap();
+    let run = |line: &str| {
+        fs::write(root.join("game/scripts/Sign.hor"), format!("behaviour Sign {{ on ready {{ {line} }} }}")).unwrap();
+        let done = Command::new(own).args(["run", "game"]).current_dir(&root).env("PATH", root.join("bin")).output().unwrap();
+        (done.status.code(), String::from_utf8([done.stdout, done.stderr].concat()).unwrap())
+    };
+    let (right, wrong) = (run("me.look.visible = false;"), run("me.jar.x = 1;"));
+    assert!(right.1.contains("--project"), "{right:?}");
+    assert!(wrong.0 == Some(1) && wrong.1.contains("error[T019]") && !wrong.1.contains("--project"), "{wrong:?}");
+}
+
 /// A script needs no `expects` for a call, and then only its name and what it gives say whose it is.
 #[test]
 fn an_animation_and_a_sound_beside_each_other_both_play() {

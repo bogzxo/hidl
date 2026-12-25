@@ -225,7 +225,7 @@ pub(crate) fn game(path: &Path) -> Option<(String, PathBuf)> {
     let folder = path.ancestors().find(|folder| folder.join("project.hor").is_file())?;
     let source = fs::read_to_string(folder.join("project.hor")).ok()?;
     let manifest = hidl_compiler::build::Recipe::read(Module { path: "project.hor", source: &source }).ok()?.manifest;
-    (manifest.has_entry_scene && manifest.entry.is_none()).then(|| (manifest.called().to_owned(), folder.to_owned()))
+    (manifest.entry_scene.is_some() && manifest.entry.is_none()).then(|| (manifest.called().to_owned(), folder.to_owned()))
 }
 
 /// Serve DAP on stdio until the client disconnects.

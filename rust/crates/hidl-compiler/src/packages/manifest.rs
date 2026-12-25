@@ -32,7 +32,8 @@ pub struct Manifest {
     pub dependencies: BTreeMap<String, [u32; 3]>,
     /// Static reference and use site. Resolve the target after linking.
     pub entry: Option<(String, Span)>,
-    pub has_entry_scene: bool,
+    /// `entry_scene: ".."`: the path of the scene a game starts with. Empty while there is none yet.
+    pub entry_scene: Option<String>,
     pub build_hook: Option<Span>,
     pub typing: Option<crate::types::TypingMode>,
     pub lints: BTreeMap<String, LintLevel>,
@@ -513,6 +514,15 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         })
     });
     let save_folder = save_folder.transpose()?;
+    let entry_scene = props.get("entry_scene").map(|&id| {
+        let span = nodes[id].span;
+        let text = span.text(f.source).filter(|_| matches!(f.ast.tokens_in(span), [t] if t.kind == K::String));
+        text.and_then(graph::decode).ok_or_else(|| {
+            let message = "Expected the path of a scene in quotes, such as \"scenes/Main.scene.hor\"";
+            error(input.path, span, "R001", message)
+        })
+    });
+    let entry_scene = entry_scene.transpose()?;
     if let Some(&id) = props.get("actions")
         && let Some((span, message)) = super::actions::read(&f, id).1
     {
@@ -527,7 +537,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         .map(|n| n.span);
     Ok(Manifest {
         entry,
-        has_entry_scene: props.contains_key("entry_scene"),
+        entry_scene,
         build_hook,
         typing,
         lints,
