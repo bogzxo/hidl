@@ -181,10 +181,10 @@ pub static D3: EngineSchema = EngineSchema {
                 value("time", "float", "Seconds since the animation began. Setting it jumps there, and `0` begins again."),
                 method(
                     "play",
-                    &[param("clip", "text"), optional("fade", "float"), optional("in_step", "bool")],
+                    &[param("clip", "text"), optional("fade", "duration"), optional("in_step", "bool")],
                     "void",
                     "Changes to an animation. The one it has already goes on, so a script may say this in each tick. \
-                     Another one takes over within `fade` seconds, or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
+                     Another one takes over within `fade`, or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
                      walk to a run.",
                 ),
                 method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),
@@ -194,11 +194,11 @@ pub static D3: EngineSchema = EngineSchema {
                 read_only("travel", "vec3", "Metres that the animation went over the ground in the last tick, seen from its entity. Only with `root_motion`."),
                 method(
                     "play_on",
-                    &[param("bone", "text"), param("clip", "text"), optional("fade", "float"), optional("loop", "bool")],
+                    &[param("bone", "text"), param("clip", "text"), optional("fade", "duration"), optional("loop", "bool")],
                     "void",
                     "Plays an animation on one bone and everything that hangs on it, over what the rest does, such as a wave while walking. One that doesn't `loop` ends by itself, and `on_finished` is called.",
                 ),
-                method("stop_on", &[param("bone", "text"), optional("fade", "float")], "void", "Ends within `fade` seconds what `play_on` began."),
+                method("stop_on", &[param("bone", "text"), optional("fade", "duration")], "void", "Ends within `fade` what `play_on` began."),
                 method("turn", &[param("bone", "text"), param("by", "quat")], "void", "Turns a bone beside what the animation does, about the axes of the model: X to its right, Y up. It stays so until another `turn` or `release`."),
                 method(
                     "look_at",

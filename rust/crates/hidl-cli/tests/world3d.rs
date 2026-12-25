@@ -287,9 +287,9 @@ behaviour Guard for prefabs.guard {
 
     on ready {
         let animator = nodes.Model.animator;
-        animator.play("Walk", 0.2);
+        animator.play("Walk", 200ms);
         animator.play("Walk");
-        animator.play("Run", 0.2, true);
+        animator.play("Run", 200ms, in_step: true);
         animator.stop();
         animator.speed = 1.5;
         animator.loop = false;
@@ -297,7 +297,7 @@ behaviour Guard for prefabs.guard {
         animator.clip = "Run";
         animator.time = animator.time + 0.5;
         animator.blend_share = 0.3;
-        animator.play_on("Spine", "Wave", 0.2, true);
+        animator.play_on("Spine", "Wave", 200ms, loop: true);
         animator.stop_on("Spine");
         animator.turn("Spine", quat.axis_angle(vec3(1, 0, 0), 20deg));
         animator.look_at("Head", me.at + animator.travel, 0.5);
@@ -402,7 +402,7 @@ fn an_animator_is_checked_and_has_help() {
         assert!(item.documentation.is_some(), "{name}");
     }
     let play = found.iter().find(|item| item.label == "play").unwrap();
-    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: float, in_step?: bool)"));
+    assert_eq!(play.detail.as_deref(), Some("(clip: text, fade?: duration, in_step?: bool)"));
     let (found, _) = at(GUARD, GUARD_PREFAB, "speed: 1,", "|");
     let found = labels(&found);
     assert!(found.contains(&"speed".to_owned()) && !found.contains(&"time".to_owned()), "{found:?}");
@@ -413,7 +413,7 @@ fn an_animator_is_checked_and_has_help() {
         let (_, said) = at(script, GUARD_SCRIPT, old, new);
         assert!(said.contains(wanted), "{new}: {said}");
     };
-    says("animator.play(\"Walk\", 0.2)", "animator.pl|ay(\"Walk\", 0.2)", "within `fade` seconds", &mut at);
+    says("animator.play(\"Walk\", 200ms)", "animator.pl|ay(\"Walk\", 200ms)", "within `fade`", &mut at);
     says("func on_finished", "func on_fin|ished", "reaches its end", &mut at);
     says("animator.speed", "animator.sp|eed", "twice as fast", &mut at);
 }
