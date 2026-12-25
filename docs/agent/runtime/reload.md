@@ -69,6 +69,12 @@ A routine that waited goes on in its old code. If it writes a field that has
 another type by now, the write fails and the field keeps its value. The host
 ends that routine with a message and the game goes on.
 
+Objects, cases and lists of them only hold the number of their class, struct
+or enum, in the order of the files. If a reload puts one in front of others,
+takes one away or changes what a case holds, a routine that waited ends with
+V009 when it would go on. If the numbers stay, it goes on, and what it makes
+has the fields of today.
+
 Finish the current entry and call `finish_tick` before `Vm::apply_reload`
 or `dap::Pump::reload`. Busy rejects publication mid-entry. A competing
 save prepared against a superseded image gives Stale. A removed function

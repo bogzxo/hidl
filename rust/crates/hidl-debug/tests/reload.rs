@@ -131,6 +131,67 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
     }
 }
 
+const WAITS: &str = "class Node(number: int) { var id: int = number; var size: int = 7; }
+struct Spot { x: int }
+enum Goal { Rest, Reach(far: int) }
+let made: list<Node> = [];
+var goal: Goal = Goal.Rest;
+func hold(answer: dynamic): int { let n: int = await answer; let node = Node(n); made.push(node); goal = Goal.Reach(n); node.id }
+func look(): int { var all = 0; for node in made { all += node.id * 100 + node.size; } all }
+";
+/// What `hold` gives with the 5 it waited for while `text` became the script, and what `look` finds of it then.
+fn waits_over(text: &str, profile: Profile, compiled: bool) -> (Option<Reason>, Value) {
+    let mut vm = image(WAITS, profile);
+    let find = |vm: &Vm, name| vm.program().lookup("match.hor", name).unwrap();
+    if compiled {
+        vm.compile_with(std::sync::Arc::new(hidl_native::Compiler));
+    }
+    let answer = vm.pending().unwrap();
+    let hold = find(&vm, "hold");
+    let Err(Trap::Suspended(one)) = vm.call(hold, &[answer]) else { panic!("it waits") };
+    vm.finish_tick().unwrap();
+    vm.apply_reload(prepare(&vm, "match.hor", text).unwrap()).unwrap();
+    assert!(!compiled || vm.await_native(std::time::Duration::from_secs(60)));
+    let given = vm.resume(one, Value::Int(5));
+    let why = vm.fault().map(|fault| fault.reason.clone());
+    assert_eq!(given == Ok(Value::Int(5)), why.is_none(), "{given:?}");
+    vm.abandon();
+    vm.finish_tick().unwrap();
+    let look = find(&vm, "look");
+    let seen = vm.call(look, &[]).unwrap();
+    assert!(vm.fault().is_none(), "{:?}", vm.fault());
+    (why, seen)
+}
+
+/// Compiled code finds a field by the number of the class and its place, so an object with an old number would be taken
+/// for one of another class, and one with the old order would have its fields mixed up.
+#[test]
+fn a_function_that_waited_makes_nothing_that_is_taken_for_something_else() {
+    for (profile, compiled) in [(Profile::Debug, false), (Profile::Dev, false), (Profile::Dev, true)] {
+        for (old, new) in [
+            ("class Node", "class Extra(number: int) { var size: int = 7; var id: int = number; }\nclass Node"),
+            ("struct Spot", "struct Front { y: int }\nstruct Spot"),
+            ("enum Goal", "enum Mood { Calm }\nenum Goal"),
+            ("{ Rest, ", "{ Sleep, Rest, "),
+            ("Reach(far: int)", "Reach(far: int, fast: bool)"),
+        ] {
+            // The new script makes such a case itself, but only if somebody asks.
+            let text = WAITS.replace(old, new).replace("Goal.Reach(n)", if new.contains("fast") { "Goal.Reach(n, true)" } else { "Goal.Reach(n)" });
+            let found = waits_over(&text, profile, compiled);
+            assert_eq!(found, (Some(Reason::Overtaken), Value::Int(0)), "{profile:?} {compiled} {new}");
+        }
+        for (old, new) in [
+            ("var id: int = number; var size: int = 7;", "var size: int = 7; var id: int = number;"),
+            ("var id: int", "var more: int = 1; var id: int"),
+            ("enum Goal", "class Extra { }\nenum Goal"),
+            ("Reach(far: int) }", "Reach(far: int), Gone }"),
+        ] {
+            let found = waits_over(&WAITS.replace(old, new), profile, compiled);
+            assert_eq!(found, (None, Value::Int(507)), "{profile:?} {compiled} {new}");
+        }
+    }
+}
+
 #[test]
 fn deleted_targets_trap_and_are_never_rebound_to_unrelated_functions() {
     for profile in [Profile::Debug, Profile::Dev] {

@@ -328,6 +328,7 @@ impl Vm {
             report.hook = true;
         }
         self.program = vm.program;
+        self.numbered = None;
         if !change.files.is_empty() {
             self.forgotten.clear();
         }

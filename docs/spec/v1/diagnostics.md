@@ -64,7 +64,7 @@ another mistake is left out.
 | V006 | Too many steps, too deep, too much memory, or stopped from outside |
 | V007 | The computer said no, for example to a file, or a call of the engine failed |
 | V008 | Something is read before it has a value |
-| V009 | A function that a new version of the script doesn't have |
+| V009 | A function that a new version of the script doesn't have, or one that waited and can't go on beside it |
 
 ## Speed
 
