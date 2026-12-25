@@ -103,6 +103,40 @@ Ann 30 Bob 25 false
 [30, 20]
 ```
 
+Classes build on others, and a function can take any type:
+
+```hor run
+interface Hurts { func hurt(amount: int): bool; }       // a type for every class that has these
+open class Thing(name: text) {                          // `open`, so that others can build on it
+public:
+    label: text => name;
+    open func about(): text => $"{name}, a thing";      // `open`, so that they can replace it
+}
+class Crate(name: text, hp: int): Thing(name), Hurts {
+    var left = hp;
+public:
+    func hurt(amount: int): bool { left -= amount; left <= 0 }
+    override func about(): text => $"{base.about()} with {left} left";
+}
+extend Thing { func shout(): text => $"{this.label}!"; }    // adds to a class from outside of it
+func first<T>(items: list<T>, or: T): T => items.length > 0 ? items[0] : or;
+
+func main() {
+    let things: list<Thing> = [Crate("Box", hp: 3), Thing("Rock")];
+    for thing in things {
+        println(thing.about());
+        if thing is Crate { println(thing.hurt(amount: 5)); }   // it is a Crate in here
+    }
+    println(first(things, or: Thing("Nothing")).shout());
+}
+```
+```text
+Box, a thing with 3 left
+true
+Rock, a thing
+Box!
+```
+
 ## What is easily written wrong
 
 - Data in braces has colons and commas, code has semicolons. Nothing is inserted for you.
