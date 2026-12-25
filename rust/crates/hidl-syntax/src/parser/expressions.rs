@@ -554,7 +554,7 @@ impl Parser<'_> {
         }
         self.sequence("}", |p| {
             let arm = p.mark();
-            p.case_from_habit();
+            let has_arrow = p.case_from_habit();
             let mut patterns = 0;
             loop {
                 p.arm_pattern();
@@ -575,7 +575,9 @@ impl Parser<'_> {
                     },
                 );
             }
-            if !p.arrow_of_arm_from_habit() {
+            if has_arrow {
+                p.bump();
+            } else if !p.arrow_of_arm_from_habit() {
                 p.require("=>");
             }
             p.result();
