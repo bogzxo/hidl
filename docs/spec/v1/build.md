@@ -16,6 +16,8 @@ project {
         /// Everything costs nothing.
         cheats: false,
     },
+    run: { history: 60s },
+    build: { deny_warnings: true },
 }
 ```
 
@@ -26,10 +28,11 @@ project {
 | `version` | Three numbers |
 | `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. It is a name and no text (T007) and can't be `private` (R002) |
 | `entry_scene` | The scene a game starts with, by its file or its name |
-| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes) |
+| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes). Without it a project is `checked`. The project that is started or given away decides, whatever those that it uses say |
 | `allow_loose` | The namespaces in which a file may say `loose;` |
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
+| `run`, `build` | How it is played and how it is given away, see [below](#playing-and-giving-away) |
 | `lints` | How loud a hint about speed is, `{ P007: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P007)` does it for one line |
 | `uses` | What it may use of the computer: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`. What isn't named isn't there. Without this field all of it is |
 | `rust_plugins` | The plugins written in Rust that it loads |
@@ -38,8 +41,12 @@ project {
 | `keep` | Files a game is published with although nothing names them |
 | `authors` | Who made it, a text |
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
+| `extension` | That it is an [extension of Hex](extensions.md), and its settings |
 
-`name`, `namespace` and `version` have to be there. The file is only read, so
+A project that others use needs `name`, `namespace` and `version`, and a program or
+a game that is given away needs a `name`. One that is only checked and started
+needs none of them. Without a `namespace` each script says its own, which can't be
+one of another project (R003), and one that doesn't is on its own. The file is only read, so
 nothing in it can be worked out, and a function in it is an error. A few more
 fields are for the windows of Hex, and any other is an error.
 
@@ -47,6 +54,37 @@ fields are for the windows of Hex, and any other is an error.
 shop ../tools`, and each needs exactly the version that is asked for. A project
 sees what is `public` in those it names itself, not in those they need.
 `hidl build` writes a `project.lock.hor` with a sum of all their files.
+
+## Playing and giving away
+
+`run` counts whenever a project is started from here, by Hex, `hidl run`, `hidl
+test` or `hidl debug`. `build` counts for what is given away, by Publish in Hex
+and by `hidl build`. Both may be missing, and so may each of their fields.
+
+To play with `cheats` and never give them away, the project above gets a line in
+one of the blocks, `run: { history: 60s, options: { cheats: true } }`. Only the
+blocks of the project that is started or given away count. A dependency has its
+`options` as they stand beside their names.
+
+| Field | In `run` | In `build` | |
+| --- | --- | --- | --- |
+| `history` | `30s` | `0s` | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
+| `history_memory` | `256` | `256` | The most megabytes that may take. Whichever is reached first counts, this or `history` |
+| `states` | `true` | `false` | Whether states of the running game can be saved and loaded |
+| `debug` | always | `false` | A build for people who test. `profile.debug` is true in it |
+| `deny_warnings` | never | `false` | A warning ends the build |
+| `options` | | | Other values for the `options` of the project |
+| `code` | `machine` | `machine` | `interpreted` reads the scripts step by step, which is many times slower. It only shows whether a mistake lies in the compiler |
+
+A field that is unknown is C006, here and in the project itself, and an editor
+offers to take it out. One in the wrong block or of the wrong kind is C005. The
+first three only mean something for a game with scenes. Where nothing is kept, a
+mistake in a script may not show its variables, since the tick before it is
+needed for that.
+
+What the command line says counts more than either block: `--code interpreted`,
+`--debug`, `--deny-warnings` and `-D cheats=true`. With `=false` behind it a
+switch is off although the project turns it on.
 
 ## Leaving parts out
 
@@ -112,7 +150,7 @@ folder you are in. Behind it stand the folders of the dependencies.
 and with 1 when it fails or can't be built. Texts of errors go to stderr.
 
 `hidl run` and `hidl debug` turn a script into machine code while it runs. That
-and `--vm`, which goes through it step by step, give the same results.
+and `--code interpreted`, which goes through it step by step, give the same results.
 
 **A test** is a function without parameters whose name begins with `test_` and
 that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,

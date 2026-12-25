@@ -50,6 +50,7 @@ another mistake is left out.
 | C003 | Another thread calls the engine, or what belongs to the thread of the program |
 | C004 | A `var` of a file is used in another thread |
 | C005 | An `@if` or an option that doesn't fit, or the scene is used in another thread |
+| C006 | A field that `project.hor` doesn't know. The message names all of them |
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |
 | W002 | An entity lacks what a behaviour on it expects |
 | W003 | A prefab that doesn't exist, or that is made from itself |

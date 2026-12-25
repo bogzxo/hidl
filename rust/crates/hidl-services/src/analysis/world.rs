@@ -13,6 +13,7 @@ pub(super) mod documents;
 mod layouts;
 pub(super) mod places;
 mod staged;
+mod tiles;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Anchor {
@@ -1483,8 +1484,57 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let scope = layout_scope(db, layout);
     let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();
     let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
+    let sums = ast.nodes.iter().filter(|node| node.kind == N::Binary);
+    findings.extend(sums.filter_map(|node| text_and_other(ast, node, &scene)));
     findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
     findings
+}
+
+/// `"Lives " + scene.Game.lives`: a text is only put together with a text, and the layout would say so in the game.
+fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<Finding> {
+    let text = |span: Span| span.text(ast.source()).unwrap_or_default();
+    let &[left, right] = &node.children[..] else { return None };
+    if node.operator.map(text) != Some("+") {
+        return None;
+    }
+    // Nothing is said about what isn't known.
+    let is_text = |id: NodeId| {
+        let node = &ast.nodes[id];
+        let written = text(node.span);
+        match node.kind {
+            N::Interpolation => Some(true),
+            N::Literal => Some(written.starts_with('"')),
+            N::Member => {
+                let mut names = written.split('.').map(str::trim);
+                let place = names.next().filter(|&first| first == "scene").map(|_| scene)?;
+                match &*names.try_fold(place, |place, name| place.children.get(name))?.ty {
+                    "text" => Some(true),
+                    "int" | "float" | "f32" | "f64" | "bool" => Some(false),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    let (is_left, is_right) = (is_text(left)?, is_text(right)?);
+    if is_left == is_right {
+        return None;
+    }
+    let inside = |id: NodeId, is_text: bool| {
+        let node = &ast.nodes[id];
+        let written = text(node.span);
+        let quoted = written.strip_prefix('$').unwrap_or(written);
+        match is_text && node.kind != N::Member {
+            // Outside of a `$"…"` a brace is only a brace.
+            true if node.kind == N::Literal && quoted.contains(['{', '}']) => None,
+            true => quoted.strip_prefix('"')?.strip_suffix('"').map(str::to_owned),
+            false => Some(format!("{{{written}}}")),
+        }
+    };
+    let whole = inside(left, is_left).zip(inside(right, is_right)).map(|(left, right)| format!("$\"{left}{right}\""));
+    let example = whole.as_deref().map_or_else(String::new, |whole| format!(" Write `{whole}`."));
+    let message = format!("A text only goes together with a text.{example}");
+    Some(Finding { span: node.span, code: "T010", message, suggestion: whole })
 }
 
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
@@ -1547,6 +1597,11 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     if queries::is_document(path) {
         return vec![];
     }
+    if hidl_compiler::tiles::is_tiles(path) {
+        // What follows a syntax error isn't what was meant.
+        let missing = |image: &str| missing_file(db, workspace, path, image);
+        return if is_whole { hidl_compiler::tiles::check(ast, &missing) } else { vec![] };
+    }
     if queries::is_layout(path) {
         let written = queries::parse(db, file).errors.is_empty();
         return if written { layout_findings(db, file) } else { vec![] };
@@ -1565,8 +1620,9 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         let own = types.starting_at(byte)?;
         Some(gameplay::Own { function: own.kind == N::Function, ty: own.ty.clone() })
     };
-    let flat = worlds(false);
-    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &shadowed, &project.declared);
+    let (flat, deep) = (worlds(false), worlds(true));
+    let all = |start| flat.get(&start).or_else(|| deep.get(&start));
+    let mut findings = gameplay::check_script_2d(ast, &|start| flat.get(&start), &all, &shadowed, &project.declared);
     if project.declared.layers.is_some() {
         findings.extend(gameplay::check_scenes(ast, &shadowed, project.namespaces["scenes"].children.keys()));
         if ast.source().contains("change_scene") || ast.source().contains("spawn") {
@@ -1597,8 +1653,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     if !in_3d {
         return findings;
     }
-    let worlds = worlds(true);
-    let world = |start| worlds.get(&start).unwrap_or(&engine);
+    let world = |start| deep.get(&start).unwrap_or(&engine);
     findings.extend(gameplay::check_script(ast, &world, &shadowed, &project.declared, strict));
     findings.extend(world::check_annotations(ast, &|asset| missing_file(db, workspace, path, asset).is_none()));
     findings
@@ -1660,10 +1715,13 @@ fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> O
     let inside = place.as_deref().unwrap_or(asset);
     let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
-    // Hex publishes from a copy that has no pictures, and an editor may have told of no layout yet.
-    let untold = match asset.ends_with(".hor") {
-        true => queries::is_layout(asset) && !files.keys().any(|file| queries::is_layout(file)),
-        false => assets.is_empty(),
+    // A sheet of pictures and a painted map end like sources, but they are told among the assets, as a picture is.
+    let lower = asset.to_ascii_lowercase();
+    let is_data = [".sheet.hor", ".tiles.hor"].iter().any(|end| lower.ends_with(end));
+    // Hex publishes from a copy that has no assets, and an editor may have told of no layout yet.
+    let untold = match queries::is_layout(asset) {
+        true => !files.keys().any(|file| queries::is_layout(file)),
+        false => assets.is_empty() && (is_data || !lower.ends_with(".hor")),
     };
     if untold || files.contains_key(&whole) || assets.contains(&whole) {
         return None;

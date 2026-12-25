@@ -831,6 +831,35 @@ fn going_back_repeats_when_tasks_ended() {
     }
 }
 
+/// A machine that goes back and is told when its tasks ended has their results already, so it waits for nobody.
+#[cfg(feature = "bindings")]
+#[test]
+fn a_result_that_is_known_is_not_waited_for() {
+    let mut vm = build_vm(ROUTINES);
+    let half = vm.program().lookup("main.hor", "half").unwrap();
+    let start = vm.checkpoint().unwrap();
+    let begin = |vm: &mut Vm| {
+        vm.set_current_tick(1);
+        let Value::Task(task) = vm.spawn_task_fn(half, &[Value::Int(10)]).unwrap() else { panic!("a task") };
+        vm.heap().task(task).unwrap().id
+    };
+    let id = begin(&mut vm);
+    settle(&mut vm);
+    vm.set_current_tick(3);
+    assert_eq!(vm.deliver_completed_tasks(3), [id]);
+
+    vm.restore(&start).unwrap();
+    vm.set_task_ends(Some([(id, (3, true))].into()));
+    assert_eq!(begin(&mut vm), id);
+    let asked = Instant::now();
+    for (tick, ended) in [(2, vec![]), (3, vec![id])] {
+        vm.set_current_tick(tick);
+        assert_eq!(vm.deliver_completed_tasks(tick), ended, "tick {tick}");
+    }
+    assert!(asked.elapsed() < Duration::from_secs(10), "{:?}", asked.elapsed());
+    assert_eq!(vm.task_status(id).and_then(StatusExt::clone_int), Some(5));
+}
+
 /// What a task was asked the first time does not answer another question.
 #[cfg(feature = "bindings")]
 #[test]
@@ -1083,7 +1112,7 @@ fn a_host_ends_a_task_of_its_own() {
     vm.set_current_owner(Some(5));
     let open = vm.program().lookup("main.hor", "open").unwrap();
     let wait = vm.program().lookup("main.hor", "wait_for").unwrap();
-    let mut make = |vm: &mut Vm| {
+    let make = |vm: &mut Vm| {
         let task = vm.call(open, &[]).unwrap();
         let Value::Task(handle) = task else { panic!("{task:?}") };
         (vm.heap().task(handle).unwrap().id, task)
@@ -1094,9 +1123,13 @@ fn a_host_ends_a_task_of_its_own() {
     assert!(!vm.hold_task(kept), "it is held already");
     let Err(Trap::Suspended(_)) = vm.call(wait, &[task]) else { panic!("it doesn't wait") };
     vm.cancel_owner(5);
+    vm.finish_tick().unwrap();
     let saved = vm.checkpoint().unwrap();
     for _ in 0..2 {
-        assert_eq!(vm.drain_completed_tasks(4).unwrap(), [plain]);
+        // The `all(…)` in `wait_for` is a task of the owner as well, and ends with it.
+        let done = vm.drain_completed_tasks(4).unwrap();
+        assert_eq!((done.len(), done[0]), (2, plain));
+        assert!(!done.contains(&kept));
         assert!(!vm.task_is_done(kept));
         vm.end_task(kept, PortableValue::Bool(true));
         assert!(vm.drain_completed_tasks(5).unwrap().contains(&kept));

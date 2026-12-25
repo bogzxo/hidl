@@ -487,9 +487,12 @@ impl Spot<'_> {
         let ends = self.frames[1..].iter().map(|frame| frame.header.clone());
         let mut lines: Vec<_> = ends.collect();
         lines.push(self.frame().entry..self.tokens.len());
-        // The item of a loop isn't there yet in what the loop goes through.
-        let item = self.words(self.frame().entry..self.tokens.len());
-        let item = (item.get(1) == Some(&"in")).then(|| self.tokens[self.frame().entry].span);
+        // The names of a loop aren't there yet in what the loop goes through, `for i, (a, b) in |` and `for (i in |`.
+        let entry = self.frame().entry;
+        let words = self.words(entry..self.tokens.len());
+        let is_loop = words.first() == Some(&"for") || self.words(entry.saturating_sub(2)..entry) == ["for", "("];
+        let end = words.iter().position(|word| *word == "in").filter(|_| is_loop).unwrap_or(0);
+        let item = self.tokens[entry..entry + end].iter().map(|token| token.span);
         let named = lines.into_iter().filter_map(|line| {
             let words = self.words(line.clone());
             let at = words
@@ -991,7 +994,7 @@ impl Analysis {
                 offers.extend(schema.calls.iter().map(|call| {
                     let label = format!("func {}", call.name);
                     let params = call.params.iter().map(|p| match p.ty {
-                        "dynamic" => p.name.to_owned(),
+                        "dynamic" | "choice" => p.name.to_owned(),
                         ty => format!("{}: {ty}", p.name),
                     });
                     let params = params.collect::<Vec<_>>().join(", ");

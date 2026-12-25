@@ -151,7 +151,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
 
     /// Whether an instruction may run script code compiled code has not seen, or
     /// other code of its own.
-    fn runs_script(&self, i: Inst) -> bool {
+    pub(super) fn runs_script(&self, i: Inst) -> bool {
         let inst = &self.f.insts[i];
         match inst.op {
             Op::CallStatic { .. } => true,
@@ -210,6 +210,7 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
             if !bounded {
                 self.check_steps();
             }
+            self.look_soon();
         }
     }
     /// Lower something as if the current instruction was the one `behind` before
@@ -370,6 +371,47 @@ impl<M: CraneliftModule> Lower<'_, '_, M> {
         let more = (exits.at - since) as i64;
         let over = self.exhausted(steps, more);
         self.exit_if(over);
+    }
+
+    /// Look at the budget and do what `flags` does when `look` steps have run, and not in each turn of a loop. That
+    /// leaves one comparison for each turn. The budget ends at the same instruction as if each turn had looked: `look` is
+    /// never beyond the last step at which [`Self::check_steps`] goes on.
+    pub(super) fn look_at_times(&mut self, look: Variable, flags: impl FnOnce(&mut Self)) {
+        /// About 256 turns of a small loop, which take less than a microsecond.
+        const STRIP: i64 = 1024;
+        let steps = self.steps(0).expect("only code that counts looks at times");
+        let until = self.b.use_var(look);
+        let due = self.b.ins().icmp(IntCC::UnsignedGreaterThan, steps, until);
+        let (now, on) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(now);
+        self.b.ins().brif(due, now, &[], on, &[]);
+        self.b.switch_to_block(now);
+        self.check_steps();
+        self.rarely();
+        flags(self);
+        self.rarely();
+        // `check_steps` went on, so this many steps fit into the limit.
+        let length = self.exits.as_ref().expect("as above").length;
+        let limit = self.context(types::I64, field::STEP_LIMIT);
+        let last = self.b.ins().iadd_imm_s(limit, -length);
+        let next = self.b.ins().iadd_imm_s(steps, STRIP);
+        let next = self.b.ins().umin(next, last);
+        self.b.def_var(look, next);
+        self.b.ins().jump(on, &[]);
+        self.b.switch_to_block(on);
+    }
+    /// The next loop looks at everything after its first turn, because something may have raised a flag.
+    pub(super) fn look_soon(&mut self) {
+        if let Some(look) = self.look {
+            let now = self.b.ins().iconst(types::I64, 0);
+            self.b.def_var(look, now);
+        }
+    }
+    /// The block that is written now belongs to a way that is rarely taken.
+    fn rarely(&mut self) {
+        if let Some(block) = self.b.current_block() {
+            self.b.set_cold_block(block);
+        }
     }
 
     /// The block that hands this frame over.

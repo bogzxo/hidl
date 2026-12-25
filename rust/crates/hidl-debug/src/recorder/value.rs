@@ -380,6 +380,8 @@ impl RecordedError {
                 actual: *actual,
             },
             bindings::Error::Heap(trap) => Self::Heap(format!("{trap:?}")),
+            // Only the library says this, and its functions aren't recorded.
+            bindings::Error::Bounds { index, length } => Self::Failed(format!("{index} of {length}")),
             bindings::Error::Failed(msg) => Self::Failed(msg.clone()),
         }
     }

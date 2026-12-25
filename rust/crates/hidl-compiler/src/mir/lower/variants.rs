@@ -399,7 +399,11 @@ impl Body<'_, '_, '_> {
     }
     /// Hand the value of an arm to the end of its switch, if it gets there.
     fn lower_arm(&mut self, body: NodeId, wanted: Type, join: Option<(Block, Value)>, span: Span) -> Result<()> {
-        let value = self.expr(body, Some(wanted));
+        let unasked = self.cx.unasked.contains(&(self.index, body));
+        let mut value = self.expr(body, Some(wanted).filter(|_| !unasked));
+        if unasked && matches!(value, Ok(value) if self.builder.ty(value)? == Type::Unit) {
+            value = self.emit(Op::Null, &[], Type::Null, span);
+        }
         match (self.arrived(value)?, join) {
             (Some(value), Some((join, _))) => {
                 let value = self.coerce(value, Type::Dynamic, span)?;

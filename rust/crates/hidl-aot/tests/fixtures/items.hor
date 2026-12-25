@@ -1,10 +1,11 @@
 // Items of lists that the compiler has no type for, by their number.
-class Thing(n: int) {
-    var n: int = n;
-    var at: vec3 = vec3(n as f32, 0.0, 0.0);
+class Thing(first: int) {
+    public:
+    var n: int = first;
+    var at: vec3 = vec3(first as f32, 0.0, 0.0);
     func twice(): int => this.n * 2;
 }
-class Me() { var bag = [1, 2, 3]; var next = null; }
+class Me() { public: var bag = [1, 2, 3]; var next = null; }
 func make_me() => Me();
 func make_input() => Me();
 func make_nodes() => Me();
@@ -27,7 +28,7 @@ behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
     func sum(): int {
         var s: int = 0;
         for (i in 0..this.things.length) { s += this.things[i].n; }
-        for (i in 0..this.things.len()) { s += this.things[i].twice(); }
+        for (i in 0..this.things.length) { s += this.things[i].twice(); }
         for (thing in this.things) { s += thing.n * 100; }
         s
     }
@@ -44,7 +45,7 @@ behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
     func inner(i: int, j: int) { this.hits += 1; this.mixed[i][j] }
     func paired(i: int) => [this.pair[i], this.pair.length];
     func number(i: int): f32 { this.hits += 1; let x: f32 = this.numbers[i]; this.hits += 1; x + (this.numbers.length as f32) }
-    func letter(i: int) { let word = this.mixed[1]; [word[i], word.length, word.len()] }
+    func letter(i: int) { let word = this.mixed[1]; [word[i], word.length, word.length] }
     func of_map(i: int) { this.hits += 1; this.names[i] }
     func of_host(i: int): int { this.hits += 1; let n: int = me.bag[i]; n + me.bag.length }
     func through_null(i: int) { this.hits += 1; me.next[i] }
@@ -58,7 +59,7 @@ behaviour Shelf(a: int = 1, b: int = 2, c: int = 3) {
     func shrinks(): int {
         let all = this.mixed;
         var s: int = 0;
-        while (all.length > 1) { all.pop(); s += all.len(); }
+        while (all.length > 1) { all.pop(); s += all.length; }
         s
     }
     func order(i: int, d: int): int { let v: int = this.mixed[i]; v + 10 / d }

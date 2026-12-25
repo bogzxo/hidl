@@ -420,6 +420,16 @@ entity "My Thing" {
         assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
         assert_eq!(errors[0].span.text(bad), Some("\"\""));
     }
+    let inside = [
+        ("scene 2d entity Hero { remove Arm.hand, at: (0, 1) }", "Arm.hand", "entity Arm { remove hand, }"),
+        ("scene 2d entity Hero { remove \"Left Arm\".Hand.ring }", "\"Left Arm\".Hand.ring", "entity \"Left Arm\" { entity Hand { remove ring, } }"),
+    ];
+    for (bad, place, right) in inside {
+        let errors = parse(bad, FULL).errors;
+        assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
+        assert_eq!(errors[0].span.text(bad), Some(place));
+        assert_eq!(errors[0].message, format!("Write `{right}` instead of `remove {place}`"));
+    }
 }
 
 /// The text after every fix that is offered, and what was said.
@@ -519,6 +529,20 @@ fn old_forms_name_the_new_ones() {
     clean("scene 2d\nentity A { shape: box, Door switch {}, Door shape { switch: true } }");
 }
 
+/// A name in front of a body, and the start of a table everywhere else and where its first row follows.
+#[test]
+fn a_table_may_be_a_name() {
+    for fine in [
+        "func f() { let table = { a: 1 }; for k, v in table { print(k); } if table { } }",
+        "func f() { for row in table { | a | | 1 | } { print(row.a); } }",
+        "let t = table { | a | | 1 | };",
+        "let y = a ? (x) : b => 3;",
+    ] {
+        assert_eq!(parse(fine, FULL).errors, [], "{fine}");
+    }
+    assert!(!parse("let t = table { };", FULL).errors.is_empty());
+}
+
 /// People come with habits of C, C#, Java and JavaScript. Each form gets one
 /// message that shows the right one, and nothing else is said about it.
 #[test]
@@ -537,6 +561,9 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { par for i in 0..3 { g(i); } }", "Write `for`, or `let results = par map("),
         ("behaviour A { private func go() { } }", "Write `private:` in a line of its own"),
         ("func f() { var x = 1; x++; }", "+= 1"),
+        ("func f() { name ??= g(1); }", "Write 'x = x ?? y'"),
+        ("let f = (x: int): list<int> => [x];", "Write '(x: int) => …'"),
+        ("let f = (): int => 3;", "Write '(x: int) => …'"),
         ("func f() { var x = 1; if x > 0 { x--; } }", "-= 1"),
         (
             "func f() { for (int i = 0; i < 3; i++) { g(i); } }",
@@ -668,5 +695,21 @@ fn an_annotation_in_a_scene_is_said_once() {
             .map(|e| (e.code, e.span.text(source).unwrap()))
             .collect();
         assert_eq!(codes, [("P004", "@")], "{source}");
+    }
+}
+
+#[test]
+fn a_case_is_a_value_a_name_or_the_rest() {
+    let wrong = |case: &str| {
+        let source = format!("func f() {{ match x {{ {case} => 1, _ => 2 }} }}");
+        let parsed = parse(&source, FULL);
+        let found = parsed.errors.iter().map(|e| format!("{} {}", e.code, e.span.text(&source).unwrap()));
+        found.collect::<Vec<_>>()
+    };
+    for case in ["(true, false)", "(1)", "[1, 2]", "-(1)", "!true", "\"a\".length()"] {
+        assert_eq!(wrong(case), [format!("P004 {case}")]);
+    }
+    for case in ["1", "-1", "2.5, -2.5", "\"a\"", "$\"{a}\"", "true", "null", "calm", "Mood.calm", "circle(r)", "_ when x > 1"] {
+        assert!(wrong(case).is_empty(), "{case} {:?}", wrong(case));
     }
 }

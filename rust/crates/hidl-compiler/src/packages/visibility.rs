@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +174,7 @@ pub(super) fn register(
 struct Targets {
     files: Vec<Option<Vec<(NodeId, Slot)>>>,
     /// The other files that somebody asked for.
-    missing: RefCell<BTreeSet<usize>>,
+    missing: Mutex<BTreeSet<usize>>,
 }
 
 impl Targets {
@@ -194,12 +194,12 @@ impl Targets {
             file.sort_by_key(|&(node, _)| node);
             file.dedup_by_key(|&mut (node, _)| node);
         }
-        let missing = RefCell::default();
+        let missing = Mutex::default();
         Self { files, missing }
     }
     fn get(&self, file: usize, node: NodeId) -> Option<Slot> {
         let Some(known) = &self.files[file] else {
-            self.missing.borrow_mut().insert(file);
+            self.missing.lock().unwrap_or_else(PoisonError::into_inner).insert(file);
             return None;
         };
         known
@@ -367,165 +367,164 @@ pub(super) fn check(
     read: &BTreeSet<usize>,
 ) -> (Vec<Diagnostic>, BTreeSet<usize>) {
     let targets = Targets::new(out, read);
-    let mut declared = Types {
-        out,
-        p,
-        targets: &targets,
-        known: BTreeMap::new(),
-    };
+    let first = files.start;
+    let errors = crate::many::of_files(&out.files[files], |at| of_file(out, p, &targets, first + at));
+    (errors.concat(), targets.missing.into_inner().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn of_file(out: &Resolution<'_>, p: &Project, targets: &Targets, file: usize) -> Vec<Diagnostic> {
+    let mut declared = Types { out, p, targets, known: BTreeMap::new() };
     let mut errors = vec![];
-    for file in files {
-        let f = &out.files[file];
-        let nodes = &f.ast.nodes;
-        // The types whose members are here, by the node that has them.
-        let mut owners = vec![];
-        for (index, b) in out.frames[file].slots.iter().enumerate() {
-            let slot = Slot { frame: file, index };
-            let owner = p.owners.get(&slot).copied().unwrap_or(slot);
-            let Some(&visibility) = p.visibility.get(&slot) else {
-                continue;
-            };
-            if !p.parts.contains_key(&owner) {
-                continue;
-            }
-            if visibility == Visibility::Public {
-                signature(out, p, &targets, file, b.node, &mut errors);
-            }
-            let Some(members) = p.members.get(&owner) else {
-                continue;
-            };
-            owners.push((b.node, owner));
-            if p.visibility[&owner] == Visibility::Public {
-                let here = members.values().filter(|m| m.site.file == file);
-                for m in here.filter(|m| m.visibility == Visibility::Public) {
-                    signature(out, p, &targets, file, m.node, &mut errors);
-                }
-            }
+    let f = &out.files[file];
+    let nodes = &f.ast.nodes;
+    // The types whose members are here, by the node that has them.
+    let mut owners = vec![];
+    for (index, b) in out.frames[file].slots.iter().enumerate() {
+        let slot = Slot { frame: file, index };
+        let owner = p.owners.get(&slot).copied().unwrap_or(slot);
+        let Some(&visibility) = p.visibility.get(&slot) else {
+            continue;
+        };
+        if !p.parts.contains_key(&owner) {
+            continue;
         }
-        let mut enclosing = vec![None; nodes.len()];
-        owners.sort_unstable();
-        for (id, n) in nodes.iter().enumerate().rev() {
-            let own = owners
-                .pop_if(|&mut (node, _)| node == id)
-                .map(|(_, owner)| owner);
-            let owner = own.or(enclosing[id]);
-            for &c in &n.children {
-                enclosing[c] = owner;
-            }
+        if visibility == Visibility::Public {
+            signature(out, p, targets, file, b.node, &mut errors);
         }
-        let mut types = vec![None; nodes.len()];
-        let mut known = targets.files[file].iter().flatten().peekable();
-        for (id, n) in nodes.iter().enumerate() {
-            let target = known
-                .next_if(|&&(node, _)| node == id)
-                .map(|&(_, slot)| slot);
-            types[id] = target.and_then(|slot| declared.of(slot));
-            if n.kind == N::Name && n.span.text(f.source) == Some("this") {
-                types[id] = enclosing[id];
-            }
-            if matches!(n.kind, N::Call | N::Construction | N::Group)
-                && let Some(&c) = n.children.first()
-            {
-                types[id] = types[c];
-            }
-            // Construction keys are writes, subject to the same access checks as reads.
-            let constructed = match n.kind {
-                N::Construction => types[id].zip(n.children.last().copied()),
-                N::Let | N::Var | N::Const | N::Field => {
-                    let ty = n
-                        .children
-                        .iter()
-                        .find(|&&c| nodes[c].kind == N::Type)
-                        .and_then(|&t| nodes[t].children.first())
-                        .and_then(|&i| types[i]);
-                    ty.zip(n.children.last().and_then(|&c| {
-                        (nodes[c].kind == N::Object)
-                            .then(|| nodes[c].children.last().copied())
-                            .flatten()
-                    }))
-                }
-                _ => None,
-            };
-            if let Some((owner, body)) = constructed
-                && let Some(members) = p.members.get(&owner)
-            {
-                for &key in &nodes[body].children {
-                    if let Some(span) = nodes[key].name {
-                        let raw = span.text(f.source).unwrap();
-                        let name = graph::decode(raw).unwrap_or_else(|| raw.into());
-                        if let Some(m) = members.get(&name) {
-                            check_access(
-                                p,
-                                owner,
-                                enclosing[id],
-                                Site { file, span },
-                                m,
-                                &name,
-                                &mut errors,
-                            );
-                        }
-                    }
-                }
-            }
-            if let Some(b) = target.map(|slot| out.binding(slot))
-                && b.inherited
-                && let Some(class) = enclosing[id]
-                && let Some((owner, found)) = member(out, p, class, &b.name)
-            {
-                let site = Site { file, span: n.span };
-                check_access(p, owner, enclosing[id], site, found, &b.name, &mut errors);
-            }
-            if let Some(slot) = target
-                && let Some((class, name)) = out.binding(slot).name.split_once('.')
-                && let Some(&visibility) = p.visibility.get(&slot)
-            {
-                let place =
-                    |slot: Slot| (&p.namespaces[slot.frame], out.binding(slot).name.as_str());
-                let context =
-                    enclosing[id].filter(|&of| place(of) == (&p.namespaces[slot.frame], class));
-                let owner = context.unwrap_or(slot);
-                let site = Site {
-                    file,
-                    span: n.name.unwrap_or(n.span),
-                };
-                let member = Member {
-                    site: out.binding(slot).site,
-                    visibility,
-                    node: out.binding(slot).node,
-                };
-                check_access(p, owner, context, site, &member, name, &mut errors);
-            }
-            if n.kind != N::Member || target.is_some() {
-                continue;
-            }
-            let Some(owner) = types[n.children[0]] else {
-                continue;
-            };
-            let Some(span) = n.name else { continue };
-            let name = span.text(f.source).unwrap();
-            let Some((owner, member)) = member(out, p, owner, name) else {
-                continue;
-            };
-            check_access(
-                p,
-                owner,
-                enclosing[id],
-                Site { file, span },
-                member,
-                name,
-                &mut errors,
-            );
-            let decl = &out.files[member.site.file].ast.nodes;
-            if let Some(ty) = decl[member.node]
-                .children
-                .iter()
-                .map(|&i| &decl[i])
-                .find(|n| n.kind == N::Type)
-                && let Some(&path) = ty.children.first()
-            {
-                types[id] = targets.get(member.site.file, path);
+        let Some(members) = p.members.get(&owner) else {
+            continue;
+        };
+        owners.push((b.node, owner));
+        if p.visibility[&owner] == Visibility::Public {
+            let here = members.values().filter(|m| m.site.file == file);
+            for m in here.filter(|m| m.visibility == Visibility::Public) {
+                signature(out, p, targets, file, m.node, &mut errors);
             }
         }
     }
-    (errors, targets.missing.into_inner())
+    let mut enclosing = vec![None; nodes.len()];
+    owners.sort_unstable();
+    for (id, n) in nodes.iter().enumerate().rev() {
+        let own = owners
+            .pop_if(|&mut (node, _)| node == id)
+            .map(|(_, owner)| owner);
+        let owner = own.or(enclosing[id]);
+        for &c in &n.children {
+            enclosing[c] = owner;
+        }
+    }
+    let mut types = vec![None; nodes.len()];
+    let mut known = targets.files[file].iter().flatten().peekable();
+    for (id, n) in nodes.iter().enumerate() {
+        let target = known
+            .next_if(|&&(node, _)| node == id)
+            .map(|&(_, slot)| slot);
+        types[id] = target.and_then(|slot| declared.of(slot));
+        if n.kind == N::Name && n.span.text(f.source) == Some("this") {
+            types[id] = enclosing[id];
+        }
+        if matches!(n.kind, N::Call | N::Construction | N::Group)
+            && let Some(&c) = n.children.first()
+        {
+            types[id] = types[c];
+        }
+        // Construction keys are writes, subject to the same access checks as reads.
+        let constructed = match n.kind {
+            N::Construction => types[id].zip(n.children.last().copied()),
+            N::Let | N::Var | N::Const | N::Field => {
+                let ty = n
+                    .children
+                    .iter()
+                    .find(|&&c| nodes[c].kind == N::Type)
+                    .and_then(|&t| nodes[t].children.first())
+                    .and_then(|&i| types[i]);
+                ty.zip(n.children.last().and_then(|&c| {
+                    (nodes[c].kind == N::Object)
+                        .then(|| nodes[c].children.last().copied())
+                        .flatten()
+                }))
+            }
+            _ => None,
+        };
+        if let Some((owner, body)) = constructed
+            && let Some(members) = p.members.get(&owner)
+        {
+            for &key in &nodes[body].children {
+                if let Some(span) = nodes[key].name {
+                    let raw = span.text(f.source).unwrap();
+                    let name = graph::decode(raw).unwrap_or_else(|| raw.into());
+                    if let Some(m) = members.get(&name) {
+                        check_access(
+                            p,
+                            owner,
+                            enclosing[id],
+                            Site { file, span },
+                            m,
+                            &name,
+                            &mut errors,
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(b) = target.map(|slot| out.binding(slot))
+            && b.inherited
+            && let Some(class) = enclosing[id]
+            && let Some((owner, found)) = member(out, p, class, &b.name)
+        {
+            let site = Site { file, span: n.span };
+            check_access(p, owner, enclosing[id], site, found, &b.name, &mut errors);
+        }
+        if let Some(slot) = target
+            && let Some((class, name)) = out.binding(slot).name.split_once('.')
+            && let Some(&visibility) = p.visibility.get(&slot)
+        {
+            let place =
+                |slot: Slot| (&p.namespaces[slot.frame], out.binding(slot).name.as_str());
+            let context =
+                enclosing[id].filter(|&of| place(of) == (&p.namespaces[slot.frame], class));
+            let owner = context.unwrap_or(slot);
+            let site = Site {
+                file,
+                span: n.name.unwrap_or(n.span),
+            };
+            let member = Member {
+                site: out.binding(slot).site,
+                visibility,
+                node: out.binding(slot).node,
+            };
+            check_access(p, owner, context, site, &member, name, &mut errors);
+        }
+        if n.kind != N::Member || target.is_some() {
+            continue;
+        }
+        let Some(owner) = types[n.children[0]] else {
+            continue;
+        };
+        let Some(span) = n.name else { continue };
+        let name = span.text(f.source).unwrap();
+        let Some((owner, member)) = member(out, p, owner, name) else {
+            continue;
+        };
+        check_access(
+            p,
+            owner,
+            enclosing[id],
+            Site { file, span },
+            member,
+            name,
+            &mut errors,
+        );
+        let decl = &out.files[member.site.file].ast.nodes;
+        if let Some(ty) = decl[member.node]
+            .children
+            .iter()
+            .map(|&i| &decl[i])
+            .find(|n| n.kind == N::Type)
+            && let Some(&path) = ty.children.first()
+        {
+            types[id] = targets.get(member.site.file, path);
+        }
+    }
+    errors
 }

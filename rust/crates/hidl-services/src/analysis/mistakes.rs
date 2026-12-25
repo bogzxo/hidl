@@ -6,25 +6,29 @@ use super::{
     queries::{self, Source},
 };
 use hidl_compiler::{
-    Module, Site,
-    build::{self, Target},
-    packages::{Package, resolve_packages_with_effects},
+    Module, Resolution, Site, TypingMode,
+    build::{self, Recipe, Target},
+    packages::{extension::LIBRARY, Package, Purpose, resolve_packages_with_effects, typing_in},
     types::all_errors,
 };
 use hidl_syntax::Span;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The scripts of a workspace at one moment.
 pub(crate) struct Scripts {
     packages: Vec<Scripted>,
     names: &'static [&'static str],
 }
+#[derive(Clone)]
 struct Scripted {
     name: String,
+    /// What it has in common with those it has to do with. Nothing for the library of Hex, which goes with every extension.
+    group: Option<usize>,
     /// The path and the text of its `project.hor`.
     manifest: (String, String),
     scripts: Vec<Script>,
 }
+#[derive(Clone)]
 struct Script {
     /// In its package.
     path: String,
@@ -32,31 +36,93 @@ struct Script {
     place: String,
     text: String,
 }
-/// What is wrong with them.
+/// What is wrong with them, by the projects that have to do with each other.
 #[derive(Default)]
-pub(crate) struct Mistakes {
+pub(crate) struct Mistakes(Vec<Group>);
+struct Group {
+    /// Where the `project.hor` of each one is.
+    projects: Vec<String>,
+    seen: Seen,
     /// The scripts that something is wrong with, or that something wrong elsewhere has to do with.
     files: BTreeMap<usize, Text>,
     found: Vec<hidl_compiler::Diagnostic>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    All,
     /// Some names aren't known, so there may be more.
-    partial: bool,
+    Partly,
+    /// The parser can't read all of them, which is reported anyway.
+    Nothing,
+}
+
+impl Mistakes {
+    /// Keeps the projects of which `newer` has seen no more than `most`.
+    fn keep(&mut self, newer: &Mistakes, most: &[Seen]) {
+        let is_same = |new: &Group, old: &Group| new.projects.iter().any(|path| old.projects.contains(path));
+        self.0.retain(|old| newer.0.iter().any(|new| most.contains(&new.seen) && is_same(new, old)));
+    }
 }
 struct Text {
     path: String,
     text: String,
 }
 
+impl Scripted {
+    /// Nothing if something is wrong with the project, which is reported there.
+    fn recipe(&self) -> Option<Recipe> {
+        let (path, source) = &self.manifest;
+        Recipe::read(Module { path, source }).ok()
+    }
+    /// This computer, with the options as the project has them when it is played, or as another one gets them that is
+    /// here too and uses it.
+    fn target(&self, used: &BTreeSet<String>) -> Target {
+        let target = self.recipe().map(|recipe| match used.contains(&self.name) {
+            true => recipe.target_of_dependency(Target::default()),
+            false => recipe.target(Purpose::Run, &[], Target::default()),
+        });
+        target.and_then(Result::ok).unwrap_or_default()
+    }
+}
+
 impl Scripts {
-    /// Nothing if the parser can't read all of them. That is reported anyway.
-    pub(crate) fn check(self) -> Option<Mistakes> {
+    pub(crate) fn check(self) -> Mistakes {
+        let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for package in self.packages {
+            groups.entry(package.group).or_default().push(package);
+        }
+        let library = groups.remove(&None).unwrap_or_default();
+        let of = |mut packages: Vec<Scripted>| {
+            let projects = packages.iter().map(|package| package.manifest.0.clone()).collect();
+            let is_extension = |recipe: Recipe| recipe.manifest.dependencies.contains_key(LIBRARY.name);
+            if packages.iter().filter_map(Scripted::recipe).any(is_extension) {
+                packages.extend(library.iter().cloned());
+            }
+            let (seen, files, found) = Self { packages, names: self.names }
+                .check_group()
+                .unwrap_or_else(|| (Seen::Nothing, BTreeMap::new(), vec![]));
+            Group { projects, seen, files, found }
+        };
+        Mistakes(groups.into_values().map(of).collect())
+    }
+
+    /// Nothing if the parser can't read all of them.
+    fn check_group(&self) -> Option<(Seen, BTreeMap<usize, Text>, Vec<hidl_compiler::Diagnostic>)> {
         // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
-        let target = Target::default();
-        let chosen = |script: &Script| build::choose(&script.text, &target).unwrap_or(None);
-        let chosen: Vec<Vec<_>> = self
-            .packages
-            .iter()
-            .map(|package| package.scripts.iter().map(chosen).collect())
-            .collect();
+        let mut unknown = BTreeMap::new();
+        let mut chosen: Vec<Vec<_>> = vec![];
+        let recipes = self.packages.iter().filter_map(Scripted::recipe);
+        let used = recipes.flat_map(|recipe| recipe.manifest.dependencies.into_keys()).collect();
+        for package in &self.packages {
+            let target = package.target(&used);
+            let mut choose = |script: &Script| {
+                build::choose(&script.text, &target).unwrap_or_else(|wrong| {
+                    unknown.insert(format!("{}/{}", package.name, script.path), wrong);
+                    None
+                })
+            };
+            chosen.push(package.scripts.iter().map(&mut choose).collect());
+        }
         let modules: Vec<Vec<_>> = (self.packages.iter().zip(&chosen))
             .map(|(package, chosen)| {
                 let module = |(script, chosen)| {
@@ -80,11 +146,18 @@ impl Scripts {
             .collect();
         let res = resolve_packages_with_effects(&packages, self.names).ok()?;
         let mut early = res.errors.iter().filter(|d| d.severity.is_error());
-        let partial = early.clone().next().is_some();
+        let seen = if early.clone().next().is_some() { Seen::Partly } else { Seen::All };
         if early.any(|d| d.code.starts_with(['L', 'P'])) {
             return None;
         }
-        let found = all_errors(&res, None);
+        // A script with a condition that nobody can answer still has what stands behind it. That it has both of two
+        // constants and the like is no mistake of its own, so only the condition is told of.
+        let mut found = by_typing(&res);
+        found.retain(|d| !unknown.contains_key(&res.files[d.site.file].path));
+        for (file, of) in res.files.iter().enumerate() {
+            let wrong = unknown.get(&of.path).into_iter().flatten();
+            found.extend(wrong.map(|wrong| Site { file, span: wrong.span }.error("C005", &wrong.message)));
+        }
         let mut files = BTreeMap::new();
         for Site { file, .. } in found.iter().flat_map(sites) {
             let of = |package: &'_ Scripted| {
@@ -104,12 +177,21 @@ impl Scripts {
                 files.insert(file, text);
             }
         }
-        Some(Mistakes {
-            files,
-            found,
-            partial,
-        })
+        Some((seen, files, found))
     }
+}
+
+/// The mistakes of each project as it is checked by itself. Most of the time all of them say the same about types.
+fn by_typing(res: &Resolution<'_>) -> Vec<hidl_compiler::Diagnostic> {
+    let all = || res.project.iter().flat_map(|project| project.manifests.values());
+    let typing = |file: usize| {
+        let name = res.files[file].path.split_once('/').map(|(name, _)| name);
+        all().find(|m| Some(m.name.as_str()) == name).map(|m| typing_in(m, all())).unwrap_or_default()
+    };
+    let of: Vec<_> = (0..res.files.len()).map(typing).collect();
+    let modes = [TypingMode::Loose, TypingMode::Checked, TypingMode::Strict].into_iter().filter(|mode| of.contains(mode));
+    let mistakes = |mode| all_errors(res, Some(mode)).into_iter().filter(|d| of[d.site.file] == mode).collect::<Vec<_>>();
+    modes.flat_map(mistakes).collect()
 }
 
 /// Every place that a mistake is about.
@@ -158,7 +240,7 @@ impl Analysis {
     /// The scripts of all packages, if there are packages.
     pub(crate) fn scripts(&self) -> Option<Scripts> {
         queries::scripts(&self.db, self.workspace, |packages, names| {
-            let packages = packages.iter().map(|(name, manifest, scripts)| {
+            let packages = packages.iter().map(|package| {
                 let of = |file: &Source| {
                     (
                         file.path(&self.db).to_owned(),
@@ -173,11 +255,11 @@ impl Analysis {
                         text,
                     }
                 };
-                let scripts = scripts.iter().map(script).collect();
                 Scripted {
-                    name: (*name).to_owned(),
-                    manifest: of(manifest),
-                    scripts,
+                    name: package.name.to_owned(),
+                    group: package.group,
+                    manifest: of(&package.manifest),
+                    scripts: package.scripts.iter().map(script).collect(),
                 }
             });
             Scripts {
@@ -189,17 +271,20 @@ impl Analysis {
 
     pub(crate) fn set_mistakes(&mut self, mistakes: Mistakes) {
         // What was found before a name got lost stays beside it.
-        if mistakes.partial {
-            self.first_mistakes = mistakes;
-        } else {
-            self.first_mistakes = Mistakes::default();
-            self.mistakes = mistakes;
+        self.mistakes.keep(&mistakes, &[Seen::Partly, Seen::Nothing]);
+        self.first_mistakes.keep(&mistakes, &[Seen::Nothing]);
+        for group in mistakes.0 {
+            match group.seen {
+                Seen::All => self.mistakes.0.push(group),
+                Seen::Partly => self.first_mistakes.0.push(group),
+                Seen::Nothing => {}
+            }
         }
     }
 
     /// Compiles the scripts of all packages now. An editor that is typed into does that on another thread.
     pub fn check_types(&mut self) {
-        if let Some(mistakes) = self.scripts().and_then(Scripts::check) {
+        if let Some(mistakes) = self.scripts().map(Scripts::check) {
             self.set_mistakes(mistakes);
         }
     }
@@ -219,7 +304,11 @@ impl Analysis {
     }
 
     fn those_of(&self, mistakes: &Mistakes, path: &str) -> Vec<Diagnostic> {
-        let Mistakes { files, found, .. } = mistakes;
+        mistakes.0.iter().flat_map(|group| self.those_in(group, path)).collect()
+    }
+
+    fn those_in(&self, group: &Group, path: &str) -> Vec<Diagnostic> {
+        let Group { files, found, .. } = group;
         let place = |site: &Site| -> Option<Location> {
             let Text { path, text } = files.get(&site.file)?;
             let file = self.source(path).ok()?;

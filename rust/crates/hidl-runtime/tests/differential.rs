@@ -88,3 +88,28 @@ fn record_fields_read_by_declared_name_whatever_the_layout() {
         }
     }
 }
+
+#[test]
+fn an_object_in_a_struct_changes_and_names_in_brackets_have_their_types() {
+    let holds = "class Mover { public: var x: f32 = 1; var at: vec2 = vec2(1, 2); } struct Held { mover: Mover, any: dynamic } struct Sale { price: float, part: float = 2 }";
+    for (body, gives) in [
+        ("let held = Held { mover: Mover(), any: Mover() }; held.mover.x = n as f32; held.mover.x += 2; held.mover.x", 5.0),
+        ("let held = Held { mover: Mover(), any: Mover() }; held.any.x = n as f32; held.any.x += 1; held.any.x", 4.0),
+        ("let (a, b): (f32, f32) = (3, 2); a / b", 1.5),
+        ("let {x, y}: vec2 = (3, 2); x / y", 1.5),
+        ("let any: dynamic = { price: n }; let {price, part}: Sale = any; price / part", 1.5),
+        ("let pair = (n, 2); let (a, b): (int, int) = pair; (a + b) as float", 5.0),
+    ] {
+        let source = format!("{holds} func f(n: int): float {{ {body} }}");
+        agree(&source, &[Value::Int(3)]);
+        let (value, fault) = run(&source, Profile::Release, &[Value::Int(3)]);
+        let value = value.map(|value| match value {
+            Value::F64(value) => value,
+            Value::F32(value) => value.into(),
+            other => panic!("{source} {other:?}"),
+        });
+        assert_eq!((value, fault), (Some(gives), None), "{source}");
+    }
+    let pair = "struct Pair<A, B> { a: A, b: B } func start(): Task<int>? { return null; }";
+    agree(&format!("{pair} func f(n: int): bool {{ let p = Pair {{ a: n, b: null }}; p.b == null && start() == null }}"), &[Value::Int(3)]);
+}

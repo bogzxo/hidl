@@ -99,7 +99,7 @@ impl Op {
         // Bindings has already checked arity and handle liveness.
         let text = |i| {
             super::text(args, i).map_err(|e| {
-                if e == super::SIZE {
+                if e == super::TOO_LONG {
                     Failure::Limit
                 } else {
                     Failure::Invalid

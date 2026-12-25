@@ -7,6 +7,7 @@ use hidl_runtime::{
 const LIMIT: usize = 1 << 20;
 const ITEMS: usize = 65536;
 const SIZE: Error = Error::Data("core limit exceeded");
+const TOO_LONG: Error = Error::Data("the text is too long");
 
 /// Optional capability domains beyond the pure core library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -358,8 +359,8 @@ pub fn handle_kinds() -> Vec<(&'static str, &'static [(&'static str, &'static st
 }
 fn text(a: &[V], i: usize) -> Result<&str> {
     match &a[i] {
-        V::Text(s) if s.as_str().len() <= LIMIT => Ok(s.as_str()),
-        V::Text(_) => Err(SIZE),
+        V::Text(s) if s.as_str().len() <= support::limits().text_bytes => Ok(s.as_str()),
+        V::Text(_) => Err(TOO_LONG),
         _ => Err(Error::Argument(i)),
     }
 }
@@ -377,14 +378,14 @@ fn fields<'a>(heap: &'a Heap, v: &V) -> Result<&'a Fields> {
     }
 }
 fn string(s: String) -> Result<V> {
-    if s.len() > LIMIT {
-        return Err(SIZE);
+    if s.len() > support::limits().text_bytes {
+        return Err(TOO_LONG);
     }
     Ok(V::Text(s.into()))
 }
 fn append(out: &mut String, s: &str) -> Result<()> {
-    if s.len() > LIMIT - out.len() {
-        return Err(SIZE);
+    if s.len() + out.len() > support::limits().text_bytes {
+        return Err(TOO_LONG);
     }
     out.push_str(s);
     Ok(())

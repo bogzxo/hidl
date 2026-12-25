@@ -148,7 +148,11 @@ impl Parser<'_> {
                 let form = format!("'{}' is written '{word}'", self.word());
                 self.old_word(logic, &form);
             }
+            let is_assigned = self.fallback_from_habit();
             self.bump();
+            if is_assigned {
+                self.bump();
+            }
             let kind = match word {
                 "is" => {
                     if self.at("not") && self.token(1).kind == K::Word {
@@ -276,12 +280,19 @@ impl Parser<'_> {
                 self.bump();
                 self.condition(false);
                 self.block(false, true);
-                if self.eat("else") {
-                    if self.at("if") {
-                        self.primary(self.mark(), ctx);
-                    } else {
+                let mut begun = vec![];
+                while self.eat("else") {
+                    if !self.at("if") {
                         self.block(false, true);
+                        break;
                     }
+                    begun.push(self.mark());
+                    self.bump();
+                    self.condition(false);
+                    self.block(false, true);
+                }
+                for m in begun.into_iter().rev() {
+                    self.end(m, N::If);
                 }
                 self.end(m, N::If);
             }
@@ -308,8 +319,9 @@ impl Parser<'_> {
                 self.arguments();
                 self.finish(m, N::Call, Some(name), None);
             }
-            "(" if !ctx.guard && self.is_lambda() => {
+            "(" if !ctx.guard && (self.is_lambda() || self.is_lambda_from_habit()) => {
                 self.params();
+                self.result_type_from_habit();
                 self.require("=>");
                 self.in_function(|p| p.result());
                 self.end(m, N::Lambda);
@@ -346,7 +358,10 @@ impl Parser<'_> {
                 self.body();
                 self.end(m, N::Object);
             }
-            "table" if self.look(1) == "{" => self.table(),
+            // In front of a body it is a name, unless its first row follows.
+            "table" if self.look(1) == "{" && (!ctx.stop_body || self.look(2).starts_with('|')) => {
+                self.table();
+            }
             "$" => {
                 self.bump();
                 let relative = self.eat(".");
@@ -477,9 +492,10 @@ impl Parser<'_> {
                         return self.look(i + 1) == "(";
                     }
                 }
-                "\0" | ";" | "{" | "}" | ")" | "]" => return false,
-                "" => return false,
-                _ => {}
+                "," | "." | "?" => {}
+                // Anything but a name stands in a comparison, as in `N < 3 && 4 > (2)`.
+                word if word.starts_with(|c: char| c.is_alphabetic() || c == '_') => {}
+                _ => return false,
             }
             i += 1;
             if i > 16 {
@@ -554,7 +570,7 @@ impl Parser<'_> {
         }
         self.sequence("}", |p| {
             let arm = p.mark();
-            p.case_from_habit();
+            let has_arrow = p.case_from_habit();
             let mut patterns = 0;
             loop {
                 p.arm_pattern();
@@ -575,7 +591,9 @@ impl Parser<'_> {
                     },
                 );
             }
-            if !p.arrow_of_arm_from_habit() {
+            if has_arrow {
+                p.bump();
+            } else if !p.arrow_of_arm_from_habit() {
                 p.require("=>");
             }
             p.result();
@@ -602,8 +620,29 @@ impl Parser<'_> {
                     ..Context::default()
                 },
             );
+            self.plain_value(pattern.children);
         }
         self.end(pattern, N::Pattern);
+    }
+    /// Says so if a case is worked out, or put together from others. Only what is written as one value is compared.
+    fn plain_value(&mut self, first: usize) {
+        let of = |id: u32| &self.nodes.list[id as usize];
+        let Some(value) = self.pending.get(first).map(|&id| of(id)) else {
+            return;
+        };
+        let below = || self.nodes.links.get(value.first as usize).map(|&id| of(id).kind);
+        let is_plain = match value.kind {
+            N::Literal | N::Interpolation | N::Error => true,
+            N::Unary => value.operator.span().and_then(|span| span.text(self.src)) == Some("-") && below() == Some(N::Literal),
+            _ => false,
+        };
+        if !is_plain {
+            self.errors.push(Diagnostic::new(
+                "P004",
+                value.span(),
+                "A case is a value like `3` or `\"a\"`, a name or `_`. Write `_ when …` with a condition for anything else",
+            ));
+        }
     }
     /// Which of several cases it was isn't known behind the arrow, so none can name what it holds.
     fn nameless(&mut self, first: usize) {

@@ -86,6 +86,17 @@ impl Functions {
     }
 }
 
+/// Why a function of the host didn't work. Too little memory and a place that isn't there are the same faults as in the
+/// script itself.
+#[cold]
+fn refused(name: &'static str, route: Kind, error: bindings::Error) -> Reason {
+    match error {
+        bindings::Error::Heap(Trap::HeapLimit) => Reason::Heap,
+        bindings::Error::Bounds { index, length } => Reason::Bounds { index, length },
+        error => Reason::Host { name, route, error },
+    }
+}
+
 impl Vm {
     /// Publish a sealed, rooted tree of engine exports. The root is
     /// visible to bytecode only once the whole installation succeeds.
@@ -308,11 +319,7 @@ impl Vm {
             .dispatch_by_id(&mut self.heap, Kind::Engine, export_id, &full, self.steps);
         #[cfg(feature = "debugger")]
         self.show_output();
-        result.map_err(|error| Reason::Host {
-                name,
-                route: Kind::Engine,
-                error,
-            })
+        result.map_err(|error| refused(name, Kind::Engine, error))
     }
 
     pub(super) fn call_host(
@@ -367,7 +374,7 @@ impl Vm {
             return self
                 .bindings
                 .dispatch_by_id(&mut self.heap, route, export_id, slice, self.steps)
-                .map_err(|error| Reason::Host { name, route, error });
+                .map_err(|error| refused(name, route, error));
         }
         self.scratch.clear();
         self.scratch.reserve(call_args.len());
@@ -382,7 +389,7 @@ impl Vm {
         let result = self
             .bindings
             .dispatch_by_id(&mut self.heap, route, export_id, &self.scratch, self.steps)
-            .map_err(|error| Reason::Host { name, route, error });
+            .map_err(|error| refused(name, route, error));
         self.scratch.clear();
         result
     }

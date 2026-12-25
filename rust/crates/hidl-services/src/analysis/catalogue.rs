@@ -1282,7 +1282,7 @@ fn infer_implicit_it_type(ast: &Ast, byte: usize, model: &Model) -> Option<Strin
     let method = before[dot + 1..].trim();
     if !matches!(
         method,
-        "filter" | "map" | "find" | "any" | "all" | "each" | "sort_by" | "flat_map"
+        "filter" | "map" | "find" | "any" | "all" | "each" | "sort_by" | "min_by" | "max_by" | "flat_map"
     ) {
         return None;
     }

@@ -366,22 +366,15 @@ impl Context<'_, '_> {
     /// The type of a field with a `?` once it isn't null, `name` being without the mark.
     fn present_type(&self, file: usize, name: &str) -> Type {
         let element = |name: &str| {
-            Element::parse(name).or_else(|| self.items.parse(&self.module, file, name))
+            Element::parse(name).or_else(|| self.items.parse(file, name))
         };
         let within = |start: &str| element(name.strip_prefix(start)?.strip_suffix('>')?);
-        let classes = self
-            .module
-            .classes
-            .iter()
-            .filter(|class| class.name == name);
-        let enums = self.module.enums.iter().filter(|of| of.name == name);
-        let declared = classes.map(|class| Type::Class(class.id));
         let nominal = self
             .shapes
             .nominal(file, name)
             .or_else(|| Element::parse(name).map(Element::ty));
         nominal
-            .or_else(|| single(declared.chain(enums.map(|of| Type::Enum(of.id)))))
+            .or_else(|| self.items.named(name).only())
             .or_else(|| within("list<").map(Type::List))
             .or_else(|| within("map<text,").map(Type::Map))
             .unwrap_or(match name {

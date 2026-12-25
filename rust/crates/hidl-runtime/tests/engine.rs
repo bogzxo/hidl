@@ -1,7 +1,7 @@
 //! What the compiler makes of calls of the engine's functions, with a prelude as the gameplay host has it.
 #![cfg(feature = "vm")]
 
-use hidl_compiler::{Module, Profile, compile, resolve};
+use hidl_compiler::{Module, Profile, TypingMode, compile, resolve};
 use hidl_runtime::{Value, Vm};
 
 const PRELUDE: &str = r#"loose; var last: dynamic = null;
@@ -16,6 +16,8 @@ func tween(target: dynamic, field: text, to: dynamic, time: dynamic, ease: dynam
     last = $"{target.speed} {field} {to} {time} {ease}";
     all()
 }
+func spawn(prefab: dynamic, at: dynamic, values: dynamic): dynamic { last = $"{prefab} {at} {values}"; null }
+func change_scene(scene: dynamic, values: dynamic, fade: dynamic) { last = $"{scene} {values} {fade}"; }
 "#;
 
 fn modules(script: &str) -> [Module<'_>; 2] {
@@ -76,6 +78,31 @@ fn a_sound_takes_what_it_is_given_by_name() {
     );
 }
 
+/// The functions of the prelude take more than a call has to give. The compiler adds the rest.
+#[test]
+fn strict_scripts_leave_out_what_the_compiler_gives() {
+    let script = "
+import { change_scene, debug, play_sound, spawn, tween } from \"horizon.hor\";
+class Mover { public: var speed: f32 = 3; }
+let mover = Mover();
+func test(coin: dynamic) {
+    spawn(coin, at: vec2(0, 0));
+    change_scene(coin);
+    play_sound(\"coin.wav\", volume: 0.5);
+    debug.circle(vec2(1, 2), 4);
+    tween(mover.speed, to: 8, time: 1s);
+}
+";
+    let modules = modules(script);
+    let resolution = resolve(&modules);
+    assert!(resolution.errors.is_empty(), "{:?}", resolution.errors);
+    let said = hidl_compiler::types::all_errors(&resolution, Some(TypingMode::Strict));
+    let said: Vec<_> = said.iter().filter(|said| said.severity.is_error()).map(|said| &said.message).collect();
+    assert!(said.is_empty(), "{said:?}");
+    let program = hidl_compiler::compile_report(&modules, Profile::Debug, TypingMode::Strict).program;
+    assert!(program.is_some_and(|program| program.error().is_none()));
+}
+
 #[test]
 fn a_sound_needs_its_file() {
     let said = refused(
@@ -111,6 +138,7 @@ class Mover { public:
     var speed: f32 = 3;
     var place: vec2 = vec2(1, 2);
     var name = \"a\";
+    var is_open = false;
     let most: f32 = 4;
     func half(): f32 => this.speed / 2;
     func go() { tween(speed, to: 8, time: 1s, ease: \"out_sine\"); }
@@ -128,7 +156,7 @@ fn a_tween_gets_the_object_and_the_name_of_the_field() {
     );
     assert_eq!(
         tell("tween(mover.place, time: 2s, to: mover.place + vec2(1, 0))"),
-        "3 place (2, 2) 2s null"
+        "3 place vec2(2, 2) 2s null"
     );
     assert_eq!(tell("mover.go()"), "3 speed 8 1s out_sine");
     // What stands in front of the field is worked out once.
@@ -155,6 +183,10 @@ fn a_tween_moves_whole_fields_only() {
         ),
         (
             "tween(mover.name, to: \"b\", time: 1s)",
+            "holds nothing that has values in between",
+        ),
+        (
+            "tween(mover.is_open, to: true, time: 1s)",
             "holds nothing that has values in between",
         ),
         (

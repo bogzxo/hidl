@@ -13,7 +13,6 @@ use std::fs::File;
 use std::io::Read;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
@@ -1423,7 +1422,7 @@ pub fn run_event_loop_with(
     let mut collected_at = 0;
     loop {
         let ids = serving_ids(vm);
-        if ids.is_empty() || vm.cancellation().load(Ordering::Relaxed) {
+        if ids.is_empty() || vm.cancellation().is_cancelled() {
             return Ok(());
         }
         if vm.status() != Status::Ready {

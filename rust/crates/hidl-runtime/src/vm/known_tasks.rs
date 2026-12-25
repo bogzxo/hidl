@@ -121,6 +121,11 @@ impl KnownTasks {
         computed(then)
     }
 
+    /// Whether [`Self::repeat`] gives this task its result, so that nobody works on it.
+    pub(super) fn has_result(&self, id: &TaskId) -> bool {
+        self.future.get(id).is_some_and(|(_, then)| computed(then))
+    }
+
     /// Gives the tasks that ended up to this tick the first time what came of
     /// them.
     pub(super) fn repeat(&mut self, tick: u64, tasks: &mut BTreeMap<TaskId, Arc<TaskRecord>>) {
@@ -161,7 +166,7 @@ impl Vm {
         for record in self.concurrency.tasks.values_mut() {
             if !record.delivered {
                 // The machine it comes from stops its own work with the old one.
-                Arc::make_mut(record).cancel = Arc::new(AtomicBool::new(false));
+                Arc::make_mut(record).cancel = Arc::default();
             }
         }
     }

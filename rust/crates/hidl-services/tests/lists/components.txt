@@ -30,7 +30,9 @@ Sprite2D
   enabled  [Field]  bool
 
 Animator2D
+  clip  [Field]  text
   speed  [Field]  float
+  loop  [Field]  bool
   playing  [Field]  bool
   enabled  [Field]  bool
 
@@ -110,6 +112,7 @@ Hurtbox2D
 Camera2D
   active  [Field]  bool
   at  [Field]  vec2
+  follow  [Field]  text
   offset  [Field]  vec2
   zoom  [Field]  float
   rotation  [Field]  angle
@@ -161,6 +164,7 @@ Light2D
 ParticleEmitter2D
   emitting  [Field]  bool
   rate  [Field]  float
+  burst_at_start  [Field]  int
   lifetime  [Field]  float
   speed  [Field]  float
   spread  [Field]  angle
@@ -191,6 +195,7 @@ AudioSource2D
   volume  [Field]  float
   pitch  [Field]  float
   loop  [Field]  bool
+  autoplay  [Field]  bool
   spatialize  [Field]  bool
   min_distance  [Field]  float
   max_distance  [Field]  float
@@ -272,6 +277,8 @@ FootPlacement3D
 Ragdoll3D
   limp  [Field]  bool
   fade  [Field]  float
+  up_from_back  [Field]  text
+  up_from_front  [Field]  text
   mass  [Field]  float
   muscles  [Field]  float
   tone  [Field]  float
@@ -326,6 +333,7 @@ Material3D
   unlit  [Field]  bool
   uv_scale  [Field]  vec2
   triplanar  [Field]  bool
+  model_maps  [Field]  bool
   base_color_map  [Field]  asset
   normal_map  [Field]  asset
   orm_map  [Field]  asset
@@ -411,7 +419,8 @@ WorldEnvironment3D
   quality  [Field]  choice
   shadows  [Field]  choice
   textures  [Field]  choice
-  grass  [Field]  choice
+  foliage  [Field]  choice
+  foliage_amount  [Field]  float
   ambient_occlusion  [Field]  choice
   antialiasing  [Field]  bool
   reflections  [Field]  choice
@@ -431,7 +440,7 @@ LightProbeVolume3D
   priority  [Field]  int
   enabled  [Field]  bool
 
-GrassField3D
+PlantField3D
   size  [Field]  vec3
   spacing  [Field]  float
   slope_limit  [Field]  angle
@@ -439,6 +448,7 @@ GrassField3D
   grows_on  [Field]  choice
   density  [Field]  float
   blades  [Field]  float
+  leaf_share  [Field]  float
   blade_height  [Field]  float
   blade_width  [Field]  float
   full  [Field]  float
@@ -449,10 +459,27 @@ GrassField3D
   painted  [Field]  text
   enabled  [Field]  bool
 
+PlantKind3D
+  asset  [Field]
+  density  [Field]  float
+  spacing  [Field]  float
+  share  [Field]  float
+  scale  [Field]  float
+  scale_spread  [Field]  float
+  slope_limit  [Field]  angle
+  lean  [Field]  angle
+  sink  [Field]  float
+  reach  [Field]  float
+  wind  [Field]  choice
+  cast_shadows  [Field]  bool
+  thins_out  [Field]  bool
+  painted  [Field]  text
+  enabled  [Field]  bool
+
 ParticleEmitter3D
   emitting  [Field]  bool
   rate  [Field]  float
-  thrown  [Field]  int
+  burst_at_start  [Field]  int
   duration  [Field]  float
   lifetime  [Field]  float
   lifetime_spread  [Field]  float

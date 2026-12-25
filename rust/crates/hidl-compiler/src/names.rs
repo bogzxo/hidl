@@ -147,6 +147,29 @@ pub(crate) fn typo<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) ->
     hidl_syntax::layouts::nearest(name, candidates).map(str::to_owned)
 }
 
+/// Says that `what` has no member `name`, and what it has. The member that was probably meant comes beside it.
+pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> (String, Option<String>) {
+    let candidates = || members.iter().map(AsRef::as_ref);
+    let suggestion = habit(name)
+        .filter(|own| candidates().any(|member| member == *own))
+        .map(str::to_owned)
+        .or_else(|| typo(name, candidates()))
+        .or_else(|| longer(name, candidates()));
+    let mut message = format!("{what} has no member '{name}'.");
+    if let Some(member) = &suggestion {
+        message.push_str(&format!(" Did you mean '{member}'?"));
+    } else if let Some((last, rest)) = members.split_last()
+        && members.len() <= 10
+    {
+        let rest: Vec<_> = rest.iter().map(AsRef::as_ref).collect();
+        message.push_str(&match rest[..] {
+            [] => format!(" It has {}.", last.as_ref()),
+            _ => format!(" It has {} and {}.", rest.join(", "), last.as_ref()),
+        });
+    }
+    (message, suggestion)
+}
+
 /// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
 pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));
@@ -182,11 +205,38 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "where" | "Where" => "filter",
         "select" | "Select" => "map",
         "order_by" | "OrderBy" | "sortBy" | "sort" => "sort_by",
-        "first" | "First" | "FirstOrDefault" | "find_first" => "find",
+        "FirstOrDefault" | "find_first" => "find",
         "some" | "exists" | "Any" => "any",
         "every" | "All" => "all",
+        "MinBy" | "minBy" | "min" => "min_by",
+        "MaxBy" | "maxBy" | "max" => "max_by",
+        "Insert" | "insert_at" => "insert",
         "pop_back" => "pop",
+        "Clear" | "remove_all" | "removeAll" | "delete_all" => "clear",
         "size" | "len" | "count" | "Count" | "Length" => "length",
+        _ => return None,
+    })
+}
+
+/// What a list has.
+pub(crate) const LIST: &[&str] = &[
+    "length", "push", "pop", "insert", "remove", "clear", "map", "filter", "find", "any", "all", "sort_by", "min_by", "max_by",
+];
+
+/// What people ask a list, a text or a map from habit, `of` being how that is written, and how HIDL asks it.
+pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
+    let sample = if module == "list" { "2" } else { "\"a\"" };
+    Some(match name {
+        "contains" | "Contains" | "includes" | "has" | "has_key" | "contains_key" | "ContainsKey" => {
+            format!("`in` asks that, as in `{sample} in {of}`.")
+        }
+        "keys" | "Keys" | "values" | "Values" | "with" | "without" if module == "map" => {
+            format!("Write `core.map.{}({})`.", name.to_lowercase(), if name.starts_with("with") { "…" } else { of })
+        }
+        "add" | "Add" | "set" | "put" | "insert" if module == "map" => format!("Write `{of}[\"a\"] = value;`."),
+        "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Write `{of}.length == 0`."),
+        "first" | "First" if module == "list" => format!("The first item is `{of}[0]`, and `{of}.find(x => …)` looks for one."),
+        "last" | "Last" if module == "list" => format!("The last item is `{of}[^1]`."),
         _ => return None,
     })
 }

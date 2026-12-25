@@ -32,6 +32,7 @@ fn a_member_that_a_2d_component_does_not_have_is_an_error() {
         ("nodes.Lamp.glow.radus = 2.0;", ["(Light2D) has no member 'radus'", "Did you mean 'radius'"]),
         ("let player = scene.Player; player.body.velocty = (0.0, 0.0);", ["no member 'velocty'", "Did you mean 'velocity'"]),
         ("me.score = 2;", ["'me' has no member 'score'", "error[T019]"]),
+        ("me.layer = 1;", ["'me' has no member 'layer'", "error[T019]"]),
         ("me.look.smooth = true;", ["'smooth' can only be read", "error[T010]"]),
         ("} } component Hop { @range(240, 620) speed: int = 4_560 } behaviour Rest { on ready {", ["'speed' goes from 240 to 620", "error[T010]"]),
     ] {
@@ -53,6 +54,26 @@ fn everything_else_in_2d_is_left_alone() {
         let (code, text) = check("accepted", line);
         assert_eq!(code, 0, "{line} {text}");
     }
+}
+
+/// A script needs no `expects` for a call, and then only its name and what it gives say whose it is.
+#[test]
+fn an_animation_and_a_sound_beside_each_other_both_play() {
+    let scene = "scene 2d
+entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, Animator2D anim {}, AudioSource2D horn {}, Sign sign {} }";
+    for line in [
+        "me.horn.play();",
+        "me.horn.stop();",
+        "scene.Sign.horn.play();",
+        "let horn = me.horn; horn.play();",
+        "me.anim.play(\"run\");",
+        "me.anim.play(clip: \"run\"); me.anim.stop();",
+    ] {
+        let (code, text) = check_scene("both_play", line, scene);
+        assert_eq!(code, 0, "{line} {text}");
+    }
+    let (code, text) = check_scene("both_play", "me.anim.play(loop: true);", scene);
+    assert_eq!(code, 1, "{text}");
 }
 
 #[test]
@@ -128,7 +149,7 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     for line in [
         "let jump = \"fire\"; this.seen = input.pressed(jump);",
         "let sign: text = me.name; for one in world.query(sign) { one.enabled = false; }",
-        "let front = 2; me.layer = front;",
+        "let front = 2; me.look.sorting_layer = front;",
         "let jump = true; this.seen = input.pressed(actions.jump);",
     ] {
         let (code, text) = check("own_fits", line);
@@ -137,15 +158,51 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     for (line, says) in [
         ("let jump = true; this.seen = input.pressed(jump);", "`actions.jump`"),
         ("let sign = 3; for one in world.query(sign) { one.enabled = false; }", "`tags.sign`"),
-        ("let front = 2.5; me.layer = front;", "`layers.front`"),
+        ("let front = 2.5; me.look.sorting_layer = front;", "`layers.front`"),
         ("let additive = true; me.look.blend_mode = additive;", "another name"),
         ("this.seen = input.pressed(jmup);", "Did you mean 'jump'"),
         ("me.look.blend_mode = aditive;", "Did you mean 'additive'"),
-        ("me.layer = frnt;", "Did you mean 'front'"),
+        ("me.look.sorting_layer = frnt;", "Did you mean 'front'"),
     ] {
         let (code, text) = check("own_does_not_fit", line);
         assert_eq!((code, text.matches(": error[").count()), (1, 1), "{line} {text}");
         assert!(text.contains(says), "{line} {text}");
+    }
+}
+
+/// `kind` and `shape` are fields of the engine's components too, with names of their own.
+#[test]
+fn a_field_of_the_scripts_own_holds_what_the_script_says() {
+    let with = |body: &str| {
+        format!(
+            "{body} }} }} enum Mood {{ calm, angry }} const CHASING = 1;
+            struct Spot {{ shape: Mood, kind: int }}
+            class Enemy {{ public: var kind: int = 0; var shape: Mood = calm; }}
+            class Wave {{ public: var first: Enemy = Enemy(); var all: list<Enemy> = [];
+                func angry_ones(): int {{ var n = 0; for one in this.all {{ if one.shape == angry {{ n += 1; }} }} return n; }}
+                func begins(): bool {{ return this.first.kind == CHASING && this.first.shape != angry && this.all[0].kind == CHASING;"
+        )
+    };
+    for body in [
+        "let enemy = Enemy(); if enemy.kind == CHASING { enemy.kind = 2; }",
+        "let enemy = Enemy(); let calmer = 3; enemy.shape = angry; if enemy.kind != calmer { enemy.kind = calmer; }",
+        "let enemy: Enemy = Wave().first; if enemy.shape == angry { enemy.shape = calm; }",
+        "let at = Spot { shape: angry, kind: 1 }; if at.shape == calm || at.kind == CHASING { this.seen = at.kind; }",
+        "for one in Wave().all { if one.kind == CHASING { one.shape = angry; } }",
+        "for one in Wave().all { if one.shape in [calm, angry] { one.shape = angry; } }",
+        "me.look.blend_mode = additive; if Enemy().kind == CHASING { this.seen = 1; }",
+    ] {
+        let (code, text) = check("own_fields", &with(body));
+        assert_eq!(code, 0, "{body} {text}");
+    }
+    for (body, says) in [
+        ("let enemy = Enemy(); enemy.shape = angri;", "There is no 'angri' here. Did you mean 'angry'?"),
+        ("let enemy: Enemy = Enemy(); this.seen = enemy.kind == chasin;", "There is no 'chasin' here"),
+        ("let amount = 3; me.look.blend_mode = amount; let additive = 1; me.look.blend_mode = additive;", "'additive' is an int of this script"),
+    ] {
+        let (code, text) = check("own_fields_wrong", &with(body));
+        assert_eq!(code, 1, "{body} {text}");
+        assert!(text.contains(says), "{body} {text}");
     }
 }
 
@@ -244,7 +301,7 @@ fn check_actions(actions: &str, line: &str) -> (bool, String) {
 #[test]
 fn a_game_has_keys_of_its_own() {
     let own = "actions: { open_map: [M, Mouse.Middle, Pad.Y], jump: [J], move_x: { minus: [Q], plus: [E, Pad.LeftStickRight] } }";
-    let line = "print(input.pressed(open_map)); print(input.held(jump)); print(input.axis(move_x)); print(input.pressed(fire));";
+    let line = "print(input.pressed(open_map)); print(input.held(jump)); print(input.axis(move_x)); print(input.pressed(fire)); print(input.axis(pointer_x)); print(input.pointer());";
     assert_eq!(check_actions(own, line).0, true, "{}", check_actions(own, line).1);
     for (line, wanted) in [
         ("print(input.pressed(open_mpa));", "error[T019]: project.hor has no action 'open_mpa'. Did you mean 'open_map'?"),
@@ -262,6 +319,7 @@ fn a_game_has_keys_of_its_own() {
         ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` has keys for both ways"),
         ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` has keys for both ways"),
         ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is how far the mouse went, so it has no keys"),
+        ("actions: { pointer_y: [A] }", "2:23: error[R001]: `pointer_y` is where the pointer is, so it has no keys"),
         ("actions: { map: [M], map: [N] }", "error[R001]: Duplicate project property 'map'"),
     ] {
         let (fine, said) = check_actions(actions, "");

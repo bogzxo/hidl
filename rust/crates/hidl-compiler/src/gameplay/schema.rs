@@ -2,9 +2,12 @@
 //! compiler, `hidl check` and the editor. The host has to provide what stands here, and no more.
 use hidl_syntax::{ParseOptions, lex};
 
+mod calls;
 mod d2;
 mod d3;
 
+#[doc(hidden)]
+pub use calls::{every_call, every_part};
 pub use d2::D2;
 pub use d3::D3;
 
@@ -122,6 +125,13 @@ const fn value(name: &'static str, ty: &'static str, doc: &'static str) -> Membe
 const fn read_only(name: &'static str, ty: &'static str, doc: &'static str) -> Member {
     let mut member = value(name, ty, doc);
     member.writable = false;
+    member
+}
+
+/// One of a few names, which only the engine changes.
+const fn read_only_choice(name: &'static str, values: &'static [&'static str], doc: &'static str) -> Member {
+    let mut member = read_only(name, "choice", doc);
+    member.values = values;
     member
 }
 
@@ -295,6 +305,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("sunset_toggle", "[Tab, T]"),
     ("render_toggle", "[P]"),
     ("quit", "[Escape, Pad.Back]"),
+    ("pointer_x", ""),
+    ("pointer_y", ""),
 ];
 
 /// Those of a 3D project besides, which the default character controller asks for, and what is different there: W walks.
@@ -302,8 +314,6 @@ pub const ACTIONS_3D: &[(&str, &str)] = &[
     ("jump", "[Space, Pad.A]"),
     ("look_x", ""),
     ("look_y", ""),
-    ("pointer_x", ""),
-    ("pointer_y", ""),
     ("sprint", "[ShiftLeft, ShiftRight, Pad.LeftStick]"),
     ("crouch", "[ControlLeft, C, Pad.B]"),
     ("toggle_view", "[V, Pad.RightStick]"),

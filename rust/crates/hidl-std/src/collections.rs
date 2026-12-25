@@ -6,11 +6,7 @@ fn list<'a>(h: &'a Heap, a: &[V], i: usize) -> Result<&'a [V]> {
     let V::List(k) = a[i] else {
         return Err(Error::Argument(i));
     };
-    let items = h.list(k)?;
-    if items.len() > ITEMS {
-        return Err(SIZE);
-    }
-    Ok(items)
+    Ok(h.list(k)?)
 }
 fn range(a: &[V], len: usize) -> Result<std::ops::Range<usize>> {
     let start = int(a, 1)? as u64;
@@ -25,14 +21,10 @@ fn split(h: &mut Heap, a: &[V]) -> Result<V> {
     if sep.is_empty() {
         return Err(Error::Data("empty delimiter"));
     }
-    let mut out = vec![];
-    for s in text(a, 0)?.split(sep) {
-        if out.len() == ITEMS {
-            return Err(SIZE);
-        }
-        out.push(V::Text(s.into()))
-    }
-    Ok(V::List(h.list_from(out)?))
+    let value = text(a, 0)?;
+    h.has_room_for(value.matches(sep).count() + 1, &V::Text("".into()))?;
+    let parts = value.split(sep).map(|part| V::Text(part.into())).collect();
+    Ok(V::List(h.list_from(parts)?))
 }
 fn join(h: &mut Heap, a: &[V]) -> Result<V> {
     let mut out = String::new();
@@ -50,14 +42,18 @@ fn join(h: &mut Heap, a: &[V]) -> Result<V> {
 }
 /// Where an item is in a list, compared as `==` does.
 fn place(h: &Heap, a: &[V]) -> Result<Option<usize>> {
-    Ok(list(h, a, 0)?.iter().position(|item| same(item, &a[1])))
-}
-/// Numbers count by their value whatever their type, everything else as it is.
-fn same(a: &V, b: &V) -> bool {
-    match (number(a), number(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => a == b,
+    for (at, item) in list(h, a, 0)?.iter().enumerate() {
+        if h.same(item, &a[1], false)? {
+            return Ok(Some(at));
+        }
     }
+    Ok(None)
+}
+/// The items of a list for a new one, if there is room for as many.
+fn copied(h: &Heap, a: &[V], i: usize) -> Result<Vec<V>> {
+    let items = list(h, a, i)?;
+    h.has_room_for(items.len(), &V::Null)?;
+    Ok(items.to_vec())
 }
 fn number(v: &V) -> Option<f64> {
     match v {
@@ -67,51 +63,71 @@ fn number(v: &V) -> Option<f64> {
         _ => None,
     }
 }
+/// Whether these can be put in an order: numbers alone, of which each has a size, or texts alone.
+fn have_an_order(values: &[V]) -> bool {
+    values.iter().all(|value| number(value).is_some_and(|n| !n.is_nan()))
+        || values.iter().all(|value| matches!(value, V::Text(_)))
+}
 /// A new list, smallest first. It holds numbers alone or texts alone. What is
 /// the same stays in the order it had.
 fn sort(h: &mut Heap, a: &[V]) -> Result<V> {
-    let mut items = list(h, a, 0)?.to_vec();
-    let numbers = items.iter().all(|v| number(v).is_some_and(|n| !n.is_nan()));
-    if numbers {
-        items.sort_by(|a, b| match (a, b) {
-            (V::Int(a), V::Int(b)) => a.cmp(b),
-            _ => number(a).partial_cmp(&number(b)).unwrap_or(Ordering::Equal),
-        });
-    } else if items.iter().all(|v| matches!(v, V::Text(_))) {
-        items.sort_by(|a, b| match (a, b) {
-            (V::Text(a), V::Text(b)) => a.as_str().cmp(b.as_str()),
-            _ => Ordering::Equal,
-        });
-    } else {
+    let mut items = copied(h, a, 0)?;
+    if !have_an_order(&items) {
         return Err(Error::Data(
             "only numbers alone or texts alone can be sorted",
         ));
     }
+    items.sort_by(order);
     Ok(V::List(h.list_from(items)?))
 }
-/// The items of a list in the order of their `keys`, for `sort_by`. Those with the same key stay as they were.
-fn sorted(h: &mut Heap, a: &[V]) -> Result<V> {
+/// The items of a list and the keys to go by, one for each.
+fn keyed<'a>(h: &'a Heap, a: &[V]) -> Result<(&'a [V], &'a [V])> {
     let (items, keys) = (list(h, a, 0)?, list(h, a, 1)?);
     if items.len() != keys.len() {
-        return Err(Error::Data("the list was changed while it was sorted"));
+        return Err(Error::Data("the list was changed by the function that it goes by"));
     }
-    let fit = keys
-        .iter()
-        .all(|key| number(key).is_some_and(|n| !n.is_nan()))
-        || keys.iter().all(|key| matches!(key, V::Text(_)))
-        || keys.iter().all(|key| matches!(key, V::Bool(_)));
-    if !fit {
+    if !have_an_order(keys) && !keys.iter().all(|key| matches!(key, V::Bool(_))) {
         return Err(Error::Data(
-            "`sort_by` goes by numbers alone or by texts alone",
+            "its function has to give numbers alone or texts alone, and each number has to have a size",
         ));
     }
-    let mut places: Vec<_> = (0..items.len()).collect();
-    places.sort_by(|&a, &b| match (&keys[a], &keys[b]) {
+    Ok((items, keys))
+}
+/// Which of two values that [`have_an_order`] comes first. Sorting needs an order without contradictions, so a whole
+/// number that a `float` can't hold isn't rounded for it.
+fn order(a: &V, b: &V) -> Ordering {
+    let whole = |a: i64, b: f64| {
+        let rough = (a as f64).partial_cmp(&b).unwrap_or(Ordering::Equal);
+        rough.then_with(|| i128::from(a).cmp(&(b as i128)))
+    };
+    match (a, b) {
         (V::Int(a), V::Int(b)) => a.cmp(b),
         (V::Text(a), V::Text(b)) => a.as_str().cmp(b.as_str()),
         (V::Bool(a), V::Bool(b)) => a.cmp(b),
+        (&V::Int(a), b) => whole(a, number(b).unwrap_or(0.)),
+        (a, &V::Int(b)) => whole(b, number(a).unwrap_or(0.)).reverse(),
         (a, b) => number(a).partial_cmp(&number(b)).unwrap_or(Ordering::Equal),
-    });
+    }
+}
+/// The item with the smallest key for `min_by`, or the largest for `max_by`, and `null` if the list is empty. The first
+/// of several counts.
+fn outermost(h: &Heap, a: &[V], better: Ordering) -> Result<V> {
+    let (items, keys) = keyed(h, a)?;
+    let mut best = None;
+    for (at, key) in keys.iter().enumerate() {
+        if best.is_none_or(|best: usize| order(key, &keys[best]) == better) {
+            best = Some(at);
+        }
+    }
+    Ok(best.map_or(V::Null, |best| items[best].clone()))
+}
+/// The items of a list in the order of their `keys`, for `sort_by`. Those with the same key stay as they were.
+fn sorted(h: &mut Heap, a: &[V]) -> Result<V> {
+    let (items, keys) = keyed(h, a)?;
+    // The places take half as much, and they go again.
+    h.has_room_for(items.len().saturating_mul(2), &V::Null)?;
+    let mut places: Vec<_> = (0..items.len()).collect();
+    places.sort_by(|&a, &b| order(&keys[a], &keys[b]));
     let out = places.into_iter().map(|at| items[at].clone()).collect();
     Ok(V::List(h.list_from(out)?))
 }
@@ -134,9 +150,7 @@ fn sum(h: &mut Heap, a: &[V]) -> Result<V> {
 }
 fn keys_or_values(heap: &mut Heap, a: &[V], keys: bool) -> Result<V> {
     let fields = fields(heap, &a[0])?;
-    if fields.iter().len() > ITEMS {
-        return Err(SIZE);
-    }
+    heap.has_room_for(fields.iter().len(), &V::Null)?;
     let values = fields
         .iter()
         .map(|(k, v)| if keys { V::Text(k.clone()) } else { v.clone() })
@@ -146,19 +160,11 @@ fn keys_or_values(heap: &mut Heap, a: &[V], keys: bool) -> Result<V> {
 fn update(heap: &mut Heap, a: &[V], insert: bool) -> Result<V> {
     let key = text(a, 1)?;
     let fields = fields(heap, &a[0])?;
-    if fields.iter().len() > 4096 {
-        return Err(SIZE);
-    }
-    let pairs = fields
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect::<Vec<_>>();
-    let result = heap.alloc_map()?;
-    for (k, v) in pairs {
-        if insert || k.as_str() != key {
-            heap.map_insert(result, k.as_str(), v)?;
-        }
-    }
+    // An entry is a key and a value.
+    heap.has_room_for(fields.iter().len().saturating_mul(2), &V::Null)?;
+    let left = fields.iter().filter(|(k, _)| insert || k.as_str() != key);
+    let entries = left.map(|(k, v)| (k.clone(), v.clone())).collect();
+    let result = heap.map_from(entries)?;
     if insert {
         heap.map_insert(result, key, a[2].clone())?;
     }
@@ -277,7 +283,7 @@ fn pad(a: &[V], front: bool) -> Result<V> {
     };
     let missing = width.saturating_sub(value.chars().count());
     if missing.saturating_mul(fill.len_utf8()) > limits().text_bytes {
-        return Err(SIZE);
+        return Err(TOO_LONG);
     }
     let more: String = std::iter::repeat_n(fill, missing).collect();
     string(if front {
@@ -314,7 +320,12 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
     "text.ends_with"(value:"text",end:"text")->"bool"=>|_,a|Ok(V::Bool(text(a,0)?.ends_with(text(a,1)?))),
     "text.replace"(value:"text",old:"text",new:"text")->"text"=>|_,a|{
         if text(a,1)?.is_empty(){return Err(Error::Data("empty text to replace"))}
-        string(text(a,0)?.replace(text(a,1)?,text(a,2)?))
+        let (value,old,new)=(text(a,0)?,text(a,1)?,text(a,2)?);
+        // How long it gets is known before it is made.
+        let places=value.matches(old).count();
+        let left=value.len()-places*old.len();
+        if left.saturating_add(places.saturating_mul(new.len()))>limits().text_bytes{return Err(TOO_LONG)}
+        string(value.replace(old,new))
     },
     "text.index_of"(value:"text",needle:"text")->"int"=>|_,a|{
         let s=text(a,0)?;
@@ -335,23 +346,59 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
     "text.fixed"(value:"float",decimals:"int")->"text"=>fixed,
     "text.split"(value:"text",separator:"text")->"list<text>"=>split,
     "text.join"(items:"list",separator:"text")->"text"=>join,
+    "text.repeat"(value:"text",times:"int")->"text"=>|_,a|{
+        let (value,times)=(text(a,0)?,usize::try_from(int(a,1)?).unwrap_or(0));
+        if value.len().saturating_mul(times)>limits().text_bytes{return Err(TOO_LONG)}
+        string(value.repeat(times))
+    },
     "list.slice"(value:"list",start:"int",end:"int")->"list"=>|h,a|{
         let xs=list(h,a,0)?;
-        Ok(V::List(h.list_from(xs[range(a,xs.len())?].to_vec())?))
+        let part=&xs[range(a,xs.len())?];
+        h.has_room_for(part.len(),&V::Null)?;
+        Ok(V::List(h.list_from(part.to_vec())?))
     },
     "list.concat"(left:"list",right:"list")->"list"=>|h,a|{
         let x=list(h,a,0)?;
         let y=list(h,a,1)?;
-        if x.len()+y.len()>ITEMS{return Err(SIZE)}
+        h.has_room_for(x.len()+y.len(),&V::Null)?;
         Ok(V::List(h.list_from([x,y].concat())?))
     },
-    "list.reverse"(value:"list")->"list"=>|h,a|Ok(V::List(h.list_from(list(h,a,0)?.iter().rev().cloned().collect())?)),
+    "list.equal"(left:"list",right:"list")->"bool"=>|h,a|{
+        let _lists=(list(h,a,0)?,list(h,a,1)?);
+        Ok(V::Bool(h.same(&a[0],&a[1],true)?))
+    },
+    "list.reverse"(value:"list")->"list"=>|h,a|{
+        let mut items=copied(h,a,0)?;
+        items.reverse();
+        Ok(V::List(h.list_from(items)?))
+    },
     "list.index_of"(value:"list",item:"dynamic")->"int"=>|h,a|Ok(V::Int(place(h,a)?.map_or(-1,|at|at as i64))),
     "list.sort"(value:"list")->"list"=>sort,
     "list.$sorted"(value:"list",keys:"list")->"list"=>sorted,
+    "list.$least"(value:"list",keys:"list")->"dynamic"=>|h,a|outermost(h,a,Ordering::Less),
+    "list.$most"(value:"list",keys:"list")->"dynamic"=>|h,a|outermost(h,a,Ordering::Greater),
+    "list.$remove"(value:"list",index:"int")->"dynamic"=>|h,a|{
+        let V::List(items)=a[0] else{return Err(Error::Argument(0))};
+        let (index,length)=(int(a,1)?,h.list(items)?.len());
+        let place=usize::try_from(index).unwrap_or(length);
+        h.remove_at(items,place)?.ok_or(Error::Bounds{index,length})
+    },
+    "list.$clear"(all:"dynamic")->"unit"=>|h,a|{
+        h.clear(&a[0])?;
+        Ok(V::Null)
+    },
+    "map.$length"(value:"map")->"int"=>|h,a|Ok(V::Int(fields(h,&a[0])?.iter().len() as i64)),
+    "map.$remove"(value:"map",key:"text")->"dynamic"=>|h,a|{
+        let V::Map(entries)=a[0] else{return Err(Error::Argument(0))};
+        Ok(h.map_remove(entries,text(a,1)?)?.unwrap_or(V::Null))
+    },
     "list.sum"(value:"list")->"dynamic"=>sum,
     "map.keys"(value:"map")->"list<text>"=>|h,a|keys_or_values(h,a,true),
     "map.values"(value:"map")->"list"=>|h,a|keys_or_values(h,a,false),
     "map.with"(value:"map",key:"text",item:"dynamic")->"map"=>|h,a|update(h,a,true),
     "map.without"(value:"map",key:"text")->"map"=>|h,a|update(h,a,false),
+    "map.equal"(left:"map",right:"map")->"bool"=>|h,a|{
+        let _maps=(fields(h,&a[0])?,fields(h,&a[1]).map_err(|_|Error::Argument(1))?);
+        Ok(V::Bool(h.same(&a[0],&a[1],true)?))
+    },
 };

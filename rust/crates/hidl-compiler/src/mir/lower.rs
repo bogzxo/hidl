@@ -18,11 +18,13 @@ mod spatial;
 mod structs;
 mod tweens;
 mod variants;
+mod waiting;
 
 use super::*;
+use crate::room::with_room;
 use crate::{File, Resolution, Site, Slot};
-use hidl_syntax::{NodeId, NodeKind as N, TokenKind as K};
-use std::collections::{BTreeMap, BTreeSet};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, TokenKind as K};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LowerError {
@@ -45,9 +47,48 @@ struct Items {
     /// Classes whose instances are described by their layout. The host adds
     /// members of its own to the others.
     classes: BTreeSet<u32>,
+    /// The classes and enums by their names.
+    named: HashMap<String, Named>,
+}
+
+/// What has a name.
+#[derive(Clone, Copy, Default)]
+struct Named {
+    class: Known,
+    cases: Known,
+}
+
+#[derive(Clone, Copy, Default)]
+enum Known {
+    #[default]
+    Nothing,
+    One(u32),
+    /// Two modules declare it. A name alone does not say which of them it means, so it stays dynamic.
+    Several,
+}
+impl Known {
+    fn add(&mut self, id: u32) {
+        *self = match self {
+            Self::Nothing => Self::One(id),
+            _ => Self::Several,
+        };
+    }
+}
+impl Named {
+    /// The class or enum, if there is only one with the name.
+    fn only(self) -> Option<Type> {
+        match (self.class, self.cases) {
+            (Known::One(id), Known::Nothing) => Some(Type::Class(id)),
+            (Known::Nothing, Known::One(id)) => Some(Type::Enum(id)),
+            _ => None,
+        }
+    }
 }
 impl Items {
-    fn parse(&self, module: &Module, file: usize, name: &str) -> Option<Element> {
+    fn named(&self, name: &str) -> Named {
+        self.named.get(name).copied().unwrap_or_default()
+    }
+    fn parse(&self, file: usize, name: &str) -> Option<Element> {
         if !self.typed[file] {
             return None;
         }
@@ -56,13 +97,12 @@ impl Items {
             "Vec3" | "vec3" => Element::Vec3,
             "Vec4" | "vec4" => Element::Vec4,
             _ => {
-                let class = single(module.classes.iter().filter(|c| c.name == name).map(|c| c.id));
-                let cases = single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id));
+                let Named { class, cases } = self.named(name);
                 match (class, cases) {
-                    (Some(id), None) if self.classes.contains(&id) => Element::Class(id),
-                    (None, Some(id)) => Element::Enum(id),
-                    (None, None) if name == "quat" => Element::Quat,
-                    (None, None) if name == "mat4" => Element::Mat4,
+                    (Known::One(id), Known::Nothing | Known::Several) if self.classes.contains(&id) => Element::Class(id),
+                    (Known::Nothing | Known::Several, Known::One(id)) => Element::Enum(id),
+                    (Known::Nothing | Known::Several, Known::Nothing | Known::Several) if name == "quat" => Element::Quat,
+                    (Known::Nothing | Known::Several, Known::Nothing | Known::Several) if name == "mat4" => Element::Mat4,
                     _ => return None,
                 }
             }
@@ -128,6 +168,8 @@ struct Context<'r, 's> {
     present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// What the `is` of each file say about names.
     narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
+    /// See [`crate::fits::named_calls`], once somebody asked.
+    named_calls: std::cell::OnceCell<BTreeMap<(usize, NodeId), (usize, NodeId)>>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -139,6 +181,10 @@ struct Context<'r, 's> {
     broken: BTreeSet<Slot>,
     /// The functions without a declared result that have a mistake.
     unclear: BTreeSet<FnId>,
+    /// Functions that plainly give nothing, though it isn't written down, so that they can call themselves and each other.
+    silent: BTreeSet<FnId>,
+    /// What nobody asks for a value: a `match` that stands as a statement, and what its arms do.
+    unasked: BTreeSet<(usize, NodeId)>,
 }
 
 impl<'r, 's> Context<'r, 's> {
@@ -158,6 +204,7 @@ impl<'r, 's> Context<'r, 's> {
                     .map(|f| strictly && !crate::types::has_loose_header(f.source))
                     .collect(),
                 classes: BTreeSet::new(),
+                named: HashMap::new(),
             },
             mismatch: None,
             code: "T010",
@@ -205,12 +252,15 @@ impl<'r, 's> Context<'r, 's> {
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
             narrowings: BTreeMap::new(),
+            named_calls: Default::default(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
             computed: BTreeMap::new(),
             gathered: None,
             broken: BTreeSet::new(),
             unclear: BTreeSet::new(),
+            silent: BTreeSet::new(),
+            unasked: BTreeSet::new(),
         };
         cx.module.motion_buttons = buttons.iter().map(|name| (*name).to_owned()).collect();
         cx.module.records = shapes
@@ -249,6 +299,18 @@ impl<'r, 's> Context<'r, 's> {
     /// Where a class is declared.
     pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
         self.class_places.get(class as usize).copied()
+    }
+
+    /// What a function says it gives back. One that replaces another and leaves it out gives back what that one does.
+    fn gives_back(&mut self, (index, function): crate::bases::Place, parent: Option<usize>) -> Result<Option<Type>> {
+        let files = &self.res.files;
+        let said = annotation(&mut self.module, self.shapes, &self.items, index, &files[index], function)?;
+        let class = parent.map(|parent| &self.res.frames[parent]).map(|frame| (frame.file, frame.owner));
+        let class = class.filter(|&(file, owner)| said.is_none() && files[file].ast.nodes[owner].kind == N::Class);
+        match class.and_then(|class| crate::bases::left_out(files, class, function)) {
+            Some((file, ty)) => written_type(&mut self.module, self.shapes, &self.items, file, &files[file], ty),
+            None => Ok(said),
+        }
     }
 
     /// The member of this name that a class declares, or the nearest one below it.
@@ -308,6 +370,7 @@ impl<'r, 's> Context<'r, 's> {
                         let sealed = !can_be_built_on.iter().any(|w| crate::bases::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
                         self.class_places.push((file_idx, id));
+                        self.items.named.entry(name.to_owned()).or_default().class.add(cid);
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
                         } else {
@@ -325,6 +388,7 @@ impl<'r, 's> Context<'r, 's> {
                     N::Enum | N::Union => {
                         let eid = self.module.enums.len() as u32;
                         self.enum_ids.insert((file_idx, id), eid);
+                        self.items.named.entry(name.to_owned()).or_default().cases.add(eid);
                         self.module.enums.push(EnumLayout {
                             id: eid,
                             name: name.to_owned(),
@@ -492,6 +556,9 @@ pub(crate) fn lower_with_buttons(
     let mode = crate::bytecode::effective_typing_mode(res, None);
     Ok(lower_symbols(res, shapes, buttons, mode, false, false, None)?.0)
 }
+/// The module, what a debugger asks for, and names for a reload.
+type Lowered = (Module, Option<crate::bytecode::Symbols>, crate::bytecode::Names);
+
 /// Everything lowering has to say about the scripts, where [`lower_symbols`] says the first of it. After a mistake
 /// it goes on with the next statement. What only fails because something else did is left out.
 pub(crate) fn all_errors(
@@ -499,12 +566,14 @@ pub(crate) fn all_errors(
     shapes: &crate::shapes::Analysis,
     mode: crate::types::TypingMode,
 ) -> Vec<LowerError> {
-    let mut cx = Context::new(res, shapes, &[], mode, None);
-    cx.gathered = Some(vec![]);
-    if let Err(reason) = cx.build() {
-        cx.note(reason);
-    }
-    cx.gathered.unwrap_or_default()
+    with_room(res, || {
+        let mut cx = Context::new(res, shapes, &[], mode, None);
+        cx.gathered = Some(vec![]);
+        if let Err(reason) = cx.build() {
+            cx.note(reason);
+        }
+        cx.gathered.unwrap_or_default()
+    })
 }
 pub(crate) fn lower_symbols(
     res: &Resolution<'_>,
@@ -514,14 +583,18 @@ pub(crate) fn lower_symbols(
     debug: bool,
     reload: bool,
     world: Option<&crate::gameplay::WorldSchema>,
-) -> std::result::Result<
-    (
-        Module,
-        Option<crate::bytecode::Symbols>,
-        crate::bytecode::Names,
-    ),
-    LowerError,
-> {
+) -> std::result::Result<Lowered, LowerError> {
+    with_room(res, || lower_all(res, shapes, buttons, mode, debug, reload, world))
+}
+fn lower_all(
+    res: &Resolution<'_>,
+    shapes: &crate::shapes::Analysis,
+    buttons: &[&str],
+    mode: crate::types::TypingMode,
+    debug: bool,
+    reload: bool,
+    world: Option<&crate::gameplay::WorldSchema>,
+) -> std::result::Result<Lowered, LowerError> {
     if let Some(e) = res.errors.iter().find(|e| e.severity.is_error()) {
         return Err(LowerError::Resolution(e.site));
     }
@@ -581,13 +654,6 @@ pub(crate) fn lower_symbols(
     Ok((cx.module, cx.symbols, names))
 }
 
-/// The only item. A name two modules declare stays dynamic here: the
-/// annotation text alone does not say which declaration it means.
-fn single<T>(mut ids: impl Iterator<Item = T>) -> Option<T> {
-    let first = ids.next()?;
-    ids.next().is_none().then_some(first)
-}
-
 /// The type a declaration like `x: f32?` has without its mark, for the types
 /// that do not have room for null themselves.
 fn present(file: &File<'_>, id: NodeId) -> Option<Type> {
@@ -617,154 +683,231 @@ fn annotation(
     id: NodeId,
 ) -> Result<Option<Type>> {
     let ast = &file.ast;
-    for &child in &ast.nodes[id].children {
-        let n = &ast.nodes[child];
-        if n.kind == N::Type {
-            if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
-                return Ok(Some(Type::Frozen));
-            }
-            if !shapes.shapes.is_empty()
-                && let Some(ty) = shapes.nominal(index, &crate::shapes::spelling(file, n.span))
-            {
-                return Ok(Some(ty));
-            }
-            let tokens = ast.tokens_in(n.span);
-            if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
-                && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
-            {
-                let fields = n
-                    .children
-                    .iter()
-                    .map(|&id| {
-                        let name = crate::shapes::spelling(file, ast.nodes[id].span);
-                        Element::parse(&name)
-                            .map(Element::ty)
-                            .or_else(|| shapes.nominal(index, &name))
-                            .ok_or("unsupported tuple field")
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                if fields.len() < 2 {
-                    return Err("wrong tuple length");
-                }
-                let index = module
-                    .products
-                    .iter()
-                    .position(|t| *t == fields)
-                    .unwrap_or_else(|| {
-                        module.products.push(fields);
-                        module.products.len() - 1
-                    });
-                return Ok(Some(Type::Product(
-                    index.try_into().map_err(|_| "too many tuple signatures")?,
-                )));
-            }
-            if tokens.len() != 1 {
-                // A trailing '>' may share its scanner token with the initializer '='.
-                let token = |i: usize| {
-                    let mut span = tokens.get(i)?.span;
-                    span.end = span.end.min(n.span.end);
-                    span.text(file.source)
-                };
-                if token(0) == Some("frozen") {
-                    return Ok(Some(Type::Frozen));
-                }
-                if token(0) == Some("Task") {
-                    return Ok(Some(Type::Task));
-                }
-                if tokens.len() == 4
-                    && token(0) == Some("Buffer")
-                    && token(1) == Some("<")
-                    && token(3) == Some(">")
-                    && let Some(kind) = token(2)
-                        .and_then(Element::parse)
-                        .filter(|e| e.to_buffer_elem().is_some())
-                {
-                    return Ok(Some(Type::Buffer(kind)));
-                }
-                if token(0) == Some("Buffer") {
-                    return Ok(Some(Type::Dynamic));
-                }
-                if tokens.len() == 4
-                    && token(0) == Some("list")
-                    && token(1) == Some("<")
-                    && token(3) == Some(">")
-                    && let Some(kind) = token(2).and_then(|name| {
-                        Element::parse(name).or_else(|| items.parse(module, index, name))
-                    })
-                {
-                    return Ok(Some(Type::List(kind)));
-                }
-                if tokens.len() == 6
-                    && token(0) == Some("map")
-                    && token(1) == Some("<")
-                    && token(2) == Some("text")
-                    && token(3) == Some(",")
-                    && token(5) == Some(">")
-                    && let Some(kind) = token(4).and_then(Element::parse)
-                {
-                    return Ok(Some(Type::Map(kind)));
-                }
-                // Of whatever else, `{}` is a map there and no object.
-                let end = tokens.len().checked_sub(1).and_then(token);
-                if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
-                    && end.is_some_and(|end| end.ends_with('>'))
-                {
-                    return Ok(Some(Type::Map(Element::Any)));
-                }
-                // An instance or a case may be null anyway, so the type says
-                // as much with the mark as without.
-                let nullable = tokens.len() == 2 && token(1) == Some("?");
-                if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| {
-                    let classes = module.classes.iter().filter(|c| c.name == name);
-                    let enums = module.enums.iter().filter(|e| e.name == name);
-                    let class = classes.map(|c| Type::Class(c.id));
-                    single(class.chain(enums.map(|e| Type::Enum(e.id))))
-                }) {
-                    return Ok(Some(ty));
-                }
-                return Ok(Some(Type::Dynamic));
-            }
-            return Ok(Some(match tokens[0].span.text(file.source).unwrap() {
-                "int" => Type::Int,
-                "float" | "f64" | "number" => Type::F64,
-                "f32" => Type::F32,
-                "Vec2" | "vec2" => Type::Vec2,
-                "Vec3" | "vec3" => Type::Vec3,
-                "Vec4" | "vec4" => Type::Vec4,
-                "text" => Type::Str,
-                "bool" => Type::Bool,
-                "Task" => Type::Task,
-                "frozen" => Type::Frozen,
-                "dynamic" | "Buffer" => Type::Dynamic,
-                "motion" => Type::Motion,
-                name => {
-                    if let Some(u) = Unit::parse(name) {
-                        Type::Measure(u)
-                    } else if let Some(id) =
-                        single(module.classes.iter().filter(|c| c.name == name).map(|c| c.id))
-                    {
-                        Type::Class(id)
-                    } else if let Some(id) =
-                        single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id))
-                    {
-                        Type::Enum(id)
-                    } else if module.classes.iter().any(|c| c.name == name)
-                        || module.enums.iter().any(|e| e.name == name)
-                    {
-                        Type::Dynamic
-                    } else {
-                        // A script's own type of this name comes first.
-                        match name {
-                            "quat" => Type::Quat,
-                            "mat4" => Type::Mat4,
-                            _ => Type::Dynamic,
-                        }
-                    }
-                }
-            }));
+    let written = ast.nodes[id].children.iter().find(|&&child| ast.nodes[child].kind == N::Type);
+    written.map_or(Ok(None), |&ty| written_type(module, shapes, items, index, file, ty))
+}
+
+/// Whether a function plainly gives nothing: no `return` has a value, and what stands at the end is no value either.
+fn gives_nothing(ast: &Ast, function: NodeId) -> bool {
+    fn returns(ast: &Ast, id: NodeId) -> bool {
+        let node = &ast.nodes[id];
+        match node.kind {
+            N::Function | N::Lambda | N::Class => false,
+            N::Return => !node.children.is_empty(),
+            _ => node.children.iter().any(|&child| returns(ast, child)),
         }
     }
-    Ok(None)
+    let node = &ast.nodes[function];
+    let body = node.children.last().filter(|&&body| ast.nodes[body].kind == N::Block);
+    let thread = node.operator.and_then(|word| word.text(ast.source())) == Some("thread");
+    !thread && body.is_some_and(|&body| is_silent(ast, body) && !returns(ast, body))
+}
+/// Whether nothing comes out of this by its form alone. What a call gives isn't known here.
+fn is_silent(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let c = &node.children;
+    match node.kind {
+        N::Block => c.last().is_none_or(|&last| is_silent(ast, last)),
+        N::Tail | N::Group => is_silent(ast, c[0]),
+        N::Switch => c[1..].iter().all(|&arm| ast.arm(arm).is_some_and(|arm| is_silent(ast, arm.result))),
+        N::If => c[1..].iter().all(|&way| is_silent(ast, way)),
+        N::Statement | N::Assignment | N::While | N::For | N::Let | N::Var | N::Const => true,
+        N::Return | N::Break | N::Continue => true,
+        _ => false,
+    }
+}
+/// Whether this is a `match` in which every arm is a call or gives nothing, so that it may be there for what it does.
+fn only_does(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let does = |&arm: &NodeId| {
+        ast.arm(arm).is_some_and(|arm| {
+            is_silent(ast, arm.result) || ast.nodes[arm.result].kind == N::Call || only_does(ast, arm.result)
+        })
+    };
+    node.kind == N::Switch && node.children[1..].iter().all(does)
+}
+/// Whether no way through this gets to its end.
+pub(crate) fn leaves(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let c = &node.children;
+    let is = |id: NodeId, word: &str| ast.nodes[id].span.text(ast.source()).map(str::trim) == Some(word);
+    match node.kind {
+        N::Return | N::Break | N::Continue => true,
+        N::Block => c.iter().any(|&child| leaves(ast, child)),
+        N::While => c.len() == 2 && is(c[0], "true") && !breaks(ast, c[1]),
+        N::Statement | N::Tail | N::Group => c.last().is_some_and(|&last| leaves(ast, last)),
+        N::If => c.len() == 3 && leaves(ast, c[1]) && leaves(ast, c[2]),
+        N::Switch => {
+            let body = |&arm: &NodeId| ast.nodes[arm].children.last().copied();
+            // The last arm is `_ => …` without a condition.
+            let takes_all = c.last().is_some_and(|&arm| match ast.nodes[arm].children[..] {
+                [pattern, _] => is(pattern, "_"),
+                _ => false,
+            });
+            takes_all && c[1..].iter().all(|arm| body(arm).is_some_and(|body| leaves(ast, body)))
+        }
+        _ => false,
+    }
+}
+/// Whether this is an `if … else …` whose blocks end with a value.
+pub(crate) fn gives(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    let &[_, yes, no] = node.children.as_slice() else {
+        return false;
+    };
+    let value = |id: NodeId| {
+        let node = &ast.nodes[id];
+        let last = node.children.last().filter(|_| node.kind == N::Block);
+        last.is_some_and(|&last| ast.nodes[last].kind == N::Tail || gives(ast, last))
+    };
+    let way = |id| gives(ast, id) || value(id) || leaves(ast, id);
+    node.kind == N::If && way(yes) && way(no) && !leaves(ast, id)
+}
+/// Whether there is a `break` in the body of a loop that ends this one.
+fn breaks(ast: &Ast, id: NodeId) -> bool {
+    let node = &ast.nodes[id];
+    match node.kind {
+        N::Break => true,
+        N::While | N::For | N::Function | N::Lambda | N::Class => false,
+        _ => node.children.iter().any(|&child| breaks(ast, child)),
+    }
+}
+
+/// The type that a node of the kind `Type` says.
+fn written_type(
+    module: &mut Module,
+    shapes: &crate::shapes::Analysis,
+    items: &Items,
+    index: usize,
+    file: &File<'_>,
+    id: NodeId,
+) -> Result<Option<Type>> {
+    let ast = &file.ast;
+    let n = &ast.nodes[id];
+    if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
+        return Ok(Some(Type::Frozen));
+    }
+    if !shapes.shapes.is_empty()
+        && let Some(ty) = shapes.nominal(index, &crate::shapes::spelling(file, n.span))
+    {
+        return Ok(Some(ty));
+    }
+    let tokens = ast.tokens_in(n.span);
+    if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
+        && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
+    {
+        let mut fields = vec![];
+        for &part in &n.children {
+            let known = Element::parse(&crate::shapes::spelling(file, ast.nodes[part].span)).map(Element::ty);
+            fields.push(match known {
+                Some(ty) => ty,
+                // A vector, a list, another tuple. What has no type of its own here is looked at when it is used.
+                None => written_type(module, shapes, items, index, file, part)?.unwrap_or(Type::Dynamic),
+            });
+        }
+        if fields.len() < 2 {
+            return Err("wrong tuple length");
+        }
+        let index = module
+            .products
+            .iter()
+            .position(|t| *t == fields)
+            .unwrap_or_else(|| {
+                module.products.push(fields);
+                module.products.len() - 1
+            });
+        return Ok(Some(Type::Product(
+            index.try_into().map_err(|_| "too many tuple signatures")?,
+        )));
+    }
+    if tokens.len() != 1 {
+        // A trailing '>' may share its scanner token with the initializer '='.
+        let token = |i: usize| {
+            let mut span = tokens.get(i)?.span;
+            span.end = span.end.min(n.span.end);
+            span.text(file.source)
+        };
+        if token(0) == Some("frozen") {
+            return Ok(Some(Type::Frozen));
+        }
+        if token(0) == Some("Task") {
+            let may_be_null = token(tokens.len() - 1) == Some("?");
+            return Ok(Some(if may_be_null { Type::Dynamic } else { Type::Task }));
+        }
+        if tokens.len() == 4
+            && token(0) == Some("Buffer")
+            && token(1) == Some("<")
+            && token(3) == Some(">")
+            && let Some(kind) = token(2)
+                .and_then(Element::parse)
+                .filter(|e| e.to_buffer_elem().is_some())
+        {
+            return Ok(Some(Type::Buffer(kind)));
+        }
+        if token(0) == Some("Buffer") {
+            return Ok(Some(Type::Dynamic));
+        }
+        if tokens.len() == 4
+            && token(0) == Some("list")
+            && token(1) == Some("<")
+            && token(3) == Some(">")
+            && let Some(kind) = token(2).and_then(|name| {
+                Element::parse(name).or_else(|| items.parse(index, name))
+            })
+        {
+            return Ok(Some(Type::List(kind)));
+        }
+        if tokens.len() == 6
+            && token(0) == Some("map")
+            && token(1) == Some("<")
+            && token(2) == Some("text")
+            && token(3) == Some(",")
+            && token(5) == Some(">")
+            && let Some(kind) = token(4).and_then(Element::parse)
+        {
+            return Ok(Some(Type::Map(kind)));
+        }
+        // Of whatever else, `{}` is a map there and no object.
+        let end = tokens.len().checked_sub(1).and_then(token);
+        if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
+            && end.is_some_and(|end| end.ends_with('>'))
+        {
+            return Ok(Some(Type::Map(Element::Any)));
+        }
+        // An instance or a case may be null anyway, so the type says
+        // as much with the mark as without.
+        let nullable = tokens.len() == 2 && token(1) == Some("?");
+        if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| items.named(name).only()) {
+            return Ok(Some(ty));
+        }
+        return Ok(Some(Type::Dynamic));
+    }
+    Ok(Some(match tokens[0].span.text(file.source).unwrap() {
+        "int" => Type::Int,
+        "float" | "f64" | "number" => Type::F64,
+        "f32" => Type::F32,
+        "Vec2" | "vec2" => Type::Vec2,
+        "Vec3" | "vec3" => Type::Vec3,
+        "Vec4" | "vec4" => Type::Vec4,
+        "text" => Type::Str,
+        "bool" => Type::Bool,
+        "Task" => Type::Task,
+        "frozen" => Type::Frozen,
+        "dynamic" | "Buffer" => Type::Dynamic,
+        "motion" => Type::Motion,
+        name => match (Unit::parse(name), items.named(name)) {
+            (Some(unit), _) => Type::Measure(unit),
+            (_, Named { class: Known::One(id), .. }) => Type::Class(id),
+            (_, Named { cases: Known::One(id), .. }) => Type::Enum(id),
+            // A script's own type of this name comes first.
+            (_, Named { class: Known::Nothing, cases: Known::Nothing }) => match name {
+                "quat" => Type::Quat,
+                "mat4" => Type::Mat4,
+                _ => Type::Dynamic,
+            },
+            _ => Type::Dynamic,
+        },
+    }))
 }
 impl Context<'_, '_> {
     fn build(&mut self) -> Result<()> {
@@ -781,22 +924,6 @@ impl Context<'_, '_> {
                 path: file.path.clone(),
                 text: file.source.into(),
             });
-            // C1 flattens long operator chains. Bound recursive lowering
-            // separately before entering any expression or nested function.
-            let mut depths = vec![];
-            for n in &ast.nodes {
-                let d = 1 + n
-                    .children
-                    .iter()
-                    .map(|&c| depths[c])
-                    .max()
-                    .unwrap_or(0usize);
-                if d > 48 {
-                    self.site.span = n.span;
-                    return Err("lowering depth limit");
-                }
-                depths.push(d);
-            }
         }
         for r in &self.res.references {
             if let Some(slot) = self.res.target(r) {
@@ -868,11 +995,13 @@ impl Context<'_, '_> {
                             _ => {}
                         }
                     }
-                    if let Some(ty) =
-                        annotation(&mut self.module, self.shapes, &self.items, frame.file, file, frame.owner)?
-                    {
+                    if let Some(ty) = self.gives_back((frame.file, frame.owner), frame.parent)? {
                         f.result = ty;
                         self.known.insert(id);
+                    } else if node.kind == N::Function && ast.is_top(frame.owner) && gives_nothing(ast, frame.owner) {
+                        f.result = Type::Unit;
+                        self.known.insert(id);
+                        self.silent.insert(id);
                     }
                 }
                 N::Class => {
@@ -1118,6 +1247,7 @@ impl Context<'_, '_> {
         if body.failed {
             return Ok(true);
         }
+        let tail = tail.filter(|_| !body.cx.silent.contains(&id));
         if body.current.is_some() {
             let mut exit = node.span;
             if body.cx.symbols.is_some()
@@ -1469,6 +1599,10 @@ impl Body<'_, '_, '_> {
                 let value = self.arrived(value);
                 tail = self.go_on(value, id, around)?.flatten();
             } else if node.kind == N::Tail {
+                let ast = &self.file.ast;
+                if !result_context || self.result.is_none_or(|ty| ty == Type::Unit) && only_does(ast, node.children[0]) {
+                    self.unasked(node.children[0]);
+                }
                 let value = match result_context {
                     true => self.given_back(node.children[0]),
                     false => self.expr(node.children[0], None),
@@ -1493,56 +1627,43 @@ impl Body<'_, '_, '_> {
             value => value.map(Some),
         }
     }
-    /// Whether no way through this node gets to its end.
-    fn leaves(&self, id: NodeId) -> bool {
-        let node = &self.file.ast.nodes[id];
-        let c = &node.children;
-        match node.kind {
-            N::Return | N::Break | N::Continue => true,
-            N::Block => c.iter().any(|&child| self.leaves(child)),
-            N::Statement | N::Tail | N::Group => {
-                c.last().is_some_and(|&last| self.leaves(last))
-            }
-            N::If => c.len() == 3 && self.leaves(c[1]) && self.leaves(c[2]),
-            N::Switch => {
-                let body = |&arm: &NodeId| self.file.ast.nodes[arm].children.last().copied();
-                self.takes_all(c.last().copied())
-                    && c[1..].iter().all(|arm| body(arm).is_some_and(|body| self.leaves(body)))
-            }
-            _ => false,
-        }
-    }
-    /// Whether this is an `if … else …` whose blocks end with a value. At the end
-    /// of a function it is what the function gives back.
+    /// Whether this is what the function gives back, an `if … else …` at its end whose blocks end with a value.
     fn gives(&self, id: NodeId) -> bool {
-        let node = &self.file.ast.nodes[id];
-        let &[_, yes, no] = node.children.as_slice() else {
-            return false;
-        };
-        let value = |id: NodeId| {
-            let node = &self.file.ast.nodes[id];
-            let last = node.children.last().filter(|_| node.kind == N::Block);
-            last.is_some_and(|&last| self.file.ast.nodes[last].kind == N::Tail || self.gives(last))
-        };
-        let way = |id| self.gives(id) || value(id) || self.leaves(id);
-        node.kind == N::If
-            && self.result != Some(Type::Unit)
-            && way(yes)
-            && way(no)
-            && !self.leaves(id)
+        self.result != Some(Type::Unit) && gives(&self.file.ast, id)
     }
-    /// Whether this is an arm `_ => …` without a condition.
-    fn takes_all(&self, arm: Option<NodeId>) -> bool {
-        let nodes = &self.file.ast.nodes;
-        let arm = arm.map(|arm| nodes[arm].children.as_slice());
-        let Some(&[pattern, _]) = arm else {
-            return false;
-        };
-        nodes[pattern].span.text(self.file.source).map(str::trim) == Some("_")
+    /// Notes that nobody asks this for a value. In a `match` that goes for its arms too.
+    fn unasked(&mut self, id: NodeId) {
+        let ast = &self.file.ast;
+        let c = &ast.nodes[id].children;
+        match ast.nodes[id].kind {
+            N::Switch => {
+                self.cx.unasked.insert((self.index, id));
+                for arm in c[1..].iter().filter_map(|&arm| ast.arm(arm)) {
+                    self.unasked(arm.result);
+                }
+            }
+            N::Call => {
+                self.cx.unasked.insert((self.index, id));
+            }
+            N::Group => self.unasked(c[0]),
+            N::Block => {
+                if let Some(&last) = c.last().filter(|&&last| ast.nodes[last].kind == N::Tail) {
+                    self.unasked(ast.nodes[last].children[0]);
+                }
+            }
+            _ => {}
+        }
     }
     fn statement(&mut self, id: NodeId) -> Result<()> {
         let around = self.around();
-        let done = self.lower_statement(id);
+        let ast = &self.file.ast;
+        let is_declaration = matches!(
+            ast.nodes[id].kind,
+            N::Function | N::Class | N::Extend | N::Shape | N::Enum | N::Union | N::Interface | N::Import
+        );
+        // Which of these a build has isn't chosen here, and lowering never meets an `@if`. `fits` looks at them.
+        let is_open = self.cx.gathered.is_some() && !is_declaration && crate::chosen::is_guarded(ast, id);
+        let done = if is_open { Err(BROKEN) } else { self.lower_statement(id) };
         let done = self.arrived(done);
         self.go_on(done, id, around).map(|_| ())
     }
@@ -1568,6 +1689,7 @@ impl Body<'_, '_, '_> {
         // What it declares has at least a type if one is written there.
         let node = &self.file.ast.nodes[id];
         if matches!(node.kind, N::Let | N::Var | N::Const)
+            && node.name.is_some()
             && let Some(&slot) = self.cx.slots.get(&(self.index, id))
         {
             let (shapes, items) = (self.cx.shapes, &self.cx.items);
@@ -1652,6 +1774,7 @@ impl Body<'_, '_, '_> {
             }
             N::Assignment => self.assign(id)?,
             N::Statement => {
+                self.unasked(c[0]);
                 self.expr(c[0], None)?;
             }
             N::Return => {
@@ -1728,11 +1851,17 @@ impl Body<'_, '_, '_> {
             N::While => {
                 let head = self.builder.block();
                 let body = self.builder.block();
-                let exit = self.builder.block();
+                // Nothing comes behind `while true` without a `break`.
+                let endless = leaves(&self.file.ast, id);
+                let exit = if endless { head } else { self.builder.block() };
                 self.jump(head, &[], s)?;
                 self.current = Some(head);
-                let cond = self.expr(c[0], Some(Type::Bool))?;
-                self.branch(cond, body, exit, ast.nodes[c[0]].span)?;
+                if endless {
+                    self.jump(body, &[], ast.nodes[c[0]].span)?;
+                } else {
+                    let cond = self.expr(c[0], Some(Type::Bool))?;
+                    self.branch(cond, body, exit, ast.nodes[c[0]].span)?;
+                }
                 self.enter(body)?;
                 self.loops.push((head, exit));
                 self.statement(c[1])?;
@@ -1741,7 +1870,11 @@ impl Body<'_, '_, '_> {
                     self.jump(head, &[], s)?;
                 }
                 self.builder.seal(head)?;
-                self.enter(exit)?;
+                if endless {
+                    self.current = None;
+                } else {
+                    self.enter(exit)?;
+                }
             }
             N::Break | N::Continue => {
                 let &(head, exit) = self.loops.last().ok_or("outside loop")?;

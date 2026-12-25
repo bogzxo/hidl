@@ -5,9 +5,9 @@ impl Parser<'_> {
         while self.at("@") {
             let m = self.mark();
             self.bump();
-            let preview = self.at("preview");
+            let has_body = self.at("preview") || self.at("design");
             let name = self.ident();
-            if preview && self.at("{") {
+            if has_body && self.at("{") {
                 self.body();
             } else if self.at("(") {
                 self.arguments();

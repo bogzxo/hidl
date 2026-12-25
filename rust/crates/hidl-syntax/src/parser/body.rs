@@ -149,6 +149,23 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `remove Arm.hand` takes something away in another entity, which is written in that entity.
+    fn removed_inside(&mut self, first: Option<Span>) -> Option<Span> {
+        let mut names: Vec<_> = first.into_iter().collect();
+        while self.at(".") {
+            self.bump();
+            names.extend(self.world_name());
+        }
+        let (&start, &last) = (names.first()?, names.last()?);
+        let whole = Span { start: start.start, end: last.end };
+        let text = |span: Span| span.text(self.src).unwrap_or_default();
+        let [of @ .., _] = &names[..] else { return first };
+        let right = of.iter().rev().fold(format!("remove {},", text(last)), |inside, &of| format!("entity {} {{ {inside} }}", text(of)));
+        let message = format!("Write `{right}` instead of `remove {}`", text(whole));
+        self.errors.push(Diagnostic::new("P004", whole, message));
+        Some(last)
+    }
+
     fn entry(&mut self, world: bool) {
         let m = self.mark();
         if world && self.at("@") {
@@ -159,7 +176,10 @@ impl<'a> Parser<'a> {
             "entity" if world && self.look(1) != ":" => self.entity(m),
             "remove" if world && self.look(1) != ":" => {
                 self.bump();
-                let name = self.world_name();
+                let mut name = self.world_name();
+                if self.at(".") {
+                    name = self.removed_inside(name);
+                }
                 self.named(m, N::Remove, name);
             }
             "..." => {

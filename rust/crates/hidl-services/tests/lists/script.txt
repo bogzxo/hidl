@@ -22,7 +22,6 @@ func f(|
   nothing
 
 a new file
-  pi  [Field]  float
   let  [Keyword]
   var  [Keyword]
   func  [Keyword]
@@ -41,6 +40,7 @@ a new file
   thread  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
@@ -61,7 +61,6 @@ a new file
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -69,6 +68,7 @@ a new file
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -85,7 +85,6 @@ a new file
   Walker  [Class]  behaviour Walker for prefabs.player
 
 between declarations
-  pi  [Field]  float
   let  [Keyword]
   var  [Keyword]
   func  [Keyword]
@@ -104,6 +103,7 @@ between declarations
   thread  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
@@ -127,7 +127,6 @@ between declarations
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -135,6 +134,7 @@ between declarations
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -156,19 +156,21 @@ between declarations
   asset  [Annotation]
   budget  [Annotation]
   color  [Annotation]
+  command  [Annotation]
   example  [Annotation]
+  group  [Annotation]
   if  [Annotation]
   owner  [Annotation]
   preview  [Annotation]
   primary  [Annotation]
   range  [Annotation]
   reflect  [Annotation]
+  when  [Annotation]
 
 |
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
   let  [Keyword]
   var  [Keyword]
   if  [Keyword]
@@ -178,9 +180,10 @@ between declarations
   print  [Function]  func print(value)
   return  [Keyword]
   break  [Keyword]
+  read_line  [Function]  func read_line(): text?
+  continue  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  continue  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   await  [Keyword]
@@ -207,7 +210,6 @@ between declarations
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -215,6 +217,7 @@ between declarations
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   scenes  [Module]
@@ -237,7 +240,6 @@ let a = |;
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
@@ -258,7 +260,6 @@ let a = |;
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -266,6 +267,7 @@ let a = |;
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   scenes  [Module]
@@ -285,13 +287,14 @@ let a = |;
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
-  wait  [Function]  func wait(time): Task
+  read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
+  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
+  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -324,12 +327,20 @@ let a: Mood = |;
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
-  change_scene  [Function]  func change_scene(scene, fade)
-  load  [Function]  func load(name: text): dynamic
-  save  [Function]  func save(name: text, value)
+  inverse  [Function]  func inverse(of): dynamic
+  normalize  [Function]  func normalize(v): dynamic
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  Item  [Struct]  struct Item
+  Being  [Class]  class Being
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
@@ -343,19 +354,16 @@ let a: Mood = |;
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
   floor  [Function]  func floor(x: number): number
-  inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
-  normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
-  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): number
@@ -365,34 +373,29 @@ let a: Mood = |;
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  Mood  [Enum]  enum Mood
-  thread  [Keyword]
-  if  [Keyword]
+  Hero  [Class]  class Hero : Being
+  true  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
+  false  [Keyword]
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
-  Hero  [Class]  class Hero : Being
-  Item  [Struct]  struct Item
+  read_line  [Function]  func read_line(): text?
   wait  [Function]  func wait(time): Task
-  Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  true  [Keyword]
-  false  [Keyword]
-  null  [Keyword]
-  await  [Keyword]
-  match  [Keyword]
-  try  [Keyword]
-  new  [Keyword]
-  par  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 le|
   let  [Keyword]
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   while  [Keyword]
+  read_line  [Function]  func read_line(): text?
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
@@ -403,17 +406,25 @@ retu|
 
 total(|)
   items ?  [Variable]  items: list<Item>
+  extra: ?  [Variable]  int = 0
   items: ?  [Variable]  list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  extra: ?  [Variable]  int = 0
-  pi  [Field]  float
-  change_scene  [Function]  func change_scene(scene, fade)
-  load  [Function]  func load(name: text): dynamic
-  save  [Function]  func save(name: text, value)
+  inverse  [Function]  func inverse(of): dynamic
+  normalize  [Function]  func normalize(v): dynamic
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  Item  [Struct]  struct Item
+  Being  [Class]  class Being
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -426,19 +437,16 @@ total(|)
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
   floor  [Function]  func floor(x: number): number
-  inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
-  normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
-  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): number
@@ -448,42 +456,32 @@ total(|)
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  Mood  [Enum]  enum Mood
-  thread  [Keyword]
-  if  [Keyword]
+  Hero  [Class]  class Hero : Being
+  true  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
+  false  [Keyword]
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  scenes  [Module]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
-  Hero  [Class]  class Hero : Being
-  Item  [Struct]  struct Item
+  read_line  [Function]  func read_line(): text?
   wait  [Function]  func wait(time): Task
-  Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  true  [Keyword]
-  false  [Keyword]
-  null  [Keyword]
-  await  [Keyword]
-  match  [Keyword]
-  try  [Keyword]
-  new  [Keyword]
-  par  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 total(items, |)
   count ?  [Variable]  let count = 1;
   extra: ?  [Variable]  int = 0
-  pi  [Field]  float
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
-  len  [Function]  func len(value): int
   abs  [Function]  func abs(x: number): number
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
-  distance  [Function]  func distance(a, b): f32
-  dot  [Function]  func dot(a, b): f32
   floor  [Function]  func floor(x: number): number
-  length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
@@ -494,64 +492,65 @@ total(items, |)
   tan  [Function]  func tan(x: number): number
   items ?  [Variable]  items: list<Item>
   hero ?  [Variable]  hero: Hero
-  items: ?  [Variable]  list<Item>
-  change_scene  [Function]  func change_scene(scene, fade)
-  load  [Function]  func load(name: text): dynamic
-  save  [Function]  func save(name: text, value)
-  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
-  acos  [Function]  func acos(x: number): angle
-  asin  [Function]  func asin(x: number): angle
-  atan  [Function]  func atan(x: number): angle
-  atan2  [Function]  func atan2(y: number, x: number): angle
-  cross  [Function]  func cross(a: vec3, b: vec3): vec3
   inverse  [Function]  func inverse(of): dynamic
-  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
-  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  scenes  [Module]
-  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
-  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
-  transpose  [Function]  func transpose(m: mat4): mat4
-  vec2  [Function]  func vec2(x: float, y: float): vec2
-  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
   thread  [Keyword]
   if  [Keyword]
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
-  Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
-  wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
-  all  [Function]  func all(tasks): Task
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
-  true  [Keyword]
-  false  [Keyword]
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  length  [Function]  func length(v): f32
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  pi  [Field]  float
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Hero  [Class]  class Hero : Being
+  true  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
+  false  [Keyword]
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  scenes  [Module]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   Walker  [Class]  behaviour Walker for prefabs.player
 
 hero.hurt(|)
   count ?  [Variable]  let count = 1;
-  pi  [Field]  float
+  by: ?  [Variable]  int
+  mood: ?  [Variable]  Mood = Mood.Calm
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
-  len  [Function]  func len(value): int
   abs  [Function]  func abs(x: number): number
   ceil  [Function]  func ceil(x: number): number
   clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
   cos  [Function]  func cos(x: number): number
-  distance  [Function]  func distance(a, b): f32
-  dot  [Function]  func dot(a, b): f32
   floor  [Function]  func floor(x: number): number
-  length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
@@ -562,54 +561,59 @@ hero.hurt(|)
   tan  [Function]  func tan(x: number): number
   hero ?  [Variable]  hero: Hero
   items ?  [Variable]  items: list<Item>
-  change_scene  [Function]  func change_scene(scene, fade)
-  load  [Function]  func load(name: text): dynamic
-  save  [Function]  func save(name: text, value)
-  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
-  acos  [Function]  func acos(x: number): angle
-  asin  [Function]  func asin(x: number): angle
-  atan  [Function]  func atan(x: number): angle
-  atan2  [Function]  func atan2(y: number, x: number): angle
-  cross  [Function]  func cross(a: vec3, b: vec3): vec3
   inverse  [Function]  func inverse(of): dynamic
-  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
-  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  scenes  [Module]
-  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
-  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
-  transpose  [Function]  func transpose(m: mat4): mat4
-  vec2  [Function]  func vec2(x: float, y: float): vec2
-  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
   thread  [Keyword]
   if  [Keyword]
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
-  Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
-  wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
-  all  [Function]  func all(tasks): Task
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
-  true  [Keyword]
-  false  [Keyword]
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  length  [Function]  func length(v): f32
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  pi  [Field]  float
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Hero  [Class]  class Hero : Being
+  true  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
+  false  [Keyword]
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  scenes  [Module]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a = Item { | };
   title  [Field]  title: text
-  mood ?  [Field]  mood: Mood = Mood.Calm
   worth ?  [Field]  worth: int = 1
+  mood ?  [Field]  mood: Mood = Mood.Calm
 
 let a = Item { mood: | };
   Calm  [EnumMember]  Mood.Calm
@@ -617,12 +621,20 @@ let a = Item { mood: | };
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
-  change_scene  [Function]  func change_scene(scene, fade)
-  load  [Function]  func load(name: text): dynamic
-  save  [Function]  func save(name: text, value)
+  inverse  [Function]  func inverse(of): dynamic
+  normalize  [Function]  func normalize(v): dynamic
+  Mood  [Enum]  enum Mood
+  thread  [Keyword]
+  if  [Keyword]
+  Item  [Struct]  struct Item
+  Being  [Class]  class Being
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
   total  [Function]  func total(items: list<Item>, extra: int = 0): int
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
@@ -636,19 +648,16 @@ let a = Item { mood: | };
   distance  [Function]  func distance(a, b): f32
   dot  [Function]  func dot(a, b): f32
   floor  [Function]  func floor(x: number): number
-  inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
   min  [Function]  func min(a: number, b: number): number
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
-  normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
-  scenes  [Module]
   sin  [Function]  func sin(x: number): number
   slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
   sqrt  [Function]  func sqrt(x: number): number
@@ -658,26 +667,21 @@ let a = Item { mood: | };
   transpose  [Function]  func transpose(m: mat4): mat4
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  Mood  [Enum]  enum Mood
-  thread  [Keyword]
-  if  [Keyword]
-  println  [Function]  func println(value)
-  Item  [Struct]  struct Item
-  print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
+  true  [Keyword]
+  change_scene  [Function]  func change_scene(scene, fade)
+  false  [Keyword]
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  scenes  [Module]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
   wait  [Function]  func wait(time): Task
-  Being  [Class]  class Being
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  true  [Keyword]
-  false  [Keyword]
-  null  [Keyword]
-  await  [Keyword]
-  match  [Keyword]
-  try  [Keyword]
-  new  [Keyword]
-  par  [Keyword]
   Walker  [Class]  behaviour Walker for prefabs.player
 
 let a = Mood.|;
@@ -685,77 +689,76 @@ let a = Mood.|;
   Angry ?  [EnumMember]
 
 if (hero.health == 1 && |) { }
+  true  [Keyword]
+  false  [Keyword]
   hero ?  [Variable]  hero: Hero
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
-  pi  [Field]  float
-  change_scene  [Function]  func change_scene(scene, fade)
-  load  [Function]  func load(name: text): dynamic
-  save  [Function]  func save(name: text, value)
-  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
-  play ?  [Function]  func play(hero: Hero, items: list<Item>)
-  total  [Function]  func total(items: list<Item>, extra: int = 0): int
-  abs  [Function]  func abs(x: number): number
-  acos  [Function]  func acos(x: number): angle
-  asin  [Function]  func asin(x: number): angle
-  atan  [Function]  func atan(x: number): angle
-  atan2  [Function]  func atan2(y: number, x: number): angle
-  ceil  [Function]  func ceil(x: number): number
-  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
-  cos  [Function]  func cos(x: number): number
-  cross  [Function]  func cross(a: vec3, b: vec3): vec3
-  distance  [Function]  func distance(a, b): f32
-  dot  [Function]  func dot(a, b): f32
-  floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
-  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
-  length  [Function]  func length(v): f32
-  lerp  [Function]  func lerp(a: number, b: number, t: number): number
-  max  [Function]  func max(a: number, b: number): number
-  min  [Function]  func min(a: number, b: number): number
-  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
-  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
-  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
-  round  [Function]  func round(x: number): number
-  scenes  [Module]
-  sin  [Function]  func sin(x: number): number
-  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
-  sqrt  [Function]  func sqrt(x: number): number
-  tan  [Function]  func tan(x: number): number
-  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
-  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
-  transpose  [Function]  func transpose(m: mat4): mat4
-  vec2  [Function]  func vec2(x: float, y: float): vec2
-  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   Mood  [Enum]  enum Mood
   thread  [Keyword]
   if  [Keyword]
-  println  [Function]  func println(value)
-  print  [Function]  func print(value)
-  Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
-  wait  [Function]  func wait(time): Task
   Being  [Class]  class Being
-  all  [Function]  func all(tasks): Task
-  race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
-  true  [Keyword]
-  false  [Keyword]
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
   try  [Keyword]
   new  [Keyword]
   par  [Keyword]
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  total  [Function]  func total(items: list<Item>, extra: int = 0): int
+  abs  [Function]  func abs(x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
+  ceil  [Function]  func ceil(x: number): number
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): number
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): number
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  pi  [Field]  float
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): number
+  sin  [Function]  func sin(x: number): number
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): number
+  tan  [Function]  func tan(x: number): number
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  Hero  [Class]  class Hero : Being
+  change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  play ?  [Function]  func play(hero: Hero, items: list<Item>)
+  scenes  [Module]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
   Walker  [Class]  behaviour Walker for prefabs.player
 
 for (item in |) { }
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
@@ -776,7 +779,6 @@ for (item in |) { }
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -784,6 +786,7 @@ for (item in |) { }
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   scenes  [Module]
@@ -803,13 +806,14 @@ for (item in |) { }
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
-  wait  [Function]  func wait(time): Task
+  read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
+  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
+  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -847,7 +851,6 @@ if (count == 1) { } |
   count ?  [Variable]  let count = 1;
   items ?  [Variable]  items: list<Item>
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
   let  [Keyword]
   var  [Keyword]
   if  [Keyword]
@@ -857,9 +860,10 @@ if (count == 1) { } |
   print  [Function]  func print(value)
   return  [Keyword]
   break  [Keyword]
+  read_line  [Function]  func read_line(): text?
+  continue  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  continue  [Keyword]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
   await  [Keyword]
@@ -886,7 +890,6 @@ if (count == 1) { } |
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -894,6 +897,7 @@ if (count == 1) { } |
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   scenes  [Module]
@@ -916,7 +920,6 @@ return |
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
@@ -937,7 +940,6 @@ return |
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -945,6 +947,7 @@ return |
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   scenes  [Module]
@@ -964,13 +967,14 @@ return |
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
-  wait  [Function]  func wait(time): Task
+  read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
+  wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
+  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -994,7 +998,6 @@ await |
   items ?  [Variable]  items: list<Item>
   count ?  [Variable]  let count = 1;
   hero ?  [Variable]  hero: Hero
-  pi  [Field]  float
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
@@ -1015,7 +1018,6 @@ await |
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -1023,6 +1025,7 @@ await |
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   scenes  [Module]
@@ -1042,10 +1045,11 @@ await |
   print  [Function]  func print(value)
   Hero  [Class]  class Hero : Being
   Item  [Struct]  struct Item
+  read_line  [Function]  func read_line(): text?
   Being  [Class]  class Being
-  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
+  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]
@@ -1067,11 +1071,16 @@ math.|
 
 input.|
   axis  [Function]  func axis(action: action): float
+  buttons_of  [Function]  func buttons_of(action: action, way?: choice): list<text>
   capture_mouse  [Function]  func capture_mouse(on: bool)
   down  [Function]  func down(action: action): bool
   held  [Function]  func held(action: action): bool
+  next_button  [Function]  func next_button(): text?
   pointer  [Function]  func pointer(): vec2
   pressed  [Function]  func pressed(action: action): bool
+  rebind  [Function]  func rebind(action: action, button: text?, way?: choice)
+  reset  [Function]  func reset(action: action)
+  rumble  [Function]  func rumble(strength: float, time: duration)
 
 audio.|
   nothing

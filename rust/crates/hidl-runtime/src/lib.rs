@@ -5,7 +5,7 @@ pub mod bindings;
 #[doc = include_str!("../../../../docs/agent/runtime/collection.md")]
 pub mod gc;
 pub use gc::{
-    Collection, CompactionReport, DEFAULT_OLD_GC_BUDGET, GcPhase, HeapStats, RetainStep, Root,
+    Collection, CompactionReport, GcPhase, HeapStats, RetainStep, Root,
 };
 pub mod ic;
 pub use ic::{IcSlot, IcStats};
@@ -22,6 +22,7 @@ pub mod portable;
 pub mod prelude;
 pub mod show;
 mod snapshot;
+mod stop;
 pub mod task;
 mod text;
 mod types;
@@ -39,6 +40,7 @@ pub use heap::{ClosureData, CoroutineData, Fields, Heap, OUTPUT_LIMIT, OWN_TAG, 
 pub use known::{Known, MAP_TAG, OPEN_TAG, RECORD_TAG, ROOM_COUNT};
 pub use portable::PortableValue;
 pub use snapshot::Snapshot;
+pub use stop::StopFlag;
 pub use task::{
     PAR_CHUNK_SIZE, TaskCombinator, TaskDescriptor, TaskHandleData, TaskId, TaskRecord,
     TaskReplayEntry, TaskStatus, par_random_f64, par_random_u64,

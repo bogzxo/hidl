@@ -157,7 +157,7 @@ until it is done looks whether the code is there. A reload compiles again, a
 restored checkpoint of the same program keeps its code. The last user of
 replaced code unmaps it. `hidl run` waits at most 20 ms for the code before
 the script starts, because a script that is one long loop never makes another
-call. `hidl run --vm` stays interpreted.
+call. `hidl run --code interpreted` stays interpreted.
 
 The game host does the same for every game started from its sources on a
 desktop. Recording the history no longer counts lines. Lines are counted from

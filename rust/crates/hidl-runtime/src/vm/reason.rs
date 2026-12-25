@@ -50,6 +50,7 @@ fn refused(error: &crate::bindings::Error) -> Option<String> {
         }
         Error::Arity { expected: 1, actual } => format!("takes one value and is given {actual}"),
         Error::Arity { expected, actual } => format!("takes {expected} values and is given {actual}"),
+        Error::Data(why) => format!("doesn't take this: {why}"),
         _ => return None,
     })
 }
@@ -114,7 +115,14 @@ impl std::fmt::Display for Reason {
             } => message.clone(),
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } if let Some(why) = refused(error) => {
-                format!("{} {why}", name.strip_prefix("core.").unwrap_or(name))
+                // What a script calls a function that only the compiler names.
+                let name = match name.strip_prefix("core.").unwrap_or(name) {
+                    "list.$sorted" => "sort_by",
+                    "list.$least" => "min_by",
+                    "list.$most" => "max_by",
+                    name => name,
+                };
+                format!("{name} {why}")
             }
             #[cfg(feature = "bindings")]
             Reason::Host { name, error, .. } => format!("Host function {name} failed: {error:?}"),

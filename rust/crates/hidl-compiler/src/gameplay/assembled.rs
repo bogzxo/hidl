@@ -13,11 +13,11 @@ const DEEPEST: usize = 8;
 /// Every path that is put together where the engine wants a file. `kept` are the patterns under `keep` in `project.hor`.
 pub fn check(ast: &Ast, shadowed: &dyn Fn(usize) -> Option<Own>, kept: &[String]) -> Vec<Finding> {
     let mut findings = vec![];
-    // Without a hole and a sum there is nothing to put together.
+    // Without a hole, a sum and a function of the library there is nothing to put together.
     if !ast
         .nodes
         .iter()
-        .any(|node| matches!(node.kind, N::Interpolation | N::Binary))
+        .any(|node| matches!(node.kind, N::Interpolation | N::Binary) || node.kind == N::Member && text(ast, Some(node.span)).is_some_and(is_of_library))
     {
         return findings;
     }
@@ -102,6 +102,11 @@ pub(super) fn no_prefab(ast: &Ast, value: NodeId, declared: &Declared) -> Option
     (!is_kept).then(|| ("W005", message.to_owned()))
 }
 
+/// Whether a function of this name puts texts together.
+fn is_of_library(name: &str) -> bool {
+    name.starts_with("core.text.") || name.starts_with("core.path.")
+}
+
 /// Whether a component of the engine has a field of this name that a script can give a file.
 fn is_file(name: &str) -> bool {
     let is_it = |member: &Member| member.name == name && member.ty == "asset" && member.writable;
@@ -145,7 +150,7 @@ fn start(ast: &Ast, id: NodeId, depth: usize) -> Option<String> {
         },
         N::Call => {
             let name = text(ast, Some(ast.nodes[*c.first()?].span))?;
-            if name.starts_with("core.text.") || name.starts_with("core.path.") {
+            if is_of_library(name) {
                 return Some(String::new());
             }
             of(declared(ast, name, |kind| kind == N::Function)?)

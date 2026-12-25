@@ -9,7 +9,7 @@ mod verify;
 pub use crate::bytecode::Profile;
 pub use crate::types::Unit;
 pub use builder::Builder;
-pub(crate) use lower::{all_errors, lower_symbols};
+pub(crate) use lower::{all_errors, gives, leaves, lower_symbols};
 pub(crate) use lower::lower_with_buttons;
 pub use lower::{LowerError, lower};
 pub use renew::Renewal;

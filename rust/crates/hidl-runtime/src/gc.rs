@@ -1,6 +1,6 @@
 use crate::{
     Handle, Heap, SharedCase, Trap, Value,
-    arena::{Location, OLD_GEN, YOUNG_GEN},
+    arena::{Key, Location},
     value::Kind,
 };
 use std::{
@@ -10,18 +10,111 @@ use std::{
     rc::{Rc, Weak},
 };
 
-/// Default deterministic work-unit budget per incremental old-space GC slice
-/// at tick boundaries (approximates ~0.5 ms without ever reading wall-clock time, I13).
-pub const DEFAULT_OLD_GC_BUDGET: usize = 2048;
+/// What a tick does of a collection at least, in objects looked at or freed. Never a time, or the same input would not
+/// give the same heap (I13). It is some tenths of a millisecond.
+const SLICE: usize = 4096;
 
-/// Current phase of the incremental old-space mark-sweep collector (WP-2.7).
+/// What a tick does on top for each object made since the last one. A whole collection looks at each object that stays and
+/// frees each one that doesn't, and the next begins after twice as many new ones as stayed, so this keeps up.
+const PER_ALLOCATION: usize = 2;
+
+/// How many ticks a collection may take beyond those that looking at each object once and freeing it takes. A script that
+/// makes much anew in every tick has more to look at each time than a slice allows, so without an end to the patience
+/// the search would have none either.
+const PATIENCE: u32 = 8;
+
+/// How far a collection is that goes on over several ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum GcPhase {
+    /// None is on its way.
     #[default]
     Idle,
+    /// It looks for what is still in use. Scripts go on in between, see [`Heap::write_barrier`].
     Marking,
-    Sweeping,
+    /// It gives back what is not. No handle leads there any more.
+    Freeing,
 }
+
+/// A bit for each slot, because a state in the history has them too. Those beyond the end aren't set.
+#[derive(Clone, Default)]
+struct Marks(Vec<u64>);
+impl Marks {
+    #[inline]
+    fn has(&self, slot: u32) -> bool {
+        self.0.get(slot as usize / 64).is_some_and(|part| part >> (slot % 64) & 1 == 1)
+    }
+    /// Says whether it was not set before.
+    #[inline]
+    fn set(&mut self, slot: u32) -> bool {
+        let at = slot as usize / 64;
+        if at >= self.0.len() {
+            self.0.resize(at + 1, 0);
+        }
+        let before = self.0[at];
+        self.0[at] |= 1 << (slot % 64);
+        self.0[at] != before
+    }
+    #[inline]
+    fn clear(&mut self, slot: u32) {
+        if let Some(part) = self.0.get_mut(slot as usize / 64) {
+            *part &= !(1 << (slot % 64));
+        }
+    }
+}
+
+/// A collection that is on its way. It belongs to the state, so that going back in time goes back in here too.
+#[derive(Clone, Default)]
+pub(crate) struct Collecting {
+    pub phase: GcPhase,
+    /// What was reached, and from then on what goes and is still there.
+    marks: Marks,
+    /// The slots of what was reached and not looked into. One that is free again has no mark.
+    pending: Vec<u32>,
+    /// How many parts of `marks` have nothing more that goes.
+    freed: usize,
+    /// How many ticks worked on it, and after how many each one does a slice more than the one before.
+    ticks: u32,
+    patience: u32,
+    /// What there was to say about it so far.
+    survivors: usize,
+    reclaimed: usize,
+    freed_bytes: usize,
+}
+
+impl Collecting {
+    #[inline]
+    fn reach(&mut self, slot: u32) {
+        if self.marks.set(slot) {
+            self.pending.push(slot);
+        }
+    }
+    /// A slot is free, and what comes into it next was not reached yet.
+    #[inline]
+    pub fn forget(&mut self, slot: u32) {
+        self.marks.clear(slot);
+    }
+    pub fn bytes(&self) -> usize {
+        size_of_val(&*self.marks.0) + size_of_val(&*self.pending)
+    }
+    pub fn encode(&self, out: &mut crate::snapshot::Encoder) {
+        out.tag(self.phase as u8);
+        out.len(self.marks.0.len());
+        for &part in &self.marks.0 {
+            out.u64(part);
+        }
+        out.len(self.pending.len());
+        for &slot in &self.pending {
+            out.u32(slot);
+        }
+        out.len(self.freed);
+        out.u32(self.ticks);
+        out.u32(self.patience);
+    }
+}
+
+/// With `HIDL_GC_CHECK` set, every heap is as after [`Heap::check_collecting`].
+pub(crate) static CHECKED: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var_os("HIDL_GC_CHECK").is_some());
 
 /// Summary returned by slab compaction (WP-2.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -56,14 +149,9 @@ pub struct HeapStats {
     pub live_cells: usize,
     pub live_closures: usize,
     pub live_coroutines: usize,
-    pub nursery_len: usize,
-    pub old_gen_count: usize,
-    pub remembered_len: usize,
     pub free_rows: usize,
     pub fragmentation: f32,
     pub gc_phase: GcPhase,
-    pub gc_step_budget: usize,
-    pub minor_collections: u64,
     pub major_collections: u64,
     pub compactions: u64,
     pub compacted_rows: u64,
@@ -89,8 +177,9 @@ impl Drop for Registration {
     }
 }
 
-/// A host-owned reference across tick boundaries. The last drop unregisters
-/// it. Explicit host release, continuation consumption and rewind can still
+/// A host-owned reference across tick boundaries, and across the end of a
+/// function a script called: a long loop can lose what it no longer has
+/// itself. The last drop unregisters it. Explicit host release, continuation consumption and rewind can still
 /// invalidate the handle. All accesses retain their normal generation checks.
 #[must_use]
 #[derive(Clone)]
@@ -154,12 +243,14 @@ impl Heap {
         self.state.gc_interval
     }
 
-    /// Set the deterministic work-unit budget for incremental old-space GC slices.
-    pub fn set_gc_step_budget(&mut self, budget: usize) {
-        self.state.gc_step_budget = budget.max(1);
-    }
-    pub fn gc_step_budget(&self) -> usize {
-        self.state.gc_step_budget
+    /// For tests, and slow: collects all the time and in the smallest steps, and before anything is freed looks whether
+    /// another search, in one go, finds none of it in use.
+    ///
+    /// # Panics
+    ///
+    /// [`Self::finish_tick`] and `Vm::finish_tick` do from then on, when something in use would be freed.
+    pub fn check_collecting(&mut self) {
+        self.checks_collecting = true;
     }
 
     /// Set the dead-row fraction threshold above which [`Self::compact_if_fragmented`] runs.
@@ -167,292 +258,34 @@ impl Heap {
         self.state.compact_threshold = threshold.clamp(0.05, 0.99);
     }
 
-    /// Current incremental old-space collection phase.
+    /// How far the collection is that goes on over several ticks.
     pub fn gc_phase(&self) -> GcPhase {
-        self.state.gc_phase
+        self.state.collecting.phase
     }
 
-    /// Write barrier invoked on every reference store into a heap container.
-    /// Tracks old-to-young edges in the remembered set and preserves incremental
-    /// tri-color marking invariants when an old-space mark is active.
+    /// Has to be called for every reference that is stored in something on the heap. While a collection looks for what is
+    /// still in use, an object it is through with may get the last reference to one it has not seen.
     #[inline]
-    pub fn write_barrier(&mut self, container_slot: u32, stored: &Value) {
-        if let Some((_kind, target_key)) = stored.reference() {
-            self.stored_in(container_slot, target_key.slot);
-        }
-    }
-
-    /// The write barrier by the slot of what was stored.
-    #[inline]
-    pub(crate) fn stored_in(&mut self, container_slot: u32, target_slot: u32) {
-        let Some(container) = self.state.table.slots.get(container_slot as usize) else {
-            return;
-        };
-        let Some(target) = self.state.table.slots.get(target_slot as usize) else {
-            return;
-        };
-        if container.gen_age == OLD_GEN && target.gen_age == YOUNG_GEN {
-            let slot = container_slot as usize;
-            if slot >= self.state.remembered_bits.len() {
-                self.state.remembered_bits.resize(slot + 1, false);
-            }
-            if !self.state.remembered_bits[slot] {
-                self.state.remembered_bits[slot] = true;
-                self.state.remembered.push(container_slot);
-            }
-        }
-        // Incremental marking insertion barrier: shade white target gray.
-        if self.state.gc_phase == GcPhase::Marking
-            && (target_slot as usize) < self.state.gc_marks.len()
-            && !self.state.gc_marks[target_slot as usize]
-            && let Location::Occupied(tkind, trow) = target.location
+    pub fn write_barrier(&mut self, stored: &Value) {
+        if self.gc_phase() == GcPhase::Marking
+            && let Some((kind, key)) = stored.reference()
         {
-            self.state.gc_marks[target_slot as usize] = true;
-            self.state.gc_worklist.push((tkind, trow as usize));
+            self.reach(kind, key);
+        }
+    }
+    #[cold]
+    fn reach(&mut self, kind: Kind, key: Key) {
+        if self.state.table.lookup(kind, key).is_ok() {
+            self.state.collecting.reach(key.slot);
         }
     }
 
-    /// End-of-tick minor collection over the per-tick nursery (WP-2.7).
-    /// Surviving nursery objects are promoted to old space and dead nursery
-    /// objects are reclaimed. Never uses wall-clock time (I13).
-    pub fn minor_collect(&mut self, vm: impl Iterator<Item = Value>) -> Result<Collection, Trap> {
-        if self.state.nursery.is_empty() {
-            return Ok(Collection {
-                survivors: 0,
-                reclaimed: 0,
-                freed_bytes: 0,
-            });
+    /// For whoever writes to objects without telling: a collection that looks for what is in use begins again.
+    #[cfg(feature = "vm")]
+    pub(crate) fn mark_again(&mut self) {
+        if self.gc_phase() == GcPhase::Marking {
+            self.state.collecting = Collecting::default();
         }
-        let table = &self.state.table;
-        let slabs = &self.state.slabs;
-        let mut is_young = vec![false; table.slots.len()];
-        for &slot in &self.state.nursery {
-            if let Some(flag) = is_young.get_mut(slot as usize) {
-                *flag = true;
-            }
-        }
-        let mut marked = vec![false; table.slots.len()];
-        let mut worklist: Vec<(Kind, usize)> = Vec::new();
-        let mut enqueue = |work: &mut Vec<(Kind, usize)>, value: &Value| {
-            if let Some((kind, key)) = value.reference()
-                && let Ok(row) = table.lookup(kind, key)
-                && is_young[key.slot as usize]
-                && !marked[key.slot as usize]
-            {
-                marked[key.slot as usize] = true;
-                work.push((kind, row));
-            }
-        };
-        for root in vm.chain(self.kept()) {
-            enqueue(&mut worklist, &root);
-        }
-        // Scan remembered old-space containers for young references.
-        for &old_slot in &self.state.remembered {
-            if let Some(slot) = table.slots.get(old_slot as usize)
-                && let Location::Occupied(kind, row) = slot.location
-            {
-                let row = row as usize;
-                match kind {
-                    Kind::Object => slabs.objects[row]
-                        .data
-                        .iter()
-                        .for_each(|(_, v)| enqueue(&mut worklist, v)),
-                    Kind::Map => slabs.maps[row]
-                        .data
-                        .iter()
-                        .for_each(|(_, v)| enqueue(&mut worklist, v)),
-                    Kind::List => slabs.lists[row]
-                        .data
-                        .iter()
-                        .for_each(|v| enqueue(&mut worklist, v)),
-                    Kind::Cell => enqueue(&mut worklist, &slabs.cells[row].data),
-                    Kind::Closure => slabs.closures[row]
-                        .data
-                        .captures
-                        .iter()
-                        .for_each(|&c| enqueue(&mut worklist, &Value::Cell(c))),
-                    Kind::Coroutine => slabs.coroutines[row]
-                        .data
-                        .stack
-                        .iter()
-                        .for_each(|v| enqueue(&mut worklist, v)),
-                    Kind::Frozen | Kind::Buffer | Kind::Task => {}
-                }
-            }
-        }
-        while let Some((kind, row)) = worklist.pop() {
-            match kind {
-                Kind::Object => slabs.objects[row]
-                    .data
-                    .iter()
-                    .for_each(|(_, v)| enqueue(&mut worklist, v)),
-                Kind::Map => slabs.maps[row]
-                    .data
-                    .iter()
-                    .for_each(|(_, v)| enqueue(&mut worklist, v)),
-                Kind::List => slabs.lists[row]
-                    .data
-                    .iter()
-                    .for_each(|v| enqueue(&mut worklist, v)),
-                Kind::Cell => enqueue(&mut worklist, &slabs.cells[row].data),
-                Kind::Closure => slabs.closures[row]
-                    .data
-                    .captures
-                    .iter()
-                    .for_each(|&c| enqueue(&mut worklist, &Value::Cell(c))),
-                Kind::Coroutine => slabs.coroutines[row]
-                    .data
-                    .stack
-                    .iter()
-                    .for_each(|v| enqueue(&mut worklist, v)),
-                Kind::Frozen | Kind::Buffer | Kind::Task => {}
-            }
-        }
-        let before = self.used_bytes();
-        let nursery = std::mem::take(&mut self.state.nursery);
-        for &slot in &self.state.remembered {
-            if let Some(bit) = self.state.remembered_bits.get_mut(slot as usize) {
-                *bit = false;
-            }
-        }
-        self.state.remembered.clear();
-        let mut survivors = 0usize;
-        let mut reclaimed = 0usize;
-        for slot_idx in nursery {
-            let idx = slot_idx as usize;
-            if idx >= self.state.table.slots.len() {
-                continue;
-            }
-            if let Location::Occupied(kind, row) = self.state.table.slots[idx].location {
-                if marked[idx] {
-                    self.state.table.slots[idx].gen_age = OLD_GEN;
-                    survivors += 1;
-                } else {
-                    self.remove_row(kind, row as usize)?;
-                    reclaimed += 1;
-                }
-            }
-        }
-        self.minor_collections = self.minor_collections.saturating_add(1);
-        Ok(Collection {
-            survivors,
-            reclaimed,
-            freed_bytes: before.saturating_sub(self.used_bytes()),
-        })
-    }
-
-    /// Advance the incremental old-space mark-sweep collector by at most `budget`
-    /// deterministic work units (I13). Returns `Some(Collection)` when a cycle completes.
-    pub fn step_incremental_gc(
-        &mut self,
-        vm: impl Iterator<Item = Value>,
-        budget: usize,
-    ) -> Result<Option<Collection>, Trap> {
-        let mut remaining = budget.max(1);
-        if self.state.gc_phase == GcPhase::Idle {
-            if !self.collection_due() {
-                return Ok(None);
-            }
-            let n = self.state.table.slots.len();
-            self.state.gc_marks.clear();
-            self.state.gc_marks.try_reserve_exact(n)?;
-            self.state.gc_marks.resize(n, false);
-            self.state.gc_worklist.clear();
-            for root in vm.chain(self.kept()) {
-                if let Some((kind, key)) = root.reference()
-                    && let Ok(row) = self.state.table.lookup(kind, key)
-                    && !self.state.gc_marks[key.slot as usize]
-                {
-                    self.state.gc_marks[key.slot as usize] = true;
-                    self.state.gc_worklist.push((kind, row));
-                }
-            }
-            self.state.gc_sweep_cursor = 0;
-            self.state.gc_phase = GcPhase::Marking;
-        }
-
-        if self.state.gc_phase == GcPhase::Marking {
-            let table = &self.state.table;
-            let slabs = &self.state.slabs;
-            let marks = &mut self.state.gc_marks;
-            let worklist = &mut self.state.gc_worklist;
-            let mut enqueue = |work: &mut Vec<(Kind, usize)>, value: &Value| {
-                if let Some((kind, key)) = value.reference()
-                    && let Ok(row) = table.lookup(kind, key)
-                    && (key.slot as usize) < marks.len()
-                    && !marks[key.slot as usize]
-                {
-                    marks[key.slot as usize] = true;
-                    work.push((kind, row));
-                }
-            };
-            while remaining > 0 {
-                let Some((kind, row)) = worklist.pop() else {
-                    self.state.gc_phase = GcPhase::Sweeping;
-                    break;
-                };
-                remaining -= 1;
-                match kind {
-                    Kind::Object => slabs.objects[row]
-                        .data
-                        .iter()
-                        .for_each(|(_, v)| enqueue(worklist, v)),
-                    Kind::Map => slabs.maps[row]
-                        .data
-                        .iter()
-                        .for_each(|(_, v)| enqueue(worklist, v)),
-                    Kind::List => slabs.lists[row]
-                        .data
-                        .iter()
-                        .for_each(|v| enqueue(worklist, v)),
-                    Kind::Cell => enqueue(worklist, &slabs.cells[row].data),
-                    Kind::Closure => slabs.closures[row]
-                        .data
-                        .captures
-                        .iter()
-                        .for_each(|&c| enqueue(worklist, &Value::Cell(c))),
-                    Kind::Coroutine => slabs.coroutines[row]
-                        .data
-                        .stack
-                        .iter()
-                        .for_each(|v| enqueue(worklist, v)),
-                    Kind::Frozen | Kind::Buffer | Kind::Task => {}
-                }
-            }
-        }
-
-        if self.state.gc_phase == GcPhase::Sweeping {
-            let before = self.used_bytes();
-            let mut survivors = 0usize;
-            let mut reclaimed = 0usize;
-            let limit = self.state.gc_marks.len().min(self.state.table.slots.len());
-            while remaining > 0 && self.state.gc_sweep_cursor < limit {
-                let idx = self.state.gc_sweep_cursor;
-                self.state.gc_sweep_cursor += 1;
-                remaining -= 1;
-                if self.state.gc_marks[idx] {
-                    self.state.table.slots[idx].gen_age = OLD_GEN;
-                    survivors += 1;
-                } else if let Location::Occupied(kind, row) = self.state.table.slots[idx].location {
-                    self.remove_row(kind, row as usize)?;
-                    reclaimed += 1;
-                }
-            }
-            if self.state.gc_sweep_cursor >= limit {
-                self.state.gc_marks.clear();
-                self.state.gc_worklist.clear();
-                self.state.gc_sweep_cursor = 0;
-                self.state.gc_phase = GcPhase::Idle;
-                self.state.last_gc = self.allocations();
-                self.major_collections = self.major_collections.saturating_add(1);
-                return Ok(Some(Collection {
-                    survivors,
-                    reclaimed,
-                    freed_bytes: before.saturating_sub(self.used_bytes()),
-                }));
-            }
-        }
-        Ok(None)
     }
 
     /// Compact all slabs, relocating live rows down and updating handle-table entries
@@ -556,13 +389,6 @@ impl Heap {
         } else {
             free_rows as f32 / total_rows as f32
         };
-        let old_gen_count = self
-            .state
-            .table
-            .slots
-            .iter()
-            .filter(|s| matches!(s.location, Location::Occupied(..)) && s.gen_age == OLD_GEN)
-            .count();
         HeapStats {
             used_bytes: self.state.used,
             limit_bytes: self.state.limit,
@@ -573,14 +399,9 @@ impl Heap {
             live_cells: lc,
             live_closures: lcl,
             live_coroutines: lco,
-            nursery_len: self.state.nursery.len(),
-            old_gen_count,
-            remembered_len: self.state.remembered.len(),
             free_rows,
             fragmentation,
-            gc_phase: self.state.gc_phase,
-            gc_step_budget: self.state.gc_step_budget,
-            minor_collections: self.minor_collections,
+            gc_phase: self.gc_phase(),
             major_collections: self.major_collections,
             compactions: self.compactions,
             compacted_rows: self.compacted_rows,
@@ -707,49 +528,87 @@ impl Heap {
         if self.managed {
             return Err(Trap::ManagedHeap);
         }
-        self.collect_due(std::iter::empty())
+        self.collect_due(std::iter::empty, |_| {})
     }
 
+    /// Whether a collection should begin, or is on its way.
     #[inline]
     pub(crate) fn collection_due(&self) -> bool {
-        self.allocations() - self.state.last_gc >= self.state.gc_interval.get()
+        self.gc_phase() != GcPhase::Idle
+            || self.allocations() - self.state.last_gc >= self.state.gc_interval.get()
+            || self.is_full()
+            || self.checks_collecting
     }
 
-    pub(crate) fn collect_due(
+    /// Does a part of a collection at the end of a tick, and says what the whole of it did when that was the last part.
+    /// The one for whom `roots` are all it gets to by itself calls this in every tick while [`Self::collection_due`].
+    ///
+    /// `gone` is told the slot of each list and map that is freed.
+    ///
+    /// A small heap is done in one go, and so is one with an interval of its own, or with little room left. When
+    /// it filled up in the tick, all goes that nobody has any more.
+    pub(crate) fn collect_due<I: Iterator<Item = Value>>(
         &mut self,
-        vm: impl Iterator<Item = Value>,
+        roots: impl Fn() -> I,
+        mut gone: impl FnMut(u32),
     ) -> Result<Option<Collection>, Trap> {
-        let now = self.allocations();
+        let made = self.state.nursery.len();
+        self.state.nursery.clear();
         if !self.collection_due() {
             return Ok(None);
         }
-        // Finish every fallible worklist reservation before reclaiming a row.
-        let marks = self.trace(vm.chain(self.kept()), false)?;
-        let before = self.used_bytes();
-        let mut survivors = 0_usize;
-        let mut reclaimed = 0;
-        for (index, marked) in marks.into_iter().enumerate() {
-            if marked {
-                self.state.table.slots[index].gen_age = OLD_GEN;
-                survivors += 1;
-                continue;
-            }
-            if let Location::Occupied(kind, row) = self.state.table.slots[index].location {
-                self.remove_row(kind, row as usize)?;
-                reclaimed += 1;
-            }
-        }
-        self.state.nursery.clear();
-        for &slot in &self.state.remembered {
-            if let Some(bit) = self.state.remembered_bits.get_mut(slot as usize) {
-                *bit = false;
+        let now = self.allocations();
+        let at_once = self.state.fixed_interval || self.is_full() || self.is_nearly_full();
+        let mut before = Collecting::default();
+        if at_once {
+            match self.gc_phase() {
+                GcPhase::Idle => {}
+                // A search that was begun may have reached what is dead by now, and there is no room to keep that. The new
+                // one ends in this tick.
+                GcPhase::Marking => self.state.collecting = Collecting::default(),
+                // What is given back already is only what was dead when the search ended. There has to be more.
+                GcPhase::Freeing => {
+                    let mut all = usize::MAX;
+                    self.free_dead(&mut all, &mut gone)?;
+                    before = std::mem::take(&mut self.state.collecting);
+                }
             }
         }
-        self.state.remembered.clear();
-        self.state.gc_phase = GcPhase::Idle;
-        self.state.gc_worklist.clear();
-        self.state.gc_marks.clear();
-        self.state.gc_sweep_cursor = 0;
+        let slice = if self.checks_collecting { 16 } else { SLICE };
+        if self.gc_phase() == GcPhase::Idle {
+            let mut marks = Marks::default();
+            let parts = self.state.table.slots.len().div_ceil(64);
+            marks.0.try_reserve_exact(parts)?;
+            marks.0.resize(parts, 0);
+            self.state.collecting = Collecting {
+                phase: GcPhase::Marking,
+                marks,
+                patience: PATIENCE.saturating_add((self.state.table.slots.len() / slice * 2) as u32),
+                ..Collecting::default()
+            };
+        }
+        let collecting = &mut self.state.collecting;
+        let late = collecting.ticks.saturating_sub(collecting.patience);
+        collecting.ticks = collecting.ticks.saturating_add(1);
+        let mut budget = if at_once {
+            usize::MAX
+        } else {
+            let made = if self.checks_collecting { 0 } else { made.saturating_mul(PER_ALLOCATION) };
+            slice.saturating_add(made).saturating_mul(late as usize + 1)
+        };
+        if self.gc_phase() == GcPhase::Marking {
+            if !self.mark(&roots, &mut budget) {
+                return Ok(None);
+            }
+            if self.checks_collecting {
+                self.check_marks(&roots)?;
+            }
+            self.give_up_dead();
+        }
+        if !self.free_dead(&mut budget, &mut gone)? {
+            return Ok(None);
+        }
+        let done = std::mem::take(&mut self.state.collecting);
         self.state.last_gc = now;
         self.major_collections = self.major_collections.saturating_add(1);
         if !self.state.fixed_interval {
@@ -757,13 +616,200 @@ impl Heap {
             // allocation per remaining KiB. A nearly full heap gets short
             // intervals even when most objects survived.
             let room = ((self.state.limit - self.used_bytes()) / 1024).max(1);
-            let next = survivors.saturating_mul(2).max(8192).min(room);
+            let next = done.survivors.saturating_mul(2).max(8192).min(room);
             self.state.gc_interval = NonZeroU64::new(next as u64).unwrap();
         }
         Ok(Some(Collection {
+            survivors: done.survivors,
+            reclaimed: before.reclaimed + done.reclaimed,
+            freed_bytes: before.freed_bytes + done.freed_bytes,
+        }))
+    }
+
+    /// Reclaims in the middle of a call what it has made and nothing leads to any more. `since` is how long the list of
+    /// young slots was when the call began. What was there before stays, because the host may hold on to it until the tick
+    /// is over, and so does all that leads from there.
+    #[cfg(feature = "vm")]
+    pub(crate) fn collect_since(
+        &mut self,
+        since: usize,
+        vm: impl Iterator<Item = Value>,
+    ) -> Result<Collection, Trap> {
+        let young = self.state.nursery.get(since..).unwrap_or_default();
+        let marks = self.trace_with(vm.chain(self.kept()), Some(young), false)?;
+        let before = self.used_bytes();
+        let young = self
+            .state
+            .nursery
+            .split_off(since.min(self.state.nursery.len()));
+        let (mut survivors, mut reclaimed) = (0, 0);
+        for slot in young {
+            // A slot is in there twice if what had it first was released.
+            let Location::Occupied(kind, row) = self.state.table.slots[slot as usize].location
+            else {
+                continue;
+            };
+            if marks[slot as usize] {
+                self.state.nursery.push(slot);
+                survivors += 1;
+            } else {
+                self.remove_row(kind, row as usize)?;
+                reclaimed += 1;
+            }
+        }
+        self.set_soft_limit();
+        Ok(Collection {
             survivors,
             reclaimed,
             freed_bytes: before - self.used_bytes(),
-        }))
+        })
+    }
+
+    /// An eighth of the room is left. What is dead has to go now.
+    fn is_nearly_full(&self) -> bool {
+        self.state.limit - self.state.used < self.state.limit / 8
+    }
+
+    /// Looks into objects that were reached, until none is left or the budget is used up. Says whether none is left.
+    ///
+    /// What has no object around it, such as registers, is changed without a barrier. So the roots are looked at last too,
+    /// in the same tick in which the search ends.
+    fn mark<I: Iterator<Item = Value>>(&mut self, roots: &impl Fn() -> I, budget: &mut usize) -> bool {
+        let mut roots_seen = false;
+        loop {
+            let table = &self.state.table;
+            let slabs = &self.state.slabs;
+            let collecting = &mut self.state.collecting;
+            let Some(slot) = collecting.pending.pop() else {
+                if roots_seen {
+                    return true;
+                }
+                roots_seen = true;
+                for (kind, key) in roots().chain(self.kept()).filter_map(|root| root.reference()) {
+                    self.reach(kind, key);
+                }
+                continue;
+            };
+            if *budget == 0 {
+                collecting.pending.push(slot);
+                return false;
+            }
+            // It may have been freed since, by the host or because a script went on.
+            let Location::Occupied(kind, row) = table.slots[slot as usize].location else {
+                continue;
+            };
+            if !collecting.marks.has(slot) {
+                continue;
+            }
+            let row = row as usize;
+            // A host release or restore can leave stale edges. They cannot
+            // retain a newer allocation even if its slot is already marked.
+            let mut reach = |value: &Value| {
+                if let Some((kind, key)) = value.reference()
+                    && table.lookup(kind, key).is_ok()
+                {
+                    collecting.reach(key.slot);
+                }
+            };
+            let held = match kind {
+                Kind::Object => {
+                    let fields = &slabs.objects[row].data;
+                    fields.iter().for_each(|(_, v)| reach(v));
+                    fields.0.len()
+                }
+                Kind::Map => {
+                    let fields = &slabs.maps[row].data;
+                    fields.iter().for_each(|(_, v)| reach(v));
+                    fields.0.len()
+                }
+                Kind::List => {
+                    let values = &slabs.lists[row].data;
+                    values.iter().for_each(reach);
+                    values.len()
+                }
+                Kind::Cell => {
+                    reach(&slabs.cells[row].data);
+                    1
+                }
+                Kind::Closure => {
+                    let captures = &slabs.closures[row].data.captures;
+                    captures.iter().for_each(|&cell| reach(&Value::Cell(cell)));
+                    captures.len()
+                }
+                Kind::Coroutine => {
+                    let stack = &slabs.coroutines[row].data.stack;
+                    stack.iter().for_each(reach);
+                    stack.len()
+                }
+                Kind::Frozen | Kind::Buffer | Kind::Task => 0,
+            };
+            *budget = budget.saturating_sub(1 + held / 8);
+        }
+    }
+
+    /// Whether everything in use was reached, by a search in one go.
+    fn check_marks<I: Iterator<Item = Value>>(&self, roots: &impl Fn() -> I) -> Result<(), Trap> {
+        let marks = &self.state.collecting.marks;
+        for (slot, used) in self.trace(roots().chain(self.kept()), false)?.into_iter().enumerate() {
+            assert!(
+                !used || marks.has(slot as u32),
+                "a collection would free slot {slot}, which is in use: {:?}",
+                self.state.table.slots[slot].location,
+            );
+        }
+        Ok(())
+    }
+
+    /// From here on no handle leads to what was not reached, as if it was gone already.
+    fn give_up_dead(&mut self) {
+        let collecting = &mut self.state.collecting;
+        let slots = &mut self.state.table.slots;
+        for (index, slot) in (0..).zip(slots.iter_mut()) {
+            if !matches!(slot.location, Location::Occupied(..)) {
+                continue;
+            }
+            if collecting.marks.has(index) {
+                collecting.marks.clear(index);
+                collecting.survivors += 1;
+                continue;
+            }
+            collecting.marks.set(index);
+            // Compiled code would find it by its address.
+            self.known.forget(index);
+            // The last one is never used again when it is freed.
+            slot.generation = slot.generation.saturating_add(1);
+        }
+        collecting.phase = GcPhase::Freeing;
+    }
+
+    /// Gives back what was given up, the lowest first and as far as the budget goes. Says whether that was all.
+    fn free_dead(&mut self, budget: &mut usize, mut gone: impl FnMut(u32)) -> Result<bool, Trap> {
+        let before = self.used_bytes();
+        let done = loop {
+            let collecting = &mut self.state.collecting;
+            let Some(&part) = collecting.marks.0.get(collecting.freed) else {
+                break true;
+            };
+            if part == 0 {
+                collecting.freed += 1;
+                continue;
+            }
+            if *budget == 0 {
+                break false;
+            }
+            *budget -= 1;
+            let slot = collecting.freed as u32 * 64 + part.trailing_zeros();
+            let Location::Occupied(kind, row) = self.state.table.slots[slot as usize].location else {
+                unreachable!("a mark goes with what it is for");
+            };
+            // This takes the mark away.
+            self.remove_row(kind, row as usize)?;
+            if matches!(kind, Kind::List | Kind::Map) {
+                gone(slot);
+            }
+            self.state.collecting.reclaimed += 1;
+        };
+        self.state.collecting.freed_bytes += before - self.used_bytes();
+        Ok(done)
     }
 }
