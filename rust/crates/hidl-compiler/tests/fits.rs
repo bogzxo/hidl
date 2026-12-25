@@ -20,6 +20,8 @@ func larger<T>(a: T, b: T): T { return a; }
 func as_it_is(x: int): int { return x; }
 func twice(f: func(int): int): int { return f(f(1)); }
 thread func work(): int { return 1; }
+struct Answer { status: int }
+func take_int(x: int) { println(x); }
 ";
 
 fn errors(rest: &str) -> Vec<(String, String)> {
@@ -1134,4 +1136,40 @@ fn what_does_nothing_is_warned_of() {
         let found = warned(&source);
         assert!(found.is_empty(), "{fine} {found:?}");
     }
+}
+
+/// `http.get` gives an `HttpResponse`, and what that has is known before the program runs.
+#[test]
+fn what_the_library_gives_has_a_type() {
+    for (body, place, says) in [
+        ("let r = http.get(\"u\"); println(r.statsu);", "statsu", "T010 HttpResponse has no member 'statsu'. Did you mean 'status'?"),
+        ("let r = http.get(\"u\"); take_int(r.body);", "r.body", NOT_INT),
+        ("take_int(process.run(\"git\", []).stdout);", "process.run(\"git\", []).stdout", NOT_INT),
+        ("process.run(\"git\", []).close();", "close", "ProcessResult has no member 'close'. It has status, ok, stdout and stderr."),
+        ("for file in fs.walk(\".\") { println(file.name); }", "name", "FileEntry has no member 'name'."),
+        ("println(env.get(\"HOME\").length);", "env.get(\"HOME\")", "null"),
+        ("let found = regex.find(\"a\", \"b\"); println(found.text);", "found", "'found' may be null here."),
+        ("let s = http.listen(\"127.0.0.1:0\"); println(s.next_request(10).path);", "s.next_request(10)", "null"),
+        ("let s = http.listen(\"127.0.0.1:0\"); s.next_request();", "s.next_request()", "`next_request` takes one value"),
+        ("let s = http.listen(\"127.0.0.1:0\"); s.route(1, \"/\", \"home\");", "1", NOT_TEXT),
+        ("let r: HttpResponse = 3;", "3", "Expected HttpResponse, found int."),
+        ("let i: FileInfo = http.get(\"u\");", "http.get(\"u\")", "Expected FileInfo, found HttpResponse."),
+    ] {
+        refuses(body, place, says);
+    }
+    for body in [
+        "let r = http.get(\"u\"); if r.ok { println(r.body); } take_int(r.status); println(r.json().name);",
+        "let r: HttpResponse = http.get(\"u\"); let all: list<HttpResponse> = [r]; println(all[0].headers[\"etag\"] ?? \"\");",
+        "let home = env.get(\"HOME\") ?? \".\"; println(path.join(home, \"a\"));",
+        "let s = http.listen(\"127.0.0.1:0\"); let r = s.next_request(10); if (r != null) { r.respond(http.text_response(200, r.path)); }",
+        "let w = ws.connect(\"u\"); let m = w.recv(); println(m?.text ?? \"\"); w.close();",
+        "let answer: Answer = http.get(\"u\"); take_int(answer.status);",
+    ] {
+        takes(body);
+    }
+    // A script's own type with the name of one of the library comes first.
+    let own = "struct FileInfo { title: text } func f(i: FileInfo) { println(i.title); println(fs.stat(\"a\").size); }";
+    assert_eq!(errors(own), []);
+    let misspelled = errors("func f(r: HttpRespons) { }");
+    assert!(misspelled[0].1.contains("HttpRespons"), "{misspelled:?}");
 }

@@ -178,17 +178,13 @@ fn unzip(h: &mut Heap, a: &[V]) -> Result<V> {
 }
 
 fn record(h: &mut Heap, name: String, size: u64, is_dir: bool, packed: Option<u64>) -> Result<V> {
-    let mut fields = vec![
+    let bytes = |count: u64| V::Int(i64::try_from(count).unwrap_or(i64::MAX));
+    let fields = vec![
         ("name", string(name)?),
-        ("size", V::Int(i64::try_from(size).unwrap_or(i64::MAX))),
+        ("size", bytes(size)),
+        ("compressed_size", packed.map_or(V::Null, bytes)),
+        ("is_dir", V::Bool(is_dir)),
     ];
-    if let Some(packed) = packed {
-        fields.push((
-            "compressed_size",
-            V::Int(i64::try_from(packed).unwrap_or(i64::MAX)),
-        ));
-    }
-    fields.push(("is_dir", V::Bool(is_dir)));
     object_of(h, fields)
 }
 
@@ -397,13 +393,13 @@ fn list_tar_gz(h: &mut Heap, a: &[V]) -> Result<V> {
 pub(super) const FILES: &[Export] = &[
     export!("archive.zip_dir"(src_dir: "text", dst_zip: "text") -> "int" => zip_dir),
     export!("archive.unzip"(src_zip: "text", dst_dir: "text") -> "list<text>" => unzip),
-    export!("archive.list_zip"(src_zip: "text") -> "list" => list_zip),
+    export!("archive.list_zip"(src_zip: "text") -> "list<ArchiveEntry>" => list_zip),
     export!("archive.read_zip_entry"(src_zip: "text", entry: "text") -> "Buffer<u8>" => read_zip_entry),
     export!("archive.read_zip_text"(src_zip: "text", entry: "text") -> "text" => read_zip_text),
     export!("archive.tar_gz_dir"(src_dir: "text", dst_file: "text") -> "int" => tar_gz_dir),
     export!("archive.tar_dir"(src_dir: "text", dst_file: "text") -> "int" => tar_dir),
     export!("archive.untar_gz"(src_file: "text", dst_dir: "text") -> "list<text>" => untar_gz),
     export!("archive.untar"(src_file: "text", dst_dir: "text") -> "list<text>" => untar),
-    export!("archive.list_tar_gz"(src_file: "text") -> "list" => list_tar_gz),
-    export!("archive.list_tar"(src_file: "text") -> "list" => list_tar),
+    export!("archive.list_tar_gz"(src_file: "text") -> "list<ArchiveEntry>" => list_tar_gz),
+    export!("archive.list_tar"(src_file: "text") -> "list<ArchiveEntry>" => list_tar),
 ];

@@ -1,5 +1,6 @@
 use super::*;
 use super::world::places::{Order, Place};
+use hidl_compiler::library;
 use hidl_syntax::{Ast, TokenKind as K};
 use semantic::Symbol;
 
@@ -145,7 +146,8 @@ impl Provider for Language {
     }
     fn complete(&self, r: &Request<'_>, out: &mut Vec<Candidate>) {
         let _ = r;
-        out.extend(TYPES.iter().map(|&(name, doc)| {
+        let of_library = library::MADE.iter().map(|made| (made.name, made.doc));
+        out.extend(TYPES.iter().copied().chain(of_library).map(|(name, doc)| {
             let mut c = Candidate::new(name);
             c.kind = CompletionKind::Keyword;
             c.documentation = Some(doc.to_owned());

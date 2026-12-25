@@ -4,6 +4,7 @@ use super::*;
 use hidl_compiler::gameplay::schema::{
     self, D2, D3, EngineSchema, Member as EngineMember, MemberKind,
 };
+use hidl_compiler::library;
 use hidl_syntax::{Ast, NodeId, TokenKind as K};
 use semantic::Symbol;
 use std::rc::Rc;
@@ -1303,6 +1304,9 @@ impl<'a> Reader<'a> {
             Reader::new(self.app, file, self.steps).fields(id, From::Outside, &mut out);
             return Some(out);
         }
+        if let Some(made) = library::made(name) {
+            return Some(made.parts.iter().filter_map(library_entry).collect());
+        }
         let is_3d = self.app.is_3d();
         let engine: &EngineSchema = if is_3d { &D3 } else { &D2 };
         let members = engine.shape(name).or_else(|| {
@@ -1573,6 +1577,37 @@ fn builtin_entry(member: &Builtin, element: &str) -> Entry {
         }),
         ty: Some(ty),
     }
+}
+
+/// What a type of the library has, such as `status` of an `HttpResponse`.
+fn library_entry(part: &library::Part) -> Option<Entry> {
+    let (kind, ty, detail, doc) = match part.calls() {
+        Some(path) => {
+            let function = std_library::bindings().iter().find(|one| one.name.strip_prefix("core.") == Some(path))?;
+            // The first one is the value itself.
+            let given = function.params[1..].iter().map(|(name, ty)| format!("{name}: {ty}"));
+            let given = format!("({})", given.collect::<Vec<_>>().join(", "));
+            let result = if function.result == "unit" { "void" } else { &function.result };
+            (CompletionKind::Function, result.to_owned(), signature(&given, result), function.doc.clone())
+        }
+        None => {
+            let ty = part.ty()?.to_owned();
+            (CompletionKind::Field, ty.clone(), ty, Some(part.doc.to_owned()))
+        }
+    };
+    Some(Entry {
+        label: part.name.to_owned(),
+        value: Some(match kind {
+            CompletionKind::Function => Ty::Function(Some(ty.clone())),
+            _ => Ty::Value(ty.clone()),
+        }),
+        kind,
+        detail: Some(detail),
+        documentation: doc,
+        symbol: None,
+        definition: None,
+        ty: Some(ty),
+    })
 }
 
 fn candidate(entry: Entry) -> (Candidate, Option<Symbol>, Option<Location>) {

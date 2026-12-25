@@ -24,10 +24,12 @@ const TYPES_ELSEWHERE: &[(&str, &str)] = &[
     ("em", "length"),
 ];
 
-/// The types a script can name: those in [`TYPES`] and those of the engine, the 3D ones only in a 3D project.
+/// The types a script can name: those in [`TYPES`], those of the library and those of the engine, the 3D ones only in a
+/// 3D project.
 fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
     let of_engine = || D3.type_name(name).filter(|_| is_3d).or_else(|| D2.type_name(name));
-    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine)
+    let of_library = || crate::library::made(name).map(|made| made.name);
+    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine).or_else(of_library)
 }
 
 // Built-in prelude values, constructors, and standard library modules.
@@ -681,6 +683,7 @@ impl Walk<'_, '_> {
             self.deferred.push(site);
             return;
         } else {
+            let is_type = self.file.ast.nodes[node].kind == N::Path;
             let candidates = self
                 .scopes
                 .iter()
@@ -688,9 +691,9 @@ impl Walk<'_, '_> {
                 .chain(self.top.iter().map(|(name, _)| name))
                 .filter(|name| !name.starts_with("on ") && !name.contains('.'))
                 .chain(TYPES.iter().copied())
+                .chain(crate::library::MADE.iter().map(|made| made.name).filter(|_| is_type))
                 .chain(BUILTINS.iter().copied());
             let mut error = names::unknown(site, name, candidates);
-            let is_type = self.file.ast.nodes[node].kind == N::Path;
             if let Some(&(_, own)) = TYPES_ELSEWHERE.iter().find(|(other, _)| is_type && *other == name) {
                 error.suggestion = Some(own.to_owned());
             }

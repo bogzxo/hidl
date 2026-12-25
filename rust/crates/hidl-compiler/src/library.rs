@@ -41,6 +41,250 @@ pub const OPTIONS: [(&str, &[&str]); 7] = [
     ("http.server_cors", &["methods", "headers", "expose_headers", "max_age", "credentials"]),
 ];
 
+/// Something a value of the library has.
+pub struct Part {
+    pub name: &'static str,
+    /// Its type, or for a function the one of the library it stands for, such as `net.tcp_close`. That one takes the
+    /// value itself first.
+    of: &'static str,
+    calls: bool,
+    /// What it is. A function has the help of the one it stands for.
+    pub doc: &'static str,
+}
+impl Part {
+    /// The type of a field, `None` for a function.
+    pub fn ty(&self) -> Option<&'static str> {
+        (!self.calls).then_some(self.of)
+    }
+    /// The function of the library behind it, without `core.`.
+    pub fn calls(&self) -> Option<&'static str> {
+        self.calls.then_some(self.of)
+    }
+}
+const fn has(name: &'static str, ty: &'static str, doc: &'static str) -> Part {
+    Part { name, of: ty, calls: false, doc }
+}
+const fn does(name: &'static str, path: &'static str) -> Part {
+    Part { name, of: path, calls: true, doc: "" }
+}
+
+/// A type whose values only the library makes. A script can name it, as in `func shown(answer: HttpResponse): text`.
+pub struct Made {
+    pub name: &'static str,
+    pub doc: &'static str,
+    pub parts: &'static [Part],
+}
+/// The one with this name.
+pub fn made(name: &str) -> Option<&'static Made> {
+    MADE.iter().find(|made| made.name == name)
+}
+
+/// All types of the library. A test of hidl-std looks at values of each to keep this the same.
+pub const MADE: [Made; 17] = [
+    Made {
+        name: "HttpResponse",
+        doc: "What a server answered.",
+        parts: &[
+            has("status", "int", "The number the server answered with, 200 if all went well and 404 if there is nothing there."),
+            has("ok", "bool", "Whether the status is one from 200 to 299."),
+            has("headers", "map<text, text>", "The headers, by their names in small letters."),
+            has("body", "text", "The answer as a text. It is empty if the answer is longer than a text may be, 64 MB, and `bytes` has it then."),
+            has("bytes", "Buffer<u8>", "The answer as it came, for a file or an image."),
+            does("json", "http.response_json"),
+        ],
+    },
+    Made {
+        name: "HttpDownload",
+        doc: "What came of a download.",
+        parts: &[
+            has("status", "int", "The number the server answered with."),
+            has("ok", "bool", "Whether the status is one from 200 to 299. Only then is there a file."),
+            has("bytes", "int", "How many bytes were written."),
+            has("path", "text", "Where the file is."),
+        ],
+    },
+    Made {
+        name: "HttpRequest",
+        doc: "What somebody asks a web server for.",
+        parts: &[
+            has("id", "int", "Its number, for `respond` of the server."),
+            has("method", "text", "`GET`, `POST` or another one."),
+            has("path", "text", "The path without what stands behind the `?`."),
+            has("query", "map<text, text>", "What stands behind the `?`, by its names."),
+            has("params", "map<text, text>", "What stood where the route has a name such as `:id`."),
+            has("route", "text?", "The name of the route it fits, or `null` if it fits none."),
+            has("headers", "map<text, text>", "The headers, by their names in small letters."),
+            has("body", "text", "What was sent as a text. It is empty if that is longer than a text may be, 64 MB, and `bytes` has it then."),
+            has("bytes", "Buffer<u8>", "What was sent as it came."),
+            has("remote_addr", "text", "The address it came from."),
+            does("json", "http.response_json"),
+            does("respond", "http.request_respond"),
+        ],
+    },
+    Made {
+        name: "HttpServer",
+        doc: "A web server of the program.",
+        parts: &[
+            has("addr", "text", "The address it listens on, with the port."),
+            has("port", "int", "The port it listens on."),
+            has("url", "text", "The address to open in a browser."),
+            does("route", "http.server_route"),
+            does("static_dir", "http.server_static_dir"),
+            does("cors", "http.server_cors"),
+            does("next_request", "http.server_next_request"),
+            does("respond", "http.server_respond"),
+            does("pending", "http.server_pending"),
+            does("close", "http.server_close"),
+        ],
+    },
+    Made {
+        name: "ProcessResult",
+        doc: "How a program ended that was started with `process.run`.",
+        parts: &[
+            has("status", "int", "Its exit code, 0 if all went well, or -1 if something ended it."),
+            has("ok", "bool", "Whether the exit code is 0."),
+            has("stdout", "text", "What it wrote to its standard output."),
+            has("stderr", "text", "What it wrote to its standard error."),
+        ],
+    },
+    Made {
+        name: "FileInfo",
+        doc: "What the system knows of a file or a directory.",
+        parts: &[
+            has("size", "int", "How many bytes it has."),
+            has("modified_ms", "int?", "When it was changed last, as `time.now_ms` counts."),
+            has("created_ms", "int?", "When it was made, or `null` where the system does not know it."),
+            has("is_file", "bool", "Whether it is a file."),
+            has("is_dir", "bool", "Whether it is a directory."),
+            has("readonly", "bool", "Whether it may only be read."),
+        ],
+    },
+    Made {
+        name: "FileEntry",
+        doc: "A file or a directory that `fs.walk` found.",
+        parts: &[
+            has("path", "text", "Its path."),
+            has("is_dir", "bool", "Whether it is a directory."),
+            has("size", "int", "How many bytes it has, 0 for a directory."),
+        ],
+    },
+    Made {
+        name: "ArchiveEntry",
+        doc: "A file or a directory in an archive.",
+        parts: &[
+            has("name", "text", "Its path in the archive."),
+            has("size", "int", "How many bytes it has when it is unpacked."),
+            has("compressed_size", "int?", "How many bytes it takes up in a zip. `null` in a tar, which is packed as a whole."),
+            has("is_dir", "bool", "Whether it is a directory."),
+        ],
+    },
+    Made {
+        name: "RegexMatch",
+        doc: "A part of a text that a pattern matches.",
+        parts: &[
+            has("text", "text", "The part itself."),
+            has("start", "int", "How many letters stand before it."),
+            has("end", "int", "How many letters stand up to its end."),
+        ],
+    },
+    Made {
+        name: "RegexCaptures",
+        doc: "The groups of a match.",
+        parts: &[
+            has("text", "text", "All that matches."),
+            has("groups", "list<text?>", "What each group matches, without the whole. `null` for one that isn't part of it."),
+            has("named", "map<text, text?>", "The same for groups with a name such as `(?<year>…)`."),
+        ],
+    },
+    Made {
+        name: "TcpStream",
+        doc: "A connection to another program.",
+        parts: &[
+            does("read", "net.tcp_read"),
+            does("read_exact", "net.tcp_read_exact"),
+            does("read_line", "net.tcp_read_line"),
+            does("read_text", "net.tcp_read_text"),
+            does("write", "net.tcp_write"),
+            does("write_bytes", "net.tcp_write_bytes"),
+            does("flush", "net.tcp_flush"),
+            does("set_timeout", "net.tcp_set_timeout"),
+            does("set_nodelay", "net.tcp_set_nodelay"),
+            does("peer_addr", "net.tcp_peer_addr"),
+            does("local_addr", "net.tcp_local_addr"),
+            does("shutdown", "net.tcp_shutdown"),
+            does("close", "net.tcp_close"),
+        ],
+    },
+    Made {
+        name: "TcpListener",
+        doc: "Waits for connections from other programs.",
+        parts: &[
+            has("addr", "text", "The address it listens on, with the port."),
+            has("port", "int", "The port it listens on."),
+            does("accept", "net.tcp_listener_accept"),
+            does("local_addr", "net.tcp_listener_local_addr"),
+            does("close", "net.tcp_listener_close"),
+        ],
+    },
+    Made {
+        name: "UdpSocket",
+        doc: "Sends and receives datagrams.",
+        parts: &[
+            has("addr", "text", "The address it receives on, with the port."),
+            has("port", "int", "The port it receives on."),
+            does("send_to", "net.udp_send_to"),
+            does("recv_from", "net.udp_recv_from"),
+            does("set_broadcast", "net.udp_set_broadcast"),
+            does("local_addr", "net.udp_local_addr"),
+            does("close", "net.udp_close"),
+        ],
+    },
+    Made {
+        name: "Datagram",
+        doc: "What a `UdpSocket` received.",
+        parts: &[
+            has("data", "Buffer<u8>", "What was sent as it came."),
+            has("text", "text", "The same as a text."),
+            has("addr", "text", "The address it came from."),
+        ],
+    },
+    Made {
+        name: "WebSocket",
+        doc: "A connection to a web server over which both sides send.",
+        parts: &[
+            has("url", "text", "The address it was opened with."),
+            has("status", "int", "The number the server answered with, 101."),
+            does("send_text", "ws.send_text"),
+            does("send_bytes", "ws.send_bytes"),
+            does("recv", "ws.recv"),
+            does("ping", "ws.ping"),
+            does("close", "ws.close"),
+        ],
+    },
+    Made {
+        name: "WebSocketMessage",
+        doc: "What a `WebSocket` received.",
+        parts: &[
+            has("kind", "text", "`text`, `binary` or `close`."),
+            has("text", "text", "What was sent as a text, or the reason of a `close`."),
+            has("bytes", "Buffer<u8>", "What was sent as it came."),
+        ],
+    },
+    Made {
+        name: "Library",
+        doc: "A plugin that `ffi.plugin` or `ffi.load` opened.",
+        parts: &[
+            has("name", "text", "What the plugin calls itself."),
+            has("version", "text", "Its version."),
+            has("path", "text", "Where its file is."),
+            does("call", "ffi.library_call"),
+            does("functions", "ffi.library_functions"),
+            does("has", "ffi.library_has"),
+            does("close", "ffi.library_close"),
+        ],
+    },
+];
+
 /// Functions and whole modules that reach out of the program, to its files, the network, the clock and so on. A game has
 /// none of them, because the same input has to give the same game. A test of hidl-std keeps them the same as there.
 pub const OUTSIDE: [&str; 30] = [

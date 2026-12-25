@@ -166,6 +166,8 @@ pub(crate) struct Answers {
     pub named_calls: BTreeMap<Place, Place>,
     /// The struct in front of a `with`.
     pub structs: BTreeMap<Place, Place>,
+    /// The function of the library that a call such as `answer.json()` stands for, by the call.
+    pub parts: BTreeMap<Place, &'static str>,
 }
 
 pub(crate) fn answers(res: &Resolution<'_>) -> Answers {
@@ -381,7 +383,29 @@ impl<'r, 's> Fits<'r, 's> {
             ("vec4", []) => One("vec4"),
             ("quat", []) => One("quat"),
             ("mat4", []) => One("mat4"),
+            (name, []) => library::made(name).map_or(Any, |made| One(made.name)),
             _ => Any,
+        }
+    }
+
+    /// A type in the words of the library, which don't mean a script's own type with the same name.
+    fn of_library(word: &'static str) -> Ty {
+        let of = Self::of_library;
+        if let Some(some) = word.strip_suffix('?') {
+            return Self::with(&Maybe(of(some).into()), &Given::new());
+        }
+        let inside = |head| word.strip_prefix(head).and_then(|word| word.strip_suffix('>'));
+        if let Some(item) = inside("list<") {
+            return List(of(item).into());
+        }
+        if let Some(item) = inside("map<text, ") {
+            return Map(of(item).into());
+        }
+        match word {
+            "text" => TEXT,
+            "int" => INT,
+            "bool" => BOOL,
+            _ => library::made(word).map_or(Any, |made| One(made.name)),
         }
     }
 
@@ -419,6 +443,8 @@ impl<'r, 's> Fits<'r, 's> {
                 *want == "int" && *got != "int"
             }
             (One(want), One(got)) => want != got,
+            // It is an object like one from a file, so it can become a struct.
+            (Made(..) | Map(_), One(made)) if library::made(made).is_some() => false,
             (One(want), Tuple(got)) if lanes(want).is_some() => {
                 lanes(want) != Some(got.len())
                     || got.iter().any(|item| self.clash(&One("float"), item))
@@ -779,6 +805,43 @@ impl<'r, 's> Fits<'r, 's> {
             message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
         }
         self.no_member(id, message, suggestion);
+    }
+
+    /// What a type of the library has under the name that `id` asks it for.
+    fn part_of(&mut self, id: NodeId, made: &'static library::Made) -> Option<&'static library::Part> {
+        let name = self.text(self.node(id).name);
+        let found = made.parts.iter().find(|part| part.name == name);
+        if found.is_none() && !name.is_empty() && !self.added.contains(name) {
+            let names: Vec<_> = made.parts.iter().map(|part| part.name).collect();
+            let (message, suggestion) = crate::names::no_member(made.name, name, &names);
+            self.no_member(id, message, suggestion);
+        }
+        found
+    }
+
+    /// A call of what a type of the library has.
+    fn call_part(&mut self, id: NodeId, made: &'static library::Made, given: &[NodeId]) -> Ty {
+        let callee = self.node(id).children[0];
+        let Some(part) = self.part_of(callee, made) else {
+            self.arguments(given);
+            return Any;
+        };
+        let Some(function) = part.calls().and_then(library::signature) else {
+            let ty = part.ty().map_or(Any, Self::of_library);
+            return self.call_value(&ty, given);
+        };
+        self.answers.parts.extend(part.calls().map(|path| ((self.file, id), path)));
+        // The first one is the value itself.
+        let takes = &function.params[1..];
+        let least = takes.iter().filter(|word| !word.ends_with('?')).count();
+        self.count_given(id, part.name, least, takes.len());
+        for (at, &argument) in given.iter().enumerate() {
+            match (self.value_of(argument), takes.get(at)) {
+                (Some(value), Some(&word)) if word != "dynamic" => self.fits(value, &Self::of_library(word)),
+                _ => self.arguments(&[argument]),
+            }
+        }
+        Self::of_library(function.result)
     }
 
     fn no_member(&mut self, id: NodeId, message: String, suggestion: Option<String>) {
@@ -1949,6 +2012,12 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let name = self.text(node.name);
         let (of, maybe) = self.receiver(id);
+        if let One(made) = of
+            && let Some(made) = library::made(made)
+        {
+            let ty = self.part_of(id, made).and_then(library::Part::ty).map_or(Any, Self::of_library);
+            return self.or_null(id, ty, maybe);
+        }
         let ty = match (&of, name) {
             (List(_) | Map(_) | One("text"), "length") => INT,
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
@@ -2299,6 +2368,12 @@ impl<'r, 's> Fits<'r, 's> {
             self.known_case(node.name.unwrap_or(node.span), of, name);
         }
         let (of, maybe) = self.receiver(callee);
+        if let One(made) = of
+            && let Some(made) = library::made(made)
+        {
+            let gives = self.call_part(id, made, given);
+            return self.or_null(id, gives, maybe);
+        }
         let values: Vec<_> = given
             .iter()
             .filter_map(|&argument| self.value_of(argument))
@@ -2487,12 +2562,6 @@ impl<'r, 's> Fits<'r, 's> {
             ("random.pick", List(item)) => return (**item).clone(),
             _ => {}
         }
-        match library::signature(path).map(|signature| signature.result) {
-            Some("text") => TEXT,
-            Some("list<text>") => List(TEXT.into()),
-            Some("int") => INT,
-            Some("bool") => BOOL,
-            _ => Any,
-        }
+        library::signature(path).map_or(Any, |signature| Self::of_library(signature.result))
     }
 }

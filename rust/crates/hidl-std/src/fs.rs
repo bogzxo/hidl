@@ -11,7 +11,7 @@ pub(crate) const GROUPS: &[Group] = &[(&[Capability::Fs], FILES)];
 
 const FILES: &[Export] = &[
     export!("fs.read_text"(path: "text") -> "text" => read_text),
-    export!("fs.try_read_text"(path: "text") -> "dynamic" => try_read_text),
+    export!("fs.try_read_text"(path: "text") -> "text?" => try_read_text),
     export!("fs.read_bytes"(path: "text") -> "Buffer<u8>" => read_bytes),
     export!("fs.read_lines"(path: "text") -> "list<text>" => read_lines),
     export_opt!("fs.write_text"(path: "text", content: "text", atomic: "bool?") -> "unit" => write_text),
@@ -26,9 +26,9 @@ const FILES: &[Export] = &[
     export!("fs.copy"(from: "text", to: "text") -> "unit" => copy),
     export!("fs.rename"(from: "text", to: "text") -> "unit" => rename),
     export!("fs.list_dir"(path: "text") -> "list<text>" => list_dir),
-    export_opt!("fs.walk"(path: "text", max_depth: "int?") -> "list" => walk),
+    export_opt!("fs.walk"(path: "text", max_depth: "int?") -> "list<FileEntry>" => walk),
     export!("fs.glob"(pattern: "text") -> "list<text>" => glob),
-    export!("fs.stat"(path: "text") -> "dynamic" => stat),
+    export!("fs.stat"(path: "text") -> "FileInfo" => stat),
     export!("fs.temp_dir"() -> "text" => temp_dir),
     export_opt!("fs.temp_file"(prefix: "text?") -> "text" => temp_file),
 ];
@@ -70,12 +70,12 @@ pub(crate) const DOCS: &[Doc] = &[
     ("fs.list_dir", "The names in a directory, sorted."),
     (
         "fs.walk",
-        "Everything under a directory, as `{ path, is_dir, size }` records.",
+        "Everything under a directory, also in the directories inside of it.",
     ),
     ("fs.glob", "The paths matching a pattern such as `src/**/*.hor`."),
     (
         "fs.stat",
-        "`{ size, modified_ms, created_ms, is_file, is_dir, readonly }` of a path.",
+        "What the system knows of a file or a directory, such as its size.",
     ),
     ("fs.temp_dir", "The directory for temporary files."),
     (

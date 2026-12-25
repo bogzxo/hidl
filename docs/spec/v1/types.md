@@ -664,8 +664,8 @@ file gets an `as` first, `(items[0] as Item) with { price: 5 }`.
 **`let save: Save = json.parse(text)`** makes a `Save` of the text. What counts is
 the type that is written: of the name, the field, the parameter or the result it
 goes to, or one behind `as`. The same do `json.try_parse`, `json.read_file`,
-`toml.parse`, `toml.try_parse`, `http.response_json` and `csv.parse`. Without a type
-they give maps, lists, texts and numbers.
+`toml.parse`, `toml.try_parse` and `csv.parse`, and `json()` of an `HttpResponse` or an
+`HttpRequest`. Without a type they give maps, lists, texts and numbers.
 
 `json.stringify` writes the same way back:
 

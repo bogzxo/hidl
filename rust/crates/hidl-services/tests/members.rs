@@ -1104,3 +1104,35 @@ fn what_the_library_gives_has_members() {
         ["x", "y"]
     );
 }
+
+#[test]
+fn a_type_of_the_library_has_members() {
+    let answer = ["body", "bytes", "headers", "json", "ok", "status"];
+    for typed in [
+        "http.get(\"u\").|;",
+        "let answer = http.get(\"u\"); answer.|;",
+        "let answer: HttpResponse = http.get(\"u\"); answer.|;",
+    ] {
+        assert_eq!(labels(SHOP, typed), answer, "{typed}");
+    }
+    assert_eq!(labels(SHOP, "for found in regex.find_all(\"a\", \"b\") { found.| }"), ["end", "start", "text"]);
+    let request = "let server = http.listen(\"127.0.0.1:0\"); let asked = server.next_request(5); if asked != null { asked.| }";
+    assert!(labels(SHOP, request).contains(&"respond".to_owned()));
+    assert_eq!(labels(SHOP, "http.get(\"u\").body.|;"), TEXT);
+
+    let (_, items) = list(SHOP, "let server = http.listen(\"127.0.0.1:0\"); server.next|");
+    assert_eq!(items[0].candidate.detail.as_deref(), Some("(timeout_ms: int): HttpRequest?"));
+    let (_, items) = list(SHOP, "let answer: HttpRes|");
+    assert_eq!(items[0].candidate.label, "HttpResponse");
+
+    let text = SHOP.replace('§', "let answer: HttpResponse = http.get(\"u\"); println(answer.status);");
+    let mut app = Analysis::new();
+    app.set_file("m.hor", &text).unwrap();
+    let hover = |name: &str| {
+        let at = app.position("m.hor", text.find(name).unwrap() + 1).unwrap();
+        app.hover("m.hor", at).unwrap().unwrap()
+    };
+    assert_eq!(hover("status)").declaration, "status: int");
+    assert!(hover("status)").documentation.unwrap().contains("404"));
+    assert!(hover("HttpResponse").documentation.unwrap().contains("What a server answered."));
+}

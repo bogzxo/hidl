@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 pub(crate) const GROUPS: &[Group] = &[(&[Capability::Env], ENVIRONMENT)];
 
 const ENVIRONMENT: &[Export] = &[
-    export!("env.get"(name: "text") -> "dynamic" => get),
-    export!("env.vars"() -> "map" => vars),
+    export!("env.get"(name: "text") -> "text?" => get),
+    export!("env.vars"() -> "map<text, text>" => vars),
     export!("env.args"() -> "list<text>" => args),
     export!("env.cwd"() -> "text" => cwd),
     export!("env.exe"() -> "text" => exe),
