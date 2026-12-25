@@ -47,6 +47,53 @@ impl Prepared {
         &self.next
     }
 }
+/// What compiling the next program has to know of a machine. It is a copy, so that can happen on another thread while
+/// the machine goes on. If its program is another one by then, [`Vm::apply_reload`] says [`Error::Stale`].
+#[derive(Clone)]
+pub struct Replacing {
+    base: Arc<Program>,
+    forgotten: hidl_compiler::bytecode::Forgotten,
+}
+const _: () = {
+    const fn goes_to_another_thread<T: Send>() {}
+    goes_to_another_thread::<Replacing>();
+    goes_to_another_thread::<Prepared>();
+};
+impl Replacing {
+    /// As [`Vm::prepare_changes`].
+    pub fn changes(&self, res: &Resolution<'_>) -> Checked<Prepared> {
+        self.changed(res, None)
+    }
+
+    fn changed(&self, res: &Resolution<'_>, only: Option<&str>) -> Checked<Prepared> {
+        let base = &self.base;
+        let files = &base.mir().files;
+        let mut changed = vec![];
+        for (file, old) in files.values().enumerate() {
+            let now = res.files.iter().find(|f| f.path == old.path);
+            if now.ok_or(Error::Module)?.source != old.text {
+                changed.push(file);
+            }
+        }
+        let path = |file: usize| &files[Source(file as u32)].path;
+        if only.is_some_and(|only| {
+            files.len() != res.files.len()
+                || !files.values().any(|f| f.path == only)
+                || changed.iter().any(|&file| path(file) != only)
+        }) {
+            return Err(Error::Module);
+        }
+        let symbols = base.symbols().is_some();
+        let next = base
+            .replacement_with(res, symbols, &self.forgotten)
+            .map_err(Error::Compile)?;
+        Ok(Prepared {
+            base: base.clone(),
+            next: Arc::new(next),
+            files: changed,
+        })
+    }
+}
 /// What the objects of a class didn't get from a reload.
 #[derive(Debug)]
 pub struct Missed {
@@ -98,7 +145,7 @@ impl Vm {
     /// The caller may compile while execution is paused, but publication is a
     /// separate operation. File order is also the debugger's source index.
     pub fn prepare_reload(&self, path: &str, res: &Resolution<'_>) -> Checked<Prepared> {
-        let mut prepared = self.changed(res, Some(path))?;
+        let mut prepared = self.replacing().changed(res, Some(path))?;
         if prepared.files.is_empty() {
             let mut files = prepared.base.mir().files.values();
             prepared.files.extend(files.position(|f| f.path == path));
@@ -109,37 +156,15 @@ impl Vm {
     /// Like [`Self::prepare_reload`] for any number of changed files, and `res`
     /// may have new ones.
     pub fn prepare_changes(&self, res: &Resolution<'_>) -> Checked<Prepared> {
-        self.changed(res, None)
+        self.replacing().changes(res)
     }
 
-    fn changed(&self, res: &Resolution<'_>, only: Option<&str>) -> Checked<Prepared> {
-        let base = self.current.as_ref().unwrap_or(&self.program);
-        let files = &base.mir().files;
-        let mut changed = vec![];
-        for (file, old) in files.values().enumerate() {
-            let now = res.files.iter().find(|f| f.path == old.path);
-            if now.ok_or(Error::Module)?.source != old.text {
-                changed.push(file);
-            }
+    /// What [`Replacing::changes`] needs to compile the next program without this machine.
+    pub fn replacing(&self) -> Replacing {
+        Replacing {
+            base: self.current.as_ref().unwrap_or(&self.program).clone(),
+            forgotten: self.forgotten.clone(),
         }
-        let path = |file: usize| &files[Source(file as u32)].path;
-        if only.is_some_and(|only| {
-            files.len() != res.files.len()
-                || !files.values().any(|f| f.path == only)
-                || changed.iter().any(|&file| path(file) != only)
-        }) {
-            return Err(Error::Module);
-        }
-        let next = {
-            let symbols = base.symbols().is_some();
-            base.replacement_with(res, symbols, &self.forgotten)
-        }
-        .map_err(Error::Compile)?;
-        Ok(Prepared {
-            base: base.clone(),
-            next: Arc::new(next),
-            files: changed,
-        })
     }
 
     /// The same program with or without what a debugger needs, for

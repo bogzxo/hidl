@@ -124,3 +124,34 @@ fn the_functions_of_structs_are_replaced() {
     vm.apply_reload(prepared).unwrap();
     assert_eq!(main(&mut vm), Ok(hidl_runtime::Value::Int(865)));
 }
+
+/// The game goes on while a script that was saved is compiled. A program that came in between makes that worthless.
+#[cfg(feature = "debugger")]
+#[test]
+fn the_next_program_is_made_on_another_thread() {
+    use hidl_runtime::vm::reload::{Error, Replacing};
+    let source = |step: &str| format!("var n = 0; func main(): int {{ n += {step}; return n; }}");
+    let (one, ten, hundred) = (source("1"), source("10"), source("100"));
+    fn module(source: &str) -> Module<'_> {
+        Module { path: "count.hor", source }
+    }
+    let first = compile_resolved(&resolve(&[module(&one)]), Profile::Dev).unwrap();
+    let mut vm = Vm::load(first).unwrap();
+    let count = |vm: &mut Vm| {
+        let main = vm.program().lookup("count.hor", "main").unwrap();
+        let told = vm.call(main, &[]).unwrap();
+        vm.finish_tick().unwrap();
+        told
+    };
+    let elsewhere = |replacing: Replacing, source: &str| {
+        let compile = || replacing.changes(&resolve(&[module(source)])).unwrap();
+        std::thread::scope(|scope| scope.spawn(compile).join().unwrap())
+    };
+    assert_eq!(count(&mut vm), hidl_runtime::Value::Int(1));
+    let (tens, hundreds) = (elsewhere(vm.replacing(), &ten), elsewhere(vm.replacing(), &hundred));
+    assert_eq!(count(&mut vm), hidl_runtime::Value::Int(2));
+    vm.apply_reload(tens).unwrap();
+    assert_eq!(count(&mut vm), hidl_runtime::Value::Int(12));
+    assert!(matches!(vm.apply_reload(hundreds), Err(Error::Stale)));
+    assert_eq!(count(&mut vm), hidl_runtime::Value::Int(22));
+}
