@@ -56,11 +56,15 @@ impl Vm {
             .classes()
             .get(class as usize)
             .ok_or(Reason::Invalid)?;
-        Ok(self.heap.alloc_class(
+        let object = self.heap.alloc_class(
             layout.fields.iter().map(|(name, _)| name.as_str()),
             layout.methods.len(),
             CLASS_TAG | class,
-        )?)
+        )?;
+        if self.current.is_some() {
+            self.note_late(object);
+        }
+        Ok(object)
     }
 
     /// [`Op::Object`](hidl_compiler::mir::Op::Object) for compiled code.

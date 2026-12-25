@@ -7,6 +7,7 @@ use crate::{
 };
 use hidl_syntax::NodeKind as N;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// What has which number in a program, also what is gone since the first one. A reload keeps the numbers, because
 /// objects, cases and lists only hold those, and a function that waits still has them in its code.
@@ -35,15 +36,50 @@ pub(crate) struct InitRange {
     /// How it stands in the file, if its names can't get another value while the program runs.
     pub written: Option<String>,
 }
+/// What a program takes the place of.
+pub(super) struct Before<'a> {
+    pub program: &'a Program,
+    pub forgotten: &'a Forgotten,
+    /// Older ones in which functions still wait.
+    pub older: &'a [Arc<Program>],
+}
+/// What gives an object what its class has gained.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Renewals {
+    /// Since the program before this one.
+    last: Vec<mir::Renewal>,
+    /// Since the program with this mark, for objects that a function makes which still waits in that one. The program
+    /// before this one is in it too.
+    late: Vec<(Arc<()>, Vec<mir::Renewal>)>,
+}
+impl Before<'_> {
+    pub fn renewals(&self, module: &mut mir::Module, names: &Names) -> Renewals {
+        let last = renewals(self.program, self.forgotten, module, names);
+        let of_classes = last.iter().filter(|renewal| !renewal.behaviour).cloned().collect();
+        let mut late = vec![(self.program.links.mark.clone(), of_classes)];
+        for older in self.older {
+            let begin = module.functions.len();
+            let since = renewals(older, &Forgotten::new(), module, names);
+            // Each function has a name of its own, by which the next reload finds it.
+            for function in module.functions.values_mut().skip(begin) {
+                function.name.push_str(&format!("since {}", late.len()));
+            }
+            late.push((older.links.mark.clone(), since.into_iter().filter(|renewal| !renewal.behaviour).collect()));
+        }
+        Renewals { last, late }
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub(super) struct Links {
+    /// Which program this is. Copies of it have the same.
+    mark: Arc<()>,
     names: Names,
     qualified: Vec<String>,
     functions: Vec<u32>,
     dispatch: Vec<Option<FnId>>,
     globals: Vec<usize>,
     global_count: usize,
-    renewals: Vec<mir::Renewal>,
+    renewals: Renewals,
 }
 
 /// Fields that objects lack although their class had them before, by the name
@@ -174,7 +210,7 @@ fn same_type(before: &mir::Module, a: mir::Type, after: &mir::Module, b: mir::Ty
 }
 
 impl Links {
-    pub(super) fn new(p: &Program, res: &Resolution<'_>, names: Names, renewals: Vec<mir::Renewal>) -> Self {
+    pub(super) fn new(p: &Program, res: &Resolution<'_>, names: Names, renewals: Renewals) -> Self {
         let mut parents = vec![];
         for file in &res.files {
             let mut links = vec![None; file.ast.nodes.len()];
@@ -215,6 +251,7 @@ impl Links {
         }
         let n = p.table.len() as u32;
         Self {
+            mark: Arc::default(),
             names,
             qualified,
             functions: (0..n).collect(),
@@ -231,7 +268,13 @@ impl Program {
     }
     /// What gives the objects of the program before this one what is new.
     pub fn renewals(&self) -> &[mir::Renewal] {
-        &self.links.renewals
+        &self.links.renewals.last
+    }
+    /// What gives an object that a function of the older program `made` made what its class has gained since. Nothing if
+    /// nobody waited in that one when this was compiled.
+    pub fn late_renewals(&self, made: &Self) -> Option<&[mir::Renewal]> {
+        let mut late = self.links.renewals.late.iter();
+        late.find(|(mark, _)| Arc::ptr_eq(mark, &made.links.mark)).map(|(_, renewals)| &renewals[..])
     }
     pub fn global_names(&self) -> &BTreeMap<Global, (usize, String)> {
         &self.links.names.globals
@@ -292,16 +335,17 @@ impl Program {
     }
     /// Compile against the previous image, leaving it executable on any failure.
     pub fn replacement(&self, res: &Resolution<'_>) -> Result<Self, RelinkError> {
-        self.replacement_with(res, self.symbols.is_some(), &Forgotten::new())
+        self.replacement_with(res, self.symbols.is_some(), &Forgotten::new(), &[])
     }
     /// The same with or without what a debugger needs. A program that never had
     /// it gets it this way while it runs. The fields that are `forgotten` count
-    /// as new ones.
+    /// as new ones. In the `older` programs functions still wait.
     pub fn replacement_with(
         &self,
         res: &Resolution<'_>,
         symbols: bool,
         forgotten: &Forgotten,
+        older: &[Arc<Program>],
     ) -> Result<Self, RelinkError> {
         if self.profile == Profile::Release || self.links.qualified.is_empty() {
             return Err(RelinkError::Unsupported);
@@ -311,7 +355,7 @@ impl Program {
             (false, true) => Profile::Dev,
             _ => self.profile,
         };
-        let mut next = compile_inner(res, profile, symbols, Some((self, forgotten)), None, Some(self.typing))
+        let mut next = compile_inner(res, profile, symbols, Some(Before { program: self, forgotten, older }), None, Some(self.typing))
             .map_err(RelinkError::Compile)?;
         let _step = crate::phases::Step::new("relink");
         let old = self.identities()?;

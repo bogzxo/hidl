@@ -854,6 +854,9 @@ impl Vm {
                 self.heap
                     .seal_record(object, &self.program.mir().records[*id as usize])?;
                 self.heap.mark_supplied(object, input.iter().len())?;
+                if self.current.is_some() {
+                    self.note_late(object);
+                }
                 Object(object)
             }
             Op::Record(id) | Op::PartialRecord(id, _) => {
@@ -877,6 +880,9 @@ impl Vm {
                 self.heap.seal_record(object, name)?;
                 if let Op::PartialRecord(_, count) = op {
                     self.heap.mark_supplied(object, *count as usize)?;
+                }
+                if self.current.is_some() {
+                    self.note_late(object);
                 }
                 Object(object)
             }

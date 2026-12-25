@@ -70,6 +70,7 @@ impl Prepared {
 pub struct Replacing {
     base: Arc<Program>,
     forgotten: hidl_compiler::bytecode::Forgotten,
+    older: Vec<Arc<Program>>,
 }
 const _: () = {
     const fn goes_to_another_thread<T: Send>() {}
@@ -102,9 +103,22 @@ impl Replacing {
         }
         let symbols = base.symbols().is_some();
         let next = base
-            .replacement_with(res, symbols, &self.forgotten)
+            .replacement_with(res, symbols, &self.forgotten, &self.older)
             .map_err(Error::Compile)?;
         Ok(Prepared::new(base.clone(), next, changed))
+    }
+}
+/// An object that a function made which waited over a reload.
+pub(super) struct Late {
+    object: Handle<Object>,
+    /// The program of the function.
+    maker: Arc<Program>,
+    /// Whose task it was.
+    owner: Option<u64>,
+}
+impl Late {
+    pub fn root(&self) -> Value {
+        Value::Object(self.object)
     }
 }
 /// What the objects of a class didn't get from a reload.
@@ -177,7 +191,19 @@ impl Vm {
         Replacing {
             base: self.current.as_ref().unwrap_or(&self.program).clone(),
             forgotten: self.forgotten.clone(),
+            older: self.older(),
         }
+    }
+    /// The programs from before the last reload in which functions still wait.
+    fn older(&self) -> Vec<Arc<Program>> {
+        let base = self.current.as_ref().unwrap_or(&self.program);
+        let mut older: Vec<Arc<Program>> = vec![];
+        for one in self.suspended.iter().map(|waits| &waits.program).chain([&self.program]) {
+            if !Arc::ptr_eq(one, base) && !older.iter().any(|known| Arc::ptr_eq(known, one)) {
+                older.push(one.clone());
+            }
+        }
+        older
     }
 
     /// The same program with or without what a debugger needs, for
@@ -194,7 +220,7 @@ impl Vm {
             return Err(Error::Module);
         }
         let next = base
-            .replacement_with(res, symbols, &Default::default())
+            .replacement_with(res, symbols, &Default::default(), &self.older())
             .map_err(Error::Compile)?;
         Ok(Prepared::new(base.clone(), next, vec![]))
     }
@@ -213,6 +239,7 @@ impl Vm {
         if self.status != Status::Ready
             || self.steps != 0
             || self.current.is_some()
+            || !self.late.is_empty()
             || !self.frames.is_empty()
             || self.initialized != self.program.mir().initializers.len()
             || self.debug_fuel.is_some_and(|n| n != 0)
@@ -329,6 +356,7 @@ impl Vm {
         }
         self.program = vm.program;
         self.numbered = None;
+        self.told.clear();
         if !change.files.is_empty() {
             self.forgotten.clear();
         }
@@ -449,9 +477,19 @@ impl Vm {
         args: &[Value],
     ) -> std::result::Result<Option<(FnId, Vec<Value>)>, Trap> {
         let program = self.program.clone();
-        let Some(renewal) = program.renewals().iter().find(|r| r.make == make) else {
-            return Ok(None);
-        };
+        match program.renewals().iter().find(|r| r.make == make) {
+            Some(renewal) => self.renewal_by(renewal, before, object, args),
+            None => Ok(None),
+        }
+    }
+    fn renewal_by(
+        &mut self,
+        renewal: &hidl_compiler::mir::Renewal,
+        before: &Program,
+        object: Handle<Object>,
+        args: &[Value],
+    ) -> std::result::Result<Option<(FnId, Vec<Value>)>, Trap> {
+        let program = self.program.clone();
         let tag = self.heap.object(object)?.variant_tag().filter(|tag| tag & CLASS_TAG != 0);
         // It may be an object of a class that builds on this one.
         let Some(own) = tag.map(|tag| tag & !CLASS_TAG).filter(|&own| program.mir().is_a(own, renewal.class)) else {
@@ -520,41 +558,146 @@ impl Vm {
         // It is no part of a tick.
         let steps = self.steps;
         for (object, renewal) in objects {
-            let class = &program.classes()[renewal.class as usize].name;
-            let mut miss = |field: Option<&(String, Site)>, fault, instead| {
-                let same = |miss: &Missed| miss.class == *class && miss.field.as_ref() == field;
-                if !missed.iter().any(same) {
-                    missed.push(Missed { class: class.clone(), field: field.cloned(), fault, instead });
-                }
-            };
-            if !renewal.lacking.is_empty() {
-                let given = self.fill_in(object)?;
-                for field in &renewal.lacking {
-                    let instead = given.iter().find(|(name, _)| *name == field.0);
-                    miss(Some(field), None, instead.map(|&(_, text)| text));
-                }
-            }
-            let mut args = vec![Value::Null; renewal.arguments];
-            for given in renewal.parameters.iter().filter_map(|(_, given)| *given) {
-                args[given] = Value::Bool(false);
-            }
-            let Some((renew, args)) = self.renewal(before, object, renewal.make, &args)? else {
-                continue;
-            };
-            match self.call(renew, &args) {
-                Ok(Value::Object(fresh)) if self.fault.is_none() => {
-                    self.catch_up(before, object, fresh)?;
-                }
-                _ => {
-                    miss(None, self.fault.take(), None);
-                    self.forget_fault();
-                    self.forget_fields(renewal.make);
-                    self.fill_in(object)?;
-                }
-            }
+            self.renew(before, object, renewal, false, &mut missed)?;
             self.steps = steps;
         }
         Ok(missed)
+    }
+
+    /// Gives an object of a class what `renewal` has for it. One that is `late` was made after the reload, by a function
+    /// of the older program `before`.
+    fn renew(
+        &mut self,
+        before: &Program,
+        object: Handle<Object>,
+        renewal: &hidl_compiler::mir::Renewal,
+        late: bool,
+        missed: &mut Vec<Missed>,
+    ) -> std::result::Result<(), Trap> {
+        let class = self.program.classes()[renewal.class as usize].name.clone();
+        let mut miss = |field: Option<&(String, Site)>, fault, instead| {
+            let same = |miss: &Missed| miss.class == class && miss.field.as_ref() == field;
+            if !missed.iter().any(same) {
+                missed.push(Missed { class: class.clone(), field: field.cloned(), fault, instead });
+            }
+        };
+        if !renewal.lacking.is_empty() {
+            let given = self.fill_in(object)?;
+            for field in &renewal.lacking {
+                let instead = given.iter().find(|(name, _)| *name == field.0);
+                miss(Some(field), None, instead.map(|&(_, text)| text));
+            }
+        }
+        let mut args = vec![Value::Null; renewal.arguments];
+        for given in renewal.parameters.iter().filter_map(|(_, given)| *given) {
+            args[given] = Value::Bool(false);
+        }
+        let Some((renew, args)) = self.renewal_by(renewal, before, object, &args)? else {
+            return Ok(());
+        };
+        match self.call(renew, &args) {
+            Ok(Value::Object(fresh)) if self.fault.is_none() => self.join_fresh(before, object, fresh, !late)?,
+            _ => {
+                miss(None, self.fault.take(), None);
+                self.forget_fault();
+                // The other objects of the class have the fields.
+                if !late {
+                    self.forget_fields(renewal.make);
+                }
+                self.fill_in(object)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes an object that a function from before a reload makes, for [`Self::renew_late`].
+    #[cold]
+    pub(super) fn note_late(&mut self, object: Handle<Object>) {
+        self.late.push(Late { object, maker: self.program.clone(), owner: self.concurrency.current_owner });
+    }
+
+    /// Gives the objects that functions from before a reload made since the last call what their classes and structs have
+    /// gained. Those functions only know the fields of their own time, and everybody else counts on the ones of today.
+    /// It is an entry of its own and no part of the tick, so it neither counts its steps nor stops for a debugger.
+    #[cold]
+    pub(super) fn renew_late(&mut self) -> std::result::Result<(), Trap> {
+        let late = std::mem::take(&mut self.late);
+        let (steps, owner, fault) = (self.steps, self.concurrency.current_owner, self.fault.take());
+        #[cfg(feature = "debugger")]
+        let watched = (self.debug_fuel.take(), self.debug.put_away());
+        let mut missed = vec![];
+        let mut done = Ok(());
+        for one in late {
+            self.steps = 0;
+            self.concurrency.current_owner = one.owner;
+            done = done.and(self.renew_one(&one, &mut missed));
+        }
+        #[cfg(feature = "debugger")]
+        {
+            self.debug_fuel = watched.0;
+            self.debug.take_back(watched.1);
+        }
+        (self.steps, self.concurrency.current_owner, self.fault) = (steps, owner, fault);
+        // A function that makes one each second says it once.
+        for one in missed {
+            if self.told.insert((one.class.clone(), one.field.as_ref().map(|(name, _)| name.clone()))) {
+                self.missed.push(one);
+            }
+        }
+        done
+    }
+
+    fn renew_one(&mut self, one: &Late, missed: &mut Vec<Missed>) -> std::result::Result<(), Trap> {
+        let Ok(fields) = self.heap.object(one.object) else { return Ok(()) };
+        if let Some(name) = fields.shape() {
+            let name = name.to_owned();
+            return self.renew_struct(one, &name, missed);
+        }
+        let Some(tag) = fields.variant_tag().filter(|tag| tag & CLASS_TAG != 0) else { return Ok(()) };
+        let program = self.program.clone();
+        if let Some(renewals) = program.late_renewals(&one.maker) {
+            // What a class builds on comes first, as when an object is made.
+            let mut line: Vec<u32> = program.mir().line(tag & !CLASS_TAG).collect();
+            line.reverse();
+            for class in line {
+                if let Some(renewal) = renewals.iter().find(|renewal| renewal.class == class) {
+                    self.renew(&one.maker, one.object, renewal, true, missed)?;
+                }
+            }
+        } else if !self.fill_in(one.object)?.is_empty() {
+            let class = program.classes()[(tag & !CLASS_TAG) as usize].name.clone();
+            missed.push(Missed { class, field: None, fault: None, instead: None });
+        }
+        Ok(())
+    }
+
+    /// The same for a struct, as a reload does it for those that are there.
+    fn renew_struct(&mut self, one: &Late, name: &str, missed: &mut Vec<Missed>) -> std::result::Result<(), Trap> {
+        let program = self.program.clone();
+        let (Some(before), Some(after)) = (one.maker.shape(name), program.shape(name)) else { return Ok(()) };
+        let fields = |shape: &hidl_compiler::shapes::Shape| -> Vec<(String, String)> {
+            shape.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect()
+        };
+        if fields(before) == fields(after) {
+            return Ok(());
+        }
+        let index = self.heap.state.table.lookup(Kind::Object, one.object.key)?;
+        let had = self.heap.object(one.object)?.clone();
+        if self.migrate_row(index, &had, before, after).is_err() {
+            let fault = self.fault.take();
+            self.forget_fault();
+            missed.push(Missed { class: after.name.clone(), field: None, fault, instead: None });
+            return Ok(());
+        }
+        // The fields went in all at once, past what tells the collection about them.
+        let has: Vec<Value> = self.heap.object(one.object)?.iter().map(|(_, value)| value.clone()).collect();
+        has.iter().for_each(|value| self.heap.write_barrier(value));
+        Ok(())
+    }
+
+    /// What objects that a function from before a reload made didn't get, once for each reload.
+    pub fn take_missed(&mut self) -> Vec<Missed> {
+        std::mem::take(&mut self.missed)
     }
 
     /// Give the fields of `object` that have no value of their type yet an empty
@@ -647,6 +790,17 @@ impl Vm {
         object: Handle<Object>,
         fresh: Handle<Object>,
     ) -> std::result::Result<(), Trap> {
+        self.join_fresh(before, object, fresh, true)
+    }
+
+    /// `all_lack` says that no object of the class has yet what it gained in the last reload, whatever stands there.
+    fn join_fresh(
+        &mut self,
+        before: &Program,
+        object: Handle<Object>,
+        fresh: Handle<Object>,
+        all_lack: bool,
+    ) -> std::result::Result<(), Trap> {
         const HOOKS: &str = "$hidl.lifecycle";
         let class = |program: &Program, h| {
             let tag = self.heap.object(h).ok()?.variant_tag()?;
@@ -656,7 +810,7 @@ impl Vm {
         let fields = class(&self.program, fresh).map_or(vec![], |class| {
             let had = before.class(&class.name);
             let had = had.map_or(vec![], |c| c.fields.clone());
-            let renewals = self.program.renewals().iter();
+            let renewals = self.program.renewals().iter().filter(|_| all_lack);
             let gained: Vec<&String> =
                 renewals.filter(|r| self.program.mir().is_a(class.id, r.class)).flat_map(|r| &r.gained).collect();
             let new = |name: &str| {

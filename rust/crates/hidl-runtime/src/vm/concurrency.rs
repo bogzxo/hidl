@@ -401,6 +401,7 @@ impl Vm {
         self.scratch.clear();
         self.handlers.clear();
         self.suspended.clear();
+        self.late.clear();
         self.frame_timers.clear();
         self.duration_timers.clear();
         self.timer_seq = 0;
