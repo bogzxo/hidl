@@ -96,7 +96,8 @@ checks in later tiers.
 
 Unannotated parameters are dynamic. A call needs a known signature or
 dynamic callee. Supply a result annotation for forward or recursive calls
-before return inference. Conditional branches require matching types after
+before return inference, unless the function plainly gives nothing: no arrow
+and no `return` with a value. Conditional branches require matching types after
 contextual conversion. Unsupported dynamic arithmetic, conflicting numeric
 contexts and unsupported declarations stop lowering. Recursive lowering
 is limited to 48 AST levels, checked iteratively before descent.
