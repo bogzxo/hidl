@@ -242,8 +242,11 @@ impl Vm {
             || !self.late.is_empty()
             || !self.frames.is_empty()
             || self.initialized != self.program.mir().initializers.len()
-            || self.debug_fuel.is_some_and(|n| n != 0)
         {
+            return Err(Error::Busy);
+        }
+        #[cfg(feature = "debugger")]
+        if self.debug_fuel.is_some_and(|n| n != 0) {
             return Err(Error::Busy);
         }
         if !Arc::ptr_eq(&self.program, &change.base) {
@@ -383,7 +386,10 @@ impl Vm {
         self.heap.state = vm.heap.state;
         self.heap.set_type_names(change.names);
         self.fault = None;
-        self.debug_fuel = None;
+        #[cfg(feature = "debugger")]
+        {
+            self.debug_fuel = None;
+        }
         Ok(report)
     }
 
