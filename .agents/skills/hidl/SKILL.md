@@ -416,7 +416,9 @@ nothing is wrong
 - `me` is the entity, `this` the behaviour. What stands in brackets behind the name can be set in a scene,
   `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
-  `me`, `world.query(star)` all with that tag. These names have no quotes.
+  `me`, `world.query(star)` all with that tag, and `star in other.tags` asks one entity. These names have no quotes.
+- `component SpawnPoint { team: Team = red }` with `@marker(picture: person, color: 0x5AA9E6)` in front of it has a picture
+  in Hex. `world.all(SpawnPoint)` gives all of them, and `point.entity` is what one is on.
 - What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.

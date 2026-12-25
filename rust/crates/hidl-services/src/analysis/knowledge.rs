@@ -189,6 +189,16 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
         "The field of a struct whose value can stand in a literal without its name.",
     ),
     (
+        "marker",
+        "marker(picture: ${1:person}, color: ${2:0x5AA9E6})",
+        "Entities with this component have a picture in the view of Hex. `shape: figure` shows somebody standing there, and `shape: volume` the room of its colliders.",
+    ),
+    (
+        "needs",
+        "needs(each: ${1:team})",
+        "The checks of Hex want one of these markers in a scene for each value of the field.",
+    ),
+    (
         "if",
         "if(${1:debug})",
         "What follows is only there when this is true while the program is made.",

@@ -583,6 +583,8 @@ One that doesn't exist is R001, and one that can do nothing where it stands is P
 | `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
 | `@command("Sort lines")` | A function of an [extension](extensions.md) is in the palette of Hex by this name |
 | `@primary` | The value that can stand in a literal without a name |
+| `@marker(picture: person, color: 0x5AA9E6)` | Entities with this component have a picture in the view of Hex, see [markers](games.md#markers-and-tags) |
+| `@needs(each: team)` | The checks of Hex want one of these markers in a scene for each value of the field |
 
 ## Making values
 

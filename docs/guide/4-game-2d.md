@@ -34,7 +34,7 @@ project {
 ```
 
 `layers` say what is drawn over what and what meets what. `tags` are names to
-find things by.
+find things by, and an entity can have several.
 
 A scene is made of entities. An entity has a place and components, and each
 component does one thing: `Sprite2D` shows a picture, `Collider2D` is something

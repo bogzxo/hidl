@@ -20,6 +20,8 @@ const IN_FRONT_OF: &[(&str, &str)] = &[
     ("when", "a value"),
     ("command", "a function"),
     ("primary", "a field of a struct"),
+    ("marker", "a component"),
+    ("needs", "a component"),
     ("if", ""),
 ];
 
@@ -72,6 +74,7 @@ fn misplaced(ast: &Ast) -> Vec<Finding> {
             let fits = match place {
                 "a value" => is_value(node.kind),
                 "a function" => node.kind == N::Function,
+                "a component" => operator(ast, node) == "component",
                 "a field of a struct" => is_of_struct(ast, owner),
                 _ => true,
             };
@@ -114,6 +117,7 @@ pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
         return vec![];
     }
     let mut findings = misplaced(ast);
+    findings.extend(crate::markers::check(ast, enums));
     let mut finding = |span, message: String| {
         findings.push(Finding {
             span,

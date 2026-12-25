@@ -122,6 +122,37 @@ object of it.
 - **`expects { purse: Purse }`** says what has to be on the entity next to it.
   Without it the entity isn't right (W002).
 
+## Markers and tags
+
+An entity with nothing to see can still say something: where the player begins, where a sound comes from, what
+ends a round. Two things say what such an entity is.
+
+- **`tags: [player, night]`** are names of `project.hor`, as many as fit. A script asks `player in other.tags`, and
+  `world.query(player)` gives every entity with that tag. A prefab's tags are replaced as a whole by those that the
+  scene writes.
+- **A component with `@marker`** is a kind of marker with values of its own:
+
+```hor
+enum Team { red, blue }
+
+/// Where a team begins.
+@marker(picture: person, color: 0x5AA9E6, shape: figure) @needs(each: team)
+component SpawnPoint { team: Team = red, @range(0, 10) wait: int = 0 }
+```
+
+`picture` is one of a fixed set that Hex shows, `color` has six digits. `shape` is `point`, or `figure` for somebody of
+1.8 m who stands there and looks ahead, or `volume` for the colliders of the entity, which then are `sensor: true`.
+`@needs(each: team)` lets the checks of Hex say which team has no place to begin. The game takes no notice of
+either annotation.
+
+`world.all(SpawnPoint)` gives the component of every such entity, and the `entity` of each is what it is on:
+
+```hor
+for point in world.all(SpawnPoint) {
+    if point.team == red { spawn(prefabs.guest, at: point.entity.world_position); }
+}
+```
+
 ## What a script reaches
 
 | | |
@@ -130,6 +161,7 @@ object of it.
 | `nodes` | Any entity below `me`, however deep, by its name |
 | `scene` | The entities at the top of the scene |
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
+| `world.all(SpawnPoint)` | All components of one kind that a script declares. The `entity` of each is what it is on |
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
 | `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
