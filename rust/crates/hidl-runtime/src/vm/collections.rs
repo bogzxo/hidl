@@ -645,7 +645,6 @@ impl Vm {
 }
 
 /// The bits of a number as [`fitting`] wants them.
-#[cfg(feature = "debugger")]
 pub(super) fn written(value: &Value) -> Option<(u32, u64)> {
     let long = match *value {
         Value::Int(n) => n as f64,

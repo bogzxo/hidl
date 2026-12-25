@@ -211,7 +211,7 @@ impl Heap {
     pub(crate) fn root_count(&self) -> usize {
         self.roots.entries.borrow().len()
     }
-    #[cfg(feature = "debugger")]
+    #[cfg(feature = "vm")]
     pub(crate) fn reload_marks(&self, vm: impl Iterator<Item = Value>) -> Result<Vec<bool>, Trap> {
         self.trace(vm.chain(self.kept()), true)
     }
