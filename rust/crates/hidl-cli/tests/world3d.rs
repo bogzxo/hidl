@@ -418,6 +418,27 @@ fn an_animator_is_checked_and_has_help() {
     says("animator.speed", "animator.sp|eed", "twice as fast", &mut at);
 }
 
+/// The names a state can have stand for themselves, where the engine hands one over just as where it is read.
+#[test]
+fn the_state_of_a_limp_figure_is_one_of_its_names() {
+    let project = Project::new("limp");
+    let script = "scripts/Guard.hor";
+    fs::create_dir_all(project.0.join("models")).unwrap();
+    fs::write(project.0.join("models/guard.glb"), MODEL).unwrap();
+    project.write(GUARD, &GUARD_PREFAB.replacen("        Animator3D ", "        Ragdoll3D ragdoll {},\n        Animator3D ", 1));
+    let falls = "\n    func on_limp(now) {\n        if now == up { this.done = \"up\"; }\n        let ragdoll = nodes.Model.ragdoll;\n        \
+                 if ragdoll.state != lying && now != ragdoll.state { ragdoll.limp = false; }\n    }\n}\n";
+    project.write(script, &(GUARD_SCRIPT.trim_end().trim_end_matches('}').to_owned() + falls));
+    let (code, text) = hidl(&project.0, &["check", "."]);
+    assert_eq!(code, 0, "{text}");
+    project.refuses(script, "now == up", "now == risng", &["risng", "rising"]);
+    project.refuses(script, "!= lying", "!= lyin", &["lyin", "lying"]);
+    project.refuses(script, "ragdoll.limp = false", "ragdoll.state = up", &["state"]);
+    project.accepts(script, "now == up", "up == now");
+    // What the script makes itself is not handed over, whatever it is called.
+    project.accepts(script, "if now == up { this.done = \"up\"; }", "if true { let now = 1; let up = 1; if now == up { this.done = \"up\"; } }");
+}
+
 #[test]
 fn asset_annotation_finds_a_missing_file() {
     let project = Project::new("assets");
