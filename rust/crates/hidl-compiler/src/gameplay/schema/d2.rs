@@ -180,6 +180,8 @@ pub static D2: EngineSchema = EngineSchema {
                 field("pixel_snap_anchor", "vec2", "(0, 0)", "Where the steps of `pixel_snap` start."),
                 field("lookahead", "vec2", "(0, 0)", "How far it looks ahead of something that moves."),
                 field("shake_frequency", "float", "28", "How quick a shake goes to and fro."),
+                method("project", &[param("place", "vec2")], "vec2?", "Where a place in the world is in the picture: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera."),
+                method("place", &[param("point", "vec2")], "vec2?", "Where a point of the picture is in the world, in the same numbers, as in `me.view.place(input.pointer())`."),
             ],
         },
         Component {
@@ -384,6 +386,7 @@ pub static D2: EngineSchema = EngineSchema {
                 BUTTONS[0],
                 BUTTONS[1],
                 BUTTONS[2],
+                method("pointer", &[], "vec2", "Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `place` of a `Camera2D` says where that is in the world."),
             ],
             doc: "What the player presses." },
         Root {
