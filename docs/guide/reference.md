@@ -21,7 +21,7 @@ project {
 | `move_x`, `steer` | `{ minus: [A, Left, Pad.LeftStickLeft, Pad.DPadLeft], plus: [D, Right, Pad.LeftStickRight, Pad.DPadRight] }` |
 | `move_y` | `{ minus: [S, Down, Pad.LeftStickDown, Pad.DPadDown], plus: [W, Up, Pad.LeftStickUp, Pad.DPadUp] }` |
 | `look_x`, `look_y` | The mouse and the right stick, in 3D |
-| `pointer_x`, `pointer_y` | Where the pointer is, in 3D. `input.pointer()` has both |
+| `pointer_x`, `pointer_y` | Where the pointer is. `input.pointer()` has both |
 | `jump` | `[Space, W, Up, Z, K, Pad.A]`, in 3D `[Space, Pad.A]` |
 | `sprint` | `[ShiftLeft, ShiftRight, Pad.LeftStick]`, in 3D |
 | `run` | `[ShiftLeft, ShiftRight, X, J, Pad.B]` |

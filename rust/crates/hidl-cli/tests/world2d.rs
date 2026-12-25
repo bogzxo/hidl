@@ -300,7 +300,7 @@ fn check_actions(actions: &str, line: &str) -> (bool, String) {
 #[test]
 fn a_game_has_keys_of_its_own() {
     let own = "actions: { open_map: [M, Mouse.Middle, Pad.Y], jump: [J], move_x: { minus: [Q], plus: [E, Pad.LeftStickRight] } }";
-    let line = "print(input.pressed(open_map)); print(input.held(jump)); print(input.axis(move_x)); print(input.pressed(fire));";
+    let line = "print(input.pressed(open_map)); print(input.held(jump)); print(input.axis(move_x)); print(input.pressed(fire)); print(input.axis(pointer_x)); print(input.pointer());";
     assert_eq!(check_actions(own, line).0, true, "{}", check_actions(own, line).1);
     for (line, wanted) in [
         ("print(input.pressed(open_mpa));", "error[T019]: project.hor has no action 'open_mpa'. Did you mean 'open_map'?"),
@@ -318,6 +318,7 @@ fn a_game_has_keys_of_its_own() {
         ("actions: { move_x: [A, D] }", "2:20: error[R001]: `move_x` has keys for both ways"),
         ("actions: { zoom: { minus: [A] } }", "2:18: error[R001]: `zoom` has keys for both ways"),
         ("actions: { look_x: [A] }", "2:20: error[R001]: `look_x` is how far the mouse went, so it has no keys"),
+        ("actions: { pointer_y: [A] }", "2:23: error[R001]: `pointer_y` is where the pointer is, so it has no keys"),
         ("actions: { map: [M], map: [N] }", "error[R001]: Duplicate project property 'map'"),
     ] {
         let (fine, said) = check_actions(actions, "");
