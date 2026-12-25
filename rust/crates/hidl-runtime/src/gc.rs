@@ -556,6 +556,12 @@ impl Heap {
         }
         let now = self.allocations();
         let slice = if self.checks_collecting { 16 } else { SLICE };
+        let at_once = self.state.fixed_interval || self.is_nearly_full();
+        // A search that was begun may have reached what is dead by now, and there is no room to keep that. The new one ends
+        // in this tick.
+        if at_once && self.gc_phase() == GcPhase::Marking {
+            self.state.collecting = Collecting::default();
+        }
         if self.gc_phase() == GcPhase::Idle {
             let mut marks = Marks::default();
             let parts = self.state.table.slots.len().div_ceil(64);
@@ -571,7 +577,7 @@ impl Heap {
         let collecting = &mut self.state.collecting;
         let late = collecting.ticks.saturating_sub(collecting.patience);
         collecting.ticks = collecting.ticks.saturating_add(1);
-        let mut budget = if self.state.fixed_interval || self.is_nearly_full() {
+        let mut budget = if at_once {
             usize::MAX
         } else {
             let made = if self.checks_collecting { 0 } else { made.saturating_mul(PER_ALLOCATION) };

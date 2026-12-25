@@ -229,6 +229,31 @@ fn a_collection_ends_although_everything_is_made_anew() {
     assert_eq!(heap.list(row).unwrap(), [const { Value::Int(399) }; 256]);
 }
 
+/// What a search reached stays, even if nobody has it any more when the heap fills up. Then there is no room for that.
+#[test]
+fn a_full_heap_lets_go_of_what_a_search_had_reached() {
+    let limit = 16 << 20;
+    let mut heap = Heap::with_limit(limit).unwrap();
+    heap.check_collecting();
+    let rest = heap.alloc_list().unwrap();
+    let _rest = heap.root(rest).unwrap();
+    for n in 0..200 {
+        let one = heap.list_from(vec![Value::Int(n)]).unwrap();
+        heap.push(rest, one.into()).unwrap();
+    }
+    let large = heap.list_from(vec![Value::Int(1); 1 << 17]).unwrap();
+    let held = heap.root(large).unwrap();
+    heap.finish_tick().unwrap();
+    assert_eq!(heap.gc_phase(), GcPhase::Marking);
+    drop(held);
+    while heap.used_bytes() < limit / 16 * 15 {
+        heap.list_from(vec![Value::Null; 1024]).unwrap();
+    }
+    assert!(heap.finish_tick().unwrap().is_some());
+    assert!(heap.used_bytes() < 1 << 20, "{} bytes are in use", heap.used_bytes());
+    assert_eq!(heap.list(rest).unwrap().len(), 200);
+}
+
 #[test]
 fn what_is_dead_is_out_of_reach_before_its_memory_is_free() {
     let mut heap = Heap::with_limit(1 << 24).unwrap();
