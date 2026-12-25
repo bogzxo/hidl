@@ -197,6 +197,7 @@ random.int(int, int) int
 random.pick(list) dynamic
 random.seed(int) unit
 random.unit(int, int) float
+read_line() text?
 regex.captures(text, text) dynamic
 regex.captures_all(text, text) list
 regex.escape(text) text

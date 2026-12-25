@@ -59,6 +59,7 @@ pub(crate) const BUILTINS: &[&str] = &[
     "std",
     "print",
     "println",
+    "read_line",
     "hor",
     "hidl",
     "toml",

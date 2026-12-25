@@ -89,3 +89,34 @@ fn a_built_program_links_projects_and_their_dependencies() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(done, (Some(4), "".into(), "".into()));
 }
+
+#[test]
+fn a_program_asks_for_a_line() {
+    use std::{io::Write, process::Stdio};
+    let dir = std::env::temp_dir().join(format!("hidl-asks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ask.hor");
+    let text = "func main() {\n    print(\"Name? \");\n    let name = read_line() ?? \"nobody\";\n    \
+                println($\"Hello {name}\");\n    while true {\n        let line = read_line();\n        if line == null { \
+                break; }\n        println(core.text.upper(line ?? \"\"));\n    }\n}\n";
+    std::fs::write(&file, text).unwrap();
+    for mode in [&["run"][..], &["run", "--vm"], &["run", "--aot"]] {
+        let mut command = Command::new(HIDL);
+        let command = command
+            .args(mode)
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"Ann\r\nup\n\nlast")
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let said = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(said, "Name? Hello Ann\nUP\n\nLAST\n", "{mode:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

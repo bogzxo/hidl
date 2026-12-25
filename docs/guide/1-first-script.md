@@ -258,6 +258,22 @@ A name that isn't there gives `null`, and `??` puts another value in its place.
 that text, `"an" in "Anna"`, and `n in 1..7` asks whether a number is one of
 those.
 
+## Asking
+
+`read_line()` waits until somebody types a line into the terminal. There may be
+no more to come, and then it gives `null`, so say with `??` what counts instead.
+
+```hor file=ask.hor
+func main() {
+    print("How old are you? ");
+    let age = try core.text.int(read_line() ?? "") else 0;
+    println(age > 0 ? $"In ten years you are {age + 10}." : "That is no age.");
+}
+```
+
+A game has no terminal. It asks with [`input`](4-game-2d.md) and shows what it
+says in a layout.
+
 ## When something is wrong
 
 HIDL checks a script before it runs. This one has a mistake:

@@ -207,6 +207,11 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
         "Writes to the output, without going to the next line.",
     ),
     (
+        "read_line",
+        "(): text?",
+        "Waits for a line somebody types into the terminal, as in `let name = read_line() ?? \"\";`.",
+    ),
+    (
         "wait",
         "(time) -> Task",
         "Waits for frames or for a time when it is awaited, as in `await 10fr`.",

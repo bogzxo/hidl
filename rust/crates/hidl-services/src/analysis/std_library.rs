@@ -176,6 +176,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Writes to the output, without going to the next line.",
     ),
     ("println", "Writes a line to the output."),
+    (
+        "read_line",
+        "Waits for a line somebody types into the terminal and gives it without its end, or `null` when no more comes. A game has no terminal, so there it is always `null`.",
+    ),
     ("log.info", "Writes a line with `[info]` in front."),
     ("log.warn", "Writes a line with `[warn]` in front."),
     ("log.error", "Writes a line with `[error]` in front."),
@@ -286,7 +290,7 @@ pub(super) fn canonical(path: &str) -> Option<String> {
     match head {
         "core" => Some(path.to_owned()),
         "std" => Some(format!("core{rest}")),
-        "print" | "println" => rest.is_empty().then(|| format!("core.{head}")),
+        "print" | "println" | "read_line" => rest.is_empty().then(|| format!("core.{head}")),
         _ if hidl_compiler::STD_MODULES.contains(&head) => Some(format!("core.{path}")),
         _ => None,
     }

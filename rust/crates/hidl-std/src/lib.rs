@@ -164,6 +164,7 @@ mod ws;
 
 #[cfg(feature = "system")]
 pub use http_server::{run_event_loop, run_event_loop_with};
+pub use io::{Reader, read_lines_with};
 pub use support::Limits;
 
 /// Root used to resolve `ffi.plugin(name)` and relative plugin paths.

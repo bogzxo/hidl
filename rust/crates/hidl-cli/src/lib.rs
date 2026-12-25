@@ -379,6 +379,7 @@ fn embedded_entry(
 }
 
 fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
+    execute::ask_the_terminal();
     let args: Vec<String> = env::args_os()
         .skip(1)
         .map(|a| {
@@ -1075,6 +1076,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             }
             print!("{text}");
             return Ok(0);
+        }
+        if mode == "run" {
+            execute::ask_the_terminal();
         }
         if mode == "run" && flags.aot {
             let launch = execute::link(res, root, mode, hidl_compiler::Profile::Release)?;

@@ -239,6 +239,12 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Debug", "`println(value);` prints a line"),
     ("printf", "`println(value);` prints a line"),
     ("puts", "`println(value);` prints a line"),
+    ("readline", "read_line"),
+    ("ReadLine", "read_line"),
+    ("readLine", "read_line"),
+    ("prompt", "read_line"),
+    ("gets", "read_line"),
+    ("scanf", "read_line"),
     (
         "Instantiate",
         "`spawn(prefabs.name, at: place);` makes a new one",

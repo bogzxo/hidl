@@ -1849,7 +1849,7 @@ impl Body<'_, '_, '_> {
             // effect declared with the same name keeps its meaning.
             N::Name
                 if s.text(self.file.source).is_some_and(|name| {
-                    (matches!(name, "std" | "print" | "println")
+                    (matches!(name, "std" | "print" | "println" | "read_line")
                         || crate::STD_MODULES.contains(&name))
                         && !self.cx.res.effects.iter().any(|&effect| effect == name)
                 }) && self.target(id).is_err() =>

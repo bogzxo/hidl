@@ -395,6 +395,18 @@ fn call(
         Err(other) => Err(other.to_string()),
     }
 }
+/// `read_line` of a program that runs in a terminal. A question printed before it has to be there first.
+pub(crate) fn ask_the_terminal() {
+    hidl_std::read_lines_with(|output| {
+        let mut out = std::io::stdout();
+        // A closed pipe is reported by the last write.
+        let _ = out.write_all(output.as_bytes()).and_then(|()| out.flush());
+        let mut line = String::new();
+        let read = std::io::stdin().read_line(&mut line).ok()?;
+        (read > 0).then(|| line.trim_end_matches(['\r', '\n']).to_owned())
+    });
+}
+
 fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
     // What a finished task printed comes with it.
     vm.deliver_completed_tasks(vm.current_tick());

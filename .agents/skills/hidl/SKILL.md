@@ -126,6 +126,9 @@ Ann 30 Bob 25 false
   `any`, `all` and `sort_by(item => item.price)`. A text has `length`.
 - `core.text.fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
 - Members of a class are private above `public:`. `static func make(): Hero` belongs to the class, `Hero.make()`.
+- `read_line()` waits for a line somebody types into the terminal and gives it as a `text?`, `null` at the end. Print the
+  question before it, `print("Name? "); let name = read_line() ?? "";`. A game has no terminal, it uses `input`.
+- `lerp(from, to, 0.5)` and `move_toward(at, target, step)` take numbers or two vectors.
 - `try core.text.int(typed) else 0` takes another value if something fails. While you look for a mistake, leave it out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
