@@ -838,3 +838,25 @@ fn a_loop_over_a_map_names_its_key_without_brackets() {
     );
     refuses("let xs = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first one is the place.");
 }
+
+/// `println("Hi {name}")` prints the braces, and nobody told of it.
+#[test]
+fn a_printed_text_without_its_sign_is_warned_of() {
+    let warned = |source: &str| -> Vec<String> {
+        let modules = [Module { path: "t.hor", source }];
+        let output = compile_report(&modules, Profile::Debug, TypingMode::Loose);
+        assert!(output.program.is_some(), "{source} {:?}", output.diagnostics);
+        let warnings = output.diagnostics.into_iter().filter(|d| d.code == "W006");
+        warnings.map(|d| d.fixes[0].edits[0].1.clone()).collect()
+    };
+    assert_eq!(warned("func f(name: text) { println(\"Hi {name}\"); }"), ["$\"Hi {name}\""]);
+    assert_eq!(warned("let at = vec2(1, 2); println(\"{at.x}\");"), ["$\"{at.x}\""]);
+    assert_eq!(warned("func f(name: text): text => \"Hi {name}\" + \".\";"), ["$\"Hi {name}\""]);
+    for fine in [
+        "func f(name: text) { println($\"Hi {name}\"); }",
+        "println(\"{name}\");",
+        "func f(name: text): text => core.text.replace(\"Hi {name}\", \"{name}\", name);",
+    ] {
+        assert_eq!(warned(fine), Vec::<String>::new(), "{fine}");
+    }
+}

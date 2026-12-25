@@ -1310,6 +1310,9 @@ impl<'r, 's> Fits<'r, 's> {
                 }
             }
             N::Binary if c.len() == 2 => {
+                if self.text(node.operator) == "+" {
+                    c.iter().for_each(|&side| self.kept_braces(side));
+                }
                 let (a, b) = (self.expr(c[0], None), self.expr(c[1], None));
                 match (self.text(node.operator), a, b) {
                     ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
@@ -1858,6 +1861,31 @@ impl<'r, 's> Fits<'r, 's> {
         );
     }
 
+    /// A text that is shown and holds the name of a value in braces, but has no `$` in front of it. Only what is printed
+    /// or put together is looked at. A pattern that something is put into later may look the same.
+    fn kept_braces(&mut self, id: NodeId) {
+        let node = self.node(id);
+        let shown = self.text(Some(node.span));
+        if node.kind != N::Literal || !shown.starts_with('"') || !shown.contains('{') {
+            return;
+        }
+        let ast = &self.of(self.file).ast;
+        let is_known = |name: &str| {
+            ast.nodes.iter().any(|one| {
+                matches!(one.kind, N::Let | N::Var | N::Const | N::Field | N::Parameter)
+                    && one.span.start < node.span.start
+                    && self.text(one.name) == name
+            })
+        };
+        let mut inside = shown.split('{').skip(1).filter_map(|rest| Some(rest.split_once('}')?.0));
+        let Some(name) = inside.find(|name| is_known(name.split('.').next().unwrap_or(name))) else {
+            return;
+        };
+        let message = format!("`{{{name}}}` is shown as it stands here. With a `$` in front of the text its value is.");
+        let site = Site { file: self.file, span: node.span };
+        self.found.push(site.warning("W006", message).instead(format!("${shown}")));
+    }
+
     /// The same for a function that isn't written in HIDL, which takes from `least` to `most` values.
     fn count_given(&mut self, call: NodeId, shown: &str, least: usize, most: usize) {
         let node = self.node(call);
@@ -2159,6 +2187,11 @@ impl<'r, 's> Fits<'r, 's> {
             .strip_prefix("core.")
             .or_else(|| path.strip_prefix("std."))
             .unwrap_or(path);
+        if matches!(path, "print" | "println")
+            && let Some(&shown) = given.first().and_then(|&given| self.node(given).children.last())
+        {
+            self.kept_braces(shown);
+        }
         if let Some(signature) = library::signature(path) {
             let least = signature
                 .params
