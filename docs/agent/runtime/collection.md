@@ -30,7 +30,9 @@ slot. Use `validate_graph` to diagnose stale edges.
 
 A collection is spread over ticks. Each tick looks at or frees 4096 objects
 and two more for each object made since the tick before, never by the clock,
-so the same input gives the same heap. It first looks for what is in use,
+so the same input gives the same heap. A collection that takes longer than it
+should, because a script makes more anew than a tick may look at, does twice as
+much in each further tick until it ends. It first looks for what is in use,
 starting at the roots, and looks at the roots once more in the tick in which
 that ends. Then it gives back the rest. `Heap::gc_phase()` says how far it is,
 and `last_collection()` is empty until the tick in which one is through. A heap

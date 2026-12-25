@@ -18,6 +18,11 @@ const SLICE: usize = 4096;
 /// frees each one that doesn't, and the next begins after twice as many new ones as stayed, so this keeps up.
 const PER_ALLOCATION: usize = 2;
 
+/// How many ticks a collection may take beyond those that looking at each object once and freeing it takes. A script that
+/// makes much anew in every tick has more to look at each time than a slice allows, so without an end to the patience
+/// the search would have none either.
+const PATIENCE: u32 = 8;
+
 /// How far a collection is that goes on over several ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum GcPhase {
@@ -67,6 +72,9 @@ pub(crate) struct Collecting {
     pending: Vec<u32>,
     /// How many parts of `marks` have nothing more that goes.
     freed: usize,
+    /// How many ticks worked on it, and after how many each one does twice as much as the one before.
+    ticks: u32,
+    patience: u32,
     /// What there was to say about it so far.
     survivors: usize,
     reclaimed: usize,
@@ -99,6 +107,8 @@ impl Collecting {
             out.u32(slot);
         }
         out.len(self.freed);
+        out.u32(self.ticks);
+        out.u32(self.patience);
     }
 }
 
@@ -545,6 +555,7 @@ impl Heap {
             return Ok(None);
         }
         let now = self.allocations();
+        let slice = if self.checks_collecting { 16 } else { SLICE };
         if self.gc_phase() == GcPhase::Idle {
             let mut marks = Marks::default();
             let parts = self.state.table.slots.len().div_ceil(64);
@@ -553,15 +564,19 @@ impl Heap {
             self.state.collecting = Collecting {
                 phase: GcPhase::Marking,
                 marks,
+                patience: PATIENCE.saturating_add((self.state.table.slots.len() / slice * 2) as u32),
                 ..Collecting::default()
             };
         }
+        let collecting = &mut self.state.collecting;
+        let late = collecting.ticks.saturating_sub(collecting.patience);
+        collecting.ticks = collecting.ticks.saturating_add(1);
         let mut budget = if self.state.fixed_interval || self.is_nearly_full() {
             usize::MAX
-        } else if self.checks_collecting {
-            16
         } else {
-            SLICE.saturating_add(made.saturating_mul(PER_ALLOCATION))
+            let made = if self.checks_collecting { 0 } else { made.saturating_mul(PER_ALLOCATION) };
+            let times = 1usize.checked_shl(late).unwrap_or(usize::MAX);
+            slice.saturating_add(made).saturating_mul(times)
         };
         if self.gc_phase() == GcPhase::Marking {
             if !self.mark(&roots, &mut budget) {
