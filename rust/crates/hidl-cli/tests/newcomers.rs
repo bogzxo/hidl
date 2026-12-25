@@ -72,6 +72,8 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let n = 5 if true else 6;", "Write 'condition ? a : b'"),
         ("if true { println(1); };", "This ';' ends nothing"),
         ("return;\n}\nfunc f(n: int): int {\n    if n > 1 { return 2; }", "6:1: error[T010]: The function can get here without a result."),
+        ("return;\n}\nfunc f(n: int): int {\n    if n > 1 { return 2; }\n    n * 2;", "6:5: error[T010]: The function ends here without a result, because the `;`"),
+        ("return;\n}\nfunc f(n: int): int {\n    f(n - 1);", "5:5: error[T010]: The function ends here without a result. If this call"),
         ("return;\n}\nfunc f(n: int): int {\n    return;", "`return` needs a value"),
         ("return;\n}\nclass A {\n    func new(n: int) { }", "as in 'class Counter(step: int) { }'"),
         ("return;\n}\nclass A(n: int) {\n    var n: int = n;", "'n' is there twice"),

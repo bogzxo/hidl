@@ -425,7 +425,7 @@ impl Parser<'_> {
         if self.at("not") {
             self.old_word(Some("!"), "'not' is written '!', as in '!ready'");
         } else {
-            let form = format!("There is no 'new'. Write '{}(…)'", self.look(1));
+            let form = format!("There is no 'new'. Write '{0}(…)', or '{0} {{ … }}' for a struct", self.look(1));
             self.old_word(Some(""), &form);
         }
         self.bump();
@@ -506,6 +506,37 @@ impl Parser<'_> {
             self.bump();
         }
         step
+    }
+    /// `foreach (var x in xs)`. A function may have this name too.
+    pub(super) fn each_from_habit(&mut self) -> bool {
+        let is_loop = self.at("foreach")
+            && (self.token(1).kind == K::Word || self.look(1) == "(" && (2..6).any(|at| self.look(at) == "in"));
+        if is_loop {
+            self.old_word(Some("for"), "Write 'for x in list { }'");
+        }
+        is_loop
+    }
+    /// The `var` in `for (var x in xs)` and the `int` in `for (int x in xs)`.
+    pub(super) fn declared_from_habit(&mut self) {
+        let is_name = |at: usize| self.token(at).kind == K::Word && !matches!(self.look(at), "in" | "of");
+        if !(is_name(0) && is_name(1) && matches!(self.look(2), "in" | "of")) {
+            return;
+        }
+        // Whoever wrote `foreach` or `of` gets the form there.
+        let is_told = self.look(2) == "of" || self.errors.last().is_some_and(|d| d.insert == Some("for") && d.span.end + 2 >= self.span().start);
+        if !is_told {
+            self.old_word(Some(""), "Write 'for x in list { }'. The name stands alone there");
+        }
+        self.bump();
+    }
+    /// `if n = 3 { }`, where the `=` stands.
+    pub(super) fn compares_from_habit(&mut self, iteration: bool) -> bool {
+        let is_one = !iteration && self.at("=");
+        if is_one {
+            self.old_word(Some("=="), "'=' gives a new value. '==' compares, as in 'if n == 3 { }'");
+            self.bump();
+        }
+        is_one
     }
     /// The `(int i = 0; i < 3; i++)` behind `for`.
     pub(super) fn count_from_habit(&mut self) -> bool {

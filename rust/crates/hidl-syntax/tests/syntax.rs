@@ -601,6 +601,17 @@ fn habits_of_other_languages_get_one_clear_message() {
         ("func f() { for i in 0..9 step 2 { g(i); } }", "one by one"),
         ("func f() { for (i in 0..9 by 2) { g(i); } }", "one by one"),
         ("func f() { for (x of xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { for (const x of xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { for (var x in xs) { g(x); } }", "The name stands alone"),
+        ("func f() { for (int x in xs) { g(x); } }", "The name stands alone"),
+        ("func f() { for var x in xs { g(x); } }", "The name stands alone"),
+        ("func f() { foreach (var x in xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { foreach (x in xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { foreach x in xs { g(x); } }", "'for x in list { }'"),
+        ("func f(n: int) { if n = 3 { g(n); } }", "'==' compares"),
+        ("func f(n: int) { if (n = 3) { g(n); } }", "'==' compares"),
+        ("func f(n: int) { while (n = 3) { g(n); } }", "'==' compares"),
+        ("func f() { let p = new P(1); g(p); }", "'P(…)', or 'P { … }' for a struct"),
         ("func f() { for x : xs { g(x); } }", "'for x in list { }'"),
         ("func f() { let s = Stack<int>(); }", "'let all: Stack<int> = Stack();'"),
         ("func f() { let s = pair.0 + pair.1.x; }", "'[0]'"),
@@ -622,12 +633,16 @@ fn habits_of_other_languages_get_one_clear_message() {
     for (old, new) in [
         ("func f(x: M): int { match x { case a => 1, b | c => 2 } }", "func f(x: M): int { match x {  a => 1, b , c => 2 } }"),
         ("func f() { for (x of xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
+        ("func f() { for (var x in xs) { g(x); } }", "func f() { for ( x in xs) { g(x); } }"),
+        ("func f() { foreach (x in xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
+        ("func f(n: int) { if n = 3 { g(n); } }", "func f(n: int) { if n == 3 { g(n); } }"),
     ] {
         assert_eq!(fixed(old).0, new);
     }
     // What only looks like it.
     clean("func f(x: M): int { match x { a, b => 1, c, d when x > 2 => 2, e(_), g(_) => 3, \"+\", 1 => 4, _ => 5 } }");
     clean("func f() { for (a, b) in xs { } for i, (a, b) in xs { } for (i, x in xs) { } for ((a, b) in xs) { } }");
+    clean("func f() { foreach(xs, g); let foreach = 1; foreach = 2; for int in xs { } for var_x in xs { } }");
     clean("func f() { let step = 1; let of = 2; let by = a < b; let c = N < 3 && 4 > (2); let d = !x; g(await x); }");
     clean("func f() { let t = $\"{a ? 1 : 2} {b}\"; let u = \"\"; let v = \"a\" + \"\"; }");
     assert_eq!(parse("func f(x: M): int { match x { a(n), b(_) => n, _ => 2 } }", FULL).errors.len(), 1);

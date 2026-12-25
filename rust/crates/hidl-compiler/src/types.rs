@@ -407,6 +407,11 @@ pub fn explained(
     reason: &str,
     buttons: &[&str],
 ) -> Diagnostic {
+    if reason == "missing result"
+        && let Some(ended) = ended_by_a_sign(res, site)
+    {
+        return ended;
+    }
     let text = site.span.text(res.files[site.file].source).unwrap_or("");
     let first = text.lines().next().unwrap_or("").trim_end();
     let line = match first.char_indices().nth(60) {
@@ -450,6 +455,27 @@ pub fn explained(
         },
     };
     site.error(code, message)
+}
+/// The function that ends at `site` has a value in its last line, and a `;` behind it that takes the value away.
+fn ended_by_a_sign(res: &Resolution<'_>, site: crate::Site) -> Option<Diagnostic> {
+    let file = &res.files[site.file];
+    let blocks = file.ast.nodes.iter().filter(|node| node.kind == N::Block && node.span.end == site.span.end);
+    // The one of the function is around those that end with it.
+    let body = blocks.min_by_key(|node| node.span.start)?;
+    let last = &file.ast.nodes[*body.children.last()?];
+    let &[value] = &last.children[..] else { return None };
+    let shown = last.span.text(file.source)?.trim();
+    if last.kind != N::Statement || !shown.ends_with(';') {
+        return None;
+    }
+    let site = crate::Site { span: last.span, ..site };
+    let without = shown.trim_end_matches(';').trim_end();
+    Some(match file.ast.nodes[value].kind {
+        N::Call => site.error("T010", "The function ends here without a result. If this call gives it, take the `;` away."),
+        _ => site
+            .error("T010", "The function ends here without a result, because the `;` takes the value away.")
+            .instead(without.to_owned()),
+    })
 }
 /// A sentence for a reason, and whether the code it is about follows it.
 fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {

@@ -643,8 +643,8 @@ impl<'a> Parser<'a> {
                 self.statement(items, tail);
                 return;
             }
-            "if" | "while" | "for" => {
-                let kw = self.word();
+            word if matches!(word, "if" | "while" | "for") || self.each_from_habit() => {
+                let kw = if word == "foreach" { "for" } else { word };
                 self.bump();
                 if kw != "if" {
                     self.loops += 1;
@@ -747,6 +747,7 @@ impl<'a> Parser<'a> {
             self.bump();
         }
         if iteration {
+            self.declared_from_habit();
             let m = self.mark();
             // `for (x, y) in pairs` and `for ((x, y) in pairs)`.
             let apart = self.at("(");
@@ -774,12 +775,18 @@ impl<'a> Parser<'a> {
         }
         if brackets {
             self.expr();
+            if self.compares_from_habit(iteration) {
+                self.expr();
+            }
             if iteration {
                 self.stride_from_habit();
             }
             self.close(")", open);
         } else {
             self.before_body();
+            if self.compares_from_habit(iteration) {
+                self.before_body();
+            }
             if iteration {
                 self.stride_from_habit();
             }
