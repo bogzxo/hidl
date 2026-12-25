@@ -189,6 +189,7 @@ fn a_field_of_the_scripts_own_holds_what_the_script_says() {
         "let enemy: Enemy = Wave().first; if enemy.shape == angry { enemy.shape = calm; }",
         "let at = Spot { shape: angry, kind: 1 }; if at.shape == calm || at.kind == CHASING { this.seen = at.kind; }",
         "for one in Wave().all { if one.kind == CHASING { one.shape = angry; } }",
+        "for one in Wave().all { if one.shape in [calm, angry] { one.shape = angry; } }",
         "me.look.blend_mode = additive; if Enemy().kind == CHASING { this.seen = 1; }",
     ] {
         let (code, text) = check("own_fields", &with(body));
