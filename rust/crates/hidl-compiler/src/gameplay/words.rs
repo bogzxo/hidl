@@ -164,15 +164,22 @@ pub(crate) enum Holder {
     Unknown,
 }
 
-/// Whose the fields of `of` are. `typed` gives the type of the name that starts at a byte, and `None` if the script has
-/// no such name.
-pub(crate) fn holder(ast: &Ast, of: NodeId, typed: &dyn Fn(usize) -> Option<Option<String>>) -> Holder {
+/// What is known around a place in a script.
+pub(crate) struct Around<'a> {
+    /// The type of the name that starts at a byte, and `None` if the script has no such name.
+    pub typed: &'a dyn Fn(usize) -> Option<Option<String>>,
+    /// What the engine puts there, `me` and `scene` with their parts.
+    pub world: Option<&'a super::World>,
+}
+
+/// Whose the fields of `of` are.
+pub(crate) fn holder(ast: &Ast, of: NodeId, around: &Around<'_>) -> Holder {
     let node = &ast.nodes[of];
-    // The names a script doesn't have are of the engine. What `me` and `scene` have can be a behaviour of the script.
-    if node.kind == N::Name && typed(node.span.start).is_none() {
+    // The names a script doesn't have are of the engine.
+    if node.kind == N::Name && (around.typed)(node.span.start).is_none() {
         return Holder::Engine;
     }
-    let Some(ty) = type_of_value(ast, of, typed) else { return Holder::Unknown };
+    let Some(ty) = type_of_value(ast, of, around) else { return Holder::Unknown };
     let ty = ty.trim_end_matches('?');
     let of_engine = [&D2, &D3].iter().any(|schema| schema.shape(ty).is_some() || schema.root(ty).is_some() || schema.types.contains(&ty));
     match ty.starts_with(char::is_uppercase) {
@@ -183,23 +190,28 @@ pub(crate) fn holder(ast: &Ast, of: NodeId, typed: &dyn Fn(usize) -> Option<Opti
 }
 
 /// The type of a value, as far as the file says it itself.
-fn type_of_value(ast: &Ast, id: NodeId, typed: &dyn Fn(usize) -> Option<Option<String>>) -> Option<String> {
+fn type_of_value(ast: &Ast, id: NodeId, around: &Around<'_>) -> Option<String> {
     let text = |span: Option<hidl_syntax::Span>| span.and_then(|s| s.text(ast.source())).unwrap_or("");
     let node = &ast.nodes[id];
     match node.kind {
-        N::Group => type_of_value(ast, *node.children.first()?, typed),
-        N::Name => typed(node.span.start)?.or_else(|| {
+        N::Group => type_of_value(ast, *node.children.first()?, around),
+        N::Name => (around.typed)(node.span.start)?.or_else(|| {
             let name = text(Some(node.span));
             let is_it = |id: &NodeId| ast.nodes[*id].span.start < node.span.start && text(ast.nodes[*id].name) == name;
             declared_type(ast, (0..ast.nodes.len()).filter(is_it).last()?)
         }),
         N::Member if text(Some(ast.nodes[*node.children.first()?].span)) == "this" => {
-            let around = |class: &&hidl_syntax::Node| class.kind == N::Class && class.span.start <= node.span.start && node.span.end <= class.span.end;
-            let class = ast.nodes.iter().filter(around).last()?;
+            let is_around = |class: &&hidl_syntax::Node| class.kind == N::Class && class.span.start <= node.span.start && node.span.end <= class.span.end;
+            let class = ast.nodes.iter().filter(is_around).last()?;
             declared_type(ast, *class.children.iter().find(|&&child| text(ast.nodes[child].name) == text(node.name))?)
         }
+        // A component, or a behaviour of the script. Their names are known where the engine puts them.
+        N::Member => {
+            let place = place(ast, id, around)?;
+            Some(place.ty.clone()).filter(|ty| !place.open && !ty.is_empty())
+        }
         N::Index => {
-            let whole = type_of_value(ast, *node.children.first()?, typed)?;
+            let whole = type_of_value(ast, *node.children.first()?, around)?;
             let inside = whole.trim_end_matches('?').strip_suffix('>')?;
             let item = inside.strip_prefix("list<").or_else(|| inside.strip_prefix("map<")?.split_once(',').map(|(_, item)| item));
             Some(item?.trim().to_owned())
@@ -213,6 +225,16 @@ fn type_of_value(ast: &Ast, id: NodeId, typed: &dyn Fn(usize) -> Option<Option<S
     }
 }
 
+/// What `me.look` or `scene.Boss.body` leads to.
+fn place<'a>(ast: &Ast, id: NodeId, around: &Around<'a>) -> Option<&'a super::Place> {
+    let node = &ast.nodes[id];
+    match node.kind {
+        N::Name if (around.typed)(node.span.start).is_none() => around.world?.get(node.span.text(ast.source())?),
+        N::Member => place(ast, *node.children.first()?, around)?.children.get(node.name?.text(ast.source())?),
+        _ => None,
+    }
+}
+
 /// The type a declaration is written with, or that of what it begins with if that says it.
 fn declared_type(ast: &Ast, id: NodeId) -> Option<String> {
     let node = &ast.nodes[id];
@@ -222,6 +244,6 @@ fn declared_type(ast: &Ast, id: NodeId) -> Option<String> {
     let written = super::type_of(ast, id).map(str::to_owned);
     written.or_else(|| {
         let value = node.children.last().filter(|&&value| ast.nodes[value].kind == N::Call)?;
-        type_of_value(ast, *value, &|_| None)
+        type_of_value(ast, *value, &Around { typed: &|_| None, world: None })
     })
 }

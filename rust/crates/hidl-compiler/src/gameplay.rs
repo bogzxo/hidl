@@ -714,38 +714,44 @@ pub fn check_script<'a>(
     declared: &Declared,
     strict: bool,
 ) -> Vec<Finding> {
-    check(ast, &|start| Some(world(start)), shadowed, declared, strict, false)
+    check(ast, &|start| Some(world(start)), None, shadowed, declared, strict)
 }
 
 /// Looks for members that the engine's 2D components don't have, and for writes to those that can only be read.
-/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D.
+/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D, `all` does.
 pub fn check_script_2d<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
+    all: &dyn Fn(usize) -> Option<&'a World>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
 ) -> Vec<Finding> {
-    check(ast, world, shadowed, declared, false, true)
+    check(ast, world, Some(all), shadowed, declared, false)
 }
 
+/// With the names of `all` it is the check of the 2D components, which every script comes by.
 fn check<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
+    all: Option<&dyn Fn(usize) -> Option<&'a World>>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
     declared: &Declared,
     strict: bool,
-    flat: bool,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let game = words::is_game(ast);
+    let (game, flat) = (words::is_game(ast), all.is_some());
     // Every script comes by here once in 2D, also one of a 3D project.
     let plain = if flat { words::words(ast) } else { BTreeMap::new() };
+    let all = |start| all.and_then(|all| all(start));
     for (&id, kind) in &plain {
         let span = ast.nodes[id].span;
         let Some(name) = span.text(ast.source()) else { continue };
         // Whose field it is decides, and not its name.
         let typed = |start| shadowed(start).map(|own| own.ty);
-        let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &typed));
+        let mut tops = ast.nodes[ast.root].children.iter().map(|&id| ast.nodes[id].span);
+        let top = tops.find(|top| top.start <= span.start && span.end <= top.end);
+        let around = words::Around { typed: &typed, world: top.and_then(|top| all(top.start)) };
+        let holder = kind.of.map_or(words::Holder::Engine, |of| words::holder(ast, of, &around));
         match shadowed(span.start) {
             // A function is none of the known names, so there is no doubt which is meant.
             Some(own) if !own.function => {
