@@ -466,7 +466,7 @@ fn a_scene_has_weather_water_and_weight() {
         found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
     };
     for fine in [
-        "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, dry_time: 60 },",
+        "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, fog: 0.3, thunder: 1, dry_time: 60, volume: 0 },",
         "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "Weather weather { rain: 1, volume: 0.5 },",
         "River3D brook { points: [(0, 0, 0), (12, -0.5, 3), (20, -1, 3)], widths: [4, 2.5], width: 3, depth: 0.6, speed: 1.5, rise: 0.4, visibility: 2, color: 0x305040, foam: 0 },",
@@ -499,7 +499,7 @@ fn a_scene_has_weather_water_and_weight() {
     }
     // What nothing does anything with is not there.
     for (wrong, what) in [
-        ("Weather weather { fog: 0.3 },", "Weather has no field 'fog'"),
+        ("Weather weather { storm: 0.3 },", "Weather has no field 'storm'"),
         ("WorldEnvironment3D world { wind_strength: 1 },", "WorldEnvironment3D has no field 'wind_strength'"),
         ("Collider3D hull { made_of: any },", "any"),
         ("StepSound3D sound { ground: \"old_planks\" },", "old_planks"),
@@ -546,7 +546,7 @@ fn a_script_asks_the_weather_and_the_water() {
         assert_eq!(said(fine), [""; 0], "{fine}");
     }
     for (wrong, what) in [
-        ("on ready { weather.fog = 1; }", "fog"),
+        ("on ready { weather.storm = 1; }", "storm"),
         ("on ready { weather.wetness = 1; }", "wetness"),
         ("on ready { weather.change(time: 20); }", "Write `20s`"),
         ("on ready { let water = water3d.at(me.at); print(water.flow); }", "flow"),
