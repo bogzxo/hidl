@@ -46,6 +46,11 @@ impl Prepared {
     pub fn program(&self) -> &Program {
         &self.next
     }
+
+    /// Whether `vm` still runs the program that this was made to follow. If not, [`Vm::apply_reload`] refuses it.
+    pub fn follows(&self, vm: &Vm) -> bool {
+        Arc::ptr_eq(&self.base, &vm.program)
+    }
 }
 /// What compiling the next program has to know of a machine. It is a copy, so that can happen on another thread while
 /// the machine goes on. If its program is another one by then, [`Vm::apply_reload`] says [`Error::Stale`].
