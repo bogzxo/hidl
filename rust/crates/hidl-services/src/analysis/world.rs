@@ -8,6 +8,7 @@ use hidl_compiler::world::{self, DocumentKind, DocumentTree, Entity, Segment};
 use hidl_syntax::{Ast, NodeId, TokenKind};
 use queries::Db;
 use std::collections::btree_map::Entry;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) mod documents;
 mod layouts;
@@ -1995,6 +1996,32 @@ fn previous_path(ast: &Ast, start: usize) -> Option<Vec<&str>> {
     Some(names)
 }
 
+fn everything_in(db: &dyn Db, workspace: Workspace, file: Source, strict: bool) -> Vec<Finding> {
+    let path = file.path(db);
+    let mut result = vec![];
+    if queries::is_document(path) || queries::is_layout(path) {
+        let finding = |e: &hidl_syntax::Diagnostic| Finding {
+            span: e.span,
+            code: e.code,
+            message: e.message.clone(),
+            suggestion: None,
+        };
+        result.extend(queries::parse(db, file).errors.iter().map(finding));
+    }
+    result.extend(findings(db, file, strict).iter().cloned());
+    let issues = &project_world(db, workspace).issues;
+    result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
+        span: issue.at.span,
+        code: issue.code,
+        message: issue.message.clone(),
+        suggestion: None,
+    }));
+    result.sort_by_key(|finding| finding.span.start);
+    // What stops the parser is found by whoever parses the document again.
+    result.dedup_by(|a, b| (a.span, a.code, &a.message) == (b.span, b.code, &b.message));
+    result
+}
+
 impl Analysis {
     /// What is wrong in a file while the line `written` is being written. In a scene a comma that is missing there is
     /// still to come, and an error about it would come and go.
@@ -2014,30 +2041,39 @@ impl Analysis {
     /// Everything wrong about the engine's world in one file: what the editor shows, apart from what every project
     /// is checked for.
     pub fn findings_3d(&self, path: &str, strict: bool) -> Result<Vec<Finding>> {
-        let db = &self.db;
-        let file = self.source(path)?;
-        let mut result = vec![];
-        if queries::is_document(path) || queries::is_layout(path) {
-            let finding = |e: &hidl_syntax::Diagnostic| Finding {
-                span: e.span,
-                code: e.code,
-                message: e.message.clone(),
-                suggestion: None,
-            };
-            result.extend(queries::parse(db, file).errors.iter().map(finding));
-        }
-        result.extend(findings(db, file, strict).iter().cloned());
-        let issues = &project_world(db, self.workspace).issues;
-        result.extend(issues.iter().filter(|issue| issue.at.path == path).map(|issue| Finding {
-            span: issue.at.span,
-            code: issue.code,
-            message: issue.message.clone(),
-            suggestion: None,
-        }));
-        result.sort_by_key(|finding| finding.span.start);
-        // What stops the parser is found by whoever parses the document again.
-        result.dedup_by(|a, b| (a.span, a.code, &a.message) == (b.span, b.code, &b.message));
-        Ok(result)
+        Ok(everything_in(&self.db, self.workspace, self.source(path)?, strict))
+    }
+
+    /// [`Self::findings_3d`] of many files, each with whether it is strict, on all cores.
+    pub fn findings_3d_of(&self, files: &[(&str, bool)]) -> Result<Vec<Vec<Finding>>> {
+        /// For how many files a thread is worth it.
+        const SHARE: usize = 8;
+        let files = files.iter().map(|&(path, strict)| Ok((self.source(path)?, strict)));
+        let files = files.collect::<Result<Vec<_>>>()?;
+        let workspace = self.workspace;
+        let next = AtomicUsize::new(0);
+        let work = |db: queries::Database| {
+            let mut found = vec![];
+            loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some(&(file, strict)) = files.get(at) else { return found };
+                found.push((at, everything_in(&db, workspace, file, strict)));
+            }
+        };
+        // These are threads of their own and not the ones the compiler shares out its work to. One of those would take
+        // up another file while it waits for a part of the first, and salsa sees a question that needs its own answer.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(files.len() / SHARE);
+        let mut found = std::thread::scope(|scope| {
+            let others: Vec<_> = (1..threads).map(|_| (self.db.clone(), &work)).collect();
+            let others: Vec<_> = others.into_iter().map(|(db, work)| scope.spawn(move || work(db))).collect();
+            let mut found = work(self.db.clone());
+            for other in others {
+                found.extend(other.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+            }
+            found
+        });
+        found.sort_by_key(|(at, _)| *at);
+        Ok(found.into_iter().map(|(_, found)| found).collect())
     }
 
     pub fn document_tree(&self, path: &str) -> Result<Option<&DocumentTree>> {

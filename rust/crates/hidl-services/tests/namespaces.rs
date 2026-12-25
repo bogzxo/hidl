@@ -154,4 +154,12 @@ fn all_scripts_at_once_are_told_the_same() {
     analysis.set_all_at_once(true);
     assert_eq!(told(&analysis), one_by_one);
     assert_eq!(linked(&analysis), before);
+
+    // The same on several threads, in the order they were asked for. Enough files for more than one thread.
+    let asked: Vec<_> = files.iter().cycle().take(files.len() * 8).map(|(path, _)| (*path, true)).collect();
+    let together = analysis.findings_3d_of(&asked).unwrap();
+    assert_eq!(together.len(), asked.len());
+    for (found, one) in together.iter().zip(one_by_one.iter().cycle()) {
+        assert_eq!(format!("{found:?}"), one.1, "{}", one.0);
+    }
 }

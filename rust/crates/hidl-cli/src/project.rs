@@ -277,12 +277,11 @@ pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> R
     let roots: Vec<_> = names.iter().map(String::as_str).collect();
     analysis.set_package_roots(&roots).map_err(|e| failed("project.hor", e))?;
     analysis.set_all_at_once(true);
-    let mut found = vec![];
-    for (path, source) in &sources {
-        let strict = typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(source);
-        let findings = analysis.findings_3d(path, strict).map_err(|e| failed(path, e))?;
-        found.extend(findings.into_iter().map(|finding| (path.clone(), finding)));
-    }
+    let is_strict = |source| typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(source);
+    let files: Vec<_> = sources.iter().map(|(path, &source)| (path.as_str(), is_strict(source))).collect();
+    let found = analysis.findings_3d_of(&files).map_err(|e| failed("project.hor", e))?;
+    let found = files.iter().zip(found).flat_map(|(&(path, _), found)| found.into_iter().map(move |f| (path.to_owned(), f)));
+    let found: Vec<_> = found.collect();
     Ok(WorldReport { sources, found, damaged })
 }
 
