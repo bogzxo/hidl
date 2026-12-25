@@ -72,12 +72,14 @@ How much has to be written down is up to the project, or to the command with
 | --- | --- | --- | --- |
 | Something that can't be right | error | error | error |
 | A parameter, a result or a variable whose type nobody knows | allowed | warning T014 | error T014 |
+| A member that an item of a `list<Dog>` doesn't have | checked when it runs | error | error |
 | `dynamic`, written down | allowed | allowed | allowed |
 | A member of a value that may be `null` | checked when it runs | checked when it runs | error T016 |
 | `new { a: 1 }` where a struct could stand | allowed | allowed | error T015 |
 
-A new project is `checked`, a script on its own `loose`. In a project one file
-can say `loose;` if `allow_loose` in `project.hor` has its namespace.
+`checked` is the usual one, for a script on its own and for a project that says
+nothing. A file that begins with `loose;` is `loose`. In a project `allow_loose`
+in `project.hor` has to have its namespace for that.
 
 The type of a variable comes from its value, that of a function with `=>` or
 with a last expression from that, and that of a lambda's parameters from the
