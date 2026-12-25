@@ -831,6 +831,35 @@ fn going_back_repeats_when_tasks_ended() {
     }
 }
 
+/// A machine that goes back and is told when its tasks ended has their results already, so it waits for nobody.
+#[cfg(feature = "bindings")]
+#[test]
+fn a_result_that_is_known_is_not_waited_for() {
+    let mut vm = build_vm(ROUTINES);
+    let half = vm.program().lookup("main.hor", "half").unwrap();
+    let start = vm.checkpoint().unwrap();
+    let begin = |vm: &mut Vm| {
+        vm.set_current_tick(1);
+        let Value::Task(task) = vm.spawn_task_fn(half, &[Value::Int(10)]).unwrap() else { panic!("a task") };
+        vm.heap().task(task).unwrap().id
+    };
+    let id = begin(&mut vm);
+    settle(&mut vm);
+    vm.set_current_tick(3);
+    assert_eq!(vm.deliver_completed_tasks(3), [id]);
+
+    vm.restore(&start).unwrap();
+    vm.set_task_ends(Some([(id, (3, true))].into()));
+    assert_eq!(begin(&mut vm), id);
+    let asked = Instant::now();
+    for (tick, ended) in [(2, vec![]), (3, vec![id])] {
+        vm.set_current_tick(tick);
+        assert_eq!(vm.deliver_completed_tasks(tick), ended, "tick {tick}");
+    }
+    assert!(asked.elapsed() < Duration::from_secs(10), "{:?}", asked.elapsed());
+    assert_eq!(vm.task_status(id).and_then(StatusExt::clone_int), Some(5));
+}
+
 /// What a task was asked the first time does not answer another question.
 #[cfg(feature = "bindings")]
 #[test]

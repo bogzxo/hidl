@@ -268,6 +268,8 @@ impl Vm {
                 matches!(record.status, TaskStatus::Running)
                     && record.descriptor.is_some()
                     && ends.get(&record.id).is_some_and(|&(end, computed)| computed && end <= tick)
+                    // One that is known already never gets to a worker.
+                    && !state.known.has_result(&record.id)
                     && !state.pending.iter().any(|done| done.task_id == record.id)
             };
             if !state.tasks.values().any(|record| is_late(record)) {
