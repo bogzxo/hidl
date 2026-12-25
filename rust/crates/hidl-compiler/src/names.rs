@@ -88,7 +88,8 @@ pub(crate) fn globals(
         for span in bindings(f, id) {
             let name = static_name(class, span.text(f.source).unwrap());
             let site = Site { file: i, span };
-            if let Some(prev) = scope.get(&name) {
+            // `_` is for what nobody needs, so there may be several.
+            if let Some(prev) = scope.get(&name).filter(|_| name != "_") {
                 // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
                 if [id, frame.slots[prev.index].node]
                     .iter()
@@ -177,9 +178,15 @@ pub(crate) fn unknown<'a>(
 pub fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
         "remove_at" | "delete" | "erase" => "remove",
-        "add" | "append" | "push_back" => "push",
+        "add" | "append" | "push_back" | "Add" => "push",
+        "where" | "Where" => "filter",
+        "select" | "Select" => "map",
+        "order_by" | "OrderBy" | "sortBy" | "sort" => "sort_by",
+        "first" | "First" | "FirstOrDefault" | "find_first" => "find",
+        "some" | "exists" | "Any" => "any",
+        "every" | "All" => "all",
         "pop_back" => "pop",
-        "size" | "count" | "Count" | "Length" => "length",
+        "size" | "len" | "count" | "Count" | "Length" => "length",
         _ => return None,
     })
 }
@@ -232,6 +239,13 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Debug", "`println(value);` prints a line"),
     ("printf", "`println(value);` prints a line"),
     ("puts", "`println(value);` prints a line"),
+    ("len", "`items.length` is how many items a list has, or letters a text"),
+    ("readline", "read_line"),
+    ("ReadLine", "read_line"),
+    ("readLine", "read_line"),
+    ("prompt", "read_line"),
+    ("gets", "read_line"),
+    ("scanf", "read_line"),
     (
         "Instantiate",
         "`spawn(prefabs.name, at: place);` makes a new one",
@@ -240,7 +254,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Random", "random"),
     (
         "physics",
-        "`physics3d.raycast(from, direction, distance)` asks in a 3D game what lies ahead",
+        "`physics2d.raycast(from, direction, distance)` asks what lies ahead, and `physics3d.raycast` in a 3D game",
     ),
     ("range", "`for i in 0..10` counts from 0 to 9"),
     (
@@ -268,7 +282,129 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "`await 2s;` waits in the middle of a function",
     ),
     ("sleep", "`await 2s;` waits in the middle of a function"),
+    (
+        "start_coroutine",
+        "`await 2s;` waits in the middle of any function",
+    ),
+    (
+        "StartCoroutine",
+        "`await 2s;` waits in the middle of any function",
+    ),
+    (
+        "Time",
+        "`dt` in `on fixed_tick(dt)` is the time since the last step",
+    ),
+    (
+        "delta",
+        "`dt` in `on fixed_tick(dt)` is the time since the last step",
+    ),
+    ("GetComponent", PART),
+    ("get_component", PART),
+    ("get_node", PART),
+    (
+        "transform",
+        "`me` is the entity the behaviour is on, `me.at` its place and `me.rotation` how it is turned",
+    ),
+    ("gameObject", "me"),
+    (
+        "KeyCode",
+        "`input.down(actions.jump)` asks for an action, whose keys stand in `project.hor`",
+    ),
+    ("Input", "input"),
+    ("Math", "math"),
+    ("List", "list"),
+    ("Map", "map"),
+    ("set", SET),
+    ("Set", SET),
+    ("HashSet", SET),
+    ("sorted", "`core.list.sort(numbers)` gives them in order"),
+    ("enumerate", "`for i, item in items` has the place too"),
+    (
+        "zip",
+        "`for i, item in items` has the place too, and `others[i]` is the one beside it",
+    ),
+    ("parseInt", "`core.text.int(word)` reads a whole number"),
+    ("parseFloat", "`core.text.float(word)` reads a number"),
+    ("signal", "event"),
+    ("lambda", "`x => x + 1` is a function without a name"),
+    (
+        "Some",
+        "What may be missing has a `?` behind its type, and is a value or `null`",
+    ),
 ];
+const PART: &str = "`expects { body: CharacterBody2D }` names a component of the entity, and `me.body` is that one";
+const SET: &str =
+    "A `map<text, bool>` does what a set does, `seen[name] = true` and `name in seen`";
+
+/// Components as other engines call them, without their `2D` or `3D`, and what that is here.
+const PARTS: &[(&str, &str)] = &[
+    (
+        "StaticBody",
+        "A `Collider3D` without a body beside it stands still, and so does a `RigidBody2D { kind: static }`",
+    ),
+    ("Rigidbody", "RigidBody"),
+    ("BoxCollider", COLLIDER),
+    ("SphereCollider", COLLIDER),
+    ("CircleCollider", COLLIDER),
+    ("CapsuleCollider", COLLIDER),
+    ("MeshCollider", COLLIDER),
+    ("CollisionShape", COLLIDER),
+    (
+        "Area",
+        "A collider with `sensor: true` notices what touches it and stops nothing",
+    ),
+    ("CharacterController", "CharacterBody"),
+    ("KinematicBody", "CharacterBody"),
+    ("Mesh", MESH),
+    ("MeshInstance", MESH),
+    ("MeshRenderer", MESH),
+    ("MeshFilter", MESH),
+    ("SpriteRenderer", "Sprite"),
+    ("AnimatedSprite", "Animator"),
+    ("AnimationPlayer", "Animator"),
+    ("Animation", "Animator"),
+    (
+        "PointLight",
+        "In 2D it is a `Light2D`, and in 3D an `OmniLight3D`",
+    ),
+    (
+        "Sun",
+        "In 2D it is a `Light2D { type: directional }`, and in 3D a `DirectionalLight3D`",
+    ),
+    ("AudioStreamPlayer", "AudioSource"),
+    ("AudioPlayer", "AudioSource"),
+    ("ParticleSystem", "ParticleEmitter"),
+    ("CPUParticles", "ParticleEmitter"),
+    ("GPUParticles", "ParticleEmitter"),
+    (
+        "Label",
+        "A `Text2D` stands in the world, and a layout in a `CanvasLayer` over it",
+    ),
+    (
+        "Timer",
+        "A behaviour waits with `await 2s;`, and needs no component for it",
+    ),
+    (
+        "RayCast",
+        "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
+    ),
+    ("Node", "An entity in an entity is written `entity Arm { }`"),
+];
+const COLLIDER: &str = "One component has all shapes, `Collider3D { shape: sphere, radius: 0.5 }` and `Collider2D { shape: box }`";
+const MESH: &str = "`NaniteMesh3D { asset: \"assets/chair.glb\" }` shows a model, and `PrototypeBlock3D` a plain block";
+
+/// What the component `name` of another engine is here: a name, or a sentence.
+pub fn part_elsewhere(
+    name: &str,
+    is_3d: bool,
+) -> Option<std::result::Result<String, &'static str>> {
+    let bare = name.trim_end_matches("2D").trim_end_matches("3D");
+    let &(_, own) = PARTS.iter().find(|(other, _)| *other == bare)?;
+    Some(match plain(own) {
+        true => Ok(format!("{own}{}", if is_3d { "3D" } else { "2D" })),
+        false => Err(own),
+    })
+}
 
 pub(crate) fn words<'a>(f: &'a File<'_>, span: Span) -> impl Iterator<Item = Span> + 'a {
     f.ast
@@ -276,4 +412,39 @@ pub(crate) fn words<'a>(f: &'a File<'_>, span: Span) -> impl Iterator<Item = Spa
         .iter()
         .filter(|t| t.kind == TokenKind::Word)
         .map(|t| t.span)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay::schema::{D2, D3};
+
+    #[test]
+    fn what_a_component_is_called_here_is_there() {
+        for (name, _) in PARTS {
+            for (schema, is_3d) in [(&D2, false), (&D3, true)] {
+                let kind = if is_3d { "3D" } else { "2D" };
+                let name = format!("{name}{kind}");
+                assert!(schema.component(&name).is_none(), "{name}");
+                if let Some(Ok(own)) = part_elsewhere(&name, is_3d)
+                    && own != "Sprite3D"
+                {
+                    assert!(schema.component(&own).is_some(), "{name} {own}");
+                }
+            }
+        }
+        assert_eq!(
+            part_elsewhere("Rigidbody", true),
+            Some(Ok("RigidBody3D".into()))
+        );
+        assert_eq!(part_elsewhere("Wheel3D", true), None);
+    }
+
+    #[test]
+    fn names_of_other_languages_are_known_once() {
+        let mut seen = std::collections::BTreeSet::new();
+        for (name, _) in ELSEWHERE {
+            assert!(seen.insert(name), "{name} is there twice");
+        }
+    }
 }

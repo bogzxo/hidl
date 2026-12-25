@@ -120,7 +120,7 @@ let grid: list<int> = [
 let sum = grid.map((x) => x + 1)
   .filter((x) => {
      x > 2 })
-  .len();
+  .length;
 enum Mood { calm, angry }
 enum Long {
   calm, angry(how: int)
@@ -169,7 +169,7 @@ let sum = grid.map((x) => x + 1)
     .filter((x) => {
         x > 2
     })
-    .len();
+    .length;
 enum Mood { calm, angry }
 enum Long {
     calm,

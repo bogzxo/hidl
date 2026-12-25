@@ -494,19 +494,20 @@ behaviour Dancer() for prefabs.dancer {
     on fixed_tick(dt) {
         if input.pressed(interact) {
             nodes.Model.animator.loop = false;
-            nodes.Model.animator.play("Wave", 0.2);
+            nodes.Model.animator.play("Wave", 200ms);
         }
     }
 
     func on_finished(clip: text) {
         nodes.Model.animator.loop = true;
-        nodes.Model.animator.play("Idle", 0.2);
+        nodes.Model.animator.play("Idle", 200ms);
     }
 }
 ```
 
-`play` starts a clip by its name in the file and takes 0.2 seconds to go over to
-it. When a clip that doesn't loop is over, the engine calls `on_finished`. The
+`play` changes to a clip by its name in the file and takes 200 milliseconds to go
+over to it. The clip it has already goes on. To begin it again, write
+`nodes.Model.animator.time = 0`. When a clip that doesn't loop is over, the engine calls `on_finished`. The
 animator sits on `Model` here and the script on the entity above. That works:
 if nothing beside the animator has an `on_finished`, the nearest entity above
 that has one is told.
@@ -738,7 +739,8 @@ becomes tongues that point where they fly, and that is what flames are. They hid
 before a bright ground, where `blend_mode: additive` would make them pale. `softness` keeps
 an edge from showing where a cloud touches the ground.
 
-A script throws some at once with `thrown`, and turns the rest on and off with `emitting`:
+A script makes some at once with `burst`, and turns the rest on and off with `emitting`. With `burst_at_start: 40` the
+entity brings them along when it appears:
 
 ```hor part=scripts/Campfire.hor
 namespace Lamps;
@@ -753,7 +755,7 @@ behaviour Campfire(pause: f32 = 4) {
         this.left -= dt;
         if this.left > 0 { return; }
         this.left = this.pause;
-        me.sparks.thrown += 40;
+        me.sparks.burst(40);
     }
 }
 ```

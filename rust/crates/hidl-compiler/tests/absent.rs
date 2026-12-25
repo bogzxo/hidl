@@ -1,5 +1,6 @@
 //! What isn't in the language yet says so, once, where it stands, in every typing mode.
 use hidl_compiler::build::{Data, Target, choose};
+use hidl_compiler::gameplay::drawings::undrawn;
 use hidl_compiler::{Module, Profile, TypingMode, compile_report};
 
 fn errors(source: &str, mode: TypingMode) -> Vec<(&'static str, String, String)> {
@@ -119,6 +120,52 @@ fn a_condition_that_no_project_could_answer_is_said() {
     }
 }
 
+#[test]
+fn a_published_game_leaves_out_what_is_drawn_for_its_author() {
+    let published = Target { debug: false, ..Target::default() };
+    let left = |source: &str| {
+        let chosen = choose(source, &published).unwrap().unwrap_or_else(|| source.to_owned());
+        let chosen = undrawn(&[(None, &chosen)]).remove(0).unwrap_or(chosen);
+        assert_eq!(chosen.len(), source.len());
+        chosen.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(left("func f() { g(); debug.line(a, b(1)); g(); }"), "func f() { g(); g(); }");
+    assert_eq!(left("func f() { if (a) debug.line(a, b); else g(); }"), "func f() { if (a) {} else g(); }");
+    assert_eq!(left("func f() { @if(profile.debug) debug.text(a, 1); g(); }"), "func f() { g(); }");
+    assert_eq!(left("func f() { if a { debug.text(a, 1) } }"), "func f() { if a { } }");
+    // One of its own is none of the engine's.
+    for own in ["let debug = Log(); func f() { debug.line(1, 2); }", "func f(debug: Log) { debug.line(1, 2); }"] {
+        assert_eq!(left(own), own);
+    }
+}
+
+/// What another file calls `debug` is none of the engine's either.
+#[test]
+fn a_debug_of_another_file_stays_in_a_published_game() {
+    let uses = "func f() { debug.note(count()); }";
+    let stays = |own: &str, uses: &str| undrawn(&[(Some("Game"), own), (Some("Game"), uses)])[1].is_none();
+    for (own, head) in [
+        // The files of a namespace see each other, and one that names none is in that of its project.
+        ("internal let debug = Log();", ""),
+        ("namespace Game; internal let debug = Log();", ""),
+        ("internal let debug = Log();", "namespace Game;"),
+        ("namespace Game.Deep; internal let debug = Log();", "namespace Game . Deep;"),
+        ("namespace Tools; public let debug = Log();", "using Tools;"),
+        ("namespace Tools; public let debug = Log();", "using Tools.{debug};"),
+        ("namespace Tools; public class debug { }", "namespace Game; using Tools.{other, debug};"),
+    ] {
+        assert!(stays(own, &format!("{head} {uses}")), "{own} {head}");
+    }
+    for (own, head) in [
+        ("func other() { }", ""),
+        ("namespace Tools; public let debug = Log();", ""),
+        ("namespace Tools; public let debug = Log();", "using Tools.{other};"),
+        ("func g() { let debug = Log(); debug.note(1); }", ""),
+    ] {
+        assert!(!stays(own, &format!("{head} {uses}")), "{own} {head}");
+    }
+}
+
 /// A thread is handed its values and sees nothing of the function that starts it.
 #[test]
 fn what_a_thread_would_need_from_around_it() {
@@ -131,5 +178,31 @@ fn what_a_thread_would_need_from_around_it() {
         "func main() { let twice = thread (n: int) => n * 2; await twice(4); }",
     ] {
         assert_eq!(errors(fine, TypingMode::Checked), []);
+    }
+}
+
+/// Hex works the same list out, and gives no answer where the check says that it is wrong.
+#[test]
+fn a_condition_for_the_inspector_is_right_or_wrong() {
+    let lines = include_str!("conditions.tsv").lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let (values, conditions): (Vec<_>, Vec<_>) =
+        lines.map(|line| line.split('\t').collect::<Vec<_>>()).partition(|line| line[0] == "value");
+    let (mut enums, mut fields) = (String::new(), String::new());
+    for value in values {
+        let [_, name, ty, now] = value[..] else { panic!("{value:?}") };
+        // An enum has its cases behind its name.
+        if ty.contains('{') {
+            enums += &format!("enum {ty}\n");
+        }
+        fields += &format!("    {name}: {} = {now},\n", ty.split(' ').next().unwrap());
+    }
+    assert!(conditions.len() > 30);
+    for line in conditions {
+        let [condition, answer] = line[..] else { panic!("{line:?}") };
+        let source = format!("{enums}behaviour Foe(\n{fields}    @when({condition}) shown: int = 1,\n) {{}}\n");
+        let parsed = hidl_syntax::parse(&source, hidl_syntax::ParseOptions::default());
+        let found = hidl_compiler::inspector::check(&parsed.ast, &Default::default());
+        let is_wrong = !parsed.errors.is_empty() || !found.is_empty();
+        assert_eq!(is_wrong, answer == "wrong", "{condition}: {:?} {found:?}", parsed.errors);
     }
 }

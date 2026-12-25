@@ -50,6 +50,8 @@ const SOURCE: &str = r#"
     func cooldown(): ms => 500ms;
     func untyped(): dynamic => 30fr;
     func values(): bool { let a = await cooldown(); let b = await untyped(); a == 500ms && b == 30fr }
+    func rest() { await 30fr; }
+    func called(): int { await rest(); 27 }
     func plain(): int { let b: dynamic = 26; let c: int = await b; 1 + c }
 "#;
 
@@ -127,6 +129,7 @@ fn a_frame_count_or_duration_is_waited_for() {
             "grouped",
             "variable",
             "sum",
+            "called",
             "anything",
             "item",
             "member",

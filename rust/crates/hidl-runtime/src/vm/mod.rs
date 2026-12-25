@@ -1480,23 +1480,7 @@ impl Vm {
                             },
                             // The callee's own fault: a `try` here may take it.
                             Ok(native::Entered::Fault(e)) => stop!(e),
-                            Err(e) => {
-                                if args.len() == 1
-                                    && matches!(self.regs[base + args[0] as usize], Value::Int(_))
-                                    && pc > 0
-                                    && matches!(
-                                        code.get(pc as usize - 1),
-                                        Some(Code::Member(d, _, name, _))
-                                            if *d == args[0] && matches!(name.as_str(), "len" | "length")
-                                    )
-                                {
-                                    let value = self.regs[base + args[0] as usize].clone();
-                                    self.regs[base + *_dst as usize] = value;
-                                    pc += 1;
-                                    continue;
-                                }
-                                return self.fail(e);
-                            }
+                            Err(e) => return self.fail(e),
                         }
                     }
                     Code::Int(d, v) => {

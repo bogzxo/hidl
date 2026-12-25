@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 #[path = "tiers/absent.rs"]
 mod absent;
+#[path = "tiers/arms.rs"]
+mod arms;
 #[path = "tiers/bases.rs"]
 mod bases;
 #[path = "tiers/behaviours.rs"]
@@ -42,10 +44,14 @@ mod making;
 mod membership;
 #[path = "tiers/named.rs"]
 mod named;
+#[path = "tiers/parts.rs"]
+mod parts;
 #[path = "tiers/reading.rs"]
 mod reading;
 #[path = "tiers/routes.rs"]
 mod routes;
+#[path = "tiers/seeking.rs"]
+mod seeking;
 #[path = "tiers/spatial.rs"]
 mod spatial;
 #[path = "tiers/static_members.rs"]

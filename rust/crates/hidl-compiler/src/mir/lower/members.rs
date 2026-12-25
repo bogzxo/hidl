@@ -20,8 +20,8 @@ impl Body<'_, '_, '_> {
             (swizzle, owned(letters))
         };
         let members: Vec<String> = match receiver {
-            Type::List(_) => owned(&["length", "len", "push", "pop", "remove", "map", "filter"]),
-            Type::Str | Type::Buffer(_) => owned(&["length", "len"]),
+            Type::List(_) => owned(&["length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"]),
+            Type::Str | Type::Buffer(_) => owned(&["length"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {
                 let count = receiver.vec_lanes().map_or(0, usize::from);
@@ -41,7 +41,7 @@ impl Body<'_, '_, '_> {
                 if swizzle {
                     return Ok(());
                 }
-                letters.extend(owned(&["length", "len"]));
+                letters.extend(owned(&["length"]));
                 letters
             }
             Type::Record(id) => {

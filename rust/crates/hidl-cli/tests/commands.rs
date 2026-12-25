@@ -49,6 +49,52 @@ fn invalid_references_and_missing_dependency() {
         "unknown loose namespace App.Nowhere",
     );
 }
+/// The function a project begins with has the forms that the one of a single file has.
+#[test]
+fn a_project_begins_with_any_main() {
+    let folder = std::env::temp_dir().join(format!("hidl-begin-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = "project { name: \"small\", namespace: Small, version: 1.0.0, entry: Small.main }\n";
+    std::fs::write(folder.join("project.hor"), project).unwrap();
+    let run = |main: &str| {
+        std::fs::write(folder.join("main.hor"), format!("{main}\n")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("run").arg(&folder).output().unwrap();
+        (output.status.code(), String::from_utf8([output.stdout, output.stderr].concat()).unwrap())
+    };
+    let plain = run("func main() { print(\"here\"); }");
+    let number = run("func main(): int => 3;");
+    let words = run("func main(args: list<text>) { print(args.length); }");
+    let wrong = run("let a = 1;\nfunc main(count: int) { print(count); }");
+    let nothing = run("func other() {}");
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(plain, (Some(0), "here\n".into()));
+    assert_eq!(number.0, Some(3), "{}", number.1);
+    assert_eq!(words, (Some(0), "0\n".into()));
+    assert_eq!(wrong.0, Some(1));
+    assert!(wrong.1.contains("main.hor:2:6: error[T007]") && wrong.1.contains("`func main()`"), "{}", wrong.1);
+    assert_eq!(nothing.0, Some(1));
+    assert!(nothing.1.contains("'Small.main', which isn't in the project"), "{}", nothing.1);
+}
+/// The player has the debugger of a game. Here is none, so what is said tells that it was looked for.
+#[test]
+fn a_game_is_debugged_in_the_player() {
+    let folder = std::env::temp_dir().join(format!("hidl-debug-game-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
+    std::fs::write(folder.join("scripts/Hop.hor"), "behaviour Hop() {}\n").unwrap();
+    std::fs::write(folder.join("scripts/Tool.hor"), "func main() { println(1); }\n").unwrap();
+    let debug = |path: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        command.arg("debug").arg(folder.join(path)).env("PATH", "").stdin(std::process::Stdio::null());
+        String::from_utf8(command.output().unwrap().stderr).unwrap()
+    };
+    let said = ["", "project.hor", "scripts/Hop.hor", "scripts/Tool.hor"].map(debug);
+    std::fs::remove_dir_all(&folder).unwrap();
+    for said in &said[..3] {
+        assert!(said.contains("Hop is a game with scenes") && said.contains("horizon-player"), "{said}");
+    }
+    assert!(!said[3].contains("is a game"), "a script with a `main` runs by itself: {}", said[3]);
+}
 /// Whoever checks one file that belongs to no project hears of it too.
 #[test]
 fn a_number_outside_of_its_range_is_an_error_in_a_single_file() {

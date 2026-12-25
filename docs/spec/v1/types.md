@@ -519,8 +519,8 @@ run
 
 **Generics.** Functions, structs, classes and unions can have type parameters.
 `T: Named` asks for an interface. They are worked out from the values, so no call
-writes them. Inside, a `T` is like `dynamic`: what it stands for is checked when
-the program runs.
+writes them. A `Box<int>` takes no `text`, a `Task<int>` is no `int` before an
+`await`, and a `func(int): int` gets one `int`. Inside, a `T` is like `dynamic`.
 
 ```hor run
 struct Pair<A, B> { first: A, second: B }
@@ -538,13 +538,15 @@ Pair { first: "one", second: 1 }
 ```
 
 **Annotations** stand in front of a parameter or a field. The editor shows them,
-and `@range`, `@color` and `@asset` are checked.
+and all but `@primary` are checked.
 
 | | |
 | --- | --- |
 | `@range(0, 10)` | The number has to be from 0 to 10, with both. T010, or V002 when it runs |
 | `@color` | A `vec3` or `vec4` that is a colour |
 | `@asset("model")` | A `text` with the file of a `"model"`, `"texture"`, `"sound"`, `"prefab"` or `"material"` of the project |
+| `@group("Jump")` | In Hex a group begins here. It goes on until the next one |
+| `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
 | `@primary` | The value that can stand in a literal without a name |
 
 ## Making values
@@ -602,8 +604,8 @@ file gets an `as` first, `(items[0] as Item) with { price: 5 }`.
 **`let save: Save = json.parse(text)`** makes a `Save` of the text. What counts is
 the type that is written: of the name, the field, the parameter or the result it
 goes to, or one behind `as`. The same do `json.try_parse`, `json.read_file`,
-`toml.parse`, `toml.try_parse` and `http.response_json`. Without a type they give
-maps, lists, texts and numbers.
+`toml.parse`, `toml.try_parse`, `http.response_json` and `csv.parse`. Without a type
+they give maps, lists, texts and numbers.
 
 `json.stringify` writes the same way back:
 
@@ -619,6 +621,9 @@ maps, lists, texts and numbers.
 - A field that isn't in the text gets its default value, one with a `?` is
   `null`, and any other is a fault. A name the struct doesn't have is ignored, so
   a file of a newer version can still be read. `@range` counts here too.
+- Everything in a CSV text is a text, so there `4` is good for an `int` and `true`
+  for a `bool`. An empty cell is `null` for a type with a `?`, and the default value
+  of a field that has one. The names of the fields stand in the first row.
 - `2.0` is good for an `int`. Apart from that nothing is turned into something
   else: `250` is no `duration`.
 - What doesn't fit is V007 with the place, `players[2].name is missing`. The

@@ -169,6 +169,16 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
         "Let a text name a file of the project. Its default has to exist",
     ),
     (
+        "group",
+        "group(\"${1:Jump}\")",
+        "Begin a group in the inspector of Hex. It goes on until the next one",
+    ),
+    (
+        "when",
+        "when(${1:jumps})",
+        "Show it in the inspector of Hex only while another value is so, as in `@when(kind == ranged)`",
+    ),
+    (
         "primary",
         "primary",
         "Mark the unnamed primary field of a struct (SD32)",

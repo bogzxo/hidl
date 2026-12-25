@@ -104,7 +104,7 @@ fn function_costs_count_calls_steps_allocations_and_workers() {
 func build(n: int): int {
   let items: list<int> = [];
   items.push(n);
-  return items.len();
+  return items.length;
 }
 func main(): int {
   var total = 0;

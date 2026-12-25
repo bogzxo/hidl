@@ -361,7 +361,7 @@ fn dynamic_numbers_cast_and_frozen_annotations_freeze() {
             func text(): int { let r = Road(); let d: int = r.text(); d }
             func grid(): int {
                 let grid: frozen list<int> = [4, 5, 6];
-                grid[1] + grid.len
+                grid[1] + grid.length
             }
             "#,
         }],

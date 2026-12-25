@@ -20,6 +20,32 @@ fn found(source: &str) -> Vec<(&str, &'static str)> {
         .collect()
 }
 
+/// Whoever has a name wrong hears of the wrong types elsewhere as well, and nothing twice.
+#[test]
+fn a_name_that_nobody_knows_hides_no_other_mistake() {
+    let source = "func add(a: int, b: int): int => a + b;
+        func f() { let n = missing(1); let t: text = add(1, 2); add(n, missing, 3); let s: text = n; }";
+    let modules = [Module {
+        path: "t.hor",
+        source,
+    }];
+    let res = resolve(&modules);
+    assert_eq!(res.errors.len(), 2, "{:?}", res.errors);
+    let errors = all_errors(&res, Some(TypingMode::Checked));
+    let places: Vec<_> = errors
+        .iter()
+        .map(|d| d.site.span.text(source).unwrap())
+        .collect();
+    assert_eq!(places, ["add(1, 2)", "3"], "{errors:?}");
+    // The parser knows best what is wrong here.
+    let source = "func f() { let t: text = 1; let a = ; }";
+    let modules = [Module {
+        path: "t.hor",
+        source,
+    }];
+    assert_eq!(all_errors(&resolve(&modules), None), []);
+}
+
 #[test]
 fn each_statement_with_a_mistake_is_reported() {
     let source = r#"

@@ -213,7 +213,7 @@ pub(crate) const GROUPS: &[Group] = &[(&[], PURE)];
 pub(crate) const DOCS: &[Doc] = &[
     (
         "csv.parse",
-        "Parse CSV text into maps keyed by the header row, or into lists.",
+        "Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list.",
     ),
     ("csv.stringify", "Encode a list of maps or lists as CSV text."),
 ];

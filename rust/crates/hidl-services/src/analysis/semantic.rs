@@ -220,6 +220,9 @@ pub(super) fn extract(
         model.globals.insert(name.to_owned(), symbol(s));
     }
     let mut scopes = vec![ast.nodes[ast.root].span; ast.nodes.len()];
+    // A name of a block is there from the end of its declaration on.
+    let mut from = vec![0; ast.nodes.len()];
+    let declares = |kind: N| matches!(kind, N::Let | N::Var | N::Const);
     for (id, n) in ast.nodes.iter().enumerate().rev() {
         let scope = if matches!(
             n.kind,
@@ -246,15 +249,26 @@ pub(super) fn extract(
         } else {
             scopes[id]
         };
+        if n.kind == N::Lambda {
+            // `item => …` carries its parameter itself.
+            scopes[id] = scope;
+        }
         for &c in &n.children {
             scopes[c] = scope;
+            from[c] = match n.kind {
+                N::Block if declares(ast.nodes[c].kind) => ast.nodes[c].span.end,
+                kind if declares(kind) && ast.nodes[c].kind == N::Pattern => from[id],
+                _ => 0,
+            };
         }
     }
     for frame in res.frames.iter().filter(|f| f.file == index) {
         for b in frame.slots.iter().filter(|b| !b.inherited) {
             let s = Symbol::new(file, ast, b.node, b.site.span);
             if ast.nodes[ast.root].children.binary_search(&b.node).is_err() {
-                model.locals.push((scopes[b.node], s.clone()));
+                let mut around = scopes[b.node];
+                around.start = around.start.max(from[b.node]);
+                model.locals.push((around, s.clone()));
             }
             model.links.insert(s.span.start, s);
         }

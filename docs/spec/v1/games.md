@@ -103,6 +103,13 @@ object of it.
 
 - **Parameters** in the brackets are what a scene can set. Each has a type and a
   default. `@range(1, 10)` in front of one is a rule, and a slider in Hex.
+- **Many parameters** are easier to find in groups, and with those hidden that do
+  nothing at the moment: `@group("Jump")` begins a group, `@when(jumps)` shows the
+  one behind it only while `jumps` is `true`. `==`, `!=`, `!`, `&&` and `||` work as
+  in `@when(kind == ranged && !jumps)`. The other value stands on the left of `==`,
+  and on the right what it is compared with, written out: a case by its name alone,
+  an angle with its unit. This is about Hex alone. A value that is hidden stays as
+  it is, and the game uses it.
 - **Inside** stand `var`, `const`, `func` and `event`, as in a class. Its own
   members are `this.speed`. Without `this` a name means the member as well, unless
   there is something of that name nearer by.
@@ -124,12 +131,13 @@ object of it.
 | `scene` | The entities at the top of the scene |
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
 | `input` | What the player presses, for the actions of the project |
-| `prefabs`, `scenes`, `assets`, `layers`, `tags`, `actions` | What the project has, by name |
-| `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
+| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
 Functions of a file and of classes have only what they are given. `me` and
 `nodes` exist in behaviours alone. `spawn`, `destroy`, `change_scene`, `quit`,
-`save` and `load` can be called everywhere.
+`play_sound`, `tween`, `save` and `load` can be called everywhere.
 
 `nodes.Ring` works if one entity below `me` has that name. If several have it,
 the error names the ways to them, such as `me.Hand.Ring`, and this is the way to
@@ -164,6 +172,31 @@ What the project writes takes the place of all the keys of the engine. `look_x` 
 `look_y` follow the mouse and the right stick and have none. A key that doesn't exist is an error (R001),
 and so is an action in a script that neither has (T019).
 
+A player can choose other keys, and the game keeps them for the next time:
+
+```hor part=scripts/Settings.hor
+namespace Rules;
+
+behaviour Settings() {
+    var shown: text = "";
+
+    func change() {
+        let button = await input.next_button();
+        input.rebind(jump, button);
+        this.shown = core.text.join(input.buttons_of(jump), " or ");
+    }
+}
+```
+
+- **`input.next_button()`** waits for a key or a button of a gamepad and gives its
+  name as `project.hor` spells it, or `null` after Escape.
+- **`input.rebind(jump, button)`** puts it in the place of the one the same device
+  had, and takes it away from any other action. `null` changes nothing.
+- **`input.buttons_of(jump)`** are the names of all an action has, and
+  **`input.reset(jump)`** gives back those of the project.
+- **`way: minus`** behind the others is for the first half of an action with two,
+  such as `zoom: { minus: [Q], plus: [E] }`. Without it `plus` is meant.
+
 ## A tick
 
 The game goes in steps, sixty in a second or as many as `tick_rate` says. In each
@@ -180,9 +213,11 @@ one happens this, in this order:
 5. What was spawned comes into the game, and its `on ready` runs. What was
    destroyed gets `on disable` and `on destroy`, and is gone.
 6. The physics and the animations move.
-7. `on tick(dt)`, once for each picture. If the computer is slow, there are
-   several steps for one picture, or several pictures for one step. So this is
-   for what one sees, and rules belong in `on fixed_tick`.
+7. `on tick(dt)`, with the same `dt`. Everything is where it has come to in this
+   step, so this is for what follows it, such as a camera or a bar over a head.
+
+A step isn't a picture. A slow computer does several steps for one picture, and
+a fast one draws several pictures for one step.
 
 Behaviours run in the order of the scene, from top to bottom, and an entity
 before what is inside it. All see at once what another one has changed.
@@ -250,6 +285,19 @@ types are checked as in a call (T010), and so is a parameter that has a value
 neither here nor in the prefab nor in the behaviour. The value counts before that of
 the prefab. If the prefab isn't named in the call, as in `spawn(all[i], at: place)`,
 no values can go along.
+
+A scene can choose what a script makes. The parameter is a `text` with
+[`@asset("prefab")`](types.md) then, and Hex offers the prefabs for it:
+
+```hor
+behaviour Chest(@asset("prefab") loot: text = "prefabs/coin.prefab.hor") {
+    on destroy { spawn(this.loot, at: me.at); }
+}
+```
+
+A path that is written at the call is an error (T010), as `prefabs.coin` says the same
+and is checked. For any other `text` nobody knows whether it names a prefab, and the
+checker warns of it (W005).
 
 **`destroy(entity)`**
 takes an entity and all inside it out at the end of the tick. Until then
@@ -352,6 +400,144 @@ the house is gone
 cave 1, by the west door
 home with 5 gold
 good night
+```
+
+## What lies ahead
+
+`physics2d` and `physics3d` answer questions about the world as the last step of the
+physics left it.
+
+```hor part=scripts/Guard.hor
+namespace Rules;
+
+behaviour Guard(reach: f32 = 80) {
+    var saw: bool = false;
+
+    on fixed_tick(dt) {
+        let hit = physics2d.raycast(me.at, vec2(1, 0), this.reach);
+        this.saw = hit != null && hit.entity.tag == guest;
+        for near in physics2d.overlap(me.at, 20) { near.enabled = false; }
+    }
+}
+```
+
+- **A ray** gives the first thing it meets as a `Hit2D` or `Hit3D` with `point`,
+  `normal`, `distance` and `entity`, or `null`.
+- **`overlap`** gives every entity that a circle or a ball touches.
+- **The entity that asks** is never in the answer, and neither is a sensor in 2D.
+- **`layer: walls`** behind the others looks only at what is on this layer, or on one
+  of `[walls, doors]`.
+
+`Strike2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
+`Hurtbox2D`.
+
+## Tweens
+
+**`tween(field, to: value, time: duration)`** moves a field to another value by
+itself. It begins at once, and the script goes on.
+
+```hor part=scripts/Door.hor
+namespace Rules;
+
+behaviour Door(height: f32 = 96) {
+    var is_open: bool = false;
+
+    on fixed_tick(dt) {
+        if this.is_open || !input.pressed(interact) { return; }
+        this.is_open = true;
+        this.open();
+    }
+
+    func open() {
+        await tween(me.at, to: me.at + vec2(0, this.height), time: 600ms, ease: out_back);
+        await all(tween(me.scale, to: vec2(1, 0), time: 1s), tween(me.rotation, to: 90deg, time: 1s));
+        destroy(me);
+    }
+}
+```
+
+- **What moves** is a field of an entity, of one of its components or of `this`. It
+  holds a number, a vector, an angle, a rotation, a time or a color, and `to` is
+  the same. A part of one, such as `me.at.x`, moves along with the whole.
+- **`ease`** says how it goes there. Without it that is `linear`. There are `in_`,
+  `out_` and `in_out_` with `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`,
+  `circ`, `back`, `elastic` and `bounce`.
+- **It is a task**, so `await`, `all`, `race` and `within` work with it. It gives
+  `true` when the field got there.
+- **A second tween of the same field** ends the first, which gives `false`. So does
+  one whose entity is gone.
+
+## Drawing for yourself
+
+`debug` shows what a script has in mind, in the world of a 2D game and over
+everything else in it:
+
+```hor part=scripts/Sight.hor
+namespace Rules;
+
+behaviour Sight(reach: f32 = 80) {
+    on fixed_tick(dt) {
+        let ahead = me.at + vec2(this.reach, 0);
+        debug.line(me.at, ahead, color: 0x40ff40);
+        debug.circle(ahead, 4);
+        if input.pressed(interact) { debug.text(me.at, this.reach, time: 2s); }
+    }
+}
+```
+
+- **There is** `line(from, to)`, `arrow(from, to)`, `circle(at, radius)`,
+  `box(at, size)` and `text(at, value)`.
+- **`color`** is white when nothing is said, and **`time`** says how long it stays.
+  Without it that is one tick, so what is drawn in each tick moves along.
+- **A published game has none of it.** The whole line is left out with all it works
+  out, so it costs nothing there. That is why it has to be a statement of its own,
+  and why the checker says so when something in it changes the game (W004).
+
+## Sounds
+
+An `AudioSource2D` or `AudioSource3D` is a sound that belongs to an entity.
+`me.jump_sound.play()` starts it from its beginning, `me.jump_sound.stop()` ends it,
+and with `autoplay: true` it starts with its scene.
+
+**`play_sound("assets/audio/coin.wav")`** plays a sound once and needs no entity, so
+the coin can be gone while it is still heard. What isn't needed is left out, and
+what is given has its name:
+
+```hor part=scripts/Coin.hor
+namespace Rules;
+
+behaviour Coin() {
+    var there: bool = true;
+
+    on fixed_tick(dt) {
+        if this.there && input.pressed(interact) {
+            this.there = false;
+            play_sound("assets/audio/coin.wav", at: me.at, volume: 0.8, pitch: 1.2, bus: effects);
+            destroy(me);
+        }
+    }
+}
+```
+
+- **`at`** is where it is heard from. Without it the sound is the same everywhere.
+- **`volume`** and **`pitch`** are 1 when nothing else is said.
+- **`bus`** is `music`, `effects` or `interface`, whose volume the player sets.
+  Without it it is `effects`.
+
+A file is named by its path in the project, as in a scene. The folder of the script
+doesn't matter, and no other folder is tried. One that isn't there is an error
+before the game runs (T019).
+
+A published game has the files that are named somewhere. One whose path a script puts
+together, as in `$"assets/audio/step{n}.wav"`, would be missing, and the checker
+warns of it (W005). Write the paths out, or list the files under
+[`keep`](build.md#the-project-file):
+
+```hor
+func step(n: int): text => match n {
+    0 => "assets/audio/step_left.wav",
+    _ => "assets/audio/step_right.wav",
+};
 ```
 
 ## What a game keeps

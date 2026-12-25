@@ -193,6 +193,25 @@ fn lists_and_texts_have_the_usual_functions() {
 }
 
 #[test]
+fn numbers_and_texts_can_be_lined_up() {
+    main_prints(
+        r#"println(core.text.fixed(2.5, 2));
+        println(core.text.fixed(3, 1));
+        println(core.text.fixed(2.675, 2));
+        println(core.text.fixed(-2.675, 2));
+        println(core.text.fixed(0.5, 0));
+        println(core.text.fixed(-0.001, 2));
+        println(core.text.fixed(1234.5678, 0));
+        println(core.text.pad_end("axe", 5) + "|");
+        println(core.text.pad_start("7", 3, "0"));
+        println(core.text.pad_start("größe", 6, "."));
+        println(core.text.pad_end("longer", 3));
+        println(try core.text.pad_end("a", 3, "--") else "no");"#,
+        "2.50\n3.0\n2.68\n-2.68\n1\n0.00\n1235\naxe  |\n007\n.größe\nlonger\nno\n",
+    );
+}
+
+#[test]
 fn chance_stays_in_its_bounds_and_can_be_repeated() {
     main_prints(
         "var seen = [0, 0, 0, 0, 0, 0, 0];

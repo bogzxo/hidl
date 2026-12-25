@@ -190,6 +190,33 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
         "The project has no file 'coin.png'. Did you mean 'coins.png'?",
     );
     game.put("coin.png", "");
+
+    // Hex writes such a sheet for the clips of a picture.
+    let prefab = |asset: &str| {
+        let sprite = format!("Sprite2D sprite {{ asset: \"{asset}\" }}");
+        let text = format!("prefab 2d\nentity Coin {{\n    {sprite},\n    Coin coin {{}},\n}}\n");
+        game.put("prefabs/coin.prefab.hor", &text);
+    };
+    prefab("coin.sheet.hor");
+    game.refuses(&["check"], "The project has no file 'coin.sheet.hor'");
+    game.put(
+        "coin.sheet.hor",
+        "let sheet = { images: { coin: { file: \"coin.png\", cell: (8, 8) } } };\n",
+    );
+    let (well, said) = hidl(&game.0, &["check"]);
+    assert!(well, "{said}");
+    prefab("coin.png");
+
+    let room = |asset: &str| {
+        let map = format!("Tilemap2D map {{ asset: \"{asset}\" }}");
+        game.put("prefabs/room.prefab.hor", &format!("prefab 2d\nentity Room {{\n    {map},\n}}\n"));
+    };
+    room("tiles/cave.tiles.hor");
+    game.refuses(&["check"], "The project has no file 'tiles/cave.tiles.hor'");
+    game.put("tiles/cave.tiles.hor", "tiles {\n    size: (8, 8),\n}\n");
+    let (well, said) = hidl(&game.0, &["check"]);
+    assert!(well, "{said}");
+
     game.put(
         "hud.layout.hor",
         "layout\nstack hud {\n    image coin { file: \"cion.png\" },\n}\n",
@@ -248,7 +275,7 @@ fn what_the_engine_would_never_call_is_reported() {
         ("func fixed_tick(dt) { }", "Write 'on' in place of 'func'"),
         (
             "func on_hit(hit) { println(hit.amount); }",
-            "'hit' (Hit2D) has no member 'amount'",
+            "'hit' (Strike2D) has no member 'amount'",
         ),
         ("func go() { destroy(); }", "`destroy(me)`"),
         (

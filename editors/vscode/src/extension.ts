@@ -8,38 +8,42 @@ import {
 
 let client: LanguageClient | undefined;
 
-class HidlDebugAdapterDescriptorFactory
-  implements vscode.DebugAdapterDescriptorFactory
+const hidl = () =>
+  vscode.workspace.getConfiguration("hidl").get<string>("serverPath", "hidl");
+
+/** `hidl debug` finds out itself whether it gets a script, a project or a game. */
+class Debugger
+  implements vscode.DebugAdapterDescriptorFactory, vscode.DebugConfigurationProvider
 {
+  /** F5 without a launch.json is about the file that is open. */
+  resolveDebugConfiguration(
+    folder: vscode.WorkspaceFolder | undefined,
+    config: vscode.DebugConfiguration
+  ): vscode.DebugConfiguration {
+    const document = vscode.window.activeTextEditor?.document;
+    const open = document?.languageId === "hidl" ? document.uri.fsPath : undefined;
+    return {
+      ...config,
+      type: "hidl",
+      request: "launch",
+      name: config.name || "HIDL",
+      program: config.program ?? open ?? folder?.uri.fsPath,
+    };
+  }
+
   createDebugAdapterDescriptor(
     session: vscode.DebugSession
   ): vscode.ProviderResult<vscode.DebugAdapterDescriptor> {
-    const config = vscode.workspace.getConfiguration("hidl");
-    const command = config.get<string>("serverPath", "hidl");
-
-    if (session.configuration.request === "attach" && session.configuration.address) {
-      const [host, portStr] = String(session.configuration.address).split(":");
-      const port = Number(portStr ?? 4711);
-      return new vscode.DebugAdapterServer(port, host || "127.0.0.1");
-    }
-
-    const args = ["debug", "--dap"];
-    if (session.configuration.program) {
-      args.push(String(session.configuration.program));
-    }
-    if (session.configuration.enableTimeTravel) {
-      args.push("--time-travel");
-    }
-    return new vscode.DebugAdapterExecutable(command, args);
+    const program = session.configuration.program;
+    const args = program ? ["debug", String(program)] : ["debug"];
+    const cwd = session.workspaceFolder?.uri.fsPath;
+    return new vscode.DebugAdapterExecutable(hidl(), args, { cwd });
   }
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const config = vscode.workspace.getConfiguration("hidl");
-  const serverPath = config.get<string>("serverPath", "hidl");
-
   const serverOptions: ServerOptions = {
-    command: serverPath,
+    command: hidl(),
     args: ["lsp"],
     transport: TransportKind.stdio,
   };
@@ -58,17 +62,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     clientOptions
   );
 
+  const debug = new Debugger();
   context.subscriptions.push(
-    vscode.debug.registerDebugAdapterDescriptorFactory(
-      "hidl",
-      new HidlDebugAdapterDescriptorFactory()
-    )
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand("hidl.format", async () => {
-      await vscode.commands.executeCommand("editor.action.formatDocument");
-    })
+    vscode.debug.registerDebugAdapterDescriptorFactory("hidl", debug),
+    vscode.debug.registerDebugConfigurationProvider("hidl", debug)
   );
 
   await client.start();

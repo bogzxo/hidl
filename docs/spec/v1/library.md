@@ -36,7 +36,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `core.value.len(value: dynamic)` | int | How many letters a text has, items a list or fields an object. |
 | `core.value.typeof(value: dynamic)` | text | The name of the type a value has now, such as `"int"` or `"list"`. |
 
 ## format
@@ -49,7 +48,6 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `core.text.length(value: text)` | int | How many letters the text has. |
 | `core.text.trim(value: text)` | text | The text without the blanks at its start and end. |
 | `core.text.upper(value: text)` | text | The text in capital letters. |
 | `core.text.lower(value: text)` | text | The text in small letters. |
@@ -60,6 +58,9 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.index_of(value: text, needle: text)` | int | How many letters are before the other text, or -1 if it is not in there. |
 | `core.text.int(value: text)` | int | The whole number written in the text. `try core.text.int(typed) else 0` takes another one if there is none. |
 | `core.text.float(value: text)` | float | The number written in the text, with or without a point. |
+| `core.text.fixed(value: float, decimals: int)` | text | The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `"2.50"`. |
+| `core.text.pad_end(value: text, width: int, fill: text?)` | text | The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns. |
+| `core.text.pad_start(value: text, width: int, fill: text?)` | text | The text with `fill` in front of it until it has `width` letters. `core.text.pad_start("7", 3, "0")` is `"007"`. |
 | `core.text.split(value: text, separator: text)` | list | The parts of the text between the separators. |
 | `core.text.join(items: list, separator: text)` | text | One text from the texts of a list, with the separator between them. |
 
@@ -72,6 +73,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.list.reverse(value: list)` | list | A new list with the items from the last to the first. |
 | `core.list.index_of(value: list, item: dynamic)` | int | The place of an item in the list, or -1 if it is not in there. |
 | `core.list.sort(value: list)` | list | A new list with the smallest first. It holds numbers alone or texts alone. |
+| `core.list.sum(value: list)` | dynamic | The numbers of the list added together, an int if all of them are. |
 
 ## map
 
@@ -178,7 +180,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 
 | Call | Gives | What it does |
 | --- | --- | --- |
-| `csv.parse(source: text, options: map?)` | list | Parse CSV text into maps keyed by the header row, or into lists. |
+| `csv.parse(source: text, options: map?)` | list | Make a list of CSV text. With a type, `let sales: list<Sale> = csv.parse(text)`, each row becomes a struct, otherwise a map keyed by the header row or a list. |
 | `csv.stringify(rows: list, options: map?)` | text | Encode a list of maps or lists as CSV text. |
 
 ## compress
@@ -420,8 +422,8 @@ These need no module either. What these give for a `number` has the type that ad
 | `min(a: number, b: number)` | number | The smaller of two numbers. |
 | `max(a: number, b: number)` | number | The larger of two numbers. |
 | `clamp(x: number, lo: number, hi: number)` | number | The number, but no smaller than `lo` and no larger than `hi`. Limits the wrong way round are swapped. |
-| `lerp(a: number, b: number, t: number)` | number | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. |
-| `move_toward(current: number, target: number, delta: number)` | number | A step from `current` to `target` by at most `delta`, which stops exactly there. |
+| `lerp(a: number, b: number, t: number)` | number | The number between `a` and `b` at `t`, where 0 is `a` and 1 is `b`. A `t` outside of that goes on past them. `a` and `b` can be two vectors. |
+| `move_toward(current: number, target: number, delta: number)` | number | A step from `current` to `target` by at most `delta`, which stops exactly there. Two vectors move along the line between them. |
 | `floor(x: number)` | number | The next whole number down. |
 | `ceil(x: number)` | number | The next whole number up. |
 | `round(x: number)` | number | The nearest whole number. A half goes away from zero. |
@@ -438,7 +440,6 @@ These need no module either. What these give for a `number` has the type that ad
 | `vec3(x: float, y: float, z: float)` | vec3 | A vector of three numbers. |
 | `vec4(x: float, y: float, z: float, w: float)` | vec4 | A vector of four numbers. |
 | `ivec2(x: int, y: int)` | ivec2 | A vector of two whole numbers. |
-| `len(value)` | int | How many items a list has, or characters a text. |
 | `slerp(from: quat, to: quat, t: float)` | quat | The rotation between two at `t`, which turns at an even speed. |
 | `nlerp(from: quat, to: quat, t: float)` | quat | The rotation between two at `t`. It costs less than `slerp`, and its speed isn't quite even. |
 | `rotate_vec3(rotation: quat, v: vec3)` | vec3 | The vector turned by a rotation. The same as `rotation * v`. |

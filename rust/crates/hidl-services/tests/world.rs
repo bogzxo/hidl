@@ -181,33 +181,17 @@ fn unannotated_behaviour_marks_partial_fields_and_nodes() {
 #[test]
 fn namespaces_follow_workspace_files_and_project_values() {
     let mut app = project();
-    app.set_asset_file("assets/sprites/hero.png", true).unwrap();
     app.set_file(
         "project.hor",
         "project { layers: [\"game\"], tags: [\"enemy\"], actions: { jump: 1 } }",
     )
     .unwrap();
-    app.set_file(SCRIPT, "behaviour PlayerController for scenes.arena { on ready { let a = assets.sprites.hero; let b = prefabs.player; let c = scene.Hero.sprite; let d = layers.game; let e = tags.enemy; let f = actions.jump; } }").unwrap();
-    assert_eq!(
-        completes(&app, SCRIPT, "assets.sprites.")["hero"],
-        "Texture"
-    );
+    app.set_file(SCRIPT, "behaviour PlayerController for scenes.arena { on ready { let b = prefabs.player; let c = scene.Hero.sprite; let d = layers.game; let e = tags.enemy; let f = actions.jump; } }").unwrap();
     assert_eq!(completes(&app, SCRIPT, "prefabs.")["player"], "Prefab");
     assert_eq!(completes(&app, SCRIPT, "scene.Hero.")["sprite"], "Sprite2D");
     assert_eq!(completes(&app, SCRIPT, "layers.")["game"], "layers");
     assert_eq!(completes(&app, SCRIPT, "tags.")["enemy"], "tags");
     assert_eq!(completes(&app, SCRIPT, "actions.")["jump"], "actions");
-    assert_eq!(
-        app.goto(SCRIPT, pos(&app, SCRIPT, "sprites.hero", 10))
-            .unwrap()
-            .unwrap()
-            .path,
-        "assets/sprites/hero.png"
-    );
-
-    app.set_asset_file("assets/sprites/hero.png", false)
-        .unwrap();
-    assert!(!completes(&app, SCRIPT, "assets.sprites.").contains_key("hero"));
 }
 
 #[test]
@@ -384,4 +368,229 @@ fn a_quoted_name_is_renamed_with_its_quotes() {
     app.set_file(SCENE, scene).unwrap();
     let offered = completes(&app, SCENE, "prefabs.player {\n    ");
     assert!(offered.contains_key("\"Health Bar\""), "{offered:?}");
+}
+
+/// A project whose only behaviour does `body` when its scene begins.
+fn doing(body: &str) -> Analysis {
+    let mut app = project();
+    app.set_asset_file("assets/audio/coin.wav", true).unwrap();
+    app.set_asset_file("assets/sprites/coin.png", true).unwrap();
+    app.set_file(SCRIPT, format!("behaviour PlayerController for prefabs.player {{ on ready {{ {body} }} }}")).unwrap();
+    app
+}
+
+fn said(body: &str) -> Vec<String> {
+    let findings = doing(body).findings_3d(SCRIPT, false).unwrap();
+    findings.into_iter().map(|finding| finding.message.clone()).collect()
+}
+
+#[test]
+fn a_sound_is_looked_for_in_the_project() {
+    assert_eq!(said("play_sound(\"assets/audio/coin.wav\", at: me.at, bus: effects);"), [""; 0]);
+    assert_eq!(
+        said("play_sound(\"assets/audio/coins.wav\");"),
+        ["The project has no file 'assets/audio/coins.wav'. Did you mean 'assets/audio/coin.wav'?"]
+    );
+    let picture = said("play_sound(audio: \"assets/sprites/coin.png\");");
+    assert!(picture[0].starts_with("'assets/sprites/coin.png' is no sound."), "{picture:?}");
+    let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
+    assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
+}
+
+#[test]
+fn a_document_names_a_file_by_its_path() {
+    let mut app = project();
+    let coin = |asset: &str| format!("prefab 2d\nentity Coin {{ Sprite2D sprite {{ asset: {asset} }} }}\n");
+    app.set_asset_file("assets/sprites/coin.png", true).unwrap();
+    let mut said = |asset: &str| {
+        app.set_file("prefabs/coin.prefab.hor", coin(asset)).unwrap();
+        let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(said("\"assets/sprites/coin.png\""), [""; 0]);
+    let named = said("assets.sprites.coin");
+    assert!(named.len() == 1 && named[0].starts_with("'asset' is a file, and its path stands in quotes"), "{named:?}");
+    // The game looks nowhere else, so the check doesn't either.
+    assert_eq!(said("\"sprites/coin.png\"").len(), 1);
+}
+
+#[test]
+fn a_path_that_is_put_together_is_not_published() {
+    let warns = |head: &str, body: &str, keep: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], keep: [{keep}] }}");
+        app.set_file("project.hor", project).unwrap();
+        let script = format!("namespace A; {head} behaviour PlayerController for prefabs.player {{ on ready {{ {body} }} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let found = found.iter().filter(|d| d.code == "W005");
+        found.inspect(|d| assert_eq!(d.severity, hidl_services::analysis::Severity::Warning)).map(|d| d.message.clone()).collect::<Vec<_>>()
+    };
+    let step = "play_sound($\"assets/audio/step{2}.wav\");";
+    let said = warns("", step, "");
+    assert!(said.len() == 1 && said[0].contains("`keep: [\"assets/audio/**\"]`"), "{said:?}");
+    assert_eq!(warns("", step, "\"assets/audio/*.wav\"").len(), 0);
+    assert_eq!(warns("", step, "\"assets/sprites/**\"").len(), 1);
+    for (head, body) in [
+        ("", "let n = 2; let path = $\"assets/audio/{n}.wav\"; play_sound(path);"),
+        ("func path(n: int): text => $\"assets/audio/{n}.wav\";", "play_sound(path(1));"),
+        ("func path(n: int): text { if n > 1 { return $\"assets/audio/{n}.wav\"; } return \"assets/audio/coin.wav\"; }", "play_sound(path(1));"),
+        ("", "play_sound(core.text.replace(\"assets/audio/a.wav\", \"a\", \"b\"));"),
+        ("", "let n = 2; me.sprite.asset = $\"assets/sprites/{n}.png\";"),
+    ] {
+        assert_eq!(warns(head, body, "").len(), 1, "{head} {body}");
+    }
+    for (head, body) in [
+        ("", "play_sound(\"assets/audio/coin.wav\");"),
+        ("const COIN: text = \"assets/audio/coin.wav\";", "play_sound(COIN);"),
+        ("func path(n: int): text => match n { 1 => \"assets/audio/coin.wav\", _ => \"assets/audio/coin.wav\" };", "play_sound(path(1));"),
+        ("", "let sounds = { step1: \"assets/audio/coin.wav\" }; play_sound(sounds[$\"step{1}\"]);"),
+        ("", "let label = $\"{1} coins\";"),
+        // What an `if` asks for is no path.
+        ("func file(n: text): text { if core.text.contains(n, \"a\") { return \"assets/audio/coin.wav\"; } return \"assets/audio/coin.wav\"; }", "play_sound(file(\"a\"));"),
+    ] {
+        assert_eq!(warns(head, body, "").len(), 0, "{head} {body}");
+    }
+}
+
+#[test]
+fn a_script_takes_a_prefab_as_a_parameter() {
+    let says = |head: &str, takes: &str, body: &str, keep: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], keep: [{keep}] }}");
+        app.set_file("project.hor", project).unwrap();
+        app.set_file("Loot.hor", "namespace A; component Loot { @asset(\"prefab\") drop: text = \"\", label: text = \"\" }").unwrap();
+        let script = format!("namespace A; {head} behaviour PlayerController({takes}) for prefabs.player {{ on ready {{ {body} }} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        found.iter().map(|d| (d.code.to_string(), d.message.clone())).collect::<Vec<_>>()
+    };
+    for (takes, body) in [
+        ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.at);"),
+        ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.at);"),
+        ("loot: Loot = Loot()", "spawn(this.loot.drop, at: me.at);"),
+    ] {
+        assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
+    }
+    for (head, takes, body, code, why) in [
+        ("", "", "spawn(\"prefabs/coin.prefab.hor\", at: me.at);", "T010", "Write `spawn(prefabs.coin, …)`"),
+        ("", "@asset(\"sound\") what: text = \"\"", "spawn(this.what, at: me.at);", "T010", "'what' is a sound"),
+        ("const COIN: text = \"assets/coin.png\";", "", "spawn(COIN, at: me.at);", "T010", "is no prefab"),
+        ("", "what: text = \"\"", "spawn(this.what, at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
+        ("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "W005", "`@asset(\"prefab\") what: text`"),
+    ] {
+        let found = says(head, takes, body, "");
+        assert!(matches!(&found[..], [(is, said)] if is == code && said.contains(why)), "{takes} {body} {found:?}");
+    }
+    let kept = says("", "n: int = 1", "spawn($\"prefabs/{this.n}.prefab.hor\", at: me.at);", "\"prefabs/**\"");
+    assert_eq!(kept, []);
+}
+
+#[test]
+fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
+    assert_eq!(said("debug.line(me.at, me.at + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.at, 12);"), [""; 0]);
+    let used = said("let a = debug.circle(me.at, 4);");
+    assert!(used[0].starts_with("`debug.circle(…)` gives nothing and has to be a statement of its own"), "{used:?}");
+    let time = said("debug.circle(me.at, 4, time: 2);");
+    assert!(time[0].contains("Write `2s`"), "{time:?}");
+}
+
+#[test]
+fn a_player_changes_the_keys() {
+    let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
+                 let all = input.buttons_of(jump); input.reset(jump);";
+    assert_eq!(said(right), [""; 0]);
+    let way = said("input.rebind(jump, \"K\", way: left);");
+    assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
+}
+
+#[test]
+fn a_hint_for_the_inspector_asks_for_the_other_values() {
+    let found = |parameters: &str| -> Vec<String> {
+        let mut app = project();
+        app.set_file("Kind.hor", "enum Kind { near, ranged }").unwrap();
+        app.set_file(SCRIPT, format!("behaviour PlayerController({parameters}) for prefabs.player {{}}")).unwrap();
+        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
+    };
+    let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
+                 @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";
+    assert_eq!(found(right), [""; 0]);
+    for (wrong, says) in [
+        ("@group(Jump) a: int = 1", "takes the name of the group as a text"),
+        ("@group(\"\") a: int = 1", "takes the name of the group as a text"),
+        ("@when(jump) a: int = 1, jumps: bool = true", "There is no value 'jump' here. Did you mean 'jumps'?"),
+        ("@when(a) a: bool = true", "'a' would be hidden by its own value"),
+        ("@when(n) a: int = 1, n: int = 1", "Compare it, as in `@when(n == …)`"),
+        ("@when(n == \"b\") a: int = 1, n: int = 1", "'n' is int, and \"b\" is no value of it"),
+        ("@when(kind == far) a: int = 1, kind: Kind = near", "'kind' is Kind, which has near, ranged."),
+        ("@when(n > 2) a: int = 1, n: int = 1", "It compares them with `==` and `!=`"),
+    ] {
+        let found = found(wrong);
+        assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+}
+
+#[test]
+fn a_tween_moves_a_field_to_a_value_of_its_type() {
+    let right = "tween(me.at, to: me.at + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";
+    assert_eq!(said(right), [""; 0]);
+    for (wrong, says) in [
+        ("tween(me.at, to: 5, time: 1s);", "'to' is vec2 as 'at' is"),
+        ("tween(me.sprite.tint, to: \"red\", time: 1s);", "'to' is a color, such as `0xff4040`"),
+        ("tween(me.name, to: \"b\", time: 1s);", "'name' holds nothing that has values in between"),
+        ("tween(me.id, to: 5, time: 1s);", "'id' can only be read"),
+        ("tween(me.at, to: me.at, time: 3);", "Write `3s`"),
+        ("tween(me.at, to: me.at, time: 1s, ease: out_bak);", "There is no 'out_bak' here"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(says), "{wrong} {found:?}");
+    }
+    let curves = completes(&doing("tween(me.at, to: me.at, time: 1s, ease: );"), SCRIPT, "ease: ");
+    assert!(curves.contains_key("in_out_back"), "{curves:?}");
+}
+
+#[test]
+fn a_line_that_is_left_out_changes_no_game() {
+    let hints = |script: &str| -> Vec<String> {
+        let mut app = project();
+        app.set_file(SCRIPT, format!("{script} behaviour PlayerController for prefabs.player {{ var n: int = 0; on ready {{ debug.text(me.at, next()); }} }}")).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let found = found.iter().filter(|d| d.code == "W004");
+        found.map(|d| { assert_eq!(d.severity, hidl_services::analysis::Severity::Hint); d.message.clone() }).collect()
+    };
+    assert_eq!(hints("func next(): int => 4;"), [""; 0]);
+    assert_eq!(hints("func next(): int { var a = 1; a += 1; return a; }"), [""; 0]);
+    let changing = hints("var n = 0; func more() { n += 1; } func next(): int { more(); return n; }");
+    assert!(changing[0].contains("`next(…)` with it, which changes the game"), "{changing:?}");
+}
+
+#[test]
+fn a_text_that_names_a_file_offers_those_of_its_kind() {
+    let files = |body: &str, fragment: &str| -> Vec<String> { completes(&doing(body), SCRIPT, fragment).into_keys().collect() };
+    assert_eq!(files("play_sound(\"\");", "play_sound(\""), ["assets/audio/coin.wav"]);
+    assert_eq!(files("play_sound(\"assets/audio/co", "audio/co"), ["assets/audio/coin.wav"]);
+    assert_eq!(files("me.sprite.asset = \"\";", "asset = \""), ["assets/sprites/coin.png"]);
+}
+
+#[test]
+fn a_script_in_2d_asks_the_physics() {
+    let ray = "let hit = physics2d.raycast(me.at, vec2(1, 0), 50); if hit != null { let there = hit.point; }";
+    assert_eq!(said(ray), [""; 0]);
+    let app = doing(ray);
+    assert_eq!(completes(&app, SCRIPT, "hit.")["entity"], "Entity");
+    assert_eq!(
+        completes(&app, SCRIPT, "physics2d.")["overlap"],
+        "(at: vec2, radius: float, layer?: layer): list<Entity>"
+    );
+    let wrong = said("let hit = physics2d.raycast(me.at, vec2(1, 0), 50); let who = hit.other;");
+    assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
+}
+
+#[test]
+fn a_time_is_no_number() {
+    assert_eq!(said("input.rumble(0.5, time: 200ms); input.rumble(1, 0.2s);"), [""; 0]);
+    assert_eq!(
+        said("input.rumble(0.5, 0.2);"),
+        ["'time' is a time, such as `300ms`. Write `0.2s`, or `300ms` for a part of a second."]
+    );
 }

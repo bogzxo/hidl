@@ -8,6 +8,27 @@ use std::collections::{BTreeMap, BTreeSet};
 /// All functions without `core.`, one in each line, with what they take and give.
 pub const FUNCTIONS: &str = include_str!("library.txt");
 
+/// The functions without a module that calculate with any numbers, and how many.
+pub(crate) const MATH: [(&str, usize); 17] = [
+    ("abs", 1),
+    ("sin", 1),
+    ("cos", 1),
+    ("tan", 1),
+    ("asin", 1),
+    ("acos", 1),
+    ("atan", 1),
+    ("sqrt", 1),
+    ("floor", 1),
+    ("ceil", 1),
+    ("round", 1),
+    ("min", 2),
+    ("max", 2),
+    ("atan2", 2),
+    ("clamp", 3),
+    ("lerp", 3),
+    ("move_toward", 3),
+];
+
 fn names() -> impl Iterator<Item = &'static str> {
     FUNCTIONS.lines().filter_map(|line| Some(line.split_once('(')?.0))
 }
@@ -224,7 +245,7 @@ mod tests {
     use super::*;
     use crate::{Profile, compile};
 
-    const ALL: [&str; 6] = ["list.sort", "math.pow", "print", "text.length", "text.lower", "text.upper"];
+    const ALL: [&str; 6] = ["list.sort", "math.pow", "print", "text.lower", "text.slice", "text.upper"];
 
     fn chosen(body: &str) -> Option<Vec<&'static str>> {
         let source = format!("func f(name: dynamic): dynamic {{ {body} }}");
@@ -238,10 +259,10 @@ mod tests {
         assert_eq!(chosen("1"), Some(vec![]));
         assert_eq!(chosen("core.text.upper(name)"), Some(vec!["text.upper"]));
         assert_eq!(chosen("print(name); core.text.lower(name)"), Some(vec!["print", "text.lower"]));
-        assert_eq!(chosen("core.value.typeof(core.text)"), Some(vec!["text.length", "text.lower", "text.upper"]));
+        assert_eq!(chosen("core.value.typeof(core.text)"), Some(vec!["text.lower", "text.slice", "text.upper"]));
         assert_eq!(chosen("core.value.typeof(core)"), None);
         // To look for one that isn't there fails as it does beside all the others.
         let typo = Reached { looked_up: ["text".into()].into(), used: ["text.uper".into()].into() };
-        assert_eq!(typo.choose(&ALL).into_iter().collect::<Vec<_>>(), ["text.length", "text.lower", "text.upper"]);
+        assert_eq!(typo.choose(&ALL).into_iter().collect::<Vec<_>>(), ["text.lower", "text.slice", "text.upper"]);
     }
 }

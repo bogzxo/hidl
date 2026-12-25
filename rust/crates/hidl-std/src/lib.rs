@@ -164,6 +164,7 @@ mod ws;
 
 #[cfg(feature = "system")]
 pub use http_server::{run_event_loop, run_event_loop_with};
+pub use io::{Reader, read_lines_with};
 pub use support::Limits;
 
 /// Root used to resolve `ffi.plugin(name)` and relative plugin paths.
@@ -176,6 +177,7 @@ pub fn set_project_root(root: Option<std::path::PathBuf>) {
 const CORE: &[&[Export]] = &[
     math::FUNCTIONS,
     collections::FUNCTIONS,
+    collections::PADS,
     color::FUNCTIONS,
     data::FUNCTIONS,
     io::FUNCTIONS,

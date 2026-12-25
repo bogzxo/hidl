@@ -32,8 +32,8 @@ selects a package. Omitting the input selects the current directory.
 See [project builds](build.md) for options and targets. `hidl build --emit-mir`
 prints the verified MIR.
 
-An executable project requires a qualified entry accepting one list of text
-and returning an int. An unknown reference is R001, a private entry is R002
+An executable project requires a qualified entry. It takes nothing or one
+list of text, and gives nothing or an int. An unknown reference is R001, a private entry is R002
 and a quoted entry or wrong signature is T007. The argument list contains
 only words after `--`. Portable process statuses are 0 through 255.
 
@@ -63,6 +63,9 @@ and review notes to standard error, and doesn't edit the input.
 Paths in messages begin at the current folder, so a terminal can open them.
 `src/terminal.rs` has the help, one line for each command, and the options of
 each behind `hidl COMMAND --help`.
+
+With `HIDL_PHASES=1` in the environment every command says how long each step
+of compiling took, on standard error.
 
 Run `cargo test -p hidl-cli`.
 The tests compare the fragments above with the executed fixtures.

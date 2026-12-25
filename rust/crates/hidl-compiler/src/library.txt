@@ -133,10 +133,11 @@ list.index_of(list, dynamic) int
 list.reverse(list) list
 list.slice(list, int, int) list
 list.sort(list) list
+list.sum(list) dynamic
 log.error(dynamic) unit
 log.info(dynamic) unit
 log.warn(dynamic) unit
-map.keys(map) list
+map.keys(map) list<text>
 map.values(map) list
 map.with(map, text, dynamic) map
 map.without(map, text) map
@@ -196,6 +197,7 @@ random.int(int, int) int
 random.pick(list) dynamic
 random.seed(int) unit
 random.unit(int, int) float
+read_line() text?
 regex.captures(text, text) dynamic
 regex.captures_all(text, text) list
 regex.escape(text) text
@@ -206,15 +208,17 @@ regex.replace(text, text, text) text
 regex.replace_all(text, text, text) text
 regex.split(text, text) list<text>
 text.ends_with(text, text) bool
+text.fixed(float, int) text
 text.float(text) float
 text.index_of(text, text) int
 text.int(text) int
 text.join(list, text) text
-text.length(text) int
 text.lower(text) text
+text.pad_end(text, int, text?, ..) text
+text.pad_start(text, int, text?, ..) text
 text.replace(text, text, text) text
 text.slice(text, int, int) text
-text.split(text, text) list
+text.split(text, text) list<text>
 text.starts_with(text, text) bool
 text.trim(text) text
 text.upper(text) text
@@ -248,7 +252,6 @@ ui.style(dynamic, dynamic) dynamic
 ui.textbox(dynamic) dynamic
 ui.theme(dynamic) dynamic
 ui.window(dynamic) dynamic
-value.len(dynamic) int
 value.typeof(dynamic) text
 ws.close(WebSocket) unit
 ws.connect(text, map?, ..) WebSocket

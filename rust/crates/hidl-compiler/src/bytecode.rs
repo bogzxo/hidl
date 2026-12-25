@@ -4,6 +4,7 @@ use crate::{
     mir::{self, Block, FnId, Function, Op, Term, TrapKind, Type, Value},
     resolve,
 };
+use crate::phases::timed;
 use std::collections::BTreeMap;
 use std::{cmp::Reverse, collections::BinaryHeap};
 mod reload;
@@ -515,7 +516,7 @@ fn compile_inner(
         }
         diagnostics.extend(errors);
     }
-    let shapes = crate::shapes::analyze(res);
+    let shapes = timed("shapes", || crate::shapes::analyze(res));
     let res_has_errors = res.errors.iter().any(|d| d.severity.is_error());
     if !res_has_errors && shapes.errors.iter().any(|d| d.severity.is_error()) {
         return Err(CompileError::Shape(shapes.errors));
@@ -527,21 +528,25 @@ fn compile_inner(
             .filter(|d| !d.severity.is_error())
             .cloned(),
     );
-    let iso_errors = crate::isolation::check(res);
+    let iso_errors = timed("isolation", || crate::isolation::check(res));
     if iso_errors.iter().any(|d| d.severity.is_error()) {
         return Err(CompileError::Type(iso_errors));
     }
     diagnostics.extend(iso_errors);
     let mode = effective_typing_mode(res, typing_override);
-    let type_reports = crate::types::check_with_mode(res, mode, &[]);
+    let type_reports = timed("typing", || crate::types::check_with_mode(res, mode, &[]));
     diagnostics.extend(type_reports.into_iter().map(|r| r.diagnostic));
     let (mut module, mut symbols, names) =
-        mir::lower_symbols(res, &shapes, &[], mode, debug, before.is_some(), world).map_err(|e| {
+        timed("lower", || mir::lower_symbols(res, &shapes, &[], mode, debug, before.is_some(), world)).map_err(|e| {
             match crate::types::classify(res, e, &[]) {
                 crate::types::CheckError::Lower(e) => CompileError::Lower(e),
-                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(errors),
+                crate::types::CheckError::Diagnostics(errors) => CompileError::Type(crate::types::with_unfit(res, errors)),
             }
         })?;
+    let unfit = timed("fits", || crate::fits::check(res));
+    if !unfit.is_empty() {
+        return Err(CompileError::Type(unfit));
+    }
     if let Some(names) = &mut symbols {
         for (id, f) in module.functions.iter() {
             let mut pc = 0;
@@ -560,8 +565,12 @@ fn compile_inner(
     let renewals = before.map_or(vec![], |(before, forgotten)| {
         reload::renewals(before, forgotten, &mut module, &names)
     });
-    let mut program = emit_checked(module, profile, shapes.shapes, symbols)?;
-    diagnostics.extend(crate::perf::analyze(res, program.mir(), mode));
+    // Lowering has looked at its module already, and a reload adds to it.
+    if before.is_some() {
+        mir::verify(&module).map_err(CompileError::Verify)?;
+    }
+    let mut program = timed("emit", || emit_verified(module, profile, shapes.shapes, symbols))?;
+    diagnostics.extend(timed("lints", || crate::perf::analyze(res, program.mir(), mode)));
     let diagnostics = crate::perf::apply_lint_controls(res, diagnostics);
     if diagnostics.iter().any(|d| d.severity.is_error()) {
         return Err(CompileError::Type(diagnostics));
@@ -570,7 +579,7 @@ fn compile_inner(
     program.gameplay = gameplay;
     program.typing = mode;
     if profile != Profile::Release {
-        program.links = reload::Links::new(&program, res, names, renewals);
+        program.links = timed("links", || reload::Links::new(&program, res, names, renewals));
     }
     Ok(program)
 }
@@ -605,15 +614,16 @@ fn emit_parsed(
     if !optimize {
         return emit_table(module, profile, shapes, None);
     }
-    emit_checked(module, profile, shapes, None)
+    mir::verify(&module).map_err(CompileError::Verify)?;
+    emit_verified(module, profile, shapes, None)
 }
-fn emit_checked(
+/// Optimises and translates a module that [`mir::verify`] has nothing against.
+fn emit_verified(
     mut module: mir::Module,
     profile: Profile,
     shapes: Vec<crate::shapes::Shape>,
     symbols: Option<Symbols>,
 ) -> Result<Program, CompileError> {
-    mir::verify(&module).map_err(CompileError::Verify)?;
     if symbols.is_none() {
         let _reports = mir::opt::optimize_with_shapes(&mut module, profile, &shapes);
     }
@@ -626,7 +636,7 @@ fn emit_table(
     shapes: Vec<crate::shapes::Shape>,
     symbols: Option<Symbols>,
 ) -> Result<Program, CompileError> {
-    mir::verify(&module).map_err(CompileError::Verify)?;
+    timed("verify", || mir::verify(&module)).map_err(CompileError::Verify)?;
     if !shapes
         .iter()
         .map(crate::shapes::Shape::identity)
@@ -639,10 +649,19 @@ fn emit_table(
             message: "struct identity does not match source",
         }));
     }
-    let mut table: Vec<Entry> = Vec::with_capacity(module.functions.len());
+    let functions = module.functions.values().as_slice();
     let mut member_sites = 0;
-    for (_, f) in module.functions.iter() {
-        let mut entry = lower(f, &mut member_sites, symbols.is_some())?;
+    // Where the members that each function reads begin to be counted.
+    let mut starts = Vec::with_capacity(functions.len());
+    for f in functions {
+        starts.push(member_sites);
+        member_sites = sites_after(f, member_sites).ok_or(CompileError::TooLarge)?;
+    }
+    let debug = symbols.is_some();
+    let entries = timed("translate", || crate::many::of_each(functions, |at, f| lower(f, starts[at], debug)));
+    let mut table: Vec<Entry> = Vec::with_capacity(functions.len());
+    for (f, entry) in functions.iter().zip(entries) {
+        let mut entry = entry?;
         entry.path = module.files[f.source].path.clone();
         if let Some(parent) = f.parent {
             entry.name = format!(
@@ -674,7 +693,17 @@ fn emit_table(
     })
 }
 
-fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, CompileError> {
+/// The number behind the last member that `f` reads, if its first one is `start`. [`lower`] gives them in this order.
+fn sites_after(f: &Function, start: u32) -> Option<u32> {
+    let insts = f.blocks.values().flat_map(|data| &data.insts);
+    insts.map(|&id| &f.insts[id].op).try_fold(start, |next, op| match op {
+        Op::Member(_) => next.checked_add(1),
+        Op::GetFieldDyn { ic, .. } => Some(next.max(ic.checked_add(1)?)),
+        _ => Some(next),
+    })
+}
+
+fn lower(f: &Function, mut member_sites: u32, debug: bool) -> Result<Entry, CompileError> {
     let count = f
         .insts
         .len()
@@ -784,13 +813,13 @@ fn lower(f: &Function, member_sites: &mut u32, debug: bool) -> Result<Entry, Com
                 Op::Function(id) => Code::Function(dst, *id),
                 Op::Load(g) => Code::Global(dst, *g),
                 Op::Member(name) => {
-                    let index = *member_sites;
-                    *member_sites = index.checked_add(1).ok_or(CompileError::TooLarge)?;
+                    let index = member_sites;
+                    member_sites = index.checked_add(1).ok_or(CompileError::TooLarge)?;
                     Code::Member(dst, arg(0), name.clone(), index)
                 }
                 Op::GetFieldDyn { name, ic } => {
                     let needed = ic.checked_add(1).ok_or(CompileError::TooLarge)?;
-                    *member_sites = (*member_sites).max(needed);
+                    member_sites = member_sites.max(needed);
                     Code::Member(dst, arg(0), name.clone(), *ic)
                 }
                 Op::Binary(op)

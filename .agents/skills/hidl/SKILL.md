@@ -110,6 +110,8 @@ Ann 30 Bob 25 false
   name of a class doesn't change either: `var at: vec2 = from;` keeps it in a field that does.
 - The case of an enum stands alone where its type is known, `shop.mood = angry`, `if mood == angry`. Elsewhere, as in
   `println(Mood.angry)`, the enum stands in front.
+- An arm takes several cases, `calm, wary => 1,`, and a condition, `_ when n > 9 => 2,`. A loop has the place in front,
+  `for i, item in items`, and takes pairs apart, `for (name, count) in pairs`.
 - `null` is only allowed where the type has a `?`. After `if x != null` it can be used. `?.` and `??` deal with it.
 - `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library. Every other way needs
   an `as`, `x as int`, `math.pow(x, 2) as f32`. A condition is a `bool`, `if count > 0`.
@@ -118,11 +120,18 @@ Ann 30 Bob 25 false
 - An angle has its unit, `90deg`, and so has a time, `250ms`, `2s`, `30fr`. `atan2(y, x)` gives an angle. `n * 1deg`
   makes one of a number, and `angle / 1deg` a number of one.
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
+- A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.at.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
-  list itself has `push`, `pop`, `length`, `filter`, `map`, `xs[1..3]` and `xs[^1]`, and a text has `length`.
+  list itself has `push`, `pop`, `length`, `xs[1..3]`, `xs[^1]`, and with a function `filter`, `map`, `find` (or `null`),
+  `any`, `all` and `sort_by(item => item.price)`. A text has `length`.
+- `core.text.fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
 - Members of a class are private above `public:`. `static func make(): Hero` belongs to the class, `Hero.make()`.
+- `read_line()` waits for a line somebody types into the terminal and gives it as a `text?`, `null` at the end. Print the
+  question before it, `print("Name? "); let name = read_line() ?? "";`. A game has no terminal, it uses `input`.
+- `lerp(from, to, 0.5)` and `move_toward(at, target, step)` take numbers or two vectors.
 - `try core.text.int(typed) else 0` takes another value if something fails. While you look for a mistake, leave it out.
 - Data becomes a struct where it is read, `let save: Save = json.parse(text)`, and `json.stringify(save)` writes it.
+  `let sales: list<Sale> = csv.parse(text)` does the same with a table.
 - `thread func far(n: int): int` runs on another core, `await far(3)`. `par map(items, item => …)` does so for each item.
 - A form of another language gets P007, and the message has the right one:
 
@@ -371,14 +380,25 @@ nothing is wrong
   `Sky sky { every: 500ms }`, or for a prefab `entity One: prefabs.star { star.speed: 80 }`.
 - `scene.Basket` is an entity by its name, `.basket` a component of it by its name, `nodes.Hand` an entity below
   `me`, `world.query(star)` all with that tag. These names have no quotes.
-- What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` is for what is only seen.
+- What moves belongs in `on fixed_tick(dt)`, sixty times a second. `on tick(dt)` comes as often, after the physics, and is for what follows it, such as a camera.
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
 - `spawn` gives nothing back, and `destroy(me)` ends an entity. Both happen at the end of the tick.
+- `spawn` takes `prefabs.star`, not a path. A scene chooses the prefab through a parameter such as
+  `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.at)`.
+- `tween(me.at, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
+  until it is there. `play_sound("assets/audio/coin.wav", at: me.at)` plays a sound once. An `Animator2D` has
+  `play("run")`, a `ParticleEmitter2D` `burst(20)`, and a `Camera2D` has `shake(6, time: 200ms)` and
+  follows the entity whose name is in its `follow`.
+- `physics2d.raycast(me.at, vec2(1, 0), 80)` asks what lies ahead and gives a `Hit2D?`, `physics2d.overlap(me.at, 20)`
+  all entities near by. In 3D it is `physics3d`. `debug.line(me.at, goal)` and `debug.text(me.at, value)` draw over a 2D
+  game while you work on it, and a published one leaves them out.
 - The engine has actions with their keys and buttons of a gamepad: `move_x`, `move_y`, `jump`, `fire`, `interact`,
   `run`, `quit` and more. Your own stand in `project.hor`, `actions: { open_map: [M, Pad.Y] }`.
 - `func on_hit(hit)` is called when a `Hitbox2D` meets a `Hurtbox2D`, and in 3D `func on_contact(contact)` when a
-  `Collider3D` touches something. `sensor: true` lets things through and still tells.
+  `Collider3D` touches something. `sensor: true` lets things through and still tells. A contact has `entity`, the other
+  one, `began`, which is false when it lets go, `point` and `normal`:
+  `if contact.began && contact.entity.tag == player { … }`. A hit has `damage`, `knockback` and `source`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs
@@ -391,6 +411,7 @@ nothing is wrong
   its unit too, `fov: 60deg`. For one angle in 3D set `me.transform.orientation =
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A
   `CharacterBody3D` falls only as fast as the script says.
+- `@group("Jump")` in front of a parameter begins a group in Hex, and `@when(jumps)` shows one only while `jumps` is true.
 - **Publish…** in Hex makes the finished game.
 
 ## Fast

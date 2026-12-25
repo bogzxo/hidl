@@ -13,6 +13,7 @@ mod stops;
 mod tasks;
 mod watch;
 mod wire;
+mod worked_out;
 use hidl_compiler::{
     Slot,
     bytecode::Program,

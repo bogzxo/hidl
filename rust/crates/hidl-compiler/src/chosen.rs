@@ -1,7 +1,8 @@
 //! `@if(…)`: leaves a declaration or a statement out of the program, by the machine it is made for, by whether it
 //! is made to look for mistakes, and by the options of its project. No byte moves: what is left out becomes blank.
+//! What a script draws for its author is left out by [`drawings`](crate::gameplay::drawings).
 use crate::build::{OS, PROCESSORS, Target};
-use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, ParseOptions, Span, parse};
+use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span};
 
 /// The value of an option or of a part of a condition.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +59,9 @@ pub fn choose(source: &str, target: &Target) -> std::result::Result<Option<Strin
     if !source.contains('@') {
         return Ok(None);
     }
-    let parsed = parse(source, ParseOptions::default());
+    let Some(parsed) = crate::parsed::one(source) else {
+        return Ok(None);
+    };
     if !parsed.errors.is_empty() {
         return Ok(None);
     }

@@ -207,18 +207,23 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
         "Writes to the output, without going to the next line.",
     ),
     (
+        "read_line",
+        "(): text?",
+        "Waits for a line somebody types into the terminal, as in `let name = read_line() ?? \"\";`.",
+    ),
+    (
         "wait",
-        "(time) -> Task",
+        "(time): Task",
         "Waits for frames or for a time when it is awaited, as in `await 10fr`.",
     ),
     (
         "all",
-        "(tasks) -> Task",
+        "(tasks): Task",
         "Done when all of the tasks are, as in `await all(a, b)`.",
     ),
     (
         "race",
-        "(tasks) -> Task",
+        "(tasks): Task",
         "Done when the first of the tasks is. The others are stopped.",
     ),
     (
@@ -260,7 +265,7 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     ),
     (
         "load",
-        "(name: text) -> dynamic",
+        "(name: text): dynamic",
         "What `save` kept under this name, or `null`, as in `let best: int = load(\"best\") ?? 0;`.",
     ),
 ];
@@ -282,11 +287,12 @@ const ROOTS: &[(&str, &str)] = &[
     ("scene", "The entities of the scene, by their names."),
     ("scenes", "The scenes of the project, for `change_scene`."),
     ("world", "Finds entities, as in `world.query(\"enemy\")`."),
-    ("assets", "The files of the project."),
     ("layers", "The layers of `project.hor`."),
     ("tags", "The tags of `project.hor`."),
     ("actions", "The actions of `project.hor`."),
     ("pipeline", "How the scene is rendered."),
+    ("debug", ""),
+    ("physics2d", ""),
     ("physics3d", ""),
     ("pipeline3d", ""),
 ];
@@ -306,7 +312,7 @@ const EVENTS: &[(&str, &str, &str)] = &[
     (
         "tick",
         "tick(dt) {\n\t$0\n}",
-        "Once for each picture that is drawn. `dt` are the seconds since the last one.",
+        "As often as `fixed_tick`, after the physics and the animations. For what follows them, such as a camera.",
     ),
     (
         "enable",
@@ -519,6 +525,7 @@ impl Spot<'_> {
 pub(in crate::analysis) struct Order {
     pub place: Place,
     in_behaviour: bool,
+    is_3d: bool,
     in_type: bool,
     /// In a class with something behind its `:`.
     builds_on: bool,
@@ -607,11 +614,14 @@ impl Order {
             out.push((base, 48));
         }
         let awaited = self.before.last().is_some_and(|word| word == "await");
-        let in_game = self.in_behaviour.then_some(IN_GAME).into_iter().flatten();
-        for (at, &(name, detail, doc)) in in_game.chain(FUNCTIONS).enumerate() {
+        let engine = if self.is_3d { &D3 } else { &D2 };
+        let of_engine = engine.functions.iter().map(|function| (function.name, function.signature(), function.doc));
+        let in_game = IN_GAME.iter().map(written).chain(of_engine);
+        let in_game = self.in_behaviour.then_some(in_game).into_iter().flatten();
+        for (at, (name, detail, doc)) in in_game.chain(FUNCTIONS.iter().map(written)).enumerate() {
             let mut candidate = Candidate::new(name);
             candidate.kind = CompletionKind::Function;
-            candidate.detail = Some(detail.to_owned());
+            candidate.detail = Some(detail);
             candidate.documentation = Some(doc.to_owned());
             let likely = match name {
                 "wait" | "all" | "race" if awaited => 80,
@@ -622,6 +632,26 @@ impl Order {
         }
         out
     }
+}
+
+/// The kinds of files that the text which begins at `string` can name: the sound that `play_sound` plays, or what is put
+/// into a field such as `me.sprite.asset`.
+fn files_wanted(ast: &Ast, string: usize) -> Option<&'static [&'static str]> {
+    let before = ast.tokens[..ast.tokens.partition_point(|token| token.span.start < string)].iter().rev();
+    let words = before.filter(|token| !token.kind.is_trivia()).map(|token| token.span.text(ast.source()).unwrap_or(""));
+    let [last, name, first] = <[&str; 3]>::try_from(words.take(3).collect::<Vec<_>>()).ok()?;
+    match (first, name, last) {
+        (_, "play_sound", "(") | ("(" | ",", "audio", ":") | (".", "audio", "=") => Some(&["audio"]),
+        (".", "asset", "=") => Some(&["sprites", "models", "maps"]),
+        (".", "font", "=") => Some(&["fonts"]),
+        (".", "layout", "=") => Some(&["layouts"]),
+        _ => None,
+    }
+}
+
+/// An entry of [`IN_GAME`] or [`FUNCTIONS`] as one of the engine's table.
+fn written(&(name, params, doc): &(&'static str, &'static str, &'static str)) -> (&'static str, String, &'static str) {
+    (name, params.to_owned(), doc)
 }
 
 impl Analysis {
@@ -637,6 +667,7 @@ impl Analysis {
         Some(Order {
             place: spot.place(),
             in_behaviour: blocks.contains(&Place::Behaviour),
+            is_3d: self.is_3d(),
             in_type: [Place::Behaviour, Place::Class, Place::Struct]
                 .iter()
                 .any(|place| blocks.contains(place)),
@@ -782,7 +813,10 @@ impl Analysis {
             && string.kind == TokenKind::String
             && string.span.start < byte
         {
-            return None;
+            let offers = self.files_of_script(path, files_wanted(ast, string.span.start)?);
+            let written = &text[string.span.start + 1..string.span.end];
+            let end = string.span.start + 1 + written.trim_end_matches('"').len();
+            return Some(Offers { start: string.span.start + 1, end: end.max(byte), offers });
         }
         if let Some(offers) = self.known_names(path, byte, start) {
             return whole(offers);
@@ -919,6 +953,7 @@ impl Analysis {
             let order = Order {
                 place: block,
                 in_behaviour: false,
+                is_3d: false,
                 in_type: false,
                 builds_on: false,
                 after_if: false,

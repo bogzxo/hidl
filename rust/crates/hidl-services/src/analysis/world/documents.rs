@@ -702,6 +702,22 @@ struct Desk<'a> {
     quoted: bool,
 }
 
+impl Analysis {
+    /// The files of these kinds, as a script writes their paths.
+    pub(super) fn files_of_script(&self, path: &str, kinds: &[&str]) -> Vec<Offer> {
+        let Ok(file) = self.source(path) else { return vec![] };
+        let desk = Desk {
+            analysis: self,
+            project: project_world(&self.db, self.workspace),
+            path,
+            ast: &queries::parse(&self.db, file).ast,
+            is_3d: self.is_3d(),
+            quoted: true,
+        };
+        kinds.iter().flat_map(|kind| desk.files(kind, "asset")).collect()
+    }
+}
+
 impl<'a> Desk<'a> {
     fn block(&self, place: &Spot<'a>) -> Block<'a> {
         let frame = place.frame();
@@ -764,8 +780,14 @@ impl<'a> Desk<'a> {
         let mut paths: Vec<_> = if ending.is_empty() {
             let known = analysis.workspace.assets(&analysis.db).iter();
             let known = known.chain(analysis.knowledge.assets.iter().map(|entry| &entry.path));
+            // A sheet names pictures and is used as one, but it is a text and lies with those.
+            let sheets = analysis.workspace.files(&analysis.db).keys();
+            let takes_sheets = !self.is_3d && kind == "sprites" && field == "asset";
+            let sheets = sheets
+                .filter(|path| takes_sheets && path.to_ascii_lowercase().ends_with(".sheet.hor"));
             known
-                .filter(|path| asset_kind(path).is_some_and(|(own, _)| own == kind))
+                .filter(|path| asset_kind(path).is_some_and(|own| own == kind))
+                .chain(sheets)
                 .collect()
         } else {
             let files = analysis.workspace.files(&analysis.db);

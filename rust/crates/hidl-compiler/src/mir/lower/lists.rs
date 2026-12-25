@@ -75,7 +75,10 @@ impl Body<'_, '_, '_> {
     }
 
     /// The integer index an index expression means. `^n` counts from the end.
-    fn index_of(&mut self, list: Value, id: NodeId) -> Result<Value> {
+    pub(super) fn index_of(&mut self, list: Value, id: NodeId) -> Result<Value> {
+        if let Some(&held) = self.held.get(&id) {
+            return Ok(held);
+        }
         let node = &self.file.ast.nodes[id];
         if node.kind != N::FromEnd {
             return self.expr(id, Some(Type::Int));
@@ -85,20 +88,31 @@ impl Body<'_, '_, '_> {
         self.binary("-", length, back, node.span)
     }
 
+    /// The same for a list or a map that only the running program knows. A map
+    /// has a key there.
+    pub(super) fn key_of(&mut self, all: Value, id: NodeId) -> Result<Value> {
+        let node = &self.file.ast.nodes[id];
+        if node.kind != N::FromEnd || self.held.contains_key(&id) {
+            return self.expr(id, Some(Type::Dynamic));
+        }
+        let back = self.expr(node.children[0], Some(Type::Int))?;
+        let length = Op::Member("length".into());
+        let length = self.emit(length, &[all], Type::Dynamic, node.span)?;
+        let length = self.coerce(length, Type::Int, node.span)?;
+        let at = self.binary("-", length, back, node.span)?;
+        self.coerce(at, Type::Dynamic, node.span)
+    }
+
     /// `xs[i] = v` and `xs[i] += v`. The index is evaluated once.
     pub(super) fn set_element(
         &mut self,
         list: Value,
         el: Element,
         index: NodeId,
-        assignment: NodeId,
+        rhs: NodeId,
+        op: &str,
+        s: Span,
     ) -> Result<()> {
-        let node = &self.file.ast.nodes[assignment];
-        let (rhs, s) = (node.children[1], node.span);
-        let op = node
-            .operator
-            .and_then(|op| op.text(self.file.source))
-            .ok_or("missing assignment operator")?;
         let index = self.index_of(list, index)?;
         let value = if op == "=" {
             self.element(rhs, el)?
@@ -142,7 +156,7 @@ impl Body<'_, '_, '_> {
         let arguments = call.map_or(0, |call| call.children.len() - 1);
         let site = call.map_or(n.span, |call| call.span);
         let value = match (name, call) {
-            ("len" | "length", _) if arguments == 0 => {
+            ("length", None) => {
                 self.emit(Op::ListLen, &[list], Type::Int, site)?
             }
             ("pop", Some(_)) if arguments == 0 => self.emit(Op::ListPop, &[list], el.ty(), site)?,
@@ -154,7 +168,7 @@ impl Body<'_, '_, '_> {
                 let item = self.element(argument.children[0], el)?;
                 self.emit(Op::ListPush, &[list, item], Type::Unit, site)?
             }
-            ("len" | "length" | "pop" | "push", Some(_)) => {
+            ("pop" | "push", Some(_)) => {
                 self.at(site);
                 return Err("wrong argument count");
             }
@@ -164,7 +178,7 @@ impl Body<'_, '_, '_> {
     }
 
     /// Run `body` for each index of `list`, which must not change meanwhile.
-    fn counted(
+    pub(super) fn counted(
         &mut self,
         list: Value,
         el: Element,
@@ -205,16 +219,16 @@ impl Body<'_, '_, '_> {
         &mut self,
         list: Value,
         el: Element,
-        slots: &[Slot],
+        (slots, apart): (&[Slot], usize),
         body: NodeId,
         s: Span,
     ) -> Result<()> {
         let items = self.emit(Op::ListCopy, &[list], Type::List(el), s)?;
         self.counted(items, el, s, |this, i, item, _| {
-            for (&slot, value) in slots.iter().rev().zip([item, i]) {
-                let span = this.cx.res.binding(slot).site.span;
-                this.bind(slot, value, span)?;
+            if slots.len() > apart.max(1) {
+                this.bind(slots[0], i, this.cx.res.binding(slots[0]).site.span)?;
             }
+            this.hand_out(slots, apart, item)?;
             this.statement(body)
         })
     }

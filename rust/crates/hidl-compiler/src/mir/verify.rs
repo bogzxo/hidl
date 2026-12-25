@@ -124,13 +124,19 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid cell storage",
             )?;
         }
-        for (id, f) in m.functions.iter() {
-            loc.function = Some(id);
-            loc.block = None;
-            loc.inst = None;
-            verify_function(m, id, f, &mut loc)?;
+        let one = |at: usize, f: &Function| {
+            let id = FnId(at as u32);
+            let mut loc = VerifyError { function: Some(id), ..loc.clone() };
+            verify_function(m, id, f, &mut loc).map_err(|message| VerifyError { message, ..loc })
+        };
+        let all = crate::many::of_each(m.functions.values().as_slice(), one);
+        match all.into_iter().find_map(std::result::Result::err) {
+            Some(wrong) => {
+                loc = wrong;
+                Err(loc.message)
+            }
+            None => Ok(()),
         }
-        Ok(())
     })();
     result.map_err(|message| VerifyError { message, ..loc })
 }

@@ -16,6 +16,9 @@ pub struct EngineSchema {
     pub types: &'static [&'static str],
     /// The functions of a behaviour the engine calls when something happens, if it has them.
     pub calls: &'static [Member],
+    /// The functions that need nobody in front of them, such as `play_sound`. Those whose arguments depend on the
+    /// project, such as `spawn`, aren't here.
+    pub functions: &'static [Member],
 }
 
 pub struct Component {
@@ -101,7 +104,10 @@ impl Member {
             .iter()
             .map(|p| format!("{}{}: {}", p.name, if p.optional { "?" } else { "" }, p.ty))
             .collect();
-        format!("({}) -> {}", params.join(", "), self.ty)
+        match self.ty {
+            "" | "void" => format!("({})", params.join(", ")),
+            ty => format!("({}): {ty}", params.join(", ")),
+        }
     }
 }
 
@@ -156,6 +162,42 @@ const fn one_of(name: &'static str, values: &'static [&'static str]) -> Param {
     Param { name, ty: "choice", optional: false, values }
 }
 
+const fn optional_of(name: &'static str, values: &'static [&'static str]) -> Param {
+    Param { name, ty: "choice", optional: true, values }
+}
+
+/// The ways a tween goes, as `horizon-tween` has them.
+const CURVES: &[&str] = &[
+    "linear", "in_sine", "out_sine", "in_out_sine", "in_quad", "out_quad", "in_out_quad", "in_cubic", "out_cubic",
+    "in_out_cubic", "in_quart", "out_quart", "in_out_quart", "in_quint", "out_quint", "in_out_quint", "in_expo", "out_expo",
+    "in_out_expo", "in_circ", "out_circ", "in_out_circ", "in_back", "out_back", "in_out_back", "in_elastic", "out_elastic",
+    "in_out_elastic", "in_bounce", "out_bounce", "in_out_bounce",
+];
+
+/// The compiler looks at its first argument itself, because it is a field and not what the field holds.
+const TWEEN: Member = method(
+    "tween",
+    &[param("field", "field"), param("to", "dynamic"), param("time", "duration"), optional_of("ease", CURVES)],
+    "Task<bool>",
+    "Moves a field to another value, as in `tween(me.at, to: place, time: 300ms, ease: out_back)`. It begins at once, and \
+     the script goes on. `await` waits for it and gives `true` when it got there, or `false` when another tween took the \
+     field over.",
+);
+
+/// The buses of the sound, whose volume a player sets.
+const BUSES: &[&str] = &["music", "effects", "interface"];
+
+/// `play_sound`, whose place is a `vec2` in one world and a `vec3` in the other.
+const fn play_sound(params: &'static [Param]) -> Member {
+    method(
+        "play_sound",
+        params,
+        "void",
+        "Plays a sound once, as in `play_sound(\"assets/audio/coin.wav\", at: me.at)`. Without `at` it sounds the same \
+         everywhere. It needs no entity, so it goes on when the one that made it is gone.",
+    )
+}
+
 const BUTTONS: [Member; 3] = [
     method("down", &[param("action", "action")], "bool", "Whether it is held."),
     method("held", &[param("action", "action")], "bool", "Whether it is held."),
@@ -175,6 +217,44 @@ const ON_CHANGED: Member = method(
     "void",
     "Called when somebody changes a part of a layout over the scene, such as a slider, a switch or a list. `name` is what \
      the part has as its `on_changed`, and `value` the number, the text, or whether it is on.",
+);
+const RUMBLE: Member = method(
+    "rumble",
+    &[param("strength", "float"), param("time", "duration")],
+    "void",
+    "Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1.",
+);
+const WAYS: &[&str] = &["minus", "plus"];
+
+/// How a player changes the keys.
+const REBINDING: [Member; 4] = [
+    method(
+        "next_button",
+        &[],
+        "text?",
+        "Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of \
+         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise.",
+    ),
+    method(
+        "rebind",
+        &[param("action", "action"), param("button", "text?"), optional_of("way", WAYS)],
+        "void",
+        "Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had \
+         it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it.",
+    ),
+    method("reset", &[param("action", "action")], "void", "Gives an action the keys back that the project says."),
+    method(
+        "buttons_of",
+        &[param("action", "action"), optional_of("way", WAYS)],
+        "list<text>",
+        "The keys and buttons an action has now, spelled as in `project.hor`.",
+    ),
+];
+const BURST: Member = method(
+    "burst",
+    &[param("count", "int")],
+    "void",
+    "Makes so many particles at once, whatever the `rate` is and also while `emitting` is off.",
 );
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
@@ -311,6 +391,10 @@ impl EngineSchema {
         self.components.iter().find(|c| c.name == name)
     }
 
+    pub fn function(&self, name: &str) -> Option<&'static Member> {
+        self.functions.iter().find(|f| f.name == name)
+    }
+
     pub fn root(&self, name: &str) -> Option<&'static Root> {
         self.roots.iter().find(|r| r.name == name)
     }
@@ -368,6 +452,9 @@ pub fn members(ty: &str) -> &'static [Member] {
     found.or_else(|| root(&D3)).or_else(|| root(&D2)).unwrap_or(&[])
 }
 
+/// The names only a 2D project has. A script's own names win over them.
+pub const NAMES_2D: &[&str] = &["debug", "physics2d"];
+
 /// The names only a 3D project has. A script's own names win over them.
 pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d"];
 
@@ -379,7 +466,12 @@ pub const ENGINE_PREFABS: &[&str] = &["character_controller_3d"];
 /// [`resolve_packages_with_effects`](crate::packages::resolve_packages_with_effects). Everything that
 /// checks, builds or runs a project asks here, so that all of them know the same names.
 pub fn host_names(is_3d: bool) -> &'static [&'static str] {
-    if is_3d { NAMES_3D } else { &[] }
+    if is_3d { NAMES_3D } else { NAMES_2D }
+}
+
+/// Whether the host of one of the two worlds gives scripts this name, see [`host_names`].
+pub fn is_host_name(name: &str) -> bool {
+    NAMES_2D.contains(&name) || NAMES_3D.contains(&name)
 }
 
 /// Whether a project is 3D: one of its scenes or prefabs is. Takes the text of every `.hor` file, or of its
@@ -410,7 +502,7 @@ mod tests {
         assert!(is_3d(["namespace A;", "// a prefab\nprefab 3d\nentity A {}"]));
         assert!(!is_3d([]));
         assert!(!is_3d(["scene 2d", "prefab 2d Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
-        assert_eq!(host_names(false), [""; 0]);
+        assert_eq!(host_names(false), ["debug", "physics2d"]);
     }
 
     #[test]

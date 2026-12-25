@@ -1,7 +1,7 @@
 {
   "name": "hidl-language",
-  "displayName": "HIDL v1",
-  "description": "Language support, LSP client, and time-travel DAP debugger for HIDL v1 (.hor).",
+  "displayName": "HIDL",
+  "description": "Scripts, scenes and prefabs of Horizon games: messages, completion and a debugger for scripts and running games.",
   "version": "0.1.0",
   "publisher": "bogzxo",
   "engines": {
@@ -43,9 +43,9 @@
         "hidl.serverPath": {
           "type": "string",
           "default": "hidl",
-          "description": "Path to the hidl CLI executable providing LSP (`hidl lsp`) and DAP (`hidl debug --dap`)."
+          "description": "The `hidl` program. For games `horizon-player` stands beside it."
         },
-        "hidl.trace": {
+        "hidl.trace.server": {
           "type": "string",
           "enum": [
             "off",
@@ -53,42 +53,29 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Trace LSP communication between VS Code and the HIDL language server."
+          "description": "What VS Code and the language server say to each other, in the output of HIDL."
         }
       }
     },
-    "commands": [
-      {
-        "command": "hidl.format",
-        "title": "HIDL: Format Document"
-      }
-    ],
     "debuggers": [
       {
         "type": "hidl",
-        "label": "HIDL Time-Travel Debug",
+        "label": "HIDL",
         "languages": [
           "hidl"
         ],
         "configurationAttributes": {
           "launch": {
-            "required": [
-              "program"
-            ],
             "properties": {
               "program": {
                 "type": "string",
-                "description": "Path to the .hor entry file to run under the HIDL VM debugger."
+                "description": "A script with a `main`, or the folder of a project or a game. Any other script stands for the game it is in. Without it the file that is open.",
+                "default": "${workspaceFolder}"
               },
               "stopOnEntry": {
                 "type": "boolean",
                 "default": false,
-                "description": "Pause at the first instruction of execution."
-              },
-              "enableTimeTravel": {
-                "type": "boolean",
-                "default": true,
-                "description": "Enable tick-boundary snapshots for stepBack and reverseContinue."
+                "description": "Stops at the first line that runs."
               },
               "args": {
                 "type": "array",
@@ -96,22 +83,7 @@
                   "type": "string"
                 },
                 "default": [],
-                "description": "Command-line arguments passed to the entry function."
-              }
-            }
-          },
-          "attach": {
-            "required": [],
-            "properties": {
-              "address": {
-                "type": "string",
-                "default": "127.0.0.1:4711",
-                "description": "TCP address of a running HIDL DAP server."
-              },
-              "enableTimeTravel": {
-                "type": "boolean",
-                "default": true,
-                "description": "Enable reverse debugging controls when supported by the host."
+                "description": "The words `main` gets."
               }
             }
           }
@@ -120,12 +92,21 @@
           {
             "type": "hidl",
             "request": "launch",
-            "name": "Debug HIDL Script",
-            "program": "${file}",
-            "stopOnEntry": false,
-            "enableTimeTravel": true
+            "name": "Project or game",
+            "program": "${workspaceFolder}"
+          },
+          {
+            "type": "hidl",
+            "request": "launch",
+            "name": "This file",
+            "program": "${file}"
           }
         ]
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "hidl"
       }
     ]
   },

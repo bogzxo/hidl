@@ -38,7 +38,7 @@ fn lanes_arithmetic_swizzles_and_bad_access() {
 #[test]
 fn aliases_and_rollback() {
     let mut vm = machine(
-        r#"func size()=>len("🦀a")+len([1,2])+len(new {a:1});
+        r#"func size()=>"🦀a".length+[1,2].length+core.map.keys(new {a:1}).length;
     func kind()=>typeof(vec2(0,2));func whole()=>abs(-5);
     func pick()=>random.pick([1,2,3,4,5]);"#,
     );

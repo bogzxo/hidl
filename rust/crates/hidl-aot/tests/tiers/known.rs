@@ -42,7 +42,7 @@ func read(all: list<Ship>): f32 {
     sum
 }
 func follow(all: list<Ship>): int {
-    var s: Ship = all[all.len() - 1];
+    var s: Ship = all[all.length - 1];
     var sum: int = 0;
     while (s != null) { s.burn(1); sum += s.fuel; s = s.next; }
     sum
@@ -58,7 +58,7 @@ func build(all: list<Ship>, n: int): f32 {
         all.push(s);
         s.burn(2);
         first.x += s.x;
-        sum = sum * 0.5 + s.next.x + all[all.len() / 2].fuel as f32;
+        sum = sum * 0.5 + s.next.x + all[all.length / 2].fuel as f32;
     }
     sum + first.fuel as f32
 }

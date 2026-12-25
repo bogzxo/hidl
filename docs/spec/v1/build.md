@@ -24,7 +24,7 @@ project {
 | `name` | Letters, digits, spaces, `_` and `-`. Another project asks for it by this name |
 | `namespace` | What the names of its scripts begin with. No two projects of a program may have the same, or one inside the other (R003) |
 | `version` | Three numbers |
-| `entry` | The function a program starts with, `func(args: list<text>): int`. It is a name and no text (T007) and can't be `private` (R002) |
+| `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. It is a name and no text (T007) and can't be `private` (R002) |
 | `entry_scene` | The scene a game starts with, by its file or its name |
 | `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes) |
 | `allow_loose` | The namespaces in which a file may say `loose;` |

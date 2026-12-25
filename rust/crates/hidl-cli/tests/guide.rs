@@ -196,16 +196,7 @@ fn reference() -> String {
     use hidl_compiler::gameplay::schema::{D2, D3, EngineSchema, Member, MemberKind};
     fn members(out: &mut String, members: &[Member]) {
         let what = |m: &Member| match m.kind {
-            MemberKind::Method => {
-                let sign = m.signature();
-                let (params, gives) = sign.rsplit_once(" -> ").unwrap();
-                let gives = if gives == "void" {
-                    String::new()
-                } else {
-                    format!(": {gives}")
-                };
-                (format!("`{}{params}{gives}`", m.name), String::new())
-            }
+            MemberKind::Method => (format!("`{}{}`", m.name, m.signature()), String::new()),
             _ => {
                 let ty = match m.values {
                     [] => m.ty.to_owned(),

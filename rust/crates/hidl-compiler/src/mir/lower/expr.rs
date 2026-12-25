@@ -56,7 +56,7 @@ impl Body<'_, '_, '_> {
         self.emit(op, &[v], ty, s)
     }
     /// A vector of these numbers.
-    fn vector(&mut self, mut lanes: Args, ty: Type, s: Span) -> Result<Value> {
+    pub(super) fn vector(&mut self, mut lanes: Args, ty: Type, s: Span) -> Result<Value> {
         let (op, count, wrong) = match ty {
             Type::Vec2 => (Op::Vec2, 2, "a vec2 has two numbers"),
             Type::Vec3 => (Op::Vec3, 3, "a vec3 has three numbers"),
@@ -763,14 +763,18 @@ impl Body<'_, '_, '_> {
         object: Option<Value>,
         s: Span,
     ) -> Result<Value> {
-        if self.is_of_engine(callee, "change_scene")? {
-            return self.change_scene(callee, c, s);
-        }
-        if self.is_of_engine(callee, "spawn")? {
-            return self.spawn(callee, c, s);
+        let of_engine = self.engine_name(callee)?;
+        match of_engine {
+            Some("change_scene") => return self.change_scene(callee, c, s),
+            Some("spawn") => return self.spawn(callee, c, s),
+            Some("tween") => return self.tween(callee, c, s),
+            Some(name) if let Some(function) = self.engine().function(name) => {
+                return self.host_call(callee, c, function, s);
+            }
+            _ => {}
         }
         if let Some(Op::Effect(name)) = self.builder.op(callee)
-            && let Some(&(name, count)) = library::MATH.iter().find(|(known, _)| known == name)
+            && let Some(&(name, count)) = crate::library::MATH.iter().find(|(known, _)| known == name)
         {
             return self.call_math(callee, name, count, c, s);
         }
@@ -865,7 +869,7 @@ impl Body<'_, '_, '_> {
                 },
             });
         }
-        if self.is_of_engine(callee, "save")?
+        if of_engine == Some("save")
             && let Some(value) = values.get(1).copied().flatten()
         {
             self.check_saved(value, s)?;
@@ -912,7 +916,7 @@ impl Body<'_, '_, '_> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
-        while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Call) {
+        while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Call) && !self.held.contains_key(&id) {
             if (ast.nodes[id].kind == N::Call
                 && self.variant_member(ast.nodes[id].children[0]).is_some())
                 || self.variant_member(id).is_some()
@@ -940,7 +944,9 @@ impl Body<'_, '_, '_> {
         let mut join: Option<(Block, Value)> = None;
         let mut method = self.own_method(id);
         let mut chain = chain.into_iter().rev().peekable();
-        let mut v = if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
+        let mut v = if let Some(&held) = self.held.get(&id) {
+            held
+        } else if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
             n.kind == N::Call && n.operator.and_then(|s| s.text(self.file.source)) == Some("par")
         }) {
             let call = &ast.nodes[chain.next().unwrap()];
@@ -1088,32 +1094,6 @@ impl Body<'_, '_, '_> {
             self.emit(op, &lanes, ty, call.span)?
         } else if let Some(name) = self.spatial_name(id) {
             self.spatial(name, id, &mut chain)?
-        } else if ast.nodes[id].span.text(self.file.source) == Some("len")
-            && self.target(id).is_err()
-            && chain
-                .peek()
-                .is_some_and(|&c| ast.nodes[c].kind == N::Call && ast.nodes[c].children.len() == 2)
-        {
-            let call = &ast.nodes[chain.next().unwrap()];
-            let arg = &ast.nodes[call.children[1]];
-            let val = self.expr(*arg.children.last().ok_or("missing len argument")?, None)?;
-            if matches!(self.builder.ty(val)?, Type::Buffer(_)) {
-                self.emit(Op::BufLen, &[val], Type::Int, call.span)?
-            } else if self.typed() && matches!(self.builder.ty(val)?, Type::List(_)) {
-                self.emit(Op::ListLen, &[val], Type::Int, call.span)?
-            } else {
-                let root = self.emit(Op::Core, &[], Type::Dynamic, call.span)?;
-                let value_mod =
-                    self.emit(Op::Member("value".into()), &[root], Type::Dynamic, call.span)?;
-                let len_fn = self.emit(
-                    Op::Member("len".into()),
-                    &[value_mod],
-                    Type::Dynamic,
-                    call.span,
-                )?;
-                let val_dyn = self.coerce(val, Type::Dynamic, call.span)?;
-                self.emit(Op::CallDyn, &[len_fn, val_dyn], Type::Dynamic, call.span)?
-            }
         } else if ast.nodes[id].span.text(self.file.source) == Some("layer")
             && self.target(id).is_err()
         {
@@ -1234,7 +1214,7 @@ impl Body<'_, '_, '_> {
             }
             if matches!(self.builder.ty(v)?, Type::List(_))
                 && n.kind == N::Member
-                && let Some(method @ ("push" | "map" | "filter")) =
+                && let Some(method @ ("push" | "map" | "filter" | "find" | "any" | "all" | "sort_by")) =
                     n.name.and_then(|s| s.text(self.file.source))
                 && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                 && let Some(&next) = chain.peek()
@@ -1252,7 +1232,7 @@ impl Body<'_, '_, '_> {
                     return Err("expected list");
                 };
                 if method != "push" {
-                    v = self.transform(v, Some(el), arg.children[0], method == "filter", call.span)?;
+                    v = self.transform(v, Some(el), arg.children[0], method, call.span)?;
                     chain.next();
                     continue;
                 }
@@ -1262,11 +1242,23 @@ impl Body<'_, '_, '_> {
                 chain.next();
                 continue;
             }
+            let receiver = self.builder.ty(v)?;
+            if n.kind == N::Member
+                && n.name.and_then(|s| s.text(self.file.source)) == Some("length")
+                && let Some(&next) = chain.peek()
+                && ast.nodes[next].kind == N::Call
+                && ast.nodes[next].children.len() == 1
+                && (matches!(receiver, Type::List(_) | Type::Str | Type::Buffer(_))
+                    || receiver == Type::Dynamic && !self.cx.named_function("length"))
+            {
+                let shown = n.span.text(self.file.source).unwrap_or("length");
+                return self.refuse(ast.nodes[next].span, format!("`length` is a number and no function. Write `{shown}`."));
+            }
             // A list whose type is not written down. An object of a class of
             // this program may have a function of that name.
             if self.builder.ty(v)? == Type::Dynamic
                 && n.kind == N::Member
-                && let Some(method @ ("map" | "filter")) =
+                && let Some(method @ ("map" | "filter" | "find" | "any" | "all" | "sort_by")) =
                     n.name.and_then(|s| s.text(self.file.source))
                 && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                 && let Some(&next) = chain.peek()
@@ -1277,7 +1269,7 @@ impl Body<'_, '_, '_> {
                 && (ast.nodes[given].kind == N::Lambda || self.names_item(given))
                 && !self.cx.named_function(method)
             {
-                v = self.transform(v, None, given, method == "filter", ast.nodes[next].span)?;
+                v = self.transform(v, None, given, method, ast.nodes[next].span)?;
                 chain.next();
                 continue;
             }
@@ -1312,7 +1304,7 @@ impl Body<'_, '_, '_> {
                     && n.operator.and_then(|s| s.text(self.file.source)) == Some(".")
                     && matches!(
                         n.name.and_then(|s| s.text(self.file.source)),
-                        Some("len" | "length")
+                        Some("length")
                     )
                 {
                     v = self.emit(Op::BufLen, &[v], Type::Int, n.span)?;
@@ -1448,7 +1440,7 @@ impl Body<'_, '_, '_> {
             }
             if n.kind == N::Index {
                 let bound = &ast.nodes[n.children[1]];
-                if bound.kind == N::FromEnd {
+                if bound.kind == N::FromEnd && !self.held.contains_key(&n.children[1]) {
                     let index = self.expr(bound.children[0], Some(Type::Int))?;
                     v = self.emit(Op::IndexFromEnd, &[v, index], Type::Dynamic, n.span)?;
                     continue;
@@ -1553,9 +1545,6 @@ impl Body<'_, '_, '_> {
             Ok(value)
         }
     }
-    /// The operand of `await`. A frame count or duration is waited for, as if
-    /// it was written `wait(…)`. What a call or a host value gives back is that
-    /// expression's result, which `await` passes on, also when it is a duration.
     /// The task that `word` needs. A function that waits gives no task, its caller waits with it.
     fn task(&mut self, id: NodeId, word: &str) -> Result<Value> {
         let value = self.contextual(id, Some(Type::Dynamic))?;
@@ -1571,6 +1560,9 @@ impl Body<'_, '_, '_> {
         let message = format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not.");
         self.refuse(span, message)
     }
+    /// The operand of `await`. A frame count or duration is waited for, as if
+    /// it was written `wait(…)`. What a call or a host value gives back is that
+    /// expression's result, which `await` passes on, also when it is a duration.
     fn awaitable(&mut self, id: NodeId, limited: bool) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
@@ -1579,6 +1571,11 @@ impl Body<'_, '_, '_> {
             self.is_task(value, id, "within")?;
         }
         let ty = self.builder.ty(value)?;
+        // A function that waits has done so in the call, and one that gives nothing is waited for like any other.
+        if ty == Type::Unit {
+            let nothing = self.emit(Op::Null, &[], Type::Null, span)?;
+            return self.coerce(nothing, Type::Dynamic, span);
+        }
         let value = self.coerce(value, Type::Dynamic, span)?;
         let mut inner = id;
         while ast.nodes[inner].kind == N::Group {
@@ -1626,6 +1623,9 @@ impl Body<'_, '_, '_> {
     pub(super) fn contextual(&mut self, id: NodeId, expected: Option<Type>) -> Result<Value> {
         let ast = &self.file.ast;
         let n = &ast.nodes[id];
+        if let Some(&held) = self.held.get(&id) {
+            return Ok(held);
+        }
         let c = &n.children;
         let s = n.span;
         self.at(s);
@@ -1794,7 +1794,6 @@ impl Body<'_, '_, '_> {
                             "me" | "nodes"
                                 | "scene"
                                 | "world"
-                                | "assets"
                                 | "prefabs"
                                 | "layers"
                                 | "tags"
@@ -1822,7 +1821,7 @@ impl Body<'_, '_, '_> {
                 self.emit(Op::Core, &[], Type::Dynamic, s)?
             }
             N::Name
-                if matches!(s.text(self.file.source), Some("math" | "len" | "typeof"))
+                if matches!(s.text(self.file.source), Some("math" | "typeof"))
                     && self.target(id).is_err() =>
             {
                 let name = s.text(self.file.source).unwrap();
@@ -1844,7 +1843,7 @@ impl Body<'_, '_, '_> {
             // effect declared with the same name keeps its meaning.
             N::Name
                 if s.text(self.file.source).is_some_and(|name| {
-                    (matches!(name, "std" | "print" | "println")
+                    (matches!(name, "std" | "print" | "println" | "read_line")
                         || crate::STD_MODULES.contains(&name))
                         && !self.cx.res.effects.iter().any(|&effect| effect == name)
                 }) && self.target(id).is_err() =>

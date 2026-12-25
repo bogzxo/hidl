@@ -1,0 +1,1832 @@
+//! Whether what stands somewhere has the type that is written down for it,
+//! with all of it: the `int` in a `Stack<int>`, the inner lists of a
+//! `list<list<int>>`, what a `func(int): text` takes and gives, and the `T` of
+//! a `T?`. The compiled program only knows the outside of these types.
+//!
+//! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
+//! that fits everywhere, as a `dynamic` does.
+use crate::shapes::spelling;
+use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
+use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/// A declaration, by its file.
+type Place = (usize, NodeId);
+/// What type parameters stand for.
+type Given = BTreeMap<Place, Ty>;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Ty {
+    Any,
+    Null,
+    /// One that has no parts, by its name.
+    One(&'static str),
+    List(Rc<Ty>),
+    Map(Rc<Ty>),
+    Tuple(Vec<Ty>),
+    Func(Vec<Ty>, Rc<Ty>),
+    Task(Rc<Ty>),
+    /// A struct, a class, an interface, an enum or a union, and what its type parameters stand for.
+    Made(Place, Vec<Ty>),
+    Param(Place),
+    Maybe(Rc<Ty>),
+}
+use Ty::*;
+
+const INT: Ty = One("int");
+const TEXT: Ty = One("text");
+const BOOL: Ty = One("bool");
+
+fn counted(values: usize) -> String {
+    match values {
+        0 => "no value".into(),
+        1 => "one value".into(),
+        _ => format!("{values} values"),
+    }
+}
+fn is_number(name: &str) -> bool {
+    matches!(name, "int" | "f32" | "float")
+}
+fn lanes(name: &str) -> Option<usize> {
+    match name {
+        "vec2" => Some(2),
+        "vec3" => Some(3),
+        "vec4" => Some(4),
+        _ => None,
+    }
+}
+
+/// `int,list<text>` in two parts.
+fn split(text: &str) -> Vec<&str> {
+    let (mut depth, mut from, mut parts) = (0, 0, vec![]);
+    for (at, c) in text.char_indices() {
+        match c {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[from..]);
+    parts.retain(|part| !part.is_empty());
+    parts
+}
+
+/// A parameter of something that can be called.
+#[derive(Clone)]
+struct Takes {
+    name: String,
+    ty: Ty,
+    /// It has a value if the call gives none.
+    optional: bool,
+}
+/// What can be called.
+struct Callable {
+    takes: Vec<Takes>,
+    gives: Ty,
+    /// The type parameters that each call works out anew.
+    own: Vec<Place>,
+    given: Given,
+}
+
+struct Fits<'r, 's> {
+    res: &'r Resolution<'s>,
+    file: usize,
+    refs: BTreeMap<Place, Slot>,
+    /// The declarations with type parameters: where they stand, the name of one of these, and that one.
+    generics: Vec<Vec<(Span, &'r str, Place)>>,
+    /// The variables without a type that get another value.
+    changed: BTreeSet<Place>,
+    /// The type of what declarations name. `None` while it is worked out.
+    known: BTreeMap<Place, Option<Ty>>,
+    /// The same for the names of a `for` and of a `let (a, b) = …`, which have one node together, by where each begins.
+    handed: BTreeMap<Place, Ty>,
+    /// The classes of the functions that may replace one of another class.
+    replacing: BTreeMap<Place, Place>,
+    members: BTreeMap<Place, Rc<Members<'r>>>,
+    /// What the functions around give back.
+    results: Vec<Ty>,
+    found: Vec<Diagnostic>,
+}
+type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
+
+/// What has another type than the one that stands there.
+pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
+    let mut fits = Fits::new(res);
+    for file in 0..res.files.len() {
+        if res.part.as_ref().is_none_or(|part| part.file == file) {
+            fits.file(file);
+        }
+    }
+    fits.found
+}
+
+fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {
+    ast.nodes[id]
+        .children
+        .iter()
+        .copied()
+        .filter(move |&c| ast.nodes[c].kind == kind)
+}
+
+impl<'r, 's> Fits<'r, 's> {
+    fn new(res: &'r Resolution<'s>) -> Self {
+        let mut refs = BTreeMap::new();
+        for reference in &res.references {
+            if !matches!(reference.access, Access::Builtin(_) | Access::Word)
+                && let Some(slot) = res.target(reference)
+            {
+                refs.insert((reference.site.file, reference.node), slot);
+            }
+        }
+        let mut generics = vec![];
+        let mut changed = BTreeSet::new();
+        let mut replacing = BTreeMap::new();
+        for (file, f) in res.files.iter().enumerate() {
+            let mut own = vec![];
+            for (id, node) in f.ast.nodes.iter().enumerate() {
+                if node.kind == N::Class {
+                    // `enemy.hp = 2.5` can stand anywhere, and it doesn't say which class it means.
+                    changed.extend(children(&f.ast, id, N::Var).map(|var| (file, var)));
+                    if bases::base(&res.files, (file, id)).is_some() {
+                        let own = children(&f.ast, id, N::Function);
+                        replacing.extend(own.map(|function| ((file, function), (file, id))));
+                    }
+                }
+                match node.kind {
+                    N::Function | N::Class | N::Shape | N::Union | N::Interface => {
+                        for param in children(&f.ast, id, N::TypeParameter) {
+                            own.push((
+                                node.span,
+                                bases::text(&f.ast, f.ast.nodes[param].name),
+                                (file, param),
+                            ));
+                        }
+                    }
+                    N::Assignment => {
+                        if let Some(slot) =
+                            node.children.first().and_then(|&to| refs.get(&(file, to)))
+                        {
+                            let binding = res.binding(*slot);
+                            changed.insert((binding.site.file, binding.node));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            generics.push(own);
+        }
+        Self {
+            res,
+            file: 0,
+            refs,
+            generics,
+            changed,
+            known: BTreeMap::new(),
+            handed: BTreeMap::new(),
+            replacing,
+            members: BTreeMap::new(),
+            results: vec![],
+            found: vec![],
+        }
+    }
+
+    fn of(&self, file: usize) -> &'r File<'s> {
+        &self.res.files[file]
+    }
+    fn ast(&self) -> &'r Ast {
+        &self.of(self.file).ast
+    }
+    fn node(&self, id: NodeId) -> &'r Node {
+        &self.ast().nodes[id]
+    }
+    fn text(&self, span: Option<Span>) -> &'r str {
+        bases::text(self.ast(), span)
+    }
+    fn spelled(&self, id: NodeId) -> &'r str {
+        self.text(Some(self.node(id).span))
+    }
+    fn kind(&self, (file, id): Place) -> N {
+        self.of(file).ast.nodes[id].kind
+    }
+
+    /// Whether a declaration is a type.
+    fn is_type(&self, place: Place) -> bool {
+        matches!(
+            self.kind(place),
+            N::Shape | N::Class | N::Interface | N::Enum | N::Union
+        )
+    }
+
+    // ---- types ----------------------------------------------------------------
+
+    /// The type that stands at `id`.
+    fn read(&self, file: usize, id: NodeId) -> Ty {
+        let f = self.of(file);
+        let span = f.ast.nodes[id].span;
+        let first = f.ast.tokens_in(span).first();
+        if first.is_some_and(|token| token.span.text(f.source) == Some("frozen")) {
+            return Any;
+        }
+        self.parse(file, span.start, &spelling(f, span))
+    }
+
+    fn parse(&self, file: usize, at: usize, text: &str) -> Ty {
+        let of = |text: &str| self.parse(file, at, text);
+        if let Some(of_func) = text.strip_prefix("func(") {
+            // Behind the bracket that closes this one.
+            let mut depth = 1;
+            let end = of_func.char_indices().find(|(_, c)| {
+                depth += match c {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                };
+                depth == 0
+            });
+            let Some((end, _)) = end else { return Any };
+            let takes = split(&of_func[..end]).into_iter().map(of).collect();
+            let gives = of_func[end + 1..].strip_prefix(':').map_or(Any, of);
+            return Func(takes, gives.into());
+        }
+        if let Some(text) = text.strip_suffix('?') {
+            return Maybe(of(text).into());
+        }
+        if let Some(all) = text
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'))
+        {
+            return Tuple(split(all).into_iter().map(of).collect());
+        }
+        let (name, args) = match text.split_once('<') {
+            Some((name, args)) => (name, split(args.strip_suffix('>').unwrap_or(args))),
+            None => (text, vec![]),
+        };
+        let around = self.generics[file].iter().rev();
+        let mut around =
+            around.filter(|(span, param, _)| *param == name && span.start <= at && at < span.end);
+        if let Some(&(_, _, place)) = around.next() {
+            return Param(place);
+        }
+        if let Some(slot) = self.res.file_scopes[file].get(name) {
+            let binding = self.res.binding(slot);
+            let place = (binding.site.file, binding.node);
+            if self.is_type(place) {
+                let count = children(&self.of(place.0).ast, place.1, N::TypeParameter).count();
+                let mut args: Vec<_> = args.into_iter().map(of).collect();
+                args.resize(count, Any);
+                return Made(place, args);
+            }
+        }
+        match (name, &args[..]) {
+            ("list", []) => List(Any.into()),
+            ("list", [item]) => List(of(item).into()),
+            ("map", []) => Map(Any.into()),
+            ("map", ["text", item]) => Map(of(item).into()),
+            ("Task", [gives]) => Task(of(gives).into()),
+            ("Task", []) => Task(Any.into()),
+            ("int", []) => INT,
+            ("f32", []) => One("f32"),
+            ("float" | "f64", []) => One("float"),
+            ("bool", []) => BOOL,
+            ("text", []) => TEXT,
+            ("vec2", []) => One("vec2"),
+            ("vec3", []) => One("vec3"),
+            ("vec4", []) => One("vec4"),
+            ("quat", []) => One("quat"),
+            ("mat4", []) => One("mat4"),
+            _ => Any,
+        }
+    }
+
+    /// `ty` with what its type parameters stand for.
+    fn with(ty: &Ty, given: &Given) -> Ty {
+        let of = |ty: &Ty| Self::with(ty, given);
+        match ty {
+            Param(place) => given.get(place).cloned().unwrap_or(Param(*place)),
+            List(item) => List(of(item).into()),
+            Map(item) => Map(of(item).into()),
+            Task(gives) => Task(of(gives).into()),
+            Maybe(some) => match of(some) {
+                Maybe(some) => Maybe(some),
+                Any => Any,
+                some => Maybe(some.into()),
+            },
+            Tuple(items) => Tuple(items.iter().map(of).collect()),
+            Func(takes, gives) => Func(takes.iter().map(of).collect(), of(gives).into()),
+            Made(place, args) => Made(*place, args.iter().map(of).collect()),
+            ty => ty.clone(),
+        }
+    }
+
+    /// Whether something of type `got` can never stand where `want` is written.
+    fn clash(&self, want: &Ty, got: &Ty) -> bool {
+        let each = |a: &[Ty], b: &[Ty]| a.iter().zip(b).any(|(a, b)| self.clash(a, b));
+        match (want, got) {
+            // Whether there may be `null` is asked elsewhere.
+            (Any | Param(_) | Null, _) | (_, Any | Param(_) | Null) => false,
+            (Maybe(want), Maybe(got)) => self.clash(want, got),
+            (Maybe(want), got) => self.clash(want, got),
+            (want, Maybe(got)) => self.clash(want, got),
+            // A number with a point is no whole number. The other way round it becomes one.
+            (One(want), One(got)) if is_number(want) && is_number(got) => {
+                *want == "int" && *got != "int"
+            }
+            (One(want), One(got)) => want != got,
+            (One(want), Tuple(got)) if lanes(want).is_some() => {
+                lanes(want) != Some(got.len())
+                    || got.iter().any(|item| self.clash(&One("float"), item))
+            }
+            (One(vector), List(_)) | (Tuple(_), One(vector)) if lanes(vector).is_some() => false,
+            (List(want), List(got)) | (Map(want), Map(got)) | (Task(want), Task(got)) => {
+                self.clash(want, got)
+            }
+            (Tuple(want), Tuple(got)) => want.len() != got.len() || each(want, got),
+            (Func(want, gives), Func(takes, given)) => {
+                // It is handed what is wanted, an `int` where it takes a `float`.
+                takes.len() != want.len() || each(takes, want) || self.clash(gives, given)
+            }
+            (Made(a, of_a), Made(b, of_b)) if a == b => each(of_a, of_b),
+            (Made(a, _), Made(b, _)) => {
+                let is_interface = |place: &Place| self.kind(*place) == N::Interface;
+                let builds_on =
+                    |a: &Place, b: &Place| bases::chain(&self.res.files, *a).contains(b);
+                !is_interface(a) && !is_interface(b) && !builds_on(a, b) && !builds_on(b, a)
+            }
+            (Made(place, _), _) | (_, Made(place, _)) if self.kind(*place) == N::Interface => false,
+            (Map(_), Made(..)) => false,
+            _ => true,
+        }
+    }
+
+    fn name(&self, ty: &Ty) -> String {
+        let all = |all: &[Ty]| {
+            all.iter()
+                .map(|ty| self.name(ty))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match ty {
+            Any => "dynamic".into(),
+            Null => "null".into(),
+            One(name) => (*name).into(),
+            List(item) => format!("list<{}>", self.name(item)),
+            Map(item) => format!("map<text, {}>", self.name(item)),
+            Task(gives) => format!("Task<{}>", self.name(gives)),
+            Tuple(items) => format!("({})", all(items)),
+            Func(takes, gives) if **gives == Any => format!("func({})", all(takes)),
+            Func(takes, gives) => format!("func({}): {}", all(takes), self.name(gives)),
+            Made(place, args) if args.is_empty() || args.iter().all(|arg| *arg == Any) => {
+                bases::name(&self.res.files, *place).into()
+            }
+            Made(place, args) => format!("{}<{}>", bases::name(&self.res.files, *place), all(args)),
+            Param(place) => bases::name(&self.res.files, *place).into(),
+            Maybe(some) => format!("{}?", self.name(some)),
+        }
+    }
+
+    // ---- declarations -----------------------------------------------------------
+
+    fn written(&self, (file, id): Place) -> Option<Ty> {
+        let ast = &self.of(file).ast;
+        Some(self.read(file, children(ast, id, N::Type).next()?))
+    }
+
+    /// The value a declaration has from the start.
+    fn initial(&self, (file, id): Place) -> Option<NodeId> {
+        let nodes = &self.of(file).ast.nodes;
+        let is_value =
+            |&&c: &&NodeId| !matches!(nodes[c].kind, N::Type | N::Annotation | N::Pattern);
+        nodes[id].children.last().filter(is_value).copied()
+    }
+
+    /// The type of what `place` declares, read as a value.
+    fn declared(&mut self, place: Place) -> Ty {
+        if let Some(known) = self.known.get(&place) {
+            return known.clone().unwrap_or(Any);
+        }
+        self.known.insert(place, None);
+        let ty = match self.kind(place) {
+            // Each name in brackets has a part, which is known where they are handed out.
+            _ if children(&self.of(place.0).ast, place.1, N::Pattern)
+                .next()
+                .is_some() =>
+            {
+                Any
+            }
+            N::Let | N::Var | N::Const | N::Field | N::Parameter => match self.written(place) {
+                Some(ty) => ty,
+                None if self.kind(place) == N::Parameter || self.changed.contains(&place) => Any,
+                None => self.quietly(place.0, |fits| {
+                    let initial = fits.initial(place)?;
+                    let ty = fits.expr(initial, None);
+                    Some(fits.kept(initial, ty))
+                }),
+            },
+            N::Function => self.callable(place).map_or(Any, |callable| {
+                // One that can leave something out fits in several places.
+                if callable.takes.iter().any(|takes| takes.optional) {
+                    return Any;
+                }
+                let own = callable.own.iter().map(|&own| (own, Any)).collect();
+                let takes = callable
+                    .takes
+                    .iter()
+                    .map(|takes| Self::with(&takes.ty, &own))
+                    .collect();
+                Func(takes, Self::with(&callable.gives, &own).into())
+            }),
+            _ => Any,
+        };
+        self.known.insert(place, Some(ty.clone()));
+        ty
+    }
+
+    /// Works something out in another file and keeps what is wrong there for the visit to that place.
+    fn quietly(&mut self, file: usize, work: impl FnOnce(&mut Self) -> Option<Ty>) -> Ty {
+        let (before, count) = (std::mem::replace(&mut self.file, file), self.found.len());
+        let ty = work(self);
+        self.file = before;
+        self.found.truncate(count);
+        ty.unwrap_or(Any)
+    }
+
+    /// The type a variable has from the value it starts with. Anything can get into a list or a map that says nothing.
+    fn kept(&self, value: NodeId, ty: Ty) -> Ty {
+        match ty {
+            Null => Any,
+            List(_) if self.node(value).kind == N::List => List(Any.into()),
+            Map(_) if self.node(value).kind == N::Object => Map(Any.into()),
+            Tuple(_) if self.node(value).kind == N::Tuple => Any,
+            ty => ty,
+        }
+    }
+
+    fn takes(&self, file: usize, of: NodeId) -> Vec<Takes> {
+        let ast = &self.of(file).ast;
+        let below = self.optional_below((file, of));
+        let parameters = children(ast, of, N::Parameter).enumerate();
+        let takes = parameters.map(|(at, id)| Takes {
+            name: bases::text(ast, ast.nodes[id].name).into(),
+            ty: self.written((file, id)).unwrap_or(Any),
+            optional: self.initial((file, id)).is_some() || below.get(at) == Some(&true),
+        });
+        takes.collect()
+    }
+
+    /// Which parameters have a value in the function that `function` replaces. It writes none itself.
+    fn optional_below(&self, function: Place) -> Vec<bool> {
+        let Some(&class) = self.replacing.get(&function) else {
+            return vec![];
+        };
+        let files = &self.res.files;
+        let name = bases::name(files, function);
+        let of_class = |below: Place| {
+            let mut functions = children(&files[below.0].ast, below.1, N::Function);
+            let replaced = functions.find(|&one| bases::name(files, (below.0, one)) == name)?;
+            let takes = children(&files[below.0].ast, replaced, N::Parameter);
+            let takes = takes.map(|parameter| self.initial((below.0, parameter)).is_some());
+            Some(takes.collect::<Vec<_>>()).filter(|takes| takes.contains(&true))
+        };
+        let chain = bases::chain(files, class);
+        chain.into_iter().find_map(of_class).unwrap_or_default()
+    }
+
+    fn parameters_of(&self, (file, id): Place) -> Vec<Place> {
+        children(&self.of(file).ast, id, N::TypeParameter)
+            .map(|param| (file, param))
+            .collect()
+    }
+
+    /// A function, or a class that is called to make an object.
+    fn callable(&mut self, place: Place) -> Option<Callable> {
+        let node = &self.of(place.0).ast.nodes[place.1];
+        let own = self.parameters_of(place);
+        let gives = match node.kind {
+            N::Class => Made(place, own.iter().map(|&param| Param(param)).collect()),
+            N::Function if node.is_computed(self.of(place.0).source) => return None,
+            N::Function => {
+                let gives = self.written(place).unwrap_or(Any);
+                match bases::text(&self.of(place.0).ast, node.operator) {
+                    "thread" => Task(gives.into()),
+                    "on" => return None,
+                    _ => gives,
+                }
+            }
+            _ => return None,
+        };
+        let takes = self.takes(place.0, place.1);
+        Some(Callable {
+            takes,
+            gives,
+            own,
+            given: Given::new(),
+        })
+    }
+
+    /// What a class, a struct or an interface has, with what the type parameters of the classes below stand for.
+    fn members(&mut self, of: Place) -> Rc<Members<'r>> {
+        if let Some(members) = self.members.get(&of) {
+            return members.clone();
+        }
+        let files: &'r [File<'s>] = &self.res.files;
+        let mut found = Members::new();
+        let mut given = Given::new();
+        let mut at = of;
+        let mut seen = vec![];
+        loop {
+            seen.push(at);
+            for member in bases::members(files, at) {
+                found
+                    .entry(member.name)
+                    .or_insert(((at.0, member.node), given.clone()));
+            }
+            let base = Some(at)
+                .filter(|&at| self.kind(at) == N::Class)
+                .and_then(|at| bases::base(files, at));
+            let Some((ty, Some(below))) = base.map(|base| (base.ty, base.place)) else {
+                break;
+            };
+            if seen.contains(&below) {
+                break;
+            }
+            let args = match self.read(at.0, ty) {
+                Made(_, args) => args,
+                _ => vec![],
+            };
+            let args = args.iter().map(|arg| Self::with(arg, &given));
+            given = self.parameters_of(below).into_iter().zip(args).collect();
+            at = below;
+        }
+        let found = Rc::new(found);
+        self.members.insert(of, found.clone());
+        found
+    }
+
+    fn given(&self, place: Place, args: &[Ty]) -> Given {
+        self.parameters_of(place)
+            .into_iter()
+            .zip(args.iter().cloned())
+            .collect()
+    }
+
+    /// The member `name` of something with the type `of`, and what the type parameters stand for in it.
+    fn member(&mut self, of: &Ty, name: &str) -> Option<(Place, Given)> {
+        let Made(place, args) = of else { return None };
+        if !matches!(self.kind(*place), N::Shape | N::Class | N::Interface) {
+            return None;
+        }
+        let outer = self.given(*place, args);
+        let (member, given) = self.members(*place).get(name)?.clone();
+        let mut given: Given = given
+            .into_iter()
+            .map(|(param, ty)| (param, Self::with(&ty, &outer)))
+            .collect();
+        given.extend(outer);
+        Some((member, given))
+    }
+
+    // ---- statements ---------------------------------------------------------------
+
+    fn file(&mut self, file: usize) {
+        self.file = file;
+        let ast = self.ast();
+        let top = &ast.nodes[ast.root].children;
+        // Scenes, prefabs, layouts and projects have checks of their own.
+        let other = |&id: &NodeId| {
+            matches!(
+                ast.nodes[id].kind,
+                N::Scene | N::Prefab | N::Layout | N::Project | N::Style
+            )
+        };
+        if !top.iter().any(other) {
+            self.all(top);
+        }
+    }
+
+    fn all(&mut self, ids: &[NodeId]) {
+        for &id in ids {
+            self.visit(id);
+        }
+    }
+
+    fn visit(&mut self, id: NodeId) {
+        let node = self.node(id);
+        let place = (self.file, id);
+        match node.kind {
+            N::Type
+            | N::TypeParameter
+            | N::Annotation
+            | N::Access
+            | N::Enum
+            | N::Union
+            | N::Contract
+            | N::Using
+            | N::Import
+            | N::Namespace => {}
+            N::Let | N::Var | N::Const | N::Field | N::Parameter => {
+                let Some(initial) = self.initial(place) else {
+                    return;
+                };
+                let ty = match self.written(place) {
+                    Some(want) => {
+                        self.fits(initial, &want);
+                        want
+                    }
+                    None => {
+                        let ty = self.expr(initial, None);
+                        if !self.changed.contains(&place) && node.kind != N::Parameter {
+                            // So nobody who asks for it has to look at the value again.
+                            let kept = self.kept(initial, ty.clone());
+                            self.known.entry(place).or_insert(Some(kept));
+                        }
+                        ty
+                    }
+                };
+                self.take_apart(id, &ty);
+            }
+            N::Function => {
+                for parameter in children(self.ast(), id, N::Parameter) {
+                    self.visit(parameter);
+                }
+                let result = self.written(place).unwrap_or(Any);
+                let is_body = |&&c: &&NodeId| {
+                    !matches!(
+                        self.node(c).kind,
+                        N::Parameter | N::Type | N::TypeParameter | N::Annotation
+                    )
+                };
+                let body = node.children.last().filter(is_body).copied();
+                if let Some(body) = body {
+                    self.body(body, result);
+                }
+            }
+            N::Return => {
+                let result = self.results.last().cloned().unwrap_or(Any);
+                if let Some(&value) = node.children.first() {
+                    self.fits(value, &result);
+                }
+            }
+            N::Assignment if node.children.len() == 2 => {
+                let (to, value) = (node.children[0], node.children[1]);
+                let want = self.expr(to, None);
+                let plain = self.text(node.operator) == "=";
+                match plain {
+                    true => self.fits(value, &want),
+                    false => {
+                        self.expr(value, None);
+                    }
+                }
+            }
+            N::For if node.children.len() == 3 => {
+                let of = match self.node(node.children[1]).kind {
+                    N::Range => {
+                        self.expr(node.children[1], None);
+                        List(INT.into())
+                    }
+                    _ => self.expr(node.children[1], None),
+                };
+                self.each(node.children[0], &of);
+                self.visit(node.children[2]);
+            }
+            N::Class
+            | N::Shape
+            | N::Interface
+            | N::Extend
+            | N::Static
+            | N::Statement
+            | N::While
+            | N::Break
+            | N::Continue => {
+                self.all(&node.children);
+            }
+            _ => {
+                self.expr(id, None);
+            }
+        }
+    }
+
+    /// The names in a `let (a, b) = …`, `let [a, b] = …` or `let {x, y} = …`.
+    fn take_apart(&mut self, id: NodeId, of: &Ty) {
+        let pattern = children(self.ast(), id, N::Pattern).next();
+        if let Some(pattern) = pattern {
+            // One that gets another value may get any.
+            let changes = self.changed.contains(&(self.file, id));
+            self.parts(pattern, if changes { &Any } else { of });
+        }
+    }
+
+    /// Gives each name in brackets its part of something with the type `of`.
+    fn parts(&mut self, pattern: NodeId, of: &Ty) {
+        let node = self.node(pattern);
+        let by_name = self.spelled(pattern).starts_with('{');
+        if let Tuple(items) = of
+            && !by_name
+            && node.children.len() > items.len()
+        {
+            let message = format!(
+                "There are {} names in brackets, and the value has {} parts.",
+                node.children.len(),
+                items.len()
+            );
+            let site = Site {
+                file: self.file,
+                span: node.span,
+            };
+            self.found.push(site.error("T010", message));
+        }
+        for (at, &part) in node.children.iter().enumerate() {
+            let inner = self.node(part);
+            let ty = match of {
+                Tuple(items) if !by_name => items.get(at).cloned(),
+                List(item) if !by_name => Some((**item).clone()),
+                Made(..) if by_name => {
+                    let member = self.member(of, self.text(inner.name));
+                    member.map(|(member, given)| Self::with(&self.member_type(member), &given))
+                }
+                _ => None,
+            };
+            match (inner.kind, inner.name, ty) {
+                (N::Name, Some(name), Some(ty)) => {
+                    self.handed.insert((self.file, name.start), ty);
+                }
+                (N::Pattern, _, Some(ty)) => self.parts(part, &ty),
+                _ => {}
+            }
+        }
+    }
+
+    /// The names of a `for`.
+    fn each(&mut self, pattern: NodeId, of: &Ty) {
+        // One that gets another value may get any.
+        if self.changed.contains(&(self.file, pattern)) {
+            return;
+        }
+        let (first, item) = match of {
+            List(item) => (INT, &**item),
+            Map(item) => (TEXT, &**item),
+            _ => return,
+        };
+        let ast = self.ast();
+        let words = ast
+            .tokens_in(self.node(pattern).span)
+            .iter()
+            .filter(|token| token.kind == K::Word);
+        let places: Vec<_> = words.map(|word| (self.file, word.span.start)).collect();
+        let apart = ast.taken_apart(pattern);
+        let (whole, parts) = places.split_at(places.len() - apart);
+        let mut whole = whole.iter().rev();
+        if apart == 0 {
+            self.handed
+                .extend(whole.next().map(|&last| (last, item.clone())));
+        }
+        self.handed
+            .extend(whole.next().map(|&place| (place, first)));
+        let item = match item {
+            Maybe(some) => &**some,
+            item => item,
+        };
+        let Tuple(items) = item else {
+            if apart > 0
+                && !matches!(item, Any | Param(_) | List(_))
+                && !matches!(item, One(name) if lanes(name).is_some())
+            {
+                let message = format!(
+                    "There are {apart} names in brackets, and each item is one {}.",
+                    self.name(item)
+                );
+                let site = Site {
+                    file: self.file,
+                    span: self.node(pattern).span,
+                };
+                self.found.push(site.error("T010", message));
+            }
+            return;
+        };
+        if apart > items.len() {
+            let message = format!(
+                "There are {apart} names in brackets, and each item has {} parts.",
+                items.len()
+            );
+            let site = Site {
+                file: self.file,
+                span: self.node(pattern).span,
+            };
+            self.found.push(site.error("T010", message));
+        }
+        self.handed
+            .extend(parts.iter().copied().zip(items.iter().cloned()));
+    }
+
+    /// What a function does, which gives back a `result`.
+    fn body(&mut self, id: NodeId, result: Ty) {
+        self.results.push(result.clone());
+        self.fits(id, &result);
+        self.results.pop();
+    }
+
+    // ---- values ---------------------------------------------------------------------
+
+    /// Says so if the value at `id` isn't a `want`.
+    fn fits(&mut self, id: NodeId, want: &Ty) {
+        self.fitted(id, want);
+    }
+
+    /// The same, and the type it has. One of several ways to a value is looked at by itself.
+    fn fitted(&mut self, id: NodeId, want: &Ty) -> Ty {
+        let node = self.node(id);
+        let c = &node.children;
+        match node.kind {
+            N::Group | N::Tail if c.len() == 1 => return self.fitted(c[0], want),
+            N::Block => {
+                let Some((&last, before)) = c.split_last() else {
+                    return Any;
+                };
+                self.all(before);
+                if self.node(last).kind == N::Tail {
+                    return self.fitted(last, want);
+                }
+                self.visit(last);
+                return Any;
+            }
+            N::If | N::Conditional if c.len() >= 2 => {
+                self.expr(c[0], None);
+                let ty = self.ways(&c[1..], want);
+                return if c.len() == 3 { ty } else { Any };
+            }
+            N::Try if c.len() == 2 => return self.ways(c, want),
+            N::Switch if c.len() > 1 => {
+                let of = self.expr(c[0], None);
+                let mut all = None;
+                for &arm in &c[1..] {
+                    if let Some(result) = self.arm(arm, &of) {
+                        let ty = self.fitted(result, want);
+                        all = Some(self.also(all, ty));
+                    }
+                }
+                return all.unwrap_or(Any);
+            }
+            N::Binary if self.text(node.operator) == "??" && c.len() == 2 => {
+                let (a, b) = (self.fitted(c[0], want), self.fitted(c[1], want));
+                return match a {
+                    Maybe(some) if *some == b => b,
+                    _ => Any,
+                };
+            }
+            _ => {}
+        }
+        let got = self.expr(id, Some(want));
+        self.compare(id, want, &got);
+        got
+    }
+
+    fn ways(&mut self, ways: &[NodeId], want: &Ty) -> Ty {
+        let mut all = None;
+        for &way in ways {
+            let ty = self.fitted(way, want);
+            all = Some(self.also(all, ty));
+        }
+        all.unwrap_or(Any)
+    }
+
+    /// The type of the ways so far and of one more.
+    fn also(&self, before: Option<Ty>, ty: Ty) -> Ty {
+        match before {
+            Some(before) => self.either(before, ty),
+            None => ty,
+        }
+    }
+
+    fn compare(&mut self, id: NodeId, want: &Ty, got: &Ty) {
+        if !self.clash(want, got) {
+            return;
+        }
+        let mut message = format!("Expected {}, found {}.", self.name(want), self.name(got));
+        if let Task(gives) = got
+            && !self.clash(want, gives)
+        {
+            message.push_str(" Write `await` in front of it.");
+        }
+        let site = Site {
+            file: self.file,
+            span: self.node(id).span,
+        };
+        self.found.push(site.error("T010", message));
+    }
+
+    /// Visits the condition of a case and gives what stands behind its arrow.
+    fn arm(&mut self, arm: NodeId, of: &Ty) -> Option<NodeId> {
+        let arm = self.ast().arm(arm)?;
+        // Several cases name nothing.
+        let pattern = arm.patterns[0];
+        let names = &self.node(pattern).children;
+        if let Made(union, args) = of
+            && self.kind(*union) == N::Union
+        {
+            let case = self.spelled(pattern).split('(').next().unwrap_or("").trim();
+            let case = case.rsplit('.').next().unwrap_or("");
+            let given = self.given(*union, args);
+            let takes = self.case(*union, case).unwrap_or_default();
+            // The first is the case itself.
+            for (&name, takes) in names.iter().skip(1).zip(takes) {
+                if self.node(name).kind == N::Name {
+                    self.known
+                        .insert((self.file, name), Some(Self::with(&takes.ty, &given)));
+                }
+            }
+        }
+        self.all(arm.guard.as_slice());
+        Some(arm.result)
+    }
+
+    /// What stands in the brackets of a case of a union.
+    fn case(&mut self, union: Place, name: &str) -> Option<Vec<Takes>> {
+        let ast = &self.of(union.0).ast;
+        let case = children(ast, union.1, N::Variant)
+            .find(|&case| bases::text(ast, ast.nodes[case].name) == name)?;
+        Some(self.takes(union.0, case))
+    }
+
+    /// What is known of a value that has to be a `want` and is a `got`. If it is something else, that has been said.
+    fn surer(&self, want: &Ty, got: Ty) -> Ty {
+        fn is_open(ty: &Ty) -> bool {
+            match ty {
+                Any => true,
+                List(of) | Map(of) | Task(of) | Maybe(of) => is_open(of),
+                Tuple(items) | Made(_, items) => items.iter().any(is_open),
+                Func(takes, gives) => takes.iter().any(is_open) || is_open(gives),
+                _ => false,
+            }
+        }
+        match is_open(want) && !self.clash(want, &got) {
+            true => got,
+            false => want.clone(),
+        }
+    }
+
+    /// The type of several ways to one value.
+    fn either(&self, a: Ty, b: Ty) -> Ty {
+        match (a, b) {
+            (Null, Null) => Null,
+            (Null, Maybe(some)) | (Maybe(some), Null) => Maybe(some),
+            (Null, Any) | (Any, Null) => Any,
+            (Null, some) | (some, Null) => Maybe(some.into()),
+            (a, b) if a == b => a,
+            _ => Any,
+        }
+    }
+
+    /// The type of the value at `id`, where a `want` is needed. Visits everything in it.
+    fn expr(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
+        let node = self.node(id);
+        let c = &node.children;
+        let wanted = match want {
+            Some(Maybe(some)) => Some(&**some),
+            want => want,
+        };
+        match node.kind {
+            N::Literal => self.literal(id),
+            N::Interpolation => {
+                self.all(c);
+                TEXT
+            }
+            N::Name => self.named(id),
+            N::Group | N::Tail if c.len() == 1 => self.expr(c[0], want),
+            N::Block => {
+                let Some((&last, before)) = c.split_last() else {
+                    return Any;
+                };
+                self.all(before);
+                if self.node(last).kind == N::Tail {
+                    return self.expr(last, want);
+                }
+                self.visit(last);
+                Any
+            }
+            N::If | N::Conditional if c.len() == 3 => {
+                self.expr(c[0], None);
+                let (a, b) = (self.expr(c[1], want), self.expr(c[2], want));
+                self.either(a, b)
+            }
+            N::Try if c.len() == 2 => {
+                let (a, b) = (self.expr(c[0], want), self.expr(c[1], want));
+                self.either(a, b)
+            }
+            N::Switch if c.len() > 1 => {
+                let of = self.expr(c[0], None);
+                let mut all = None;
+                for &arm in &c[1..] {
+                    let Some(result) = self.arm(arm, &of) else {
+                        continue;
+                    };
+                    let ty = self.expr(result, want);
+                    all = Some(self.also(all, ty));
+                }
+                all.unwrap_or(Any)
+            }
+            N::Unary if !c.is_empty() => {
+                let of = self.expr(c[0], None);
+                self.all(&c[1..]);
+                match (self.text(node.operator), of) {
+                    ("!", _) => BOOL,
+                    ("await", Task(gives)) if c.len() == 1 => (*gives).clone(),
+                    // Without a task there is nothing to wait for, and nothing comes out.
+                    ("await", Maybe(some)) if c.len() == 1 && matches!(*some, Task(_)) => match &*some {
+                        Task(gives) if matches!(**gives, Maybe(_) | Any) => (**gives).clone(),
+                        Task(gives) => Maybe(gives.clone()),
+                        _ => Any,
+                    },
+                    // Whoever calls a function that waits waits with it, and gets what it gives.
+                    ("await", gives) if c.len() == 1 && self.node(c[0]).kind == N::Call => gives,
+                    ("-" | "+", One(name)) if is_number(name) => One(name),
+                    _ => Any,
+                }
+            }
+            N::Binary if c.len() == 2 => {
+                let (a, b) = (self.expr(c[0], None), self.expr(c[1], None));
+                match (self.text(node.operator), a, b) {
+                    ("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in", ..) => BOOL,
+                    ("??", Maybe(some), b) if *some == b => b,
+                    ("+" | "-" | "*" | "/" | "%", One(a), One(b)) if a == b && is_number(a) => {
+                        One(a)
+                    }
+                    ("+", TEXT, TEXT) => TEXT,
+                    _ => Any,
+                }
+            }
+            N::CompareChain | N::Is => {
+                self.all(c);
+                BOOL
+            }
+            N::Cast if c.len() == 2 => {
+                self.expr(c[0], None);
+                self.read(self.file, c[1])
+            }
+            N::Lambda => self.lambda(id, wanted),
+            N::List => {
+                let item = match wanted {
+                    Some(List(item)) => (**item).clone(),
+                    _ => Any,
+                };
+                let mut all = None;
+                for &id in c {
+                    let ty = self.fitted(id, &item);
+                    all = Some(match all {
+                        Some(before) if before == ty => ty,
+                        Some(_) => Any,
+                        None => ty,
+                    });
+                }
+                List(self.surer(&item, all.unwrap_or(Any)).into())
+            }
+            N::Tuple => {
+                if let Some(Tuple(items)) = wanted
+                    && items.len() == c.len()
+                {
+                    let items = c.iter().zip(items);
+                    let items = items.map(|(&id, item)| {
+                        let got = self.fitted(id, item);
+                        self.surer(item, got)
+                    });
+                    return Tuple(items.collect());
+                }
+                Tuple(c.iter().map(|&id| self.expr(id, None)).collect())
+            }
+            N::Object if c.len() == 1 => self.object(id, c[0], wanted),
+            N::Construction if c.len() == 2 => self.construction(c[0], c[1], wanted),
+            N::With if c.len() == 2 => {
+                let of = self.expr(c[0], want);
+                match &of {
+                    Made(place, args) if self.kind(*place) == N::Shape => {
+                        let given = self.given(*place, args);
+                        self.entries(c[1], *place, &given);
+                    }
+                    _ => self.values(c[1]),
+                }
+                of
+            }
+            N::Index if c.len() == 2 => {
+                let of = self.expr(c[0], None);
+                self.expr(c[1], None);
+                match of {
+                    List(item) | Map(item) => (*item).clone(),
+                    _ => Any,
+                }
+            }
+            N::Slice => {
+                let of = c.first().map_or(Any, |&of| self.expr(of, None));
+                self.all(c.get(1..).unwrap_or_default());
+                match of {
+                    List(item) => List(item),
+                    TEXT => TEXT,
+                    _ => Any,
+                }
+            }
+            N::Member => self.read_member(id),
+            N::Call => self.call(id, wanted),
+            N::Assignment
+            | N::Return
+            | N::For
+            | N::Let
+            | N::Var
+            | N::Const
+            | N::Function
+            | N::Statement
+            | N::While => {
+                self.visit(id);
+                Any
+            }
+            _ => {
+                self.all(c);
+                Any
+            }
+        }
+    }
+
+    fn literal(&self, id: NodeId) -> Ty {
+        match self.spelled(id) {
+            "true" | "false" => return BOOL,
+            "null" => return Null,
+            _ => {}
+        }
+        match self
+            .ast()
+            .tokens_in(self.node(id).span)
+            .first()
+            .map(|token| token.kind)
+        {
+            Some(K::Decimal) => INT,
+            Some(K::Real) => One("float"),
+            Some(K::String) => TEXT,
+            _ => Any,
+        }
+    }
+
+    /// What a name or a path means.
+    fn target(&self, id: NodeId) -> Option<Place> {
+        let binding = self.res.binding(*self.refs.get(&(self.file, id))?);
+        Some((binding.site.file, binding.node))
+    }
+
+    fn named(&mut self, id: NodeId) -> Ty {
+        let binding = self
+            .refs
+            .get(&(self.file, id))
+            .map(|&slot| self.res.binding(slot));
+        if let Some(ty) =
+            binding.and_then(|one| self.handed.get(&(one.site.file, one.site.span.start)))
+        {
+            return ty.clone();
+        }
+        self.target(id).map_or(Any, |place| self.declared(place))
+    }
+
+    fn lambda(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
+        let node = self.node(id);
+        let Some((&body, before)) = node.children.split_last() else {
+            return Any;
+        };
+        let (wanted, result) = match want {
+            Some(Func(takes, gives)) => (&takes[..], (**gives).clone()),
+            _ => (&[][..], Any),
+        };
+        let own = match node.name {
+            // `x => x + 1`
+            Some(_) => vec![id],
+            None => before
+                .iter()
+                .copied()
+                .filter(|&id| self.node(id).kind == N::Parameter)
+                .collect(),
+        };
+        let mut takes = vec![];
+        for (at, &parameter) in own.iter().enumerate() {
+            let place = (self.file, parameter);
+            let written = Some(place)
+                .filter(|_| parameter != id)
+                .and_then(|place| self.written(place));
+            let wanted = wanted.get(at).filter(|_| !self.changed.contains(&place));
+            let ty = written.unwrap_or_else(|| wanted.cloned().unwrap_or(Any));
+            self.known.insert(place, Some(ty.clone()));
+            takes.push(ty);
+        }
+        if result != Any {
+            self.body(body, result.clone());
+        } else {
+            self.results.push(Any);
+            let ty = self.expr(body, None);
+            self.results.pop();
+            if self.node(body).kind != N::Block {
+                return Func(takes, ty.into());
+            }
+        }
+        Func(takes, result.into())
+    }
+
+    /// `{ … }`, a struct or a map where one of them is wanted.
+    fn object(&mut self, id: NodeId, body: NodeId, want: Option<&Ty>) -> Ty {
+        if self.spelled(id).starts_with('{') {
+            match want {
+                Some(want @ Made(place, args)) if self.kind(*place) == N::Shape => {
+                    let given = self.given(*place, args);
+                    self.entries(body, *place, &given);
+                    return want.clone();
+                }
+                Some(Map(item)) => {
+                    let mut all = None;
+                    for &entry in &self.node(body).children {
+                        let ty = match self.node(entry).kind {
+                            N::Property if self.node(entry).children.len() == 1 => {
+                                self.fitted(self.node(entry).children[0], item)
+                            }
+                            _ => {
+                                self.visit(entry);
+                                Any
+                            }
+                        };
+                        all = Some(match all {
+                            Some(before) if before == ty => ty,
+                            Some(_) => Any,
+                            None => ty,
+                        });
+                    }
+                    return Map(self.surer(item, all.unwrap_or(Any)).into());
+                }
+                _ => {}
+            }
+        }
+        self.values(body);
+        Any
+    }
+
+    /// Visits what stands in braces, of something that isn't known here.
+    fn values(&mut self, body: NodeId) {
+        for &entry in &self.node(body).children {
+            self.all(&self.node(entry).children);
+        }
+    }
+
+    /// The fields of a struct that is made or changed.
+    fn entries(&mut self, body: NodeId, place: Place, given: &Given) {
+        let members = self.members(place);
+        for &entry in &self.node(body).children {
+            let node = self.node(entry);
+            let field = members
+                .get(self.text(node.name))
+                .filter(|(field, _)| self.kind(*field) == N::Field);
+            let want = field.map_or(Any, |&(field, _)| self.written(field).unwrap_or(Any));
+            let want = Self::with(&want, given);
+            match (node.kind, node.children.first()) {
+                (N::Property, Some(&value)) => self.fits(value, &want),
+                _ => self.all(&node.children),
+            }
+        }
+    }
+
+    /// `Item { … }`.
+    fn construction(&mut self, name: NodeId, body: NodeId, want: Option<&Ty>) -> Ty {
+        let place = self
+            .target(name)
+            .filter(|&place| self.kind(place) == N::Shape);
+        let Some(place) = place else {
+            self.values(body);
+            return Any;
+        };
+        let own = self.parameters_of(place);
+        if own.is_empty() {
+            self.entries(body, place, &Given::new());
+            return Made(place, vec![]);
+        }
+        if let Some(Made(wanted, args)) = want
+            && *wanted == place
+        {
+            let given = self.given(place, args);
+            self.entries(body, place, &given);
+            return Made(place, args.clone());
+        }
+        // The values say what the parameters are.
+        let members = self.members(place);
+        let mut given = Given::new();
+        for &entry in &self.node(body).children {
+            let node = self.node(entry);
+            let field = members
+                .get(self.text(node.name))
+                .map(|&(field, _)| self.written(field).unwrap_or(Any));
+            match (node.kind, node.children.first(), field) {
+                (N::Property, Some(&value), Some(field)) => {
+                    self.argument(value, &field, &own, &mut given)
+                }
+                _ => self.all(&node.children),
+            }
+        }
+        Made(
+            place,
+            own.iter()
+                .map(|param| given.get(param).cloned().unwrap_or(Any))
+                .collect(),
+        )
+    }
+
+    /// Checks a value for a parameter, and works out from it what the type parameters stand for.
+    fn argument(&mut self, value: NodeId, takes: &Ty, own: &[Place], given: &mut Given) {
+        // Those that aren't known yet fit everything.
+        let mut now = given.clone();
+        for param in own {
+            now.entry(*param).or_insert(Any);
+        }
+        let mut got = self.fitted(value, &Self::wanted(takes, own, &now));
+        if matches!(takes, Param(_)) {
+            got = self.kept(value, got);
+        }
+        self.bind(takes, &got, own, given);
+    }
+
+    /// `max(1, 2.5)`: one value alone doesn't say what `T` is, so it is only used for what a function is handed.
+    fn wanted(takes: &Ty, own: &[Place], given: &Given) -> Ty {
+        let of = |ty: &Ty| Self::wanted(ty, own, given);
+        match takes {
+            Param(param) if own.contains(param) => Any,
+            Func(takes, gives) => {
+                let takes = takes.iter().map(|ty| Self::with(ty, given)).collect();
+                Func(takes, of(gives).into())
+            }
+            List(item) => List(of(item).into()),
+            Map(item) => Map(of(item).into()),
+            Task(gives) => Task(of(gives).into()),
+            Maybe(some) => match of(some) {
+                Any => Any,
+                some => Maybe(some.into()),
+            },
+            Tuple(items) => Tuple(items.iter().map(of).collect()),
+            Made(place, args) => Made(*place, args.iter().map(of).collect()),
+            ty => ty.clone(),
+        }
+    }
+
+    fn bind(&self, takes: &Ty, got: &Ty, own: &[Place], given: &mut Given) {
+        match (takes, got) {
+            (_, Any | Null) => {}
+            (Param(param), got) if own.contains(param) => {
+                let same = given.get(param).is_none_or(|before| before == got);
+                given.insert(*param, if same { got.clone() } else { Any });
+            }
+            (Maybe(takes), Maybe(got)) => self.bind(takes, got, own, given),
+            (Maybe(takes), got) => self.bind(takes, got, own, given),
+            (List(takes), List(got)) | (Map(takes), Map(got)) | (Task(takes), Task(got)) => {
+                self.bind(takes, got, own, given);
+            }
+            (Tuple(takes), Tuple(got)) => {
+                for (takes, got) in takes.iter().zip(got) {
+                    self.bind(takes, got, own, given);
+                }
+            }
+            (Func(takes, gives), Func(got, given_back)) => {
+                for (takes, got) in takes.iter().zip(got) {
+                    self.bind(takes, got, own, given);
+                }
+                self.bind(gives, given_back, own, given);
+            }
+            (Made(a, takes), Made(b, got)) if a == b => {
+                for (takes, got) in takes.iter().zip(got) {
+                    self.bind(takes, got, own, given);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn read_member(&mut self, id: NodeId) -> Ty {
+        if self.target(id).is_some() {
+            return self.named(id);
+        }
+        let node = self.node(id);
+        let of = self.expr(node.children[0], None);
+        let (of, maybe) = match of {
+            Maybe(some) => ((*some).clone(), self.text(node.operator) == "?."),
+            of => (of, false),
+        };
+        let name = self.text(node.name);
+        let ty = match (&of, name) {
+            (List(_) | One("text"), "length") => INT,
+            (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
+            _ => match self.member(&of, name) {
+                Some((member, given)) => Self::with(&self.member_type(member), &given),
+                None => Any,
+            },
+        };
+        match maybe {
+            true => Self::with(&Maybe(ty.into()), &Given::new()),
+            false => ty,
+        }
+    }
+
+    /// The type of a field, or of a member that is worked out.
+    fn member_type(&mut self, member: Place) -> Ty {
+        let f = self.of(member.0);
+        match f.ast.nodes[member.1].is_computed(f.source) {
+            true => self.written(member).unwrap_or(Any),
+            false => self.declared(member),
+        }
+    }
+
+    fn call(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
+        let node = self.node(id);
+        let (&callee, given) = node
+            .children
+            .split_first()
+            .expect("a call has something it calls");
+        if self.node(callee).kind == N::Member && self.target(callee).is_none() {
+            return self.call_member(id, want);
+        }
+        let place = self.target(callee);
+        if let Some(place) = place
+            && let Some(callable) = self.callable(place)
+        {
+            self.count(id, &callable);
+            return self.call_known(&callable, given, want);
+        }
+        let ty = match place {
+            Some(_) => self.named(callee),
+            None if self.node(callee).kind == N::Name => return self.call_library(id),
+            None => self.expr(callee, None),
+        };
+        self.call_value(&ty, given)
+    }
+
+    /// Says so if a call gives too many values, or not all that are needed.
+    fn count(&mut self, call: NodeId, callable: &Callable) {
+        let node = self.node(call);
+        let (&callee, given) = node
+            .children
+            .split_first()
+            .expect("a call has something it calls");
+        let takes = &callable.takes;
+        let named = |argument: NodeId| {
+            Some(self.text(self.node(argument).name)).filter(|name| !name.is_empty())
+        };
+        // Names that nobody knows and values given twice are said elsewhere.
+        if given.iter().any(|&argument| {
+            named(argument).is_some_and(|name| takes.iter().all(|one| one.name != name))
+        }) {
+            return;
+        }
+        let first: Vec<_> = given
+            .iter()
+            .take_while(|&&argument| named(argument).is_none())
+            .collect();
+        let missing = takes.iter().skip(first.len()).find(|one| {
+            !one.optional
+                && !given
+                    .iter()
+                    .any(|&argument| named(argument) == Some(&one.name))
+        });
+        let too_many = (given.len() > takes.len()).then(|| given[takes.len()]);
+        if too_many.is_none() && missing.is_none() {
+            return;
+        }
+        let shown = takes.iter().map(|one| {
+            let ty = if one.ty == Any {
+                String::new()
+            } else {
+                format!(": {}", self.name(&one.ty))
+            };
+            format!("{}{ty}{}", one.name, if one.optional { " = …" } else { "" })
+        });
+        let shown = shown.collect::<Vec<_>>().join(", ");
+        let name = self
+            .spelled(callee)
+            .rsplit('.')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let (span, message) = match (too_many, missing) {
+            (None, Some(one)) => {
+                let message = format!(
+                    "'{name}' needs a value for '{}'. It is `{name}({shown})`.",
+                    one.name
+                );
+                (node.span, message)
+            }
+            _ => {
+                let takes = counted(takes.len());
+                let message = format!(
+                    "`{name}({shown})` takes {takes}, and here it gets {}.",
+                    given.len()
+                );
+                (
+                    too_many.map_or(node.span, |extra| self.node(extra).span),
+                    message,
+                )
+            }
+        };
+        self.found.push(
+            Site {
+                file: self.file,
+                span,
+            }
+            .error("T010", message),
+        );
+    }
+
+    /// The same for a function that isn't written in HIDL, which takes from `least` to `most` values.
+    fn count_given(&mut self, call: NodeId, shown: &str, least: usize, most: usize) {
+        let node = self.node(call);
+        let given = &node.children[1..];
+        if (least..=most).contains(&given.len()) {
+            return;
+        }
+        let takes = match least == most {
+            true => counted(most),
+            false => format!("{least} to {most} values"),
+        };
+        let more = match shown {
+            "print" | "println" if given.len() > 1 => {
+                ". Write `$\"{a} {b}\"` for several in one line"
+            }
+            _ => "",
+        };
+        let message = format!(
+            "`{shown}` takes {takes}, and here it gets {}{more}.",
+            given.len()
+        );
+        let span = given
+            .get(most)
+            .map_or(node.span, |&extra| self.node(extra).span);
+        self.found.push(
+            Site {
+                file: self.file,
+                span,
+            }
+            .error("T010", message),
+        );
+    }
+
+    /// Calls a function that a variable has.
+    fn call_value(&mut self, of: &Ty, given: &[NodeId]) -> Ty {
+        let Func(takes, gives) = of else {
+            self.arguments(given);
+            return Any;
+        };
+        if takes.len() != given.len() {
+            let count = counted(takes.len());
+            let message = format!(
+                "A {} takes {count}, and here it gets {}.",
+                self.name(of),
+                given.len()
+            );
+            let span = given
+                .first()
+                .map_or(Span::default(), |&first| self.node(first).span);
+            if !given.is_empty() {
+                self.found.push(
+                    Site {
+                        file: self.file,
+                        span,
+                    }
+                    .error("T010", message),
+                );
+            }
+            self.arguments(given);
+            return (**gives).clone();
+        }
+        for (&argument, takes) in given.iter().zip(takes) {
+            match self.value_of(argument) {
+                Some(value) if self.node(argument).name.is_none() => self.fits(value, takes),
+                _ => self.arguments(&[argument]),
+            }
+        }
+        (**gives).clone()
+    }
+
+    fn value_of(&self, argument: NodeId) -> Option<NodeId> {
+        let node = self.node(argument);
+        match node.kind {
+            N::Argument => node.children.last().copied(),
+            _ => None,
+        }
+    }
+
+    fn arguments(&mut self, given: &[NodeId]) {
+        for &argument in given {
+            self.all(&self.node(argument).children);
+        }
+    }
+
+    fn call_known(&mut self, callable: &Callable, given: &[NodeId], want: Option<&Ty>) -> Ty {
+        let mut own = callable.own.clone();
+        let mut known = callable.given.clone();
+        // `let s: Stack<int> = Stack()`
+        if let (Made(place, _), Some(Made(wanted, args))) = (&callable.gives, want)
+            && place == wanted
+            && !args.is_empty()
+            && self.parameters_of(*place) == own
+        {
+            known.extend(self.given(*place, args));
+            own.clear();
+        }
+        for (at, &argument) in given.iter().enumerate() {
+            let name = self.text(self.node(argument).name);
+            let takes = match name {
+                "" => callable.takes.get(at),
+                name => callable.takes.iter().find(|takes| takes.name == name),
+            };
+            match (takes, self.value_of(argument)) {
+                (Some(takes), Some(value)) if own.is_empty() => {
+                    let want = Self::with(&takes.ty, &known);
+                    self.fits(value, &want);
+                }
+                (Some(takes), Some(value)) => {
+                    let takes = Self::with(&takes.ty, &callable.given);
+                    self.argument(value, &takes, &own, &mut known);
+                }
+                _ => self.arguments(&[argument]),
+            }
+        }
+        for param in own {
+            known.entry(param).or_insert(Any);
+        }
+        Self::with(&callable.gives, &known)
+    }
+
+    fn call_member(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
+        let (&callee, given) = self
+            .node(id)
+            .children
+            .split_first()
+            .expect("a call has something it calls");
+        let node = self.node(callee);
+        let name = self.text(node.name);
+        // `Opt.some(3)`
+        let below = node.children[0];
+        if let Some(union) = self.target(below)
+            && self.kind(union) == N::Union
+            && let Some(takes) = self.case(union, name)
+        {
+            let own = self.parameters_of(union);
+            let gives = Made(union, own.iter().map(|&param| Param(param)).collect());
+            let callable = Callable {
+                takes,
+                gives,
+                own,
+                given: Given::new(),
+            };
+            self.count(id, &callable);
+            return self.call_known(&callable, given, want);
+        }
+        if self.is_library(callee) {
+            return self.call_library(id);
+        }
+        let of = self.expr(below, None);
+        let maybe = matches!(of, Maybe(_)) && self.text(node.operator) == "?.";
+        let of = match of {
+            Maybe(some) => (*some).clone(),
+            of => of,
+        };
+        let values: Vec<_> = given
+            .iter()
+            .filter_map(|&argument| self.value_of(argument))
+            .collect();
+        let gives = match (&of, name, &values[..]) {
+            (List(item), "push", &[value]) => {
+                self.fits(value, item);
+                Any
+            }
+            (List(item), "pop", []) => (**item).clone(),
+            (List(item), "map", &[value]) => {
+                match self.expr(value, Some(&Func(vec![(**item).clone()], Any.into()))) {
+                    Func(_, gives) => List(gives),
+                    _ => List(Any.into()),
+                }
+            }
+            (List(item), "filter", &[value]) => {
+                self.expr(value, Some(&Func(vec![(**item).clone()], Any.into())));
+                List(item.clone())
+            }
+            (List(item), "sort_by" | "find" | "any" | "all", &[value]) => {
+                self.expr(value, Some(&Func(vec![(**item).clone()], Any.into())));
+                match name {
+                    "sort_by" => List(item.clone()),
+                    "find" => Self::with(&Maybe(item.clone()), &Given::new()),
+                    _ => BOOL,
+                }
+            }
+            (List(_), "push" | "map" | "filter" | "sort_by" | "find" | "any" | "all", _) => {
+                self.count_given(id, name, 1, 1);
+                self.arguments(given);
+                Any
+            }
+            (List(item), "pop", _) => {
+                self.count_given(id, name, 0, 0);
+                self.arguments(given);
+                (**item).clone()
+            }
+            _ => match self.member(&of, name) {
+                Some((member, stand)) => match self.callable(member) {
+                    Some(callable) => {
+                        let callable = Callable {
+                            given: stand,
+                            ..callable
+                        };
+                        self.count(id, &callable);
+                        self.call_known(&callable, given, None)
+                    }
+                    None => {
+                        let ty = Self::with(&self.member_type(member), &stand);
+                        self.call_value(&ty, given)
+                    }
+                },
+                None => {
+                    self.arguments(given);
+                    Any
+                }
+            },
+        };
+        match maybe {
+            true => Self::with(&Maybe(gives.into()), &Given::new()),
+            false => gives,
+        }
+    }
+
+    /// Whether a path begins with `core` or a module of the library.
+    fn is_library(&self, id: NodeId) -> bool {
+        let mut head = id;
+        while self.node(head).kind == N::Member {
+            head = self.node(head).children[0];
+        }
+        let name = self.spelled(head);
+        self.node(head).kind == N::Name
+            && self.target(head).is_none()
+            && !self.res.effects.contains(&name)
+            && (matches!(name, "core" | "std") || STD_MODULES.contains(&name))
+    }
+
+    fn call_library(&mut self, id: NodeId) -> Ty {
+        let (&callee, given) = self
+            .node(id)
+            .children
+            .split_first()
+            .expect("a call has something it calls");
+        let first = match given.split_first() {
+            Some((&first, more)) if self.node(first).children.len() == 1 => {
+                let first = self.expr(self.node(first).children[0], None);
+                self.arguments(more);
+                first
+            }
+            _ => {
+                self.arguments(given);
+                Any
+            }
+        };
+        let spelled = self.spelled(callee);
+        if !spelled.contains('.')
+            && (self.target(callee).is_some() || self.res.effects.contains(&spelled))
+        {
+            return Any;
+        }
+        let path = spelled;
+        let path = path
+            .strip_prefix("core.")
+            .or_else(|| path.strip_prefix("std."))
+            .unwrap_or(path);
+        if let Some(signature) = library::signature(path) {
+            let least = signature
+                .params
+                .iter()
+                .filter(|word| !word.ends_with('?'))
+                .count();
+            let most = if signature.open {
+                usize::MAX
+            } else {
+                signature.params.len()
+            };
+            self.count_given(id, spelled, least, most);
+        } else if let Some(&(_, count)) = library::MATH.iter().find(|(name, _)| *name == path) {
+            self.count_given(id, spelled, count, count);
+        }
+        if path == "read_line" {
+            return Maybe(TEXT.into());
+        }
+        if !path.contains('.') {
+            return Any;
+        }
+        match (path, &first) {
+            // A part of a list or its items in another order are what they were.
+            ("list.slice" | "list.reverse" | "list.sort", List(_)) => return first.clone(),
+            ("map.values", Map(item)) => return List(item.clone()),
+            ("map.without", Map(_)) => return first.clone(),
+            ("random.pick", List(item)) => return (**item).clone(),
+            _ => {}
+        }
+        match library::signature(path).map(|signature| signature.result) {
+            Some("text") => TEXT,
+            Some("list<text>") => List(TEXT.into()),
+            Some("int") => INT,
+            Some("bool") => BOOL,
+            _ => Any,
+        }
+    }
+}

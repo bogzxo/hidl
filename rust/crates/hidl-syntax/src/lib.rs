@@ -318,9 +318,35 @@ impl Node {
             && self.operator.and_then(|op| op.text(source)) == Some("=>")
     }
 }
+/// An arm of a `match`, `calm, happy when quiet => 1,`.
+#[derive(Clone, Copy, Debug)]
+pub struct Arm<'a> {
+    /// What the value is compared with. One of them has to fit.
+    pub patterns: &'a [NodeId],
+    pub guard: Option<NodeId>,
+    pub result: NodeId,
+}
 impl Ast {
     pub fn source(&self) -> &str {
         &self.source
+    }
+    /// The parts of an arm, if it has them all.
+    pub fn arm(&self, id: NodeId) -> Option<Arm<'_>> {
+        let children = &self.nodes[id].children;
+        let is_pattern = |&&id: &&NodeId| self.nodes[id].kind == NodeKind::Pattern;
+        let (patterns, rest) = children.split_at(children.iter().take_while(is_pattern).count());
+        let (&result, guard) = rest.split_last()?;
+        (!patterns.is_empty() && guard.len() < 2).then_some(Arm {
+            patterns,
+            guard: guard.first().copied(),
+            result,
+        })
+    }
+    /// How many names of a `for` stand in brackets, `for i, (x, y) in pairs`.
+    pub fn taken_apart(&self, pattern: NodeId) -> usize {
+        let tokens = self.tokens_in(self.nodes[pattern].span).iter();
+        let inside = tokens.skip_while(|token| token.span.text(&self.source) != Some("("));
+        inside.filter(|token| token.kind == TokenKind::Word).count()
     }
     /// The declarations of a class that stand for themselves, `static let most = 3;`.
     pub fn statics(&self, class: NodeId) -> impl Iterator<Item = NodeId> + '_ {

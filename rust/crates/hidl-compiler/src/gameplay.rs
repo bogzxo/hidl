@@ -1,14 +1,16 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
 use crate::{Diagnostic, File, Resolution, Site, mir::FnId};
-use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
 use schema::{D2, D3, Member, MemberKind};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod assembled;
+pub mod drawings;
 pub mod schema;
 pub mod words;
 
 pub const WORLD_BINDINGS: &[&str] = &[
-    "me", "nodes", "scene", "world", "assets", "prefabs", "layers", "tags", "actions", "input",
+    "me", "nodes", "scene", "world", "prefabs", "layers", "tags", "actions", "input",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,6 +320,10 @@ pub struct Declared {
     pub enums: BTreeMap<String, Vec<String>>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
+    /// The patterns under `keep`, for files that a published game has though nothing names them.
+    pub keep: Vec<String>,
+    /// The fields and parameters with an `@asset("prefab")`.
+    pub prefabs: BTreeSet<String>,
 }
 
 /// Something wrong in one file.
@@ -330,9 +336,19 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// Whether the game can't be started with it.
+    pub fn severity(&self) -> Severity {
+        match self.code {
+            "W004" => Severity::Hint,
+            "W005" => Severity::Warning,
+            _ => Severity::Error,
+        }
+    }
+
     /// As a diagnostic about the file with this number.
     pub fn diagnostic(self, file: usize) -> Diagnostic {
-        let mut diagnostic = Site { file, span: self.span }.error(self.code, self.message);
+        let (severity, site) = (self.severity(), Site { file, span: self.span });
+        let mut diagnostic = site.diagnostic(severity, self.code, self.message);
         diagnostic.suggestion = self.suggestion;
         diagnostic
     }
@@ -436,6 +452,44 @@ pub fn check_reads(ast: &Ast, scene: &Place, is_3d: bool, shadowed: &dyn Fn(usiz
         }
     }
     findings
+}
+
+/// The files that `play_sound("assets/audio/coin.wav")` names, wherever it stands in a script. `missing` says what is
+/// wrong with one that the project doesn't have.
+pub fn check_sounds(
+    ast: &Ast,
+    shadowed: &dyn Fn(usize) -> Option<Own>,
+    missing: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Finding> {
+    let mut findings = vec![];
+    if !ast.source().contains("play_sound") {
+        return findings;
+    }
+    for node in ast.nodes.iter().filter(|node| node.kind == N::Call) {
+        let [callee, given @ ..] = &node.children[..] else { continue };
+        let callee = ast.nodes[*callee].span;
+        if text(ast, Some(callee)) != Some("play_sound") || shadowed(callee.start).is_some() {
+            continue;
+        }
+        let Some((value, file)) = audio_of(ast, given).and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
+        let span = ast.nodes[value].span;
+        if !crate::world::is_sound(&file) {
+            let message = format!("'{file}' is no sound. Its files end with {}.", crate::world::SOUNDS.join(", "));
+            findings.push(Finding { span, code: "T010", message, suggestion: None });
+        } else if let Some(message) = missing(&file) {
+            findings.push(Finding { span, code: "T019", message, suggestion: None });
+        }
+    }
+    findings
+}
+
+/// The file among the arguments of `play_sound`.
+fn audio_of(ast: &Ast, given: &[NodeId]) -> Option<NodeId> {
+    given.iter().enumerate().find_map(|(at, &argument)| {
+        let node = &ast.nodes[argument];
+        let is_it = text(ast, node.name).map_or(at == 0, |name| name == "audio");
+        is_it.then(|| node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument))
+    })
 }
 
 /// The `scenes.cave` of a script that aren't among the `scenes` of the project. They are the same wherever they stand,
@@ -546,9 +600,17 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
-        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null") => ty,
+        ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration") => ty,
         _ => return None,
     })
+}
+
+/// How a number becomes a time.
+pub(crate) fn in_seconds(number: &str) -> String {
+    match number.replace('_', "").parse::<f64>() {
+        Ok(_) => format!(" Write `{number}s`, or `300ms` for a part of a second."),
+        Err(_) => " Multiply it by `1s` if it is in seconds.".into(),
+    }
 }
 
 /// How a number becomes an angle.
@@ -842,6 +904,7 @@ impl<'a> Checker<'a> {
                     TokenKind::Real => "float",
                     TokenKind::String => "text",
                     TokenKind::Measure if self.spelled(id).ends_with("deg") => "angle",
+                    TokenKind::Measure if self.spelled(id).ends_with('s') => "duration",
                     _ => match self.spelled(id) {
                         "true" | "false" => "bool",
                         "null" => "null",
@@ -1091,7 +1154,14 @@ impl<'a> Checker<'a> {
             }
         }
         let spoken = if what.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) { what } else { "value" };
+        // Who is at the other side of a contact or behind a hit.
+        let other = matches!(ty.trim_end_matches('?'), "Contact3D" | "Hit3D" | "Hit2D" | "Strike2D" | "Ray3D");
+        let who = ["entity", "source"].into_iter().find(|who| members.is_some_and(|all| all.iter().any(|m| m.name == *who)));
         let instead = match name {
+            "other" | "collider" | "body" | "gameObject" if other => who.map(|who| format!("{spoken}.{who}")),
+            "look_at" | "LookAt" if matches!(ty, "Entity" | "me" | "Transform3D") => {
+                Some("me.transform.orientation = quat.look_at(me.world_position, place, vec3(0, 1, 0))".into())
+            }
             "length" | "magnitude" | "len" if !lanes.is_empty() => Some(format!("length({spoken})")),
             "normalized" | "normalize" if !lanes.is_empty() => Some(format!("normalize({spoken})")),
             "distance" | "distance_to" if !lanes.is_empty() => Some(format!("distance({spoken}, other)")),
@@ -1161,20 +1231,37 @@ impl<'a> Checker<'a> {
             self.arguments(id, method, &given);
             return Some(Ty::Value(method.ty.into()));
         }
+        let engine = if self.flat { &D2 } else { &D3 };
+        if target.kind == N::Name
+            && let Some(function) = engine.function(name)
+            && self.local(name).is_none()
+            && !self.declared.functions.contains_key(name)
+            && (self.shadowed)(target.span.start).is_none()
+        {
+            self.arguments(id, function, &given);
+            if name == "tween" {
+                self.tween(&given);
+            }
+            return Some(Ty::Value(function.ty.into()));
+        }
         if name == "destroy" && given.is_empty() && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
             self.mistake(ast.nodes[id].span, "T010", "`destroy` takes an entity. `destroy(me)` ends the own one.".into());
         }
         if name == "spawn"
             && self.local(name).is_none()
             && !self.declared.functions.contains_key(name)
-            && let Some(&(value, None, _)) = given.first()
-            && let Some(text) = literal_text(ast, value)
+            && let Some(&(value, None, ref ty)) = given.first()
         {
-            let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
-            let own = file.rsplit('/').next().unwrap_or(file);
-            let own = if plain_name(own) { own } else { "rock" };
-            let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
-            self.mistake(ast.nodes[value].span, "T010", message);
+            let is_text = ty.as_ref().is_some_and(|ty| ty.name() == "text");
+            if let Some(text) = literal_text(ast, value) {
+                let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
+                let own = file.rsplit('/').next().unwrap_or(file);
+                let own = if plain_name(own) { own } else { "rock" };
+                let message = format!("`spawn` takes a prefab. Write `spawn(prefabs.{own}, …)`.");
+                self.mistake(ast.nodes[value].span, "T010", message);
+            } else if let Some((code, message)) = is_text.then(|| assembled::no_prefab(ast, value, self.declared)).flatten() {
+                self.mistake(ast.nodes[value].span, code, message);
+            }
         }
         if target.kind == N::Name && self.local(name).is_none() {
             if let Some(params) = self.declared.functions.get(name) {
@@ -1212,13 +1299,60 @@ impl<'a> Checker<'a> {
             "asin" | "acos" | "atan" | "atan2" => "angle",
             "length" | "distance" | "dot" | "sqrt" | "sin" | "cos" | "tan" => "float",
             "move_toward" if first.as_deref() == Some("angle") => "angle",
-            "move_toward" => "float",
+            "lerp" | "move_toward" => {
+                let vector = first.filter(|ty| matches!(ty.as_str(), "vec2" | "vec3" | "vec4"));
+                return match (vector, name) {
+                    (Some(ty), _) => Some(Ty::Value(ty)),
+                    (None, "move_toward") => Some(Ty::Value("float".into())),
+                    _ => None,
+                };
+            }
             "slerp" | "nlerp" | "normalize" | "inverse" | "transpose" => {
                 return first.filter(|ty| spatial(ty)).map(Ty::Value);
             }
             _ => return None,
         };
         Some(Ty::Value(ty.into()))
+    }
+
+    /// The field that a tween moves has to be one with values in between, and `to` one of them.
+    fn tween(&mut self, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
+        let Some(&(field, None, _)) = given.first() else { return };
+        let node = &self.ast.nodes[field];
+        if node.kind != N::Member {
+            return;
+        }
+        // What is wrong with the name was said when the arguments were looked at.
+        let known = self.findings.len();
+        let found = self.member(field);
+        self.findings.truncate(known);
+        let Some(found) = found else { return };
+        let (name, span) = (text(self.ast, node.name).unwrap_or(""), node.name.unwrap_or(node.span));
+        if found.method.is_none() && !found.writable {
+            return self.mistake(span, "T010", format!("'{name}' can only be read."));
+        }
+        let ty = found.ty.as_ref().map_or("", Ty::name);
+        let between = ["number", "angle", "vec2", "vec3", "vec4", "quat", "color", "duration"];
+        if found.method.is_some() || family(ty).is_some_and(|family| !between.contains(&family)) {
+            let message = format!(
+                "'{name}' holds nothing that has values in between. A tween moves a number, a vector, an angle, a \
+                 rotation, a time or a color."
+            );
+            return self.mistake(span, "T010", message);
+        }
+        let to = given.iter().find(|(_, named, _)| *named == Some("to"));
+        if let Some((value, _, Some(to))) = to {
+            let (want, span) = (ty.trim_end_matches('?'), self.ast.nodes[*value].span);
+            if family(want) == Some("color") && family(to.name()) == Some("text") {
+                return self.mistake(span, "T010", "'to' is a color, such as `0xff4040`.".into());
+            }
+            let known = self.findings.len();
+            self.fits(want, to.name(), "to", span);
+            // A script in 2D hears of it here as well, because the tween would never begin.
+            if self.findings.len() == known && !fits(want, to.name()) {
+                self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+            }
+        }
     }
 
     fn arguments(&mut self, call: NodeId, method: &Member, given: &[(NodeId, Option<&'a str>, Option<Ty<'a>>)]) {
@@ -1275,6 +1409,17 @@ impl<'a> Checker<'a> {
                 (Some("angle"), Some("number")) => {
                     let help = in_degrees(span.text(self.ast.source()).unwrap_or(""));
                     return self.mistake(span, "T010", format!("'{name}' is an angle, and this is a number.{help}"));
+                }
+                (Some("duration"), Some(_)) => {
+                    let help = match family(got) {
+                        Some("number") => in_seconds(span.text(self.ast.source()).unwrap_or("")),
+                        _ => String::new(),
+                    };
+                    return self.mistake(span, "T010", format!("'{name}' is a time, such as `300ms`.{help}"));
+                }
+                (Some("number"), Some("duration")) => {
+                    let help = "Divide it by `1s` for the number of seconds.";
+                    return self.mistake(span, "T010", format!("'{name}' is a number, and this is a time. {help}"));
                 }
                 (Some("number"), Some("angle")) => {
                     let help = "Divide it by `1deg` for the number of degrees.";

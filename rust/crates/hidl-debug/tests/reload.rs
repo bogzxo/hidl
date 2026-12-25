@@ -353,7 +353,7 @@ fn a_new_field_without_its_parameter_is_empty_and_no_null() {
     var d: list<int> = [worth];
     var e: map<text, int> = { \"n\": worth };";
         let sum = "this.d.push(3); this.e[\"k\"] = 4;
-        return this.d.len() * 10 + this.e[\"k\"] - 3 + (if this.b { 100 } else { 0 }) + this.c.len() + (if this.a == 0.0 { 0 } else { 5 });";
+        return this.d.length * 10 + this.e[\"k\"] - 3 + (if this.b { 100 } else { 0 }) + this.c.length + (if this.a == 0.0 { 0 } else { 5 });";
         let more = PURSE.replace("var gold: int = worth;", fields).replace("return this.gold;", sum);
         let said = save(&mut vm, &more);
         assert_eq!(said.len(), 5, "{said:?}");

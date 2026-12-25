@@ -3,23 +3,31 @@
 use super::*;
 
 /// The file of the engine's own functions, as the gameplay host names it.
-const ENGINE: &str = "horizon.hor";
+pub(super) const ENGINE: &str = "horizon.hor";
 
 impl Body<'_, '_, '_> {
-    /// Whether this is the function `name` of the engine, which a plain check of the project knows by its name only.
-    pub(super) fn is_of_engine(&self, callee: Value, name: &str) -> Result<bool> {
-        Ok(match self.builder.ty(callee)? {
+    /// The function of the engine that is called, if its arguments need more than those of any other. A plain check of
+    /// the project knows it by its name only.
+    pub(super) fn engine_name(&self, callee: Value) -> Result<Option<&'static str>> {
+        let name = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 // One that the compiler made has none.
                 let Some(frame) = self.cx.res.frames.get(target.0 as usize) else {
-                    return Ok(false);
+                    return Ok(None);
                 };
                 let file = &self.cx.res.files[frame.file];
-                let known = file.ast.nodes[frame.owner].name;
-                file.path == ENGINE && known.and_then(|known| known.text(file.source)) == Some(name)
+                if file.path != ENGINE {
+                    return Ok(None);
+                }
+                file.ast.nodes[frame.owner].name.and_then(|name| name.text(file.source))
             }
-            _ => matches!(self.builder.op(callee), Some(Op::Effect(known)) if known == name),
-        })
+            _ => match self.builder.op(callee) {
+                Some(Op::Effect(name)) => Some(name.as_str()),
+                _ => None,
+            },
+        };
+        let mut known = ["change_scene", "spawn", "save", "load"].into_iter().chain(self.engine().functions.iter().map(|f| f.name));
+        Ok(name.and_then(|name| known.find(|known| *known == name)))
     }
 
     /// Refuses what can't be kept, as far as its type is known.

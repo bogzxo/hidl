@@ -969,15 +969,6 @@ impl Vm {
         }
         let callee = match self.regs[args[0] as usize] {
             Value::Closure(h) => h,
-            // `xs.len()`: the member already is the number.
-            Value::Int(n)
-                if args.len() == 1
-                    && matches!(f.values[inst.args[0]].def, hidl_compiler::mir::Def::Inst(def)
-                        if matches!(&f.insts[def].op, Op::Member(name)
-                            if matches!(name.as_str(), "len" | "length"))) =>
-            {
-                return Ok(Value::Int(n));
-            }
             _ => return Err(here(Reason::Invalid)),
         };
         let function = self.heap.closure(callee).map_err(|e| here(e.into()))?.function;

@@ -34,6 +34,7 @@ const ENGINE_EXACT: &[&str] = &[
     "set_parent",
     "emit_signal",
     "play_sound",
+    "tween",
     "play_anim",
 ];
 
@@ -50,6 +51,8 @@ const ENGINE_PREFIXES: &[&str] = &[
     "core.spawn",
     "core.destroy",
     "me.",
+    "debug.",
+    "physics2d.",
     "physics3d.",
     "pipeline3d.",
 ];

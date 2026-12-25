@@ -4,7 +4,7 @@ use crate::gameplay::{
     schema::{self, D2, D3, EngineSchema},
     type_of, unknown_name,
 };
-use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, spoken};
+use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,7 +267,7 @@ pub fn component_types(ast: &Ast) -> BTreeMap<String, Place> {
 }
 
 /// The annotation called `name` of a declaration.
-fn annotation(ast: &Ast, declaration: NodeId, name: &str) -> Option<NodeId> {
+pub(crate) fn annotation(ast: &Ast, declaration: NodeId, name: &str) -> Option<NodeId> {
     ast.nodes[declaration].children.iter().copied().find(|&id| {
         let node = &ast.nodes[id];
         let word = ast.tokens_in(node.span).iter().find(|t| t.kind == TokenKind::Word);
@@ -275,26 +275,38 @@ fn annotation(ast: &Ast, declaration: NodeId, name: &str) -> Option<NodeId> {
     })
 }
 
+pub(crate) const SOUNDS: &[&str] = &[".wav", ".ogg", ".mp3", ".flac", ".opus"];
+pub(crate) fn is_sound(file: &str) -> bool {
+    let file = file.to_ascii_lowercase();
+    SOUNDS.iter().any(|ending| file.ends_with(ending))
+}
+
 /// Which files an [`@asset`](check_annotations) of each kind can name.
 const ASSET_KINDS: &[(&str, &[&str])] = &[
     ("model", &[".glb", ".gltf", ".obj"]),
     ("texture", &[".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg", ".ase", ".aseprite"]),
-    ("sound", &[".wav", ".ogg", ".mp3", ".flac", ".opus"]),
+    ("sound", SOUNDS),
     ("prefab", &[".prefab.hor"]),
     ("material", &[".hor"]),
 ];
 
-/// The file that `asset` lies in. The engine takes one mesh of a model by its name behind a `#`, as in
-/// `room.gltf#Chair`. Any other `#` belongs to the name of a file or a folder.
-pub fn file_of(asset: &str) -> &str {
-    let is_model = |file: &str| [".glb", ".gltf", ".obj"].iter().any(|ending| file.to_ascii_lowercase().ends_with(ending));
-    let mut hashes = asset.match_indices('#').map(|(at, _)| at);
-    hashes.find(|at| is_model(&asset[..*at])).map_or(asset, |at| &asset[..at])
+/// Whether something can have annotations that say more of its value.
+pub(crate) fn is_declared(kind: N) -> bool {
+    matches!(kind, N::Parameter | N::Field | N::Let | N::Var | N::Const)
 }
 
-/// Whether something can have annotations that say more of its value.
-fn is_declared(kind: N) -> bool {
-    matches!(kind, N::Parameter | N::Field | N::Let | N::Var | N::Const)
+/// The kind of file in the `@asset` of a declaration.
+pub(crate) fn asset_of(ast: &Ast, declaration: NodeId) -> Option<&str> {
+    let span = ast.nodes[annotation(ast, declaration, "asset")?].span;
+    let kind = ast.tokens_in(span).iter().find(|t| t.kind == TokenKind::String)?;
+    Some(kind.span.text(ast.source())?.trim_matches('"'))
+}
+
+/// The names of everything in a file that has an `@asset("prefab")`.
+pub fn prefabs_in(ast: &Ast) -> impl Iterator<Item = &str> {
+    let declared = ast.nodes.iter().enumerate().filter(|(_, node)| is_declared(node.kind));
+    let prefabs = declared.filter(|&(id, _)| asset_of(ast, id) == Some("prefab"));
+    prefabs.filter_map(|(_, node)| node.name?.text(ast.source()))
 }
 
 /// Checks that what has a `@range` begins in it. That needs to know nothing of a project.
@@ -588,7 +600,18 @@ impl Checker<'_> {
                 if self.respelled(component.ty.span, name, known.clone()) {
                     return;
                 }
-                let message = format!("There is no component '{name}'.");
+                let mut message = format!("There is no component '{name}'.");
+                if let Some(own) = crate::names::part_elsewhere(name, self.is_3d) {
+                    let suggestion = match own {
+                        Ok(own) => Some(own),
+                        Err(more) => {
+                            message.push_str(&format!(" {more}."));
+                            None
+                        }
+                    };
+                    self.findings.push(Finding { span: component.ty.span, code: "R001", message, suggestion });
+                    return;
+                }
                 self.findings.push(Finding::unknown(component.ty.span, "R001", message, name, known));
             }
             return;
@@ -767,6 +790,10 @@ impl Checker<'_> {
             }
         }
         let Some(text) = text else { return };
+        if ty == "asset" && node.kind == N::Member {
+            let message = format!("'{name}' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`.");
+            return self.error(span, "T010", message);
+        }
         // Without an ending it is a name of the engine's own, such as `cube`.
         if ty == "asset"
             && text.rsplit('/').next().is_some_and(|name| name.contains('.'))

@@ -47,7 +47,8 @@ key takes it forwards again.
 ## When a script fails
 
 If a function fails while you play in Hex, the console names the file, the line
-and the reason, and all scripts stand still so that you can look. Put the mistake
+and the reason, and all scripts stand still so that you can look. The variables of
+that moment are there too, without a breakpoint. Put the mistake
 right, save, and the game goes on with the new script. A game that was given away
 doesn't stop: it leaves out the call that failed and does everything else.
 

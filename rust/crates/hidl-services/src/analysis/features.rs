@@ -10,6 +10,7 @@ use super::{
 };
 use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind as K};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 /// Semantic token type legend (indices match LSP `SemanticTokensLegend.tokenTypes`).
 pub const SEMANTIC_TOKEN_TYPES: &[&str] = &[
@@ -536,37 +537,18 @@ impl Analysis {
             .chain(self.knowledge.host_bindings.iter().cloned())
             .map(|binding| (binding.name, binding.kind))
             .collect();
-        let mut assets = BTreeMap::new();
-        for entry in &self.knowledge.assets {
-            if let Some(name) = std::path::Path::new(&entry.path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-            {
-                let root = if entry.kind.eq_ignore_ascii_case("prefab")
-                    || entry.path.ends_with(".prefab.hor")
-                {
-                    "prefabs"
-                } else {
-                    "assets"
-                };
-                let name = name.strip_suffix(".prefab").unwrap_or(name);
-                assets.insert(
-                    format!("{root}.{name}"),
-                    if root == "prefabs" { "prefab" } else { "asset" },
-                );
-            }
-            // This is also the first namespace member exposed by asset completion.
-            if let Some(head) = entry.path.split(['/', '.']).next() {
-                assets.insert(format!("assets.{head}"), "asset");
-            }
-        }
+        let mut prefabs: BTreeSet<_> = (self.knowledge.assets.iter())
+            .filter(|entry| entry.kind.eq_ignore_ascii_case("prefab"))
+            .filter_map(|entry| Path::new(&entry.path).file_stem()?.to_str())
+            .map(|name| format!("prefabs.{}", name.strip_suffix(".prefab").unwrap_or(name)))
+            .collect();
         for file in self.workspace.files(&self.db).keys() {
             if let Some(name) = file
                 .rsplit('/')
                 .next()
                 .and_then(|name| name.strip_suffix(".prefab.hor"))
             {
-                assets.insert(format!("prefabs.{name}"), "prefab");
+                prefabs.insert(format!("prefabs.{name}"));
             }
         }
 
@@ -599,7 +581,6 @@ impl Analysis {
                                 | "scene"
                                 | "scenes"
                                 | "world"
-                                | "assets"
                                 | "prefabs"
                                 | "layers"
                                 | "tags"
@@ -614,9 +595,9 @@ impl Analysis {
                 }
                 N::Member if index.starting_at(span.start).is_none() => {
                     if let Some(qualified) = qualified_name(ast, node, index)
-                        && let Some(&kind) = assets.get(&qualified)
+                        && prefabs.contains(&qualified)
                     {
-                        known.insert(span.start, (kind, READONLY));
+                        known.insert(span.start, ("prefab", READONLY));
                     }
                 }
                 // Unpackaged files can have members without compiler slots. Their named

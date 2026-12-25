@@ -198,9 +198,13 @@ impl Body<'_, '_, '_> {
         source: Value,
         el: Option<Element>,
         expr: NodeId,
-        filter: bool,
+        how: &str,
         s: Span,
     ) -> Result<Value> {
+        if how == "sort_by" {
+            return self.sort_by(source, el, expr, s);
+        }
+        let filter = how == "filter";
         let el_ty = el.map_or(Type::Dynamic, Element::ty);
         let node = &self.file.ast.nodes[expr];
         let callback = if node.kind == N::Lambda {
@@ -224,6 +228,39 @@ impl Body<'_, '_, '_> {
             && self.typed()
         {
             return self.typed_filter(source, el, expr, callback, s);
+        }
+        // `find`, `any` and `all` have an answer from the start, and end with the first item that gives another one.
+        let answer = match how {
+            "find" => Some(self.emit(Op::Null, &[], Type::Null, s)?),
+            "any" | "all" => Some(self.emit(Op::Bool(how == "all"), &[], Type::Bool, s)?),
+            _ => None,
+        };
+        let answer = match answer {
+            Some(first) if how == "find" => Some(self.coerce(first, Type::Dynamic, s)?),
+            answer => answer,
+        };
+        let found = match answer {
+            Some(first) => {
+                let found = self.builder.var(self.builder.ty(first)?);
+                self.builder.write(self.here()?, found, first)?;
+                Some(found)
+            }
+            None => None,
+        };
+        if let (Some(el), Some(found)) = (el, found)
+            && self.typed()
+        {
+            let items = self.emit(Op::ListCopy, &[source], Type::List(el), s)?;
+            self.counted(items, el, s, |this, _, item, head| {
+                let &(_, exit) = this.loops.last().ok_or("missing loop")?;
+                let test = this.applied(expr, callback, item, s)?;
+                this.settle(test, how, head, node.span)?;
+                let hit = this.here()?;
+                let value = this.settled(item, how, s)?;
+                this.builder.write(hit, found, value)?;
+                this.jump(exit, &[], s)
+            })?;
+            return self.builder.read(self.here()?, found);
         }
         let input = self.coerce(source, Type::Dynamic, s)?;
         let null = self.emit(Op::Null, &[], Type::Null, s)?;
@@ -261,6 +298,16 @@ impl Body<'_, '_, '_> {
             None => self.coerce(item, el_ty, s)?,
         };
         let transformed = self.applied(expr, callback, given, s)?;
+        if let Some(found) = found {
+            self.settle(transformed, how, head, node.span)?;
+            let hit = self.here()?;
+            let value = self.settled(item, how, s)?;
+            self.builder.write(hit, found, value)?;
+            self.jump(exit, &[], s)?;
+            self.builder.seal(head)?;
+            self.enter(exit)?;
+            return self.builder.read(exit, found);
+        }
         let mut result_type = el.map_or(Type::Dynamic, Type::List);
         let value = if filter {
             let keep = self.coerce(transformed, Type::Bool, node.span)?;
@@ -292,17 +339,54 @@ impl Body<'_, '_, '_> {
         self.coerce(out, result_type, s)
     }
 
+    /// Goes on with the next item, or into a block where `find`, `any` or `all` has its answer.
+    fn settle(&mut self, test: Value, how: &str, head: Block, s: Span) -> Result<()> {
+        let test = self.coerce(test, Type::Bool, s)?;
+        let hit = self.builder.block();
+        match how {
+            "all" => self.branch(test, head, hit, s)?,
+            _ => self.branch(test, hit, head, s)?,
+        }
+        self.enter(hit)
+    }
+    /// The answer an item gives.
+    fn settled(&mut self, item: Value, how: &str, s: Span) -> Result<Value> {
+        match how {
+            "find" => self.coerce(item, Type::Dynamic, s),
+            _ => self.emit(Op::Bool(how == "any"), &[], Type::Bool, s),
+        }
+    }
+
+    /// `items.sort_by(item => item.price)`: the library sorts by what the function gives for each.
+    fn sort_by(
+        &mut self,
+        source: Value,
+        el: Option<Element>,
+        expr: NodeId,
+        s: Span,
+    ) -> Result<Value> {
+        let keys = self.transform(source, el, expr, "map", s)?;
+        let keys = self.coerce(keys, Type::Dynamic, s)?;
+        let list = self.coerce(source, Type::Dynamic, s)?;
+        let core = self.emit(Op::Core, &[], Type::Dynamic, s)?;
+        let of = self.emit(Op::Member("list".into()), &[core], Type::Dynamic, s)?;
+        let sorted = self.emit(Op::Member("$sorted".into()), &[of], Type::Dynamic, s)?;
+        let out = self.emit(Op::CallDyn, &[sorted, list, keys], Type::Dynamic, s)?;
+        self.coerce(out, el.map_or(Type::Dynamic, Type::List), s)
+    }
+
     // Freeze entries before executing the body. Flatten [key,value,...] so
     // each visit is two indexed loads and does not allocate a pair object.
     pub(super) fn iterate(&mut self, c: &[NodeId], s: Span) -> Result<()> {
         let slots = self.bindings(c[0]);
-        if !(1..=2).contains(&slots.len()) {
+        let apart = self.file.ast.taken_apart(c[0]);
+        if !(1..=2).contains(&(slots.len() - apart + usize::from(apart > 0))) {
             return Err("iteration arity");
         }
         let value = if self.typed() && self.file.ast.nodes[c[1]].kind != N::Conditional {
             let value = self.expr(c[1], None)?;
             if let Type::List(el) = self.builder.ty(value)? {
-                return self.iterate_list(value, el, &slots, c[2], s);
+                return self.iterate_list(value, el, (&slots, apart), c[2], s);
             }
             self.coerce(value, Type::Dynamic, self.file.ast.nodes[c[1]].span)?
         } else {
@@ -327,12 +411,16 @@ impl Body<'_, '_, '_> {
         let index = self.binary("+", i, one, s)?;
         let next = self.binary("+", index, one, s)?;
         self.builder.write(body, cursor, next)?;
-        for (&slot, &position) in slots.iter().rev().zip(&[index, i]) {
-            let span = self.cx.res.binding(slot).site.span;
-            let key = self.coerce(position, Type::Dynamic, span)?;
-            let v = self.emit(Op::Index, &[entries, key], Type::Dynamic, span)?;
-            self.bind(slot, v, span)?;
+        let read = |this: &mut Self, position: Value| {
+            let key = this.coerce(position, Type::Dynamic, s)?;
+            this.emit(Op::Index, &[entries, key], Type::Dynamic, s)
+        };
+        let item = read(self, index)?;
+        if slots.len() - apart + usize::from(apart > 0) == 2 {
+            let first = read(self, i)?;
+            self.bind(slots[0], first, self.cx.res.binding(slots[0]).site.span)?;
         }
+        self.hand_out(&slots, apart, item)?;
         self.loops.push((head, exit));
         self.statement(c[2])?;
         self.loops.pop();
@@ -341,5 +429,22 @@ impl Body<'_, '_, '_> {
         }
         self.builder.seal(head)?;
         self.enter(exit)
+    }
+
+    /// Gives the last name of a `for` its item, or the last `apart` of them a part of it each.
+    pub(super) fn hand_out(&mut self, slots: &[Slot], apart: usize, item: Value) -> Result<()> {
+        let names = &slots[slots.len() - apart.max(1)..];
+        if apart == 0 {
+            return self.bind(names[0], item, self.cx.res.binding(names[0]).site.span);
+        }
+        for (place, &slot) in names.iter().enumerate() {
+            let at = self.cx.res.binding(slot).site.span;
+            let item = self.coerce(item, Type::Dynamic, at)?;
+            let place = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
+            let place = self.coerce(place, Type::Dynamic, at)?;
+            let part = self.emit(Op::Index, &[item, place], Type::Dynamic, at)?;
+            self.bind(slot, part, at)?;
+        }
+        Ok(())
     }
 }

@@ -68,7 +68,7 @@ fn regular_expressions_count_characters() {
                 regex.is_match("^a+$", "aaa"),
                 regex.is_match("^a+$", "ab"),
                 hit.start, hit.end, hit.text,
-                all.len, all[2].text,
+                all.length, all[2].text,
                 found.groups, found.named.year,
                 regex.captures("x", "y"),
                 regex.find("x", "y"),
@@ -101,9 +101,9 @@ fn digests_and_encodings_match_known_values() {
                 crypto.hex_encode(crypto.hex_decode("6869")),
                 crypto.constant_time_eq("a", "a"),
                 crypto.constant_time_eq("a", "b"),
-                crypto.sha256_bytes("abc").len,
-                crypto.blake3_bytes("abc").len,
-                len(crypto.sha512("abc")),
+                crypto.sha256_bytes("abc").length,
+                crypto.blake3_bytes("abc").length,
+                crypto.sha512("abc").length,
                 invalid,
             ])
         }

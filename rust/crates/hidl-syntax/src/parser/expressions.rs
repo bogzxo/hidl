@@ -58,6 +58,7 @@ impl Parser<'_> {
                     N::Call
                 }
                 "[" => self.index(),
+                "." if self.place_from_habit() => N::Index,
                 "." | "?." => {
                     let op = self.bump();
                     let name = self.ident();
@@ -67,6 +68,13 @@ impl Parser<'_> {
                 "!" if self.look(1) == "(" => {
                     let sign = self.bump();
                     self.old(sign, Some(""), "A function is called without '!'");
+                    continue;
+                }
+                "!" if self.sure_from_habit() => continue,
+                "<" if self.latest().is_some_and(|n| n.kind == N::Name)
+                    && self.starts_type_args() =>
+                {
+                    self.parts_from_habit();
                     continue;
                 }
                 "as" => {
@@ -97,6 +105,11 @@ impl Parser<'_> {
             }
             if self.power_from_habit() {
                 self.expression(10, ctx);
+                self.finish(m, N::Binary, None, None);
+                continue;
+            }
+            if min <= 7 && self.bits_from_habit(ctx.stop_bar) {
+                self.expression(8, ctx);
                 self.finish(m, N::Binary, None, None);
                 continue;
             }
@@ -177,6 +190,7 @@ impl Parser<'_> {
                             .push(Diagnostic::new("P003", op, "Range is not associative"));
                     }
                     range = true;
+                    self.last_from_habit();
                     self.expression(8, ctx);
                     N::Range
                 }
@@ -438,11 +452,22 @@ impl Parser<'_> {
             .is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
     }
     fn is_generic_call(&self) -> bool {
-        if self.look(1) != "<" {
+        self.generic_call(1)
+    }
+    /// Whether `<int>(` stands here, behind the name of a type.
+    fn starts_type_args(&self) -> bool {
+        let before = self.src[..self.last].bytes().rev();
+        let first = before
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .last();
+        first.is_some_and(|b| b.is_ascii_uppercase()) && self.generic_call(0)
+    }
+    fn generic_call(&self, from: usize) -> bool {
+        if self.look(from) != "<" {
             return false;
         }
         let mut depth = 0usize;
-        let mut i = 1usize;
+        let mut i = from;
         loop {
             match self.look(i) {
                 "<" => depth += 1,
@@ -529,27 +554,19 @@ impl Parser<'_> {
         }
         self.sequence("}", |p| {
             let arm = p.mark();
-            let pattern = p.mark();
-            if p.kind() == K::Word {
-                p.path();
-                if p.at("(") {
-                    p.sequence(")", |p| {
-                        let m = p.mark();
-                        let n = p.ident();
-                        p.named(m, N::Name, n);
-                    });
+            p.case_from_habit();
+            let mut patterns = 0;
+            loop {
+                p.arm_pattern();
+                patterns += 1;
+                if !(p.eat(",") || p.or_from_habit()) {
+                    break;
                 }
-            } else {
-                p.expression(
-                    10,
-                    Context {
-                        guard: true,
-                        ..Context::default()
-                    },
-                );
             }
-            p.end(pattern, N::Pattern);
-            if p.eat("when") {
+            if patterns > 1 {
+                p.nameless(arm.children);
+            }
+            if p.eat("when") || p.guard_from_habit() {
                 p.expression(
                     0,
                     Context {
@@ -558,10 +575,59 @@ impl Parser<'_> {
                     },
                 );
             }
-            p.require("=>");
+            if !p.arrow_of_arm_from_habit() {
+                p.require("=>");
+            }
             p.result();
             p.end(arm, N::Arm);
         });
+    }
+    /// What the value of a `match` is compared with.
+    fn arm_pattern(&mut self) {
+        let pattern = self.mark();
+        if self.kind() == K::Word {
+            self.path();
+            if self.at("(") {
+                self.sequence(")", |p| {
+                    let m = p.mark();
+                    let n = p.ident();
+                    p.named(m, N::Name, n);
+                });
+            }
+        } else {
+            self.expression(
+                10,
+                Context {
+                    guard: true,
+                    ..Context::default()
+                },
+            );
+        }
+        self.end(pattern, N::Pattern);
+    }
+    /// Which of several cases it was isn't known behind the arrow, so none can name what it holds.
+    fn nameless(&mut self, first: usize) {
+        let nodes = &self.nodes;
+        let of = |id: u32| {
+            let node = &nodes.list[id as usize];
+            nodes.links[node.first as usize..][..node.count as usize]
+                .iter()
+                .copied()
+        };
+        let names = self.pending[first..]
+            .iter()
+            .flat_map(|&pattern| of(pattern).skip(1));
+        let spans = names.filter_map(|id| nodes.list[id as usize].name.span());
+        let named = spans
+            .into_iter()
+            .find(|span| span.text(self.src) != Some("_"));
+        if let Some(span) = named {
+            self.errors.push(Diagnostic::new(
+                "P004",
+                span,
+                "Several cases in one arm can't name what they hold. Write `_` there, or an arm for each case",
+            ));
+        }
     }
     fn interpolation(&mut self) {
         let m = self.mark();
@@ -572,6 +638,7 @@ impl Parser<'_> {
             self.bump();
             if token.kind == K::HoleStart {
                 self.expr();
+                self.format_from_habit();
                 if self.kind() == K::HoleEnd {
                     self.bump();
                 } else if !self.eof() {

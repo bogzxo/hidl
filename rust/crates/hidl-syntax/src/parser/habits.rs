@@ -63,6 +63,178 @@ impl Parser<'_> {
         }
         true
     }
+    /// `async func`, which waits like any other.
+    pub(super) fn async_from_habit(&mut self) {
+        if self.at("async") && matches!(self.look(1), "func" | "function" | "fn" | "void") {
+            self.old_word(
+                Some(""),
+                "Every function can wait. Leave out 'async', and write 'await' where it waits",
+            );
+            self.bump();
+        }
+    }
+    /// `case calm:` and `default:` in front of an arm.
+    pub(super) fn case_from_habit(&mut self) {
+        if self.at("case") && !matches!(self.look(1), "=>" | "," | "(" | "." | "when") {
+            self.old_word(
+                Some(""),
+                "An arm has no 'case' in front. Write 'calm => 1,'",
+            );
+            self.bump();
+        } else if self.at("default") && self.look(1) == ":" {
+            self.old_word(Some("_"), "What takes all others is written '_ => …'");
+        }
+    }
+    /// `"+" | "-" =>` and `calm or angry =>`.
+    pub(super) fn or_from_habit(&mut self) -> bool {
+        let or = matches!(self.word(), "|" | "||" | "or");
+        if or {
+            self.old_word(
+                Some(","),
+                "Several values of one arm are separated with ',', as in 'calm, happy => 1,'",
+            );
+            self.bump();
+        }
+        or
+    }
+    /// `n if n > 3 =>`.
+    pub(super) fn guard_from_habit(&mut self) -> bool {
+        if matches!(self.word(), ".." | "...") {
+            self.old_word(
+                None,
+                "A range is asked for behind 'when', as in '_ when n in 0..10 => 1,'",
+            );
+            while !self.boundary() && !self.at("=>") {
+                self.bump();
+            }
+            return false;
+        }
+        let guard = self.at("if");
+        if guard {
+            self.old_word(Some("when"), "The condition of an arm stands behind 'when'");
+            self.bump();
+        }
+        guard
+    }
+    /// The `:` or `->` in place of the arrow of an arm.
+    pub(super) fn arrow_of_arm_from_habit(&mut self) -> bool {
+        let other = matches!(self.word(), ":" | "->");
+        if other {
+            self.old_word(
+                Some("=>"),
+                "'=>' stands between a value and what the arm gives",
+            );
+            self.bump();
+        }
+        other
+    }
+    /// `0..=9`, behind the dots.
+    pub(super) fn last_from_habit(&mut self) {
+        if self.at("=") && self.span().start == self.last {
+            self.old_word(None, "The last number isn't in a range. '0..10' is 0 to 9");
+            self.bump();
+        }
+    }
+    /// `0..9 step 2` in a `for`.
+    pub(super) fn stride_from_habit(&mut self) {
+        if matches!(self.word(), "step" | "by") && self.look(1) != "{" {
+            self.old_word(None, "A range goes one by one. Work the others out inside, 'for i in 0..5 { let n = i * 2; }'");
+            let m = self.mark();
+            while !self.boundary() && !self.at("{") {
+                self.bump();
+            }
+            self.pending.truncate(m.children);
+        }
+    }
+    /// `Stack<int>()`, at the `<`.
+    pub(super) fn parts_from_habit(&mut self) {
+        let start = self.span().start;
+        let mut depth = 0usize;
+        loop {
+            match self.word() {
+                "<" => depth += 1,
+                ">" => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+            if depth == 0 {
+                break;
+            }
+        }
+        let form = "The type stands at the name, as in 'let all: Stack<int> = Stack();', and is worked out otherwise";
+        self.old(Span::new(start, self.last), Some(""), form);
+    }
+    /// `pair.0`, at the dot. Leaves the number as the place in it.
+    pub(super) fn place_from_habit(&mut self) -> bool {
+        let number = self.token(1);
+        if number.kind != K::Decimal {
+            return false;
+        }
+        let start = self.bump().start;
+        let place = number.span().text(self.src).unwrap_or_default();
+        self.old(
+            Span::new(start, number.span().end),
+            None,
+            format!("A part of a tuple is read with '[{place}]'"),
+        );
+        let m = self.mark();
+        self.bump();
+        self.end(m, N::Literal);
+        true
+    }
+    /// `came[at]!`, which says that it isn't `null`.
+    pub(super) fn sure_from_habit(&mut self) -> bool {
+        let sure = self.at("!")
+            && self.span().start == self.last
+            && (matches!(self.look(1), ";" | "," | ")" | "]" | "}" | "." | "[")
+                || self.token(1).kind == K::HoleEnd);
+        if sure {
+            self.old_word(None, "What may be 'null' is asked first, 'if x != null { … }', or gets another value, 'x ?? 0'");
+            self.bump();
+        }
+        sure
+    }
+    /// `a & b`, `a | b`, `a << 3`, `a >> 3`, behind the `a`.
+    pub(super) fn bits_from_habit(&mut self, stop_bar: bool) -> bool {
+        let sign = self.word();
+        let twice = matches!(sign, "<" | ">")
+            && self.look(1) == sign
+            && self.span().end == self.token(1).span().start;
+        if !(twice || sign == "&" || sign == "|" && !stop_bar) {
+            return false;
+        }
+        let form = match sign {
+            "&" => "Two conditions are joined with '&&'. HIDL has no signs for single bits",
+            "|" => "Two conditions are joined with '||'. HIDL has no signs for single bits",
+            "<" => "HIDL has no signs for single bits. 'n << 3' is 'n * 8'",
+            _ => "HIDL has no signs for single bits. 'n >> 3' is 'n / 8' for what isn't below 0",
+        };
+        let end = self.token(usize::from(twice)).span().end;
+        self.old(Span::new(self.span().start, end), None, form);
+        self.bump();
+        if twice {
+            self.bump();
+        }
+        true
+    }
+    /// `{total:F2}` and `{name,8}` in a text, behind the value.
+    pub(super) fn format_from_habit(&mut self) {
+        let form = match self.word() {
+            ":" => "Decimals are written with '{core.text.fixed(total, 2)}'",
+            "," => {
+                "A text is filled up with '{core.text.pad_end(name, 8)}', and at its start with 'pad_start'"
+            }
+            _ => return,
+        };
+        let start = self.span().start;
+        while !self.eof()
+            && !matches!(self.kind(), K::HoleEnd | K::InterpolationEnd)
+            && !self.at(";")
+        {
+            self.bump();
+        }
+        self.old(Span::new(start, self.last), None, form);
+    }
     /// Declarations that the language once was to have. Each gets one message and is left out.
     pub(super) fn dropped(&mut self, m: Mark) -> bool {
         let why = match (self.word(), self.look(1), self.token(1).kind) {

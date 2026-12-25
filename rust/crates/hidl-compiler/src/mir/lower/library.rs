@@ -4,27 +4,6 @@
 use super::*;
 use crate::library::{self, Signature};
 
-/// The functions without a module that calculate with any numbers, and how many.
-pub(super) const MATH: [(&str, usize); 17] = [
-    ("abs", 1),
-    ("sin", 1),
-    ("cos", 1),
-    ("tan", 1),
-    ("asin", 1),
-    ("acos", 1),
-    ("atan", 1),
-    ("sqrt", 1),
-    ("floor", 1),
-    ("ceil", 1),
-    ("round", 1),
-    ("min", 2),
-    ("max", 2),
-    ("atan2", 2),
-    ("clamp", 3),
-    ("lerp", 3),
-    ("move_toward", 3),
-];
-
 /// The type behind a word of the library, for those the compiler checks in full.
 fn plain(word: &str) -> Option<Type> {
     Some(match word {
@@ -177,6 +156,17 @@ impl Body<'_, '_, '_> {
             .map(|&value| self.builder.ty(value))
             .collect::<Result<_>>()?;
         let span = |lower: &Self, i: usize| lower.file.ast.nodes[c[i]].span;
+        if let ("lerp" | "move_toward", &[from, to, _]) = (name, &types[..])
+            && (from.is_vec() || to.is_vec())
+        {
+            return self.vectors_between(
+                name,
+                &values,
+                if from.is_vec() { from } else { to },
+                c,
+                s,
+            );
+        }
         let odd = |ty: &Type| !ty.number() && !matches!(ty, Type::Dynamic | Type::Measure(_));
         if let Some(i) = types.iter().position(odd) {
             let message = format!("Expected number, found {}.", self.spelled(types[i]));
@@ -217,6 +207,55 @@ impl Body<'_, '_, '_> {
             None if narrow => self.emit(Op::CastNum, &[given], Type::F32, s),
             None => Ok(given),
         }
+    }
+
+    /// `lerp` and `move_toward` for two vectors, written out with what vectors have anyway.
+    fn vectors_between(
+        &mut self,
+        name: &str,
+        values: &[Value],
+        ty: Type,
+        c: &[NodeId],
+        s: Span,
+    ) -> Result<Value> {
+        let span = |lower: &Self, i: usize| lower.file.ast.nodes[c[i]].span;
+        for (i, &value) in values.iter().enumerate() {
+            let own = self.builder.ty(value)?;
+            let (fits, wanted) = match i {
+                2 => (own.number(), "number".to_owned()),
+                _ => (own == ty, self.spelled(ty)),
+            };
+            if !fits && own != Type::Dynamic {
+                let message = format!("Expected {wanted}, found {}.", self.spelled(own));
+                return self.refuse(span(self, i), message);
+            }
+        }
+        let from = self.coerce(values[0], ty, span(self, 0))?;
+        let to = self.coerce(values[1], ty, span(self, 1))?;
+        let step = self.as_float(values[2], Type::F32, span(self, 2))?;
+        let gap = self.binary("-", to, from, s)?;
+        if name == "lerp" {
+            let part = self.binary("*", gap, step, s)?;
+            return self.binary("+", from, part, s);
+        }
+        let far = self.emit(Op::Spatial(SpatialOp::Length), &[gap], Type::F32, s)?;
+        let there = self.binary("<=", far, step, s)?;
+        let (arrives, goes, out) = (
+            self.builder.block(),
+            self.builder.block(),
+            self.builder.block(),
+        );
+        let result = self.builder.param(out, ty)?;
+        self.branch(there, arrives, goes, s)?;
+        self.enter(arrives)?;
+        self.jump(out, &[to], s)?;
+        self.enter(goes)?;
+        let share = self.binary("/", step, far, s)?;
+        let part = self.binary("*", gap, share, s)?;
+        let next = self.binary("+", from, part, s)?;
+        self.jump(out, &[next], s)?;
+        self.enter(out)?;
+        Ok(result)
     }
 
     /// The same if one of the values has a unit. Gives the type of the result, if it is known.

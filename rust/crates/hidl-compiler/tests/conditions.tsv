@@ -1,0 +1,52 @@
+# Conditions of `@when(…)`, read by the tests of the compiler and of Hex. The columns stand apart by a tab.
+#
+# First the other values: name, type, what the file says now. Then the conditions: `yes` shows the value, `no` hides it, and
+# `wrong` is what the check refuses. Hex can't tell there and gives no answer.
+value	jumps	bool	true
+value	flies	bool	false
+value	kind	Kind { melee, ranged }	ranged
+value	says	text	"a \" b"
+value	turn	angle	90deg
+value	count	int	-2
+value	speed	float	3
+jumps	yes
+!jumps	no
+!!jumps	yes
+!flies	yes
+jumps == false	no
+flies != true	yes
+flies || jumps && flies	no
+(jumps || flies) && !flies	yes
+!(jumps && flies)	yes
+kind == ranged	yes
+kind == ranged && jumps	yes
+kind==melee||flies	no
+kind != melee	yes
+!(kind == melee)	yes
+says == "a \" b"	yes
+says == "a"	no
+turn == 90deg	yes
+turn != 45deg	yes
+count == -2	yes
+count != 2	yes
+speed == 3.0	yes
+speed == 3	yes
+# `!` belongs to what stands right behind it, as everywhere. For the opposite of a comparison there is `!=`.
+!kind == ranged	wrong
+!jumps == flies	wrong
+# A case stands alone, because `kind` says already of which enum it is.
+kind == Kind.ranged	wrong
+kind == rangd	wrong
+# An angle always has its unit.
+turn == 90	wrong
+count == ranged	wrong
+count == "2"	wrong
+says	wrong
+kind	wrong
+jumps == flies	wrong
+true == jumps	wrong
+jumps || walks	wrong
+count > 2	wrong
+jumps flies	wrong
+(jumps	wrong
+jumps &&	wrong

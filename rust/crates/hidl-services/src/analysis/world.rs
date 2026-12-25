@@ -75,6 +75,8 @@ pub struct Member {
     /// What the engine's table says about it.
     engine: Option<&'static EngineMember>,
     doc: &'static str,
+    /// The parameters of a function of the project, in their brackets.
+    takes: Option<String>,
     origin: Option<Anchor>,
     children: Members,
     /// Why this name alone can't be used, if it can't.
@@ -91,6 +93,7 @@ impl Member {
             partial: false,
             engine: None,
             doc: "",
+            takes: None,
             origin,
             children: Members::new(),
             refused: None,
@@ -123,7 +126,14 @@ impl Member {
 
     /// Its type, and the parameters of a function.
     pub fn signature(&self) -> String {
-        self.engine.map_or_else(|| self.ty.clone(), EngineMember::signature)
+        let own = || match &self.takes {
+            Some(takes) => {
+                let result = self.ty.trim_start_matches("func → ");
+                receiver::signature(takes, if result == "dynamic" { "" } else { result })
+            }
+            None => self.ty.clone(),
+        };
+        self.engine.map_or_else(own, EngineMember::signature)
     }
 
     /// What the engine says about it.
@@ -180,6 +190,10 @@ struct Authored {
     project: Members,
     /// Whether this is a `project.hor`.
     manifest: bool,
+    /// Its patterns under `keep`.
+    keep: Vec<String>,
+    /// What has an `@asset("prefab")`.
+    prefabs: Vec<String>,
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
@@ -203,16 +217,24 @@ fn field(ast: &Ast, path: &str, id: NodeId) -> Option<(String, Member)> {
     let node = &ast.nodes[id];
     let name = name(ast, id)?;
     let ty = annotation(ast, id).unwrap_or("dynamic");
+    if node.operator.and_then(|word| word.text(ast.source())) == Some("on") {
+        // The engine calls it, and nobody else can.
+        return None;
+    }
     let (kind, ty) = match node.kind {
         N::Function if !node.is_computed(ast.source()) => (WorldKind::Method, format!("func → {ty}")),
         N::Event => (WorldKind::Event, "event".into()),
         N::Field | N::Parameter | N::Let | N::Var | N::Const | N::Function => (WorldKind::Field, ty.into()),
         _ => return None,
     };
-    Some((
-        name.into(),
-        Member::new(ty, kind, Some(Anchor::new(path, node.name?))),
-    ))
+    let mut member = Member::new(ty, kind, Some(Anchor::new(path, node.name?)));
+    if kind == WorldKind::Method {
+        let parameters = node.children.iter().map(|&child| &ast.nodes[child]);
+        let parameters = parameters.filter(|child| child.kind == N::Parameter);
+        let parameters: Vec<_> = parameters.filter_map(|child| child.span.text(ast.source())).collect();
+        member.takes = Some(format!("({})", parameters.join(", ")));
+    }
+    Some((name.into(), member))
 }
 
 #[salsa::tracked(returns(ref))]
@@ -227,6 +249,7 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
     let mut result = Authored {
         tree: document_tree(db, file).clone(),
         fields: world::component_types(ast),
+        prefabs: world::prefabs_in(ast).map(str::to_owned).collect(),
         ..Default::default()
     };
     for &id in &ast.nodes[ast.root].children {
@@ -303,6 +326,13 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
             result.manifest = true;
             for &body in &node.children {
                 for &entry in &ast.nodes[body].children {
+                    if name(ast, entry) == Some("keep")
+                        && let Some(&patterns) = ast.nodes[entry].children.last()
+                    {
+                        let written = ast.nodes[patterns].children.iter();
+                        let written = written.filter_map(|&one| ast.nodes[one].span.text(ast.source()));
+                        result.keep = written.map(|one| one.trim().trim_matches('"').to_owned()).collect();
+                    }
                     let Some(namespace @ ("layers" | "tags" | "actions")) = name(ast, entry) else {
                         continue;
                     };
@@ -504,6 +534,8 @@ struct Project {
     types: Members,
     /// The engine's roots that no document adds to, in a 3D project.
     engine: Members,
+    /// Those of a behaviour in 2D.
+    engine_2d: Members,
     fields: BTreeMap<String, Place>,
     declared: Declared,
     namespaces: Members,
@@ -952,7 +984,12 @@ impl Resolver<'_> {
                     let hint = hidl_syntax::layouts::hint(&contract.ty, known);
                     // One for each kind of game.
                     let both = ["2D", "3D"].map(|kind| format!("{}{kind}", contract.ty));
+                    let elsewhere = hidl_compiler::part_elsewhere(&contract.ty, contract.ty.ends_with("3D"));
                     let hint = match hint.is_empty() {
+                        true if elsewhere.is_some() => match elsewhere.unwrap_or(Err("")) {
+                            Ok(own) => format!(". Did you mean '{own}'?"),
+                            Err(more) => format!(". {more}."),
+                        },
                         true if both.iter().all(|ty| D3.component(ty).or_else(|| D2.component(ty)).is_some()) => format!(". There are {} and {}.", both[0], both[1]),
                         true => ".".into(),
                         false => hint,
@@ -996,10 +1033,18 @@ impl Resolver<'_> {
                 if active.is_empty() {
                     active.extend(target.as_ref());
                 }
-                let is_3d = !active.is_empty() && active.iter().all(|site| site.entity.is_3d);
+                let is_3d = if active.is_empty() {
+                    // Nothing has it yet. What it expects says which kind of game it is for, and else the project.
+                    let mut expects = behaviour.expects.values().map(|contract| contract.ty.as_str());
+                    let mut trees = self.sources.values().filter_map(|raw| raw.tree.as_ref());
+                    expects.any(|ty| D3.component(ty).is_some() && D2.component(ty).is_none())
+                        || self.project.is_3d && trees.all(|tree| tree.is_3d)
+                } else {
+                    active.iter().all(|site| site.entity.is_3d)
+                };
                 let open = active.iter().any(|site| site.entity.entity.partial);
                 let mut me = if active.is_empty() {
-                    entity_fields(false)
+                    entity_fields(is_3d)
                 } else {
                     intersect(
                         &active
@@ -1102,64 +1147,17 @@ impl Resolver<'_> {
     }
 }
 
-pub(crate) fn asset_kind(path: &str) -> Option<(&'static str, &'static str)> {
-    Some(
-        match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => {
-                ("sprites", "Texture")
-            }
-            "atlas" | "spritesheet" => ("sheets", "SpriteSheet"),
-            "tmx" | "tsx" | "ldtk" => ("maps", "Tilemap"),
-            "wav" | "ogg" | "mp3" | "flac" | "opus" => ("audio", "Audio"),
-            "ttf" | "otf" | "woff" | "woff2" => ("fonts", "Font"),
-            "glb" | "gltf" | "obj" => ("models", "Model"),
-            _ => return None,
-        },
-    )
-}
-
-fn add_asset(assets: &mut Member, path: &str, kind: Option<&str>) {
-    let (category, ty) = asset_kind(path).unwrap_or(("files", kind.unwrap_or("Asset")));
-    let Some((name, _)) = path
-        .rsplit('/')
-        .next()
-        .and_then(|last| last.rsplit_once('.'))
-    else {
-        return;
-    };
-    let name = name.replace(['-', ' '], "_");
-    if identifier(&name) {
-        let add = |children: &mut Members| {
-            let item = Member::new(
-                ty,
-                WorldKind::Asset,
-                Some(Anchor::new(path, Span::default())),
-            );
-            if let Some(previous) = children.get_mut(&name) {
-                if previous.origin != item.origin {
-                    previous.origin = None;
-                }
-            } else {
-                children.insert(name.clone(), item);
-            }
-        };
-        add(&mut assets
-            .children
-            .entry(category.into())
-            .or_insert_with(Member::namespace)
-            .children);
-        if let Some(group) = path
-            .rsplit('/')
-            .nth(1)
-            .filter(|s| *s != category && *s != "assets" && identifier(s))
-        {
-            add(&mut assets
-                .children
-                .entry(group.into())
-                .or_insert_with(Member::namespace)
-                .children);
-        }
-    }
+/// The kind of file that the path of a picture, a map, a sound, a font or a model ends like.
+pub(crate) fn asset_kind(path: &str) -> Option<&'static str> {
+    Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "ase" | "aseprite" => "sprites",
+        "atlas" | "spritesheet" => "sheets",
+        "tmx" | "tsx" | "ldtk" => "maps",
+        "wav" | "ogg" | "mp3" | "flac" | "opus" => "audio",
+        "ttf" | "otf" | "woff" | "woff2" => "fonts",
+        "glb" | "gltf" | "obj" => "models",
+        _ => return None,
+    })
 }
 
 #[salsa::tracked(returns(copy))]
@@ -1188,25 +1186,25 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         busy: BTreeSet::new(),
         project: Project::default(),
     };
-    resolver.project.types = builtin_components(&D2).collect();
+    let named = |schema: &'static EngineSchema, names: &[&str]| -> Members {
+        let roots = names.iter().filter_map(|name| schema.root(name));
+        let members = roots.map(|root| {
+            let children = engine_members(schema, root.members);
+            (root.name.to_owned(), Member { children, doc: root.doc, ..Member::namespace() })
+        });
+        members.collect()
+    };
+    let project = &mut resolver.project;
+    project.types = builtin_components(&D2).collect();
+    project.engine_2d = named(&D2, &["debug", "input", "physics2d"]);
     if is_3d(db, workspace) {
-        let project = &mut resolver.project;
         project.is_3d = true;
         project.types.extend(builtin_components(&D3));
-        for root in ["world", "input", "physics3d", "pipeline3d"] {
-            let mut member = Member::namespace();
-            if let Some(root) = D3.root(root) {
-                member.children = engine_members(&D3, root.members);
-                member.doc = root.doc;
-            }
-            project.engine.insert(root.into(), member);
-        }
+        project.engine = named(&D3, &["world", "input", "physics3d", "pipeline3d"]);
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
-    for root in [
-        "assets", "prefabs", "scenes", "layouts", "layers", "tags", "actions",
-    ] {
+    for root in ["prefabs", "scenes", "layouts", "layers", "tags", "actions"] {
         namespaces.insert(root.into(), Member::namespace());
     }
     for (key, fallback) in [
@@ -1283,13 +1281,6 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     declare(&mut resolver.project, &sources);
-    for asset in workspace.assets(db) {
-        add_asset(
-            resolver.project.namespaces.get_mut("assets").unwrap(),
-            asset,
-            None,
-        );
-    }
     resolver.scopes();
     resolver.project
 }
@@ -1308,6 +1299,8 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
+        project.declared.keep.extend(source.keep.iter().cloned());
+        project.declared.prefabs.extend(source.prefabs.iter().cloned());
         for (name, params) in &source.functions {
             functions.entry(name.clone()).or_default().push(params);
         }
@@ -1378,6 +1371,9 @@ impl Project {
         world.remove("scenes");
         if !scope.is_3d {
             world.insert("pipeline".into(), gameplay::root_place("RenderPipeline2D"));
+            for name in schema::NAMES_2D {
+                world.insert((*name).into(), gameplay::root_place(name));
+            }
         }
         let mut add = |name: &str, children, open| {
             if let Some(root) = world.get_mut(name) {
@@ -1394,15 +1390,14 @@ impl Project {
         add("scene", places(&scope.scene), scope.scene.is_empty());
         add("world", places(&self.namespaces), false);
         let declared = self.declared.layers.is_some();
-        for name in ["layers", "tags", "actions", "prefabs", "assets"] {
+        for name in ["layers", "tags", "actions", "prefabs"] {
             let mut children = self.namespaces.get(name).map_or_else(BTreeMap::new, |m| places(&m.children));
             if name == "prefabs" {
                 for prefab in schema::ENGINE_PREFABS {
                     children.entry((*prefab).into()).or_insert_with(|| Place { open: true, ..Place::default() });
                 }
             }
-            // Which files are assets isn't known well enough to call one missing.
-            add(name, children, name == "assets" || (name != "prefabs" && !declared));
+            add(name, children, name != "prefabs" && !declared);
         }
         world
     }
@@ -1595,6 +1590,10 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         }
     }
     findings.extend(world::check_ranges(ast));
+    findings.extend(hidl_compiler::inspector::check(ast, &project.declared.enums));
+    findings.extend(gameplay::drawings::check(ast, &shadowed));
+    findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));
+    findings.extend(gameplay::assembled::check(ast, &shadowed, &project.declared.keep));
     if !in_3d {
         return findings;
     }
@@ -1654,9 +1653,12 @@ fn missing_values(
 /// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
 /// there are.
 fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
-    let asset = world::file_of(asset);
+    let asset = hidl_syntax::files::file_of(asset);
     let folder = queries::package_root(db, workspace, path);
-    let whole = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
+    // Whoever publishes the game asks the same function where it lies.
+    let place = hidl_syntax::files::places("project.hor", asset).pop();
+    let inside = place.as_deref().unwrap_or(asset);
+    let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
     // Hex publishes from a copy that has no pictures, and an editor may have told of no layout yet.
     let untold = match asset.ends_with(".hor") {
@@ -1733,11 +1735,12 @@ fn roots<'a>(
     scope: Option<&'a BindingScope>,
     root: &str,
 ) -> Option<&'a Members> {
-    if let Some(engine) = project.engine.get(root) {
-        let is_3d = scope.is_none_or(|scope| scope.is_3d);
-        if is_3d || schema::NAMES_3D.contains(&root) {
-            return Some(&engine.children);
-        }
+    let is_3d = scope.is_none_or(|scope| scope.is_3d);
+    let engine = if is_3d { &project.engine } else { &project.engine_2d };
+    // Those that the host itself gives are there in every function.
+    let everywhere = [&project.engine_2d, &project.engine].into_iter().filter(|_| schema::is_host_name(root));
+    if let Some(engine) = std::iter::once(engine).chain(everywhere).find_map(|engine| engine.get(root)) {
+        return Some(&engine.children);
     }
     match root {
         "me" => scope.map(|scope| &scope.me),
@@ -1940,7 +1943,7 @@ fn find_occurrences(
         }
         if chain.len() == 1 {
             if matches!(root.name.as_str(), "me" | "nodes" | "scene" | "world")
-                || schema::NAMES_3D.contains(&root.name.as_str()) {
+                || schema::is_host_name(&root.name) {
                 push(&mut result, root, &Member::namespace(), false);
             }
         } else {
@@ -2071,18 +2074,6 @@ impl Analysis {
             .and_then(|b| project.scopes.get(&(path.into(), b.span.start))))
     }
 
-    pub fn project_namespaces(&self) -> Members {
-        let mut namespaces = project_world(&self.db, self.workspace).namespaces.clone();
-        for entry in &self.knowledge.assets {
-            add_asset(
-                namespaces.get_mut("assets").unwrap(),
-                &entry.path,
-                Some(&entry.kind),
-            );
-        }
-        namespaces
-    }
-
     pub fn set_asset_file(&mut self, path: &str, present: bool) -> Result<()> {
         if !valid(path) {
             return Err(Error::InvalidPath);
@@ -2120,20 +2111,12 @@ impl Analysis {
             .filter(|hit| byte <= hit.span.end)
     }
 
-    /// What a name of the world, such as `me` or `assets`, has below it at `byte`.
+    /// What a name of the world, such as `me` or `prefabs`, has below it at `byte`.
     pub(super) fn world_namespace(&self, path: &str, byte: usize, name: &str) -> Option<Member> {
         let project = project_world(&self.db, self.workspace);
         let mut namespace = Member::namespace();
-        namespace.children = if name == "assets" && !self.knowledge.assets.is_empty() {
-            self.project_namespaces().remove(name)?.children
-        } else {
-            roots(
-                project,
-                scope(&self.db, self.source(path).ok()?, project, byte),
-                name,
-            )?
-            .clone()
-        };
+        namespace.children =
+            roots(project, scope(&self.db, self.source(path).ok()?, project, byte), name)?.clone();
         namespace.children.retain(|_, member| member.refused.is_none());
         Some(namespace)
     }
@@ -2158,23 +2141,8 @@ impl Analysis {
 
     /// The world member named at `byte`, whether or not it has an authored definition.
     fn world_member(&self, path: &str, byte: usize) -> Option<(Span, String, Member)> {
-        if let Some(hit) = self.world_occurrence(path, byte) {
-            return Some((hit.span, hit.label.clone(), hit.member.clone()));
-        }
-        let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
-        let (id, node) = ast.nodes.iter().enumerate().find(|(_, node)| {
-            node.kind == N::Member
-                && node
-                    .name
-                    .is_some_and(|span| span.start <= byte && byte <= span.end)
-        })?;
-        let chain = member_chain(ast, id);
-        if chain.first()?.name != "assets" {
-            return None;
-        }
-        let assets = self.project_namespaces();
-        lookup(&assets, chain.iter().map(|s| s.name.as_str()))
-            .map(|member| (node.name.unwrap_or(node.span), chain.last().unwrap().name.clone(), member.clone()))
+        let hit = self.world_occurrence(path, byte)?;
+        Some((hit.span, hit.label.clone(), hit.member.clone()))
     }
 
     /// The authored location of the world member at `byte`.
@@ -2293,12 +2261,8 @@ impl Analysis {
             if tree.is_none() && queries::types(db, file).starting_at(root_start).is_some() {
                 return None;
             }
-            let namespaces;
             let owned;
-            let members = if root == "assets" && !self.knowledge.assets.is_empty() {
-                namespaces = self.project_namespaces();
-                &namespaces[root].children
-            } else if let Some(members) = roots(project, binding, root) {
+            let members = if let Some(members) = roots(project, binding, root) {
                 members
             } else {
                 owned = effective?.members();
@@ -2442,7 +2406,7 @@ impl Analysis {
                     WorldKind::Event => ("event", 0),
                     WorldKind::Namespace
                         if matches!(hit.label.as_str(), "me" | "nodes" | "scene" | "world")
-                            || schema::NAMES_3D.contains(&hit.label.as_str()) =>
+                            || schema::is_host_name(&hit.label) =>
                     {
                         ("variable", 1 << 6)
                     }

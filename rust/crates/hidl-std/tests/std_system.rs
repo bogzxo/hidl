@@ -64,9 +64,9 @@ fn files_and_directories() {
             fs.copy(file, path.join(dir, "sub/c.txt"));
             fs.rename(path.join(dir, "sub/c.txt"), path.join(dir, "sub/d.txt"));
             let names = fs.list_dir(dir);
-            let walked = fs.walk(dir).len;
-            let shallow = fs.walk(dir, 1).len;
-            let matched = fs.glob(path.join(dir, "**/*.txt")).len;
+            let walked = fs.walk(dir).length;
+            let shallow = fs.walk(dir, 1).length;
+            let matched = fs.glob(path.join(dir, "**/*.txt")).length;
             let details = fs.stat(file);
             let absent = fs.try_read_text(path.join(dir, "no.txt"));
             let failed = try fs.read_text(path.join(dir, "no.txt")) else "caught";
@@ -74,7 +74,7 @@ fn files_and_directories() {
             let gone = fs.exists(file);
             fs.remove_dir(path.join(dir, "sub"), true);
             core.json.stringify([
-                lines, data.len, names, walked, shallow, matched,
+                lines, data.length, names, walked, shallow, matched,
                 details.size, details.is_file, absent, failed, gone,
                 fs.is_dir(path.join(dir, "sub")),
             ])
@@ -118,10 +118,10 @@ fn clocks_and_randomness() {
                 time.elapsed_ms(start) >= 4.0,
                 time.format(0, "%Y-%m-%d"),
                 time.parse_iso("1970-01-01T00:00:01Z"),
-                len(time.now_iso()),
+                time.now_iso().length,
                 bad,
-                len(crypto.uuid_v4()),
-                crypto.random_bytes(16).len,
+                crypto.uuid_v4().length,
+                crypto.random_bytes(16).length,
                 crypto.random_int(7, 7),
                 crypto.random_float() < 1.0,
             ])

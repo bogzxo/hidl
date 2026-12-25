@@ -45,10 +45,6 @@ const TEXTS: &[(&str, &str)] = &[
         "A number from 0 up to 1 that looks like chance. The same `seed` and `index` always give the same one.",
     ),
     (
-        "value.len",
-        "How many letters a text has, items a list or fields an object.",
-    ),
-    (
         "value.typeof",
         "The name of the type a value has now, such as `\"int\"` or `\"list\"`.",
     ),
@@ -64,7 +60,6 @@ const TEXTS: &[(&str, &str)] = &[
         "text.float",
         "The number written in the text, with or without a point.",
     ),
-    ("text.length", "How many letters the text has."),
     (
         "text.trim",
         "The text without the blanks at its start and end.",
@@ -87,6 +82,22 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "text.index_of",
         "How many letters are before the other text, or -1 if it is not in there.",
+    ),
+    (
+        "text.fixed",
+        "The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `\"2.50\"`.",
+    ),
+    (
+        "text.pad_end",
+        "The text with `fill` behind it until it has `width` letters, which are blanks if none is given. Makes columns.",
+    ),
+    (
+        "text.pad_start",
+        "The text with `fill` in front of it until it has `width` letters. `core.text.pad_start(\"7\", 3, \"0\")` is `\"007\"`.",
+    ),
+    (
+        "list.sum",
+        "The numbers of the list added together, an int if all of them are.",
     ),
     (
         "text.split",
@@ -160,6 +171,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Writes to the output, without going to the next line.",
     ),
     ("println", "Writes a line to the output."),
+    (
+        "read_line",
+        "Waits for a line somebody types into the terminal and gives it without its end, or `null` when no more comes. A game has no terminal, so there it is always `null`.",
+    ),
     ("log.info", "Writes a line with `[info]` in front."),
     ("log.warn", "Writes a line with `[warn]` in front."),
     ("log.error", "Writes a line with `[error]` in front."),
@@ -270,7 +285,7 @@ pub(super) fn canonical(path: &str) -> Option<String> {
     match head {
         "core" => Some(path.to_owned()),
         "std" => Some(format!("core{rest}")),
-        "print" | "println" => rest.is_empty().then(|| format!("core.{head}")),
+        "print" | "println" | "read_line" => rest.is_empty().then(|| format!("core.{head}")),
         _ if hidl_compiler::STD_MODULES.contains(&head) => Some(format!("core.{path}")),
         _ => None,
     }

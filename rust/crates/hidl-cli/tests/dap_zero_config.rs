@@ -550,11 +550,11 @@ fn compile_errors_fail_launch_with_line_and_column_and_unsaved_source_runs() {
 }
 
 #[test]
-fn extension_style_command_line_with_dap_flag() {
+fn the_file_may_stand_on_the_command_line() {
     let dir = scratch("flags", &[("go.hor", "func main(): int {\n    let a = 2;\n    a + 1\n}\n")]);
     let file = dir.join("go.hor");
     let mut c = Client::spawn(
-        &["debug", "--dap", &file.display().to_string(), "--time-travel"],
+        &["debug", &file.display().to_string()],
         &dir,
     );
     c.ok("initialize", json!({"adapterID":"hidl"}));

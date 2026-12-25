@@ -1,11 +1,11 @@
 //! Completion catalogue providers (IS1–IS26) built on Salsa queries and [`Knowledge`] (WP-3.8, WP-5.6, WP-3.11).
 use super::{
-    Analysis, Candidate, CompletionKind, Context, Knowledge, Position, Range,
+    Analysis, Candidate, CompletionKind, Context, Knowledge, Position, Range, completion,
     knowledge::{
         BUILTIN_ANNOTATIONS, BUILTIN_CAPABILITIES, BUILTIN_UNITS, MoveInfo, STANDARD_MOTIONS,
         default_component_kinds, render_motion_arrows,
     },
-    queries,
+    queries, receiver,
     semantic::Model,
 };
 use hidl_syntax::{Ast, NodeKind as N, TokenKind as K};
@@ -25,7 +25,7 @@ pub(super) enum CatalogueContext {
         relative: bool,
         prefix: String,
     },
-    /// IS5: string inside `asset("...")` or `assets.` member chain.
+    /// IS5: string inside `asset("...")`.
     Asset {
         expected_kind: Option<String>,
         in_string: bool,
@@ -57,6 +57,8 @@ pub(super) enum CatalogueContext {
     CallArg {
         callee: String,
         used: BTreeSet<String>,
+        /// How many arguments stand before it without a name.
+        given: usize,
     },
 }
 
@@ -395,8 +397,12 @@ impl Analysis {
         }
 
         // IS13: named arguments inside function call `callee(..., |)`.
-        if let Some((callee, used)) = detect_call_arg_context(trimmed) {
-            return CatalogueContext::CallArg { callee, used };
+        if let Some((callee, used, given)) = detect_call_arg_context(trimmed) {
+            return CatalogueContext::CallArg {
+                callee,
+                used,
+                given,
+            };
         }
 
         CatalogueContext::Standard
@@ -704,7 +710,25 @@ impl Analysis {
                 return;
             }
             // IS13: Named arguments in function calls
-            CatalogueContext::CallArg { callee, used } => {
+            CatalogueContext::CallArg {
+                callee,
+                used,
+                given,
+            } => {
+                let argument = |name: &str, ty: Option<&str>, default: Option<&str>| {
+                    let mut c = Candidate::new(format!("{name}:"));
+                    c.kind = CompletionKind::Variable;
+                    c.insert_text = Some(format!("{name}: ${{1:}}"));
+                    c.snippet = true;
+                    c.detail = Some(match (ty, default) {
+                        (Some(ty), Some(default)) => format!("{ty} = {default}"),
+                        (Some(ty), None) => ty.to_owned(),
+                        (None, Some(default)) => format!("= {default}"),
+                        (None, None) => "named argument".to_owned(),
+                    });
+                    c.catalogue_id = Some("IS13");
+                    c
+                };
                 if callee.starts_with("scenes.") && !used.contains("fade") {
                     let mut c = Candidate::new("fade:");
                     c.kind = CompletionKind::Variable;
@@ -725,43 +749,29 @@ impl Analysis {
                     c.catalogue_id = Some("IS13");
                     out.push(c);
                 }
+                let by_name = callee.starts_with("scenes.") || callee.starts_with("prefabs.");
+                let open = |name: &str| !name.is_empty() && !used.contains(name);
                 if let Some(params) = ws_index.functions.get(callee) {
-                    for (pname, pty, default) in params {
-                        if used.contains(pname) {
-                            continue;
-                        }
-                        let mut c = Candidate::new(format!("{pname}:"));
-                        c.kind = CompletionKind::Variable;
-                        c.ty = pty.clone();
-                        c.insert_text = Some(format!("{pname}: ${{1:}}"));
-                        c.snippet = true;
-                        c.detail = Some(match (pty, default) {
-                            (Some(t), Some(d)) => format!("{t} = {d}"),
-                            (Some(t), None) => t.clone(),
-                            (None, Some(d)) => format!("= {d}"),
-                            (None, None) => "named argument".into(),
-                        });
-                        c.catalogue_id = Some("IS13");
-                        out.push(c);
-                    }
-                }
-                for b in &all_bindings {
-                    if b.name == *callee || b.name.ends_with(&format!(".{callee}")) {
-                        for (pname, pty) in &b.params {
-                            if used.contains(pname) {
-                                continue;
-                            }
-                            let mut c = Candidate::new(format!("{pname}:"));
-                            c.kind = CompletionKind::Variable;
-                            c.ty = Some(pty.clone());
-                            c.insert_text = Some(format!("{pname}: ${{1:}}"));
-                            c.snippet = true;
-                            c.detail = Some(pty.clone());
-                            c.catalogue_id = Some("IS13");
+                    let given = if by_name { 0 } else { *given };
+                    for (name, ty, default) in params.iter().skip(given) {
+                        if open(name) {
+                            let mut c = argument(name, ty.as_deref(), default.as_deref());
+                            c.required = by_name && default.is_none();
                             out.push(c);
                         }
                     }
+                } else if let Some(params) = self
+                    .source(path)
+                    .ok()
+                    .and_then(|file| self.named_parameters(file, byte))
+                {
+                    for (name, ty, default) in completion::parameters_of(&params).skip(*given) {
+                        if open(name) {
+                            out.push(argument(name, Some(ty).filter(|ty| !ty.is_empty()), default));
+                        }
+                    }
                 }
+                // What the library and the host have takes its values by their order alone.
             }
             CatalogueContext::Standard => {}
         }
@@ -885,21 +895,9 @@ impl Analysis {
             }
         }
 
-        // Member completions: IS11 (host API), IS14 (implicit `it`), IS5 (`assets.`).
+        // Member completions: IS11 (host API), IS14 (implicit `it`).
         if context == Context::Member {
             if let Some(recv) = receiver {
-                // IS5: `assets.` generated namespace members.
-                if recv == "assets" {
-                    for asset in &knowledge.assets {
-                        let ident = asset.path.split(['/', '.']).next().unwrap_or(&asset.path);
-                        let mut c = Candidate::new(ident.to_owned());
-                        c.kind = CompletionKind::File;
-                        c.detail = Some(format!("asset namespace ({})", asset.path));
-                        c.catalogue_id = Some("IS5");
-                        out.push(c);
-                    }
-                }
-
                 // IS11: Host API bindings matching receiver (`hex.`, `me.`, `core.`, `sys.`, etc.).
                 for b in &all_bindings {
                     let matched_member = if b.owner.as_deref() == Some(recv) {
@@ -930,7 +928,7 @@ impl Analysis {
                         c.detail = Some(if is_sub_ns {
                             format!("host module [{recv}.{label}]")
                         } else {
-                            format!("({sig}) -> {} [{}]", b.result, b.kind.as_str())
+                            receiver::signature(&format!("({sig})"), &b.result)
                         });
                         c.documentation = b.doc.clone();
                         c.catalogue_id = Some("IS11");
@@ -1187,18 +1185,25 @@ fn file_stem_namespace(path: &str) -> &str {
 
 fn collect_switch_arms(body: &str) -> BTreeSet<String> {
     let mut arms = BTreeSet::new();
+    // Several cases may stand in front of one arrow, `calm, happy => 1`.
+    let mut before = vec![];
     for segment in body.split(',') {
-        if let Some((lhs, _)) = segment.split_once("=>") {
-            let word = lhs.trim().split_whitespace().next().unwrap_or("");
-            if !word.is_empty() && word != "_" {
-                arms.insert(word.to_owned());
-            }
+        let (cases, arrow) = match segment.split_once("=>") {
+            Some((cases, _)) => (cases, true),
+            None => (segment, false),
+        };
+        before.extend(cases.split_whitespace().next().filter(|word| *word != "_").map(str::to_owned));
+        match arrow {
+            true => arms.extend(before.drain(..)),
+            // What stands behind an arrow and holds commas isn't a case.
+            false if cases.trim().contains(|c: char| !(c.is_alphanumeric() || c == '_')) => before.clear(),
+            false => {}
         }
     }
     arms
 }
 
-fn detect_call_arg_context(trimmed: &str) -> Option<(String, BTreeSet<String>)> {
+fn detect_call_arg_context(trimmed: &str) -> Option<(String, BTreeSet<String>, usize)> {
     let bytes = trimmed.as_bytes();
     let mut depth = 0i32;
     let mut open = None;
@@ -1226,20 +1231,30 @@ fn detect_call_arg_context(trimmed: &str) -> Option<(String, BTreeSet<String>)> 
         return None;
     }
     let inside = &trimmed[open + 1..];
-    let mut used = BTreeSet::new();
-    for part in inside.split(',') {
-        if let Some((k, _)) = part.split_once(':') {
-            let key = k.trim();
-            if !key.is_empty() {
-                used.insert(key.to_owned());
-            }
+    let (mut used, mut given) = (BTreeSet::new(), 0);
+    let mut depth = 0i32;
+    let mut parts = inside.split(|c: char| {
+        depth += match c {
+            '(' | '[' | '{' => 1,
+            ')' | ']' | '}' => -1,
+            _ => 0,
+        };
+        c == ',' && depth == 0
+    });
+    // What stands behind the last comma is the argument at the caret.
+    parts.next_back();
+    for part in parts {
+        let name = part.split_once(':').map(|(name, _)| name.trim());
+        match name.filter(|name| name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')) {
+            Some(name) => _ = used.insert(name.to_owned()),
+            None => given += 1,
         }
     }
     let callee = match scene_given(callee, inside) {
         Some(scene) => scene.to_owned(),
         None => callee.to_owned(),
     };
-    Some((callee, used))
+    Some((callee, used, given))
 }
 
 /// The scene in `change_scene(scenes.cave, …)` and the prefab in `spawn(prefabs.bolt, …)`, behind which stand the

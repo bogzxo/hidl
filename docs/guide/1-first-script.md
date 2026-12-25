@@ -186,6 +186,7 @@ func main() {
     for name in names { print(name + " "); }
     println("");
     for i, name in names { println($"{i}: {name}"); }
+    for (name, age) in [("Ann", 30), ("Bob", 25)] { println($"{name} is {age}"); }
 
     let numbers: list<int> = [4, 8, 15, 16];
     println(numbers.filter(n => n > 5).map(n => n * 10));
@@ -199,23 +200,33 @@ Ann Bob Cleo
 0: Ann
 1: Bob
 2: Cleo
+Ann is 30
+Bob is 25
 [80, 150, 160]
 [8, 15]
 ```
 
 Counting starts at 0, and `^1` counts from the end. `n => n > 5` is a function
-without a name. `in` asks whether something is in a list, and `core.list` can sort
-one, find the place of something in it and more:
+without a name. `in` asks whether something is in a list. `find`, `any`, `all`
+and `sort_by` take a function as `filter` does, and `core.list` has the rest:
 
 ```hor run
 func main() {
     let numbers = [3, 1, 2];
     println(core.list.sort(numbers));
+    println(core.list.sum(numbers));
     println(2 in numbers);
+    println(numbers.sort_by(n => -n));
+    println(numbers.find(n => n > 5) ?? 0);
+    println(numbers.any(n => n > 2));
 }
 ```
 ```text
 [1, 2, 3]
+6
+true
+[3, 2, 1]
+0
 true
 ```
 
@@ -246,6 +257,22 @@ A name that isn't there gives `null`, and `??` puts another value in its place.
 `in` asks whether it is there. With a text behind it, it looks for a piece of
 that text, `"an" in "Anna"`, and `n in 1..7` asks whether a number is one of
 those.
+
+## Asking
+
+`read_line()` waits until somebody types a line into the terminal. There may be
+no more to come, and then it gives `null`, so say with `??` what counts instead.
+
+```hor file=ask.hor
+func main() {
+    print("How old are you? ");
+    let age = try core.text.int(read_line() ?? "") else 0;
+    println(age > 0 ? $"In ten years you are {age + 10}." : "That is no age.");
+}
+```
+
+A game has no terminal. It asks with [`input`](4-game-2d.md) and shows what it
+says in a layout.
 
 ## When something is wrong
 

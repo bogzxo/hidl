@@ -327,6 +327,24 @@ fn a_field_offers_its_values() {
     assert!(scene(&part("Camera2D c {\n    zoom: |\n  }")).is_empty());
 }
 
+/// The clip editor of Hex writes one.
+#[test]
+fn a_sprite_can_show_a_sheet() {
+    let mut analysis = workspace();
+    let sheet = "assets/sprites/coin.sheet.hor";
+    analysis.set_file(sheet, "let sheet = {};\n").unwrap();
+    let mut offered = |field: &str| -> Vec<String> {
+        let text =
+            format!("scene 2d\nentity Hero {{\n  Sprite2D s {{\n    {field}: \"\"\n  }}\n}}\n");
+        analysis.set_file("scenes/a.scene.hor", text).unwrap();
+        let caret = Position::new(3, field.len() + 7);
+        let rows = analysis.completions("scenes/a.scene.hor", caret).unwrap();
+        rows.into_iter().map(|row| row.candidate.label).collect()
+    };
+    assert!(offered("asset").iter().any(|label| label == sheet));
+    assert!(offered("normal_map").iter().all(|label| label != sheet));
+}
+
 #[test]
 fn a_path_is_one_of_the_files_of_its_kind() {
     let coin = "assets/sprites/coin.png";

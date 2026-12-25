@@ -35,7 +35,7 @@ another mistake is left out.
 | T004 | Units that don't go together, such as a length and a time |
 | T005 | A `motion` that isn't written right |
 | T006 | A `match` that leaves a case out, or a case that is never reached |
-| T007 | An `entry` of a project that isn't a function |
+| T007 | An `entry` of a project that isn't a function, or takes or gives something else than a program can |
 | T008 | A row of a table with too many or too few values, or a wrong head |
 | T009 | A number that doesn't fit its type |
 | T010 | A value of the wrong type, or a call that doesn't fit |
@@ -53,6 +53,8 @@ another mistake is left out.
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |
 | W002 | An entity lacks what a behaviour on it expects |
 | W003 | A prefab that doesn't exist, or that is made from itself |
+| W004 | A line that a published game leaves out changes the game |
+| W005 | A script puts the path of a file together, or takes a prefab from a plain `text`, so a published game may lack that file |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

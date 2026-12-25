@@ -229,6 +229,9 @@ impl Adapter {
             Scope::Locals(i) => self.visible(*i).remove(name),
             Scope::Globals(file) => self.globals(*file).remove(name),
             Scope::Children(v) if v.of.is_some() => None,
+            Scope::Children(v) if self.stops.is_worked_out(self.vm(), &v.value, name) => {
+                return Err(format!("'{name}' is worked out each time somebody reads it, so nothing writes it"));
+            }
             Scope::Children(v) => Some(Location::Field(v.value.clone(), name.to_string())),
         };
         target
@@ -454,12 +457,29 @@ impl Adapter {
                     .filter(|&n| n > 0)
                     .unwrap_or(128)
                     .min(128);
+                // What is worked out comes behind what the value has.
+                let object = match &scope {
+                    Scope::Children(object) if start == 0 => Some(object.clone()),
+                    _ => None,
+                };
                 let mut vars = vec![];
                 for (name, value) in self.children(scope, start, count)? {
                     vars.push(match value {
                         Some(value) => self.describe(&name, value)?,
                         None => without_value(&name),
                     })
+                }
+                if let Some(object) = object {
+                    let vm = object.of.as_deref().unwrap_or(self.vm());
+                    let members = self.stops.work_out(vm, &object.value);
+                    for (name, value) in members.into_iter().take(count - vars.len()) {
+                        let mut shown = match value {
+                            Ok(value) => self.describe(&name, value)?,
+                            Err(why) => json!({"name":name,"type":"","value":format!("fails, {why}"),"variablesReference":0}),
+                        };
+                        shown["presentationHint"] = json!({"kind":"property","attributes":["readOnly"]});
+                        vars.push(shown);
+                    }
                 }
                 Ok(json!({"variables":vars}))
             }
@@ -557,6 +577,9 @@ impl Adapter {
                     }
                     Scope::Children(watch::Answer { value: target, .. }) => {
                         let parsed = self.given(raw_value, self.vm().frames().len().saturating_sub(1))?;
+                        if self.stops.is_worked_out(self.vm(), &target, name) {
+                            return Err(format!("'{name}' is worked out each time somebody reads it, so it can't be set"));
+                        }
                         self.follow();
                         let sealed = matches!(target, V::Tuple(_))
                             || matches!(target, V::Object(h) if self.vm().heap().object(h).is_ok_and(|f| f.shape().is_some()));

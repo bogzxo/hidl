@@ -2,6 +2,7 @@ use super::*;
 use hidl_compiler::{
     Profile,
     build::{Recipe, Target, choose},
+    gameplay::drawings,
 };
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
@@ -164,19 +165,18 @@ pub fn choose_in(file: &mut Input, target: &Target) -> Result<(), String> {
     }
 }
 pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String> {
-    let index = resolve_trees(trees)?;
-    let p = index.project.as_ref().ok_or("missing project")?;
-    if p.namespaces.len() != index.files.len() {
+    let linked = link_trees(trees)?;
+    let Some(spaces) = linked.spaces() else {
+        let index = linked.whole();
         diagnostics(&index, &index.errors)?;
         return Err("incomplete namespace index".into());
-    }
-    let spaces: Vec<_> = index.files.iter().map(|f| f.path.clone()).zip(p.namespaces.iter().cloned()).collect();
+    };
     let recipes = trees
         .iter()
         .map(|t| Recipe::read(t.manifest.view()))
         .collect::<Result<Vec<_>, _>>()?;
     let lock = lock_text(trees, &recipes);
-    for (i, (recipe, tree)) in recipes.iter().zip(trees).enumerate() {
+    for (i, (recipe, tree)) in recipes.iter().zip(trees.iter_mut()).enumerate() {
         let prefix = format!("{}/", recipe.manifest.name);
         let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
         recipe.check_namespaces(&names.collect())?;
@@ -186,7 +186,24 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
             choose_in(module, &target)?;
         }
     }
+    if !target(flags).debug {
+        let spaces = recipes.iter().map(|recipe| Some(&recipe.manifest.namespace[..]));
+        let files: Vec<_> = spaces.zip(&*trees).flat_map(|(space, tree)| tree.modules.iter().map(move |file| (space, &file.source[..]))).collect();
+        let undrawn = drawings::undrawn(&files);
+        for (module, undrawn) in trees.iter_mut().flat_map(|tree| &mut tree.modules).zip(undrawn) {
+            if let Some(undrawn) = undrawn {
+                module.source = undrawn;
+            }
+        }
+    }
     Ok(lock)
+}
+
+/// Whether the file is a source: a script, a scene, a prefab or a layout. A sheet of pictures and a painted map are text
+/// too, but a scene uses them as it does a picture.
+fn is_source(path: &Path) -> bool {
+    let name = path.to_string_lossy().to_ascii_lowercase();
+    name.ends_with(".hor") && ![".sheet.hor", ".tiles.hor"].iter().any(|end| name.ends_with(end))
 }
 
 /// Every file of a project apart from the sources, by its path from `root`.
@@ -203,7 +220,7 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
                     todo.push(path);
                 }
             } else if kind.is_file()
-                && path.extension().is_none_or(|e| e != "hor")
+                && !is_source(&path)
                 && let Some(path) = path.strip_prefix(root).ok().and_then(Path::to_str)
             {
                 found.push(path.replace('\\', "/"));

@@ -1,1 +1,1 @@
-func main():int => 0;
+const main = 3;

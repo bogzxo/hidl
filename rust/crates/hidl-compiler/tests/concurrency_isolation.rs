@@ -173,7 +173,7 @@ fn parses_and_compiles_full_concurrency_syntax() {
         thread func worker(n: int): int {
             let b = Buffer<u8>(64);
             b[0] = n;
-            return b[0] + b.len;
+            return b[0] + b.length;
         }
         func main(): dynamic {
             let a = worker(1);

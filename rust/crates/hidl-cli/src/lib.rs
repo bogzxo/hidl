@@ -9,7 +9,8 @@ use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
-    packages::{Package, resolve_packages_with_effects},
+    packages::{Linked, Package, resolve_packages_with_effects},
+    phases::timed,
     resolve,
 };
 use std::{
@@ -379,6 +380,7 @@ fn embedded_entry(
 }
 
 fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
+    execute::ask_the_terminal();
     let args: Vec<String> = env::args_os()
         .skip(1)
         .map(|a| {
@@ -628,11 +630,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             verify_jit = true;
             continue;
         }
-        // `--dap`/`--stdio` select the only transport; time travel is on
-        // by default. The VS Code extension passes these.
-        if mode == "debug" && matches!(arg.to_str(), Some("--dap" | "--stdio" | "--time-travel")) {
-            continue;
-        }
         if mode == "build" && arg == "--emit-clif" {
             emit_clif = true;
             continue;
@@ -765,6 +762,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     if mode == "debug" {
         // Without a path the client's launch `program` selects the file.
+        if let [path] = &paths[..]
+            && let Some((name, folder)) = debug::game(path)
+        {
+            return play(&name, &folder, &["--dap".into()]);
+        }
         let paths = paths
             .into_iter()
             .map(|p| PathBuf::from(hidl_debug::dap::program_path(&p.to_string_lossy(), None)))
@@ -786,7 +788,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
-            if emit_diagnostics(res, &res.errors, &flags, mode == "check")? {
+            let mut all = res.errors.clone();
+            if mode == "check" {
+                all.extend(hidl_compiler::types::all_errors(res, None));
+            }
+            if emit_diagnostics(res, &all, &flags, mode == "check")? {
                 return Ok(1);
             }
         }
@@ -809,14 +815,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if let Some(name) = game.filter(|_| mode == "run") {
             let folder = folder_of(Path::new(root));
-            let Some(player) = terminal::player() else {
-                return Err(format!(
-                    "{name} is a game with scenes. Start it in Hex with F5, or put `horizon-player` beside `hidl`"
-                ));
-            };
-            let done = std::process::Command::new(&player).arg("--project").arg(folder).args(&inputs).status();
-            let done = done.map_err(|e| format!("{}: {e}", player.display()))?;
-            return Ok(done.code().map_or(1, |code| (code & 0xff) as u8));
+            return play(name, folder, &inputs);
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
@@ -832,9 +831,20 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let out =
                     hidl_compiler::compile_report(&views, hidl_compiler::Profile::Dev, typing_mode);
                 let mut said = out.diagnostics;
+                if out.program.is_none() {
+                    // Compiling stops at the first mistake. Whoever checks wants all of them.
+                    for one in hidl_compiler::types::all_errors(res, Some(typing_mode)) {
+                        let known = |known: &hidl_compiler::Diagnostic| (known.code, known.site) == (one.code, one.site);
+                        if one.severity.is_error() && !said.iter().any(known) {
+                            said.push(one);
+                        }
+                    }
+                    said.sort_by_key(|d| (d.site.file, d.site.span.start));
+                }
                 for (number, file) in res.files.iter().enumerate() {
                     let outside = hidl_compiler::world::check_ranges(&file.ast);
-                    for finding in outside.into_iter().map(|finding| finding.diagnostic(number)) {
+                    let hints = hidl_compiler::inspector::check(&file.ast, &Default::default());
+                    for finding in outside.into_iter().chain(hints).map(|finding| finding.diagnostic(number)) {
                         // The compiler knows the fields of a component or a struct itself.
                         if !said.iter().any(|known| (known.code, known.site) == (finding.code, finding.site)) {
                             said.push(finding);
@@ -850,11 +860,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let launch = execute::link_program(res, root, mode, std::sync::Arc::new(program))?;
                 (launch, said)
             } else {
-                let extra = collect_project_diagnostics(res, typing_mode, &allow_loose);
+                let extra = timed("diagnostics", || collect_project_diagnostics(res, typing_mode, &allow_loose));
                 if emit_diagnostics(res, &extra, &flags, true)? {
                     return Ok(1);
                 }
-                if project::check_world(trees, typing_mode, &flags)? {
+                if timed("world", || project::check_world(trees, typing_mode, &flags))? {
                     return Ok(1);
                 }
                 let launch = match execute::link(res, root, mode, hidl_compiler::Profile::Dev) {
@@ -1076,6 +1086,9 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             print!("{text}");
             return Ok(0);
         }
+        if mode == "run" {
+            execute::ask_the_terminal();
+        }
         if mode == "run" && flags.aot {
             let launch = execute::link(res, root, mode, hidl_compiler::Profile::Release)?;
             let value = execute::invoke_aot(
@@ -1226,7 +1239,7 @@ fn with_sources<T>(
     let lock = if only_resolve {
         None
     } else {
-        Some(project::prepare(&mut trees, flags)?)
+        Some(timed("prepare", || project::prepare(&mut trees, flags))?)
     };
     let res = resolve_trees(&trees)?;
     execute::set_grant(execute::Grant {
@@ -1241,6 +1254,17 @@ fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+/// Runs a game in the player, which has the input and output of this program. Gives what it ended with.
+fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {
+    let Some(player) = terminal::player() else {
+        return Err(format!(
+            "{name} is a game with scenes. Start it in Hex with F5, or put `horizon-player` beside `hidl`"
+        ));
+    };
+    let done = std::process::Command::new(&player).arg("--project").arg(folder).args(args).status();
+    let done = done.map_err(|e| format!("{}: {e}", player.display()))?;
+    Ok(done.code().map_or(1, |code| (code & 0xff) as u8))
 }
 /// The name of a project that begins with a scene, and has no function to begin with.
 fn game<'a>(res: &'a Resolution<'_>, root: &str) -> Option<&'a str> {
@@ -1311,6 +1335,10 @@ fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String
     Some(names)
 }
 fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
+    timed("resolve", || link_trees(trees).map(Linked::whole))
+}
+/// The files of a project with what each declares.
+fn link_trees(trees: &[SourceTree]) -> Result<Linked<'_>, String> {
     let sources: Vec<Vec<_>> = trees
         .iter()
         .map(|t| t.modules.iter().map(Input::view).collect())
@@ -1324,7 +1352,7 @@ fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
         })
         .collect();
     let names = schema::host_names(is_3d(trees));
-    let res = resolve_packages_with_effects(&packages, names).map_err(|errors| {
+    Linked::for_program(&packages, names).map_err(|errors| {
         let source = |path: &str| {
             trees
                 .iter()
@@ -1348,8 +1376,7 @@ fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    })?;
-    Ok(res)
+    })
 }
 /// `path:line:col` (1-based, columns in characters) for a byte offset.
 pub(crate) fn line_col(source: &str, offset: usize) -> (usize, usize) {

@@ -169,7 +169,7 @@ fn a_value_of_another_type_is_an_error_of_the_compiler() {
         // These two take what else there is to say about them.
         let open = matches!(name, "ui.checkbox" | "ui.slider");
         assert_eq!(
-            error.contains("another number of values"),
+            error.contains("and here it gets"),
             !open,
             "{source}\n{error}"
         );
@@ -270,8 +270,8 @@ fn functions_without_a_module_want_numbers() {
         ("sqrt(\"a\")", "Expected number, found text."),
         ("min(1, true)", "Expected number, found bool."),
         ("clamp(null, 1, 2)", "Expected number, found null."),
-        ("sqrt()", "another number of values"),
-        ("max(1, 2, 3)", "another number of values"),
+        ("sqrt()", "`sqrt` takes one value, and here it gets 0."),
+        ("max(1, 2, 3)", "`max` takes 2 values, and here it gets 3."),
     ] {
         let source = format!("func f() {{ {call}; }}");
         let error = format!("{:?}", compiled(&source, Profile::Dev).error());

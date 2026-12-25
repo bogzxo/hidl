@@ -71,7 +71,7 @@ func strike(seed: int): Effect {
 func fight(all: list<Fighter>, rounds: int): int {
     var sum: int = 0;
     for (round in 0..rounds) {
-        for (i in 0..all.len()) {
+        for (i in 0..all.length) {
             let one = all[i];
             sum = (sum * 7 + one.suffer() * 5 + one.feel()) % 1000003;
             if ((i + round) % 4 == 0) { one.effect = strike(sum); }

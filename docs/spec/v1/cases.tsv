@@ -115,7 +115,7 @@ evaluation.md	Numbers	float_to_int	script	check	T010	x@61	says=Write `as int`	fu
 evaluation.md	Numbers	float_to_f32	script	check	T010	math.exp(x)	says=Write `as f32`	func f(x: f32) { let y: f32 = math.exp(x); }
 evaluation.md	Numbers	late_float_to_int	script	trap	V002	n@96	entry=init|expected=int|actual=float	func whole(n: int): int => n; func any(): dynamic => 2.5; let n: dynamic = any(); let x = whole(n);
 evaluation.md	Numbers	text_into_library	script	check	T010	"a"	says=Expected float, found text	let x = math.exp("a");
-evaluation.md	Numbers	too_many_for_library	script	check	T010	math.exp(1, 2)	says=another number of values	let x = math.exp(1, 2);
+evaluation.md	Numbers	too_many_for_library	script	check	T010	2	says=takes one value, and here it gets 2	let x = math.exp(1, 2);
 evaluation.md	Numbers	text_as_number	script	check	T010	"a"	says=Expected number, found text	let x = sqrt("a");
 evaluation.md	Numbers	float_as_index	script	check	T010	floor(x)	says=Write `as int`	func f(l: list<int>, x: float): int => l[floor(x)];
 evaluation.md	Numbers	math_keeps_type	script	pass	-	-	long=float:0.1|short=f32:0.5|whole=int:3|both=float:0.2|root=float:1.4142135623730951|written=f32:0.25	let x = 0.1; let y: f32 = 0.5; let n = 3; let long = max(x, 0.0); let short = min(y, 1); let whole = clamp(n, 0, 9); let z: float = 0.2; let both = min(y, z); let root = sqrt(2); let written = lerp(0.0, y, 0.5);

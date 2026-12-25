@@ -25,10 +25,8 @@ random.pick | random.pick(["a", "a"])
 random.seed | random.seed(7); [random.int(0, 1000), random.int(0, 1000)]
 random.bits | random.bits(7, 3)
 random.unit | random.unit(7, 3)
-value.len | core.value.len([1, 2])
 value.typeof | core.value.typeof("a")
 format.render | core.format.render("{} of {}", [1, 2])
-text.length | core.text.length("häuser")
 text.trim | core.text.trim("  a ")
 text.upper | core.text.upper("ab")
 text.lower | core.text.lower("AB")
@@ -39,6 +37,9 @@ text.replace | core.text.replace("abc", "b", "x")
 text.index_of | core.text.index_of("abc", "c")
 text.int | core.text.int("12")
 text.float | core.text.float("1.5")
+text.fixed | core.text.fixed(2.5, 2)
+text.pad_end | core.text.pad_end("ab", 4) + "|"
+text.pad_start | core.text.pad_start("7", 3, "0")
 text.split | core.text.split("a,b", ",")
 text.join | core.text.join(["a", "b"], "-")
 list.slice | core.list.slice([1, 2, 3], 1, 3)
@@ -46,6 +47,7 @@ list.concat | core.list.concat([1], [2])
 list.reverse | core.list.reverse([1, 2])
 list.index_of | core.list.index_of([1, 2], 2)
 list.sort | core.list.sort([3, 1, 2])
+list.sum | core.list.sum([3, 1, 2])
 map.keys | core.map.keys({"a": 1, "b": 2})
 map.values | core.map.values({"a": 1, "b": 2})
 map.with | core.map.with({"a": 1}, "b", 2)
@@ -278,7 +280,7 @@ fn a_worker_finds_the_library_on_every_way_to_it() {
         "let t = core.text; t.upper(\"a\")",
         "let c = core; c.text.upper(\"a\")",
         "let up = core.text.upper; up(\"a\")",
-        "let t = if core.value.len([1]) == 1 { core.text } else { core.list }; t.upper(\"a\")",
+        "let t = if [1].length == 1 { core.text } else { core.list }; t.upper(\"a\")",
         "[core.text][0].upper(\"a\")",
         "core.value.typeof(core)",
         "core.value.typeof(core.text)",

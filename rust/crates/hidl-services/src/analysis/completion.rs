@@ -157,7 +157,7 @@ pub struct Detail {
     pub definition: Option<Location>,
 }
 
-/// The parameters of `(a: int, b: text) -> bool [engine]` without their brackets, and what comes back.
+/// The parameters of `(a: int, b: text): bool` without their brackets, and what comes back.
 pub(super) fn split_signature(detail: &str) -> Option<(&str, &str)> {
     let inner = detail.strip_prefix('(')?;
     let mut depth = 1;
@@ -169,9 +169,8 @@ pub(super) fn split_signature(detail: &str) -> Option<(&str, &str)> {
         }
         (depth == 0).then_some(at)
     })?;
-    let rest = inner[end + 1..].trim_start();
-    let result = rest.strip_prefix("->").unwrap_or("").trim();
-    Some((&inner[..end], result.split(" [").next().unwrap_or(result)))
+    let result = inner[end + 1..].trim_start().strip_prefix(':');
+    Some((&inner[..end], result.unwrap_or("").trim()))
 }
 
 /// Name, type and default value of every parameter.
@@ -220,12 +219,50 @@ pub(super) fn declaration_of(
 
 /// What another file has and this one doesn't import yet.
 const BROUGHT_IN: &str = "IS12";
+/// The name of an argument.
+const ARGUMENT: &str = "IS13";
 
-/// How well a value of a type fits where another one is wanted.
+/// The row that writes every field a value still needs, each with a value that is allowed.
+fn every_field(fields: &[Candidate], of: Option<&str>, before: &str) -> Option<Candidate> {
+    let needed: Vec<_> = fields.iter().filter(|field| field.required).collect();
+    if needed.len() < 2 {
+        return None;
+    }
+    let blank = |ty: &str| match ty {
+        _ if ty.ends_with('?') => "null",
+        "int" => "0",
+        "float" | "f32" => "0.0",
+        "bool" => "false",
+        "text" => "\"\"",
+        _ if ty.starts_with("list") => "[]",
+        _ => "",
+    };
+    let written = needed.iter().enumerate().map(|(at, field)| {
+        let value = blank(field.ty.as_deref().unwrap_or_default());
+        format!("{}: ${{{}:{value}}}", field.label, at + 1)
+    });
+    // On a line of its own each of them has one.
+    let own_line = before.rsplit('\n').next().is_some_and(|line| line.trim().is_empty());
+    let mut row = Candidate::new(format!("Fill {} fields", needed.len()));
+    row.kind = CompletionKind::Snippet;
+    row.insert_text = Some(match own_line {
+        true => written.map(|field| field + ",").collect::<Vec<_>>().join("\n"),
+        false => written.collect::<Vec<_>>().join(", "),
+    });
+    row.snippet = true;
+    row.required = true;
+    row.detail = of.map(|of| format!("struct {of}"));
+    row.documentation = Some("Every field that has no value of its own.".to_owned());
+    Some(row)
+}
+
+/// How well a value of a type fits where another one is wanted, and less than nothing if it doesn't.
 fn fits(wanted: Option<&str>, ty: Option<&str>) -> i64 {
     let (Some(wanted), Some(ty)) = (wanted, ty) else {
         return 0;
     };
+    let may_miss = |ty: &str| ty.trim_end().ends_with('?');
+    let missing = i64::from(may_miss(ty) && !may_miss(wanted)) * 10;
     let plain = |ty: &'_ str| {
         ty.trim_start_matches("func → ")
             .trim_end_matches('?')
@@ -233,13 +270,16 @@ fn fits(wanted: Option<&str>, ty: Option<&str>) -> i64 {
     };
     let (wanted, ty) = (plain(wanted), plain(ty));
     let number = |ty: &str| matches!(ty, "int" | "float" | "f32" | "f64" | "number");
+    let head = |ty: &str| ty.split('<').next().unwrap_or_default().to_owned();
     match () {
-        () if matches!(&wanted[..], "" | "dynamic") => 0,
-        () if wanted == ty || number(&wanted) && number(&ty) && ty != "int" && wanted != "int" => {
-            60
-        }
-        () if number(&wanted) && number(&ty) => 50,
-        () => 0,
+        () if [&wanted, &ty].iter().any(|ty| matches!(&ty[..], "" | "dynamic")) => 0,
+        () if wanted == ty => 60 - missing,
+        // A whole number has no place for a part behind the point.
+        () if wanted == "int" && matches!(&ty[..], "float" | "f32" | "f64") => -25,
+        () if number(&wanted) && number(&ty) && ty != "int" && wanted != "int" => 60 - missing,
+        () if number(&wanted) && number(&ty) => 50 - missing,
+        () if head(&wanted) == head(&ty) => 30 - missing,
+        () => -25,
     }
 }
 
@@ -394,9 +434,12 @@ impl Analysis {
         }
         let start = prefix_start(text, byte);
         let dot = before(ast, start).filter(|s| matches!(s.text(text), Some("." | "?.")));
-        if let Some(dot) = dot
-            && !queries::is_document(path)
-            && let Some((members, wanted)) = self.member_completions(file, dot.start, byte)
+        let after_dot = || {
+            let found = dot.and_then(|dot| self.member_completions(file, dot.start, byte));
+            found.or_else(|| Some((self.space_completions(file, start)?, None)))
+        };
+        if !queries::is_document(path)
+            && let Some((members, wanted)) = after_dot()
         {
             let prefix = &text[start..byte];
             let replacement = Range {
@@ -419,6 +462,8 @@ impl Analysis {
                 .filter_map(|(candidate, symbol, definition)| {
                     let mut score = fuzzy(prefix, &candidate.label)?;
                     score += fits(wanted.as_deref(), candidate.ty.as_deref());
+                    // What the library does with it comes behind what it has itself.
+                    score -= 40 * i64::from(!candidate.additional_edits.is_empty());
                     score += used
                         .get(candidate.label.as_str())
                         .map_or(0, |times| 2 * times.min(&10));
@@ -698,11 +743,17 @@ impl Analysis {
             _ => start,
         };
         let prefix = &text[replace_start..byte];
-        let available = symbols
+        let known = match context {
+            Context::Expression => self.types_of(file, symbols.values().copied()),
+            _ => BTreeMap::new(),
+        };
+        let behind = text[byte..].trim_start_matches(|ch: char| ch.is_alphanumeric() || ch == '_');
+        let has_colon = behind.trim_start().starts_with(':');
+        let mut available = symbols
             .values()
             .map(|s| {
                 let mut c = Candidate::new(s.name.clone());
-                c.ty = s.ty.clone();
+                c.ty = s.ty.clone().or_else(|| known.get(s.name.as_str()).cloned());
                 c.required = s.required;
                 c.kind = match s.kind {
                     N::Function => CompletionKind::Function,
@@ -719,10 +770,23 @@ impl Analysis {
                 };
                 if context == Context::Field {
                     c.catalogue_id = Some("IS1");
+                    if !has_colon && c.kind == CompletionKind::Field {
+                        c.insert_text = Some(format!("{}: ", s.name));
+                    }
                 }
                 c
             })
             .collect::<Vec<_>>();
+        // The fields of a struct in the order it has them.
+        let place = |label: &str| {
+            let at = symbols.get(label)?.span.start;
+            (context == Context::Field)
+                .then(|| symbols.values().filter(|other| other.span.start < at).count() as i64)
+        };
+        if context == Context::Field && !has_colon {
+            available.sort_by_key(|field| place(&field.label));
+            available.extend(every_field(&available, receiver, &text[..start]));
+        }
         let request = Request {
             path,
             position,
@@ -734,7 +798,7 @@ impl Analysis {
         };
         let usage = queries::usage(db, self.workspace);
         let wanted = (context == Context::Expression)
-            .then(|| self.wanted_at(file, start))
+            .then(|| self.wanted_at(file, start, byte))
             .flatten();
         let replacement = Range {
             start: self.position(path, replace_start)?,
@@ -766,8 +830,25 @@ impl Analysis {
             if candidate.catalogue_id == Some(BROUGHT_IN) {
                 score -= 60;
             }
-            if candidate.kind != CompletionKind::Keyword {
-                score += i64::from(usage.get(label).copied().unwrap_or(0).min(40));
+            match place(label) {
+                Some(place) => score -= place.min(40),
+                None if candidate.kind != CompletionKind::Keyword => {
+                    score += i64::from(usage.get(label).copied().unwrap_or(0).min(40));
+                }
+                None => {}
+            }
+            if wanted.is_some()
+                && candidate.ty.is_none()
+                && matches!(candidate.kind, CompletionKind::Module | CompletionKind::Function)
+            {
+                // It gives nothing that is known to fit, `input` where a number is wanted.
+                score -= 40;
+            }
+            if candidate.catalogue_id == Some(ARGUMENT) {
+                // A scene and a prefab take their values by name alone.
+                let by_name = matches!(&cat, catalogue::CatalogueContext::CallArg { callee, .. }
+                    if callee.starts_with("scenes.") || callee.starts_with("prefabs."));
+                score += if by_name { 150 } else { 30 };
             }
             if context == Context::Type
                 && let Some(at) = TYPES.iter().position(|ty| ty.0 == label)
@@ -859,7 +940,9 @@ impl Analysis {
                     push_candidate(c, usize::MAX, more);
                 }
                 for c in Self::globals() {
-                    push_candidate(c, usize::MAX, 0);
+                    // `pi` is one of these, and not a name of the script.
+                    let own = if c.kind == CompletionKind::Field { -45 } else { 0 };
+                    push_candidate(c, usize::MAX, own);
                 }
             }
             // The module names themselves, once something has been typed.
@@ -868,6 +951,13 @@ impl Analysis {
                     let mut c = Candidate::new(module);
                     c.kind = CompletionKind::Module;
                     c.detail = Some("standard library".to_owned());
+                    push_candidate(c, usize::MAX, 0);
+                }
+                let spaces = queries::space(db, file, "").into_iter().flat_map(|all| all.below);
+                for name in spaces {
+                    let mut c = Candidate::new(name);
+                    c.kind = CompletionKind::Module;
+                    c.detail = Some("namespace".to_owned());
                     push_candidate(c, usize::MAX, 0);
                 }
             }

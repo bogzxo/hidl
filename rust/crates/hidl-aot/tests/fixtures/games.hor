@@ -68,7 +68,7 @@ func levels(n: int): list<int> {
     }
   }
   for (level in some) { asked += level.asked; }
-  [sum, asked, cells.len()]
+  [sum, asked, cells.length]
 }
 func out_of(x: int): int {
   let level = Level(3, [1, 2, 3, 4], vec2(0.0, 0.0));

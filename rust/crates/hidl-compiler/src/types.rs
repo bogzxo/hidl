@@ -54,6 +54,54 @@ pub fn has_loose_header(source: &str) -> bool {
         .is_some_and(|line| line.starts_with("loose;"))
 }
 
+/// Where names stand whose declaration says `dynamic`, by the file and the byte.
+fn dynamic(res: &Resolution<'_>) -> std::collections::HashSet<(usize, usize)> {
+    let is_dynamic = |reference: &&crate::Reference| {
+        let Some(slot) = res.target(reference) else { return false };
+        let binding = res.binding(slot);
+        let Some(file) = res.files.get(binding.site.file) else { return false };
+        let nodes = &file.ast.nodes;
+        let Some(node) = nodes.get(binding.node) else { return false };
+        let ty = node.children.iter().map(|&child| &nodes[child]).find(|child| child.kind == N::Type);
+        let ty = ty.and_then(|ty| ty.span.text(file.source)).map(|ty| ty.trim().trim_end_matches('?'));
+        ty == Some("dynamic") && node.kind != N::Function
+    };
+    res.references.iter().filter(is_dynamic).map(|reference| (reference.site.file, reference.site.span.start)).collect()
+}
+
+/// The parameters that need no type, because whoever calls the function says what it hands over: the engine, or what a function is
+/// given to, as in `list.map((at, item) => …)`. Nobody says that for something `dynamic`.
+fn handed(f: &crate::File<'_>, is_dynamic: impl Fn(usize) -> bool) -> std::collections::HashSet<hidl_syntax::NodeId> {
+    let nodes = &f.ast.nodes;
+    let word = |span: Option<hidl_syntax::Span>| span.and_then(|span| span.text(f.source));
+    let calls = |name: &str| schema::D2.calls.iter().chain(schema::D3.calls).any(|call| call.name == name);
+    let mut found = std::collections::HashSet::new();
+    for n in nodes {
+        match n.kind {
+            N::Function if word(n.operator) == Some("on") || word(n.name).is_some_and(calls) => found.extend(&n.children),
+            N::Call => {
+                let mut root = n.children.first();
+                while let Some(&id) = root
+                    && matches!(nodes[id].kind, N::Member | N::Index | N::Call)
+                {
+                    root = nodes[id].children.first();
+                }
+                if root.is_some_and(|&id| nodes[id].kind == N::Name && is_dynamic(nodes[id].span.start)) {
+                    continue;
+                }
+                let given = n.children.iter().skip(1).map(|&given| match nodes[given].kind {
+                    N::Argument => nodes[given].children.last().copied().unwrap_or(given),
+                    _ => given,
+                });
+                let functions = given.filter(|&given| nodes[given].kind == N::Lambda);
+                found.extend(functions.flat_map(|function| &nodes[function].children));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Run typing-mode checks (`loose`, `checked`, `strict`) across a resolved graph.
 ///
 /// - `loose`: no extra diagnostics.
@@ -75,6 +123,7 @@ pub fn check_with_mode(
         TypingMode::Loose => return Vec::new(),
     };
     let mut reports = Vec::new();
+    let dynamic = dynamic(res);
     for (file_idx, f) in res.files.iter().enumerate() {
         if has_loose_header(f.source) {
             continue;
@@ -86,6 +135,7 @@ pub fn check_with_mode(
             continue;
         }
         let nodes = &f.ast.nodes;
+        let handed = handed(f, |byte| dynamic.contains(&(file_idx, byte)));
         if mode == TypingMode::Strict {
             for (id, name) in crate::nulls::unchecked(&f.ast) {
                 let span = nodes[id].span;
@@ -122,19 +172,7 @@ pub fn check_with_mode(
                         }
                     }
                     if !has_ty && matches!(n.kind, N::Parameter) {
-                        // The engine calls these, and says itself what it hands them.
-                        let is_called_by_the_engine = nodes.iter().any(|owner| {
-                            owner.kind == N::Function
-                                && owner.children.contains(&id)
-                                && (owner.operator.and_then(|s| s.text(f.source)) == Some("on")
-                                    || owner.name.and_then(|s| s.text(f.source)).is_some_and(
-                                        |name| {
-                                            let calls = schema::D2.calls.iter();
-                                            calls.chain(schema::D3.calls).any(|c| c.name == name)
-                                        },
-                                    ))
-                        });
-                        if is_called_by_the_engine {
+                        if handed.contains(&id) {
                             continue;
                         }
                         let name = n.name.and_then(|s| s.text(f.source)).unwrap_or("_");
@@ -307,12 +345,19 @@ pub enum CheckError {
     Diagnostics(Vec<Diagnostic>),
     Lower(mir::LowerError),
 }
-/// Everything about types that is wrong in scripts whose names are all known, where compiling them says the first
-/// of it. `mode` is the one of their project if nothing is given.
+/// Everything about types that is wrong in scripts, where compiling them says the first of it. `mode` is the one of
+/// their project if nothing is given. If some names aren't known, it is what can be said without them.
 pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnostic> {
-    let is_error = |d: &Diagnostic| d.severity.is_error();
-    if res.errors.iter().any(is_error) {
-        return vec![];
+    let is_error = |d: &&Diagnostic| d.severity.is_error();
+    let mut early = res.errors.iter().filter(is_error).peekable();
+    if early.peek().is_some() {
+        // What the parser made of something it couldn't read would give mistakes that aren't there.
+        if early.clone().any(|d| d.code.starts_with(['L', 'P'])) {
+            return vec![];
+        }
+        let mut found = crate::fits::check(res);
+        found.retain(|d| !early.clone().any(|known| overlap(d, known)));
+        return found;
     }
     let mode = crate::bytecode::effective_typing_mode(res, mode);
     let mut result: Vec<_> = check_with_mode(res, mode, &[])
@@ -320,16 +365,37 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         .map(|report| report.diagnostic)
         .collect();
     let shapes = crate::shapes::analyze(res);
-    if !shapes.errors.iter().any(is_error) {
+    if !shapes.errors.iter().any(|d| d.severity.is_error()) {
         for error in mir::all_errors(res, &shapes, mode) {
             if let CheckError::Diagnostics(errors) = classify(res, error, &[]) {
                 result.extend(errors);
             }
         }
+        result = with_unfit(res, result);
     }
     let mut seen = std::collections::BTreeSet::new();
     result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
     result
+}
+
+fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
+    let (a, b) = (a.site, b.site);
+    a.file == b.file && a.span.start < b.span.end && b.span.start < a.span.end
+}
+
+/// What lowering found, and what [`crate::fits`] knows besides. Where both say something, lowering has more to say
+/// about it, except about how many values a call gives.
+pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut unfit = crate::fits::check(res);
+    let counts = |known: &Diagnostic| known.message.contains(" another number of values");
+    found.retain(|known| !counts(known) || !unfit.iter().any(|d| overlap(d, known)));
+    unfit.retain(|d| {
+        !found
+            .iter()
+            .any(|known| known.severity.is_error() && overlap(d, known))
+    });
+    found.extend(unfit);
+    found
 }
 
 pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&str]) -> CheckError {

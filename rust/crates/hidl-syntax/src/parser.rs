@@ -13,7 +13,10 @@ pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
     // Keep the lossless token stream independent of contextual punctuation
     // splitting and trivia filtering in the grammar cursor.
     let Scanned { tokens, errors } = scanned;
-    let (nodes, errors) = if trivia {
+    let joined = crate::lexer::over_lines(src, &tokens, &errors);
+    let (nodes, errors) = if let Some(joined) = joined {
+        read(src, &joined.tokens, joined.errors)
+    } else if trivia {
         let compact: Vec<_> = tokens
             .iter()
             .copied()
@@ -672,25 +675,52 @@ impl<'a> Parser<'a> {
         if iteration && self.count_from_habit() {
             return true;
         }
-        let brackets = self.at("(") && (iteration || self.condition_in_brackets());
+        let apart = iteration
+            && self
+                .closing(self.pos)
+                .is_some_and(|end| self.look(end + 1 - self.pos) == "in");
+        let brackets = self.at("(") && !apart && (iteration || self.condition_in_brackets());
         let open = self.span();
         if brackets {
             self.bump();
         }
         if iteration {
             let m = self.mark();
-            let name = self.ident();
-            if self.eat(",") {
-                self.ident();
+            // `for (x, y) in pairs` and `for ((x, y) in pairs)`.
+            let apart = self.at("(");
+            let name = match apart {
+                true => None,
+                false => self.ident(),
+            };
+            if apart || self.eat(",") {
+                match self.at("(") {
+                    true => self.sequence(")", |p| {
+                        p.ident();
+                    }),
+                    false => {
+                        self.ident();
+                    }
+                }
             }
             self.named(m, N::Pattern, name);
-            self.require("in");
+            if self.at("of") || self.at(":") {
+                self.old_word(Some("in"), "Write 'for x in list { }'");
+                self.bump();
+            } else {
+                self.require("in");
+            }
         }
         if brackets {
             self.expr();
+            if iteration {
+                self.stride_from_habit();
+            }
             self.close(")", open);
         } else {
             self.before_body();
+            if iteration {
+                self.stride_from_habit();
+            }
         }
         brackets
     }

@@ -99,11 +99,28 @@ else. A game calls many functions in a tick, and any of them can stop.
   A client that turned the filter `faults` off has the game hear of it at once.
   `lets_faults_pass` says so, and Horizon then leaves out the call that failed
   and goes on, as a game that was given away does.
+- Scripts that nobody wants to stop at a line in run without debug symbols, and
+  have no variables where they fail. A host with a history goes back to the tick
+  before, gives them their symbols and runs the tick once more
+  (`show_variables` in Horizon). The client hears of the second stop only.
 - Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
   refused with a reason. The game has a history of its own.
 
+`hidl debug FOLDER` of a game, or of a script in it that has no `main`, starts
+`horizon-player --project FOLDER --dap`. The player then speaks the protocol on
+its standard input and output and waits for `configurationDone` as with
+`--wait-for-debugger`. What scripts print comes as `output` events, and `exited`
+and `terminated` come last. The game ends when the client closes the input.
+
 Horizon's `GameplayHost` keeps what is left of a stopped tick and does it later
 (`gameplay/host/stops.rs`). Functions without a breakpoint stay compiled.
+
+## Members that are worked out
+
+`line: text => $"{name} {price}";` is among the parts of a value, behind its
+fields and with the hint `readOnly` (`dap/worked_out.rs`). Each is read on a
+machine set aside, for 200,000 instructions at most, so nothing in the script
+changes. One that fails shows why.
 
 ## Client sequence
 

@@ -12,6 +12,13 @@ const PRESETS: &[&str] = &["unlit", "direct", "pbr", "pathtraced", "cinematic"];
 const LIGHTING: &[&str] = &["unlit", "direct", "pbr", "pathtraced"];
 const TONEMAPS: &[&str] = &["none", "reinhard", "aces", "agx"];
 
+const COLOR: Param = optional("color", "color");
+const TIME: Param = optional("time", "duration");
+/// One of the functions of `debug`.
+const fn drawing(name: &'static str, params: &'static [Param], doc: &'static str) -> Member {
+    method(name, params, "void", doc)
+}
+
 pub static D2: EngineSchema = EngineSchema {
     components: &[
         Component {
@@ -47,11 +54,16 @@ pub static D2: EngineSchema = EngineSchema {
         },
         Component {
             name: "Animator2D",
-            doc: "Plays the animations of a sprite.",
+            doc: "Plays the animations of the sheet or the Aseprite file that the `Sprite2D` beside it shows.",
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
+                field("clip", "text", "\"\"", "The animation, by its name in the file. Without one it is that of the picture the sprite shows, if it has several frames. Setting it changes the animation at once."),
                 field("speed", "float", "1", "`2` plays twice as fast."),
-                field("playing", "bool", "true", "Whether the animation goes on."),
+                field("loop", "bool", "true", "Begins again at its end. Off, it keeps the last picture and `on_finished` is called."),
+                field("playing", "bool", "true", "Off, it holds the picture it has."),
+                value("time", "float", "Seconds since the animation began. Setting it jumps there, and `0` begins again."),
+                method("play", &[param("clip", "text")], "void", "Changes to an animation. The one it has already goes on, so a script may say this in each tick."),
+                method("stop", &[], "void", "Holds the picture it has. `playing = true` goes on from there."),
             ],
         },
         Component {
@@ -109,6 +121,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("layer", "layers", "[1]", "The layers it is in. A name from `layers`, a list of names, or a number whose bits are the layers."),
                 field("mask", "layers", "all", "The layers it collides with. A name from `layers`, a list of names, or a number whose bits are the layers."),
                 read_only("fixtures", "list", "The shapes it collides with."),
+                method("push", &[param("impulse", "vec2")], "void", "Gives a dynamic body an impulse. One with twice the `mass` gets half the speed from it."),
             ],
         },
         Component {
@@ -164,6 +177,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
                 field("active", "bool", "true", "Whether the scene is seen through it."),
                 field("at", "vec2", "(0, 0)", "The middle of the picture in the world. Without it the camera starts at its entity."),
+                field("follow", "text", "\"\"", "The name of the entity it follows. Without one a script moves it, or nothing does."),
                 field("offset", "vec2", "(0, 0)", "How far it stays away from what it follows."),
                 field("zoom", "float", "1", "Part of the view that is shown. `0.5` shows half of it, twice as big."),
                 field("rotation", "angle", "0deg", "Counter-clockwise, such as `90deg`."),
@@ -175,6 +189,9 @@ pub static D2: EngineSchema = EngineSchema {
                 field("pixel_snap_anchor", "vec2", "(0, 0)", "Where the steps of `pixel_snap` start."),
                 field("lookahead", "vec2", "(0, 0)", "How far it looks ahead of something that moves."),
                 field("shake_frequency", "float", "28", "How quick a shake goes to and fro."),
+                method("shake", &[param("strength", "float"), param("time", "duration")], "void", "Shakes the picture by up to `strength` units, less and less until `time` is over, as in `me.view.shake(4, time: 300ms)`."),
+                method("project", &[param("place", "vec2")], "vec2?", "Where a place in the world is in the picture: `(0, 0)` is the middle and 1 up is the upper edge, as `input.pointer()` has it. `null` if nothing is seen through this camera."),
+                method("place", &[param("point", "vec2")], "vec2?", "Where a point of the picture is in the world, in the same numbers, as in `me.view.place(input.pointer())`."),
             ],
         },
         Component {
@@ -229,8 +246,9 @@ pub static D2: EngineSchema = EngineSchema {
             doc: "Sparks, smoke, rain: many small things that are born here and fade.",
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
-                field("emitting", "bool", "true", "Whether it makes particles by its rate. A burst from a script does not depend on it."),
-                field("rate", "float", "0", "How many are born in a second. With `0` it only makes the bursts a script asks for."),
+                field("emitting", "bool", "true", "Whether it makes particles by its rate. `burst` does not depend on it."),
+                field("rate", "float", "0", "How many are born in a second. With `0` it only makes what `burst` asks for."),
+                field("burst_at_start", "int", "0", "How many it makes at once when its entity appears."),
                 field("lifetime", "float", "2.5", "How many seconds each lives."),
                 field("speed", "float", "32", "In units a second."),
                 field("spread", "angle", "360deg", "How wide they spread around `direction`. `360deg` is all around."),
@@ -253,6 +271,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("order_in_layer", "int", "0", "Which is drawn first within a layer, the lowest."),
                 choice("blend_mode", &["alpha", "additive", "multiply", "premultiplied", "replace"], "alpha", "How they are put over what is behind them. `additive` is good for fire and sparks."),
                 field("seed", "text", "\"24301\"", "The same number gives the same particles."),
+                BURST,
             ],
         },
         Component {
@@ -261,15 +280,18 @@ pub static D2: EngineSchema = EngineSchema {
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
                 field("audio", "asset", "\"\"", "The sound, a file such as `assets/audio/jump.wav`."),
-                choice("bus", &["music", "effects", "interface"], "effects", "Which of the volume settings of the player it follows."),
+                choice("bus", BUSES, "effects", "Which of the volume settings of the player it follows."),
                 field("volume", "float", "1", "`0` is silent."),
                 field("pitch", "float", "1", "`2` is an octave higher and twice as fast."),
                 field("loop", "bool", "false", "Starts again when it is over."),
+                field("autoplay", "bool", "false", "Starts with the scene."),
                 field("spatialize", "bool", "true", "Gets quieter with the distance and comes from its side. Music wants `false`."),
                 field("min_distance", "float", "64", "Closer than this it is as loud as it gets, in units."),
                 field("max_distance", "float", "800", "Farther than this it is silent."),
                 field("pan_spread", "float", "400", "How far beside the listener it comes from one side only."),
                 choice("rolloff", &["linear", "logarithmic"], "linear", "How it gets quieter between the two distances."),
+                method("play", &[], "void", "Starts the sound."),
+                method("stop", &[], "void", "Stops the sound."),
             ],
         },
         Component {
@@ -364,7 +386,6 @@ pub static D2: EngineSchema = EngineSchema {
         Root { name: "nodes", members: &[], doc: "The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one." },
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
         Root { name: "world", members: &[QUERY], doc: "Everything that is there, to look for entities by their tag." },
-        Root { name: "assets", members: &[], doc: "The project's files, by kind and name." },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },
         Root { name: "scenes", members: &[], doc: "The project's scenes, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },
@@ -377,8 +398,43 @@ pub static D2: EngineSchema = EngineSchema {
                 BUTTONS[0],
                 BUTTONS[1],
                 BUTTONS[2],
+                RUMBLE,
+                REBINDING[0],
+                REBINDING[1],
+                REBINDING[2],
+                REBINDING[3],
+                method("pointer", &[], "vec2", "Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `place` of a `Camera2D` says where that is in the world."),
             ],
             doc: "What the player presses." },
+        Root {
+            name: "debug",
+            members: &[
+                drawing("line", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws a line between two places of the world."),
+                drawing("arrow", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws an arrow, such as `debug.arrow(me.at, me.at + me.body.velocity)`."),
+                drawing("circle", &[param("at", "vec2"), param("radius", "float"), COLOR, TIME], "Draws the edge of a circle."),
+                drawing("box", &[param("at", "vec2"), param("size", "vec2"), COLOR, TIME], "Draws the edge of a box. `at` is its middle."),
+                drawing("text", &[param("at", "vec2"), param("text", "dynamic"), COLOR, TIME], "Writes a value beside something, such as `debug.text(me.at, this.speed)`."),
+            ],
+            doc: "Draws over the game while you work on it, for one tick or as long as `time` says. A published game leaves these lines out.",
+        },
+        Root {
+            name: "physics2d",
+            members: &[
+                method(
+                    "raycast",
+                    &[param("from", "vec2"), param("direction", "vec2"), param("distance", "float"), optional("layer", "layer")],
+                    "Hit2D?",
+                    "The first thing a ray hits. The answer is the world as the last physics step left it.",
+                ),
+                method(
+                    "overlap",
+                    &[param("at", "vec2"), param("radius", "float"), optional("layer", "layer")],
+                    "list<Entity>",
+                    "Everything that a circle touches.",
+                ),
+            ],
+            doc: "Questions to the physics world.",
+        },
         Root { name: "pipeline", members: &[], doc: "How the scene is lit and drawn, its `RenderPipeline2D`." },
     ],
     shapes: &[
@@ -394,6 +450,16 @@ pub static D2: EngineSchema = EngineSchema {
         Shape {
             name: "Hit2D",
             members: &[
+                read_only("point", "vec2", "Where it was hit, in the world."),
+                read_only("normal", "vec2", "Away from the surface, of length 1."),
+                read_only("distance", "float", "Units from the start."),
+                read_only("entity", "Entity", "What was hit."),
+            ],
+            doc: "What a ray hit.",
+        },
+        Shape {
+            name: "Strike2D",
+            members: &[
                 read_only("damage", "int", "What the `Hitbox2D` has as its `damage`."),
                 read_only("knockback", "vec2", "Which way and how hard it pushes."),
                 read_only("source", "Entity?", "Who hits. `null` if it has left the game."),
@@ -405,11 +471,24 @@ pub static D2: EngineSchema = EngineSchema {
     calls: &[
         method(
             "on_hit",
-            &[param("hit", "Hit2D")],
+            &[param("hit", "Strike2D")],
             "void",
             "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
+        ),
+        method(
+            "on_finished",
+            &[param("clip", "text")],
+            "void",
+            "Called once when an animation with `loop` off reaches its end, with its name. The `Animator2D` is on this entity or on one below it.",
         ),
         ON_PRESSED,
         ON_CHANGED,
     ],
+    functions: &[play_sound(&[
+        param("audio", "asset"),
+        optional("at", "vec2"),
+        optional("volume", "float"),
+        optional("pitch", "float"),
+        optional_of("bus", BUSES),
+    ]), TWEEN],
 };

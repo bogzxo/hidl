@@ -15,11 +15,10 @@ pub(crate) fn compile(
     debug: bool,
     profile: Profile,
 ) -> Result<Program, String> {
-    let program = if debug {
-        hidl_compiler::bytecode::compile_debug(res)
-    } else {
-        compile_resolved(res, profile)
-    };
+    let program = super::timed("compile", || match debug {
+        true => hidl_compiler::bytecode::compile_debug(res),
+        false => compile_resolved(res, profile),
+    });
     program.map_err(|err| match err {
         CompileError::Shape(d) | CompileError::Type(d) => super::diagnostics(res, &d)
             .err()
@@ -31,6 +30,11 @@ pub(crate) fn compile(
         }
         other => format!("compilation failed: {other:?}"),
     })
+}
+/// What is wrong with a function that the program is started by, at its name.
+fn at(file: &hidl_compiler::File<'_>, span: hidl_syntax::Span, message: &str) -> String {
+    let (line, col) = super::line_col(file.source, span.start);
+    format!("{}:{line}:{col}: {message}", crate::terminal::shown(&file.path))
 }
 pub(crate) struct Launch {
     pub program: Arc<Program>,
@@ -63,9 +67,6 @@ pub(crate) fn link_program(
         })
         .transpose()?;
     let requested = manifest.and_then(|m| m.entry.as_ref());
-    let location = requested
-        .map(|(path, s)| format!("{root}:{}..{} {path}", s.start, s.end))
-        .unwrap_or_else(|| root.to_string());
     let functions: std::collections::BTreeMap<_, _> = program
         .mir()
         .functions
@@ -102,7 +103,8 @@ pub(crate) fn link_program(
             let node = &f.ast.nodes[b.node];
             if node.kind != NodeKind::Function {
                 if target {
-                    return Err(format!("{location} T007 expected a function"));
+                    let message = format!("error[T007]: The program starts with '{}', which has to be a function.", b.name);
+                    return Err(at(f, b.site.span, &message));
                 }
                 continue;
             }
@@ -114,42 +116,37 @@ pub(crate) fn link_program(
                 if let Some(p) = &res.project
                     && p.visibility.get(&Slot { frame: file, index }) == Some(&Visibility::Private)
                 {
-                    return Err(format!(
-                        "{location} R002 private entry\n  related {}:{}..{}",
-                        f.path, b.site.span.start, b.site.span.end
-                    ));
+                    let message = "error[R002]: The program starts with this function, so it can't be `private`.";
+                    return Err(at(f, b.site.span, message));
                 }
-                let args = signature.params == [Type::List(Element::Text)];
-                let valid = if manifest.is_some() {
-                    (args
-                        || (manifest.is_some_and(|m| m.has_entry_scene)
-                            && signature.params.is_empty()))
-                        && signature.result == Type::Int
-                } else {
-                    (args || signature.params.is_empty())
-                        && matches!(signature.result, Type::Int | Type::Unit)
-                };
-                if !valid {
-                    return Err(format!(
-                        "{location} T007 expected func {}(args: list<text>): int",
+                let takes = signature.params.is_empty() || signature.params == [Type::List(Element::Text)];
+                if !takes || !matches!(signature.result, Type::Int | Type::Unit) {
+                    let message = format!(
+                        "error[T007]: The program starts with this function. Write `func {0}()`, or `func {0}(args: \
+                         list<text>): int` for the words behind its name and the number it ends with.",
                         b.name
-                    ));
+                    );
+                    return Err(at(f, b.site.span, &message));
                 }
                 entry = Some(id);
             }
             if test && mode == "test" {
                 if !signature.params.is_empty() || signature.result != Type::Bool {
-                    return Err(format!(
-                        "{}:{}..{} T007 expected func {}(): bool",
-                        f.path, b.site.span.start, b.site.span.end, b.name
-                    ));
+                    let message = format!("error[T007]: A test takes nothing and says whether it went well. Write `func {}(): bool`.", b.name);
+                    return Err(at(f, b.site.span, &message));
                 }
                 tests.push(id);
             }
         }
     }
-    if requested.is_some() && entry.is_none() {
-        return Err(format!("{location} R001 unknown entry function"));
+    if let Some((name, _)) = requested
+        && entry.is_none()
+    {
+        let root = crate::terminal::shown(root);
+        return Err(format!(
+            "{root}: error[R001]: The program starts with '{name}', which isn't in the project. Write the function, or \
+             the name of the right one behind `entry:`"
+        ));
     }
     if manifest.is_some() && matches!(mode, "run" | "debug") && entry.is_none() {
         let namespace = manifest.map_or("Shop.Main".into(), |m| format!("{}.Main", m.name));
@@ -395,6 +392,18 @@ fn call(
         Err(other) => Err(other.to_string()),
     }
 }
+/// `read_line` of a program that runs in a terminal. A question printed before it has to be there first.
+pub(crate) fn ask_the_terminal() {
+    hidl_std::read_lines_with(|output| {
+        let mut out = std::io::stdout();
+        // A closed pipe is reported by the last write.
+        let _ = out.write_all(output.as_bytes()).and_then(|()| out.flush());
+        let mut line = String::new();
+        let read = std::io::stdin().read_line(&mut line).ok()?;
+        (read > 0).then(|| line.trim_end_matches(['\r', '\n']).to_owned())
+    });
+}
+
 fn write_output(vm: &mut Vm, out: &mut dyn Write) -> Result<(), String> {
     // What a finished task printed comes with it.
     vm.deliver_completed_tasks(vm.current_tick());

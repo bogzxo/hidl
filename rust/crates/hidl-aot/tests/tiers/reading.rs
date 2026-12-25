@@ -82,6 +82,48 @@ func late(text: text): text { let raw: dynamic = core.json.parse(text); named(ra
 func named(one: Size): text => $"{one.n}";
 "#;
 
+/// A table is all text, and its cells become what the struct has.
+const SALES: &str = r#"
+enum Kind { food, tool }
+struct Sale { item: text, price: float, count: int = 1, kind: Kind = food, sold: bool = false, note: text?, off: float? }
+func sales(data: text): text {
+    let all: list<Sale> = core.csv.parse(data);
+    var said = "";
+    for sale in all { said += $"{sale.item} {sale.price * sale.count} {sale.kind == Kind.tool} {sale.sold} {sale.note} {sale.off};"; }
+    said
+}
+func pairs(data: text): float { let all: list<(text, float)> = core.csv.parse(data, { header: false }); all[1].y }
+func plain(data: text): dynamic { let all = core.csv.parse(data); all[0]["price"] }
+"#;
+
+#[test]
+fn a_table_becomes_structs() {
+    let t = Tiers::in_profiles(|profile| lists::checked(SALES, profile));
+    let said = t.check(&[
+        (
+            "sales",
+            vec![text(
+                "item,price,count,kind,sold,note,off\nrope,2.5,4,tool,true,new,\nbread,3,,,,,0.5\n",
+            )],
+        ),
+        ("pairs", vec![text("a,1\nb,2.5\n")]),
+        ("plain", vec![text("price\n4\n")]),
+        ("sales", vec![text("item,price\nrope,2.5\nbread,cheap\n")]),
+        ("sales", vec![text("item\nrope\n")]),
+    ]);
+    let wanted = [
+        "rope 10 true true new null;bread 3 false false  0.5;",
+        "f64 4004000000000000",
+        "4",
+        "[1].price should be a float and is \"cheap\"",
+        "[0].price is missing",
+    ];
+    for (outcome, wanted) in said.iter().zip(wanted) {
+        let outcome = format!("{outcome:?}").replace('\\', "");
+        assert!(outcome.contains(wanted), "{wanted} {outcome}");
+    }
+}
+
 fn text(value: &str) -> Arg {
     V(Value::Text(value.into()))
 }

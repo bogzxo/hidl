@@ -34,26 +34,26 @@ func last(xs: list<int>): int => xs[^1];
 func from_end(xs: list<int>, i: int): int => xs[^i];
 func put(xs: list<int>, i: int, v: int) { xs[i] = v; }
 func bump(xs: list<int>, i: int, v: int) { xs[i] += v; }
-func size(xs: list<int>): int => xs.len() + xs.length;
+func size(xs: list<int>): int => xs.length + xs.length;
 func drain(xs: list<int>, n: int): int { var s: int = 0; for (i in 0..n) { s = s * 10 + xs.pop(); } s }
-func shared(i: int): int => SHARED[i] + SHARED.len();
+func shared(i: int): int => SHARED[i] + SHARED.length;
 
 // Writes the loop may or may not move checks out of.
-func scale(xs: list<f32>, by: f32) { for (i in 0..xs.len()) { xs[i] = xs[i] * by; } }
-func prefix(xs: list<int>) { for (i in 1..xs.len()) { xs[i] += xs[i - 1]; } }
+func scale(xs: list<f32>, by: f32) { for (i in 0..xs.length) { xs[i] = xs[i] * by; } }
+func prefix(xs: list<int>) { for (i in 1..xs.length) { xs[i] += xs[i - 1]; } }
 func overrun(xs: list<int>, n: int) { for (i in 0..n) { xs[i] = i; } }
 func swap(xs: list<vec2>) {
-    let n: int = xs.len();
+    let n: int = xs.length;
     for (i in 0..n / 2) { let t: vec2 = xs[i]; xs[i] = xs[n - 1 - i]; xs[n - 1 - i] = t; }
 }
 
 // The loop walks the elements the list had when it began.
-func echo(xs: list<int>): int { for (x in xs) { if (x > 1) { xs.push(x - 1); } } xs.len() }
-func eat(xs: list<int>): int { var s: int = 0; for (x in xs) { s += x; xs.pop(); } s * 100 + xs.len() }
-func rewrite(xs: list<int>): int { var s: int = 0; for (x in xs) { xs[0] = 7; xs[xs.len() - 1] = 9; s += x; } s }
+func echo(xs: list<int>): int { for (x in xs) { if (x > 1) { xs.push(x - 1); } } xs.length }
+func eat(xs: list<int>): int { var s: int = 0; for (x in xs) { s += x; xs.pop(); } s * 100 + xs.length }
+func rewrite(xs: list<int>): int { var s: int = 0; for (x in xs) { xs[0] = 7; xs[xs.length - 1] = 9; s += x; } s }
 // A length taken before the loop says nothing once an element is gone.
 func shrink(xs: list<int>): int {
-    let n: int = xs.len();
+    let n: int = xs.length;
     var s: int = 0;
     for (i in 0..n) { s += xs[i]; if (i == 1) { xs.pop(); } }
     s
@@ -61,14 +61,14 @@ func shrink(xs: list<int>): int {
 func trim(xs: list<int>) { xs.pop(); }
 func shrink_elsewhere(xs: list<int>): int {
     var s: int = 0;
-    for (i in 0..xs.len()) { s += xs[i]; if (i == 0) { trim(xs); } }
+    for (i in 0..xs.length) { s += xs[i]; if (i == 0) { trim(xs); } }
     s
 }
 // Two names of one list, whose storage moves under both.
 func alias(xs: list<int>, n: int): int {
     let ys: list<int> = xs;
-    for (i in 0..n) { ys.push(i); xs[xs.len() - 1] += 1; }
-    xs.len() * 1000 + ys[ys.len() - 1]
+    for (i in 0..n) { ys.push(i); xs[xs.length - 1] += 1; }
+    xs.length * 1000 + ys[ys.length - 1]
 }
 func fill(xs: list<int>, n: int) { for (i in 0..n) { xs.push(i * i); } }
 func refill(n: int): int {
@@ -76,7 +76,7 @@ func refill(n: int): int {
     fill(xs, n);
     let ys: list<int> = [];
     fill(ys, n);
-    var s: int = xs.len();
+    var s: int = xs.length;
     for (i in 0..n) { s += xs[i] - ys[n - 1 - i] * 3; }
     s
 }
@@ -110,7 +110,7 @@ func simulate(n: int, frames: int): vec2 {
     let bodies: list<Body> = fleet(n);
     for (f in 0..frames) { advance(bodies, 0.25); }
     var c: vec2 = vec2(0.0, 0.0);
-    for (b in bodies) { c += b.pos * (b.hits as f32) + b.trail[b.trail.len() - 1]; }
+    for (b in bodies) { c += b.pos * (b.hits as f32) + b.trail[b.trail.length - 1]; }
     c
 }
 func hole(n: int): int {

@@ -22,6 +22,7 @@ impl Body<'_, '_, '_> {
                 let name = text(Some(node.span))?;
                 Some(self.engine().root(name)?.name)
             }
+            N::Name if self.is_of_host(id) => Some(self.engine().root(text(Some(node.span))?)?.name),
             N::Name => self.host_type(self.constant(id)?),
             N::Member if text(node.operator) == Some(".") => {
                 let (of, name) = (self.host_type(node.children[0])?, text(node.name)?);
@@ -77,6 +78,12 @@ impl Body<'_, '_, '_> {
         Some(self.engine().component(crate::gameplay::type_of(ast, *field)?)?.name)
     }
 
+    /// Whether the name stands for something in the file of the engine's own functions, such as `debug`.
+    fn is_of_host(&self, id: NodeId) -> bool {
+        let Ok(slot) = self.target(id) else { return false };
+        self.cx.res.files[self.cx.res.binding(slot).site.file].path == saves::ENGINE
+    }
+
     /// What a `let` of one name was made from, as in `let hit = physics3d.raycast(..)`.
     fn constant(&self, id: NodeId) -> Option<NodeId> {
         let binding = self.cx.res.binding(self.target(id).ok()?);
@@ -92,10 +99,10 @@ impl Body<'_, '_, '_> {
         let callee = *call.children.first()?;
         if let Some(name) = self.cx.builtins.get(&(self.index, callee)) {
             let (root, name) = name.split_once('.')?;
-            return named(D3.root(root)?.members, name);
+            return named(self.engine().root(root)?.members, name);
         }
         let callee = &ast.nodes[callee];
-        if callee.kind != N::Member || !self.in_3d() {
+        if callee.kind != N::Member {
             return None;
         }
         let name = callee.name?.text(self.file.source)?;
@@ -105,21 +112,21 @@ impl Body<'_, '_, '_> {
             of = from;
         }
         let mut methods = match self.host_type(of) {
-            Some(of) => return named(D3.shape(of).or_else(|| D3.root(of).map(|r| r.members))?, name),
+            Some(of) => return named(self.host_members(of)?, name),
             // Something beside or below an entity by the name it has in its document.
             None if ast.nodes[of].kind == N::Member => {
                 let entity = self.host_type(ast.nodes[of].children[0])?;
                 if !matches!(entity.trim_end_matches('?'), "me" | "Entity") {
                     return None;
                 }
-                D3.components.iter().flat_map(|c| c.members)
+                self.engine().components.iter().flat_map(|c| c.members)
             }
             None => return None,
         };
         methods.find(|m| m.name == name && m.kind == MemberKind::Method)
     }
 
-    fn engine(&self) -> &'static EngineSchema {
+    pub(super) fn engine(&self) -> &'static EngineSchema {
         if self.in_3d() { &D3 } else { &D2 }
     }
 
@@ -128,17 +135,15 @@ impl Body<'_, '_, '_> {
         NAMES_3D.iter().all(|name| self.cx.res.effects.contains(name))
     }
 
-    /// The engine's function that is called, such as `physics3d.raycast`, if the call leaves out optional arguments or
-    /// names some. What it leaves out by mistake is reported as it is for any function.
+    /// The engine's function that is called, such as `physics3d.raycast`, if the call leaves out arguments or names
+    /// some.
     pub(super) fn host_arguments(&self, call: &hidl_syntax::Node) -> Option<&'static Member> {
         let method = self.host_method(call)?;
         let given = &call.children[1..];
-        let needed = method.params.iter().filter(|p| !p.optional).count();
-        let some_are_absent = (needed..method.params.len()).contains(&given.len());
-        (some_are_absent || self.names_some(given)).then_some(method)
+        (given.len() < method.params.len() || self.names_some(given)).then_some(method)
     }
 
-    /// A call with `null` for the arguments it leaves out, because a function of the engine has a fixed number.
+    /// A call of a function of the engine with `null` for the arguments it leaves out, because it has a fixed number.
     pub(super) fn host_call(&mut self, callee: Value, given: &[NodeId], method: &Member, span: Span) -> Result<Value> {
         let names: Vec<_> = method.params.iter().map(|param| param.name.to_owned()).collect();
         let places = self.places(given, Some(&names))?;
@@ -150,18 +155,30 @@ impl Body<'_, '_, '_> {
             }
             values[place] = Some(self.expr(arg.children[0], Some(Type::Dynamic))?);
         }
-        let mut args = Args::new();
-        args.push(callee);
-        for value in values {
+        let mut args = vec![];
+        for (value, param) in values.into_iter().zip(method.params) {
             args.push(match value {
-                Some(value) => value,
-                None => {
+                Some(value) => {
+                    let plain = match self.builder.made(value) {
+                        Some((Op::Box, from)) => self.builder.ty(from[0])?,
+                        _ => self.builder.ty(value)?,
+                    };
+                    if param.ty == "duration" && matches!(plain, Type::Int | Type::F32 | Type::F64) {
+                        return self.refuse(span, format!("'{}' is a time, such as `300ms`.", param.name));
+                    }
+                    self.coerce(value, Type::Dynamic, span)?
+                }
+                None if param.optional => {
                     let null = self.emit(Op::Null, &[], Type::Null, span)?;
                     self.coerce(null, Type::Dynamic, span)?
                 }
+                None => {
+                    let message = format!("`{}` needs `{}`. It takes {}.", method.name, param.name, method.signature());
+                    return self.refuse(span, message);
+                }
             });
         }
-        self.emit(Op::CallDyn, &args, Type::Dynamic, span)
+        self.call_engine(callee, &args, span)
     }
 
     /// `value`, which `id` read from the engine, with the type it has there.

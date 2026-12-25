@@ -139,6 +139,8 @@ pub struct Analysis {
     knowledge: Knowledge,
     /// What compiling the scripts said last.
     mistakes: Mistakes,
+    /// Those that could be found while some names aren't known.
+    first_mistakes: Mistakes,
 }
 
 impl Default for Analysis {
@@ -155,6 +157,7 @@ impl Default for Analysis {
             ranking: Ranking::default(),
             knowledge: Knowledge::default(),
             mistakes: Mistakes::default(),
+            first_mistakes: Mistakes::default(),
         }
     }
 }

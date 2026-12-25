@@ -14,7 +14,7 @@ const TYPES: &[&str] = &[
     // Horizon 2D engine node/component prelude types.
     "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
     "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
-    "AudioPlayer2D", "TileMap2D", "Hit2D",
+    "AudioPlayer2D", "TileMap2D", "Hit2D", "Strike2D",
 ];
 
 /// The types a script can name: those in [`TYPES`], and in a 3D project those of the 3D engine.
@@ -28,7 +28,6 @@ pub(crate) const BUILTINS: &[&str] = &[
     "layer",
     "core",
     "math",
-    "len",
     "typeof",
     "color",
     "oklch",
@@ -59,6 +58,7 @@ pub(crate) const BUILTINS: &[&str] = &[
     "std",
     "print",
     "println",
+    "read_line",
     "hor",
     "hidl",
     "toml",
@@ -80,8 +80,8 @@ pub(crate) const BUILTINS: &[&str] = &[
     "race",
     "Buffer",
     // Horizon 2D engine prelude constructors and math helpers.
-    // Note: ambient world roots (`me`, `nodes`, `scene`, `world`, `assets`,
-    // `prefabs`, `layers`, `tags`, `actions`, `input`) are resolved contextually
+    // Note: ambient world roots (`me`, `nodes`, `scene`, `world`, `prefabs`,
+    // `layers`, `tags`, `actions`, `input`) are resolved contextually
     // in `lookup` (deferred inside behaviours so `WorldSchema::validate` and
     // semantic `worldScope` highlighting observe them).
     "vec2",
@@ -94,6 +94,8 @@ pub(crate) const BUILTINS: &[&str] = &[
     "change_scene",
     "save",
     "load",
+    "play_sound",
+    "tween",
     // The gameplay host imports them into the scripts that name them.
     "scenes",
     "pipeline",
@@ -161,8 +163,8 @@ const LAYOUT_BUILTINS: &[&str] = &[
 ];
 
 /// What a behaviour knows because it belongs to an entity.
-const OF_BEHAVIOURS: [&str; 10] =
-    ["me", "nodes", "scene", "world", "assets", "prefabs", "layers", "tags", "actions", "input"];
+const OF_BEHAVIOURS: [&str; 9] =
+    ["me", "nodes", "scene", "world", "prefabs", "layers", "tags", "actions", "input"];
 
 pub(crate) fn resolve_files(
     out: &mut Resolution<'_>,
@@ -374,7 +376,9 @@ impl Walk<'_, '_> {
             Some(scope) => scope.get(name).copied(),
             None => self.top.get(name),
         };
-        if let Some(prev) = get(name).or_else(|| get(hook.as_ref()?)) {
+        // `_` is for what nobody needs, so there may be several.
+        let before = get(name).filter(|_| name != "_");
+        if let Some(prev) = before.or_else(|| get(hook.as_ref()?)) {
             // In an editor both sides of an `@if` are there.
             let before = self.frames[prev.frame].slots[prev.index].node;
             let guarded = |id| crate::chosen::is_guarded(&self.file.ast, id);
@@ -964,7 +968,8 @@ impl Walk<'_, '_> {
             }
             N::Arm => {
                 self.open();
-                if let Some((&pattern, body)) = children.split_first() {
+                let patterns = ast.arm(id).map_or(0, |arm| arm.patterns.len());
+                for &pattern in &children[..patterns] {
                     let pat_node = &ast.nodes[pattern];
                     if pat_node.kind == N::Call {
                         // Tagged union pattern `variant(arg1, arg2)`: skip child 0 (the tag name)
@@ -993,8 +998,8 @@ impl Walk<'_, '_> {
                         }
                     }
                     self.deferred.push(self.site(pat_node.span));
-                    self.children(body);
                 }
+                self.children(&children[patterns..]);
             }
             N::Pattern => {}
             N::Argument => {

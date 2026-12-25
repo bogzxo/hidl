@@ -9,13 +9,13 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
     let source = concat!(
         "func draw(value: int) { let frozen_value = value; return frozen_value; }\n",
         "let config = { missing_key: unknownCall(), world: world };\n",
-        "let sprite = assets.hero; let bad = assets.unknown;\n",
+        "let sprite = prefabs.hero; let bad = prefabs.unknown;\n",
         "let output = fs.read_text(\"asset\"); let duration = 12fr;",
     );
     analysis.set_file(path, source).unwrap();
     analysis.knowledge_mut().assets.push(AssetEntry {
-        path: "hero.png".into(),
-        kind: "image".into(),
+        path: "hero.prefab.hor".into(),
+        kind: "prefab".into(),
     });
     let tokens = analysis.semantic_tokens(path).unwrap();
     let token_at = |fragment: &str, offset| {
@@ -42,7 +42,7 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
     assert!(token_at("missing_key:", 0).is_none());
     assert!(token_at("unknownCall(", 0).is_none());
     assert!(token_at("world: world", 0).is_none());
-    assert!(token_at("assets.unknown", "assets.".len()).is_none());
+    assert!(token_at("prefabs.unknown", "prefabs.".len()).is_none());
     assert_kind("draw(", 0, "function", Some("declaration"));
     assert_kind("value:", 0, "parameter", None);
     assert_kind(
@@ -57,7 +57,7 @@ fn tags_resolved_words_and_preserves_lexical_colors_for_unknown_words() {
         "variable",
         Some("worldScope"),
     );
-    assert_kind("assets.hero", "assets.".len(), "asset", None);
+    assert_kind("prefabs.hero", "prefabs.".len(), "prefab", None);
     assert_kind("fs.read_text", "fs.".len(), "function", None);
     assert_kind("12fr", 0, "unit", None);
 }

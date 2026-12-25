@@ -41,7 +41,7 @@ impl Vm {
             Value::Quat(q) => spatial::quat_member(q, name),
             Value::Frozen(h) => {
                 let fr = self.heap.frozen(*h)?;
-                if matches!(name, "length" | "len")
+                if name == "length"
                     && let Some(len) = fr.len()
                     && !matches!(
                         fr.segment.node(fr.root),
@@ -55,7 +55,7 @@ impl Vm {
                 }
                 Err(Reason::Member(name.into()))
             }
-            Value::Buffer(h) if matches!(name, "length" | "len") => {
+            Value::Buffer(h) if name == "length" => {
                 Ok(Value::Int(self.heap.buffer(*h)?.len() as i64))
             }
             Value::Task(h) => self.task_member(*h, name),
@@ -65,7 +65,7 @@ impl Vm {
                 .get(name)
                 .cloned()
                 .ok_or_else(|| Reason::Member(name.into())),
-            Value::List(h) | Value::Tuple(h) if matches!(name, "length" | "len") => {
+            Value::List(h) | Value::Tuple(h) if name == "length" => {
                 Ok(Value::Int(self.heap.list(*h)?.len() as i64))
             }
             Value::Tuple(h) if (1..=4).contains(&name.len()) => {
@@ -98,7 +98,7 @@ impl Vm {
                     math::vector(&out[..name.len()])
                 }
             }
-            Value::Text(s) if matches!(name, "length" | "len") => {
+            Value::Text(s) if name == "length" => {
                 Ok(Value::Int(s.as_str().chars().count() as i64))
             }
             _ => Err(super::closed::without(v, name)),
@@ -769,10 +769,11 @@ impl Vm {
                 _ => false,
             }),
             Op::Has(name) => {
-                let Object(h) = get(0) else {
-                    return Err(Reason::Invalid);
-                };
-                Bool(self.heap.object(*h)?.get(name).is_some())
+                // Only an object can have it.
+                match get(0) {
+                    Object(h) => Bool(self.heap.object(*h)?.get(name).is_some()),
+                    _ => Bool(false),
+                }
             }
             Op::RecordInput(id) => {
                 let wanted = &self.program.mir().records[*id as usize];

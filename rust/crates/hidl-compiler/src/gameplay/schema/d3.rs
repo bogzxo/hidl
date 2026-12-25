@@ -178,13 +178,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "Begins again at its end. Off, it keeps the last pose and `on_finished` is called.",
                 ),
                 field("playing", "bool", "true", "Off, it holds the pose it has."),
-                value("time", "float", "Seconds since the animation began. Setting it jumps there."),
+                value("time", "float", "Seconds since the animation began. Setting it jumps there, and `0` begins again."),
                 method(
                     "play",
-                    &[param("clip", "text"), optional("fade", "float"), optional("in_step", "bool")],
+                    &[param("clip", "text"), optional("fade", "duration"), optional("in_step", "bool")],
                     "void",
-                    "Starts an animation from its beginning. It takes over from the one before within `fade` seconds, \
-                     or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
+                    "Changes to an animation. The one it has already goes on, so a script may say this in each tick. \
+                     Another one takes over within `fade`, or at once without it. With `in_step` it goes on where the one before is in its round, as from a \
                      walk to a run.",
                 ),
                 method("stop", &[], "void", "Holds the pose it has. `playing = true` goes on from there."),
@@ -194,11 +194,11 @@ pub static D3: EngineSchema = EngineSchema {
                 read_only("travel", "vec3", "Metres that the animation went over the ground in the last tick, seen from its entity. Only with `root_motion`."),
                 method(
                     "play_on",
-                    &[param("bone", "text"), param("clip", "text"), optional("fade", "float"), optional("loop", "bool")],
+                    &[param("bone", "text"), param("clip", "text"), optional("fade", "duration"), optional("loop", "bool")],
                     "void",
                     "Plays an animation on one bone and everything that hangs on it, over what the rest does, such as a wave while walking. One that doesn't `loop` ends by itself, and `on_finished` is called.",
                 ),
-                method("stop_on", &[param("bone", "text"), optional("fade", "float")], "void", "Ends within `fade` seconds what `play_on` began."),
+                method("stop_on", &[param("bone", "text"), optional("fade", "duration")], "void", "Ends within `fade` what `play_on` began."),
                 method("turn", &[param("bone", "text"), param("by", "quat")], "void", "Turns a bone beside what the animation does, about the axes of the model: X to its right, Y up. It stays so until another `turn` or `release`."),
                 method(
                     "look_at",
@@ -600,9 +600,9 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "Smoke, sparks, dust, rain: many small things that are born here and fade.",
             members: &[
                 ENABLED,
-                field("emitting", "bool", "true", "Whether it makes particles by its rate. What `thrown` throws does not depend on it."),
+                field("emitting", "bool", "true", "Whether it makes particles by its rate. `burst` does not depend on it."),
                 field("rate", "float", "20", "How many are born in a second."),
-                field("thrown", "int", "0", "How many were thrown at once so far. `thrown += 30` in a script throws thirty, and a scene that has a number here throws that many as the entity appears."),
+                field("burst_at_start", "int", "0", "How many it makes at once when its entity appears."),
                 field("duration", "float", "0", "Seconds for which it makes particles by its rate. With `0` it goes on for ever."),
                 field("lifetime", "float", "2", "How many seconds each lives."),
                 field("lifetime_spread", "float", "0.2", "How much shorter or longer some of them live, from 0 to 1."),
@@ -641,6 +641,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("follows_camera", "bool", "false", "Takes the shape along with the camera, for rain and dust that are everywhere. The place of the entity is counted from the camera then."),
                 field("maximum", "int", "1024", "How many there can be at once."),
                 field("seed", "int", "1", "The same number gives the same particles."),
+                BURST,
             ],
         },
         Component {
@@ -777,7 +778,7 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("audio", "asset", "\"\"", "The file of the sound."),
-                choice("bus", &["music", "effects", "interface"], "effects", "The bus whose volume it follows."),
+                choice("bus", BUSES, "effects", "The bus whose volume it follows."),
                 field("volume", "float", "1", "From 0, which is silent, to 1."),
                 field("pitch", "float", "1", "How fast it plays. 2 is an octave higher."),
                 field("loop", "bool", "false", "Begins again at its end."),
@@ -838,7 +839,6 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[QUERY],
             doc: "Everything in the scene.",
         },
-        Root { name: "assets", members: &[], doc: "The project's files, by kind and name." },
         Root { name: "prefabs", members: &[], doc: "The project's prefabs, by name." },
         Root { name: "scenes", members: &[], doc: "The project's scenes, by name, for `change_scene`." },
         Root { name: "layers", members: &[], doc: "The project's layers." },
@@ -854,6 +854,11 @@ pub static D3: EngineSchema = EngineSchema {
                 BUTTONS[0],
                 BUTTONS[1],
                 BUTTONS[2],
+                RUMBLE,
+                REBINDING[0],
+                REBINDING[1],
+                REBINDING[2],
+                REBINDING[3],
                 method("pointer", &[], "vec2", "Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. The middle while the game holds the mouse."),
                 method("capture_mouse", &[param("on", "bool")], "void", "Locks and hides the pointer."),
             ], doc: "What the player presses." },
@@ -899,4 +904,11 @@ pub static D3: EngineSchema = EngineSchema {
         ON_PRESSED,
         ON_CHANGED,
     ],
+    functions: &[play_sound(&[
+        param("audio", "asset"),
+        optional("at", "vec3"),
+        optional("volume", "float"),
+        optional("pitch", "float"),
+        optional_of("bus", BUSES),
+    ]), TWEEN],
 };

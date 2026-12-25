@@ -9,7 +9,8 @@ use std::collections::VecDeque;
 use std::fmt::Write;
 
 /// What reads data, and whether it gives `null` instead of a fault.
-const READS: [(&str, bool); 6] = [
+const READS: [(&str, bool); 7] = [
+    ("csv.parse", false),
     ("json.parse", false),
     ("json.read_file", false),
     ("json.try_parse", true),
@@ -482,6 +483,7 @@ impl Context<'_, '_> {
                 loops: vec![],
                 result: Some(result),
                 present: BTreeMap::new(),
+                held: BTreeMap::new(),
                 tuples: BTreeMap::new(),
                 failed: false,
                 receivers: vec![BTreeMap::new()],
@@ -513,7 +515,7 @@ impl Body<'_, '_, '_> {
         let callee = args[0];
         let read = match self.library_function(callee) {
             Some((path, _)) => READS.iter().find(|(known, _)| *known == path),
-            None if self.is_of_engine(callee, LOAD.0)? => Some(&LOAD),
+            None if self.engine_name(callee)? == Some(LOAD.0) => Some(&LOAD),
             None => None,
         };
         let Some(&(name, quiet)) = read else {

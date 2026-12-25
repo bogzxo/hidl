@@ -126,8 +126,8 @@ fn a_call_says_which_value_it_needs() {
     );
     refuses(
         &format!("{f} func g(): int => f(1, 2, 3, 4);"),
-        "f(1, 2, 3, 4)",
-        "The function takes another number of values",
+        "4",
+        "`f(a: int, b: int, c: int = …)` takes 3 values, and here it gets 4.",
     );
     let class = "class A { public: func f(a: int, b: int = 1, c: int = 2): int => a; }";
     takes(&format!("{class} func g(a: A): int => a.f(1, c: 4);"));
@@ -143,8 +143,8 @@ fn a_call_says_which_value_it_needs() {
     );
     refuses(
         &format!("{class} func g(a: A): int => a.f(1, 2, 3, 4);"),
-        "a.f(1, 2, 3, 4)",
-        "The function takes another number of values",
+        "4",
+        "`f(a: int, b: int = …, c: int = …)` takes 3 values, and here it gets 4.",
     );
     let inside =
         "func g(): int { let n = 1; func f(a: int = n, b: int = 2): int => a + b; f(b: 1) }";
@@ -177,4 +177,24 @@ fn a_task_works_its_default_values_out_too() {
         matches!(&found[..], [(at, message)] if at == "seen" && message.starts_with('C')),
         "{found:?}"
     );
+}
+
+#[test]
+fn a_function_that_is_given_away_needs_no_types() {
+    let each = "func each(run: func(int, text)) { run(1, \"a\"); }";
+    let given = format!("{each}\nfunc f() {{ each((at, name) => {{ let more = at + 1; }}); }}");
+    assert_eq!(errors(&given, TypingMode::Strict), []);
+    // What it is called with is known all the same.
+    let wrong = format!("{each}\nfunc f() {{ each((at, name) => {{ let more: text = at; }}); }}");
+    let found = errors(&wrong, TypingMode::Strict);
+    assert!(matches!(&found[..], [(place, said)] if place == "at" && said.starts_with("T0")), "{found:?}");
+    // Nobody says what these get.
+    for kept in [
+        "func f() { let run = (at) => { let more = at; }; }",
+        "func f(run: dynamic) { run((at) => { let more = at; }); }",
+        "func f(list: dynamic) { list.each((at) => { let more = at; }); }",
+    ] {
+        let found = errors(kept, TypingMode::Strict);
+        assert!(found.iter().any(|(place, said)| place == "at" && said.starts_with("T014")), "{kept} {found:?}");
+    }
 }

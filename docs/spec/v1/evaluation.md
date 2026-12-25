@@ -36,10 +36,15 @@ same mistake at the same place.
 - **`it`** in a place that wants a function with one parameter makes one:
   `list.map(it * 2)`.
 - **Setting something** works out what stands on the left, then what stands on
-  the right, and then sets it. `x += 1` reads `x` before the right side.
+  the right, and then sets it. `x += f()` adds to the `x` from before the call,
+  wherever `x` is kept. Where one part of a value is set, `speed.y = f()`, the
+  others are those from after the call. Only a tuple in a `dynamic` with a vector
+  in it, `any.x.y = f()`, keeps them from before.
 - **`match`** looks at its value once and at the arms from top to bottom. What
   stands behind `when` is asked only if the case fits. The first arm that fits
-  is the one, and the others are not worked out.
+  is the one, and the others are not worked out. An arm with several cases,
+  `0, 1 => "few"`, fits if one of them does. Those of a union can't name what
+  they hold then, only `circle(_), box(_, _) => …` (P004).
 
 ```hor run
 func less(a: int, b: int): int => a - b;
@@ -104,11 +109,19 @@ up
   value of its own. The other way round, as `4..1`, it is empty.
 - **`for x in list`** goes over what is in the list when it begins. What you put
   in or take out meanwhile doesn't change that. `for i, x in list` has the place
-  too, `for k, v in map` the key and the value. Maps and objects keep the order
+  too, `for k, v in map` the key and the value. Names in brackets take each item
+  apart, a tuple, a list or a vector, `for (a, b) in pairs` and `for i, (a, b) in
+  pairs`. More names than parts are T010 or V003. Maps and objects keep the order
   in which things were put in.
 - **Vectors** are added, subtracted and multiplied number by number, `v * 2`
   takes each one times 2. `v.x`, `v.xy` and `v.zyx` read some of them, `r g b a`
-  do the same for colours.
+  do the same for colours. `v.x = 1` and `v.x += 1` make a vector with another
+  number there and put it where `v` stands, so nobody else who has the old one
+  sees a change. That goes through several parts, `me.at.x += 1`, reads what stands
+  in front once, and needs a place that can be set: a `let`, a parameter or the
+  result of a call is T010. Only that number changes: what `f` does to the others
+  in `v.x = f()` and `v.x += f()` stays. As everywhere, `+=` reads `v.x` before
+  the right side.
 
 ```hor run
 struct Item { name: text }
@@ -176,6 +189,7 @@ is printed with its name alone.
   `f32` if `x` is one and a `float` for a `float`. Whole numbers stay whole in `abs`,
   `min`, `max` and `clamp`, and the others make a `float` of them. `atan2`, `asin`,
   `acos` and `atan` give an [angle](types.md#literals-that-depend-on-their-place).
+  `lerp` and `move_toward` also go from one vector to another of the same size.
 - **`pi`** is the number, and as good as one that is written out.
 
 ```hor run
