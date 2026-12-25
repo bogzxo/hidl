@@ -87,7 +87,9 @@ impl Stops {
             return found;
         }
         for (name, field) in fields.iter() {
-            if let V::Closure(closure) = field
+            // One with a `$` is what a class above replaced, and `base.area` reads it.
+            if !name.as_str().starts_with('$')
+                && let V::Closure(closure) = field
                 && let Ok(function) = vm.heap().closure(*closure)
                 && program
                     .dispatch(function.function)
