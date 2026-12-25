@@ -51,13 +51,10 @@ fn printed_text_is_shown_in_every_mode() {
 fn a_built_program_prints_what_the_script_does() {
     let dir = copies("standalone", &["output"]);
     let project = dir.join("output");
-    let exe = dir.join("program.exe");
-    let args = [
-        "build",
-        "-o",
-        exe.to_str().unwrap(),
-        project.to_str().unwrap(),
-    ];
+    // As the guide writes it. The ending that a system needs comes by itself, behind a dot of the name's own too.
+    let exe = dir.join(format!("program.v2{}", std::env::consts::EXE_SUFFIX));
+    let named = dir.join("program.v2");
+    let args = ["build", "-o", named.to_str().unwrap(), project.to_str().unwrap()];
     let (code, _, err) = run(Path::new(HIDL), &args);
     assert_eq!(code, Some(0), "{err}");
     let (good, bad) = (run(&exe, &["a", "b"]), run(&exe, &[]));

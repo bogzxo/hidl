@@ -1006,10 +1006,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 } else {
                     ""
                 };
-                let out_path = flags
-                    .output
-                    .clone()
-                    .unwrap_or_else(|| root_dir.join(format!("{stem}{ext}")));
+                let mut out_path = flags.output.clone().unwrap_or_else(|| root_dir.join(&stem));
+                // Windows starts nothing without its ending. A name such as `shop.v2` keeps all of its own.
+                if !out_path.to_string_lossy().to_ascii_lowercase().ends_with(ext) {
+                    out_path.as_mut_os_string().push(ext);
+                }
                 let clif_mod = hidl_native::lower_module(launch.program.mir())
                     .map_err(|e| format!("CLIF lowering failed: {e}"))?;
                 let clif_fn_count = clif_mod.functions.len();
