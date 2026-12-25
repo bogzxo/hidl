@@ -14,6 +14,35 @@ const ENTITY: &[Member] = &[
     read_only("id", "int", ""),
 ];
 
+/// What something can be made of, as `MadeOf` of `horizon-nature` has it. `auto` is a value of a field only: a script is
+/// told what was found out.
+const KINDS: &[&str] = &[
+    "auto", "stone", "brick", "gravel", "sand", "earth", "mud", "grass", "wood", "metal", "glass", "clay", "cloth", "ice", "snow",
+    "flesh", "plastic",
+];
+
+/// What a script is told. `null` stands for what nobody knows.
+const KNOWN_KINDS: &[&str] = match KINDS {
+    [_, known @ ..] => known,
+    [] => &[],
+};
+
+const IS_MADE_OF: Member = Member {
+    ty: "choice?",
+    writable: false,
+    ..choice("made_of", KNOWN_KINDS, "", "What it is made of there, such as `metal`. `null` if nothing tells.")
+};
+
+/// The same for the sound of a step. Nothing is found out there.
+const GROUNDS: &[&str] = &[
+    "any", "stone", "brick", "gravel", "sand", "earth", "mud", "grass", "wood", "metal", "glass", "clay", "cloth", "ice", "snow",
+    "flesh", "plastic",
+];
+
+const fn made_of(doc: &'static str) -> Member {
+    choice("made_of", KINDS, "auto", doc)
+}
+
 /// Every component has it, whatever else it is.
 const ENABLED: Member = field("enabled", "bool", "true", "Whether it takes part in the game.");
 
@@ -33,6 +62,7 @@ const HIT: &[Member] = &[
     read_only("normal", "vec3", "Away from the surface, of length 1."),
     read_only("distance", "float", "Metres from the start."),
     read_only("entity", "Entity", "What was hit."),
+    IS_MADE_OF,
 ];
 
 const CONTACT: &[Member] = &[
@@ -41,6 +71,7 @@ const CONTACT: &[Member] = &[
     read_only("sensor", "bool", "Whether one of the two only notices the other."),
     read_only("point", "vec3", "Where they touch, in the world."),
     read_only("normal", "vec3", "Away from the other one, of length 1."),
+    Member { doc: "What the other one is made of there, such as `metal`. `null` if nothing tells.", ..IS_MADE_OF },
 ];
 
 const UNDER: &[Member] = &[
@@ -51,6 +82,92 @@ const UNDER: &[Member] = &[
         paint
     },
     read_only("share", "float", "How much of it there is, up to 1."),
+    Member { doc: "What that layer is made of, such as `gravel`. `null` if nothing tells.", ..IS_MADE_OF },
+];
+
+/// The weather as it is now. What can be set has the names of the fields of `Weather`.
+const WEATHER: &[Member] = &[
+    value("wind", "float", "How strong the wind is now, from 0 for none to 1 for a gale. Set, it is there at once, as all that can be set here."),
+    value("wind_direction", "angle", "Where the wind blows to now, around the y axis."),
+    value("gusts", "float", "How much the wind comes and goes, from 0 for a steady one to 1."),
+    value("rain", "float", "How much it rains now, from 0 to 1."),
+    value("snow", "float", "How much it snows now, from 0 to 1."),
+    value("clouds", "float", "How much of the sky clouds cover now, from 0 to 1."),
+    value("temperature", "float", "Degrees Celsius."),
+    value("fog", "float", "How thick the mist over the whole land is now, from 0 for none to 1."),
+    value("thunder", "float", "How much lightning comes by itself now, from 0 for none to 1."),
+    value("dry_time", "float", "Seconds after which soaked ground is dry again."),
+    read_only("wetness", "float", "How wet the ground under the open sky is, from 0 for dry to 1 for soaked."),
+    read_only("puddles", "float", "How full the puddles are, from 0 to 1. They fill and dry more slowly than the ground gets wet and dry."),
+    read_only("snow_depth", "float", "Metres of snow that lie on the ground."),
+    method(
+        "change",
+        &[
+            optional("wind", "float"),
+            optional("wind_direction", "angle"),
+            optional("gusts", "float"),
+            optional("rain", "float"),
+            optional("snow", "float"),
+            optional("clouds", "float"),
+            optional("temperature", "float"),
+            optional("fog", "float"),
+            optional("thunder", "float"),
+            optional("time", "duration"),
+        ],
+        "Task<bool>",
+        "Goes over into another weather, as in `weather.change(rain: 0.8, clouds: 1, time: 20s)`. What isn't named stays as it \
+         is. It begins at once, and without `time` it is there at once. `await` waits for it and gives `true` when the \
+         weather got there, or `false` when something else changed one of its values.",
+    ),
+    method(
+        "lightning",
+        &[optional("at", "vec3")],
+        "void",
+        "Lightning strikes at this place, or somewhere around the camera without one. A place as high as the clouds, about 1000 metres \
+         up, has it stay in them and light them from inside. Its thunder comes later, by a second for each 343 metres. A player who wants soft flashes sees it swell and fade instead, see `pipeline3d.soft_flashes`.",
+    ),
+    method(
+        "wind_at",
+        &[param("place", "vec3")],
+        "vec3",
+        "The wind at a place in the world, in metres a second, with the gust that is there. It knows no walls: in a house it \
+         is the same.",
+    ),
+    method(
+        "reaches",
+        &[param("place", "vec3")],
+        "bool",
+        "Whether the open sky is right above a place, so that rain and snow reach it. What moves doesn't count as a roof. It \
+         costs a ray.",
+    ),
+];
+
+const WATER: &[Member] = &[
+    method(
+        "at",
+        &[param("place", "vec3")],
+        "WaterAt?",
+        "The water at a place in the world, or `null` if none is there. A place above a lake isn't in it.",
+    ),
+    method(
+        "surface",
+        &[param("place", "vec3")],
+        "float?",
+        "How high the surface stands above or below a place, waves included, as the `y` of the world. Of the water the place is \
+         in, or else of the next one below. `null` if there is none.",
+    ),
+];
+
+const WATER_AT: &[Member] = &[
+    read_only("depth", "float", "Metres from the place up to the surface."),
+    read_only("entity", "Entity", "The one with the `Water3D`."),
+];
+
+const WATER_TOUCH: &[Member] = &[
+    read_only("entity", "Entity", "The one with the `Water3D`. `null` if they are apart because it left the game."),
+    read_only("began", "bool", "Whether it got into the water. Off when it is out again."),
+    read_only("point", "vec3", "Where, in the world."),
+    read_only("speed", "float", "Metres a second at which it met the surface, up or down, before the water slowed it."),
 ];
 
 const PHYSICS: &[Member] = &[
@@ -106,6 +223,7 @@ const SWITCH: &[&str] = &["auto", "on", "off"];
 const PIPELINE: &[Member] = &[
     Member { default: "", ..choice("gi", GI, "", "How light that bounced is worked out.") },
     value("exposure_bias", "float", "In stops."),
+    value("soft_flashes", "bool", "Whether lightning swells and fades softly instead of flashing. Quick flashes can harm people with epilepsy, so let the player choose it."),
     Member {
         default: "",
         ..choice(
@@ -154,7 +272,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "wind",
                     &["none", "grass", "bush", "tree"],
                     "none",
-                    "How it moves in the wind of `wind_strength`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves while the `wind_strength` of WorldEnvironment3D is 0.",
+                    "How it moves in the wind of the `Weather`: like blades from the ground up, like a bush, or like a tree with a stiff trunk. Its y axis has to point up. Nothing moves in a scene without a `Weather`, or while its `wind` is 0.",
                 ),
                 field("sway", "float", "1", "How far `wind` moves it, from 0 for not at all to 4. 1 is usual, 2 twice as far."),
             ],
@@ -299,6 +417,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("size", "vec3", "(1, 1, 1)", "Metres along X, Y and Z."),
                 field("material", "text", "\"putty\"", "`slate`, `putty`, `orange`, `red`, `blue` or `glass`."),
                 field("collide", "bool", "true", "Whether it gets a static collider."),
+                made_of("What it is made of: how a step on it sounds, how it looks in the rain. `auto` goes by a word in the names of its material, its tag and its entity."),
                 field("steps", "int", "8", "Of stairs."),
                 field(
                     "open_below",
@@ -345,6 +464,7 @@ pub static D3: EngineSchema = EngineSchema {
             members: &[
                 ENABLED,
                 field("slot", "text", "\"\"", "Name of the slot to replace. Empty for the first."),
+                made_of("What it stands for: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by a word in a name."),
                 field("base_color", "color", "0xffffff", "The color of the surface, of a metal the color of its reflections."),
                 field("metallic", "float", "0", "0 for paint, wood or stone, 1 for bare metal."),
                 field("roughness", "float", "0.6", "0 is a mirror, 1 is chalk."),
@@ -426,6 +546,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "Where it lies: the base wherever nothing is painted, the others where the mask has their colour. Of \
                      two layers with the same one the first counts.",
                 ),
+                made_of("What it is: how a step on it sounds, and how it looks in the rain. `auto` goes by a word in its name, such as `gravel`."),
                 field("base_color", "color", "0xffffff", "Multiplied with its map."),
                 field("roughness", "float", "1", "0 mirrors, 1 is dull."),
                 field("normal_strength", "float", "1", "How deep the bumps of the normal map look."),
@@ -529,11 +650,9 @@ pub static D3: EngineSchema = EngineSchema {
                 field("bloom", "bool", "true", "Whether bright things glow."),
                 field("bloom_intensity", "float", "0.3", "How strong that glow is."),
                 field("bloom_threshold", "float", "1", "How bright something has to be to glow."),
-                field("detail_error", "float", "0", "How far, in pixels, the drawn meshes may be from the finest ones. 0 leaves it to `quality`."),
-                field("triangle_budget", "int", "0", "The triangles to draw at most. 0 leaves it to `quality`."),
-                field("detail_distance", "float", "0", "Metres from which on meshes get coarser with the distance. 0 leaves it to `quality`."),
-                field("wind_strength", "float", "0", "How strong the wind is that plants sway in, from 0 for none to 1 for a storm."),
-                field("wind_direction", "angle", "0deg", "Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z."),
+                worked_out("detail_error", "float?", "How far, in pixels, the drawn meshes may be from the finest ones. Left out, `quality` decides."),
+                worked_out("triangle_budget", "int?", "The triangles to draw at most. Left out, `quality` decides."),
+                worked_out("detail_distance", "float?", "Metres from which on meshes get coarser with the distance. Left out, `quality` decides."),
                 choice(
                     "quality",
                     QUALITIES,
@@ -547,6 +666,38 @@ pub static D3: EngineSchema = EngineSchema {
                 choice("ambient_occlusion", SWITCH, "auto", "Whether corners and gaps are darker. `auto` leaves it to `quality`."),
                 field("antialiasing", "bool", "true", "Whether edges are smoothed."),
                 choice("reflections", SWITCH, "auto", "Whether smooth surfaces mirror what the screen shows. Without it only probes and the sky. `auto` leaves it to `quality`."),
+            ],
+        },
+        Component {
+            name: "Weather",
+            doc: "Wind, rain, snow and clouds for the whole scene. Plants, smoke, light bodies, rain in the picture and wet ground \
+                  all go by it. A scene has one: of several that are switched on, the first counts.",
+            members: &[
+                ENABLED,
+                field("wind", "float", "0", "How strong the wind is, from 0 for none to 1 for a gale of 17 metres a second."),
+                field("wind_direction", "angle", "0deg", "Where the wind blows to, around the y axis. `0deg` is along x, `90deg` along z."),
+                field("gusts", "float", "1", "How much the wind comes and goes, from 0 for a steady one to 1."),
+                field("rain", "float", "0", "How much it rains, from 0 for not at all to 1 for a cloudburst. What lies under the open sky gets wet."),
+                field("snow", "float", "0", "How much it snows, from 0 for not at all to 1."),
+                field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them it is darker, and everything dries more slowly. Rain doesn't bring any by itself."),
+                field("temperature", "float", "15", "Degrees Celsius. Warm air dries faster, and snow melts above 0."),
+                field("fog", "float", "0", "Mist over the whole land, from 0 for none to 1. It is added to the fog of a `WorldEnvironment3D`."),
+                field("thunder", "float", "0", "How much lightning comes by itself, from 0 for none to 1, where it strikes about every 5 seconds somewhere around the camera."),
+                field("dry_time", "float", "180", "Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind."),
+                field("volume", "float", "1", "How loud wind, rain and thunder are heard, from 0 for not at all to 1."),
+            ],
+        },
+        Component {
+            name: "Water3D",
+            doc: "A lake, a pool or a pond with the waves the wind makes. The entity stands in the middle of its surface.",
+            members: &[
+                ENABLED,
+                field("size", "vec3", "(10, 2, 10)", "Metres along x, down to its bottom, and along z."),
+                choice("shape", &["box", "disc"], "box", "Seen from above. A `disc` fills the rectangle of `size`, so it is an oval where the sides differ."),
+                field("waves", "float", "1", "How high the waves are. 1 is as the wind makes them on a water of this size, 0 is flat."),
+                field("visibility", "float", "5", "Metres that one can see into it."),
+                field("color", "color", "(0.19, 0.44, 0.41, 1)", "The colour of deep water."),
+                field("foam", "float", "1", "How much foam there is at the shore and around what lies in it, from 0 to 1."),
             ],
         },
         Component {
@@ -624,7 +775,7 @@ pub static D3: EngineSchema = EngineSchema {
                     "wind",
                     &["none", "grass", "bush", "tree"],
                     "none",
-                    "How they move in the wind of `wind_strength`, as on a `NaniteMesh3D`.",
+                    "How they move in the wind of the `Weather`, as on a `NaniteMesh3D`.",
                 ),
                 field("cast_shadows", "bool", "true", SHADOWS),
                 field("thins_out", "bool", "true", "Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then."),
@@ -651,7 +802,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("speed_spread", "float", "0.3", "How much slower or faster some of them are, from 0 to 1."),
                 field("gravity", "vec3", "(0, 0, 0)", "What pulls them, in metres a second in every second. `(0, -9.81, 0)` is what things fall with, and warm smoke rises by a little."),
                 field("drag", "float", "0", "How fast the air slows them down. `1` takes about two thirds of their speed in a second."),
-                field("wind", "float", "0", "How much of the wind of the scene they feel, from 0 to 1. It needs some `drag`."),
+                field("wind", "float", "0", "How much of the wind of the `Weather` they feel, from 0 to 1. It needs some `drag`."),
                 field("turbulence", "float", "0", "Metres a second in which the air turns around them. It needs some `drag`."),
                 field("turbulence_size", "float", "1", "Metres from one turn of the air to the next."),
                 choice("look", &["dot", "smoke", "spark", "drop"], "dot", "How each looks as long as it has no picture."),
@@ -750,10 +901,13 @@ pub static D3: EngineSchema = EngineSchema {
                     "dynamic",
                     "A kinematic body is moved by its pose, and pushes others.",
                 ),
-                field("mass", "float", "1", "Kilograms."),
+                worked_out("mass", "float?", "Kilograms. Left out, it comes from the size of the colliders, from what they are `made_of` and from `hollow`."),
+                read_only("weight", "float", "Kilograms it really has, whether `mass` says them or they were worked out."),
+                field("hollow", "float", "0", "How much of it is air, from 0 to 1, for a crate or a barrel. It counts only without a `mass`."),
+                field("wind", "float", "1", "How much of the wind of the `Weather` it feels. With 0 it stays where it is in a storm."),
                 field("velocity", "vec3", "(0, 0, 0)", "Metres a second."),
                 field("angular_velocity", "vec3", "(0, 0, 0)", "Radians a second."),
-                field("friction", "float", "0.5", "How much it holds on to what it touches. 0 slides like on ice."),
+                field("friction", "float?", "null", "How much it holds on to what it touches. 0 slides. Left out, it comes from what the collider is `made_of`, and is 0.5 where nothing tells that."),
                 field("restitution", "float", "0", "How much it bounces."),
                 field("linear_damping", "float", "0", "How fast it loses speed by itself."),
                 field("angular_damping", "float", "0", "How fast it stops turning by itself."),
@@ -777,7 +931,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("step_height", "float", "0.35", "Metres. The highest step it walks up without a jump."),
                 field("snap_distance", "float", "0.25", "Metres. How far below its feet the floor may be for it to stay on it, on stairs and slopes."),
                 field("skin", "float", "0.02", "Metres of room it keeps to what it runs into."),
-                field("push_force", "float", "40", "Newtons."),
+                field("push_force", "float", "600", "Newtons. How hard it pushes what stands in its way. A wooden crate of one metre needs 520 on a stone floor."),
                 field("inherit_platform", "bool", "true", "Whether it moves with the platform it stands on."),
                 field("velocity", "vec3", "(0, 0, 0)", "Metres a second."),
                 read_only("floor_normal", "vec3", "Of the floor it stands on."),
@@ -804,6 +958,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("height", "float", "2", "Whole height of a capsule or cylinder."),
                 field("offset", "vec3", "(0, 0, 0)", "Where its middle is, from the entity."),
                 field("sensor", "bool", "false", "Reports what touches it, and stops nothing."),
+                made_of("What it is made of: weight, grip, the sound of a step on it and how it looks in the rain go by that. `auto` goes by the painted ground, the material or a word in a name."),
                 field("layer", "layers", "[1]", "The layers this collider is on."),
                 field("mask", "layers", "all", "The layers it touches."),
             ],
@@ -856,7 +1011,14 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "The sound of `Footsteps3D` for one kind of ground. Several for the same ground take turns, so that not every step is the same.",
             members: &[
                 ENABLED,
-                field("ground", "text", "\"\"", "The ground it is for, such as `gravel`. It fits when the name of the `GroundLayer3D` has this word in it, and where nothing is painted the tag, the name or the block material of what is walked on. Empty for wherever nothing else fits."),
+                choice(
+                    "ground",
+                    GROUNDS,
+                    "any",
+                    "What it is that is walked on, and `any` for whatever no other sound is for. A ground says it with its \
+                     `made_of`, or with a word in the name of the painted layer, the material or the entity, such as `gravel`. \
+                     Where nobody has a sound for brick, that for stone is heard.",
+                ),
                 field("audio", "asset", "\"\"", "The sound of a step on it."),
             ],
         },
@@ -900,6 +1062,8 @@ pub static D3: EngineSchema = EngineSchema {
             ], doc: "What the player presses." },
         Root { name: "physics3d", members: PHYSICS, doc: "Questions to the physics world." },
         Root { name: "pipeline3d", members: PIPELINE, doc: "How the scene is rendered." },
+        Root { name: "weather", members: WEATHER, doc: "The weather of the scene as it is now. The `Weather` in the scene says where it is going." },
+        Root { name: "water3d", members: WATER, doc: "Questions to the lakes and pools of the scene." },
     ],
     shapes: &[
         Shape { name: "Entity", members: ENTITY, doc: "" },
@@ -920,6 +1084,8 @@ pub static D3: EngineSchema = EngineSchema {
         },
         Shape { name: "GroundUnder", members: UNDER, doc: "What lies at a place of a ground." },
         Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
+        Shape { name: "WaterAt", members: WATER_AT, doc: "What `at` of `water3d` gives." },
+        Shape { name: "WaterTouch3D", members: WATER_TOUCH, doc: "What `on_water` is told." },
     ],
     calls: &[
         method(
@@ -927,7 +1093,14 @@ pub static D3: EngineSchema = EngineSchema {
             &[param("contact", "Contact3D")],
             "void",
             "Called when something touches the entity and when it lets go. The contact has `entity`, the other one, \
-             `began`, `sensor`, `point` and `normal`.",
+             `began`, `sensor`, `point`, `normal` and `made_of`.",
+        ),
+        method(
+            "on_water",
+            &[param("touch", "WaterTouch3D")],
+            "void",
+            "Called when the entity gets into water and when it is out again, not for each wave. It doesn't matter whether it \
+             falls, walks or is moved there. The touch has `entity`, the water, `began`, `point` and `speed`.",
         ),
         method(
             "on_finished",

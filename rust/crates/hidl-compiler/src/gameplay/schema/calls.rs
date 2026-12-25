@@ -110,6 +110,7 @@ fn sample(name: &str, ty: &str, values: &[&str], is_3d: bool) -> String {
         "int" => "2",
         "bool" => "true",
         "duration" => "200ms",
+        "angle" => "90deg",
         "color" => "0xff8800",
         "action" => "move_x",
         "text" if name == "button" => "\"E\"",

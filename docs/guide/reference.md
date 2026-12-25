@@ -1193,7 +1193,7 @@ Walks: slopes, steps, platforms and walls.
 | `step_height` | float | `0.35` | Metres. The highest step it walks up without a jump. |
 | `snap_distance` | float | `0.25` | Metres. How far below its feet the floor may be for it to stay on it, on stairs and slopes. |
 | `skin` | float | `0.02` | Metres of room it keeps to what it runs into. |
-| `push_force` | float | `40` | Newtons. |
+| `push_force` | float | `600` | Newtons. How hard it pushes what stands in its way. A wooden crate of one metre needs 520 on a stone floor. |
 | `inherit_platform` | bool | `true` | Whether it moves with the platform it stands on. |
 | `velocity` | vec3 | `(0, 0, 0)` | Metres a second. |
 | `floor_normal` | vec3 | | Only to read. Of the floor it stands on. |

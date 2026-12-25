@@ -457,6 +457,77 @@ fn a_field_with_a_question_mark_takes_null() {
 }
 
 #[test]
+fn a_scene_has_weather_water_and_weight() {
+    let mut app = Analysis::new();
+    let mut said = |inside: &str| {
+        let scene = "scenes/Main.scene.hor";
+        app.set_file(scene, format!("scene 3d\nentity Thing {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.diagnostics(scene).unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for fine in [
+        "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, dry_time: 60 },",
+        "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
+        "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
+        "RigidBody3D body { mass: null, friction: null },",
+        "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
+        "StepSound3D sound { ground: gravel, audio: \"gravel.ogg\" }, StepSound3D rest { ground: any },",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    let above = |name: &str| vec![format!("'{name}' has to be more than 0. Leave it out, and the engine works it out.")];
+    assert_eq!(said("RigidBody3D body { mass: 0 },"), above("mass"));
+    assert_eq!(said("RigidBody3D body { mass: -2 },"), above("mass"));
+    assert_eq!(said("WorldEnvironment3D world { detail_error: 0 },"), above("detail_error"));
+    assert_eq!(said("WorldEnvironment3D world { triangle_budget: 0 },"), above("triangle_budget"));
+    // What nothing does anything with is not there.
+    for (wrong, what) in [
+        ("Weather weather { fog: 0.3 },", "Weather has no field 'fog'"),
+        ("WorldEnvironment3D world { wind_strength: 1 },", "WorldEnvironment3D has no field 'wind_strength'"),
+        ("Collider3D hull { made_of: any },", "any"),
+        ("StepSound3D sound { ground: \"old_planks\" },", "old_planks"),
+    ] {
+        let found = said(wrong);
+        assert!(found.len() == 1 && found[0].contains(what), "{wrong} {found:?}");
+    }
+}
+
+#[test]
+fn a_script_asks_the_weather_and_the_water() {
+    let mut app = Analysis::new();
+    app.set_file("scenes/Main.scene.hor", "scene 3d\nentity Thing {\n    Asking asking {},\n}\n").unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Asking.hor", format!("behaviour Asking {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.findings_3d("scripts/Asking.hor", true).unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    for fine in [
+        "on ready { let there = await weather.change(rain: 0.8, clouds: 1, time: 20s); if there { weather.wind = 0; } }",
+        "on ready { weather.change(wind_direction: 90deg); weather.wind_direction = 30deg; }",
+        "on fixed_tick(dt) { if weather.wetness > 0.5 && weather.reaches(me.at) { me.at += weather.wind_at(me.at) * dt; } }",
+        "on fixed_tick(dt) { let water = water3d.at(me.at); if water != null && water.depth > 2 { destroy(me); } }",
+        "on fixed_tick(dt) { me.at.y = water3d.surface(me.at) ?? me.at.y; }",
+        "func on_water(touch) { if touch.began && touch.speed > 1 { destroy(me); } }",
+        "func on_contact(contact) { if contact.made_of == metal { destroy(me); } }",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("on ready { weather.fog = 1; }", "fog"),
+        ("on ready { weather.wetness = 1; }", "wetness"),
+        ("on ready { weather.change(time: 20); }", "Write `20s`"),
+        ("on ready { let water = water3d.at(me.at); print(water.flow); }", "flow"),
+        ("func on_contact(contact) { if contact.made_of == steel { destroy(me); } }", "steel"),
+        ("func on_contact(contact) { if contact.made_of == auto { destroy(me); } }", "auto"),
+    ] {
+        let found = said(wrong);
+        assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
+    }
+    // The name is a script's own as soon as it says so.
+    assert_eq!(said("on ready { let weather = 3; print(weather); }"), [""; 0]);
+}
+
+#[test]
 fn a_path_that_is_put_together_is_not_published() {
     let warns = |head: &str, body: &str, keep: &str| {
         let mut app = doing("");

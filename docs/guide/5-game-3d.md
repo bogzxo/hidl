@@ -804,6 +804,133 @@ entity Rain {
 
 In Hex the menu for new entities has fire, smoke, sparks, dust, rain and snow to begin with, as `Particles: Fire`.
 
+## Weather and water
+
+One entity of the scene has the weather. Trees, grass, smoke and light things all go with its wind, rain falls around
+whoever looks, and the ground under the open sky gets dark and shiny and dries again:
+
+```hor part=prefabs/sky.prefab.hor
+prefab 3d
+entity Sky {
+    Weather weather {
+        wind: 0.4,
+        wind_direction: 30deg,
+        rain: 0.3,
+        clouds: 0.8,
+        dry_time: 60,
+    },
+}
+```
+
+`wind`, `rain`, `snow`, `clouds` and `fog` go from 0 to 1, where a wind of 1 is a gale. Rain brings no clouds by itself,
+so a shower needs both. `gusts: 0` makes it steady. A plant takes part when its `NaniteMesh3D` says how it is built, as
+in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel it by themselves, the lighter the more. `wind: 0`
+on a `RigidBody3D` keeps one where it is, such as a crate that somebody has to push to a certain place.
+
+A script asks `weather` how it is now and lets it change. This one lets it rain now and then, and waits until the shower
+is there:
+
+```hor part=scripts/Showers.hor
+namespace Lamps;
+
+/// Lets it rain now and then.
+behaviour Showers(every: duration = 60s, lasts: duration = 20s) {
+    on ready {
+        while true {
+            await this.every;
+            await weather.change(rain: 0.8, clouds: 1, wind: 0.6, time: 10s);
+            await this.lasts;
+            await weather.change(rain: 0, clouds: 0.2, wind: 0.2, time: 15s);
+        }
+    }
+}
+```
+
+`weather.wetness` says how wet the ground is and `weather.puddles` how full its puddles are, `weather.reaches(place)`
+whether rain gets there or a roof is above, and `weather.wind_at(place)` which way the air goes and how fast. A windmill
+turns by that:
+
+```hor part=scripts/Windmill.hor
+namespace Lamps;
+
+/// Turns the sails with the wind that comes from the front.
+behaviour Windmill(speed: float = 40) {
+    on fixed_tick(dt) {
+        let wind = weather.wind_at(me.world_position);
+        let turn = dot(wind, me.transform.forward) * this.speed * dt * 1deg;
+        me.transform.orientation = me.transform.orientation * quat.axis_angle(vec3(0, 0, 1), turn);
+    }
+}
+```
+
+`thunder: 1` in the scene brings lightning about every 5 seconds, and `weather.lightning(at: place)` calls it down where
+you want it. High up, as at `vec3(0, 1000, -3000)`, it stays in the clouds and lights them from inside. Its thunder is heard
+a second later for each 343 metres. Put `pipeline3d.soft_flashes = true` on a switch in
+your settings: lightning then swells and fades softly, because quick flashes can harm people with epilepsy.
+
+A lake is a box or a disc, and its entity stands in the middle of the surface:
+
+```hor part=prefabs/lake.prefab.hor
+prefab 3d
+entity Lake {
+    at: (0, 0.2, 0),
+    Water3D water {
+        size: (30, 3, 18),
+        shape: disc,
+        visibility: 4,
+    },
+}
+```
+
+The water fills all of it, also inside the ground. So it may not reach into a cellar beside the lake. What falls in is
+told by `on_water`, and so is somebody who walks in, a platform that is moved into the water, and somebody limp, once
+for the whole body. From one lake into the next it is told twice, first that the one is over. What lies in the water
+when the scene begins, or is spawned there, is told once at the start, with a `speed` of about 0 in still water. If the
+water itself leaves the game, `began` is `false` and `touch.entity` is `null`. `water3d.at(place)` gives the water at a
+place, or `null`:
+
+```hor part=scripts/Splash.hor
+namespace Lamps;
+
+/// Makes drops where it falls into the water, more of them the faster it is.
+behaviour Splash {
+    expects { drops: ParticleEmitter3D }
+
+    func on_water(touch) {
+        if touch.began && touch.speed > 1 { me.drops.burst((touch.speed * 10) as int); }
+    }
+
+    on fixed_tick(dt) {
+        let water = water3d.at(me.at);
+        me.drops.emitting = water != null && water.depth < 0.5;
+    }
+}
+```
+
+## What things weigh
+
+A `RigidBody3D` without a `mass` weighs what its size and its material make it. The material is the `made_of` of its
+collider, or a word in a name, such as `OldPlanks`. A solid cube of stone of one metre weighs two and a half tons, and
+nobody pushes that. `hollow` says how much of it is air:
+
+```hor part=prefabs/barrel.prefab.hor
+prefab 3d
+entity Barrel {
+    at: (0, 0.5, 0),
+    RigidBody3D body { hollow: 0.8 },
+    Collider3D hull {
+        shape: cylinder,
+        radius: 0.3,
+        height: 0.9,
+        made_of: wood,
+    },
+}
+```
+
+What nothing is known of weighs as much as wood. With `mass: 10` it is ten kilograms, whatever it is made of. An entity
+goes back to what the engine works out with `null`, as in `body.mass: null` where its prefab has a number. `friction` works the
+same way: ice is slippery and brick is not, unless a number says something else.
+
 ## Steps that sound like the ground
 
 `Footsteps3D` on whoever walks is all it takes. A step is heard each time a foot
@@ -816,7 +943,7 @@ entity Walker {
     at: (0, 0, 0),
     CharacterBody3D body {},
     Footsteps3D steps { audio: "sounds/stone.ogg" },
-    StepSound3D gravel { ground: "gravel", audio: "sounds/gravel.ogg" },
+    StepSound3D gravel { ground: gravel, audio: "sounds/gravel.ogg" },
     entity Model {
         NaniteMesh3D mesh { asset: "models/guard.glb" },
         Animator3D animator { clip: "Walk" },
@@ -824,13 +951,14 @@ entity Walker {
 }
 ```
 
-On a floor with a `Ground3D` the name of the `GroundLayer3D` under the foot has
-to have the word `gravel` in it. Anything else is known by its tag or its name,
-so a bridge called `GravelBridge` sounds like gravel too. Several sounds for the
-same ground take turns.
+What is walked on says it with its `made_of`, a field of `GroundLayer3D`,
+`Material3D`, `PrototypeBlock3D` and `Collider3D`. Left out it is found by a word
+in a name, so a layer called `wet_gravel` and a bridge called `GravelBridge` sound
+like gravel by themselves. Several sounds for the same ground take turns, and one
+without a `ground` is for whatever no other is for.
 
-A script can do the same by hand. A floor with a `Ground3D` can be stone, gravel
-and grass in one piece, and its `under` tells which layer lies at a place:
+A script can do the same by hand. What a ray hits tells what it is made of there,
+also on a floor with a `Ground3D` that is stone, gravel and grass in one piece:
 
 ```hor part=scripts/Steps.hor
 namespace Lamps;
@@ -850,16 +978,15 @@ behaviour Steps(stride: f32 = 1.6) {
 
         let hit = physics3d.raycast(me.at + vec3(0, 0.3, 0), vec3(0, -1, 0), 1, world);
         if hit == null { return; }
-        let layer = hit.entity.ground?.under(hit.point)?.name ?? "";
-        me.step.audio = layer == "gravel" ? "sounds/gravel.ogg" : "sounds/stone.ogg";
+        me.step.audio = hit.made_of == gravel ? "sounds/gravel.ogg" : "sounds/stone.ogg";
         me.step.pitch = random.float(0.9, 1.1);
         me.step.play();
     }
 }
 ```
 
-What was hit has a `ground` only if it is such a floor, and `under` gives `null`
-for a moment at the start, until the painted picture is read. `?.` and `??` take
-care of both, and the step sounds like stone then.
+Where nothing tells what it is, `made_of` is `null`, and the step sounds like
+stone. A bullet finds its sparks or splinters in the same way. Which layer of a
+painted floor it is tells `hit.entity.ground?.under(hit.point)?.name`.
 
 Next: [finding mistakes, and giving the game away](6-debug-and-publish.md).

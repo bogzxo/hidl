@@ -206,7 +206,7 @@ one happens this, in this order:
 1. What arrived since the last one: `on ready` of behaviours that are new, also
    of entities that are switched off,
    `on_hit(hit)`, `on_pressed(name)`, `on_changed(name, value)`, `on_contact(contact)`,
-   `on_finished(clip)`, `on_limp(state)`, and tasks of other threads that are done.
+   `on_water(touch)`, `on_finished(clip)`, `on_limp(state)`, and tasks of other threads that are done.
 2. Functions whose `await` is over go on, the one that waited longest first.
 3. `on enable` and `on disable`, if an entity was switched on or off. Those that
    are on from the beginning get no `on enable`.
