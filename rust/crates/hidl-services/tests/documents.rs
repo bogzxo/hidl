@@ -456,7 +456,8 @@ fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
     assert!(offers("dependencies: { tools: | },").is_empty());
     assert_eq!(offers("lints: { P001: | },"), ["allow", "warn", "deny"]);
     let lints = offers("lints: { P001: deny, | },");
-    let table = include_str!("../../../../docs/spec/v1/diagnostics.md").lines();
+    let codes = include_str!("../../../../docs/spec/v1/diagnostics.md");
+    let table = codes.split_once("\n## Speed\n").unwrap().1.lines();
     let speed: Vec<_> = table.filter_map(|line| line.strip_prefix("| P0")).map(|row| format!("P0{}", &row[..2])).collect();
     for code in &speed {
         assert_eq!(lints.iter().any(|text| text.starts_with(code)), code != "P001", "{code} in {lints:?}");

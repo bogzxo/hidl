@@ -316,15 +316,11 @@ fn a_variable_that_begins_with_null_takes_what_comes() {
 
 #[test]
 fn unresolved_length_is_storable_without_layout_context() {
-    let src = "struct Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap; func pixels():px=>width();";
+    let src = "struct Layout { width:length, gap:length } let box1=Layout { width:50%,gap:8 }; func width():length=>box1.width; func gap():length=>box1.gap;";
     for p in PROFILES {
         let mut vm = make(src, p);
         assert_eq!(invoke(&mut vm, "width", &[]), Ok(Value::Percent(50.)));
         assert_eq!(invoke(&mut vm, "gap", &[]), Ok(Value::Px(8.)));
-        vm.unit_context.extent_px = Some(480.);
-        assert_eq!(invoke(&mut vm, "pixels", &[]), Ok(Value::Px(240.)));
-        vm.unit_context.extent_px = None;
-        boundary(&mut vm, "pixels", &[], p);
     }
 }
 

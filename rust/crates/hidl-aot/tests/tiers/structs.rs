@@ -111,8 +111,8 @@ struct Tune { name: text, @range(0, 0.5) rate: f32 = 0.25, @range(0.5, 3.5) live
 func rate(of: f32): f32 => Tune { name: "a", rate: of }.rate;
 func lives(of: int): int => Tune { name: "a", lives: of }.lives;
 func taken(raw: dynamic): Tune => raw;
-func whole(): text => taken({ name: "b", rate: 0.5f32 }).name;
-func nameless(): text => taken({ rate: 0.5f32 }).name;
+func whole(): text => taken({ name: "b", rate: 0.5 as f32 }).name;
+func nameless(): text => taken({ rate: 0.5 as f32 }).name;
 "#;
 
 #[test]
