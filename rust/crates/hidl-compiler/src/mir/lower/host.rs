@@ -58,6 +58,8 @@ impl Body<'_, '_, '_> {
 
     /// What the engine puts into a value of its type `ty`.
     pub(super) fn host_members(&self, ty: &str) -> Option<&'static [Member]> {
+        // `pipeline` has nothing of its own in the table, it stands for the component.
+        let ty = if ty == "pipeline" { "RenderPipeline2D" } else { ty };
         self.engine().shape(ty).or_else(|| self.engine().root(ty).map(|root| root.members))
     }
 
