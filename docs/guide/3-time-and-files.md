@@ -228,4 +228,15 @@ ok scripts/Tests.hor test_prices_add_up
 2 passed
 ```
 
+A test that fails says which comparison was wrong and what stood on both sides.
+With `== 9` in the last line it is:
+
+```text
+FAIL scripts/Tests.hor test_prices_add_up: line 8, `total([one, one]) == 9` isn't so
+  left:  8
+  right: 9
+```
+
+`hidl test --only prices` runs those with `prices` in their names.
+
 Now you know the language. Next: [a small 2D game](4-game-2d.md).

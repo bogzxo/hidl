@@ -43,6 +43,8 @@ pub struct Flags {
     pub sandbox: bool,
     /// Build missing or outdated plugins before loading the project.
     pub build_plugins: bool,
+    /// `--only NAME`: the tests with this in their names.
+    pub only: Option<String>,
 }
 impl Default for Flags {
     fn default() -> Self {
@@ -65,6 +67,7 @@ impl Default for Flags {
             output: None,
             sandbox: false,
             build_plugins: false,
+            only: None,
         }
     }
 }

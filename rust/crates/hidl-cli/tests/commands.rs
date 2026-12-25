@@ -147,6 +147,49 @@ fn tests_keep_running_with_fresh_globals() {
     bad(&["test", "scripts/bad_test.hor"], "T007");
     bad(&["test", "scripts/trap.hor"], "There is no test in");
 }
+/// In a file and in a project, whose files have other paths in the compiler.
+#[test]
+fn a_test_that_fails_shows_both_sides() {
+    let folder = std::env::temp_dir().join(format!("hidl-sides-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let tests = r#"namespace Shop;
+enum Mood { calm, angry }
+struct Item { name: text, price: int = 2 }
+func total(all: list<Item>): int { var sum = 0; for one in all { sum += one.price; } sum }
+func mood(): Mood => calm;
+
+func test_a_sum(): bool => total([Item { name: "a" }]) == 3;
+func test_b_text(): bool { let name = "rope"; name + " " == "rope" }
+func test_c_part(): bool { let n = total([]); n == 0 && n > 4 && n == 7 }
+func test_d_case(): bool => mood() == angry;
+func test_e_call(): bool { return [1, 2].filter(n => n > 5).length > 0; }
+func test_f_early(): bool { if total([]) == 0 { return false; } 1 == 2 }
+func test_g_well(): bool => total([]) == 0;
+"#;
+    fs::write(folder.join("Tests.hor"), tests).unwrap();
+    let run = |args: &[&str]| {
+        let done = Command::new(env!("CARGO_BIN_EXE_hidl")).arg("test").args(args).current_dir(&folder).output().unwrap();
+        (String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
+    };
+    let expected = "FAIL Tests.hor test_a_sum: line 7, `total([Item { name: \"a\" }]) == 3` isn't so\n  left:  2\n  right: 3
+FAIL Tests.hor test_b_text: line 8, `name + \" \" == \"rope\"` isn't so\n  left:  \"rope \"\n  right: \"rope\"
+FAIL Tests.hor test_c_part: line 9, `n > 4` isn't so\n  left:  0\n  right: 4
+FAIL Tests.hor test_d_case: line 10, `mood() == angry` isn't so\n  left:  Mood.calm\n  right: angry
+FAIL Tests.hor test_e_call: line 11, `[1, 2].filter(n => n > 5).length > 0` isn't so\n  left:  0\n  right: 0
+FAIL Tests.hor test_f_early: returned false
+";
+    let alone = run(&["Tests.hor"]);
+    fs::write(folder.join("project.hor"), "project { name: \"shop\", namespace: Shop, version: 1.0.0 }\n").unwrap();
+    let (project, one) = (run(&[]), run(&["--only", "well"]));
+    let none = run(&["--only", "cheap"]);
+    fs::remove_dir_all(&folder).unwrap();
+    for (out, err) in [alone, project] {
+        assert_eq!(err, expected);
+        assert_eq!(out, "ok Tests.hor test_g_well\n1 passed, 6 failed\n");
+    }
+    assert_eq!(one, ("ok Tests.hor test_g_well\n1 passed\n".into(), String::new()));
+    assert!(none.1.contains("with 'cheap' in its name"), "{none:?}");
+}
 #[test]
 fn the_formatter_writes_a_file_or_a_folder() {
     let folder = std::env::temp_dir().join(format!("hidl-fmt-{}", std::process::id()));

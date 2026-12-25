@@ -27,7 +27,7 @@ hidl run --help";
 const USAGE: &str = "hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
-hidl test [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
+hidl test [--only NAME] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
 hidl build [-o NAME] [-D name=value] [--strict | --typing loose|checked|strict] [--deny-warnings] [--message-format human|json] [--code machine|interpreted] [--debug] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--emit-hni FILE] [--emit-mir] [FILE | FOLDER [DEPENDENCY ...]]
 hidl fmt [--check] FILE | FOLDER
 hidl bench [--runs N] [FILE | FOLDER [DEPENDENCY ...]]

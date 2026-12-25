@@ -5,6 +5,7 @@ mod plugin;
 mod project;
 mod replay;
 mod terminal;
+mod why;
 use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
@@ -18,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Clone)]
 struct Input {
     path: String,
     source: String,
@@ -30,12 +32,14 @@ impl Input {
         }
     }
 }
+#[derive(Clone)]
 struct SourceTree {
     manifest: Input,
     modules: Vec<Input>,
     /// Its scenes, prefabs and layouts. They aren't compiled, but decide which names the modules have.
     documents: Vec<Document>,
 }
+#[derive(Clone)]
 struct Document {
     path: String,
     /// Or why it can't be read, with what can be read of it.
@@ -655,6 +659,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.emit_mir = true;
             continue;
         }
+        if arg == "--only" && mode == "test" {
+            let name = args.next().and_then(|name| name.into_string().ok());
+            flags.only = Some(name.ok_or_else(|| terminal::wrong("test", "Which name?"))?);
+            continue;
+        }
         if arg == "--aot" && mode == "run" {
             flags.aot = true;
             continue;
@@ -1130,6 +1139,26 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if mode == "run" && flags.force_vm {
             return execute::dispatch("run", res, root, &inputs, true);
+        }
+        if mode == "test" {
+            let again = |file: usize, source: &str| {
+                let changed = &res.files[file].path;
+                if trees.is_empty() {
+                    let text = |index: usize| if index == file { source } else { res.files[index].source };
+                    let modules: Vec<_> = res.files.iter().enumerate().map(|(i, f)| Module { path: &f.path, source: text(i) }).collect();
+                    return Ok(execute::link(&resolve(&modules), root, mode, hidl_compiler::Profile::Debug)?.program);
+                }
+                let mut trees = trees.to_vec();
+                for tree in &mut trees {
+                    let called = hidl_compiler::build::Recipe::read(tree.manifest.view())?.manifest.called().to_owned();
+                    let of_it = changed.strip_prefix(&called).and_then(|path| path.strip_prefix('/'));
+                    if let Some(module) = tree.modules.iter_mut().find(|module| of_it == Some(&*module.path)) {
+                        module.source = source.to_owned();
+                    }
+                }
+                Ok(execute::link(&resolve_trees(&trees)?, root, mode, hidl_compiler::Profile::Debug)?.program)
+            };
+            return execute::test(res, root, flags.only.as_deref(), &again);
         }
         execute::dispatch_with_jit(mode, res, root, &inputs, verify_jit)
     })

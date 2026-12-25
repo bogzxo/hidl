@@ -155,8 +155,10 @@ and `--code interpreted`, which goes through it step by step, give the same resu
 
 **A test** is a function without parameters whose name begins with `test_` and
 that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,
-and the others still run. Each starts with fresh `var`s of the file. No game runs
-beside a test. A value of a file that needs one, such as `let first =
+and the others still run. Each starts with fresh `var`s of the file. One that gives
+`false` is run once more to say which part of its last `&&` was wrong, and of a
+comparison both sides. `hidl test --only NAME` runs the tests with `NAME` in their
+names. No game runs beside a test. A value of a file that needs one, such as `let first =
 scenes.Main;`, is a fault only for a test that reads it.
 
 ```hor file=tests.hor
