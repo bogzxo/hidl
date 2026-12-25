@@ -98,6 +98,10 @@ fn canonical_comments_types_interpolation_and_control_flow() {
         "let xs: list<int> = [1, 2];\nlet n = xs[1..^1];\n"
     );
     assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
+    assert_eq!(
+        check("greater than a bracket", "func f<T>(a:T):T=>a;let b=Buffer<f32>(4);let x=a>(c?1:2)&&d<(4);"),
+        "func f<T>(a: T): T => a;\nlet b = Buffer<f32>(4);\nlet x = a > (c ? 1 : 2) && d < (4);\n"
+    );
     assert_eq!(check("empty", "   "), "");
 }
 
