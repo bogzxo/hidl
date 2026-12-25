@@ -1,7 +1,7 @@
 use super::*;
 use hidl_compiler::{
     build::{Data, Recipe, Target, choose},
-    packages::{Package, resolve_packages},
+    packages::{Package, Purpose, resolve_packages},
 };
 
 /// `options.x` is an option as project.hor has it. `web.main([])` is what the project gives there.
@@ -24,7 +24,7 @@ pub fn check(c: &Case<'_>, inputs: &Inputs, plans: &mut Vec<vm::Plan>) {
             os: os.into(),
             ..Target::default()
         };
-        let target = recipe.target(&[], target).unwrap();
+        let target = recipe.target(Purpose::Run, &[], target).unwrap();
         let source = choose(c.source, &target).unwrap().unwrap();
         assert_eq!(source.len(), c.source.len());
         let modules = [
