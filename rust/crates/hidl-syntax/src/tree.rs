@@ -94,6 +94,13 @@ impl<'a> Tree<'a> {
         let Span { start, end } = self.nodes.list[id].name.span()?;
         Some(&self.source[start..end])
     }
+    /// The place of [`name`](Self::name).
+    pub fn name_span(&self, id: NodeId) -> Option<Span> {
+        self.nodes.list[id].name.span()
+    }
+    pub(crate) fn source_of(&self, span: Span) -> &'a str {
+        &self.source[span.start..span.end]
+    }
     /// The children in the order of the text.
     pub fn children(&self, id: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + ExactSizeIterator + Clone {
         self.nodes.children(id)

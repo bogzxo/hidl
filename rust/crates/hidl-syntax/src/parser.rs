@@ -35,6 +35,17 @@ pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
     }
 }
 
+/// Whether nothing that a script declares can have this name. As a key and behind a dot every word is fine.
+pub fn is_reserved(word: &str) -> bool {
+    matches!(word, "let" | "var" | "const" | "func" | "if" | "else" | "while" | "for" | "in" | "return" | "break" | "continue" | "true" | "false" | "null" | "this" | "new" | "try" | "await" | "comptime" | "as" | "with" | "ref")
+}
+
+/// Whether something that is declared can have this name.
+pub fn is_name(word: &str) -> bool {
+    let begins = word.starts_with(|first: char| first.is_alphabetic() || first == '_');
+    begins && !is_reserved(word) && word.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+}
+
 /// The grammar. `tokens` has neither blanks nor comments.
 pub(crate) fn read(src: &str, tokens: &[Tok], errors: Vec<Diagnostic>) -> (Nodes, Vec<Diagnostic>) {
     // Avoid rescanning the rest of the file for each unmatched '(' or '['.
@@ -252,32 +263,7 @@ impl<'a> Parser<'a> {
         }
     }
     fn reserved(&self) -> bool {
-        matches!(
-            self.word(),
-            "let"
-                | "var"
-                | "const"
-                | "func"
-                | "if"
-                | "else"
-                | "while"
-                | "for"
-                | "in"
-                | "return"
-                | "break"
-                | "continue"
-                | "true"
-                | "false"
-                | "null"
-                | "this"
-                | "new"
-                | "try"
-                | "await"
-                | "comptime"
-                | "as"
-                | "with"
-                | "ref"
-        )
+        is_reserved(self.word())
     }
     fn declaration_name(&mut self) -> Option<Span> {
         if self.reserved() {
