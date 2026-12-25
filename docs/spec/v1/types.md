@@ -706,7 +706,8 @@ error[V007]: json.parse: [1].name should be a text and is 4
   one divided by another gives the number of times it goes into it: `3s / 500ms`
   is `6.0`. `%` gives what is left after that: `750deg % 360deg` is `30deg`. `max`, `abs`,
   `clamp`, `round` and the others that give back one of their values, or one
-  between them, keep the unit of the first.
+  between them, keep the unit of the first. A `duration` and a `dynamic` hold a
+  time in milliseconds, so `1s` prints as `1000ms` there.
 - **Angles** always have their unit. A plain number where an angle is wanted is
   T010, and `n * 1deg` makes one of a number of degrees. `turn / 1deg` is that
   number again. Only `sin`, `cos` and `tan` take a plain number too, in radians.

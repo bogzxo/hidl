@@ -22,6 +22,8 @@ mod cases;
 mod computed;
 #[path = "tiers/debug.rs"]
 mod debug;
+#[path = "tiers/durations.rs"]
+mod durations;
 #[path = "tiers/exits.rs"]
 mod exits;
 #[path = "tiers/games.rs"]
