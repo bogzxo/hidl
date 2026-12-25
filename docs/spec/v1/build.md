@@ -60,7 +60,9 @@ test` or `hidl debug`. `build` counts for what is given away, by Publish in Hex
 and by `hidl build`. Both may be missing, and so may each of their fields.
 
 To play with `cheats` and never give them away, the project above gets a line in
-one of the blocks, `run: { history: 60s, options: { cheats: true } }`.
+one of the blocks, `run: { history: 60s, options: { cheats: true } }`. Only the
+blocks of the project that is started or given away count. A dependency has its
+`options` as they stand beside their names.
 
 | Field | In `run` | In `build` | |
 | --- | --- | --- | --- |

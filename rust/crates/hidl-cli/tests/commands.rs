@@ -271,3 +271,34 @@ fn the_typing_of_a_check_counts_for_a_project_as_for_a_file() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+/// `run` and `build` are for the work on the project itself, so one that uses it doesn't get them.
+#[test]
+fn a_dependency_has_its_options_without_its_run() {
+    let folder = std::env::temp_dir().join(format!("hidl-options-{}", std::process::id()));
+    let files = [
+        ("tool/project.hor", "project { name: \"tool\", namespace: Tool, version: 1.0.0, entry: Tool.main, dependencies: { lib: 1.0.0 } }\n"),
+        ("tool/a.hor", "namespace Tool;\nfunc main() {}\n"),
+        (
+            "lib/project.hor",
+            "project { name: \"lib\", namespace: Lib, version: 1.0.0, entry: Lib.Items.main, options: { trace: false }, run: { options: { trace: true } }, build: { options: { trace: true } } }\n",
+        ),
+        ("lib/items.hor", "namespace Lib.Items;\n@if(config.trace) func told(): text => 1;\nfunc main() {}\n"),
+    ];
+    for (path, text) in files {
+        let path = folder.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let ask = |how: &[&str], roots: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let done = command.args(how).args(roots.iter().map(|root| folder.join(root))).output().unwrap();
+        (done.status.code(), String::from_utf8(done.stderr).unwrap())
+    };
+    // One of them reads `run`, the other `build`.
+    let said = [&["check"][..], &["build", "--emit-mir"]].map(|how| (ask(how, &["lib"]), ask(how, &["tool", "lib"])));
+    fs::remove_dir_all(&folder).unwrap();
+    for (alone, used) in said {
+        assert!(alone.0 == Some(1) && alone.1.contains("T010"), "{alone:?}");
+        assert_eq!(used.0, Some(0), "{}", used.1);
+    }
+}

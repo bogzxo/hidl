@@ -212,7 +212,10 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
         let prefix = format!("{}/", recipe.manifest.name);
         let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
         recipe.check_namespaces(&names.collect())?;
-        let target = recipe.target(flags.purpose, if i == 0 { &flags.defines } else { &[] }, target(flags))?;
+        let target = match i {
+            0 => recipe.target(flags.purpose, &flags.defines, target(flags))?,
+            _ => recipe.target_of_dependency(target(flags))?,
+        };
         tree.modules.sort_by(|a, b| a.path.cmp(&b.path));
         for module in &mut tree.modules {
             choose_in(module, &target)?;
