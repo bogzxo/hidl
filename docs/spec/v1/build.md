@@ -28,7 +28,7 @@ project {
 | `version` | Three numbers |
 | `entry` | The function a program starts with, `func main()`, or `func main(args: list<text>): int` for the words of the command line and the number it ends with. It is a name and no text (T007) and can't be `private` (R002) |
 | `entry_scene` | The scene a game starts with, by its file or its name |
-| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes). Without it a project is `checked` |
+| `typing` | `loose`, `checked` or `strict`, see [typing modes](types.md#typing-modes). Without it a project is `checked`. The project that is started or given away decides, whatever those that it uses say |
 | `allow_loose` | The namespaces in which a file may say `loose;` |
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
@@ -43,7 +43,10 @@ project {
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
 | `extension` | That it is an [extension of Hex](extensions.md), and its settings |
 
-`name`, `namespace` and `version` have to be there. The file is only read, so
+A project that others use needs `name`, `namespace` and `version`, and a program or
+a game that is given away needs a `name`. One that is only checked and started
+needs none of them. Without a `namespace` each script says its own, and one that
+doesn't is on its own. The file is only read, so
 nothing in it can be worked out, and a function in it is an error. A few more
 fields are for the windows of Hex, and any other is an error.
 
@@ -59,7 +62,9 @@ test` or `hidl debug`. `build` counts for what is given away, by Publish in Hex
 and by `hidl build`. Both may be missing, and so may each of their fields.
 
 To play with `cheats` and never give them away, the project above gets a line in
-one of the blocks, `run: { history: 60s, options: { cheats: true } }`.
+one of the blocks, `run: { history: 60s, options: { cheats: true } }`. Only the
+blocks of the project that is started or given away count. A dependency has its
+`options` as they stand beside their names.
 
 | Field | In `run` | In `build` | |
 | --- | --- | --- | --- |
@@ -145,7 +150,7 @@ folder you are in. Behind it stand the folders of the dependencies.
 and with 1 when it fails or can't be built. Texts of errors go to stderr.
 
 `hidl run` and `hidl debug` turn a script into machine code while it runs. That
-and `--vm`, which goes through it step by step, give the same results.
+and `--code interpreted`, which goes through it step by step, give the same results.
 
 **A test** is a function without parameters whose name begins with `test_` and
 that gives a `bool`. `true` is good. `false` or a [fault](evaluation.md) is not,

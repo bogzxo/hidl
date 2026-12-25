@@ -351,9 +351,9 @@ fn bundled_packages(p: &hidl_compiler::packages::Project) -> Vec<bundle::Bundled
             bundle::BundledPackage {
                 manifest_path: m.path.clone(),
                 manifest: format!(
-                    "project {{ name: \"{}\", namespace: {}, version: {}, dependencies: {{ {} }} }}",
+                    "project {{ name: \"{}\",{} version: {}, dependencies: {{ {} }} }}",
                     m.name,
-                    m.namespace,
+                    if m.namespace.is_empty() { String::new() } else { format!(" namespace: {},", m.namespace) },
                     number(m.version),
                     dependencies.join(", ")
                 ),
@@ -414,9 +414,9 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         .iter()
         .map(|(path, source)| Module { path, source })
         .collect();
+    let release = |res: &Resolution<'_>| execute::compile(res, false, hidl_compiler::Profile::Release, embedded.typing);
     let program = std::sync::Arc::new(if embedded.packages.is_empty() {
-        hidl_compiler::try_compile(&views, hidl_compiler::Profile::Release)
-            .map_err(|e| format!("embedded program compile error: {e:?}"))?
+        release(&resolve(&views))?
     } else {
         let modules: Vec<Vec<_>> = embedded
             .packages
@@ -439,7 +439,7 @@ fn run_embedded(embedded: bundle::Bundle) -> Result<u8, String> {
         let names = schema::host_names(schema::is_3d(embedded.modules.iter().map(|(_, source)| source.as_str())));
         let res = resolve_packages_with_effects(&packages, names)
             .map_err(|e| format!("embedded program manifest error: {e:?}"))?;
-        execute::compile(&res, false, hidl_compiler::Profile::Release)?
+        release(&res)?
     });
     let entry = embedded_entry(&program, &embedded.entry_file, &embedded.entry_fn)?;
     let run = if embedded.interpreted { execute::interpret } else { execute::invoke };
@@ -672,7 +672,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             flags.profile = hidl_compiler::Profile::Release;
             continue;
         }
-        if arg == "--strict" {
+        if matches!(mode, "check" | "build") && arg == "--strict" {
             flags.strict = true;
             flags.typing = Some(hidl_compiler::TypingMode::Strict);
             continue;
@@ -712,7 +712,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             };
             continue;
         }
-        if arg == "--typing" {
+        if matches!(mode, "check" | "build") && arg == "--typing" {
             flags.typing = Some(match args.next().as_deref().and_then(|s| s.to_str()) {
                 Some("loose") => hidl_compiler::TypingMode::Loose,
                 Some("checked") => hidl_compiler::TypingMode::Checked,
@@ -783,12 +783,22 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         println!("{}", terminal::help(mode));
         return Ok(0);
     }
+    // The player reads and checks the game itself, so it starts one the same way here and in the debugger.
+    if mode == "run"
+        && (paths[0].is_dir() || paths[0].file_name().is_some_and(|name| name == "project.hor"))
+        && let Some((name, folder)) = debug::game(&paths[0])
+    {
+        if flags.build_plugins {
+            plugin::ensure_built(&folder)?;
+        }
+        return play(&name, &folder, &told_to_player(&flags, inputs)?);
+    }
     flags.settle(&paths[0]);
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
             let mut all = res.errors.clone();
             if mode == "check" {
-                all.extend(hidl_compiler::types::all_errors(res, None));
+                all.extend(hidl_compiler::types::all_errors(res, Some(resolve_typing_config(res, root, &flags).0)));
             }
             if emit_diagnostics(res, &all, &flags, mode == "check")? {
                 return Ok(1);
@@ -805,15 +815,10 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             );
             return Ok(0);
         }
-        let game = game(res, root);
-        if let Some(name) = game.filter(|_| mode == "build" && !flags.emit_mir && flags.emit_hni.is_none()) {
+        if let Some(name) = game(res, root).filter(|_| mode == "build" && !flags.emit_mir && flags.emit_hni.is_none()) {
             return Err(format!(
                 "{name} is a game with scenes. Publish… in Hex makes a folder of it, with the player and its files"
             ));
-        }
-        if let Some(name) = game.filter(|_| mode == "run") {
-            let folder = folder_of(Path::new(root));
-            return play(name, folder, &told_to_player(&flags, inputs)?);
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
@@ -865,11 +870,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 if timed("world", || project::check_world(trees, typing_mode, &flags))? {
                     return Ok(1);
                 }
-                let launch = match execute::link(res, root, mode, hidl_compiler::Profile::Dev) {
+                let launch = match execute::link_as(res, root, mode, hidl_compiler::Profile::Dev, typing_mode) {
                     Ok(launch) => launch,
                     Err(said) => {
                         // Compiling stops at the first mistake. Whoever checks wants all of them.
-                        let mut all = hidl_compiler::types::all_errors(res, None);
+                        let mut all = hidl_compiler::types::all_errors(res, Some(typing_mode));
                         all.retain(|d| d.severity.is_error());
                         return match emit_diagnostics(res, &all, &flags, true)? {
                             true => Ok(1),
@@ -933,7 +938,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 if emit_diagnostics(res, &extra, &flags, false)? {
                     return Ok(1);
                 }
-                execute::link(res, root, mode, flags.profile)?
+                execute::link_as(res, root, mode, flags.profile, typing_mode)?
             };
             if let Some(hni_path) = &flags.emit_hni {
                 let hni_started = std::time::Instant::now();
@@ -978,7 +983,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     .project
                     .as_ref()
                     .and_then(|p| p.manifests.values().find(|m| m.path == root))
-                    .map(|m| m.name.clone())
+                    .map(|m| match flags.output.is_none() && m.missing("name").is_some() {
+                        true => Err(UNNAMED_PROGRAM),
+                        false => Ok(m.name.clone()),
+                    })
+                    .transpose()?
                     .unwrap_or_else(|| {
                         Path::new(root)
                             .file_stem()
@@ -1035,6 +1044,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         entry_fn,
                         target_name: target.name().to_owned(),
                         interpreted: flags.force_vm,
+                        typing: resolve_typing_config(res, root, &flags).0,
                         modules: Vec::new(),
                         packages: Vec::new(),
                         mir_text: Vec::new(),
@@ -1065,6 +1075,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                         entry_fn,
                         target_name: target.name().to_owned(),
                         interpreted: flags.force_vm,
+                        typing: resolve_typing_config(res, root, &flags).0,
                         modules,
                         packages: res.project.as_ref().map_or_else(Vec::new, bundled_packages),
                         mir_text: text.as_bytes().to_vec(),
@@ -1232,8 +1243,8 @@ fn with_sources<T>(
         }
     }
     let names = trees.iter().map(|tree| {
-        let name = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest.name;
-        Some((format!("{name}/"), folder_of(Path::new(&tree.manifest.path)).to_owned()))
+        let manifest = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest;
+        Some((format!("{}/", manifest.called()), folder_of(Path::new(&tree.manifest.path)).to_owned()))
     });
     terminal::set_places(names.flatten().collect());
     let lock = if only_resolve {
@@ -1265,10 +1276,17 @@ fn switch(arg: &std::ffi::OsStr, name: &str) -> Result<Option<bool>, String> {
         _ => Ok(None),
     }
 }
+const UNNAMED_PROGRAM: &str =
+    "The program gets the name of the project, which has none. Write `name: \"Shop\",` in project.hor, or build it with `-o NAME`";
 /// What the player gets to know of the command line, behind `args`. It reads `project.hor` itself.
 fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
     if let Some(define) = flags.defines.first() {
         let (name, value) = define.split_once('=').unwrap_or((define, "true"));
+        // A text has quotes there.
+        let value = match hidl_compiler::build::Data::read(value) {
+            Some(_) => value.to_owned(),
+            None => format!("{value:?}"),
+        };
         return Err(format!(
             "A game with scenes takes its options from project.hor. Write `run: {{ options: {{ {name}: {value} }} }}` there"
         ));
@@ -1436,7 +1454,6 @@ fn resolve_typing_config(
     flags: &project::Flags,
 ) -> (hidl_compiler::TypingMode, Vec<String>) {
     let mut allow_loose = Vec::new();
-    let mut project_mode = hidl_compiler::TypingMode::default();
     if res.project.is_some()
         && let Ok(source) = read(Path::new(root))
         && let Ok(recipe) = hidl_compiler::build::Recipe::read(Module {
@@ -1444,12 +1461,9 @@ fn resolve_typing_config(
             source: &source,
         })
     {
-        if let Some(mode) = hidl_compiler::TypingMode::parse(&recipe.typing) {
-            project_mode = mode;
-        }
         allow_loose = recipe.allow_loose;
     }
-    (flags.typing.unwrap_or(project_mode), allow_loose)
+    (flags.typing.unwrap_or_else(|| execute::typing_of(res, root)), allow_loose)
 }
 
 fn collect_project_diagnostics(

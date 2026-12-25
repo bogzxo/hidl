@@ -72,7 +72,7 @@ public func problems(file: text, found: list<Problem>) {
         message: one.message,
         line: one.line,
         column: one.column,
-        severity: $"{one.severity}",
+        severity: match one.severity { error => "error", warning => "warning", info => "info" },
     }));
 }
 

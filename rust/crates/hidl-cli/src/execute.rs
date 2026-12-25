@@ -1,8 +1,8 @@
 //! Link static entry references before running any initializer.
 use hidl_compiler::{
     Profile, Program, Resolution, Slot,
-    bytecode::CompileError,
-    compile_resolved,
+    TypingMode,
+    bytecode::{CompileError, compile_debug_with, compile_resolved_with},
     mir::{Element, FnId, LowerError, Type},
     packages::Visibility,
 };
@@ -14,12 +14,17 @@ pub(crate) fn compile(
     res: &Resolution<'_>,
     debug: bool,
     profile: Profile,
+    typing: TypingMode,
 ) -> Result<Program, String> {
     let program = super::timed("compile", || match debug {
-        true => hidl_compiler::bytecode::compile_debug(res),
-        false => compile_resolved(res, profile),
+        true => compile_debug_with(res, typing),
+        false => compile_resolved_with(res, profile, typing),
     });
-    program.map_err(|err| match err {
+    program.map_err(|err| refused(res, err))
+}
+/// What is wrong with scripts that don't compile.
+fn refused(res: &Resolution<'_>, err: CompileError) -> String {
+    match err {
         CompileError::Shape(d) | CompileError::Type(d) => super::diagnostics(res, &d)
             .err()
             .unwrap_or_else(|| "compilation failed".into()),
@@ -29,7 +34,7 @@ pub(crate) fn compile(
             format!("{}:{line}:{col}: {why}", file.path)
         }
         other => format!("compilation failed: {other:?}"),
-    })
+    }
 }
 /// What is wrong with a function that the program is started by, at its name.
 fn at(file: &hidl_compiler::File<'_>, span: hidl_syntax::Span, message: &str) -> String {
@@ -41,13 +46,28 @@ pub(crate) struct Launch {
     pub entry: Option<FnId>,
     tests: Vec<FnId>,
 }
+/// The typing of the project that is started, whatever those that it uses say.
+pub(crate) fn typing_of(res: &Resolution<'_>, root: &str) -> TypingMode {
+    let started = res.project.as_ref().and_then(|project| project.manifests.values().find(|m| m.path == root));
+    started.and_then(|manifest| manifest.typing).unwrap_or_default()
+}
 pub(crate) fn link(
     res: &Resolution<'_>,
     root: &str,
     mode: &str,
     profile: Profile,
 ) -> Result<Launch, String> {
-    let program = Arc::new(compile(res, mode == "debug", profile)?);
+    link_as(res, root, mode, profile, typing_of(res, root))
+}
+/// [`link`] with the typing that the command line asks for.
+pub(crate) fn link_as(
+    res: &Resolution<'_>,
+    root: &str,
+    mode: &str,
+    profile: Profile,
+    typing: TypingMode,
+) -> Result<Launch, String> {
+    let program = Arc::new(compile(res, mode == "debug", profile, typing)?);
     link_program(res, root, mode, program)
 }
 pub(crate) fn link_program(

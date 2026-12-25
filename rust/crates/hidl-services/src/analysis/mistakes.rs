@@ -12,7 +12,7 @@ use hidl_compiler::{
     types::all_errors,
 };
 use hidl_syntax::Span;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The scripts of a workspace at one moment.
 pub(crate) struct Scripts {
@@ -47,13 +47,19 @@ struct Text {
 }
 
 impl Scripted {
-    /// This computer, with the options as the project has them.
-    fn target(&self) -> Target {
+    /// Nothing if something is wrong with the project, which is reported there.
+    fn recipe(&self) -> Option<Recipe> {
         let (path, source) = &self.manifest;
-        let recipe = Recipe::read(Module { path, source });
-        // What is wrong with the project is reported there.
-        let target = recipe.and_then(|recipe| recipe.target(Purpose::Run, &[], Target::default()));
-        target.unwrap_or_default()
+        Recipe::read(Module { path, source }).ok()
+    }
+    /// This computer, with the options as the project has them when it is played, or as another one gets them that is
+    /// here too and uses it.
+    fn target(&self, used: &BTreeSet<String>) -> Target {
+        let target = self.recipe().map(|recipe| match used.contains(&self.name) {
+            true => recipe.target_of_dependency(Target::default()),
+            false => recipe.target(Purpose::Run, &[], Target::default()),
+        });
+        target.and_then(Result::ok).unwrap_or_default()
     }
 }
 
@@ -63,8 +69,10 @@ impl Scripts {
         // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
         let mut unknown = BTreeMap::new();
         let mut chosen: Vec<Vec<_>> = vec![];
+        let recipes = self.packages.iter().filter_map(Scripted::recipe);
+        let used = recipes.flat_map(|recipe| recipe.manifest.dependencies.into_keys()).collect();
         for package in &self.packages {
-            let target = package.target();
+            let target = package.target(&used);
             let mut choose = |script: &Script| {
                 build::choose(&script.text, &target).unwrap_or_else(|wrong| {
                     unknown.insert(format!("{}/{}", package.name, script.path), wrong);

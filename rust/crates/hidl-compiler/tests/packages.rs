@@ -1,4 +1,4 @@
-use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*};
+use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*, types::TypingMode};
 const APP: &str =
     r#"project { name: "game", namespace: Game, version: 1.0.0, dependencies: { lib: 1.2.3 } }"#;
 const LIB: &str = r#"project { name: "lib", namespace: Core, version: 1.2.3 }"#;
@@ -76,6 +76,10 @@ fn all_fields_that_a_project_does_not_know_are_told_at_once_and_can_be_taken_out
     assert_eq!(read(&one).unwrap_err(), said("histroy", "`run` has no field 'histroy'. Did you mean 'history'?"));
     assert_eq!(read(&with("entyr: A.main")).unwrap_err(), said("entyr", "A project has no field 'entyr'. Did you mean 'entry'?"));
 
+    let twice = with("entry: A.main, entyr: A.other");
+    assert_eq!(read(&twice).unwrap_err(), said("entyr", "A project has no field 'entyr'"));
+    assert_eq!(unknown_fields(file("project.hor", &twice))[0].near, None);
+
     let several = with("workers: 4, tick_rate: 1.2.3, run: { history: 10s, debug: true, sped: 3 }, \"a b\": [1 + 2]");
     assert_eq!(read(&several).unwrap_err(), said("workers", "A project has no fields 'workers', 'tick_rate' and 'a b'"));
     let unknown = unknown_fields(file("project.hor", &several));
@@ -128,8 +132,8 @@ fn static_manifest() {
         ("arena", "Arena", [0, 4, 0])
     );
     assert_eq!(m.dependencies["hidl_std"], [1, 0, 0]);
+    assert!(["name", "namespace", "version"].iter().all(|what| m.missing(what).is_none()));
     for source in [
-        r#"project {name: "bad", namespace: Bad}"#,
         r#"project {name: "bad", name: "ok", namespace: Bad, version: 1.0.0}"#,
         r#"project {name: get(), namespace: Bad, version: 1.0.0}"#,
         r#"project {name: "../bad", namespace: Bad, version: 1.0.0}"#,
@@ -140,6 +144,38 @@ fn static_manifest() {
             "{source}"
         );
     }
+}
+/// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
+#[test]
+fn a_project_need_not_say_what_it_is_called() {
+    let read = |source: &str| parse_manifest(file("project.hor", source));
+    let m = read("project { typing: strict }").unwrap();
+    assert_eq!((&*m.name, &*m.namespace, m.version, m.typing), ("", "", [0, 0, 0], Some(TypingMode::Strict)));
+    for what in ["name", "namespace", "version"] {
+        let said = m.missing(what).unwrap();
+        assert_eq!((said.start, said.end), (0, 7));
+        assert!(said.message.starts_with(&format!("The project has no {what}. Write `{what}: ")), "{}", said.message);
+    }
+    let half = read("project { name: \"Shop\", version: 0.0.0 }").unwrap();
+    assert_eq!(["name", "namespace", "version"].map(|what| half.missing(what).is_some()), [false, true, false]);
+    for wrong in ["project { name: 3 }", "project { namespace: \"Shop\" }", "project { version: 1.0 }"] {
+        assert!(read(wrong).is_err(), "{wrong}");
+    }
+    // Its scripts see those of a project it uses, and each other where they say a namespace.
+    let game = "project { dependencies: { lib: 1.2.3 } }";
+    let files = [
+        file("main.hor", "namespace Game;\nusing Core;\nfunc main(): int => answer() + more();"),
+        file("more.hor", "namespace Game;\nfunc more(): int => 1;"),
+        file("alone.hor", "func own(): int => 2;"),
+    ];
+    let library = [file("lib.hor", "namespace Core;\npublic func answer(): int => 41;")];
+    let packages = [package("a/project.hor", game, &files), package("b/project.hor", LIB, &library)];
+    let res = resolve_packages(&packages).unwrap();
+    assert!(res.errors.is_empty(), "{:?}", res.errors);
+    assert!(compile_resolved(&res, Profile::Debug).is_ok());
+    // Only one can go without, or nobody could tell them apart.
+    let errors = resolve_packages(&[package("a", "project { }", &[]), package("b", "project { }", &[])]).err().unwrap();
+    assert!(errors.len() == 1 && errors[0].path == "b" && errors[0].message.contains("has no name"), "{errors:?}");
 }
 #[test]
 fn package_graph() {

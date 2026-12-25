@@ -209,17 +209,20 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
         .collect::<Result<Vec<_>, _>>()?;
     let lock = lock_text(trees, &recipes);
     for (i, (recipe, tree)) in recipes.iter().zip(trees.iter_mut()).enumerate() {
-        let prefix = format!("{}/", recipe.manifest.name);
+        let prefix = format!("{}/", recipe.manifest.called());
         let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
         recipe.check_namespaces(&names.collect())?;
-        let target = recipe.target(flags.purpose, if i == 0 { &flags.defines } else { &[] }, target(flags))?;
+        let target = match i {
+            0 => recipe.target(flags.purpose, &flags.defines, target(flags))?,
+            _ => recipe.target_of_dependency(target(flags))?,
+        };
         tree.modules.sort_by(|a, b| a.path.cmp(&b.path));
         for module in &mut tree.modules {
             choose_in(module, &target)?;
         }
     }
     if !target(flags).debug {
-        let spaces = recipes.iter().map(|recipe| Some(&recipe.manifest.namespace[..]));
+        let spaces = recipes.iter().map(|recipe| Some(&recipe.manifest.namespace[..]).filter(|space| !space.is_empty()));
         let files: Vec<_> = spaces.zip(&*trees).flat_map(|(space, tree)| tree.modules.iter().map(move |file| (space, &file.source[..]))).collect();
         let undrawn = drawings::undrawn(&files);
         for (module, undrawn) in trees.iter_mut().flat_map(|tree| &mut tree.modules).zip(undrawn) {
@@ -273,7 +276,7 @@ pub fn check_world(
     if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(false);
     }
-    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.name));
+    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.called().to_owned()));
     let names = names.collect::<Result<Vec<_>, String>>()?;
     let mut analysis = hidl_services::Analysis::new();
     let mut sources = BTreeMap::new();
