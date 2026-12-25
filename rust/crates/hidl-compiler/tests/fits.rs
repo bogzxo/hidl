@@ -787,3 +787,19 @@ fn a_list_gives_a_function_only_the_value_it_needs() {
         assert!(refused.len() == 1 && refused[0].1.contains("take a function of one value"), "{list} {refused:?}");
     }
 }
+
+/// A function that also has a variable from around it is a closure, and the one that fills in its defaults is another.
+#[test]
+fn a_list_makes_the_function_with_the_defaults_once_and_not_for_each_item() {
+    use hidl_compiler::mir::{self, Op};
+    let source = "func f(k: int, xs: list<int>) { func add(n: int, more: int = 2): int { return n + more + k; } func above(n: int, most: int = 2): bool { return n > most + k; } let ys = xs.map(add); let few = xs.any(above); }";
+    let module = mir::lower(&hidl_compiler::resolve(&[Module { path: "f.hor", source }])).unwrap();
+    let f = module.functions.values().find(|f| f.name == "f").unwrap();
+    let with = |wanted: fn(&Op) -> bool| -> Vec<usize> {
+        let blocks = f.blocks.values().enumerate();
+        blocks.flat_map(|(at, block)| block.insts.iter().filter(|&&inst| wanted(&f.insts[inst].op)).map(move |_| at)).collect()
+    };
+    let (made, called) = (with(|op| matches!(op, Op::Beside(_))), with(|op| matches!(op, Op::Call)));
+    assert_eq!((made.len(), called.len()), (2, 2), "{made:?} {called:?}");
+    assert!(made.iter().zip(&called).all(|(made, called)| made < called), "{made:?} {called:?}");
+}
