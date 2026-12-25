@@ -282,6 +282,39 @@ fn the_reference_is_the_table_of_the_engine() {
     assert!(tables == wanted, "run this test with HIDL_WRITE_LISTS=1");
 }
 
+/// What the library of Hex declares for extensions, a row for each with its comment.
+fn functions_of_hex() -> String {
+    let mut out = String::from("\n| | |\n| --- | --- |\n");
+    let mut doc = Vec::new();
+    for line in hidl_compiler::packages::extension::LIBRARY.script.source.lines() {
+        if let Some(text) = line.strip_prefix("/// ") {
+            doc.push(text);
+        } else {
+            if let Some(declared) = line.strip_prefix("public ") {
+                let declared = declared.strip_prefix("func ").map_or(declared, |rest| rest.split(" {").next().unwrap());
+                out.push_str(&format!("| `{declared}` | {} |\n", doc.join(" ")));
+            }
+            doc.clear();
+        }
+    }
+    out
+}
+
+/// `HIDL_WRITE_LISTS=1` writes them anew.
+#[test]
+fn the_functions_of_hex_are_all_here() {
+    const MARK: &str = "from the library itself. -->\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/spec/v1/extensions.md");
+    let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    let (head, table) = text.split_once(MARK).unwrap();
+    let wanted = functions_of_hex();
+    if std::env::var_os("HIDL_WRITE_LISTS").is_some() {
+        fs::write(&path, format!("{head}{MARK}{wanted}")).unwrap();
+        return;
+    }
+    assert!(table == wanted, "run this test with HIDL_WRITE_LISTS=1");
+}
+
 /// The games as they are at the end of their chapters. Horizon's tests play them.
 #[test]
 fn the_games_are_checked() {
@@ -289,6 +322,7 @@ fn the_games_are_checked() {
         ("2d", "4-game-2d.md"),
         ("3d", "5-game-3d.md"),
         ("rules", "../spec/v1/games.md"),
+        ("extension", "../spec/v1/extensions.md"),
     ] {
         let folder = Folder::new(name);
         for fence in fences(chapter) {

@@ -1,6 +1,7 @@
 use super::*;
 use hidl_compiler::{
     Profile,
+    packages::{Code, Purpose, Settings, parse_manifest},
     build::{Recipe, Target, choose},
     gameplay::drawings,
 };
@@ -22,6 +23,10 @@ pub struct Flags {
     pub overrides: Vec<(String, String)>,
     pub defines: Vec<String>,
     pub profile: Profile,
+    /// Which block of `project.hor` counts.
+    pub purpose: Purpose,
+    /// What the command line says itself, which counts more than that block.
+    pub said: Said,
     /// Explicit `--typing` override; `None` falls back to `project.hor` `typing:` or to the usual one.
     pub typing: Option<hidl_compiler::TypingMode>,
     pub strict: bool,
@@ -45,6 +50,8 @@ impl Default for Flags {
             overrides: vec![],
             defines: vec![],
             profile: Profile::Debug,
+            purpose: Purpose::Run,
+            said: Said::default(),
             typing: None,
             strict: false,
             deny_warnings: false,
@@ -58,6 +65,31 @@ impl Default for Flags {
             output: None,
             sandbox: false,
             build_plugins: false,
+        }
+    }
+}
+/// What was written on the command line, of what a block of `project.hor` can say too.
+#[derive(Clone, Copy, Default)]
+pub struct Said {
+    pub code: Option<Code>,
+    pub debug: Option<bool>,
+    pub deny_warnings: Option<bool>,
+}
+impl Flags {
+    /// Takes what the command line leaves open from the project at `path`. A project that can't be read is reported by
+    /// whoever reads its scripts.
+    pub fn settle(&mut self, path: &Path) {
+        let file = if path.is_file() { path.to_owned() } else { path.join("project.hor") };
+        let is_project = file.file_name().is_some_and(|name| name == "project.hor") && file.is_file();
+        let source = if is_project { read(&file).ok() } else { None };
+        let manifest = source.and_then(|source| parse_manifest(Module { path: "project.hor", source: &source }).ok());
+        let own = manifest.map(|manifest| manifest.settings(self.purpose).clone()).unwrap_or_else(|| Settings::usual(self.purpose));
+        self.force_vm = self.said.code.unwrap_or(own.code) == Code::Interpreted;
+        self.deny_warnings = self.said.deny_warnings.unwrap_or(own.deny_warnings);
+        // An image of machine code is only made for what is given away.
+        if self.purpose == Purpose::Build && self.emit_hni.is_none() {
+            let debug = self.said.debug.unwrap_or(own.debug);
+            self.profile = if debug { Profile::Debug } else { Profile::Release };
         }
     }
 }
@@ -177,17 +209,20 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
         .collect::<Result<Vec<_>, _>>()?;
     let lock = lock_text(trees, &recipes);
     for (i, (recipe, tree)) in recipes.iter().zip(trees.iter_mut()).enumerate() {
-        let prefix = format!("{}/", recipe.manifest.name);
+        let prefix = format!("{}/", recipe.manifest.called());
         let names = spaces.iter().filter(|(path, _)| path.starts_with(&prefix)).map(|(_, name)| name.clone());
         recipe.check_namespaces(&names.collect())?;
-        let target = recipe.target(if i == 0 { &flags.defines } else { &[] }, target(flags))?;
+        let target = match i {
+            0 => recipe.target(flags.purpose, &flags.defines, target(flags))?,
+            _ => recipe.target_of_dependency(target(flags))?,
+        };
         tree.modules.sort_by(|a, b| a.path.cmp(&b.path));
         for module in &mut tree.modules {
             choose_in(module, &target)?;
         }
     }
     if !target(flags).debug {
-        let spaces = recipes.iter().map(|recipe| Some(&recipe.manifest.namespace[..]));
+        let spaces = recipes.iter().map(|recipe| Some(&recipe.manifest.namespace[..]).filter(|space| !space.is_empty()));
         let files: Vec<_> = spaces.zip(&*trees).flat_map(|(space, tree)| tree.modules.iter().map(move |file| (space, &file.source[..]))).collect();
         let undrawn = drawings::undrawn(&files);
         for (module, undrawn) in trees.iter_mut().flat_map(|tree| &mut tree.modules).zip(undrawn) {
@@ -241,7 +276,7 @@ pub fn check_world(
     if trees.iter().all(|tree| tree.documents.is_empty()) {
         return Ok(false);
     }
-    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.name));
+    let names = trees.iter().map(|tree| Ok(Recipe::read(tree.manifest.view())?.manifest.called().to_owned()));
     let names = names.collect::<Result<Vec<_>, String>>()?;
     let mut analysis = hidl_services::Analysis::new();
     let mut sources = BTreeMap::new();

@@ -6,10 +6,13 @@ use std::sync::Arc;
 
 pub use hidl_syntax::files;
 mod actions;
+pub mod extension;
+mod settings;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
-pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
+pub use manifest::{LintLevel, Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, typing_in, typing_of, unknown_fields};
+pub use settings::{Block, Code, Purpose, Settings, blocks};
 pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};
 
@@ -166,6 +169,9 @@ impl<'a> Linked<'a> {
         let valid_paths = input.iter().all(|(path, _, _)| path.is_some());
         let (mut out, globals, _) = prepare(input, lookup);
         out.effects = effects.to_vec();
+        if manifests.contains_key(extension::LIBRARY.name) {
+            out.effects.extend(extension::HOST_NAMES);
+        }
         let mut linked = Self {
             project: Project {
                 manifests,
@@ -442,6 +448,19 @@ impl<'a> Linked<'a> {
             &effects,
         );
         self.out.effects = effects;
+        let manifest = self.project.packages.get(file).and_then(|package| self.project.manifests.get(package));
+        if let Some(manifest) = manifest {
+            let own = &self.out.files[file];
+            let missing = manifest.extension.as_ref().map(|settings| extension::missing_settings(own, settings));
+            let missing = missing.into_iter().flatten().map(|wrong| ("R001", wrong));
+            let packages = &self.project.packages;
+            let before = (0..file).filter(|&other| packages.get(other) == packages.get(file)).map(|other| &self.out.files[other]);
+            let commands = extension::wrong_commands(own, before, manifest.extension.is_some());
+            let commands = commands.into_iter().map(|wrong| ("T010", wrong));
+            let errors = missing.chain(commands).map(|(code, (span, message))| Site { file, span }.error(code, message));
+            let errors: Vec<_> = errors.collect();
+            self.out.errors.extend(errors);
+        }
     }
 
     fn namespaces(&mut self) {
@@ -457,7 +476,7 @@ impl<'a> Linked<'a> {
                 Some(_) => ("", None),
                 None => {
                     let package = f.path.split_once('/').unwrap().0;
-                    (package, Some(&project.manifests[package].namespace))
+                    (package, Some(&project.manifests[package].namespace).filter(|root| !root.is_empty()))
                 }
             };
             let mut ns = None;
@@ -478,11 +497,16 @@ impl<'a> Linked<'a> {
                         {
                             out.errors
                                 .push(site.error("R002", format!("Namespace outside '{root}'")));
+                        } else if root.is_none()
+                            && scripts.is_none()
+                            && let Some(other) = whose(&project.manifests, &project.packages, tree, package, &path)
+                        {
+                            out.errors.push(site.error("R003", format!("Namespace overlaps package '{other}'")));
                         } else {
                             ns = Some(path);
                         }
                     }
-                    N::Import if root.is_some() => out
+                    N::Import if scripts.is_none() => out
                         .errors
                         .push(site.error("R001", "File imports require a standalone script")),
                     _ => {}
@@ -490,8 +514,8 @@ impl<'a> Linked<'a> {
             }
             // No package and no namespace can have this name.
             let alone = || format!("\0{file}");
-            let package = match (root, &ns) {
-                (None, None) => alone(),
+            let package = match (&scripts, &ns) {
+                (Some(_), None) => alone(),
                 _ => package.to_owned(),
             };
             let ns = ns.unwrap_or_else(|| root.cloned().unwrap_or_else(alone));
@@ -584,6 +608,20 @@ impl Shared {
         by.insert(package.to_owned(), names.clone());
         names
     }
+}
+
+/// Another project than `package` that `path` belongs to. One that says no namespace of its own may take any that is free.
+fn whose<'m>(
+    manifests: &'m BTreeMap<String, Manifest>,
+    packages: &'m [String],
+    tree: &Tree,
+    package: &str,
+    path: &str,
+) -> Option<&'m str> {
+    let overlaps = |own: &str| ancestors(path).any(|one| one == own) || ancestors(own).any(|one| one == path);
+    let mut others = manifests.values().filter(|m| m.name != package && !m.namespace.is_empty());
+    let first = || Some(packages[*tree.get(path)?.files.first()?].as_str());
+    others.find(|m| overlaps(&m.namespace)).map(|m| m.name.as_str()).or_else(first).filter(|&name| name != package)
 }
 
 fn link(

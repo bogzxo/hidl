@@ -2,7 +2,7 @@
 pub use crate::chosen::{Data, Wrong, choose};
 use crate::{
     File, Module,
-    packages::{Manifest, manifest::fields, parse_manifest},
+    packages::{Manifest, Purpose, manifest::fields, parse_manifest},
 };
 use hidl_syntax::{NodeKind as N, ParseOptions, Span, parse};
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +40,8 @@ impl Default for Target {
         }
     }
 }
-fn docs(src: &str, at: usize) -> String {
+/// The `///` lines above the entry at `at`.
+pub(crate) fn docs(src: &str, at: usize) -> String {
     let mut lines = src[..at]
         .lines()
         .rev()
@@ -188,19 +189,28 @@ impl Recipe {
             .insert(name.into(), OptionSpec { default, doc });
         Ok(())
     }
-    /// `target` with the options of the project, as `-D name=value` says or as the project does.
-    pub fn target(&self, overrides: &[String], mut target: Target) -> Result<Target, String> {
+    /// `target` with the options of the project. `-D name=value` counts first, then the block for this purpose, and then
+    /// what the project says of the option itself.
+    pub fn target(&self, purpose: Purpose, overrides: &[String], target: Target) -> Result<Target, String> {
+        self.with_options(&self.manifest.settings(purpose).options, overrides, target)
+    }
+    /// The same for a project that another one uses. Its `run` and `build` are for the work on itself, so its options
+    /// have the values that stand beside them.
+    pub fn target_of_dependency(&self, target: Target) -> Result<Target, String> {
+        self.with_options(&[], &[], target)
+    }
+    fn with_options(&self, own: &[String], overrides: &[String], mut target: Target) -> Result<Target, String> {
         target.options = self
             .options
             .iter()
             .map(|(name, option)| (name.clone(), option.default.clone()))
             .collect();
         let mut seen = BTreeSet::new();
-        for said in overrides {
+        for (is_own, said) in own.iter().map(|said| (true, said)).chain(overrides.iter().map(|said| (false, said))) {
             let (name, raw) = said
                 .split_once('=')
                 .ok_or_else(|| format!("C005 expected -D name=value, got {said}"))?;
-            if !seen.insert(name) {
+            if !is_own && !seen.insert(name) {
                 return Err(format!("C005 repeated override {name}"));
             }
             let value = target.options.get_mut(name).ok_or_else(|| {

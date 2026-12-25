@@ -455,6 +455,14 @@ pub fn compile_resolved(
 ) -> Result<Program, CompileError> {
     compile_inner(res, profile, false, None, None, None)
 }
+/// [`compile_resolved`] with a typing mode instead of the project's own.
+pub fn compile_resolved_with(
+    res: &crate::Resolution<'_>,
+    profile: Profile,
+    mode: crate::types::TypingMode,
+) -> Result<Program, CompileError> {
+    compile_inner(res, profile, false, None, None, Some(mode))
+}
 /// Compile against the ambient world and prefab contracts supplied by the host.
 pub fn compile_gameplay(
     res: &crate::Resolution<'_>,
@@ -490,14 +498,7 @@ pub(crate) fn effective_typing_mode(
     if let Some(mode) = override_mode {
         return mode;
     }
-    if let Some(project) = &res.project {
-        for manifest in project.manifests.values() {
-            if let Some(mode) = manifest.typing {
-                return mode;
-            }
-        }
-    }
-    crate::types::TypingMode::default()
+    res.project.as_ref().map(|project| crate::packages::typing_of(project.manifests.values())).unwrap_or_default()
 }
 fn compile_inner(
     res: &crate::Resolution<'_>,

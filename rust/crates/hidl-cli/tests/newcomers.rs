@@ -137,7 +137,7 @@ fn a_command_line_that_is_wrong_says_how_it_is_written() {
     folder.put("project.hor", project);
     folder.refuses(
         &["check"],
-        "project.hor:1:51: error[C005]: A project has no field 'versoin'. Did you mean 'version'?",
+        "project.hor:1:42: error[C006]: A project has no field 'versoin'. Did you mean 'version'?",
     );
 }
 

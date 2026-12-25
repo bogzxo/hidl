@@ -112,7 +112,14 @@ impl<'a> Tree<'a> {
 /// Read a scene or a prefab with the grammar and the messages of [`parse`](crate::parse), for a game that only wants
 /// to know what is in it. The whole tree is in two lists.
 pub fn parse_document(source: &str) -> Result<Tree<'_>, Vec<Diagnostic>> {
-    let scanned = lexer::scan(source, false);
+    let (tree, errors) = parse_with_mistakes(source, source);
+    if errors.is_empty() { Ok(tree) } else { Err(errors) }
+}
+
+/// The same, with the tree also if there are mistakes. What stands behind the first of them may be read wrong.
+/// `counts` is `source` with blanks in the place of what doesn't count.
+pub(crate) fn parse_with_mistakes<'a>(source: &'a str, counts: &str) -> (Tree<'a>, Vec<Diagnostic>) {
+    let scanned = lexer::scan(counts, false);
     let (nodes, errors) = parser::read(source, &scanned.tokens, scanned.errors);
-    if errors.is_empty() { Ok(Tree { source, nodes }) } else { Err(errors) }
+    (Tree { source, nodes }, errors)
 }

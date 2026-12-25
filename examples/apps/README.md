@@ -1,6 +1,6 @@
 # HIDL v1 Persistent Test Apps
 
-Standalone native desktop apps compiled with `D:\Dev\rust\bin\hidl.exe build --release` into this persistent folder so you can run and test them directly.
+Standalone native desktop apps compiled with `D:\Dev\rust\bin\hidl.exe build` into this persistent folder so you can run and test them directly.
 
 | App | Source | Executable | Screenshot |
 | --- | --- | --- | --- |
@@ -10,8 +10,8 @@ Standalone native desktop apps compiled with `D:\Dev\rust\bin\hidl.exe build --r
 ## Rebuild Commands
 
 ```powershell
-D:\Dev\rust\bin\hidl.exe build --release D:\Dev\rust\hidl\examples\apps\counter_app.hor -o D:\Dev\rust\hidl\examples\apps\counter_app.exe
-D:\Dev\rust\bin\hidl.exe build --release D:\Dev\rust\hidl\examples\apps\theme_showcase.hor -o D:\Dev\rust\hidl\examples\apps\theme_showcase.exe
+D:\Dev\rust\bin\hidl.exe build D:\Dev\rust\hidl\examples\apps\counter_app.hor -o D:\Dev\rust\hidl\examples\apps\counter_app.exe
+D:\Dev\rust\bin\hidl.exe build D:\Dev\rust\hidl\examples\apps\theme_showcase.hor -o D:\Dev\rust\hidl\examples\apps\theme_showcase.exe
 ```
 
 ## Headless Snapshot Mode (for automated visual verification)

@@ -1,5 +1,5 @@
 // counter_app.hor — Interactive Standalone Horizon.UI Desktop Counter App
-// Build: hidl build --release counter_app.hor -o counter_app.exe
+// Build: hidl build counter_app.hor -o counter_app.exe
 
 namespace Apps.Counter;
 
@@ -29,7 +29,7 @@ func main(args: list<text>): int {
             }),
             core.ui.label(new {
                 id: "subtitle",
-                text: "Standalone native app compiled with hidl build --release",
+                text: "Standalone native app compiled with hidl build",
             }),
             core.ui.panel(new {
                 id: "card",
