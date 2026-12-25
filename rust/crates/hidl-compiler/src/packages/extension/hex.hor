@@ -95,10 +95,11 @@ public func read(path: text): text? { return __hex_read(path); }
 public func data(path: text): dynamic { return __hex_data(path); }
 
 /// Writes a file, with the folders it needs. The file on screen changes there and can be undone. What the extension keeps goes into
-/// `kept_folder()`. Its own folder, that of another extension and the files of Hex can't be written.
+/// `kept_folder()`. Its own folder, that of another extension, the files of Hex, and `.git`, `.hex` and `*.hex-workspace` wherever
+/// they are can't be written.
 public func write(path: text, content: text) { __hex_write(path, content); }
 
-/// The nearest file or folder of this name in the folders around `from`.
+/// The nearest file or folder of this name in the folders around `from`. The name has no folder in it.
 public func find_up(from: text, name: text): text? { return __hex_find_up(from, name); }
 
 /// Puts a text where Paste takes it from.

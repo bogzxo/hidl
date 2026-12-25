@@ -111,7 +111,13 @@ Its own folder is only there to be read, with `hex.read` and `hex.data`. It is a
 it was when the extension started, so a file that comes later isn't seen, and
 neither are links, hidden files and folders such as `build` and `out`. Writing there, into
 the folder of another extension or into the files of Hex is a mistake, also if
-that folder is the one that is open.
+that folder is the one that is open. So is writing to `.git`, `.hex` or a
+`*.hex-workspace`, wherever it is.
+
+A path on another computer or another drive is a mistake in every function that
+takes one, unless a folder there is open or the user picked it in a setting.
+`hex.find_up` looks for a plain name such as `"Cargo.toml"`, and one with a
+folder in it is a mistake too.
 
 ## Everything behind `hex.`
 
