@@ -425,7 +425,7 @@ fn a_scene_has_weather_water_and_weight() {
     };
     for fine in [
         "Weather weather { wind: 0.4, wind_direction: 30deg, gusts: 0, rain: 0.2, snow: 0, clouds: 0.3, temperature: -5, dry_time: 60 },",
-        "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.03, 0.16, 0.14), foam: 0 },",
+        "Water3D water { size: (80, 6, 50), shape: disc, waves: 0, visibility: 2, color: (0.19, 0.44, 0.41), foam: 0 },",
         "RigidBody3D body { hollow: 0.8, wind: 0, friction: 0 }, Collider3D hull { made_of: metal },",
         "RigidBody3D body { mass: null, friction: null },",
         "WorldEnvironment3D world { detail_error: 1.5, triangle_budget: 2000000, detail_distance: null },",
