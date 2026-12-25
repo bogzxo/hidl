@@ -359,6 +359,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("unlit", "bool", "false", "Whether it shows its color without light or shadow."),
                 field("uv_scale", "vec2", "(1, 1)", "How often the pictures repeat across it."),
                 field("triplanar", "bool", "false", "Whether the pictures are laid on from three sides, so that a mesh needs no UVs."),
+                field("model_maps", "bool", "false", "Whether the pictures of the model stay where this has none of its own. Only the pictures: all numbers are the ones here, so leaves still need their `alpha_cutout` and `two_sided`."),
                 field("base_color_map", "asset", "\"\"", "A picture with the color, multiplied with `base_color`."),
                 field("normal_map", "asset", "\"\"", "A picture with the bumps of the surface."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green, metallic in blue."),
