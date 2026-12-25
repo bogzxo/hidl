@@ -2,9 +2,12 @@
 //! compiler, `hidl check` and the editor. The host has to provide what stands here, and no more.
 use hidl_syntax::{ParseOptions, lex};
 
+mod calls;
 mod d2;
 mod d3;
 
+#[doc(hidden)]
+pub use calls::{every_call, every_part};
 pub use d2::D2;
 pub use d3::D3;
 
