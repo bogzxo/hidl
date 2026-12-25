@@ -674,7 +674,7 @@ pub static D3: EngineSchema = EngineSchema {
                 choice("shape", &["box", "disc"], "box", "Seen from above. A `disc` fills the rectangle of `size`, so it is an oval where the sides differ."),
                 field("waves", "float", "1", "How high the waves are. 1 is as the wind makes them on a water of this size, 0 is flat."),
                 field("visibility", "float", "5", "Metres that one can see into it."),
-                field("color", "color", "(0.03, 0.16, 0.14, 1)", "The colour of deep water."),
+                field("color", "color", "(0.19, 0.44, 0.41, 1)", "The colour of deep water."),
                 field("foam", "float", "1", "How much foam there is at the shore and around what lies in it, from 0 to 1."),
             ],
         },
