@@ -12,6 +12,19 @@ const PRESETS: &[&str] = &["unlit", "direct", "pbr", "pathtraced", "cinematic"];
 const LIGHTING: &[&str] = &["unlit", "direct", "pbr", "pathtraced"];
 const TONEMAPS: &[&str] = &["none", "reinhard", "aces", "agx"];
 
+/// What an entity of a 2D game has, beside its components.
+const ENTITY: &[Member] = &[
+    value("at", "vec2", "Where it is, relative to its parent. Y goes up."),
+    value("world_position", "vec2", "Where it is in the world."),
+    value("rotation", "angle", "Counter-clockwise, such as `90deg`."),
+    value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
+    value("enabled", "bool", "Whether it and everything below it takes part in the game."),
+    value("name", "text", "What the document calls it."),
+    value("tag", "tag", "One of the `tags` of `project.hor`."),
+    read_only("id", "int", "A number no other entity has."),
+    value("pose", "Pose", "Its place, rotation and scale in one."),
+];
+
 const COLOR: Param = optional("color", "color");
 const TIME: Param = optional("time", "duration");
 /// One of the functions of `debug`.
@@ -370,17 +383,7 @@ pub static D2: EngineSchema = EngineSchema {
         Root {
             name: "me",
             doc: "The entity this behaviour is on.",
-            members: &[
-                value("at", "vec2", "Where it is, relative to its parent. Y goes up."),
-                value("world_position", "vec2", "Where it is in the world."),
-                value("rotation", "angle", "Counter-clockwise, such as `90deg`."),
-                value("scale", "vec2", "Makes it and everything below it bigger or smaller."),
-                value("enabled", "bool", "Whether it and everything below it takes part in the game."),
-                value("name", "text", "What the document calls it."),
-                value("tag", "tag", "One of the `tags` of `project.hor`."),
-                read_only("id", "int", "A number no other entity has."),
-                value("pose", "Pose", "Its place, rotation and scale in one."),
-            ],
+            members: ENTITY,
         },
         Root { name: "nodes", members: &[], doc: "The entities below `me`, by names that are there once. `me.Hand.Hat` is the way to one." },
         Root { name: "scene", members: &[], doc: "The entities at the top of the scene, by name." },
@@ -437,6 +440,7 @@ pub static D2: EngineSchema = EngineSchema {
         Root { name: "pipeline", members: &[], doc: "How the scene is lit and drawn, its `RenderPipeline2D`." },
     ],
     shapes: &[
+        Shape { name: "Entity", members: ENTITY, doc: "Something in the world, with the components that it has." },
         Shape {
             name: "Pose",
             members: &[
@@ -466,7 +470,6 @@ pub static D2: EngineSchema = EngineSchema {
             doc: "What `on_hit` is told.",
         },
     ],
-    types: &["Node2D", "Area2D", "AudioPlayer2D", "TileMap2D"],
     calls: &[
         method(
             "on_hit",

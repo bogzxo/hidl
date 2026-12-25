@@ -921,7 +921,6 @@ pub static D3: EngineSchema = EngineSchema {
         Shape { name: "GroundUnder", members: UNDER, doc: "What lies at a place of a ground." },
         Shape { name: "Contact3D", members: CONTACT, doc: "What `on_contact` is told." },
     ],
-    types: &[],
     calls: &[
         method(
             "on_contact",

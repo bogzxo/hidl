@@ -1,25 +1,33 @@
 use super::*;
-use crate::gameplay::schema::{self, D3};
+use crate::gameplay::schema::{self, D2, D3};
 use crate::scopes::Found;
 use hidl_syntax::NodeKind as N;
 use std::collections::{BTreeSet, HashMap};
 
-// Reserved language and standard prelude types.
-const TYPES: &[&str] = &[
-    "bool", "int", "float", "f32", "f64", "i64", "u8", "byte", "number", "text", "dynamic", "list",
-    "map", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4", "frames", "fr", "motion", "duration", "ms", "s",
-    "angle", "deg", "length", "px", "pt", "em", "percent", "color", "size",
-    "stack", "row", "column", "panel", "scroll", "label", "button", "textbox", "checkbox", "slider",
-    "image", "path", "Task", "Buffer", "frozen",
-    // Horizon 2D engine node/component prelude types.
-    "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
-    "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
-    "AudioPlayer2D", "TileMap2D", "Hit2D", "Strike2D",
+/// The types of the language.
+pub const TYPES: &[&str] = &[
+    "int", "float", "f32", "f64", "bool", "text", "list", "map", "dynamic", "vec2", "vec3", "vec4", "ivec2", "quat", "mat4",
+    "duration", "frames", "angle", "length", "percent", "color", "size", "motion", "Task", "Buffer", "u8", "frozen",
 ];
 
-/// The types a script can name: those in [`TYPES`], and in a 3D project those of the 3D engine.
+/// What people write for one of them.
+const TYPES_ELSEWHERE: &[(&str, &str)] = &[
+    ("number", "float"),
+    ("i64", "int"),
+    ("byte", "u8"),
+    ("s", "duration"),
+    ("ms", "duration"),
+    ("fr", "frames"),
+    ("deg", "angle"),
+    ("px", "length"),
+    ("pt", "length"),
+    ("em", "length"),
+];
+
+/// The types a script can name: those in [`TYPES`] and those of the engine, the 3D ones only in a 3D project.
 fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
-    TYPES.iter().copied().find(|&t| t == name).or_else(|| D3.type_name(name).filter(|_| is_3d))
+    let of_engine = || D3.type_name(name).filter(|_| is_3d).or_else(|| D2.type_name(name));
+    TYPES.iter().copied().find(|&t| t == name).or_else(of_engine)
 }
 
 // Built-in prelude values, constructors, and standard library modules.
@@ -631,7 +639,7 @@ impl Walk<'_, '_> {
             && let Some(t) = BUILTINS.iter().copied().find(|&t| t == name)
         {
             Access::Builtin(t)
-        } else if self.file.ast.nodes[node].kind == N::Name
+        } else if matches!(self.file.ast.nodes[node].kind, N::Name | N::Path)
             && self.layout
             && let Some(t) = LAYOUT_BUILTINS.iter().copied().find(|&t| t == name)
         {
@@ -682,6 +690,10 @@ impl Walk<'_, '_> {
                 .chain(TYPES.iter().copied())
                 .chain(BUILTINS.iter().copied());
             let mut error = names::unknown(site, name, candidates);
+            let is_type = self.file.ast.nodes[node].kind == N::Path;
+            if let Some(&(_, own)) = TYPES_ELSEWHERE.iter().find(|(other, _)| is_type && *other == name) {
+                error.suggestion = Some(own.to_owned());
+            }
             let (before, after) = (&self.file.source[..span.start], &self.file.source[span.end..]);
             let set = after.trim_start().strip_prefix('=').is_some_and(|rest| !rest.starts_with(['=', '>']));
             let parts = self.file.ast.nodes.iter().filter(|n| n.kind == N::Contract).flat_map(|n| &n.children);

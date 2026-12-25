@@ -1,5 +1,5 @@
-//! `@group("Jump")` and `@when(jumps)`: how Hex shows the values of a behaviour or a component. A game takes no notice of
-//! them.
+//! What an annotation is for, and `@group("Jump")` and `@when(jumps)`, which say how Hex shows the values of a behaviour
+//! or a component. A game takes no notice of these two.
 use crate::{
     gameplay::{Finding, type_of},
     world::annotation,
@@ -10,6 +10,18 @@ use std::collections::BTreeMap;
 const GROUP: &str = "`@group` takes the name of the group as a text, such as `@group(\"Jump\")`.";
 const WHEN: &str = "`@when` asks for the other values, as in `@when(jumps)` or `@when(kind == ranged && !jumps)`. It compares \
                     them with `==` and `!=`, and has `!`, `&&` and `||`.";
+
+/// What each annotation of a script stands in front of. `@if` can stand anywhere.
+const IN_FRONT_OF: &[(&str, &str)] = &[
+    ("range", "a value"),
+    ("color", "a value"),
+    ("asset", "a value"),
+    ("group", "a value"),
+    ("when", "a value"),
+    ("command", "a function"),
+    ("primary", "a field of a struct"),
+    ("if", ""),
+];
 
 fn text(ast: &Ast, span: Span) -> &str {
     span.text(ast.source()).unwrap_or("").trim()
@@ -37,13 +49,71 @@ fn argument(ast: &Ast, annotation: NodeId) -> Option<NodeId> {
         .filter(|_| argument.name.is_none())
 }
 
-/// Says which of the two can't do anything where they stand. `enums` are the cases of the enums of the project, and those
+/// Finds annotations that don't exist, stand in front of something they can do nothing for, or don't fit its type.
+fn misplaced(ast: &Ast) -> Vec<Finding> {
+    let mut findings = vec![];
+    let is_layout = ast.nodes.iter().any(|node| node.kind == N::Layout);
+    for (owner, node) in ast.nodes.iter().enumerate() {
+        for &id in node.children.iter().filter(|&&id| ast.nodes[id].kind == N::Annotation) {
+            let note = &ast.nodes[id];
+            let Some(name) = note.name.map(|span| text(ast, span)).filter(|name| !name.is_empty()) else { continue };
+            let mut finding = |code, message| findings.push(Finding { span: note.span, code, message, suggestion: None });
+            let Some(&(_, place)) = IN_FRONT_OF.iter().find(|(known, _)| *known == name) else {
+                if matches!(name, "preview" | "design") {
+                    if !is_layout {
+                        finding("P004", format!("`@{name}` belongs in a layout, a file that ends with `.layout.hor`."));
+                    }
+                    continue;
+                }
+                let hint = hidl_syntax::layouts::hint(name, IN_FRONT_OF.iter().map(|(known, _)| *known));
+                finding("R001", format!("There is no `@{name}`{hint}"));
+                continue;
+            };
+            let fits = match place {
+                "a value" => is_value(node.kind),
+                "a function" => node.kind == N::Function,
+                "a field of a struct" => is_of_struct(ast, owner),
+                _ => true,
+            };
+            if !fits {
+                finding("P004", format!("`@{name}` stands in front of {place}, and does nothing here."));
+                continue;
+            }
+            let value = node.name.map_or("", |span| text(ast, span));
+            let ty = type_of(ast, owner).unwrap_or("dynamic").trim_end_matches('?');
+            match name {
+                "color" if !matches!(ty, "vec3" | "vec4") => {
+                    finding("T010", format!("@color is for a vec3 or a vec4, and '{value}' is {ty}."));
+                }
+                // A struct knows the types of its fields, and compares each value with the range.
+                "range" if !is_of_struct(ast, owner) => {
+                    let number = |&id: &NodeId| text(ast, ast.nodes[id].span).replace('_', "").parse::<f64>().ok();
+                    let ends: Option<Vec<_>> = note.children.iter().map(number).collect();
+                    if !matches!(ends.as_deref(), Some([low, high]) if low <= high) {
+                        finding("T010", "`@range` takes the smallest and the largest number, as in `@range(0, 10)`.".into());
+                    } else if !matches!(ty, "int" | "float" | "f32" | "f64" | "frames" | "dynamic") {
+                        finding("T010", format!("`@range` is for a number, and '{value}' is {ty}."));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    findings
+}
+
+fn is_of_struct(ast: &Ast, field: NodeId) -> bool {
+    let structs = ast.nodes.iter().filter(|node| node.kind == N::Shape && operator(ast, node) != "component");
+    structs.into_iter().any(|node| node.children.contains(&field))
+}
+
+/// Says which annotations can do nothing where they stand. `enums` are the cases of the enums of the project, and those
 /// of the file are known without it.
 pub fn check(ast: &Ast, enums: &BTreeMap<String, Vec<String>>) -> Vec<Finding> {
-    let mut findings = vec![];
-    if !ast.source().contains("@group") && !ast.source().contains("@when") {
-        return findings;
+    if !ast.source().contains('@') {
+        return vec![];
     }
+    let mut findings = misplaced(ast);
     let mut finding = |span, message: String| {
         findings.push(Finding {
             span,
@@ -208,7 +278,7 @@ impl Condition<'_> {
         let example = match ty {
             "bool" => "`true`",
             "text" => "`\"a text\"`",
-            "int" | "i64" => "`3`",
+            "int" => "`3`",
             "float" | "f32" | "f64" => "`0.5`",
             "angle" => "`90deg`",
             "duration" => "`0.5s`",
@@ -220,7 +290,6 @@ impl Condition<'_> {
             }
         };
         let fits = match ty {
-            "i64" => given == "int",
             "float" | "f32" | "f64" => matches!(given, "int" | "float"),
             _ => given == ty,
         };

@@ -244,3 +244,54 @@ fn a_condition_for_the_inspector_is_right_or_wrong() {
         assert_eq!(is_wrong, answer == "wrong", "{condition}: {:?} {found:?}", parsed.errors);
     }
 }
+
+#[test]
+fn an_annotation_that_can_do_nothing_is_told() {
+    let found = |source: &str| {
+        let parsed = hidl_syntax::parse(source, hidl_syntax::ParseOptions::default());
+        assert!(parsed.errors.is_empty(), "{source} {:?}", parsed.errors);
+        let found = hidl_compiler::inspector::check(&parsed.ast, &Default::default());
+        found.into_iter().map(|finding| (finding.code, finding.message)).collect::<Vec<_>>()
+    };
+    for (source, code, says) in [
+        ("@nonsense struct A { title: text }", "R001", "There is no `@nonsense`"),
+        ("component A { @rang(0, 5) n: int = 1 }", "R001", "There is no `@rang`. Did you mean 'range'?"),
+        ("@budget(0.2ms) func a() { }", "R001", "There is no `@budget`"),
+        ("@range(1, 5) func a() { }", "P004", "`@range` stands in front of a value"),
+        ("@command(\"A\") class A { }", "P004", "`@command` stands in front of a function"),
+        ("class A { public: @primary var x: int = 9; }", "P004", "`@primary` stands in front of a field of a struct"),
+        ("@preview { a: 1 } class A { }", "P004", "`@preview` belongs in a layout"),
+        ("func a(@range(1) x: int) { }", "T010", "`@range` takes the smallest and the largest number"),
+        ("func a(@range(5, 1) x: int) { }", "T010", "`@range` takes the smallest and the largest number"),
+        ("func a(@range(1, 5) x: text) { }", "T010", "`@range` is for a number, and 'x' is text."),
+        ("component A { @color tint: text = \"red\" }", "T010", "@color is for a vec3 or a vec4, and 'tint' is text."),
+    ] {
+        let found = found(source);
+        assert!(matches!(&found[..], [(is, message)] if *is == code && message.starts_with(says)), "{source}\n{found:?}");
+    }
+    for fine in [
+        "component A { @range(0.5, 1_000) speed: f32 = 2, @group(\"Look\") @color tint: vec3 = (1, 1, 1) }",
+        "struct A { @primary title: text, @range(0, 5) n: int = 1 }",
+        "@command(\"Sort\") func sort() { }",
+        "@if(debug) func a() { }",
+        "layout\n@design { size: (1920, 1080) }\nstack hud { }",
+    ] {
+        assert_eq!(found(fine), [], "{fine}");
+    }
+}
+
+#[test]
+fn a_unit_or_a_number_of_another_language_is_no_type() {
+    for (other, own) in [("ms", "duration"), ("s", "duration"), ("fr", "frames"), ("deg", "angle"), ("px", "length"), ("i64", "int"), ("number", "float")] {
+        let source = format!("func f(a: {other}) {{ }}");
+        let output = compile_report(&[Module { path: "t.hor", source: &source }], Profile::Debug, TypingMode::Checked);
+        let found: Vec<_> = output.diagnostics.iter().map(|d| (d.code, d.suggestion.as_deref())).collect();
+        assert_eq!(found, [("R001", Some(own))], "{source}");
+    }
+    for none in ["stack", "label", "path", "Node2D"] {
+        says(&format!("func f(a: {none}) {{ }}"), none, "Unknown name");
+    }
+    for engine in ["Entity", "CharacterBody2D", "Hit2D"] {
+        assert_eq!(errors(&format!("func f(a: {engine}) {{ }}"), TypingMode::Checked), []);
+    }
+}
