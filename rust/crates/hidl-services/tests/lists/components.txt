@@ -277,6 +277,8 @@ FootPlacement3D
 Ragdoll3D
   limp  [Field]  bool
   fade  [Field]  float
+  up_from_back  [Field]  text
+  up_from_front  [Field]  text
   mass  [Field]  float
   muscles  [Field]  float
   tone  [Field]  float
@@ -331,6 +333,7 @@ Material3D
   unlit  [Field]  bool
   uv_scale  [Field]  vec2
   triplanar  [Field]  bool
+  model_maps  [Field]  bool
   base_color_map  [Field]  asset
   normal_map  [Field]  asset
   orm_map  [Field]  asset

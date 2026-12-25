@@ -420,6 +420,16 @@ entity "My Thing" {
         assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
         assert_eq!(errors[0].span.text(bad), Some("\"\""));
     }
+    let inside = [
+        ("scene 2d entity Hero { remove Arm.hand, at: (0, 1) }", "Arm.hand", "entity Arm { remove hand, }"),
+        ("scene 2d entity Hero { remove \"Left Arm\".Hand.ring }", "\"Left Arm\".Hand.ring", "entity \"Left Arm\" { entity Hand { remove ring, } }"),
+    ];
+    for (bad, place, right) in inside {
+        let errors = parse(bad, FULL).errors;
+        assert_eq!(errors.len(), 1, "{bad}: {errors:?}");
+        assert_eq!(errors[0].span.text(bad), Some(place));
+        assert_eq!(errors[0].message, format!("Write `{right}` instead of `remove {place}`"));
+    }
 }
 
 /// The text after every fix that is offered, and what was said.

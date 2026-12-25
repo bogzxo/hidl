@@ -15,6 +15,8 @@ project {
   actions  [Field]
   dependencies  [Field]
   options  [Field]
+  run  [Field]
+  build  [Field]
   lints  [Field]
   keep  [Field]
   authors  [Field]
@@ -23,9 +25,6 @@ project {
   rust_plugins  [Field]
   icon  [Field]
   theme  [Field]
-  profile  [Field]  debug_vm
-  timeline_ticks  [Field]  1200
-  digest_every  [Field]  1
   assets  [Field]
   locales  [Field]
   capabilities  [Field]
@@ -34,4 +33,94 @@ project {
 project {
     entry: |
   nothing
+
+project {
+    run: { | }
+  history  [Field]  30s
+  history_memory  [Field]  256
+  states  [Field]  true
+  options  [Field]
+  code  [Field]  machine
+
+project {
+    run: { history: 10s, code: | }
+  machine  [EnumMember]
+  interpreted  [EnumMember]
+
+project {
+    build: {
+        debug: true,
+        |
+    },
+  deny_warnings  [Field]  false
+  history  [Field]  0s
+  history_memory  [Field]  256
+  states  [Field]  false
+  options  [Field]
+  code  [Field]  machine
+
+project {
+    options: { cheats: false, level: 1 },
+    run: { options: { level: 2, | } },
+  cheats  [Field]  false
+
+project {
+    window: { run: { | } },
+  change_scene  [Function]  func change_scene(scene, fade)
+  load  [Function]  func load(name: text): dynamic
+  save  [Function]  func save(name: text, value)
+  abs  [Function]  func abs(x: number): number
+  acos  [Function]  func acos(x: number): angle
+  asin  [Function]  func asin(x: number): angle
+  atan  [Function]  func atan(x: number): angle
+  atan2  [Function]  func atan2(y: number, x: number): angle
+  ceil  [Function]  func ceil(x: number): number
+  clamp  [Function]  func clamp(x: number, lo: number, hi: number): number
+  cos  [Function]  func cos(x: number): number
+  cross  [Function]  func cross(a: vec3, b: vec3): vec3
+  distance  [Function]  func distance(a, b): f32
+  dot  [Function]  func dot(a, b): f32
+  floor  [Function]  func floor(x: number): number
+  inverse  [Function]  func inverse(of): dynamic
+  ivec2  [Function]  func ivec2(x: int, y: int): ivec2
+  length  [Function]  func length(v): f32
+  lerp  [Function]  func lerp(a: number, b: number, t: number): number
+  max  [Function]  func max(a: number, b: number): number
+  min  [Function]  func min(a: number, b: number): number
+  move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
+  nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
+  normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
+  rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
+  round  [Function]  func round(x: number): number
+  scenes  [Module]
+  sin  [Function]  func sin(x: number): number
+  slerp  [Function]  func slerp(from: quat, to: quat, t: float): quat
+  sqrt  [Function]  func sqrt(x: number): number
+  tan  [Function]  func tan(x: number): number
+  transform_point  [Function]  func transform_point(m: mat4, point: vec3): vec3
+  transform_vector  [Function]  func transform_vector(m: mat4, v: vec3): vec3
+  transpose  [Function]  func transpose(m: mat4): mat4
+  vec2  [Function]  func vec2(x: float, y: float): vec2
+  vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
+  vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
+  thread  [Keyword]
+  if  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  wait  [Function]  func wait(time): Task
+  all  [Function]  func all(tasks): Task
+  race  [Function]  func race(tasks): Task
+  true  [Keyword]
+  false  [Keyword]
+  freeze  [Function]  func freeze(value)
+  null  [Keyword]
+  await  [Keyword]
+  match  [Keyword]
+  try  [Keyword]
+  new  [Keyword]
+  par  [Keyword]
+  Mood  [Enum]  enum Mood
+  Walker  [Class]  behaviour Walker for prefabs.player
 

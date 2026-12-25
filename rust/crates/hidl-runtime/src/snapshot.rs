@@ -31,6 +31,7 @@ impl Heap {
         self.era = self.branch;
         self.known.forget_all();
         self.state = snapshot.state.clone();
+        self.set_soft_limit();
         Ok(())
     }
 }
@@ -46,6 +47,7 @@ impl Snapshot {
         heap.world = self.world;
         heap.known.forget_all();
         heap.state = self.state.clone();
+        heap.set_soft_limit();
     }
     /// Visit every slab page this snapshot holds, with a sharing identity
     /// and its shallow size in bytes. Pages unchanged since an earlier
@@ -69,7 +71,13 @@ impl Snapshot {
         let table = &self.state.table;
         size_of_val(table.slots.as_slice())
             + self.state.names.len() * size_of::<Text>()
+            + size_of_val(self.state.nursery.as_slice())
+            + self.state.collecting.bytes()
             + size_of::<State>()
+    }
+    /// What the heap counts for all that is alive in it, see [`Heap::used_bytes`].
+    pub fn used(&self) -> usize {
+        self.state.used
     }
     /// Slab rows ever allocated (live and free), for timeline summaries.
     pub fn rows(&self) -> usize {
@@ -117,6 +125,7 @@ impl Snapshot {
         for name in state.names.iter() {
             out.text(name);
         }
+        state.collecting.encode(&mut out);
         let slabs = &state.slabs;
         out.rows(&slabs.objects, Encoder::fields);
         out.rows(&slabs.maps, Encoder::fields);

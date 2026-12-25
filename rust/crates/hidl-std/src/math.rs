@@ -88,6 +88,15 @@ pub(super) const FUNCTIONS: &[Export] = exports! {
         let index=below(heap,len as u128) as usize;
         Ok(heap.list(h)?[index].clone())
     },
+    "random.shuffle"(items:"list")->"list"=>|heap,a|{
+        let V::List(h)=a[0] else{return Err(Error::Argument(0))};
+        heap.has_room_for(heap.list(h)?.len(),&V::Null)?;
+        let mut items=heap.list(h)?.to_vec();
+        for last in (1..items.len()).rev(){
+            items.swap(last,below(heap,last as u128+1) as usize);
+        }
+        Ok(V::List(heap.list_from(items)?))
+    },
     "random.seed"(seed:"int")->"unit"=>|heap,a|{
         heap.seed_random(int(a,0)?);
         Ok(V::Null)

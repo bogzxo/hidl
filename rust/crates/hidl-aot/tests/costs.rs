@@ -80,6 +80,22 @@ const SOURCE: &str = r#"
         for (guard in guards) { seen += guard.seen; await 1fr; }
         seen
     }
+    class View { public:
+        var clip: dynamic = "";
+        var time: dynamic = 0.0 as f32;
+        func play(clip: text) {
+            if (this.clip == clip) return;
+            this.clip = clip;
+            this.time = 0.0 as f32;
+        }
+    }
+    var shown: dynamic = View();
+    func plays(times: int) { for (i in 0..times) { shown.play("run"); } }
+    func moves(times: int): dynamic {
+        var place: dynamic = vec2(1.0, 2.0);
+        for (i in 0..times) { place = place + (0.5, 0.0); }
+        place
+    }
 "#;
 
 /// A machine with compiled code of the profile, and what it runs.
@@ -95,6 +111,25 @@ fn compiled(profile: Profile) -> (Vm, Rc<hidl_compiler::Program>) {
     vm.bindings_mut().install_math().unwrap();
     assert!(jit.install(&mut vm));
     (vm, program)
+}
+
+/// What scripts of a game do in every tick with values whose type is only known
+/// at run time. The first calls may ask for the memory the later ones use again.
+#[test]
+fn calls_and_sums_without_types_use_their_memory_again() {
+    const TIMES: u64 = 1000;
+    for profile in [Profile::Dev, Profile::Release] {
+        let (mut vm, program) = compiled(profile);
+        let id = |name| program.lookup("main.hor", name).unwrap();
+        for name in ["plays", "moves"] {
+            // Long enough for a collection, which gives back the lists of the tuples.
+            vm.call(id(name), &[Value::Int(20_000)]).unwrap();
+            let before = ALLOCATIONS.get();
+            vm.call(id(name), &[Value::Int(TIMES as i64)]).unwrap();
+            let allocated = ALLOCATIONS.get() - before;
+            assert!(allocated < TIMES / 10, "{profile:?}, {name}: {allocated} in {TIMES}");
+        }
+    }
 }
 
 /// Every routine that waits in each tick goes on in compiled code, and once

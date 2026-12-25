@@ -974,6 +974,9 @@ impl Analysis {
             None => self.symbol(path, position)?,
         };
         let family = symbol.map(|symbol| self.family(symbol));
+        if family.iter().flatten().any(|symbol| super::is_of_library(symbol.file.path(&self.db))) {
+            return Ok(None);
+        }
         if family
             .into_iter()
             .flatten()
@@ -1087,8 +1090,7 @@ impl Analysis {
     pub fn workspace_symbols(&self, query: &str) -> Result<Vec<WorkspaceSymbol>> {
         let q = query.to_ascii_lowercase();
         let mut out = Vec::new();
-        let paths: Vec<String> = self.workspace.files(&self.db).keys().cloned().collect();
-        for path in paths {
+        for path in self.file_paths() {
             for sym in self.document_symbols(&path)? {
                 collect_ws_symbols(&path, &sym, &q, &mut out);
             }

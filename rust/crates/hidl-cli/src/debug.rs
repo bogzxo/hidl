@@ -39,6 +39,9 @@ impl CliLauncher {
         }
     }
     fn build(&mut self) -> Result<(), String> {
+        if let Some(path) = self.paths.first() {
+            self.flags.settle(path);
+        }
         let built = with_sources(&self.paths, false, &self.flags, |res, root, _, _| {
             diagnostics(res, &res.errors)?;
             let launch = execute::link(res, root, "debug", Profile::Debug)?;
@@ -67,7 +70,7 @@ impl CliLauncher {
     fn target(&self, compiled: bool) -> Result<hidl_debug::Target, String> {
         let (program, entry) = self.built.as_ref().ok_or("the program is not built")?;
         let mut vm = execute::machine_with(program, self.limits)?;
-        if compiled {
+        if compiled && !self.flags.force_vm {
             compile(&mut vm);
         }
         let args = execute::arguments(&mut vm, *entry, &self.args)?;
@@ -222,7 +225,7 @@ pub(crate) fn game(path: &Path) -> Option<(String, PathBuf)> {
     let folder = path.ancestors().find(|folder| folder.join("project.hor").is_file())?;
     let source = fs::read_to_string(folder.join("project.hor")).ok()?;
     let manifest = hidl_compiler::build::Recipe::read(Module { path: "project.hor", source: &source }).ok()?.manifest;
-    (manifest.has_entry_scene && manifest.entry.is_none()).then(|| (manifest.name, folder.to_owned()))
+    (manifest.has_entry_scene && manifest.entry.is_none()).then(|| (manifest.called().to_owned(), folder.to_owned()))
 }
 
 /// Serve DAP on stdio until the client disconnects.

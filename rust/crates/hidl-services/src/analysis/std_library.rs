@@ -33,6 +33,10 @@ const TEXTS: &[(&str, &str)] = &[
         "One item of the list by chance. An empty list is an error.",
     ),
     (
+        "random.shuffle",
+        "A new list with the items in an order by chance.",
+    ),
+    (
         "random.seed",
         "Where chance starts. The same number gives the same row of numbers again.",
     ),
@@ -108,10 +112,19 @@ const TEXTS: &[(&str, &str)] = &[
         "One text from the texts of a list, with the separator between them.",
     ),
     (
+        "text.repeat",
+        "The text so many times in a row. `core.text.repeat(\"-\", 3)` is `\"---\"`.",
+    ),
+    (
         "list.slice",
         "The items from `start` up to `end`, the first being 0. `end` isn't in it.",
     ),
     ("list.concat", "A new list with the items of both."),
+    (
+        "list.equal",
+        "Whether both lists hold the same items in the same order, also in lists and maps inside of them. `==` only says \
+         whether they are one and the same list.",
+    ),
     (
         "list.reverse",
         "A new list with the items from the last to the first.",
@@ -133,6 +146,11 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "map.without",
         "A copy of the map that doesn't have the key.",
+    ),
+    (
+        "map.equal",
+        "Whether both maps have the same keys with the same values, in any order. `==` only says whether they are one and \
+         the same map.",
     ),
     (
         "color.from_hex",

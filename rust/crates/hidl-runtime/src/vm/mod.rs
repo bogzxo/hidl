@@ -7,7 +7,7 @@ mod known_tasks;
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
-pub use counters::{LineCount, block_offsets};
+pub use counters::{HeldCounts, LineCount, block_offsets};
 #[cfg(feature = "bindings")]
 pub mod checkpoint;
 #[cfg(feature = "bindings")]
@@ -18,7 +18,7 @@ mod math;
 pub(crate) mod measures;
 pub mod native;
 mod reach;
-pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier};
+pub use native::{Broken, NativeCompiler, NativeOutcome, NativeTier, Stop};
 pub use measures::UnitContext;
 mod ops;
 pub mod routes;
@@ -37,7 +37,7 @@ pub use recovery::{ActionError, FrameView};
 #[cfg(feature = "bindings")]
 mod host;
 use crate::pool::WorkerSetup;
-use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, Text, Trap, Value};
+use crate::{Closure, ClosureData, Coroutine, CoroutineData, Handle, Heap, StopFlag, Text, Trap, Value};
 use hidl_compiler::{
     Profile, Program, Site,
     bytecode::{Code, Edge, Entry, Reg},
@@ -46,10 +46,7 @@ use hidl_compiler::{
 use std::{
     collections::BTreeMap,
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
 };
 
 const VARIANT_KEY_NAMES: [&str; 16] = [
@@ -281,6 +278,7 @@ pub struct Vm {
     /// Interned identity of each enum case, by its tag.
     variant_names: Vec<Option<Text>>,
     native: native::NativeSlot,
+    /// The texts that each function writes out, by the place in its code. None as long as it hasn't needed one.
     literals: Vec<Vec<Option<Text>>>,
     field_positions: Box<[usize]>,
     field_ic: Box<[crate::IcSlot]>,
@@ -298,7 +296,9 @@ pub struct Vm {
     initialized: usize,
     status: Status,
     steps: u64,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<StopFlag>,
+    /// How many young slots the heap had when the call began that runs now.
+    made_before: usize,
     fault: Option<Fault>,
     /// Fields that couldn't be given to the objects that were there.
     forgotten: hidl_compiler::bytecode::Forgotten,
@@ -319,6 +319,25 @@ pub struct Vm {
     handlers: Vec<Handler>,
     concurrency: concurrency::ConcurrencyState,
 }
+/// Everything a machine gets to by itself.
+macro_rules! roots {
+    ($vm:expr) => {
+        // A paused frame still owns all its registers, including caller
+        // temporaries. Every suspended stack is a traced coroutine slab row.
+        $vm.regs
+            .iter()
+            .chain(&$vm.scratch)
+            .chain($vm.deferred_entry.iter().flat_map(|(_, args)| args))
+            .cloned()
+            .chain($vm.globals.iter().flatten().cloned())
+            .chain($vm.functions.iter().flatten().copied().map(Value::Closure))
+            .chain(
+                $vm.suspended
+                    .iter()
+                    .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
+            )
+    };
+}
 impl Vm {
     pub fn load(program: Program) -> Host<Self> {
         Self::with_limits(program, Limits::default())
@@ -333,10 +352,15 @@ impl Vm {
     /// Share verified bytecode across isolated worlds and worker threads via `Arc<Program>`.
     /// No heap, globals, capabilities, cancellation state or caches are shared.
     pub fn from_shared_arc(program: Arc<Program>, limits: Limits) -> Host<Self> {
+        let names = Arc::new(crate::TypeNames::of(&program));
+        Self::with_names(program, names, limits)
+    }
+    /// `names` are the type names of `program`.
+    fn with_names(program: Arc<Program>, names: Arc<crate::TypeNames>, limits: Limits) -> Host<Self> {
         if program.error().is_some() {
             return Err(Trap::InvalidProgram);
         }
-        let literals = Self::literals(&program);
+        let literals = vec![vec![]; program.bytecode().len()];
         let initializer_bits = Self::initializer_bits(&program);
         let variant_keys = std::array::from_fn(|i| Text::from(VARIANT_KEY_NAMES[i]));
         let mut heap = Heap::with_limit(limits.heap_bytes)?;
@@ -381,7 +405,8 @@ impl Vm {
             initialized: 0,
             status: Status::Ready,
             steps: 0,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::default(),
+            made_before: 0,
             fault: None,
             forgotten: Default::default(),
             patch: None,
@@ -399,7 +424,8 @@ impl Vm {
             handlers: vec![],
             concurrency: concurrency::ConcurrencyState::default(),
         };
-        vm.publish_type_names();
+        vm.heap.set_flag(vm.cancel.clone());
+        vm.heap.set_type_names(names);
         Ok(vm)
     }
     fn initializer_bits(program: &Program) -> Box<[bool]> {
@@ -418,24 +444,17 @@ impl Vm {
             .copied()
             .unwrap_or(false)
     }
-    fn literals(program: &Program) -> Vec<Vec<Option<Text>>> {
-        program
-            .bytecode()
-            .iter()
-            .map(|entry| {
-                entry
-                    .code
-                    .iter()
-                    .map(|code| match code {
-                        Code::Text(_, s) => Some(Text::from(s.as_str())),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .collect()
+    /// Makes the texts that `id` writes out.
+    #[cold]
+    fn write_out(&mut self, id: FnId) {
+        let texts = self.program.bytecode()[id.0 as usize].code.iter().map(|code| match code {
+            Code::Text(_, s) => Some(Text::from(s.as_str())),
+            _ => None,
+        });
+        self.literals[id.0 as usize] = texts.collect();
     }
     fn switch(&mut self, program: Arc<Program>) {
-        self.literals = Self::literals(&program);
+        self.literals = vec![vec![]; program.bytecode().len()];
         self.initializer_bits = Self::initializer_bits(&program);
         self.variant_names.clear();
         self.heap.state.cases.clear();
@@ -515,7 +534,8 @@ impl Vm {
     pub fn steps(&self) -> u64 {
         self.steps
     }
-    pub fn cancellation(&self) -> Arc<AtomicBool> {
+    /// What ends the script from another thread.
+    pub fn cancellation(&self) -> Arc<StopFlag> {
         self.cancel.clone()
     }
     pub fn status(&self) -> Status {
@@ -575,8 +595,11 @@ impl Vm {
         if self.heap.collection_due() {
             self.collect()?;
         } else {
+            self.heap.state.nursery.clear();
             self.last_collection = None;
         }
+        // In every tick, or going back in time would end up with another one.
+        self.heap.set_soft_limit();
         if self.status == Status::PendingTick {
             self.status = Status::Paused;
         }
@@ -584,6 +607,16 @@ impl Vm {
             return Err(Trap::Fault);
         }
         self.steps = 0;
+        Ok(())
+    }
+    /// In the middle of a call, at the end of a loop: lets go of what the call has made and has no more. Only where no
+    /// compiled code is below, as every value is in a register then.
+    #[cold]
+    #[inline(never)]
+    fn tidy(&mut self) -> Host<()> {
+        self.heap.collect_since(self.made_before, roots!(self))?;
+        let heap = &self.heap;
+        self.contracts.get_mut().retain(|_, (value, _)| heap.validate(value).is_ok());
         Ok(())
     }
     fn collect(&mut self) -> Host<()> {
@@ -599,32 +632,14 @@ impl Vm {
         for timer in pruned {
             self.leave_timers(timer);
         }
-        // A paused frame still owns all its registers, including caller
-        // temporaries. Every suspended stack is a traced coroutine slab row.
-        let roots = self
-            .regs
-            .iter()
-            .chain(&self.scratch)
-            .chain(self.deferred_entry.iter().flat_map(|(_, args)| args))
-            .cloned()
-            .chain(self.globals.iter().flatten().cloned())
-            .chain(self.functions.iter().flatten().copied().map(Value::Closure))
-            .chain(
-                self.suspended
-                    .iter()
-                    .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
-            );
-        self.last_collection = self.heap.collect_due(roots)?;
+        // In the same steps, as a large game has as many contracts as it has lists.
+        let contracts = self.contracts.get_mut();
+        self.last_collection = self.heap.collect_due(|| roots!(self), |slot| drop(contracts.remove(&slot)))?;
         #[cfg(feature = "vm-stats")]
         if let Some(gc) = self.last_collection {
             self.stats.sweeps += 1;
             self.stats.survivors += gc.survivors as u64;
             self.stats.reclaimed += gc.reclaimed as u64;
-        }
-        if self.last_collection.is_some() {
-            self.contracts
-                .get_mut()
-                .retain(|_, (value, _)| self.heap.validate(value).is_ok());
         }
         Ok(())
     }
@@ -656,7 +671,12 @@ impl Vm {
             return Err(Trap::Busy);
         }
         self.fault = None;
+        self.made_before = self.heap.state.nursery.len();
         Ok(())
+    }
+    fn use_flag(&mut self, flag: Arc<StopFlag>) {
+        self.heap.set_flag(flag.clone());
+        self.cancel = flag;
     }
     /// Runs each module initializer once in dependency order. Faults are
     /// observable even when an entry returns null under the profile policy.
@@ -821,38 +841,6 @@ impl Vm {
                 self.record(reason, site)
             }
         }
-    }
-    /// Publish the nominal type names of the current program to the heap, for
-    /// host callbacks that encode or decode typed data.
-    fn publish_type_names(&mut self) {
-        let program = &self.program;
-        let names = crate::TypeNames {
-            classes: program
-                .classes()
-                .iter()
-                .map(|class| crate::ClassNames {
-                    name: class.name.clone(),
-                    fields: class.fields.iter().map(|(name, _)| name.clone()).collect(),
-                })
-                .collect(),
-            records: program.mir().records.clone(),
-            variants: program
-                .enums()
-                .iter()
-                .flat_map(|layout| {
-                    layout.variants.iter().map(|variant| crate::VariantNames {
-                        identity: variant.identity.clone(),
-                        enum_name: layout.name.clone(),
-                        case: variant.name.clone(),
-                        tag: variant.tag,
-                        keys: (0..variant.payload_types.len())
-                            .map(|index| format!("$hidl.{index}"))
-                            .collect(),
-                    })
-                })
-                .collect(),
-        };
-        self.heap.set_type_names(Arc::new(names));
     }
     fn push(&mut self, id: FnId, entry: &Entry) -> Result<()> {
         if self.depth() >= self.limits.depth {
@@ -1163,8 +1151,12 @@ impl Vm {
             // `(1, 2)` beside a vector is a vector.
             let items = self.heap.list(*tuple)?;
             if items.len() == lanes.len() {
-                let items = items.iter().map(math::lane).collect::<Result<Vec<_>>>()?;
-                let items = math::vector(&items)?;
+                let mut lanes = [0.0; 4];
+                let lanes = lanes.get_mut(..items.len()).ok_or(Reason::Invalid)?;
+                for (lane, item) in lanes.iter_mut().zip(items) {
+                    *lane = math::lane(item)?;
+                }
+                let items = math::vector(lanes)?;
                 let left = matches!(a, Value::Tuple(_));
                 return self.binary(op, if left { &items } else { a }, if left { b } else { &items });
             }
@@ -1239,7 +1231,7 @@ impl Vm {
             // Cancellation is polled on every frame change and every backward
             // edge: each loop has one and each recursion changes frames, so a
             // cancelled script stops before it runs another iteration.
-            if self.cancel.load(Ordering::Relaxed) {
+            if self.cancel.is_raised() && self.cancel.is_cancelled() {
                 stop!(Reason::Cancelled)
             }
             // Where a script can be cancelled a debugger can pause it.
@@ -1280,8 +1272,17 @@ impl Vm {
             macro_rules! backedge {
                 ($from:expr) => {
                     if pc <= $from {
-                        if self.cancel.load(Ordering::Relaxed) {
-                            stop!(Reason::Cancelled)
+                        if self.cancel.is_raised() {
+                            if self.cancel.is_cancelled() {
+                                stop!(Reason::Cancelled)
+                            }
+                            self.frames.last_mut().unwrap().pc = pc;
+                            if self.native.nested > 0 {
+                                // What compiled code below holds nobody can see. It hands over too, and the
+                                // next round tidies.
+                                return self.leave_run(native::Next::Run);
+                            }
+                            checked!(self.tidy());
                         }
                         attend!();
                         if self.native.joins && let Some(done) = self.join_native(pc) {
@@ -1494,15 +1495,13 @@ impl Vm {
                         pc += 1;
                         continue;
                     }
-                    Code::Text(d, _) => (
-                        *d,
-                        Value::Text(
-                            self.literals[id.0 as usize][pc as usize]
-                                .as_ref()
-                                .unwrap()
-                                .clone(),
-                        ),
-                    ),
+                    Code::Text(d, _) => {
+                        if self.literals[id.0 as usize].is_empty() {
+                            self.write_out(id);
+                        }
+                        let text = self.literals[id.0 as usize][pc as usize].as_ref();
+                        (*d, Value::Text(text.unwrap().clone()))
+                    }
                     Code::Copy(d, r) => {
                         let v = scalar_clone(reg(r));
                         self.regs[base + *d as usize] = v;

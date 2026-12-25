@@ -34,6 +34,8 @@ struct Table {
     /// The methods of an engine name have it in front, as in `world.query`.
     methods: BTreeMap<String, &'static [Param]>,
     functions: BTreeMap<&'static str, &'static [Param]>,
+    /// The functions of a behaviour that the engine calls with such a name.
+    calls: BTreeMap<&'static str, &'static [Param]>,
 }
 
 fn table() -> &'static Table {
@@ -41,6 +43,8 @@ fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut table = Table::default();
         for schema in [&D2, &D3] {
+            let calls = schema.calls.iter().filter(|call| call.params.iter().any(|p| Kind::of(p.ty, p.values).is_some()));
+            table.calls.extend(calls.map(|call| (call.name, call.params)));
             let places = (schema.components.iter().map(|c| ("", c.members)))
                 .chain(schema.shapes.iter().map(|s| ("", s.members)))
                 .chain(schema.roots.iter().map(|r| (r.name, r.members)));
@@ -100,10 +104,31 @@ fn places(ast: &Ast) -> BTreeMap<NodeId, Kind> {
             }
         }
     };
+    // What the engine hands to a function, by the name it has there, such as the `state` of `func on_limp(state)`.
+    let mut handed = vec![];
+    for node in ast.nodes.iter().filter(|node| node.kind == N::Function) {
+        let Some(params) = table().calls.get(text(node.name)) else { continue };
+        let own = node.children.iter().map(|&id| &ast.nodes[id]).filter(|child| child.kind == N::Parameter);
+        // One of the script's own by that name hides it.
+        let hidden = |name: &str| {
+            let makes = |n: &&hidl_syntax::Node| matches!(n.kind, N::Let | N::Var | N::Const | N::Parameter) && text(n.name) == name;
+            ast.nodes.iter().filter(|n| node.span.start <= n.span.start && n.span.end <= node.span.end).filter(makes).count() > 1
+        };
+        for (own, param) in own.zip(*params) {
+            let kind = Kind::of(param.ty, param.values).filter(|_| !hidden(text(own.name)));
+            handed.extend(kind.map(|kind| (node.span, text(own.name), kind)));
+        }
+    }
     for node in &ast.nodes {
         let c = &node.children;
         let field = |id: NodeId| {
             let node = &ast.nodes[id];
+            if node.kind == N::Name {
+                let is = |(whole, name, _): &&(hidl_syntax::Span, &str, Kind)| {
+                    *name == text(Some(node.span)) && whole.start <= node.span.start && node.span.end <= whole.end
+                };
+                return handed.iter().find(is).map(|&(.., kind)| vec![kind]);
+            }
             // `this.layer` is a field of the script's own.
             let of = *node.children.first().filter(|&&of| node.kind == N::Member && text(Some(ast.nodes[of].span)) != "this")?;
             let kinds = table().fields.get(text(node.name))?;

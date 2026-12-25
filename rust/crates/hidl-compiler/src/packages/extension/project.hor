@@ -1,0 +1,6 @@
+project {
+    name: "hex",
+    namespace: hex,
+    version: 1.0.0,
+    typing: strict,
+}

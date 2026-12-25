@@ -31,3 +31,22 @@ pub struct VariantNames {
     /// Keys of the payload fields, in order.
     pub keys: Vec<String>,
 }
+
+#[cfg(feature = "vm")]
+impl TypeNames {
+    pub(crate) fn of(program: &hidl_compiler::Program) -> Self {
+        let classes = program.classes().iter().map(|class| ClassNames {
+            name: class.name.clone(),
+            fields: class.fields.iter().map(|(name, _)| name.clone()).collect(),
+        });
+        let cases = program.enums().iter().flat_map(|layout| layout.variants.iter().map(move |case| (layout, case)));
+        let variants = cases.map(|(layout, case)| VariantNames {
+            identity: case.identity.clone(),
+            enum_name: layout.name.clone(),
+            case: case.name.clone(),
+            tag: case.tag,
+            keys: (0..case.payload_types.len()).map(|index| format!("$hidl.{index}")).collect(),
+        });
+        Self { classes: classes.collect(), records: program.mir().records.clone(), variants: variants.collect() }
+    }
+}

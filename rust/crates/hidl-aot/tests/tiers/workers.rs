@@ -151,7 +151,7 @@ fn work_on_other_threads_is_compiled() {
     }];
     let made = compile_report(&sources, Profile::Release, TypingMode::Checked);
     let program = Arc::new(made.program.unwrap());
-    let tier = hidl_native::Compiler.compile(program.clone()).unwrap();
+    let tier = hidl_native::Compiler.compile(program.clone(), &Default::default()).unwrap();
     for name in [
         "walk", "total", "beyond", "divide", "spin", "image", "twice",
     ] {

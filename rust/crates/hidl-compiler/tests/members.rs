@@ -98,7 +98,10 @@ fn an_unknown_member_names_the_type_and_what_to_write() {
 #[test]
 fn the_message_says_what_there_is_instead() {
     for (ty, name, says) in [
-        ("list<int>", "insert", "It has length, push, pop, remove, map, filter, find, any, all and sort_by."),
+        ("list<int>", "slices", "It has length, push, pop, insert, remove, clear, map, filter, find, any, all, sort_by, min_by and max_by."),
+        ("map<text, int>", "keys", "Write `core.map.keys(it_is)`."),
+        ("map<text, int>", "is_empty", "Write `it_is.length == 0`."),
+        ("map<text, int>", "size", "It is called 'length'."),
         ("list<int>", "contains", "`in` asks that, as in `2 in it_is`."),
         ("text", "contains", "`in` asks that, as in `\"a\" in it_is`."),
         ("list<int>", "is_empty", "Write `it_is.length == 0`."),
@@ -153,6 +156,10 @@ fn length_has_no_brackets_and_no_function() {
 fn members_that_exist_and_values_not_fully_known_are_accepted() {
     for (ty, expression) in [
         ("list<int>", "it_is.remove(0) + it_is.pop() + it_is.length"),
+        ("list<int>", "it_is.clear()"),
+        ("list<int>", "it_is.insert(0, 1); it_is.min_by(-it)"),
+        ("map<text, int>", "it_is.length + (it_is.remove(\"a\") ?? 0)"),
+        ("map<text, int>", "it_is.clear()"),
         ("list<int>", "it_is.push(1); it_is.map(it + 1).filter(it > 2)"),
         ("text", "it_is.length"),
         ("Buffer<f32>", "it_is.length"),

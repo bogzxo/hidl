@@ -100,6 +100,7 @@ const PHYSICS: &[Member] = &[
 
 const GI: &[&str] = &["auto", "off", "sky", "probes"];
 const QUALITIES: &[&str] = &["auto", "performance", "balanced", "quality", "cinematic"];
+const FALLS: &[&str] = &["up", "falling", "lying", "rising"];
 const SWITCH: &[&str] = &["auto", "on", "off"];
 
 const PIPELINE: &[Member] = &[
@@ -235,6 +236,8 @@ pub static D3: EngineSchema = EngineSchema {
                 ENABLED,
                 field("limp", "bool", "false", "Whether it falls or lies. Off, the animation takes over again from the way it lies."),
                 field("fade", "float", "0.4", "Seconds in which the animation takes over."),
+                field("up_from_back", "text", "\"\"", "The clip with which it gets up after it lay on its back. Its first picture lies on the back, and it is planted where the figure lies. Without one the animation takes over at once."),
+                field("up_from_front", "text", "\"\"", "The same for one that lay on its belly."),
                 field("mass", "float", "70", "Kilograms of all of it."),
                 field("muscles", "float", "0", "How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff."),
                 field("tone", "float", "0.25", "How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `tone_fade` seconds, so that it goes down at its knees and hips instead of dropping like a sack."),
@@ -244,7 +247,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("friction", "float", "0.6", "How much it holds on to what it lies on. 0 slides like on ice."),
                 field("layer", "layers", "[1]", "The layers its parts are on while it is limp."),
                 field("mask", "layers", "all", "The layers its parts touch."),
-                read_only("still", "bool", "Whether it is limp and has been lying still for a moment."),
+                read_only_choice("state", FALLS, "What it does. `up` moves by its animation. `falling` is limp, and `lying` once it has been still for a moment. `rising` gets up with one of its two clips, and the character goes along with that clip and takes no steps of its own."),
                 read_only("face_up", "bool", "Whether it is limp with its front to the sky, for the animation with which it gets up."),
                 method(
                     "push",
@@ -359,6 +362,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("unlit", "bool", "false", "Whether it shows its color without light or shadow."),
                 field("uv_scale", "vec2", "(1, 1)", "How often the pictures repeat across it."),
                 field("triplanar", "bool", "false", "Whether the pictures are laid on from three sides, so that a mesh needs no UVs."),
+                field("model_maps", "bool", "false", "Whether the pictures of the model stay where this has none of its own. Only the pictures: all numbers are the ones here, so leaves still need their `alpha_cutout` and `two_sided`."),
                 field("base_color_map", "asset", "\"\"", "A picture with the color, multiplied with `base_color`."),
                 field("normal_map", "asset", "\"\"", "A picture with the bumps of the surface."),
                 field("orm_map", "asset", "\"\"", "Occlusion in red, roughness in green, metallic in blue."),
@@ -932,6 +936,12 @@ pub static D3: EngineSchema = EngineSchema {
             "void",
             "Called once when an animation with `loop` off reaches its end, with its name. The `Animator3D` is on \
              this entity or on one below it.",
+        ),
+        method(
+            "on_limp",
+            &[one_of("state", FALLS)],
+            "void",
+            "Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once.",
         ),
         ON_PRESSED,
         ON_CHANGED,

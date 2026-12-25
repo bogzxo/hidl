@@ -59,12 +59,15 @@ impl Vm {
                 Ok(Value::Int(self.heap.buffer(*h)?.len() as i64))
             }
             Value::Task(h) => self.task_member(*h, name),
-            Value::Map(h) => self
-                .heap
-                .map(*h)?
-                .get(name)
-                .cloned()
-                .ok_or_else(|| Reason::Member(name.into())),
+            Value::Map(h) => {
+                let entries = self.heap.map(*h)?;
+                match entries.get(name) {
+                    Some(value) => Ok(value.clone()),
+                    // Something that stands at this key goes first.
+                    None if name == "length" => Ok(Value::Int(entries.iter().len() as i64)),
+                    None => Err(Reason::Member(name.into())),
+                }
+            }
             Value::List(h) | Value::Tuple(h) if name == "length" => {
                 Ok(Value::Int(self.heap.list(*h)?.len() as i64))
             }

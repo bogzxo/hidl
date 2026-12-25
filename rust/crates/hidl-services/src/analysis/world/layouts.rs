@@ -419,6 +419,7 @@ enum Around {
     Part(&'static Part),
     Style,
     Preview,
+    Design,
 }
 
 /// The part in front of a `{`, `stack hud` or `for (row in rows) label`.
@@ -464,12 +465,14 @@ impl Analysis {
             .find_map(|frame| match spot.words(frame.header.clone()).as_slice() {
                 ["style", ..] => Some(Around::Style),
                 ["@", "preview", ..] | ["@preview", ..] => Some(Around::Preview),
+                ["@", "design", ..] | ["@design", ..] => Some(Around::Design),
                 header => part_of(header).map(Around::Part),
             });
         let properties = || -> Vec<&'static Property> {
             match around {
                 Some(Around::Part(part)) => part.writable().collect(),
                 Some(Around::Style) => parts().flat_map(Part::writable).collect(),
+                Some(Around::Design) => layouts::design().writable().collect(),
                 _ => Vec::new(),
             }
         };
@@ -504,7 +507,7 @@ impl Analysis {
             [] if spot.frames.len() == 1 => self.layout_top(ast, spot.tokens.is_empty()),
             [] if block => match around {
                 Some(Around::Preview) => Vec::new(),
-                Some(Around::Style) => {
+                Some(Around::Style | Around::Design) => {
                     property_rows(properties().into_iter(), &spot.used(ast, byte))
                 }
                 Some(Around::Part(part)) => {
@@ -577,6 +580,14 @@ impl Analysis {
                 "@preview { scene.${1:Hero}: $0 }",
             ),
         ];
+        let noted = |name| {
+            let notes = ast.nodes.iter().filter(|node| node.kind == N::Annotation);
+            notes.filter_map(|node| node.name?.text(ast.source())).any(|own| own == name)
+        };
+        if !noted("design") {
+            let doc = "The screen the layout is made for. On another one it is scaled.";
+            rows.push(keyword("@design", doc, "@design { size: (${1:1920}, ${2:1080}) }"));
+        }
         if !ast.nodes.iter().any(|node| node.kind == N::Layout) {
             rows.splice(0..0, part_rows());
         }

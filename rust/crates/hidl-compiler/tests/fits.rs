@@ -258,7 +258,11 @@ fn what_stands_in_square_brackets() {
     refuses("var t = \"abc\"; t[0] = \"x\";", "t[0]", "T010 A text can't be changed, only replaced as a whole.");
     refuses("var v = vec2(1, 2); v[1] = 3;", "v[1]", "T010 The parts of a vec2 have names, `v.y`.");
     refuses("let v = vec2(1, 2); let i = 1; let x = v[i];", "v[i]", "T010 The parts of a vec2 have names, x, y.");
-    takes("var v = vec2(1, 2); v.x = 3; v.y += 1; v = v * 2; let w = v + vec2(1, 1); let same = v == w; let xs = [v, w];");
+    refuses("let q = quat(0, 0, 0, 1); let x = q[3];", "q[3]", "T010 The parts of a quat have names, `q.w`.");
+    refuses("let q = mat4.identity; f2(q); } func f2(m: mat4) { let x = m[0];", "m[0]", "T010 A mat4 has no parts, `transform_point`");
+    takes("let q = quat(0, 0, 0, 1); let w = q * q; let p: vec3 = q * vec3(1, 0, 0); let x: float = q.x; let e = q.euler;");
+    takes("var v = vec2(1, 2); v.x = 3; v.y += 1; let w = v + vec2(1, 1); let same = v == w; let xs = [v, w];");
+    takes("var v = vec2(1, 2); v = v * 2; v = (3, 4);");
     takes("let xs = [1]; xs[0] = xs[0] + 1; let m: map<text, int> = {}; m[\"a\"] = 1; let x = m[\"a\"];");
     takes("let t = \"abc\"; let x = t[0]; let d: dynamic = 1; let xs = [1]; let y = xs[d];");
     takes("let o: dynamic = 1; let x = o[0]; let y = o[\"a\"]; let q = (1, 2); let z = q[1];");
@@ -482,6 +486,51 @@ fn how_many_values_a_call_gives() {
             "let s: list<int> = []; s.push();",
             "s.push()",
             "`push` takes one value, and here it gets 0.",
+        ),
+        (
+            "let s: list<int> = []; s.clear(1);",
+            "1",
+            "`clear` takes no value, and here it gets 1.",
+        ),
+        (
+            "let s: map<text, int> = {}; s.clear(1);",
+            "1",
+            "`clear` takes no value, and here it gets 1.",
+        ),
+        (
+            "let s: list<int> = []; s.insert(0);",
+            "s.insert(0)",
+            "`insert` takes 2 values, and here it gets 1.",
+        ),
+        (
+            "let s: list<int> = []; s.insert(0, \"a\");",
+            "\"a\"",
+            "Expected int, found text.",
+        ),
+        (
+            "let s: map<text, int> = {}; s.remove(1);",
+            "1",
+            "Expected text, found int.",
+        ),
+        (
+            "let s: map<text, int> = {}; let n: int = s.remove(\"a\");",
+            "s.remove(\"a\")",
+            "Expected int, found int?.",
+        ),
+        (
+            "let s: list<int> = []; let same = s == [1, 2];",
+            "[1, 2]",
+            "A list is only equal to itself, and this one is new, so `==` is always false. Write `core.list.equal(s, [1, 2])`.",
+        ),
+        (
+            "let s: map<text, int> = {}; let same = s != { \"a\": 1 };",
+            "{ \"a\": 1 }",
+            "so `!=` is always true. Write `!core.map.equal(s, { \"a\": 1 })`.",
+        ),
+        (
+            "let s: list<int> = []; let some = s != [];",
+            "[]",
+            "Write `s.length > 0`.",
         ),
         (
             "let s: list<int> = []; s.remove();",

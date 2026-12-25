@@ -1,6 +1,6 @@
 use crate::{
     Buffer, Cell, Closure, Coroutine, Frozen, Handle, List, Map, Object, Task, Text, Trap, Value,
-    arena::{Key, Row, Slab, Slot, Table, fresh_branch},
+    arena::{Key, Location, Row, Slab, Slot, Table, fresh_branch},
     buffer::{BufferData, BufferSlot},
     frozen::FrozenRef,
     known::{Known, KnownSlots},
@@ -92,7 +92,7 @@ impl Fields {
     pub fn slots(&self) -> &[(Text, Value)] {
         &self.0
     }
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Text, &Value)> {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Text, &Value)> + DoubleEndedIterator {
         self.0.iter().map(|(key, value)| (key, value))
     }
 
@@ -183,15 +183,9 @@ pub(crate) struct State {
     pub fixed_interval: bool,
     pub last_gc: u64,
     pub random_stream: (i64, i64),
-    // Generational GC state (WP-2.7) — strictly deterministic and never wall-clock driven (I13).
+    /// The slots of what was made since the tick began.
     pub nursery: Vec<u32>,
-    pub remembered: Vec<u32>,
-    pub remembered_bits: Vec<bool>,
-    pub gc_phase: crate::gc::GcPhase,
-    pub gc_step_budget: usize,
-    pub gc_worklist: Vec<(Kind, usize)>,
-    pub gc_marks: Vec<bool>,
-    pub gc_sweep_cursor: usize,
+    pub collecting: crate::gc::Collecting,
     pub compact_threshold: f32,
     /// By tag, the one object of each case without payload. They are kept for as
     /// long as the program runs, so compiled code may write one anywhere.
@@ -225,6 +219,11 @@ pub struct Heap {
     touched: Vec<Key>,
     pub(crate) roots: crate::gc::Roots,
     pub(crate) managed: bool,
+    /// From here on the script is asked to tidy at the next end of a loop, up to the limit of the state. Tidying in time
+    /// is only for a machine, which has a flag for it.
+    soft: std::cell::Cell<usize>,
+    flag: Option<std::sync::Arc<crate::StopFlag>>,
+    pub(crate) checks_collecting: bool,
     pub(crate) world: u32,
     pub(crate) branch: u32,
     cells_set: u64,
@@ -232,7 +231,6 @@ pub struct Heap {
     // Host-only heap inspector telemetry (excluded from snapshot bytes).
     pub(crate) alloc_site_line: u32,
     pub(crate) alloc_counts_by_line: std::collections::BTreeMap<u32, u64>,
-    pub(crate) minor_collections: u64,
     pub(crate) major_collections: u64,
     pub(crate) compactions: u64,
     pub(crate) compacted_rows: u64,
@@ -322,7 +320,7 @@ macro_rules! fields_api {
                     .push((key, value.clone()));
                 self.state.used = used;
             }
-            self.write_barrier(handle.key.slot, &value);
+            self.write_barrier(&value);
             let write = self.next_write();
             let before = std::mem::replace(&mut self.state.slabs.$slab[row].data.4, write);
             self.touch(before, handle.key);
@@ -435,6 +433,9 @@ impl Heap {
             touched: vec![],
             roots: Default::default(),
             managed: false,
+            soft: std::cell::Cell::new(bytes),
+            flag: None,
+            checks_collecting: *crate::gc::CHECKED,
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             #[cfg(feature = "vm")]
@@ -455,19 +456,12 @@ impl Heap {
                 gc_interval: std::num::NonZeroU64::new((bytes / 1024).clamp(1, 8192) as u64)
                     .unwrap(),
                 nursery: Vec::new(),
-                remembered: Vec::new(),
-                remembered_bits: Vec::new(),
-                gc_phase: crate::gc::GcPhase::Idle,
-                gc_step_budget: crate::gc::DEFAULT_OLD_GC_BUDGET,
-                gc_worklist: Vec::new(),
+                collecting: Default::default(),
                 cases: Vec::new(),
-                gc_marks: Vec::new(),
-                gc_sweep_cursor: 0,
                 compact_threshold: 0.5,
             },
             alloc_site_line: 0,
             alloc_counts_by_line: std::collections::BTreeMap::new(),
-            minor_collections: 0,
             major_collections: 0,
             compactions: 0,
             compacted_rows: 0,
@@ -528,6 +522,51 @@ impl Heap {
         })
     }
 
+    /// Takes everything out of a list or a map. It keeps its room, so what is filled again doesn't ask for it again.
+    pub fn clear(&mut self, of: &Value) -> Result<(), Trap> {
+        match *of {
+            Value::List(handle) => {
+                let row = self.state.table.lookup(Kind::List, handle.key)?;
+                let list = self.list_at(row, handle);
+                let bytes = list.iter().map(|value| size_of::<Value>() + value.extra()).sum();
+                list.clear();
+                self.state.used = self.adjust(bytes, 0)?;
+            }
+            Value::Map(handle) => {
+                let row = self.state.table.lookup(Kind::Map, handle.key)?;
+                let fields = &mut self.state.slabs.maps[row].data;
+                if fields.1.is_some() {
+                    return Err(Trap::ReadOnlyRecord);
+                }
+                let bytes = fields.bytes();
+                fields.0.clear();
+                fields.3 = OwnTag::NONE;
+                let before = std::mem::take(&mut fields.4);
+                self.touch(before, handle.key);
+                self.known.forget(handle.key.slot);
+                self.state.used = self.adjust(bytes, 0)?;
+            }
+            _ => return Err(Trap::ExpectedReference),
+        }
+        Ok(())
+    }
+
+    /// Puts a value in front of the one at `index`, or at the end if that is the length.
+    pub fn insert(&mut self, handle: Handle<List>, index: usize, value: Value) -> Result<(), Trap> {
+        let row = self.state.table.lookup(Kind::List, handle.key)?;
+        self.validate(&value)?;
+        if index > self.state.slabs.lists[row].data.len() {
+            return Err(Trap::OutOfBounds);
+        }
+        let used = self.adjust(0, size_of::<Value>() + value.extra())?;
+        let list = self.list_at(row, handle);
+        list.try_reserve(1)?;
+        list.insert(index, value.clone());
+        self.state.used = used;
+        self.write_barrier(&value);
+        Ok(())
+    }
+
     /// Remove and return the element at `index`, `None` when out of bounds.
     pub fn remove_at(&mut self, handle: Handle<List>, index: usize) -> Result<Option<Value>, Trap> {
         let row = self.state.table.lookup(Kind::List, handle.key)?;
@@ -566,8 +605,40 @@ impl Heap {
             .used
             .checked_sub(removed)
             .and_then(|used| used.checked_add(added))
-            .filter(|&n| n <= self.state.limit)
+            .filter(|&n| n <= self.soft.get() || self.fills_up(n))
             .ok_or(Trap::HeapLimit)
+    }
+    /// Whether there is room for that much after all. The script tidies as soon as it can.
+    #[cold]
+    fn fills_up(&self, used: usize) -> bool {
+        self.soft.set(self.state.limit);
+        if let Some(flag) = &self.flag {
+            flag.ask_to_tidy();
+        }
+        used <= self.state.limit
+    }
+    /// The flag to raise when the heap fills up, which is half of the limit at first.
+    #[cfg(feature = "vm")]
+    pub(crate) fn set_flag(&mut self, flag: std::sync::Arc<crate::StopFlag>) {
+        self.flag = Some(flag);
+        self.set_soft_limit();
+    }
+    /// After tidying: lets half of the room that is left fill up before the next time. When next to nothing is left the
+    /// script goes on up to the limit, or it would do nothing but tidy.
+    pub(crate) fn set_soft_limit(&mut self) {
+        let Some(flag) = &self.flag else { return };
+        if flag.is_full() {
+            flag.tidied();
+        }
+        let room = self.state.limit.saturating_sub(self.state.used);
+        self.soft.set(match room > self.state.limit / 16 {
+            true => self.state.used + room / 2,
+            false => self.state.limit,
+        });
+    }
+    /// Whether it filled up and nobody has tidied since.
+    pub(crate) fn is_full(&self) -> bool {
+        self.flag.as_ref().is_some_and(|flag| flag.is_full())
     }
 
     fn allocate<T, D: Clone>(
@@ -654,7 +725,7 @@ impl Heap {
         let Ok(used) = self.adjust(old.extra(), value.extra()) else {
             return Err(value);
         };
-        self.write_barrier(h.key.slot, &value);
+        self.write_barrier(&value);
         let write = self.next_write();
         let fields = &mut self.state.slabs.objects[row].data;
         fields.0[slot].1 = value;
@@ -725,6 +796,15 @@ impl Heap {
         roots: impl Iterator<Item = Value>,
         strict: bool,
     ) -> Result<Vec<bool>, Trap> {
+        self.trace_with(roots, None, strict)
+    }
+    /// [`Self::trace`], where everything that is not among the slots `young` stays, with all it leads to.
+    pub(crate) fn trace_with(
+        &self,
+        roots: impl Iterator<Item = Value>,
+        young: Option<&[u32]>,
+        strict: bool,
+    ) -> Result<Vec<bool>, Trap> {
         let table = &self.state.table;
         let mut visited = Vec::new();
         visited.try_reserve_exact(table.slots.len())?;
@@ -732,6 +812,18 @@ impl Heap {
         let mut pending = Vec::new();
         // Bound the initial work list by the number of distinct slots.
         pending.try_reserve_exact(roots.size_hint().0.min(table.slots.len()))?;
+        if let Some(young) = young {
+            visited.fill(true);
+            for &slot in young {
+                visited[slot as usize] = false;
+            }
+            for (slot, stays) in table.slots.iter().zip(&visited) {
+                if let (Location::Occupied(kind, row), true) = (slot.location, *stays) {
+                    pending.try_reserve(1)?;
+                    pending.push((kind, row as usize));
+                }
+            }
+        }
         let mut enqueue = |pending: &mut Vec<(Kind, usize)>, value: &Value| -> Result<(), Trap> {
             if let Some((kind, key)) = value.reference() {
                 // A host release or restore can leave stale edges. They cannot
@@ -947,7 +1039,7 @@ impl Heap {
         self.touch(before, obj.key);
         self.state.used = used;
         if is_ref {
-            self.write_barrier(obj.key.slot, &value);
+            self.write_barrier(&value);
         }
         Ok(())
     }
@@ -1187,10 +1279,8 @@ impl Heap {
             key,
             branch: branch.into(),
         };
-        // A collection that is on its way asked for the roots before.
-        if let Some(mark) = self.state.gc_marks.get_mut(case.key.slot as usize) {
-            *mark = true;
-        }
+        // Compiled code stores one without telling, and the interpreter tells. Both leave the same state this way.
+        self.write_barrier(&Value::Object(case));
     }
 
     /// Memory for a case that holds `count` values, with what another one held.
@@ -1313,6 +1403,22 @@ impl Heap {
         self.allocate(Kind::List, |s| &mut s.lists, vec![], 0)
     }
 
+    /// Whether so many more values like `each` have room. Whoever makes many at once asks before it does.
+    pub fn has_room_for(&self, count: usize, each: &Value) -> Result<(), Trap> {
+        let bytes = count.checked_mul(size_of::<Value>() + each.extra()).ok_or(Trap::HeapLimit)?;
+        self.adjust(0, bytes).map(drop)
+    }
+
+    /// A map with entries of another one or of an object of this heap, each key once.
+    pub fn map_from(&mut self, entries: Vec<(Text, Value)>) -> Result<Handle<Map>, Trap> {
+        for (_, value) in &entries {
+            self.validate(value)?;
+        }
+        let fields = Fields(entries, None, None, OwnTag::NONE, 0);
+        let extra = fields.bytes();
+        self.allocate(Kind::Map, |s| &mut s.maps, fields, extra)
+    }
+
     pub fn list_from(&mut self, values: Vec<Value>) -> Result<Handle<List>, Trap> {
         for v in &values {
             self.validate(v)?;
@@ -1401,7 +1507,7 @@ impl Heap {
         list.try_reserve(1)?;
         list.push(value.clone());
         self.state.used = used;
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
@@ -1438,7 +1544,7 @@ impl Heap {
             .ok_or(Trap::OutOfBounds)?;
         self.state.used = self.adjust(old.extra(), value.extra())?;
         self.list_at(row, handle)[index] = value.clone();
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
@@ -1470,7 +1576,7 @@ impl Heap {
         self.validate(&value)?;
         self.state.used = self.adjust(self.state.slabs.cells[row].data.extra(), value.extra())?;
         self.state.slabs.cells[row].data = value.clone();
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
@@ -1488,7 +1594,7 @@ impl Heap {
         let extra = |data: &ClosureData| size_of_val(data.captures.as_slice());
         self.state.used = self.adjust(extra(&self.state.slabs.closures[row].data), extra(&data))?;
         for &cell in &data.captures {
-            self.stored_in(handle.key.slot, cell.key.slot);
+            self.write_barrier(&Value::Cell(cell));
         }
         self.state.slabs.closures[row].data = data;
         self.cells_set += 1;
@@ -1639,13 +1745,8 @@ impl Heap {
         self.state.used = 0;
         self.state.last_gc = 0;
         self.state.nursery.clear();
-        self.state.remembered.clear();
-        self.state.remembered_bits.clear();
-        self.state.gc_phase = crate::gc::GcPhase::Idle;
-        self.state.gc_worklist.clear();
+        self.state.collecting = Default::default();
         self.state.cases.clear();
-        self.state.gc_marks.clear();
-        self.state.gc_sweep_cursor = 0;
         self.output.clear();
         self.output_dropped = 0;
         self.alloc_counts_by_line.clear();
@@ -1692,7 +1793,7 @@ impl Heap {
         let used = self.adjust(bytes, 0)?;
         let table = &mut self.state.table;
         let slabs = &mut self.state.slabs;
-        match kind {
+        let slot = match kind {
             Kind::Object => {
                 self.known.forget(slabs.objects[row].slot);
                 #[cfg(feature = "vm")]
@@ -1748,7 +1849,8 @@ impl Heap {
             Kind::Frozen => table.remove(&mut slabs.frozens, row),
             Kind::Buffer => table.remove(&mut slabs.buffers, row),
             Kind::Task => table.remove(&mut slabs.tasks, row),
-        }
+        };
+        self.state.collecting.forget(slot);
         self.state.used = used;
         Ok(())
     }

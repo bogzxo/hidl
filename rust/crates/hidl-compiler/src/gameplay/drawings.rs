@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, ops::Range};
 const NAME: &str = "debug";
 
 /// The functions of the engine that nobody stands in front of, and what a list has, as far as they change something.
-const CHANGING: [&str; 10] = [
+const CHANGING: [&str; 12] = [
     "spawn",
     "destroy",
     "quit",
@@ -22,6 +22,8 @@ const CHANGING: [&str; 10] = [
     "push",
     "pop",
     "remove",
+    "clear",
+    "insert",
 ];
 
 /// Every call such as `debug.line(…)`.

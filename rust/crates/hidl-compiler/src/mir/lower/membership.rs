@@ -17,8 +17,12 @@ impl Body<'_, '_, '_> {
         let item_span = nodes[item].span;
         let item = self.expr(item, None)?;
         let all_span = nodes[all].span;
-        let all = self.expr(all, None)?;
-        let (wanted, from) = (self.builder.ty(item)?, self.builder.ty(all)?);
+        let wanted = self.builder.ty(item)?;
+        // `one.mood in [calm, angry]` means the states of `Mood`, as `==` does.
+        let states = matches!(wanted, Type::Enum(_)) && nodes[inner].kind == N::List;
+        let expected = Element::of(wanted).filter(|_| states).map(Type::List);
+        let all = self.expr(all, expected)?;
+        let from = self.builder.ty(all)?;
         let key = matches!(wanted, Type::Str | Type::Dynamic);
         match from {
             Type::Dynamic | Type::Frozen | Type::Tuple | Type::Product(_) => {}

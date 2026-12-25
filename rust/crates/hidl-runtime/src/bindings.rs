@@ -25,6 +25,11 @@ pub enum Error {
         actual: usize,
     },
     Heap(Trap),
+    /// There is no item at this place of a list.
+    Bounds {
+        index: i64,
+        length: usize,
+    },
     /// A host operation failed and says why, for example a missing file.
     Failed(String),
 }

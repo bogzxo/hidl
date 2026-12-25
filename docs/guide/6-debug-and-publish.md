@@ -110,6 +110,10 @@ Only we see this.
 | `profile.debug` | `true` while you work on it, `false` in what you give away |
 | `config.cheats` | What `options: { cheats: false }` in `project.hor` says |
 
+So that you have the cheats while you play and nobody else gets them, add a line
+to `project.hor`: `run: { options: { cheats: true } }`. The block `run` is for
+playing here and `build` for what you give away.
+
 ## Give it away
 
 In Hex open the scene and press **Publish…**. You choose the systems and get a

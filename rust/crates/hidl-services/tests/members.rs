@@ -39,11 +39,15 @@ const HAS: [&str; 8] = [
 ];
 const LANES: [&str; 3] = ["x", "y", "z"];
 /// What a list has itself, and what the library does with one.
-const LIST: [&str; 17] = [
-    "all", "any", "concat", "filter", "find", "index_of", "join", "length", "map", "pop", "push",
-    "remove", "reverse", "slice", "sort", "sort_by", "sum",
+const LIST: [&str; 22] = [
+    "all", "any", "clear", "concat", "equal", "filter", "find", "index_of", "insert", "join",
+    "length", "map", "max_by", "min_by", "pop", "push", "remove", "reverse", "slice", "sort",
+    "sort_by", "sum",
 ];
-const TEXT: [&str; 14] = [
+const MAP: [&str; 8] = [
+    "clear", "equal", "keys", "length", "remove", "values", "with", "without",
+];
+const TEXT: [&str; 15] = [
     "ends_with",
     "float",
     "index_of",
@@ -52,6 +56,7 @@ const TEXT: [&str; 14] = [
     "lower",
     "pad_end",
     "pad_start",
+    "repeat",
     "replace",
     "slice",
     "split",
@@ -146,6 +151,7 @@ fn values_have_the_members_of_their_type() {
         ("\"abc\".|", &TEXT),
         ("this.health.|", &["fixed"]),
         ("[1, 2].|", &LIST),
+        ("let ages: map<text, int> = {}; ages.|", &MAP),
         ("let n: Named = { title: \"\" }; n.|", &["title"]),
         (
             "quat.|",
