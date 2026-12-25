@@ -271,7 +271,9 @@ pub fn check_world(trees: &[SourceTree], typing: hidl_compiler::TypingMode) -> R
     }
     let failed = |path: &str, e| format!("{path}: {e:?}");
     let added = analysis.add_files(sources.iter().map(|(path, source)| (path.clone(), (*source).to_owned())).collect());
-    if let Some(path) = sources.keys().find(|&path| !added.contains(path)) {
+    if added.len() < sources.len()
+        && let Some(path) = sources.keys().find(|&path| !added.contains(path))
+    {
         return Err(failed(path, hidl_services::analysis::Error::InvalidPath));
     }
     let roots: Vec<_> = names.iter().map(String::as_str).collect();

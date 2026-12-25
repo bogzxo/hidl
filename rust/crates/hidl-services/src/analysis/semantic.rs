@@ -197,12 +197,26 @@ impl Model {
     }
 }
 
+/// What is found by going through all files of a resolution.
+pub(super) struct Checked {
+    shapes: Vec<hidl_compiler::Diagnostic>,
+    /// C001 to C005.
+    isolation: Vec<hidl_compiler::Diagnostic>,
+}
+impl Checked {
+    pub fn of(res: &Resolution<'_>) -> Self {
+        let isolation = if res.errors.is_empty() { hidl_compiler::isolation::check(res) } else { vec![] };
+        Self { shapes: hidl_compiler::shapes::analyze(res).errors, isolation }
+    }
+}
+
 pub(super) fn extract(
     db: &dyn Db,
     file: Source,
     res: &Resolution<'_>,
     paths: &BTreeMap<String, Source>,
     typing_mode: hidl_compiler::TypingMode,
+    checked: &Checked,
 ) -> Model {
     let mut model = Model::default();
     let source = |i: usize| paths[&res.files[i].path];
@@ -329,18 +343,9 @@ pub(super) fn extract(
             model.diagnostics.push(convert_diag(e));
         }
     };
-    let checked = hidl_compiler::shapes::analyze(res);
-    for e in &checked.errors {
-        push_diag(e);
-    }
-    // Live isolation diagnostics (C001-C005) while typing.
-    if res.errors.is_empty() {
-        for e in &hidl_compiler::isolation::check(res) {
-            push_diag(e);
-        }
-    }
+    checked.shapes.iter().chain(&checked.isolation).for_each(&mut push_diag);
     // Live compile_report warnings and performance diagnostics (P-series) for standalone modules.
-    if res.errors.is_empty() && checked.errors.is_empty() && res.project.is_none() {
+    if res.errors.is_empty() && checked.shapes.is_empty() && res.project.is_none() {
         // What stands behind an `@if(…)` that isn't so here is no part of the program. No place moves.
         let target = hidl_compiler::build::Target::default();
         let files = res.files.iter();

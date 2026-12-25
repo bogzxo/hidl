@@ -117,6 +117,12 @@ fn a_function_that_is_given_knows_what_it_gets() {
 /// and none of the scripts is linked with all others for itself then.
 #[test]
 fn all_scripts_at_once_are_told_the_same() {
+    all_at_once(None);
+    // With a worker every script is linked with all others.
+    all_at_once(Some(("game/scripts/Worker.hor", "namespace Game.Work;\nthread func work(n: int): int { return n; }\n")));
+}
+
+fn all_at_once(worker: Option<(&str, &str)>) {
     let files = [
         ("tools/project.hor", "project { name: \"tools\", namespace: Tools, version: 1.0.0 }"),
         ("tools/sounds.hor", "namespace Tools;\npublic func play_sound(path: text) { println(path); }\n"),
@@ -131,28 +137,35 @@ fn all_scripts_at_once_are_told_the_same() {
         ("game/scripts/Talker.hor", "namespace Game.Talk;\nusing Tools;\nbehaviour Talker { on ready { play_sound(\"no.wav\"); } }\n"),
         ("game/scripts/Singer.hor", "namespace Game;\nbehaviour Singer { on ready { play_sound(\"no.wav\"); unknown(); } }\n"),
     ];
+    let files: Vec<_> = files.into_iter().chain(worker).collect();
     let mut analysis = Analysis::new();
     analysis.set_package_roots(&["tools", "game"]).unwrap();
-    for (path, text) in files {
+    for &(path, text) in &files {
         analysis.set_file(path, text).unwrap();
     }
     let told = |analysis: &Analysis| {
-        files.map(|(path, _)| {
+        let told = files.iter().map(|&(path, _)| {
             let findings = analysis.findings_3d(path, true).unwrap();
             (path, format!("{findings:?}"), format!("{:?}", analysis.diagnostics(path).unwrap()))
-        })
+        });
+        told.collect::<Vec<_>>()
     };
     let one_by_one = told(&analysis);
     let (_, findings, diagnostics) = &one_by_one[7];
     assert!(findings.contains("no.wav") && diagnostics.contains("unknown"), "{findings} {diagnostics}");
     assert!([4, 6].iter().all(|&at| one_by_one[at].1 == "[]"), "{one_by_one:?}");
 
-    let scripts = || files.map(|(path, _)| path).into_iter().filter(|path| path.contains("/scripts/") || path.ends_with("sounds.hor"));
+    let scripts = || files.iter().map(|(path, _)| *path).filter(|path| path.contains("/scripts/") || path.ends_with("sounds.hor"));
     let linked = |analysis: &Analysis| scripts().map(|path| analysis.counts(path).resolve).sum::<u64>();
     let before = linked(&analysis);
     assert!(before >= 5);
     analysis.set_all_at_once(true);
-    assert_eq!(told(&analysis), one_by_one);
+    let at_once = told(&analysis);
+    for (at_once, one) in at_once.iter().zip(&one_by_one) {
+        assert_eq!(at_once.1, one.1, "{}", one.0);
+        // A mistake anywhere in what was linked together silences some of the other checks.
+        assert!(worker.is_some() || at_once.2 == one.2, "{}: {} {}", one.0, at_once.2, one.2);
+    }
     assert_eq!(linked(&analysis), before);
 
     // The same on several threads, in the order they were asked for. Enough files for more than one thread.

@@ -1,4 +1,4 @@
-use super::semantic::{Index, Links, Members, Model};
+use super::semantic::{Checked, Index, Links, Members, Model};
 use super::*;
 use hidl_compiler::{
     Module,
@@ -483,7 +483,7 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
             source: file.text(db),
         }];
         let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
-        let mut model = semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose);
+        let mut model = semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose, &Checked::of(&res));
         model.diagnostics = diags;
         return model;
     }
@@ -503,7 +503,7 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
             })
             .collect::<Vec<_>>();
         let res = hidl_compiler::resolve_cached(&modules, |p| map.get(p).map(|&f| parse(db, f)));
-        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose);
+        return semantic::extract(db, file, &res, &map, hidl_compiler::TypingMode::Loose, &Checked::of(&res));
     }
     let config = project(db, *ws);
     if !config.errors.is_empty() {
@@ -529,7 +529,8 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
         let own = paths.iter().find(|&(_, &f)| f == file);
         let own = own.and_then(|(path, _)| linked.position(path));
         own.map_or_else(Model::default, |own| {
-            semantic::extract(db, file, linked.file(own), paths, typing_mode)
+            let res = linked.file(own);
+            semantic::extract(db, file, res, paths, typing_mode, &Checked::of(res))
         })
     })
 }
@@ -550,11 +551,21 @@ fn resolve_all(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Model> {
             return BTreeMap::new();
         };
         let mut models = BTreeMap::new();
+        // With a worker in the game every script gets the whole of it, which is looked through once then.
+        let mut whole = None;
         for (path, &file) in paths {
             let Some(own) = linked.position(path) else { continue };
             let typing = directory(ws.roots(db), file.path(db)).and_then(|dir| config.typing.get(dir));
             let typing = typing.copied().unwrap_or(hidl_compiler::TypingMode::Loose);
-            models.insert(file.path(db).to_owned(), semantic::extract(db, file, linked.file(own), paths, typing));
+            let res = linked.file(own);
+            let only_this;
+            let checked = if res.is_whole() {
+                &*whole.get_or_insert_with(|| Checked::of(res))
+            } else {
+                only_this = Checked::of(res);
+                &only_this
+            };
+            models.insert(file.path(db).to_owned(), semantic::extract(db, file, res, paths, typing, checked));
         }
         models
     })

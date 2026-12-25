@@ -254,6 +254,10 @@ pub const STD_MODULES: &[&str] = &[
 ];
 
 impl Resolution<'_> {
+    /// Whether this is about all files, and not about one and what it can use.
+    pub fn is_whole(&self) -> bool {
+        self.part.is_none()
+    }
     pub fn binding(&self, slot: Slot) -> &Binding {
         &self.frames[slot.frame].slots[slot.index]
     }
