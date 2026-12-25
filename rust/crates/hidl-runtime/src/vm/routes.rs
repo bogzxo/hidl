@@ -446,7 +446,7 @@ mod tests {
         heap.push(a, Value::Int(3)).unwrap();
         assert!(!heap.is_list_watched(a) && told(&mut heap).is_empty());
         heap.watch_list(b).unwrap();
-        for change in 0..5 {
+        for change in 0..7 {
             heap.watch_list(a).unwrap();
             assert!(heap.is_list_watched(a) && told(&mut heap).is_empty());
             match change {
@@ -454,7 +454,9 @@ mod tests {
                 1 => drop(heap.pop(a).unwrap()),
                 2 => heap.list_set(a, 0, Value::Int(9)).unwrap(),
                 3 => drop(heap.remove_at(a, 0).unwrap()),
-                _ => heap.list_slice_mut(a).unwrap()[0] = Value::Int(7),
+                4 => heap.list_slice_mut(a).unwrap()[0] = Value::Int(7),
+                5 => heap.insert(a, 0, Value::Int(8)).unwrap(),
+                _ => heap.clear(&Value::List(a)).unwrap(),
             }
             assert!(!heap.is_list_watched(a), "{change}");
             assert_eq!(told(&mut heap), [a.to_bits().0 as u32], "{change}");

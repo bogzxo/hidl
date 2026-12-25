@@ -28,6 +28,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `random.int(from: int, to: int)` | int | A whole number by chance, from the first up to the second, with both. `random.int(1, 6)` throws a die. |
 | `random.float(from: float, to: float)` | float | A number by chance, from the first up to the second. |
 | `random.pick(items: list)` | dynamic | One item of the list by chance. An empty list is an error. |
+| `random.shuffle(items: list)` | list | A new list with the items in an order by chance. |
 | `random.seed(seed: int)` | unit | Where chance starts. The same number gives the same row of numbers again. |
 | `random.bits(seed: int, index: int)` | int | A number that looks like chance, 64 bits of it. The same `seed` and `index` always give the same one. |
 | `random.unit(seed: int, index: int)` | float | A number from 0 up to 1 that looks like chance. The same `seed` and `index` always give the same one. |
@@ -61,6 +62,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.text.fixed(value: float, decimals: int)` | text | The number as a text with so many decimals. `core.text.fixed(2.5, 2)` is `"2.50"`. |
 | `core.text.split(value: text, separator: text)` | list<text> | The parts of the text between the separators. |
 | `core.text.join(items: list, separator: text)` | text | One text from the texts of a list, with the separator between them. |
+| `core.text.repeat(value: text, times: int)` | text | The text so many times in a row. `core.text.repeat("-", 3)` is `"---"`. |
 
 ## list
 
@@ -68,6 +70,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | --- | --- | --- |
 | `core.list.slice(value: list, start: int, end: int)` | list | The items from `start` up to `end`, the first being 0. `end` isn't in it. |
 | `core.list.concat(left: list, right: list)` | list | A new list with the items of both. |
+| `core.list.equal(left: list, right: list)` | bool | Whether both lists hold the same items in the same order, also in lists and maps inside of them. `==` only says whether they are one and the same list. |
 | `core.list.reverse(value: list)` | list | A new list with the items from the last to the first. |
 | `core.list.index_of(value: list, item: dynamic)` | int | The place of an item in the list, or -1 if it is not in there. |
 | `core.list.sort(value: list)` | list | A new list with the smallest first. It holds numbers alone or texts alone. |
@@ -81,6 +84,7 @@ declares that name itself. `needs` is what a project or a host has to allow.
 | `core.map.values(value: map)` | list | The values of the map as a list. |
 | `core.map.with(value: map, key: text, item: dynamic)` | map | A copy of the map in which the key has this value. |
 | `core.map.without(value: map, key: text)` | map | A copy of the map that doesn't have the key. |
+| `core.map.equal(left: map, right: map)` | bool | Whether both maps have the same keys with the same values, in any order. `==` only says whether they are one and the same map. |
 
 ## text
 

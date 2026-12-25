@@ -73,12 +73,15 @@ impl Body<'_, '_, '_> {
                 None => return Ok(()),
             },
             Type::Enum(_) => vec![],
+            Type::Map(..) if ["length", "remove", "clear"].contains(&name) => return Ok(()),
             Type::Map(..) => {
                 let map = self.file.ast.nodes[n.children[0]].span;
                 let map = map.text(self.file.source).unwrap_or("map");
-                let message = format!(
-                    "A map has no members. {map}[\"{name}\"] reads what stands at a key, and core.map.keys({map}).length counts them."
-                );
+                let own = crate::names::habit(name).filter(|own| ["length", "remove", "clear"].contains(own));
+                let message = match own {
+                    Some(own) => format!("A map has no member '{name}'. It is called '{own}'."),
+                    None => format!("A map has length, remove and clear. {map}[\"{name}\"] reads what stands at a key."),
+                };
                 return self.refuse(at, message);
             }
             _ => return Ok(()),

@@ -94,7 +94,9 @@ up
 - **Equal** are numbers of the same size, whatever their type, and texts with the
   same characters. Tuples, vectors, structs and cases are equal if what they
   hold is. Lists, maps, objects and functions are equal only to themselves. Types
-  that can't be equal, such as `1 == "1"`, are T010.
+  that can't be equal, such as `1 == "1"`, are T010, and so is `==` with a list or
+  map that is written out, as in `items == [1, 2]`, since that one is new.
+  `core.list.equal(a, b)` and `core.map.equal(a, b)` compare what two of them hold.
 - **Texts** can be put together with `+`, but only with texts. `$"{value}"` makes
   a text of anything. Length, places and pieces of a text are counted in
   characters, and `<` compares character by character.
@@ -102,6 +104,26 @@ up
   with those at 1 and 2, `[..2]` begins at the beginning and `[2..]` ends at the
   end. A place that isn't there is V003. A map gives `null` for a key it doesn't
   have. A field that isn't there is V004.
+- **A list has** `length`, `push(item)`, `pop()`, `insert(index, item)`,
+  `remove(index)` and `clear()`, which change it for all who have it, and
+  `map`, `filter`, `find`, `any`, `all`, `sort_by`, `min_by` and `max_by`, which
+  take a function. `find`, `min_by` and `max_by` give `null` if there is no item.
+  **A map has** `length`, `remove(key)`, which gives what stood there or `null`,
+  and `clear()`. Filling a list or map again after `clear()` costs less than
+  making a new one. Of a map whose type isn't known, `data.length` is what stands at
+  the key `length`, if there is such a key.
+- **There is one way to ask the rest.** `x in list` says whether it is in there,
+  `list[0]` and `list[^1]` are the first and the last, `list[1..3]` is a part,
+  `list.length == 0` says that it is empty, `list.filter(…).length` counts some of
+  them, and a `for` does something with each or adds them up. So there is no
+  `contains`, `first`, `last`, `slice`, `is_empty`, `count`, `each` or `reduce`, and
+  none of them is to be added.
+- **`sort_by`, `min_by` and `max_by`** go by numbers alone or by texts alone. Of
+  items with the same value the first one stays first, and `min_by` and `max_by`
+  give the first. A value that is no number, as `0.0 / 0.0` gives, is V007.
+- **What is too large stops the script** where it would be made, before its memory
+  is taken: V006 for a list or map that the scripts' memory has no room for, and
+  V007 for a text of the library that would get too long.
 - **`x in all`** says whether a list has something equal to `x`, whether `x` is a
   key of a map or a field of a plain object, or whether it is a part of a text.
   What a map holds under its keys doesn't count. `x in 1..4` holds
@@ -138,7 +160,8 @@ func main() {
     println(list);
 
     println(Item { name: "a" } == Item { name: "a" });
-    println([1] == [1]);
+    let same = list;
+    println(same == list && core.list.equal(list, [1, 2, 3, 4, 10, 20]));
     println(2 in list && !(2 in 0..2) && "Ann" in "Anna");
 
     let nobody: Item? = null;
@@ -152,7 +175,7 @@ func main() {
 4
 [1, 2, 3, 4, 10, 20]
 true
-false
+true
 true
 nobody
 2

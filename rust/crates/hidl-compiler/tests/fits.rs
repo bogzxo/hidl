@@ -348,6 +348,51 @@ fn how_many_values_a_call_gives() {
             "`push` takes one value, and here it gets 0.",
         ),
         (
+            "let s: list<int> = []; s.clear(1);",
+            "1",
+            "`clear` takes no value, and here it gets 1.",
+        ),
+        (
+            "let s: map<text, int> = {}; s.clear(1);",
+            "1",
+            "`clear` takes no value, and here it gets 1.",
+        ),
+        (
+            "let s: list<int> = []; s.insert(0);",
+            "s.insert(0)",
+            "`insert` takes 2 values, and here it gets 1.",
+        ),
+        (
+            "let s: list<int> = []; s.insert(0, \"a\");",
+            "\"a\"",
+            "Expected int, found text.",
+        ),
+        (
+            "let s: map<text, int> = {}; s.remove(1);",
+            "1",
+            "Expected text, found int.",
+        ),
+        (
+            "let s: map<text, int> = {}; let n: int = s.remove(\"a\");",
+            "s.remove(\"a\")",
+            "Expected int, found int?.",
+        ),
+        (
+            "let s: list<int> = []; let same = s == [1, 2];",
+            "[1, 2]",
+            "A list is only equal to itself, and this one is new, so `==` is always false. Write `core.list.equal(s, [1, 2])`.",
+        ),
+        (
+            "let s: map<text, int> = {}; let same = s != { \"a\": 1 };",
+            "{ \"a\": 1 }",
+            "so `!=` is always true. Write `!core.map.equal(s, { \"a\": 1 })`.",
+        ),
+        (
+            "let s: list<int> = []; let some = s != [];",
+            "[]",
+            "Write `s.length > 0`.",
+        ),
+        (
             "let s: list<int> = []; s.remove();",
             "s.remove()",
             "`remove` takes one value, and here it gets 0.",
