@@ -1545,9 +1545,6 @@ impl Body<'_, '_, '_> {
             Ok(value)
         }
     }
-    /// The operand of `await`. A frame count or duration is waited for, as if
-    /// it was written `wait(…)`. What a call or a host value gives back is that
-    /// expression's result, which `await` passes on, also when it is a duration.
     /// The task that `word` needs. A function that waits gives no task, its caller waits with it.
     fn task(&mut self, id: NodeId, word: &str) -> Result<Value> {
         let value = self.contextual(id, Some(Type::Dynamic))?;
@@ -1563,6 +1560,9 @@ impl Body<'_, '_, '_> {
         let message = format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not.");
         self.refuse(span, message)
     }
+    /// The operand of `await`. A frame count or duration is waited for, as if
+    /// it was written `wait(…)`. What a call or a host value gives back is that
+    /// expression's result, which `await` passes on, also when it is a duration.
     fn awaitable(&mut self, id: NodeId, limited: bool) -> Result<Value> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
@@ -1571,6 +1571,11 @@ impl Body<'_, '_, '_> {
             self.is_task(value, id, "within")?;
         }
         let ty = self.builder.ty(value)?;
+        // A function that waits has done so in the call, and one that gives nothing is waited for like any other.
+        if ty == Type::Unit {
+            let nothing = self.emit(Op::Null, &[], Type::Null, span)?;
+            return self.coerce(nothing, Type::Dynamic, span);
+        }
         let value = self.coerce(value, Type::Dynamic, span)?;
         let mut inner = id;
         while ast.nodes[inner].kind == N::Group {
