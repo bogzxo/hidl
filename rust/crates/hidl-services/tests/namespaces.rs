@@ -112,3 +112,46 @@ fn a_function_that_is_given_knows_what_it_gets() {
     assert_eq!(labels(&script("once(at => at.|);")), ["column", "line"]);
     assert!(labels(&script("each((at, name) => { name.| });")).contains(&"length".to_owned()));
 }
+
+/// A check of a whole project asks about every script. It gets the same answers when all of them are found out together,
+/// and none of the scripts is linked with all others for itself then.
+#[test]
+fn all_scripts_at_once_are_told_the_same() {
+    let files = [
+        ("tools/project.hor", "project { name: \"tools\", namespace: Tools, version: 1.0.0 }"),
+        ("tools/sounds.hor", "namespace Tools;\npublic func play_sound(path: text) { println(path); }\n"),
+        (
+            "game/project.hor",
+            "project { name: \"game\", namespace: Game, version: 1.0.0, typing: strict, dependencies: { tools: 1.0.0 } }",
+        ),
+        ("game/scenes/Main.scene.hor", "scene 2d\nentity Hero { Walker walker {}, Talker talker {}, Singer singer {} }\n"),
+        // Its own function, the one of another package, and the one of the engine, which looks for the file.
+        ("game/scripts/Walker.hor", "namespace Game;\nusing Game.Steps;\nbehaviour Walker { on ready { play_sound(\"no.wav\"); } }\n"),
+        ("game/scripts/Steps.hor", "namespace Game.Steps;\ninternal func play_sound(path: text) { println(path); }\n"),
+        ("game/scripts/Talker.hor", "namespace Game.Talk;\nusing Tools;\nbehaviour Talker { on ready { play_sound(\"no.wav\"); } }\n"),
+        ("game/scripts/Singer.hor", "namespace Game;\nbehaviour Singer { on ready { play_sound(\"no.wav\"); unknown(); } }\n"),
+    ];
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&["tools", "game"]).unwrap();
+    for (path, text) in files {
+        analysis.set_file(path, text).unwrap();
+    }
+    let told = |analysis: &Analysis| {
+        files.map(|(path, _)| {
+            let findings = analysis.findings_3d(path, true).unwrap();
+            (path, format!("{findings:?}"), format!("{:?}", analysis.diagnostics(path).unwrap()))
+        })
+    };
+    let one_by_one = told(&analysis);
+    let (_, findings, diagnostics) = &one_by_one[7];
+    assert!(findings.contains("no.wav") && diagnostics.contains("unknown"), "{findings} {diagnostics}");
+    assert!([4, 6].iter().all(|&at| one_by_one[at].1 == "[]"), "{one_by_one:?}");
+
+    let scripts = || files.map(|(path, _)| path).into_iter().filter(|path| path.contains("/scripts/") || path.ends_with("sounds.hor"));
+    let linked = |analysis: &Analysis| scripts().map(|path| analysis.counts(path).resolve).sum::<u64>();
+    let before = linked(&analysis);
+    assert!(before >= 5);
+    analysis.set_all_at_once(true);
+    assert_eq!(told(&analysis), one_by_one);
+    assert_eq!(linked(&analysis), before);
+}

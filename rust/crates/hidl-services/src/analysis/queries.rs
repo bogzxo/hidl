@@ -44,6 +44,8 @@ pub(super) struct Workspace {
     pub roots: BTreeSet<String>,
     #[returns(ref)]
     pub assets: BTreeSet<String>,
+    /// Somebody asks for all scripts, one after the other.
+    pub all_at_once: bool,
 }
 #[salsa::input]
 pub(super) struct Source {
@@ -532,6 +534,44 @@ pub(super) fn resolve(db: &dyn Db, file: Source) -> Model {
     })
 }
 
+/// What [`resolve`] says about each script of the packages, by its path. They are linked once for all of them, where
+/// asking for each of them links it anew with all it can use.
+#[salsa::tracked(returns(ref))]
+fn resolve_all(db: &dyn Db, ws: Workspace) -> BTreeMap<String, Model> {
+    let config = project(db, ws);
+    if !config.errors.is_empty() {
+        return BTreeMap::new();
+    }
+    let files = ws.files(db).values().copied();
+    let scripts: Vec<Source> = files.filter(|&f| is_script_of_package(db, ws, f)).collect();
+    with_packages(db, ws, &scripts, |packages, paths, effects| {
+        let parsed = |p: &str| paths.get(p).map(|&f| parse(db, f));
+        let Ok(mut linked) = packages::Linked::for_editor(packages, parsed, effects) else {
+            return BTreeMap::new();
+        };
+        let mut models = BTreeMap::new();
+        for (path, &file) in paths {
+            let Some(own) = linked.position(path) else { continue };
+            let typing = directory(ws.roots(db), file.path(db)).and_then(|dir| config.typing.get(dir));
+            let typing = typing.copied().unwrap_or(hidl_compiler::TypingMode::Loose);
+            models.insert(file.path(db).to_owned(), semantic::extract(db, file, linked.file(own), paths, typing));
+        }
+        models
+    })
+}
+
+/// [`resolve`], from [`resolve_all`] while somebody asks for all scripts.
+pub(super) fn model(db: &dyn Db, file: Source) -> &Model {
+    let ws = *file.workspace(db);
+    if *ws.all_at_once(db)
+        && is_script_of_package(db, ws, file)
+        && let Some(model) = resolve_all(db, ws).get(file.path(db))
+    {
+        return model;
+    }
+    resolve(db, file)
+}
+
 /// The packages these scripts are in, the file each path in them belongs to, and what the host of
 /// the game adds.
 fn with_packages<R>(
@@ -640,17 +680,17 @@ pub(super) fn links(db: &dyn Db, file: Source) -> Links {
 #[salsa::tracked(returns(ref))]
 pub(super) fn shapes(db: &dyn Db, file: Source) -> Members {
     db.record(file.path(db), |c| &mut c.shapes);
-    semantic::shapes(db, file, resolve(db, file))
+    semantic::shapes(db, file, model(db, file))
 }
 #[salsa::tracked(returns(ref))]
 pub(super) fn types(db: &dyn Db, file: Source) -> Index {
     db.record(file.path(db), |c| &mut c.types);
-    semantic::infer(db, file, resolve(db, file), shapes(db, file))
+    semantic::infer(db, file, model(db, file), shapes(db, file))
 }
 #[salsa::tracked(returns(ref))]
 pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
     db.record(file.path(db), |c| &mut c.diagnostics);
-    let mut result = resolve(db, file).diagnostics.clone();
+    let mut result = model(db, file).diagnostics.clone();
     let strict = project(db, *file.workspace(db)).typing.get(package_root(db, *file.workspace(db), file.path(db)))
         == Some(&hidl_compiler::TypingMode::Strict);
     result.extend(world::findings(db, file, strict).iter().map(|finding| Diagnostic {

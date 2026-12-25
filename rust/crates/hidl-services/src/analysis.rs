@@ -146,7 +146,7 @@ pub struct Analysis {
 impl Default for Analysis {
     fn default() -> Self {
         let db = Database::default();
-        let workspace = Workspace::new(&db, BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
+        let workspace = Workspace::new(&db, BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), false);
         Self {
             db,
             workspace,
@@ -296,6 +296,13 @@ impl Analysis {
             self.workspace.set_roots(&mut self.db).to(dirs);
         }
         Ok(())
+    }
+    /// For somebody who asks about every script, as a check of a whole project does: what is found out for one of them
+    /// is found out for all at once then. An editor, which asks about the one script that changes, waits longer with it.
+    pub fn set_all_at_once(&mut self, all_at_once: bool) {
+        if *self.workspace.all_at_once(&self.db) != all_at_once {
+            self.workspace.set_all_at_once(&mut self.db).to(all_at_once);
+        }
     }
     pub fn counts(&self, path: &str) -> QueryCounts {
         self.db.counts(path)

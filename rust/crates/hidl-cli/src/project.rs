@@ -273,21 +273,27 @@ pub fn check_world(
         return Err(unreadable.join("\n"));
     }
     let failed = |path: &str, e| format!("{path}: {e:?}");
-    for (path, source) in &sources {
-        analysis.set_file(path, *source).map_err(|e| failed(path, e))?;
+    let added = analysis.add_files(sources.iter().map(|(path, source)| (path.clone(), (*source).to_owned())).collect());
+    if let Some(path) = sources.keys().find(|&path| !added.contains(path)) {
+        return Err(failed(path, hidl_services::analysis::Error::InvalidPath));
     }
     let roots: Vec<_> = names.iter().map(String::as_str).collect();
     analysis.set_package_roots(&roots).map_err(|e| failed("project.hor", e))?;
-    // Printing needs a resolution of the files that are printed, and the documents are in no other.
-    let modules: Vec<_> = sources.iter().map(|(path, source)| Module { path, source }).collect();
-    let printed = resolve(&modules);
+    analysis.set_all_at_once(true);
     let mut found = vec![];
-    for (index, file) in printed.files.iter().enumerate() {
-        let strict = typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(file.source);
-        let findings = analysis.findings_3d(&file.path, strict).map_err(|e| failed(&file.path, e))?;
-        found.extend(findings.into_iter().map(|finding| finding.diagnostic(index)));
+    for (path, source) in &sources {
+        let strict = typing == hidl_compiler::TypingMode::Strict && !hidl_compiler::types::has_loose_header(source);
+        let findings = analysis.findings_3d(path, strict).map_err(|e| failed(path, e))?;
+        found.extend(findings.into_iter().map(|finding| (path, finding)));
     }
-    let stops = emit_diagnostics(&printed, &found, flags, true)?;
+    let stops = !found.is_empty() && {
+        // Printing needs a resolution of the files that are printed, and the documents are in no other.
+        let modules: Vec<_> = sources.iter().map(|(path, source)| Module { path, source }).collect();
+        let printed = resolve(&modules);
+        let number = |path: &String| printed.files.iter().position(|file| file.path == *path);
+        let found = found.into_iter().filter_map(|(path, finding)| Some(finding.diagnostic(number(path)?)));
+        emit_diagnostics(&printed, &found.collect::<Vec<_>>(), flags, true)?
+    };
     match damaged.is_empty() {
         true => Ok(stops),
         false => Err(damaged.join("\n")),
