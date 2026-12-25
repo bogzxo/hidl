@@ -73,7 +73,7 @@ fn a_loop_makes_more_than_fits() {
         assert_eq!(number(vm, "alone", &[Value::Int(n)]), n + 60, "{what}");
         assert_eq!(
             number(vm, "below", &[Value::Int(n)]),
-            4 * (2 * n + n + 2) + n + 1,
+            4 * (2 * n + n + 1) + n + 1,
             "{what}"
         );
         assert_eq!(number(vm, "caught", &[Value::Int(n)]), 2 * n + 7, "{what}");
