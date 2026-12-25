@@ -318,3 +318,25 @@ fn an_option_for_a_game_is_told_as_the_project_writes_it() {
         assert!(said.contains(written), "{said}");
     }
 }
+/// Only the program that is built from it is called after a project.
+#[test]
+fn a_project_without_a_name_is_checked_and_started() {
+    let folder = std::env::temp_dir().join(format!("hidl-unnamed-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ask = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let done = command.args(args).arg(&folder).env("PATH", "").output().unwrap();
+        (done.status.code(), String::from_utf8(done.stdout).unwrap() + &String::from_utf8(done.stderr).unwrap())
+    };
+    fs::write(folder.join("project.hor"), "project { entry: Tool.main }\n").unwrap();
+    fs::write(folder.join("a.hor"), "namespace Tool;\nfunc main() {\n    println(\"here\");\n}\n").unwrap();
+    let (checked, ran, built) = (ask(&["check"]), ask(&["run"]), ask(&["build"]));
+    // The player starts a game, and there is none in an empty folder.
+    fs::write(folder.join("project.hor"), "project { entry_scene: \"Main\" }\n").unwrap();
+    let game = ask(&["run"]);
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(checked.0, Some(0), "{}", checked.1);
+    assert_eq!(ran, (Some(0), "here\n".to_owned()));
+    assert!(built.0 == Some(1) && built.1.contains("which has none"), "{}", built.1);
+    assert!(!game.1.contains("R001"), "{}", game.1);
+}

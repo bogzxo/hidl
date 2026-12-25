@@ -351,9 +351,9 @@ fn bundled_packages(p: &hidl_compiler::packages::Project) -> Vec<bundle::Bundled
             bundle::BundledPackage {
                 manifest_path: m.path.clone(),
                 manifest: format!(
-                    "project {{ name: \"{}\", namespace: {}, version: {}, dependencies: {{ {} }} }}",
+                    "project {{ name: \"{}\",{} version: {}, dependencies: {{ {} }} }}",
                     m.name,
-                    m.namespace,
+                    if m.namespace.is_empty() { String::new() } else { format!(" namespace: {},", m.namespace) },
                     number(m.version),
                     dependencies.join(", ")
                 ),
@@ -783,6 +783,16 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         println!("{}", terminal::help(mode));
         return Ok(0);
     }
+    // The player reads and checks the game itself, so it starts one the same way here and in the debugger.
+    if mode == "run"
+        && (paths[0].is_dir() || paths[0].file_name().is_some_and(|name| name == "project.hor"))
+        && let Some((name, folder)) = debug::game(&paths[0])
+    {
+        if flags.build_plugins {
+            plugin::ensure_built(&folder)?;
+        }
+        return play(&name, &folder, &told_to_player(&flags, inputs)?);
+    }
     flags.settle(&paths[0]);
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
@@ -805,15 +815,10 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             );
             return Ok(0);
         }
-        let game = game(res, root);
-        if let Some(name) = game.filter(|_| mode == "build" && !flags.emit_mir && flags.emit_hni.is_none()) {
+        if let Some(name) = game(res, root).filter(|_| mode == "build" && !flags.emit_mir && flags.emit_hni.is_none()) {
             return Err(format!(
                 "{name} is a game with scenes. Publish… in Hex makes a folder of it, with the player and its files"
             ));
-        }
-        if let Some(name) = game.filter(|_| mode == "run") {
-            let folder = folder_of(Path::new(root));
-            return play(name, folder, &told_to_player(&flags, inputs)?);
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
@@ -978,7 +983,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                     .project
                     .as_ref()
                     .and_then(|p| p.manifests.values().find(|m| m.path == root))
-                    .map(|m| m.name.clone())
+                    .map(|m| match flags.output.is_none() && m.missing("name").is_some() {
+                        true => Err(UNNAMED_PROGRAM),
+                        false => Ok(m.name.clone()),
+                    })
+                    .transpose()?
                     .unwrap_or_else(|| {
                         Path::new(root)
                             .file_stem()
@@ -1232,10 +1241,8 @@ fn with_sources<T>(
         }
     }
     let names = trees.iter().map(|tree| {
-        let name = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest.name;
-        // Without one it isn't linked, and that is said there.
-        (!name.is_empty()).then_some(())?;
-        Some((format!("{name}/"), folder_of(Path::new(&tree.manifest.path)).to_owned()))
+        let manifest = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest;
+        Some((format!("{}/", manifest.called()), folder_of(Path::new(&tree.manifest.path)).to_owned()))
     });
     terminal::set_places(names.flatten().collect());
     let lock = if only_resolve {
@@ -1269,6 +1276,8 @@ fn switch(arg: &std::ffi::OsStr, name: &str) -> Result<Option<bool>, String> {
 }
 /// What the player gets to know of the command line, behind `args`. It reads `project.hor` itself.
 fn told_to_player(flags: &project::Flags, mut args: Vec<String>) -> Result<Vec<String>, String> {
+const UNNAMED_PROGRAM: &str =
+    "The program gets the name of the project, which has none. Write `name: \"Shop\",` in project.hor, or build it with `-o NAME`";
     if let Some(define) = flags.defines.first() {
         let (name, value) = define.split_once('=').unwrap_or((define, "true"));
         // A text has quotes there.

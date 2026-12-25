@@ -226,6 +226,8 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
         errors: vec![],
     };
     let files = workspace.files(db);
+    let mut read = vec![];
+    let mut has_unnamed = false;
     for dir in workspace.roots(db) {
         let path = if dir.is_empty() {
             "project.hor".to_owned()
@@ -239,17 +241,14 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                 source: file.text(db),
             };
             match packages::parse_manifest(module) {
-                Ok(m) if !m.missing().is_empty() => {
-                    config.errors.extend(m.missing().into_iter().map(|e| manifest_error(db, files, e)));
+                // Linking takes one without a name.
+                Ok(m) if m.name.is_empty() && std::mem::replace(&mut has_unnamed, true) => {
+                    config.errors.extend(m.missing("name").map(|e| manifest_error(db, files, e)));
                 }
                 Ok(m) => {
-                    config.dependencies.insert(dir.clone(), m.dependencies.into_keys().collect());
-                    config.identities.insert(dir.clone(), (m.name, m.namespace));
-                    let mode = hidl_compiler::build::Recipe::read(module)
-                        .ok()
-                        .and_then(|r| hidl_compiler::TypingMode::parse(&r.typing))
-                        .unwrap_or_default();
-                    config.typing.insert(dir.clone(), mode);
+                    config.dependencies.insert(dir.clone(), m.dependencies.keys().cloned().collect());
+                    config.identities.insert(dir.clone(), (m.called().to_owned(), m.namespace.clone()));
+                    read.push((dir, m));
                 }
                 Err(e) if e.code == packages::UNKNOWN_FIELD => {
                     let unknown = packages::unknown_fields(module).into_iter();
@@ -275,6 +274,13 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                 hot: false,
             });
         }
+    }
+    // One that others use is checked as they are.
+    let started = packages::typing_of(read.iter().map(|(_, m)| m));
+    for (dir, m) in &read {
+        let is_used = read.iter().any(|(_, other)| other.dependencies.contains_key(&m.name));
+        let mode = if is_used { started } else { m.typing.unwrap_or_default() };
+        config.typing.insert((*dir).clone(), mode);
     }
     config
 }
@@ -376,7 +382,10 @@ fn spaces(db: &dyn Db, ws: Workspace) -> Spaces {
         if config.manifests.get(dir) == Some(&file) || files::is_document(path) {
             continue;
         }
-        let space = items(db, file).namespace.as_ref().unwrap_or(root);
+        // Without a namespace a script is on its own.
+        let Some(space) = items(db, file).namespace.as_ref().or(Some(root).filter(|root| !root.is_empty())) else {
+            continue;
+        };
         out.files.entry(space.clone()).or_default().push(file);
         out.of.insert(path.clone(), space.clone());
     }

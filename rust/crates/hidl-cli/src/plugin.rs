@@ -300,7 +300,8 @@ fn manifest(root: &Path) -> Result<Option<Manifest>, String> {
     let source = fs::read_to_string(&path).map_err(at(&path))?;
     let said = |e: ManifestError| format!("{}: {} {}", path.display(), e.code, e.message);
     let manifest = parse_manifest(Module { path: "project.hor", source: &source }).map_err(said)?;
-    match manifest.missing().into_iter().next() {
+    // The functions of a plugin are in it.
+    match manifest.missing("namespace") {
         Some(missing) => Err(said(missing)),
         None => Ok(Some(manifest)),
     }

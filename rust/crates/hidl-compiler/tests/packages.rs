@@ -132,7 +132,7 @@ fn static_manifest() {
         ("arena", "Arena", [0, 4, 0])
     );
     assert_eq!(m.dependencies["hidl_std"], [1, 0, 0]);
-    assert_eq!(m.missing(), []);
+    assert!(["name", "namespace", "version"].iter().all(|what| m.missing(what).is_none()));
     for source in [
         r#"project {name: "bad", name: "ok", namespace: Bad, version: 1.0.0}"#,
         r#"project {name: get(), namespace: Bad, version: 1.0.0}"#,
@@ -145,25 +145,37 @@ fn static_manifest() {
         );
     }
 }
-/// A game that is only played needs neither. What is linked needs all three, and hears of them at once.
+/// A game that is checked and played needs neither. Whoever can't do without one of them asks for it.
 #[test]
 fn a_project_need_not_say_what_it_is_called() {
     let read = |source: &str| parse_manifest(file("project.hor", source));
     let m = read("project { typing: strict }").unwrap();
     assert_eq!((&*m.name, &*m.namespace, m.version, m.typing), ("", "", [0, 0, 0], Some(TypingMode::Strict)));
-    let said: Vec<_> = m.missing().into_iter().map(|e| (e.start, e.end, e.message)).collect();
-    assert_eq!(said.len(), 3);
-    for ((start, end, message), what) in said.iter().zip(["name", "namespace", "version"]) {
-        assert_eq!((*start, *end), (0, 7));
-        assert!(message.starts_with(&format!("The project has no {what}. Write `{what}: ")), "{message}");
+    for what in ["name", "namespace", "version"] {
+        let said = m.missing(what).unwrap();
+        assert_eq!((said.start, said.end), (0, 7));
+        assert!(said.message.starts_with(&format!("The project has no {what}. Write `{what}: ")), "{}", said.message);
     }
     let half = read("project { name: \"Shop\", version: 0.0.0 }").unwrap();
-    assert_eq!(half.missing().len(), 1);
+    assert_eq!(["name", "namespace", "version"].map(|what| half.missing(what).is_some()), [false, true, false]);
     for wrong in ["project { name: 3 }", "project { namespace: \"Shop\" }", "project { version: 1.0 }"] {
         assert!(read(wrong).is_err(), "{wrong}");
     }
-    let errors = resolve_packages(&[package("a", "project { }", &[])]).err().expect("it has no name");
-    assert_eq!(errors.len(), 3, "{errors:?}");
+    // Its scripts see those of a project it uses, and each other where they say a namespace.
+    let game = "project { dependencies: { lib: 1.2.3 } }";
+    let files = [
+        file("main.hor", "namespace Game;\nusing Core;\nfunc main(): int => answer() + more();"),
+        file("more.hor", "namespace Game;\nfunc more(): int => 1;"),
+        file("alone.hor", "func own(): int => 2;"),
+    ];
+    let library = [file("lib.hor", "namespace Core;\npublic func answer(): int => 41;")];
+    let packages = [package("a/project.hor", game, &files), package("b/project.hor", LIB, &library)];
+    let res = resolve_packages(&packages).unwrap();
+    assert!(res.errors.is_empty(), "{:?}", res.errors);
+    assert!(compile_resolved(&res, Profile::Debug).is_ok());
+    // Only one can go without, or nobody could tell them apart.
+    let errors = resolve_packages(&[package("a", "project { }", &[]), package("b", "project { }", &[])]).err().unwrap();
+    assert!(errors.len() == 1 && errors[0].path == "b" && errors[0].message.contains("has no name"), "{errors:?}");
 }
 #[test]
 fn package_graph() {

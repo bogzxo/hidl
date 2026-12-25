@@ -11,7 +11,7 @@ mod settings;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
-pub use manifest::{LintLevel, Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, unknown_fields};
+pub use manifest::{LintLevel, Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, typing_of, unknown_fields};
 pub use settings::{Block, Code, Purpose, Settings, blocks};
 pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};
@@ -476,7 +476,7 @@ impl<'a> Linked<'a> {
                 Some(_) => ("", None),
                 None => {
                     let package = f.path.split_once('/').unwrap().0;
-                    (package, Some(&project.manifests[package].namespace))
+                    (package, Some(&project.manifests[package].namespace).filter(|root| !root.is_empty()))
                 }
             };
             let mut ns = None;
@@ -501,7 +501,7 @@ impl<'a> Linked<'a> {
                             ns = Some(path);
                         }
                     }
-                    N::Import if root.is_some() => out
+                    N::Import if scripts.is_none() => out
                         .errors
                         .push(site.error("R001", "File imports require a standalone script")),
                     _ => {}
@@ -509,8 +509,8 @@ impl<'a> Linked<'a> {
             }
             // No package and no namespace can have this name.
             let alone = || format!("\0{file}");
-            let package = match (root, &ns) {
-                (None, None) => alone(),
+            let package = match (&scripts, &ns) {
+                (Some(_), None) => alone(),
                 _ => package.to_owned(),
             };
             let ns = ns.unwrap_or_else(|| root.cloned().unwrap_or_else(alone));

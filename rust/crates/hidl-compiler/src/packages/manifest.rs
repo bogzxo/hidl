@@ -25,7 +25,7 @@ impl LintLevel {
 pub struct Manifest {
     pub path: String,
     /// Empty if the project doesn't say, and so is the namespace. A version that isn't there is 0.0.0. See
-    /// [`Self::missing`].
+    /// [`Self::called`] and [`Self::missing`].
     pub name: String,
     pub namespace: String,
     pub version: [u32; 3],
@@ -297,17 +297,32 @@ impl Manifest {
         }
     }
 
-    /// What it doesn't say although a program that is checked, linked or given away needs it. A game that is only
-    /// played doesn't.
-    pub fn missing(&self) -> Vec<ManifestError> {
+    /// Its name, or the one that stands for it where every project has one, as in the paths of its scripts.
+    pub fn called(&self) -> &str {
+        if self.name.is_empty() { UNNAMED } else { &self.name }
+    }
+
+    /// Says so if the project has no `field`, for whoever can't do without its `name`, its `namespace` or its `version`.
+    /// One that is only checked and started needs none of them.
+    pub fn missing(&self, field: &str) -> Option<ManifestError> {
         let needed = [
             ("name", "The project has no name. Write `name: \"Shop\",`"),
             ("namespace", "The project has no namespace. Write `namespace: Shop,`, the word its files begin with"),
             ("version", "The project has no version. Write `version: 0.1.0,`"),
         ];
-        let missing = needed.into_iter().filter(|(key, _)| !self.sites.contains_key(*key));
-        missing.map(|(_, says)| error(&self.path, self.word, "R001", says)).collect()
+        let (_, says) = needed.into_iter().find(|(key, _)| *key == field && !self.sites.contains_key(field))?;
+        Some(error(&self.path, self.word, "R001", says))
     }
+}
+
+const UNNAMED: &str = "project";
+
+/// How much scripts say about their types if they are linked together, which is what the project says that none of the
+/// others uses. A dependency has no say in it.
+pub fn typing_of<'a>(manifests: impl Iterator<Item = &'a Manifest> + Clone) -> TypingMode {
+    let used: BTreeSet<_> = manifests.clone().flat_map(|manifest| manifest.dependencies.keys()).collect();
+    let mut started = manifests.filter(|manifest| manifest.name != LIBRARY.name && !used.contains(&manifest.name));
+    started.find_map(|manifest| manifest.typing).unwrap_or_default()
 }
 
 /// Read static metadata. Build functions never run during resolution. Only what is there can be wrong, and
@@ -541,16 +556,17 @@ pub(super) fn collect<'a>(
     for input in inputs {
         match parse_manifest(input.manifest) {
             Err(e) => errors.push(e),
-            Ok(m) => {
-                let missing = m.missing();
-                if !missing.is_empty() {
-                    errors.extend(missing);
+            Ok(mut m) => {
+                // Only one can do without a name, since nobody can use it.
+                if m.name.is_empty() && manifests.values().any(|other: &Manifest| other.missing("name").is_some()) {
+                    errors.extend(m.missing("name"));
                     continue;
                 }
+                m.name = m.called().to_owned();
                 if manifests.contains_key(&m.name) {
                     errors.push(error(
                         &m.path,
-                        m.sites["name"],
+                        m.sites.get("name").copied().unwrap_or(m.word),
                         "R003",
                         format!("Duplicate package '{}'", m.name),
                     ));
@@ -560,7 +576,9 @@ pub(super) fn collect<'a>(
                     let path = graph::canonical("", module.path).map(|s| format!("{}/{s}", m.name));
                     modules.push((path, module.path, module.source));
                 }
-                roots.insert(m.namespace.clone(), m.name.clone());
+                if !m.namespace.is_empty() {
+                    roots.insert(m.namespace.clone(), m.name.clone());
+                }
                 manifests.insert(m.name.clone(), m);
             }
         }
