@@ -219,6 +219,9 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
         )
         .unwrap();
     }
+    for sentence in &m.sentences {
+        writeln!(s, "says {}", encode(sentence)).unwrap();
+    }
     for name in &m.records {
         writeln!(s, "shape {}", encode(name)).unwrap();
     }
@@ -337,11 +340,13 @@ pub fn print(m: &Module) -> Result<String, VerifyError> {
                 }
                 Term::Return(Some(v)) => write!(s, "  return {v}").unwrap(),
                 Term::Return(None) => s.push_str("  return"),
+                Term::Trap(TrapKind::Said(at)) => write!(s, "  trap:said:{at}").unwrap(),
                 Term::Trap(kind) => s.push_str(match kind {
                     TrapKind::ZeroDivisor => "  trap:V001",
                     TrapKind::TypeCheck => "  trap:V002",
                     TrapKind::Index => "  trap:V003",
                     TrapKind::Member => "  trap:V004",
+                    TrapKind::Said(_) => unreachable!("above"),
                 }),
             }
             writeln!(s, " {} {}", effect(t.effects), location(t.span)).unwrap();
@@ -646,6 +651,7 @@ fn line(
                     "trap:V002" => Term::Trap(TrapKind::TypeCheck),
                     "trap:V003" => Term::Trap(TrapKind::Index),
                     "trap:V004" => Term::Trap(TrapKind::Member),
+                    said if said.starts_with("trap:said:") => Term::Trap(TrapKind::Said(said["trap:said:".len()..].parse().ok()?)),
                     "branch" => {
                         let cond = value(words.next()?)?;
                         let target = Block(number(words.next()?, 'b')?);
@@ -729,6 +735,7 @@ fn line(
                 m.enums.push(EnumLayout { id, name, variants });
             }
             "host" => m.host_functions.push(decode(words.next()?)?),
+            "says" => m.sentences.push(decode(words.next()?)?),
             "button" => m.motion_buttons.push(decode(words.next()?)?),
             "product" => m
                 .products

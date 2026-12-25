@@ -21,9 +21,10 @@ fn valid(ty: Type, m: &Module) -> bool {
             m.records.get(id as usize).is_some()
         }
         Type::Class(id) | Type::List(Element::Class(id)) => m.classes.get(id as usize).is_some(),
-        Type::Enum(id) | Type::List(Element::Enum(id)) => m.enums.get(id as usize).is_some(),
+        Type::Enum(id) | Type::List(Element::Enum(id)) | Type::Map(Element::Enum(id)) => m.enums.get(id as usize).is_some(),
         // Only lists have these elements.
-        Type::Map(e) | Type::Buffer(e) if matches!(e, Element::Class(_) | Element::Enum(_) | Element::Vec2 | Element::Vec3 | Element::Vec4 | Element::Quat | Element::Mat4) => false,
+        Type::Buffer(Element::Enum(_)) => false,
+        Type::Map(e) | Type::Buffer(e) if matches!(e, Element::Class(_) | Element::Vec2 | Element::Vec3 | Element::Vec4 | Element::Quat | Element::Mat4) => false,
         Type::List(Element::Any) => false,
         Type::Buffer(el) => el.to_buffer_elem().is_some(),
         _ => true,
@@ -61,6 +62,12 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid shape identity",
             )?;
         }
+        let sentences = m.sentences.len();
+        let ends = m.functions.iter().flat_map(|(_, function)| function.blocks.values()).filter_map(|block| block.end.as_ref());
+        check(
+            ends.into_iter().all(|end| !matches!(end.term, Term::Trap(TrapKind::Said(at)) if at as usize >= sentences)),
+            "a trap without its sentence",
+        )?;
         let mut hosts = BTreeSet::new();
         for name in &m.host_functions {
             check(

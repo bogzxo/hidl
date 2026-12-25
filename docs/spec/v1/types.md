@@ -523,9 +523,10 @@ no more
 
 **An enum** is one of a few names, **a union** one of a few forms that carry
 values. Where the type is known, the name alone is enough, also in an arm of a
-`match` and beside `==`. Elsewhere it is T010, as in `println(calm)`. `match` has
-to have an arm for each case or one with `_` (T006). A case with `when` counts
-only if what stands behind it holds, so it needs another arm below.
+`match`, beside `==`, in a list and as a value of a `map<text, Mood>`. Elsewhere
+it is T010, as in `println(calm)`. `match` has to have an arm for each case or one
+with `_` (T006). A case with `when` counts only if what stands behind it holds, so
+it needs another arm below.
 
 ```hor run
 enum Mood { calm, angry }
@@ -715,7 +716,8 @@ error[V007]: json.parse: [1].name should be a text and is 4
   is `6.0`. `%` gives what is left after that: `750deg % 360deg` is `30deg`. `max`, `abs`,
   `clamp`, `round` and the others that give back one of their values, or one
   between them, keep the unit of the first. A `duration` and a `dynamic` hold a
-  time in milliseconds, so `1s` prints as `1000ms` there.
+  time in milliseconds, so `1s` prints as `1000ms` there. A layout shows the number
+  alone, `1000`. For seconds give it `time / 1s`.
 - **Angles** always have their unit. A plain number where an angle is wanted is
   T010, and `n * 1deg` makes one of a number of degrees. `turn / 1deg` is that
   number again. Only `sin`, `cos` and `tan` take a plain number too, in radians.

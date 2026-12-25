@@ -314,13 +314,15 @@ impl Body<'_, '_, '_> {
 
 impl Body<'_, '_, '_> {
     fn check_range(&mut self, field: Option<&Field>, value: Value, span: Span) -> Result<()> {
-        if let Some((lo, hi)) = field.and_then(|f| f.range) {
+        if let Some((field, (lo, hi))) = field.and_then(|field| Some((field, field.range?))) {
+            // Between two whole numbers a whole one is outside of `0.5` where it is outside of `1`.
+            let whole = |op: &str, bound: f64| if op == ">=" { bound.ceil() } else { bound.floor() } as i64;
             for (op, bound) in [(">=", lo), ("<=", hi)] {
                 let (constant, ty) = match self.builder.ty(value)? {
-                    ty @ Type::Measure(Unit::Frames) => (Op::Measure(bound as u64), ty),
+                    ty @ Type::Measure(Unit::Frames) => (Op::Measure(whole(op, bound) as u64), ty),
                     ty @ Type::F32 => (Op::F32((bound as f32).to_bits()), ty),
-                    ty @ Type::F64 => (Op::F64((bound as f64).to_bits()), ty),
-                    _ => (Op::Int(bound), Type::Int),
+                    ty @ Type::F64 => (Op::F64(bound.to_bits()), ty),
+                    _ => (Op::Int(whole(op, bound)), Type::Int),
                 };
                 let b = self.emit(constant, &[], ty, span)?;
                 let ok = self.binary(op, value, b, span)?;
@@ -328,12 +330,22 @@ impl Body<'_, '_, '_> {
                 let bad = self.builder.block();
                 self.branch(ok, good, bad, span)?;
                 self.enter(bad)?;
-                self.end(Term::Trap(TrapKind::TypeCheck), span)?;
+                self.refused(format!("'{}' goes from {lo} to {hi}, and this is outside of that.", field.name), span)?;
                 self.enter(good)?;
             }
         }
         Ok(())
     }
+    /// Ends the block with a fault that says this.
+    pub(super) fn refused(&mut self, sentence: String, s: Span) -> Result<()> {
+        let sentences = &mut self.cx.module.sentences;
+        let at = sentences.iter().position(|known| *known == sentence).unwrap_or_else(|| {
+            sentences.push(sentence);
+            sentences.len() - 1
+        });
+        self.end(Term::Trap(TrapKind::Said(at as u32)), s)
+    }
+
     fn check_field(&mut self, v: Value, f: &Field, ty: Type, s: Span) -> Result<Value> {
         if !f.ty.ends_with('?') {
             return self.coerce(v, ty, s);
@@ -368,15 +380,15 @@ impl Context<'_, '_> {
         let element = |name: &str| {
             Element::parse(name).or_else(|| self.items.parse(file, name))
         };
-        let within = |start: &str| element(name.strip_prefix(start)?.strip_suffix('>')?);
+        let within = |start: &str| name.strip_prefix(start)?.strip_suffix('>');
         let nominal = self
             .shapes
             .nominal(file, name)
             .or_else(|| Element::parse(name).map(Element::ty));
         nominal
             .or_else(|| self.items.named(name).only())
-            .or_else(|| within("list<").map(Type::List))
-            .or_else(|| within("map<text,").map(Type::Map))
+            .or_else(|| within("list<").and_then(element).map(Type::List))
+            .or_else(|| within("map<text,").and_then(|name| self.items.entry(file, name)).map(Type::Map))
             .unwrap_or(match name {
                 "vec2" | "Vec2" => Type::Vec2,
                 "vec3" | "Vec3" => Type::Vec3,
@@ -480,7 +492,8 @@ impl Body<'_, '_, '_> {
                 let null = self.coerce(null, Type::Dynamic, s)?;
                 self.jump(join, &[null], s)?;
             } else {
-                self.end(Term::Trap(TrapKind::TypeCheck), s)?;
+                let of = &shape.name;
+                self.refused(format!("'{}' is missing, and {of} has no value for it to start with.", field.name), s)?;
             }
             self.enter(join)?;
             self.check_range(Some(field), result, s)?;

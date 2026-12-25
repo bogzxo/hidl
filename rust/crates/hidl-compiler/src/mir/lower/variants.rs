@@ -385,7 +385,10 @@ impl Body<'_, '_, '_> {
             }
             let value = match name.as_str() {
                 "true" | "false" | "null" => self.literal(head_node.span, None, false)?,
-                _ if name.contains('.') => return Err("unknown variant in pattern"),
+                _ if name.contains('.') => {
+                    self.at(head_node.span);
+                    return Err("unknown variant in pattern");
+                }
                 _ => self.emit(Op::Str(name), &[], Type::Str, head_node.span)?,
             };
             let of = self.coerce(of, Type::Dynamic, pat.span)?;
@@ -418,5 +421,5 @@ impl Body<'_, '_, '_> {
 /// What a value that goes through a `match` or a `try` is read as. A bare name has to be known there as the case of an
 /// enum, and everything else takes its type at the end.
 pub(super) fn arrives_as(expected: Option<Type>) -> Type {
-    expected.filter(|ty| matches!(ty, Type::Enum(_) | Type::List(Element::Enum(_)))).unwrap_or(Type::Dynamic)
+    expected.filter(|ty| matches!(ty, Type::Enum(_) | Type::List(Element::Enum(_)) | Type::Map(Element::Enum(_)))).unwrap_or(Type::Dynamic)
 }

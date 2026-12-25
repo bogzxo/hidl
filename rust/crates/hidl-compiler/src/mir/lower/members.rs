@@ -27,7 +27,6 @@ impl Body<'_, '_, '_> {
         };
         if !module.is_empty() {
             let of = n.children.first().and_then(|&of| self.file.ast.nodes[of].span.text(source));
-            let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or(module);
             if let Some(how) = crate::names::asked(module, of, name) {
                 let message = format!("{} has no member '{name}'. {how}", self.spelled(receiver));
                 return self.refuse(at, message);

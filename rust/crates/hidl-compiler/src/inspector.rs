@@ -5,7 +5,7 @@ use crate::{
     world::annotation,
 };
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const GROUP: &str = "`@group` takes the name of the group as a text, such as `@group(\"Jump\")`.";
 const WHEN: &str = "`@when` asks for the other values, as in `@when(jumps)` or `@when(kind == ranged && !jumps)`. It compares \
@@ -34,6 +34,12 @@ fn operator<'a>(ast: &'a Ast, node: &Node) -> &'a str {
 /// Whether something has a place of its own in the inspector.
 fn is_value(kind: N) -> bool {
     matches!(kind, N::Parameter | N::Field | N::Let | N::Var | N::Const)
+}
+
+/// The values of the behaviours and components of a file, which all have a place in the inspector.
+pub fn shown(ast: &Ast) -> BTreeSet<NodeId> {
+    let owners = ast.nodes.iter().filter(|node| matches!(operator(ast, node), "behaviour" | "component"));
+    owners.flat_map(|owner| &owner.children).copied().filter(|&id| is_value(ast.nodes[id].kind)).collect()
 }
 
 /// The only argument of an annotation.

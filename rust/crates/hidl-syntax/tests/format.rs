@@ -300,13 +300,13 @@ fn a_statement_has_its_line_and_stays_in_one() {
     assert_eq!(check("pairs over two lines", &pairs.replace("i, x", "i,\n x")), pairs);
 
     // `from`, `(` and `[` may also go on behind a brace, but not at the start of a statement.
-    let words = "func f(a: bool) {\n    var from = 0;\n    var to = 1;\n    if a { from = 2; }\n    from = 3;\n    if a { to = 2; }\n    (from, to) = (to, from);\n    if a { to = 3; }\n    [from].clear();\n}\n";
+    let words = "func f(a: bool) {\n    var from = 0;\n    var to = 1;\n    if a { from = 2; }\n    from = 3;\n    if a { to = 2; }\n    (from + to).show();\n    if a { to = 3; }\n    [from].clear();\n}\n";
     assert_eq!(check("words", words), words);
 
     // A `match` ends with its brace as an `if` does. At the end of a block the `;` stays, since it says that nothing
     // comes out of the block.
     let arms = "{ 1 => f(), _ => g() }";
-    let bare = format!("match a {arms}\n(a, b) = (b, a);\nfunc h() {{\n    match a {arms}\n    -a;\n    let c = match a {arms};\n    match a {arms};\n}}\nmatch a {arms}\n");
+    let bare = format!("match a {arms}\n(a ?? b).show();\nfunc h() {{\n    match a {arms}\n    -a;\n    let c = match a {arms};\n    match a {arms};\n}}\nmatch a {arms}\n");
     let ended = bare.replace("}\n(a", "};\n(a").replace("}\n    -a", "}; -a").replace("}\nmatch", "} match");
     assert_eq!(check("match", &bare), bare);
     assert_eq!(check("match with a semicolon", &format!("{};\n", ended.trim_end())), bare);

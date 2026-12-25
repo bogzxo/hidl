@@ -45,6 +45,11 @@ impl Body<'_, '_, '_> {
             (Type::Dynamic, Type::F64) => Op::CastNum,
             // `frozen` asks for a frozen value, so a mutable one is frozen here.
             (t, Type::Frozen) if t.public() => Op::Freeze,
+            // A `duration` that is dynamic holds milliseconds, see below.
+            (Type::Dynamic, Type::Measure(Unit::Seconds)) => {
+                let v = self.emit(Op::Guard, &[v], Type::Measure(Unit::Ms), s)?;
+                return self.emit(Op::ConvertUnit, &[v], ty, s);
+            }
             (Type::Dynamic, t) if t.public() => Op::Guard,
             // A `duration` holds milliseconds, and nobody who gets the value later can tell what it was written in.
             (Type::Measure(Unit::Seconds), Type::Dynamic) => {

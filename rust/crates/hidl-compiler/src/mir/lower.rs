@@ -108,6 +108,12 @@ impl Items {
             }
         })
     }
+
+    /// What `map<text, name>` holds, if that is one of the types a map has for its values.
+    fn entry(&self, file: usize, name: &str) -> Option<Element> {
+        let case = || self.parse(file, name).filter(|element| matches!(element, Element::Enum(_)));
+        Element::parse(name).or_else(case)
+    }
 }
 
 struct Context<'r, 's> {
@@ -888,7 +894,7 @@ fn written_type(
             && token(2) == Some("text")
             && token(3) == Some(",")
             && token(5) == Some(">")
-            && let Some(kind) = token(4).and_then(Element::parse)
+            && let Some(kind) = token(4).and_then(|name| items.entry(index, name))
         {
             return Ok(Some(Type::Map(kind)));
         }
@@ -1428,9 +1434,15 @@ impl Body<'_, '_, '_> {
                 value = Some(self.coerce(v, expected, s)?);
                 ty = expected;
             } else {
-                self.at(s);
-                let is_written = s.text(self.file.source).is_some_and(|text| text.starts_with("return"));
-                return Err(if is_written { "return without a value" } else { "missing result" });
+                let text = s.text(self.file.source).unwrap_or("");
+                if text.starts_with("return") {
+                    self.at(s);
+                    return Err("return without a value");
+                }
+                // The end of the function is where it gets to without one.
+                let start = s.end - usize::from(text.ends_with('}'));
+                self.at(if start < s.end { Span { start, ..s } } else { s });
+                return Err("missing result");
             }
         }
         self.result = Some(ty);

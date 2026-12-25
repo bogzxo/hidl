@@ -39,7 +39,7 @@ pub(super) fn without(value: &Value, name: &str) -> Reason {
         _ => return Reason::Member(name.into()),
     };
     let mut message = format!("{what} has no member '{name}'.");
-    if let Some(how) = hidl_compiler::asked(module, "value", name).filter(|_| !module.is_empty()) {
+    if let Some(how) = hidl_compiler::asked(module, Some("value"), name).filter(|_| !module.is_empty()) {
         message.push_str(&format!(" {how}"));
     } else if let Some(own) = hidl_compiler::habit(name).filter(|new| own.contains(new)) {
         message.push_str(&format!(" It is called '{own}'."));

@@ -408,6 +408,7 @@ fn trap_code(kind: TrapKind) -> u32 {
         TrapKind::TypeCheck => 2,
         TrapKind::Index => 3,
         TrapKind::Member => 4,
+        TrapKind::Said(_) => 5,
     }
 }
 

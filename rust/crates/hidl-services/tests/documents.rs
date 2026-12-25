@@ -445,6 +445,7 @@ fn a_project_offers_the_packages_beside_it_and_the_warnings_it_can_set() {
         let text = format!("project {{\n    name: \"game\", namespace: Game, version: 1.0.0,\n    {line}\n}}");
         let column = text.rsplit('\n').nth(1).unwrap().find('|').unwrap();
         analysis.set_file("game/project.hor", text.replacen('|', "", 1)).unwrap();
+        analysis.set_package_roots(&["game", "tools", "ui"]).unwrap();
         let offers = analysis.completions("game/project.hor", Position::new(2, column)).unwrap().into_iter().map(|item| item.candidate);
         offers.map(|offer| offer.insert_text.unwrap_or(offer.label)).collect::<Vec<_>>()
     };

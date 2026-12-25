@@ -44,7 +44,10 @@ fn third() -> String {
 }
 
 fn start(profile: Profile, compiled: bool) -> Vm {
-    let modules = [Module { path: PATH, source: FIRST }];
+    start_with(FIRST, profile, compiled)
+}
+fn start_with(source: &str, profile: Profile, compiled: bool) -> Vm {
+    let modules = [Module { path: PATH, source }];
     let mut vm = Vm::load(try_compile(&modules, profile).unwrap()).unwrap();
     if compiled {
         vm.compile_with(Arc::new(hidl_native::Compiler));
@@ -138,6 +141,50 @@ fn it_is_the_same_in_every_tier_and_whenever_somebody_looks() {
     let at_once = over_three_saves(Profile::Debug, false, true);
     assert_eq!(over_three_saves(Profile::Dev, true, true), at_once);
     assert_eq!(at_once[2].matches(';').count(), wanted[2].matches(';').count());
+}
+
+/// Compiled code finds the fields of a class that nothing builds on by their place. So an object that an old function makes
+/// has to have them in the order of today from the start.
+#[test]
+fn compiled_code_finds_the_fields_where_they_are_today() {
+    let first = r#"class Foe(n: int) { public: var old: int = 9; var id: int = n; var last: int = 3; }
+let foes: list<Foe> = [];
+func breed(answer: dynamic, by: int) {
+    var n = by;
+    while (true) { await answer; n += 1; foes.push(Foe(n)); }
+}
+"#;
+    let second = first.replace("var old: int = 9; ", "var front: int = 70; ")
+        + r#"func change() {
+    for (i in 0..foes.length) { let foe = foes[i]; foe.front += foe.id; foe.id *= 2; foe.last += foe.front; }
+}
+func look(): text {
+    var all = "";
+    for (i in 0..foes.length) { let foe = foes[i]; all += $"{foe.front} {foe.id} {foe.last};"; }
+    return all;
+}
+"#;
+    for (profile, compiled) in [(Profile::Debug, false), (Profile::Dev, false), (Profile::Dev, true)] {
+        let mut vm = start_with(first, profile, compiled);
+        let mut waits = breed(&mut vm, 0);
+        // The first is there before the save, and the others are made by the old function after it.
+        goes_on(&mut vm, &mut waits);
+        vm.finish_tick().unwrap();
+        save_and_give(&mut vm, &second, compiled);
+        for _ in 0..2 {
+            goes_on(&mut vm, &mut waits);
+            vm.finish_tick().unwrap();
+        }
+        assert!(vm.take_missed().is_empty());
+        for wanted in ["70 1 3;70 2 3;70 3 3;", "71 2 74;72 4 75;73 6 76;"] {
+            let seen = look(&mut vm);
+            assert!(seen.contains(wanted), "{profile:?} {compiled}: {seen}");
+            vm.finish_tick().unwrap();
+            call(&mut vm, "change", &[]).unwrap();
+            assert!(vm.fault().is_none(), "{:?}", vm.fault());
+            vm.finish_tick().unwrap();
+        }
+    }
 }
 
 #[test]

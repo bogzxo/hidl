@@ -986,7 +986,7 @@ fn a_loop_over_a_map_names_its_key_without_brackets() {
         "(key, item)",
         "each item is one int. Without brackets, `for a, b in …`, the first one is the key.",
     );
-    refuses("let xs = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first one is the place.");
+    refuses("let xs: list<int> = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first one is the place.");
 }
 
 /// `println("Hi {name}")` prints the braces, and nobody told of it.

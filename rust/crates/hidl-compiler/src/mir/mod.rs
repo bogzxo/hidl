@@ -66,7 +66,7 @@ pub enum Element {
     Mat4,
     /// Instances of a sealed class, or null.
     Class(u32),
-    /// Cases of an enum or union, or null.
+    /// Cases of an enum or union, or null. A `map<text, T>` has them too.
     Enum(u32),
     /// Only `map<text, T>` has it, for every `T` that is none of the others. What is in there is checked where it
     /// is used, as with a `dynamic`.
@@ -254,6 +254,8 @@ pub struct Storage {
 pub struct Module {
     /// Ordered fields of a typed tuple, interned in declaration order.
     pub products: Vec<Vec<Type>>,
+    /// What the traps say that have a sentence of their own, [`TrapKind::Said`].
+    pub sentences: Vec<String>,
     /// Empty selects the standalone P/K alphabet.
     pub motion_buttons: Vec<String>,
     /// Module-qualified names in deterministic declaration order.
@@ -985,6 +987,8 @@ pub enum TrapKind {
     TypeCheck,
     Index,
     Member,
+    /// A value that doesn't fit, for the reason that stands in the sentences of the module.
+    Said(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

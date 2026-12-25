@@ -249,8 +249,9 @@ pub(crate) fn name_offset() -> i64 {
 /// the table of known slots, version 5 the exits, version 6 the routes, version 7
 /// the constructors, version 8 the math functions of the prelude,
 /// version 9 the debugger, version 10 the counts, version 13 the shared cases,
-/// version 14 the angles, version 15 fields found by their name.
-pub const ABI_VERSION: u32 = 15;
+/// version 14 the angles, version 15 fields found by their name,
+/// version 16 the faults with a sentence of their own.
+pub const ABI_VERSION: u32 = 16;
 
 /// In place of the register of a value without a type: null.
 pub(crate) const NO_REGISTER: i64 = -1;
@@ -317,6 +318,8 @@ pub enum Why {
     Depth,
     Cancelled,
     Explicit(TrapKind),
+    /// A trap with a sentence of its own.
+    Said(String),
     /// A helper left the reason in the context.
     Raised,
 }
@@ -431,11 +434,16 @@ impl FaultSite {
             Why::Invalid => out.push(4),
             Why::Depth => out.push(5),
             Why::Cancelled => out.push(6),
+            Why::Said(sentence) => {
+                out.push(12);
+                put_text(out, sentence);
+            }
             Why::Explicit(kind) => out.push(match kind {
                 TrapKind::ZeroDivisor => 7,
                 TrapKind::TypeCheck => 8,
                 TrapKind::Index => 9,
                 TrapKind::Member => 10,
+                TrapKind::Said(_) => unreachable!("it is a `Why::Said`"),
             }),
             Why::Raised => out.push(11),
         }
@@ -459,6 +467,7 @@ impl FaultSite {
             9 => Why::Explicit(TrapKind::Index),
             10 => Why::Explicit(TrapKind::Member),
             11 => Why::Raised,
+            12 => Why::Said(take_text(input)?),
             _ => return None,
         };
         let span = hidl_syntax::Span { start, end };
@@ -1373,6 +1382,7 @@ impl NativeCode {
             Why::Depth => Reason::Depth(context.max_depth as usize),
             Why::Cancelled => Reason::Cancelled,
             Why::Explicit(kind) => Reason::Explicit(*kind),
+            Why::Said(sentence) => Reason::Unfit(sentence.clone()),
             Why::Raised => match context.raised.take() {
                 Some((reason, inner)) => {
                     site = inner.unwrap_or(site);

@@ -112,7 +112,7 @@ fn a_place_tells_where_the_variables_are() {
         }
         func other(n: int): text {
             var a: text = \"\";
-            for (x in [1, 2, 3]) { a = match x { 1 => \"one\", n => \"n\", _ => a }; }
+            for (x in [1, 2, 3]) { a = match x { 1 => \"one\", _ when x == n => \"n\", _ => a }; }
             let keep = () => a;
             a = \"end\";
             keep()

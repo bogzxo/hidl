@@ -285,3 +285,64 @@ fn a_reload_moves_the_cases() {
     };
     assert_eq!(scenario(true), scenario(false));
 }
+
+const SIGNS: &str = r#"
+enum Way { Up, Down, Left }
+class Signs {
+    var known: map<text, Way>? = null;
+    func learn(): int {
+        known = { door: Up, stairs: Down };
+        known["window"] = Left;
+        known.length
+    }
+    func shut(): bool => known != null && known["window"] == Left;
+}
+let first: map<text, Way> = { door: Down };
+func start(quick: bool): map<text, Way> => quick ? { door: Up } : first;
+func at(which: int): int {
+    let names: list<text> = ["door", "stairs", "roof"];
+    let name = names[which];
+    let ways: map<text, Way> = { door: Up, stairs: Down };
+    if ways[name] == Up { return 1; }
+    match ways[name] { Down => 2, Left => 3, _ => 4 }
+}
+func turned(): bool {
+    let ways = start(true);
+    ways["door"] = Down;
+    ways["door"] == Down && ways["door"] != Up
+}
+func taken(): bool {
+    let ways: map<text, Way> = { door: Up };
+    let gone = ways.remove("door");
+    gone == Up && ways.length == 0
+}
+func learned(): bool {
+    let signs = Signs();
+    signs.learn() == 3 && signs.shut()
+}
+func wrong(what: dynamic): int {
+    let ways: map<text, Way> = {};
+    ways["door"] = what;
+    ways.length
+}
+"#;
+
+#[test]
+fn a_map_has_cases_by_their_name_alone_as_a_list_has() {
+    let tiers = Tiers::new(SIGNS);
+    let seen = tiers.check(&[
+        ("at", vec![int(0)]),
+        ("at", vec![int(1)]),
+        ("at", vec![int(2)]),
+        ("turned", vec![]),
+        ("taken", vec![]),
+        ("learned", vec![]),
+        ("wrong", vec![int(3)]),
+    ]);
+    let shown: Vec<_> = seen.iter().map(|(result, _)| format!("{result:?}")).collect();
+    let right = ["Int(1)", "Int(2)", "Int(4)", "Bool(true)", "Bool(true)", "Bool(true)"];
+    for (shown, right) in shown.iter().zip(right) {
+        assert!(shown.contains(right), "{shown:?}");
+    }
+    assert!(shown[6].contains("Boundary"), "{shown:?}");
+}
