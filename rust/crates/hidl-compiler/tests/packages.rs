@@ -1,4 +1,4 @@
-use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*};
+use hidl_compiler::{Module, Profile, Resolution, compile_resolved, packages::*, types::TypingMode};
 const APP: &str =
     r#"project { name: "game", namespace: Game, version: 1.0.0, dependencies: { lib: 1.2.3 } }"#;
 const LIB: &str = r#"project { name: "lib", namespace: Core, version: 1.2.3 }"#;
@@ -132,8 +132,8 @@ fn static_manifest() {
         ("arena", "Arena", [0, 4, 0])
     );
     assert_eq!(m.dependencies["hidl_std"], [1, 0, 0]);
+    assert_eq!(m.missing(), []);
     for source in [
-        r#"project {name: "bad", namespace: Bad}"#,
         r#"project {name: "bad", name: "ok", namespace: Bad, version: 1.0.0}"#,
         r#"project {name: get(), namespace: Bad, version: 1.0.0}"#,
         r#"project {name: "../bad", namespace: Bad, version: 1.0.0}"#,
@@ -144,6 +144,26 @@ fn static_manifest() {
             "{source}"
         );
     }
+}
+/// A game that is only played needs neither. What is linked needs all three, and hears of them at once.
+#[test]
+fn a_project_need_not_say_what_it_is_called() {
+    let read = |source: &str| parse_manifest(file("project.hor", source));
+    let m = read("project { typing: strict }").unwrap();
+    assert_eq!((&*m.name, &*m.namespace, m.version, m.typing), ("", "", [0, 0, 0], Some(TypingMode::Strict)));
+    let said: Vec<_> = m.missing().into_iter().map(|e| (e.start, e.end, e.message)).collect();
+    assert_eq!(said.len(), 3);
+    for ((start, end, message), what) in said.iter().zip(["name", "namespace", "version"]) {
+        assert_eq!((*start, *end), (0, 7));
+        assert!(message.starts_with(&format!("The project has no {what}. Write `{what}: ")), "{message}");
+    }
+    let half = read("project { name: \"Shop\", version: 0.0.0 }").unwrap();
+    assert_eq!(half.missing().len(), 1);
+    for wrong in ["project { name: 3 }", "project { namespace: \"Shop\" }", "project { version: 1.0 }"] {
+        assert!(read(wrong).is_err(), "{wrong}");
+    }
+    let errors = resolve_packages(&[package("a", "project { }", &[])]).err().expect("it has no name");
+    assert_eq!(errors.len(), 3, "{errors:?}");
 }
 #[test]
 fn package_graph() {

@@ -43,7 +43,8 @@ project {
 | `save_folder` | The folder in which a game [keeps what its players reach](games.md#what-a-game-keeps), a text that every system takes for a folder. Without it `name` and `authors` decide |
 | `extension` | That it is an [extension of Hex](extensions.md), and its settings |
 
-`name`, `namespace` and `version` have to be there. The file is only read, so
+`name`, `namespace` and `version` have to be there for `hidl` and for a game that
+is given away (R001). One that is only played needs none of them. The file is only read, so
 nothing in it can be worked out, and a function in it is an error. A few more
 fields are for the windows of Hex, and any other is an error.
 

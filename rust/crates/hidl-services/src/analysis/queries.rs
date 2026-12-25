@@ -239,6 +239,9 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                 source: file.text(db),
             };
             match packages::parse_manifest(module) {
+                Ok(m) if !m.missing().is_empty() => {
+                    config.errors.extend(m.missing().into_iter().map(|e| manifest_error(db, files, e)));
+                }
                 Ok(m) => {
                     config.dependencies.insert(dir.clone(), m.dependencies.into_keys().collect());
                     config.identities.insert(dir.clone(), (m.name, m.namespace));

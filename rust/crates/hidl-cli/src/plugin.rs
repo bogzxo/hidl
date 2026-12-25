@@ -5,7 +5,7 @@
 
 use hidl_compiler::{
     Module,
-    packages::{Manifest, parse_manifest},
+    packages::{Manifest, ManifestError, parse_manifest},
 };
 use std::{
     env, fs,
@@ -298,12 +298,12 @@ fn manifest(root: &Path) -> Result<Option<Manifest>, String> {
         return Ok(None);
     }
     let source = fs::read_to_string(&path).map_err(at(&path))?;
-    parse_manifest(Module {
-        path: "project.hor",
-        source: &source,
-    })
-    .map(Some)
-    .map_err(|e| format!("{}: {} {}", path.display(), e.code, e.message))
+    let said = |e: ManifestError| format!("{}: {} {}", path.display(), e.code, e.message);
+    let manifest = parse_manifest(Module { path: "project.hor", source: &source }).map_err(said)?;
+    match manifest.missing().into_iter().next() {
+        Some(missing) => Err(said(missing)),
+        None => Ok(Some(manifest)),
+    }
 }
 
 fn header(name: &str) -> String {

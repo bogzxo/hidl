@@ -1233,6 +1233,8 @@ fn with_sources<T>(
     }
     let names = trees.iter().map(|tree| {
         let name = hidl_compiler::build::Recipe::read(tree.manifest.view()).ok()?.manifest.name;
+        // Without one it isn't linked, and that is said there.
+        (!name.is_empty()).then_some(())?;
         Some((format!("{name}/"), folder_of(Path::new(&tree.manifest.path)).to_owned()))
     });
     terminal::set_places(names.flatten().collect());

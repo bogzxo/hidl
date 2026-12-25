@@ -24,6 +24,8 @@ impl LintLevel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     pub path: String,
+    /// Empty if the project doesn't say, and so is the namespace. A version that isn't there is 0.0.0. See
+    /// [`Self::missing`].
     pub name: String,
     pub namespace: String,
     pub version: [u32; 3],
@@ -49,6 +51,8 @@ pub struct Manifest {
     pub run: Settings,
     /// `build: { .. }`: for what is given away.
     pub build: Settings,
+    /// The word `project`.
+    word: Span,
     sites: BTreeMap<String, Span>,
     dependency_sites: BTreeMap<String, Span>,
 }
@@ -266,13 +270,13 @@ fn name_of(f: &File<'_>, field: &Node) -> String {
 /// The fields in `body` that aren't `known`. `block` is its name, if it isn't the project itself.
 pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known: &[&'static str]) -> Vec<UnknownField> {
     let fields = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]);
+    // One that is there already can't be meant.
+    let there: Vec<_> = fields.clone().map(|field| name_of(f, field)).collect();
+    let free = known.iter().copied().filter(|known| !there.iter().any(|name| name == known));
     let unknown = fields.filter_map(|field| {
         let (span, name) = (field.name?, name_of(f, field));
         if known.contains(&name.as_str()) {
             return None;
-    // One that is there already can't be meant.
-    let there: Vec<_> = fields.clone().map(|field| name_of(f, field)).collect();
-    let free = known.iter().copied().filter(|known| !there.iter().any(|name| name == known));
         }
         let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
         let hint = hidl_syntax::layouts::hint(&name, free.clone());
@@ -292,9 +296,22 @@ impl Manifest {
             Purpose::Build => &self.build,
         }
     }
+
+    /// What it doesn't say although a program that is checked, linked or given away needs it. A game that is only
+    /// played doesn't.
+    pub fn missing(&self) -> Vec<ManifestError> {
+        let needed = [
+            ("name", "The project has no name. Write `name: \"Shop\",`"),
+            ("namespace", "The project has no namespace. Write `namespace: Shop,`, the word its files begin with"),
+            ("version", "The project has no version. Write `version: 0.1.0,`"),
+        ];
+        let missing = needed.into_iter().filter(|(key, _)| !self.sites.contains_key(*key));
+        missing.map(|(_, says)| error(&self.path, self.word, "R001", says)).collect()
+    }
 }
 
-/// Read static metadata. Build functions never run during resolution.
+/// Read static metadata. Build functions never run during resolution. Only what is there can be wrong, and
+/// [`Manifest::missing`] has the rest.
 pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     let parsed = parse(input.source, ParseOptions::default());
     if let Some(e) = parsed.errors.first() {
@@ -328,45 +345,29 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
     if let Some(first) = unknown.into_iter().next() {
         return Err(first.error);
     }
-    let get = |key: &str| {
-        props.get(key).copied().ok_or_else(|| {
-            error(
-                input.path,
-                block.span,
-                "R001",
-                match key {
-                    "version" => "The project has no version. Write `version: 0.1.0,`".into(),
-                    "namespace" => "The project has no namespace. Write `namespace: Shop,`, the word its files begin with".into(),
-                    _ => format!("The project has no {key}"),
-                },
-            )
-        })
-    };
-    let span = nodes[get("name")?].span;
-    let name = span
-        .text(f.source)
-        .filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String))
-        .and_then(graph::decode)
-        .filter(|s| valid_name(s))
-        .ok_or_else(|| error(input.path, span, "R001", "Expected a literal package name"))?;
-    let ns = nodes[get("namespace")?].span;
-    let tokens = f.ast.tokens_in(ns);
-    if tokens.len().is_multiple_of(2)
-        || !tokens.iter().enumerate().all(|(i, t)| {
-            if i % 2 == 0 {
-                t.kind == K::Word
-            } else {
-                t.span.text(f.source) == Some(".")
-            }
-        })
-    {
-        return Err(error(
-            input.path,
-            ns,
-            "R001",
-            "Expected a root namespace path",
-        ));
-    }
+    let name = props.get("name").map(|&id| {
+        let span = nodes[id].span;
+        span.text(f.source)
+            .filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String))
+            .and_then(graph::decode)
+            .filter(|s| valid_name(s))
+            .ok_or_else(|| error(input.path, span, "R001", "Expected a literal package name"))
+    });
+    let name = name.transpose()?.unwrap_or_default();
+    let namespace = props.get("namespace").map(|&id| {
+        let span = nodes[id].span;
+        let tokens = f.ast.tokens_in(span);
+        let is_path = tokens.iter().enumerate().all(|(i, t)| match i % 2 {
+            0 => t.kind == K::Word,
+            _ => t.span.text(f.source) == Some("."),
+        });
+        match is_path && !tokens.len().is_multiple_of(2) {
+            true => Ok(shapes::spelling(&f, span)),
+            false => Err(error(input.path, span, "R001", "Expected a root namespace path")),
+        }
+    });
+    let namespace = namespace.transpose()?.unwrap_or_default();
+    let own_version = props.get("version").map(|&id| version(&f, id)).transpose()?.unwrap_or_default();
     let mut dependencies = BTreeMap::new();
     let mut dependency_sites = BTreeMap::new();
     if let Some(&id) = props.get("dependencies") {
@@ -514,10 +515,11 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         build,
         path: f.path.clone(),
         name,
-        namespace: shapes::spelling(&f, ns),
-        version: version(&f, get("version")?)?,
+        namespace,
+        version: own_version,
         dependencies,
         dependency_sites,
+        word: Span { end: block.span.start + "project".len(), ..block.span },
         sites: props.into_iter().map(|(k, v)| (k, nodes[v].span)).collect(),
     })
 }
@@ -540,6 +542,11 @@ pub(super) fn collect<'a>(
         match parse_manifest(input.manifest) {
             Err(e) => errors.push(e),
             Ok(m) => {
+                let missing = m.missing();
+                if !missing.is_empty() {
+                    errors.extend(missing);
+                    continue;
+                }
                 if manifests.contains_key(&m.name) {
                     errors.push(error(
                         &m.path,
