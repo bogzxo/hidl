@@ -235,6 +235,8 @@ pub static D3: EngineSchema = EngineSchema {
                 ENABLED,
                 field("limp", "bool", "false", "Whether it falls or lies. Off, the animation takes over again from the way it lies."),
                 field("fade", "float", "0.4", "Seconds in which the animation takes over."),
+                field("up_from_back", "text", "\"\"", "The clip with which it gets up after it lay on its back. Its first picture lies on the back, and it is planted where the figure lies. Without one the animation takes over at once."),
+                field("up_from_front", "text", "\"\"", "The same for one that lay on its belly."),
                 field("mass", "float", "70", "Kilograms of all of it."),
                 field("muscles", "float", "0", "How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff."),
                 field("tone", "float", "0.25", "How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `tone_fade` seconds, so that it goes down at its knees and hips instead of dropping like a sack."),
@@ -246,6 +248,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("mask", "layers", "all", "The layers its parts touch."),
                 read_only("still", "bool", "Whether it is limp and has been lying still for a moment."),
                 read_only("face_up", "bool", "Whether it is limp with its front to the sky, for the animation with which it gets up."),
+                read_only("rising", "bool", "Whether it gets up with one of its two clips. The character goes along with that clip and takes no steps of its own."),
                 method(
                     "push",
                     &[param("impulse", "vec3"), optional("at", "vec3")],

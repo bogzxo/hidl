@@ -586,7 +586,10 @@ entity Thief {
         Animator3D animator {
             clip: "Idle",
         },
-        Ragdoll3D ragdoll {},
+        Ragdoll3D ragdoll {
+            up_from_back: "GetUpFromBack",
+            up_from_front: "GetUpFromFront",
+        },
     },
 }
 ```
@@ -610,7 +613,6 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
         if !ragdoll.still { return; }
         this.lies += dt;
         if this.lies > this.rests {
-            nodes.Model.animator.play(ragdoll.face_up ? "GetUpFromBack" : "GetUpFromFront");
             ragdoll.limp = false;
         }
     }
@@ -621,7 +623,10 @@ behaviour Thief(rests: f32 = 2) for prefabs.thief {
   only, and hair, fingers and clothes go with what they hang on.
 - The character of a limp figure doesn't walk and stands in nobody's way. It goes along on the ground below, so it gets up
   where it lies. A ray that hits a limp figure finds the entity with the `Ragdoll3D`.
-- When `limp` goes off, the animation takes over within `fade` seconds. `face_up` says from which side it gets up.
+- When `limp` goes off, the figure gets up with `up_from_back` or `up_from_front`, whichever goes with the way it lies.
+  The clip is turned the way the figure lies, and the character goes along with it, so no hand and no foot slides. As
+  long as `rising` is true the character takes no steps of its own, whatever its script asks for. After that the
+  animation of the script takes over within `fade` seconds, and without such a clip it does at once.
 - `muscles` keeps some of the animation, such as 0.2 for somebody who falls with their arms up.
 - `tone` is how much somebody still holds themselves up at first, and `tone_fade` how soon that is over. With 0 they drop
   at once.

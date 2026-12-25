@@ -272,6 +272,8 @@ FootPlacement3D
 Ragdoll3D
   limp  [Field]  bool
   fade  [Field]  float
+  up_from_back  [Field]  text
+  up_from_front  [Field]  text
   mass  [Field]  float
   muscles  [Field]  float
   tone  [Field]  float

@@ -747,6 +747,8 @@ Lets the model beside it go limp and fall, with the bones it has. It goes on fro
 | `enabled` | bool | `true` | Whether it takes part in the game. |
 | `limp` | bool | `false` | Whether it falls or lies. Off, the animation takes over again from the way it lies. |
 | `fade` | float | `0.4` | Seconds in which the animation takes over. |
+| `up_from_back` | text | `""` | The clip with which it gets up after it lay on its back. Its first picture lies on the back, and it is planted where the figure lies. Without one the animation takes over at once. |
+| `up_from_front` | text | `""` | The same for one that lay on its belly. |
 | `mass` | float | `70` | Kilograms of all of it. |
 | `muscles` | float | `0` | How hard it tries to keep the pose of its animation while it falls, from 0 for limp to 1 for stiff. |
 | `tone` | float | `0.25` | How hard it holds the pose it had when it went limp, from 0 to 1. Its muscles give way within `tone_fade` seconds, so that it goes down at its knees and hips instead of dropping like a sack. |
@@ -758,6 +760,7 @@ Lets the model beside it go limp and fall, with the bones it has. It goes on fro
 | `mask` | layers | `all` | The layers its parts touch. |
 | `still` | bool | | Only to read. Whether it is limp and has been lying still for a moment. |
 | `face_up` | bool | | Only to read. Whether it is limp with its front to the sky, for the animation with which it gets up. |
+| `rising` | bool | | Only to read. Whether it gets up with one of its two clips. The character goes along with that clip and takes no steps of its own. |
 | `push(impulse: vec3, at?: vec3)` |  | | Gives it an impulse, at a point in the world such as where a shot hit, or in its middle. All of it goes along, and the parts near that point most. It counts only while it is limp. |
 
 ### `BoneAttachment3D`
