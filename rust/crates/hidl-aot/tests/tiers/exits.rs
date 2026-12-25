@@ -392,7 +392,7 @@ fn a_flag_raised_before_a_loop_stops_its_first_turn() {
                 vm.bindings_mut()
                     .install_effect("destroy", &[("x", "dynamic")], "dynamic", move |_, args| {
                         if args[0] == Value::Int(at) {
-                            flag.store(true, std::sync::atomic::Ordering::Release);
+                            flag.cancel();
                         }
                         Ok(Value::Null)
                     })
