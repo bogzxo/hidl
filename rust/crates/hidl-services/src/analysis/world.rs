@@ -1283,6 +1283,10 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     declare(&mut resolver.project, &sources);
+    let parts = resolver.project.parts();
+    // The engine's own prefabs have parts that stand in no document here.
+    resolver.project.declared.has_all_parts = !is_3d && !parts.is_empty() && resolver.project.declared.tags.is_some();
+    resolver.project.declared.parts = parts;
     resolver.scopes();
     resolver.project
 }
@@ -1319,6 +1323,32 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
 }
 
 impl Project {
+    /// The entities and components below every entity of every document, by their names.
+    fn parts(&self) -> BTreeMap<String, Place> {
+        let mut parts: BTreeMap<String, Place> = BTreeMap::new();
+        let mut todo: Vec<_> = self.documents.values().flat_map(BTreeMap::values).collect();
+        while let Some(entity) = todo.pop() {
+            for name in entity.children.keys() {
+                // What it has below it is another thing in each place.
+                let child = Place { ty: "Entity".into(), ..Place::default() };
+                parts.entry(name.clone()).and_modify(|part| *part = both(part, &child.ty)).or_insert(child);
+            }
+            todo.extend(entity.children.values());
+            for (name, component) in &entity.components {
+                let ty = component.ty.rsplit('.').next().unwrap_or("");
+                match parts.get_mut(name) {
+                    Some(part) => *part = both(part, ty),
+                    None => drop(parts.insert(name.clone(), self.place(component))),
+                }
+            }
+        }
+        /// The part, or one that nothing is known of if the name stands for something else somewhere.
+        fn both(part: &Place, ty: &str) -> Place {
+            if part.ty == ty { part.clone() } else { Place { open: true, ..Place::default() } }
+        }
+        parts
+    }
+
     /// What the checker of the compiler knows of a member.
     fn place(&self, member: &Member) -> Place {
         let ty = member.ty.rsplit('.').next().unwrap_or("");

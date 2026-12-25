@@ -682,6 +682,17 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
     }
 }
 
+/// The language knows a local variable, and only the check of the world knows a field of the engine.
+#[test]
+fn a_value_of_the_wrong_type_is_told_once() {
+    for line in ["let n: text = 5;", "me.at = 5;", "me.sprite.visible = 5;", "me.body.velocity = vec3(0, 0, 0);"] {
+        let app = doing(line);
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let wrong: Vec<_> = found.iter().filter(|found| found.code == "T010").map(|found| &found.message).collect();
+        assert_eq!(wrong.len(), 1, "{line} {wrong:?}");
+    }
+}
+
 #[test]
 fn a_tween_moves_a_field_to_a_value_of_its_type() {
     let right = "tween(me.at, to: me.at + vec2(0, 96), time: 600ms, ease: out_back); tween(me.sprite.tint, to: 0xff4040, time: 1s);";

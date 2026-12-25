@@ -324,6 +324,11 @@ pub struct Declared {
     pub keep: Vec<String>,
     /// The fields and parameters with an `@asset("prefab")`.
     pub prefabs: BTreeSet<String>,
+    /// What the entities of all documents have below them and as their components, by name, for an entity that nobody
+    /// knows more of, such as one from `world.query(…)`. What isn't the same everywhere is open.
+    pub parts: BTreeMap<String, Place>,
+    /// Whether these are all there are, so that another name is wrong.
+    pub has_all_parts: bool,
 }
 
 /// The script of the host, with the functions of the engine.
@@ -603,6 +608,9 @@ fn family(ty: &str) -> Option<&str> {
         "float" | "f32" | "f64" | "number" | "int" | "i64" | "u8" | "byte" => "number",
         "text" | "asset" | "choice" | "tag" | "action" => "text",
         "layer" | "layers" => "layers",
+        "list" => "list",
+        ty if ty.starts_with("list<") => "list",
+        ty if ty.starts_with("map<") => "map",
         ty @ ("angle" | "bool" | "vec2" | "vec3" | "vec4" | "quat" | "mat4" | "color" | "Entity" | "null" | "duration") => ty,
         _ => return None,
     })
@@ -624,6 +632,29 @@ pub(crate) fn in_degrees(number: &str) -> String {
     }
 }
 
+fn is_whole(ty: &str) -> bool {
+    matches!(ty.trim_end_matches('?'), "int" | "i64" | "u8" | "byte")
+}
+
+/// Whether a number can have a fraction. Of a `number` nobody knows.
+fn is_part(ty: &str) -> bool {
+    matches!(ty.trim_end_matches('?'), "float" | "f32" | "f64")
+}
+
+/// A type of the engine's table in words.
+fn in_words(ty: &str) -> &str {
+    match ty.trim_end_matches('?') {
+        "choice" => "one of a few names",
+        "tag" => "a tag",
+        "action" => "an input action",
+        "asset" => "the path of a file",
+        "layer" => "a layer",
+        "layers" => "one or more layers",
+        "color" => "a color, such as `0xff4040`",
+        ty => ty,
+    }
+}
+
 /// Whether a value of type `got` can stand where `want` is asked for. Unknown types fit everywhere.
 fn fits(want: &str, got: &str) -> bool {
     let (Some(wanted), Some(given)) = (family(want), family(got)) else {
@@ -631,7 +662,10 @@ fn fits(want: &str, got: &str) -> bool {
     };
     match (wanted, given) {
         (_, "null") => want.ends_with('?'),
-        ("color", "vec3" | "vec4" | "number" | "text") | ("layers", "number" | "text") => true,
+        ("color", "vec3" | "vec4" | "number") | ("layers", "number" | "text" | "list") => true,
+        // The engine reads `[1, 2]` as a vector too.
+        ("vec2" | "vec3" | "vec4" | "color", "list") => true,
+        ("number", "number") => !(is_whole(want) && is_part(got)),
         _ => wanted == given,
     }
 }
@@ -693,7 +727,8 @@ struct Checker<'a> {
     shadowed: &'a dyn Fn(usize) -> Option<Own>,
     declared: &'a Declared,
     strict: bool,
-    /// Whether it is a script of a 2D project. Of those only the members of the engine's components are checked.
+    /// Whether it is a script of a 2D project. Of those the members of entities and components are checked, and what is
+    /// put into them.
     flat: bool,
     /// Whether a plain name can stand for itself in this file.
     game: bool,
@@ -711,20 +746,21 @@ pub fn check_script<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> &'a World,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    declared: &Declared,
+    declared: &'a Declared,
     strict: bool,
 ) -> Vec<Finding> {
     check(ast, &|start| Some(world(start)), None, shadowed, declared, strict)
 }
 
-/// Looks for members that the engine's 2D components don't have, and for writes to those that can only be read.
-/// Both would do nothing at all while the game runs. `world` gives no names for a declaration that isn't in 2D, `all` does.
+/// Looks for members that the engine's 2D components don't have, for writes to those that can only be read and for
+/// values that don't fit. All of them would do nothing while the game runs, or stop another script. `world` gives no
+/// names for a declaration that isn't in 2D, `all` does.
 pub fn check_script_2d<'a>(
     ast: &'a Ast,
     world: &dyn Fn(usize) -> Option<&'a World>,
     all: &dyn Fn(usize) -> Option<&'a World>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    declared: &Declared,
+    declared: &'a Declared,
 ) -> Vec<Finding> {
     check(ast, world, Some(all), shadowed, declared, false)
 }
@@ -735,7 +771,7 @@ fn check<'a>(
     world: &dyn Fn(usize) -> Option<&'a World>,
     all: Option<&dyn Fn(usize) -> Option<&'a World>>,
     shadowed: &dyn Fn(usize) -> Option<Own>,
-    declared: &Declared,
+    declared: &'a Declared,
     strict: bool,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
@@ -958,6 +994,16 @@ impl<'a> Checker<'a> {
                 Some(Ty::Value("text".into()))
             }
             N::Group | N::Tail if c.len() == 1 => self.expr(c[0]),
+            N::Tuple => {
+                let is_number = |ty: Option<Ty>| ty.is_some_and(|ty| family(ty.name()) == Some("number"));
+                let numbers = c.iter().filter(|&&id| is_number(self.expr(id))).count();
+                let vector = ["vec2", "vec3", "vec4"].get(c.len().wrapping_sub(2)).filter(|_| numbers == c.len())?;
+                Some(Ty::Value((*vector).into()))
+            }
+            N::List => {
+                self.all(c);
+                Some(Ty::Value("list".into()))
+            }
             N::Member => {
                 let found = self.member(id)?;
                 if let Some(method) = found.method {
@@ -1138,8 +1184,15 @@ impl<'a> Checker<'a> {
                 }
                 (Some(&place.children), place.open)
             }
-            // An entity from a query has components nobody knows here.
-            Ty::Value(ref ty) => (None, ty.trim_end_matches('?') == "Entity"),
+            // Of an entity from a query only what all entities have is known.
+            Ty::Value(ref ty) if ty.trim_end_matches('?') == "Entity" => {
+                if let Some(child) = self.declared.parts.get(name) {
+                    let ty = Some(Ty::Place(child)).filter(|_| !child.ty.is_empty());
+                    return Some(Found { ty, method: None, member: None, writable: child.writable, value: false });
+                }
+                (Some(&self.declared.parts), !self.declared.has_all_parts)
+            }
+            Ty::Value(_) => (None, false),
         };
         if let Some(mut finding) = renamed {
             let new = finding.suggestion.as_deref().unwrap_or("");
@@ -1414,11 +1467,13 @@ impl<'a> Checker<'a> {
             if family(want) == Some("color") && family(to.name()) == Some("text") {
                 return self.mistake(span, "T010", "'to' is a color, such as `0xff4040`.".into());
             }
-            let known = self.findings.len();
-            self.fits(want, to.name(), "to", span);
-            // A script in 2D hears of it here as well, because the tween would never begin.
-            if self.findings.len() == known && !fits(want, to.name()) {
-                self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+            match (family(want), family(to.name())) {
+                // What to write in its place is said there.
+                (Some("angle" | "duration"), _) | (_, Some("angle" | "duration" | "null")) => self.fits(want, to.name(), "to", span),
+                _ if !fits(want, to.name()) && !is_whole(want) => {
+                    self.mistake(span, "T010", format!("'to' is {want} as '{name}' is, and this is {}.", to.name()));
+                }
+                _ => {}
             }
         }
     }
@@ -1471,7 +1526,9 @@ impl<'a> Checker<'a> {
     }
 
     fn fits(&mut self, want: &str, got: &str, name: &str, span: Span) {
-        if !fits(want, got) {
+        // An enum of the project takes its cases, which stand there as names.
+        let is_enum = self.declared.enums.contains_key(want.trim_end_matches('?'));
+        if !fits(want, got) || (is_enum && family(got).is_some() && !(got == "null" && want.ends_with('?'))) {
             // Mixing these up is a mistake in 2D as well.
             match (family(want), family(got)) {
                 (Some("angle"), Some("number")) => {
@@ -1496,15 +1553,17 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
             let message = if got == "null" {
-                format!("'{name}' is {want} and can't be null.")
+                format!("'{name}' is {} and can't be null.", in_words(want))
+            } else if is_whole(want) && is_part(got) {
+                format!("'{name}' is {want}, and this is {got}. Write `as int` behind the value to convert it.")
             } else if got == "angle" && want.trim_end_matches('?') == "vec3" && name == "rotation" {
                 "A `rotation` in 3D is pitch, yaw and roll in degrees, and this is one angle. Write \
                  `transform.orientation = quat.axis_angle(vec3(0, 1, 0), angle)`."
                     .into()
             } else {
-                format!("'{name}' is {}, and this is {got}.", want.trim_end_matches('?'))
+                format!("'{name}' is {}, and this is {}.", in_words(want), got.trim_end_matches('?'))
             };
-            self.error(span, "T010", message);
+            self.mistake(span, "T010", message);
         }
     }
 
@@ -1589,12 +1648,18 @@ impl<'a> Checker<'a> {
             && let (Some(x), Some(y)) = (family(want.name()), family(got.name()))
             && x != y
         {
-            if matches!((x, y), ("angle", "number") | ("number", "angle")) {
+            // `text += number` puts them together.
+            if !matches!(x, "text" | "list" | "map") {
                 return self.fits(want.name(), got.name(), name, ast.nodes[value].span);
             }
-            if [x, y].iter().any(|ty| matches!(*ty, "vec2" | "vec3" | "vec4")) {
-                return self.error(node.span, "T010", format!("'{name}' is {x}, and this is {y}."));
-            }
+        }
+        let scales = matches!(self.operator(id), "+=" | "-=" | "*=" | "/=");
+        if scales
+            && let (Some(want), Some(got)) = (&found.ty, &got)
+            && is_whole(want.name())
+            && is_part(got.name())
+        {
+            return self.fits(want.name(), got.name(), name, ast.nodes[value].span);
         }
         if plain
             && let Some(want) = &found.ty
@@ -1680,9 +1745,12 @@ impl<'a> Checker<'a> {
                 self.error(self.ast.nodes[id].span, "T010", format!("{x} {op} {y} has no meaning."));
                 None
             }
-            ("+" | "-" | "*" | "/", ..) if x == y && (vector(x) || x == "number") => {
-                value(if x == "number" { "float" } else { x })
-            }
+            ("+" | "-" | "*" | "/" | "%", "number", "number") => value(match (a.name(), b.name()) {
+                (a, b) if is_whole(a) && is_whole(b) => "int",
+                (a, b) if is_part(a) || is_part(b) => "float",
+                _ => "number",
+            }),
+            ("+" | "-" | "*" | "/", ..) if x == y && vector(x) => value(x),
             ("*" | "/", _, "number") if vector(x) => value(x),
             ("*", "number", _) if vector(y) => value(y),
             _ => None,
