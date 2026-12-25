@@ -224,6 +224,32 @@ const RUMBLE: Member = method(
     "void",
     "Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1.",
 );
+const WAYS: &[&str] = &["minus", "plus"];
+
+/// How a player changes the keys.
+const REBINDING: [Member; 4] = [
+    method(
+        "next_button",
+        &[],
+        "text?",
+        "Waits for the next key or button, as in `let button = await input.next_button();`. It is spelled as in `actions` of \
+         `project.hor`, and `null` if the player pressed Escape. The game doesn't take notice of it otherwise.",
+    ),
+    method(
+        "rebind",
+        &[param("action", "action"), param("button", "text?"), optional_of("way", WAYS)],
+        "void",
+        "Gives an action another key, or another button of the gamepad if that is what `button` names. Another action that had \
+         it loses it. `null` changes nothing. `way` is for an action with two, such as `zoom`, and is `plus` without it.",
+    ),
+    method("reset", &[param("action", "action")], "void", "Gives an action the keys back that the project says."),
+    method(
+        "buttons_of",
+        &[param("action", "action"), optional_of("way", WAYS)],
+        "list<text>",
+        "The keys and buttons an action has now, spelled as in `project.hor`.",
+    ),
+];
 const BURST: Member = method(
     "burst",
     &[param("count", "int")],

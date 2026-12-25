@@ -172,6 +172,31 @@ What the project writes takes the place of all the keys of the engine. `look_x` 
 `look_y` follow the mouse and the right stick and have none. A key that doesn't exist is an error (R001),
 and so is an action in a script that neither has (T019).
 
+A player can choose other keys, and the game keeps them for the next time:
+
+```hor part=scripts/Settings.hor
+namespace Rules;
+
+behaviour Settings() {
+    var shown: text = "";
+
+    func change() {
+        let button = await input.next_button();
+        input.rebind(jump, button);
+        this.shown = core.text.join(input.buttons_of(jump), " or ");
+    }
+}
+```
+
+- **`input.next_button()`** waits for a key or a button of a gamepad and gives its
+  name as `project.hor` spells it, or `null` after Escape.
+- **`input.rebind(jump, button)`** puts it in the place of the one the same device
+  had, and takes it away from any other action. `null` changes nothing.
+- **`input.buttons_of(jump)`** are the names of all an action has, and
+  **`input.reset(jump)`** gives back those of the project.
+- **`way: minus`** behind the others is for the first half of an action with two,
+  such as `zoom: { minus: [Q], plus: [E] }`. Without it `plus` is meant.
+
 ## A tick
 
 The game goes in steps, sixty in a second or as many as `tick_rate` says. In each

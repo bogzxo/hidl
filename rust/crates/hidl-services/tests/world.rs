@@ -407,6 +407,15 @@ fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
 }
 
 #[test]
+fn a_player_changes_the_keys() {
+    let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
+                 let all = input.buttons_of(jump); input.reset(jump);";
+    assert_eq!(said(right), [""; 0]);
+    let way = said("input.rebind(jump, \"K\", way: left);");
+    assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
+}
+
+#[test]
 fn a_hint_for_the_inspector_asks_for_the_other_values() {
     let found = |parameters: &str| -> Vec<String> {
         let mut app = project();
