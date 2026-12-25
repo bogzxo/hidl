@@ -1483,8 +1483,57 @@ fn layout_findings(db: &dyn Db, layout: Source) -> Vec<Finding> {
     let scope = layout_scope(db, layout);
     let children = scope.scene.iter().map(|(name, member)| (name.clone(), project.place(member))).collect();
     let scene = Place { ty: "scene".into(), children, open: scope.open, ..Place::default() };
+    let sums = ast.nodes.iter().filter(|node| node.kind == N::Binary);
+    findings.extend(sums.filter_map(|node| text_and_other(ast, node, &scene)));
     findings.extend(gameplay::check_reads(ast, &scene, scope.is_3d, &|_| false));
     findings
+}
+
+/// `"Lives " + scene.Game.lives`: a text is only put together with a text, and the layout would say so in the game.
+fn text_and_other(ast: &Ast, node: &hidl_syntax::Node, scene: &Place) -> Option<Finding> {
+    let text = |span: Span| span.text(ast.source()).unwrap_or_default();
+    let &[left, right] = &node.children[..] else { return None };
+    if node.operator.map(text) != Some("+") {
+        return None;
+    }
+    // Nothing is said about what isn't known.
+    let is_text = |id: NodeId| {
+        let node = &ast.nodes[id];
+        let written = text(node.span);
+        match node.kind {
+            N::Interpolation => Some(true),
+            N::Literal => Some(written.starts_with('"')),
+            N::Member => {
+                let mut names = written.split('.').map(str::trim);
+                let place = names.next().filter(|&first| first == "scene").map(|_| scene)?;
+                match &*names.try_fold(place, |place, name| place.children.get(name))?.ty {
+                    "text" => Some(true),
+                    "int" | "float" | "f32" | "f64" | "bool" => Some(false),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    let (is_left, is_right) = (is_text(left)?, is_text(right)?);
+    if is_left == is_right {
+        return None;
+    }
+    let inside = |id: NodeId, is_text: bool| {
+        let node = &ast.nodes[id];
+        let written = text(node.span);
+        let quoted = written.strip_prefix('$').unwrap_or(written);
+        match is_text && node.kind != N::Member {
+            // Outside of a `$"…"` a brace is only a brace.
+            true if node.kind == N::Literal && quoted.contains(['{', '}']) => None,
+            true => quoted.strip_prefix('"')?.strip_suffix('"').map(str::to_owned),
+            false => Some(format!("{{{written}}}")),
+        }
+    };
+    let whole = inside(left, is_left).zip(inside(right, is_right)).map(|(left, right)| format!("$\"{left}{right}\""));
+    let example = whole.as_deref().map_or_else(String::new, |whole| format!(" Write `{whole}`."));
+    let message = format!("A text only goes together with a text.{example}");
+    Some(Finding { span: node.span, code: "T010", message, suggestion: whole })
 }
 
 /// What is wrong about the engine's world in one file, apart from the [`Issue`]s. In 2D that is only what scripts
