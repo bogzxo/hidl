@@ -208,6 +208,10 @@ fn a_large_heap_is_collected_a_little_in_each_tick() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_collection_ends_although_everything_is_made_anew() {
+    // It does the smallest steps then, whatever a script makes, and this is about steps that grow with it.
+    if std::env::var_os("HIDL_GC_CHECK").is_some() {
+        return;
+    }
     let mut heap = Heap::with_limit(128 << 20).unwrap();
     let mut grid = None;
     let mut one_grid = 0;

@@ -513,11 +513,6 @@ fn how_many_values_a_call_gives() {
             "Expected text, found int.",
         ),
         (
-            "let s: map<text, int> = {}; let n: int = s.remove(\"a\");",
-            "s.remove(\"a\")",
-            "Expected int, found int?.",
-        ),
-        (
             "let s: list<int> = []; let same = s == [1, 2];",
             "[1, 2]",
             "A list is only equal to itself, and this one is new, so `==` is always false. Write `core.list.equal(s, [1, 2])`.",
@@ -871,7 +866,7 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
 fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
     let given = "let all: list<func(): int> = []; let one: func(): int = () => 2; let deep: list<list<func(): int>> = [];";
     for (body, place, says) in [
-        ("all.clear();", "clear", "T010 list<func(): int> has no member 'clear'. It has length, push,"),
+        ("all.wipe();", "wipe", "T010 list<func(): int> has no member 'wipe'. It has length, push,"),
         ("println(all.lenght);", "lenght", "Did you mean 'length'?"),
         ("deep[0].add(one);", "add", "Did you mean 'push'?"),
         ("println(one.name);", "name", "T010 func(): int has no members, it can only be called."),
@@ -879,7 +874,7 @@ fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
     ] {
         refuses(&format!("{given} {body}"), place, says);
     }
-    takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all);"));
+    takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all); deep[0].clear();"));
 }
 
 #[test]
@@ -896,8 +891,55 @@ fn a_match_gives_a_value_on_every_way() {
     takes("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { return; } 6 } };");
     takes("let n = 3; let x: int = match n > 2 { true => 5, false => 6 };");
     takes("let n = 3; let x: int? = match n { 1 => 5, 2 => null }; let y: dynamic = match n { 1 => 5 }; let z = match n { 1 => 5 };");
-    takes("let n = 3; match n { 1 => { print(n); }, 2 => { } } let x = twice(a => { while true { return a; } });");
+    takes("let n = 3; match n { 1 => { print(n); }, 2 => { } }; let x = twice(a => { while true { return a; } });");
     takes("let c = Color.red; let x: int = match c { red => 1, green => 2 };");
     takes("let c: dynamic = Color.red; let x: int = match c { red => 1, green => 2 };");
     takes("let s = \"red\"; let x: int = match s { red => 1, _ => 2 };");
+}
+
+/// A script may do its work in a loop that only ends with the program.
+#[test]
+fn a_loop_at_the_top_of_a_script_may_never_end() {
+    for script in [
+        "while (true) { }",
+        "var n = 0; while (true) { n += 1; }",
+        "let n = 3; if (n > 2) { while (true) { } } else { while (true) { print(n); } }",
+        "let n = 3; match n { 1 => { while (true) { } }, _ => { while (true) { print(n); } } };",
+        "while (true) { print(behind()); } func behind(): int { return 5; }",
+        "while (true) { } print(1);",
+        "while (true) { break; } let n = 1; print(n);",
+    ] {
+        assert_eq!(errors(script), [], "{script}");
+    }
+    let found = errors("while (true) { } let n = 1; func behind(): int { return n; }");
+    let [(at, message)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((at.as_str(), message.as_str()), ("let n = 1;", "T010 Nothing gets here, the loop before it never ends: let n = 1;"));
+}
+
+/// Nobody has to write `x => add(x)` because of a value that has a default.
+#[test]
+fn a_list_gives_a_function_only_the_value_it_needs() {
+    let given = "func add(n: int, more: int = 2): int { return n + more; } func both(a: int, b: int): int { return a + b; }";
+    for list in ["let xs: list<int> = [1, 2];", "let xs = [1, 2];", "let xs: list = [1, 2];"] {
+        let takes = format!("{given} func f() {{ {list} let ys: list<int> = xs.map(add); let least = xs.min_by(add); }}");
+        assert_eq!(errors(&takes), [], "{list}");
+        let refused = errors(&format!("{given} func f() {{ {list} let ys = xs.map(both); }}"));
+        assert!(refused.len() == 1 && refused[0].1.contains("take a function of one value"), "{list} {refused:?}");
+    }
+}
+
+/// A function that also has a variable from around it is a closure, and the one that fills in its defaults is another.
+#[test]
+fn a_list_makes_the_function_with_the_defaults_once_and_not_for_each_item() {
+    use hidl_compiler::mir::{self, Op};
+    let source = "func f(k: int, xs: list<int>) { func add(n: int, more: int = 2): int { return n + more + k; } func above(n: int, most: int = 2): bool { return n > most + k; } let ys = xs.map(add); let few = xs.any(above); }";
+    let module = mir::lower(&hidl_compiler::resolve(&[Module { path: "f.hor", source }])).unwrap();
+    let f = module.functions.values().find(|f| f.name == "f").unwrap();
+    let with = |wanted: fn(&Op) -> bool| -> Vec<usize> {
+        let blocks = f.blocks.values().enumerate();
+        blocks.flat_map(|(at, block)| block.insts.iter().filter(|&&inst| wanted(&f.insts[inst].op)).map(move |_| at)).collect()
+    };
+    let (made, called) = (with(|op| matches!(op, Op::Beside(_))), with(|op| matches!(op, Op::Call)));
+    assert_eq!((made.len(), called.len()), (2, 2), "{made:?} {called:?}");
+    assert!(made.iter().zip(&called).all(|(made, called)| made < called), "{made:?} {called:?}");
 }

@@ -376,7 +376,7 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
             .filter(|_| matches!(f.ast.tokens_in(span),[t] if t.kind==K::String))
             .and_then(graph::decode)
             .filter(|s| valid_name(s))
-            .ok_or_else(|| error(input.path, span, "R001", "Expected a literal package name"))
+            .ok_or_else(|| error(input.path, span, "R001", "A name is a text in double quotes with a letter or a number first, and has only a-z, A-Z, 0-9, blanks, - and _"))
     });
     let name = name.transpose()?.unwrap_or_default();
     let namespace = props.get("namespace").map(|&id| {

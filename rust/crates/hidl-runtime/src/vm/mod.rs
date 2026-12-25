@@ -143,6 +143,8 @@ pub enum Reason {
     Cancelled,
     Uninitialized,
     FunctionRemoved,
+    /// A class, struct, enum or case went in a reload while the function waited, or a case holds something else.
+    Overtaken,
     /// What the task did, if that is known.
     FailedAwait(String),
     #[cfg(feature = "bindings")]
@@ -173,7 +175,7 @@ impl Reason {
             #[cfg(feature = "bindings")]
             Self::Host { .. } => "V007",
             Self::Uninitialized => "V008",
-            Self::FunctionRemoved => "V009",
+            Self::FunctionRemoved | Self::Overtaken => "V009",
         }
     }
 }
@@ -260,6 +262,8 @@ pub struct Vm {
     last_collection: Option<crate::Collection>,
     program: Arc<Program>,
     current: Option<Arc<Program>>,
+    /// A program from before a reload, and whether what has a number in it has the same one in `program`.
+    numbered: Option<(Arc<Program>, bool)>,
     migrating: bool,
     limits: Limits,
     pub unit_context: UnitContext,
@@ -384,6 +388,7 @@ impl Vm {
             variant_names: Vec::new(),
             native: Default::default(),
             current: None,
+            numbered: None,
             migrating: false,
             field_positions: vec![0; program.member_sites()].into_boxed_slice(),
             field_ic: vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice(),
@@ -891,7 +896,7 @@ impl Vm {
             self.program.entry(here.function).unwrap().debug_info[here.pc as usize]
         });
         if self.program.profile() != Profile::Release
-            && !matches!(err, Reason::Steps(_) | Reason::Cancelled)
+            && !matches!(err, Reason::Steps(_) | Reason::Cancelled | Reason::Overtaken)
         {
             self.patch = self.expression_result(here);
         }
@@ -1063,8 +1068,18 @@ impl Vm {
         self.frames = suspension.frames;
         self.handlers = suspension.handlers;
         if !Arc::ptr_eq(&self.program, &program) {
+            let known = self.numbered.take().filter(|(of, _)| Arc::ptr_eq(of, &program));
+            let (_, stays) = self.numbered.insert(known.unwrap_or_else(|| {
+                let stays = program.is_numbered_as(&self.program);
+                (program.clone(), stays)
+            }));
+            let stays = *stays;
             self.current = Some(self.program.clone());
             self.switch(program.clone());
+            // What it makes and asks for has the old numbers, and everything else goes by the new ones.
+            if !stays {
+                return self.fail(Reason::Overtaken);
+            }
         }
         let value = match (op, value) {
             (Op::TryYield, result) => {

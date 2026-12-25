@@ -894,13 +894,7 @@ impl Body<'_, '_, '_> {
         let (callee, op) = match (written, method) {
             (Type::Func(target), _) => {
                 let short = self.with_defaults(target, places, s)?;
-                match short == target {
-                    true => (callee, op),
-                    false if self.cx.module.functions[short].captures.is_empty() => {
-                        (self.emit(Op::Function(short), &[], Type::Func(short), s)?, op)
-                    }
-                    false => (self.emit(Op::Beside(short), &[callee], Type::Func(short), s)?, op),
-                }
+                (self.beside(callee, target, short, s)?, op)
             }
             (_, Some(method)) => match self.asked(callee, method, places, &mut values, s)? {
                 Some(short) => (short, Op::Call),

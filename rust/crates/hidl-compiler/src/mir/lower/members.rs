@@ -79,7 +79,7 @@ impl Body<'_, '_, '_> {
                 let map = map.text(self.file.source).unwrap_or("map");
                 let own = crate::names::habit(name).filter(|own| ["length", "remove", "clear"].contains(own));
                 let message = match own {
-                    Some(own) => format!("A map has no member '{name}'. It is called '{own}'."),
+                    Some(own) => format!("{} has no member '{name}'. It is called '{own}'.", self.spelled(receiver)),
                     None => format!("A map has length, remove and clear. {map}[\"{name}\"] reads what stands at a key."),
                 };
                 return self.refuse(at, message);

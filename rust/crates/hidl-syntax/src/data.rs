@@ -142,6 +142,10 @@ fn some_of<'a>(
     let (tree, mut wrong) = parse_with_mistakes(source, counts);
     let mut reader = Reader { tree, errors: vec![], is_declared: false };
     let mut data = read(&mut reader);
+    if reader.is_declared {
+        // The parser tells of the word in `vec(1, 2)`, which belongs to this form.
+        wrong.retain(|one| one.code != "P007" || one.span.text(source) != Some("vec"));
+    }
     let Some(first) = wrong.iter().map(|one| one.span.start).min() else {
         return (data, reader.errors);
     };
@@ -157,7 +161,7 @@ fn some_of<'a>(
             Some(None) if wrong.iter().any(|one| one.code == "P001") => 0,
             _ => first,
         };
-        cut(&mut data.entries, end);
+        cut(source, &mut data.entries, end);
     }
     wrong.extend(reader.errors.into_iter().filter(|one| one.span.end <= end));
     (data, wrong)
@@ -185,15 +189,27 @@ fn not_deeper(source: &str, entries: &[Entry], outer: Option<usize>) -> Option<u
     })
 }
 
+/// Whether every bracket in it has its other half. A list without it ends in front of the mistake that says so.
+fn is_closed(source: &str, item: &Item) -> bool {
+    let text = item.span.text(source).unwrap_or_default();
+    let ends = |open: char, close: char| !text.starts_with(open) || text.ends_with(close);
+    let inner = match &item.value {
+        Value::List(items) | Value::Vector(items) => items.iter().all(|item| is_closed(source, item)),
+        Value::Block(entries) => entries.iter().all(|entry| is_closed(source, &entry.item)),
+        _ => return true,
+    };
+    inner && ends('[', ']') && ends('(', ')') && ends('{', '}')
+}
+
 /// Takes away what doesn't end before `end`.
-fn cut(entries: &mut Vec<Entry>, end: usize) {
+fn cut(source: &str, entries: &mut Vec<Entry>, end: usize) {
     entries.retain_mut(|entry| {
-        if entry.item.span.end <= end {
+        if entry.item.span.end <= end && is_closed(source, &entry.item) {
             return true;
         }
         match &mut entry.item.value {
             Value::Block(inner) if entry.key_span.end <= end => {
-                cut(inner, end);
+                cut(source, inner, end);
                 !inner.is_empty()
             }
             _ => false,
@@ -790,6 +806,10 @@ mod tests {
         for not_data in ["let settings = { a: 1 + 2 };", "let settings = 3;", "", "// Nothing.\n", "keys { a: 1 }", "let settings = { a: 1 "] {
             assert!(from_declared(not_data, "settings", "hex_settings").is_err(), "{not_data}");
         }
+        // A mistake beside a `vec` is still one, and a new file has none.
+        let (data, wrong) = read_declared("let keys = { a: vec(1, 2), b: vec(1, 2) + 1, c: 3 };", "keys");
+        assert_eq!((names(&data.unwrap()), wrong.len()), (vec!["a".to_owned(), "c".to_owned()], 1));
+        assert!(read("keys { a: vec(1, 2) }").is_err());
         // It is new already.
         assert!(read(&new).is_ok() && from_declared(&new, "settings", "hex_settings").is_err());
     }

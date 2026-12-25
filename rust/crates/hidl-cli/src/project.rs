@@ -234,11 +234,11 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
     Ok(lock)
 }
 
-/// Whether the file is a source: a script, a scene, a prefab or a layout. A sheet of pictures and a painted map are text
-/// too, but a scene uses them as it does a picture.
+/// Whether the file is a source: a script, a scene, a prefab or a layout. What the engine uses as it does a
+/// picture or a model is told among the other files.
 fn is_source(path: &Path) -> bool {
     let name = path.to_string_lossy().to_ascii_lowercase();
-    name.ends_with(".hor") && ![".sheet.hor", ".tiles.hor"].iter().any(|end| name.ends_with(end))
+    name.ends_with(".hor") && !hidl_syntax::files::is_data(&name)
 }
 
 /// Every file of a project apart from the sources, by its path from `root`.

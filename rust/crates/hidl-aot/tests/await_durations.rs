@@ -213,7 +213,11 @@ fn a_long_wait_keeps_its_moment_and_equal_ones_their_order() {
 #[test]
 fn a_time_is_waited_for_beside_a_function_called_wait() {
     let source = "func wait(): int => 1;
-        class Door { public func wait(): int => 2; public func open(): int { await 30fr; this.wait() } }
+        class Door {
+            public:
+            func wait(): int => 2;
+            func open(): int { await 30fr; this.wait() }
+        }
         func outside(): int { await 30fr; wait() + 2 }
         func inside(): int => Door().open();";
     let output = compile_report(&[Module { path: PATH, source }], Profile::Dev, TypingMode::Checked);

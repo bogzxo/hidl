@@ -327,6 +327,19 @@ fn a_field_offers_its_values() {
     assert!(scene(&part("Camera2D c {\n    zoom: |\n  }")).is_empty());
 }
 
+/// It is a list for the engine and no script, so nobody asks it for types.
+#[test]
+fn the_clips_beside_a_model_are_no_script() {
+    let mut analysis = workspace();
+    let project = "project { name: \"Shop\", namespace: Shop, version: 0.1.0, typing: strict, }";
+    analysis.set_file("project.hor", project).unwrap();
+    let list = "let clips = {\n    clips: [{ name: \"up\", file: \"models/burpee.glb\", part: [3.29, 2.21] }],\n    \n};\n";
+    analysis.set_file("models/figure.clips.hor", list).unwrap();
+    assert_eq!(analysis.diagnostics("models/figure.clips.hor").unwrap().len(), 0);
+    let rows = analysis.completions("models/figure.clips.hor", Position::new(2, 4)).unwrap();
+    assert!(rows.is_empty(), "{:?}", rows.into_iter().map(|row| row.candidate.label).collect::<Vec<_>>());
+}
+
 /// The clip editor of Hex writes one.
 #[test]
 fn a_sprite_can_show_a_sheet() {

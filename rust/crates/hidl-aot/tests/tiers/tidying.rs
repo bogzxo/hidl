@@ -40,7 +40,7 @@ func caught(n: int): int {
 }
 func hold(n: int): int {
     for (i in 0..n) { held.push(make(i)); }
-    held.len
+    held.length
 }
 func swap(n: int): int {
     let last = held[0];
@@ -55,7 +55,7 @@ func sum(): int {
 func all(n: int): int {
     var kept: list<Body> = [];
     for (i in 0..n) { kept.push(make(i)); }
-    kept.len
+    kept.length
 }
 ";
 
@@ -96,7 +96,10 @@ fn a_loop_makes_more_than_fits() {
         );
         assert_eq!(number(vm, "caught", &[Value::Int(n)]), 2 * n + 7, "{what}");
         vm.finish_tick().unwrap();
-        assert!(vm.heap().used_bytes() < 2 << 20, "{what}");
+        // With HIDL_GC_CHECK it does so little in a tick that this takes many of them.
+        if std::env::var_os("HIDL_GC_CHECK").is_none() {
+            assert!(vm.heap().used_bytes() < 2 << 20, "{what}");
+        }
     });
 }
 

@@ -406,6 +406,10 @@ impl Analysis {
     pub fn completions(&self, path: &str, position: Position) -> Result<Vec<Completion>> {
         let byte = self.offset(path, position)?;
         let file = self.source(path)?;
+        // What stands in a sheet or in a list of clips is known to those who write it, and no name of a script fits.
+        if hidl_syntax::files::is_data(path) && !hidl_compiler::tiles::is_tiles(path) {
+            return Ok(vec![]);
+        }
         let db = &self.db;
         let ast = &queries::parse(db, file).ast;
         let text = ast.source();

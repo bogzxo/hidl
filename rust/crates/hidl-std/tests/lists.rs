@@ -45,6 +45,7 @@ fn run_mode(source: &str, mode: TypingMode) -> Result<Value, String> {
         .ok_or_else(|| format!("{:?}", output.diagnostics))?;
     let main = program.lookup("main.hor", "main").ok_or("no main")?;
     let mut vm = Vm::load(program).map_err(|e| e.to_string())?;
+    hidl_std::install(&mut vm, hidl_std::Capabilities::default()).unwrap();
     let result = vm.call(main, &[]);
     let result = drive(&mut vm, result);
     if let Some(fault) = vm.fault() {
@@ -150,7 +151,6 @@ func main(): int {
     assert_eq!(run(source), Ok(Value::Int(2018)));
 }
 
-#[cfg(feature = "bindings")]
 #[test]
 fn workers_get_the_stateless_effects_of_the_host() {
     let source = "thread func worker(): int {
@@ -218,7 +218,7 @@ func holder(): Holder => Holder {{ items: [1, 2, 3] }};
 func up(x: int): int => x + 1;
 func same(x: int): int => x;
 func all(x: int): bool => x > 0;
-func with(step: func(int): int): int {{
+func through(step: func(int): int): int {{
     let xs = [1, 2, 3];
     let ys = {list}.map(step);
     ys[0] + ys[1] + ys[2]
@@ -227,7 +227,7 @@ func main(): int {{
     let xs = [1, 2, 3];
     let ys = {list}.map(up);
     let zs = {list}.sort_by(up);
-    var sum = ys[0] + ys[1] + ys[2] + zs[0] * 100 + with(up) * 1000;
+    var sum = ys[0] + ys[1] + ys[2] + zs[0] * 100 + through(up) * 1000;
     if {list}.all(all) && {list}.any(all) && {list}.find(all) != null {{ sum += 100000; }}
     sum
 }}
@@ -267,6 +267,39 @@ func main(): int {
 }
 ";
     assert_eq!(run(source), Ok(Value::Int(8)));
+}
+
+/// A `match` at the end is there for what it does if the function gives nothing, with no semicolon behind it.
+#[test]
+fn a_function_that_gives_nothing_can_end_with_a_match() {
+    let source = "union Node { one(value: int), many(items: list<Node>) }
+func write(node: Node, out: list<int>) {
+    match node {
+        one(value) => { out.push(value); },
+        many(items) => { for item in items { write(item, out); } },
+    }
+}
+func inner(n: int, out: list<int>) {
+    match n { 1 => { match n { 1 => { out.push(7); }, _ => { out.push(8); }, } }, _ => { return; }, }
+}
+func early(n: int, out: list<int>) { if n == 0 { return; } match n { 1 => { out.push(5); }, _ => out.push(6), } }
+class Shelf { public: func put(n: int, out: list<int>) { if n == 0 { return; } match n { 1 => { out.push(3); }, _ => { out.push(4); }, } } }
+func main(): int {
+    let out: list<int> = [];
+    write(Node.many([Node.one(1), Node.many([Node.one(2)])]), out);
+    let shelf = Shelf();
+    for n in 0..3 { inner(n, out); early(n, out); shelf.put(n, out); }
+    let last = (n: int) => { if n == 0 { return; } match n { 1 => { out.push(9); }, _ => { out.push(0); }, } };
+    last(0);
+    last(1);
+    var all = 0;
+    for one in out { all = all * 10 + one; }
+    all
+}
+";
+    assert_eq!(run(source), Ok(Value::Int(12_753_649)));
+    let wrong = "func half(n: int) { if n == 0 { return; } n / 2 } func main() { half(1); }";
+    assert!(run_mode(wrong, TypingMode::Checked).unwrap_err().contains("Expected nothing, found int"));
 }
 
 /// The arms of a `match` that stands for what it does may call something that gives nothing.
