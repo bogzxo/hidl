@@ -8,7 +8,7 @@ use super::{
 use hidl_compiler::{
     Module, Site,
     build::{self, Recipe, Target},
-    packages::{Package, resolve_packages_with_effects},
+    packages::{Package, Purpose, resolve_packages_with_effects},
     types::all_errors,
 };
 use hidl_syntax::Span;
@@ -52,7 +52,7 @@ impl Scripted {
         let (path, source) = &self.manifest;
         let recipe = Recipe::read(Module { path, source });
         // What is wrong with the project is reported there.
-        let target = recipe.and_then(|recipe| recipe.target(&[], Target::default()));
+        let target = recipe.and_then(|recipe| recipe.target(Purpose::Run, &[], Target::default()));
         target.unwrap_or_default()
     }
 }

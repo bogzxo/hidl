@@ -16,6 +16,8 @@ project {
         /// Everything costs nothing.
         cheats: false,
     },
+    run: { history: 60s },
+    build: { deny_warnings: true },
 }
 ```
 
@@ -30,6 +32,7 @@ project {
 | `allow_loose` | The namespaces in which a file may say `loose;` |
 | `dependencies` | Other projects this one uses, `{ tools: 1.2.0 }` |
 | `options` | What can be chosen when it is built, see [below](#leaving-parts-out) |
+| `run`, `build` | How it is played and how it is given away, see [below](#playing-and-giving-away) |
 | `lints` | How loud a hint about speed is, `{ P007: deny }`. There are `allow`, `warn` and `deny`. In a script `// hidl: allow(P007)` does it for one line |
 | `uses` | What it may use of the computer: `fs`, `net`, `process`, `env`, `clock`, `entropy`, `ffi`, `ui`. What isn't named isn't there. Without this field all of it is |
 | `rust_plugins` | The plugins written in Rust that it loads |
@@ -47,6 +50,32 @@ fields are for the windows of Hex, and any other is an error.
 shop ../tools`, and each needs exactly the version that is asked for. A project
 sees what is `public` in those it names itself, not in those they need.
 `hidl build` writes a `project.lock.hor` with a sum of all their files.
+
+## Playing and giving away
+
+`run` counts whenever a project is started from here, by Hex, `hidl run`, `hidl
+test` or `hidl debug`. `build` counts for what is given away, by Publish in Hex
+and by `hidl build`. Both may be missing, and so may each of their fields.
+
+To play with `cheats` and never give them away, the project above gets a line in
+one of the blocks, `run: { history: 60s, options: { cheats: true } }`.
+
+| Field | In `run` | In `build` | |
+| --- | --- | --- | --- |
+| `history` | `30s` | `0s` | How far a running game can go back in time, at most `600s`. `0s` keeps nothing |
+| `history_memory` | `256` | `256` | The most megabytes that may take. Whichever is reached first counts, this or `history` |
+| `states` | `true` | `false` | Whether states of the running game can be saved and loaded |
+| `debug` | always | `false` | A build for people who test. `profile.debug` is true in it |
+| `deny_warnings` | never | `false` | A warning ends the build |
+| `options` | | | Other values for the `options` of the project |
+| `code` | `machine` | `machine` | `interpreted` reads the scripts step by step, which is many times slower. It only shows whether a mistake lies in the compiler |
+
+A field that is unknown, in the wrong block or of the wrong kind is C005. The
+first three only mean something for a game with scenes.
+
+What the command line says counts more than either block: `--code interpreted`,
+`--debug`, `--deny-warnings` and `-D cheats=true`. With `=false` behind it a
+switch is off although the project turns it on.
 
 ## Leaving parts out
 

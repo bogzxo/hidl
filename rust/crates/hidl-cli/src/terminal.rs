@@ -24,11 +24,11 @@ const OVERVIEW: &str = "HIDL, the language of games made with Horizon
 Without a file or a folder it is the folder you are in. All options of a command:
 hidl run --help";
 
-const USAGE: &str = "hidl run [-D name=value] [--sandbox] [--vm | --jit | --aot] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
+const USAGE: &str = "hidl run [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl check [--strict | --typing loose|checked|strict] [--deny-warnings] [--perf-report] [--message-format human|json] [FILE | FOLDER [DEPENDENCY ...]]
 hidl check --packages FOLDER [DEPENDENCY ...]
 hidl test [--sandbox] [FILE | FOLDER [DEPENDENCY ...]]
-hidl build [-o NAME] [-D name=value] [--strict | --typing loose|checked|strict] [--deny-warnings] [--message-format human|json] [--profile debug|dev|release] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--emit-hni FILE] [--emit-mir] [FILE | FOLDER [DEPENDENCY ...]]
+hidl build [-o NAME] [-D name=value] [--strict | --typing loose|checked|strict] [--deny-warnings] [--message-format human|json] [--code machine|interpreted] [--debug] [--target windows-x64|linux-x64|linux-arm64|macos-arm64|ios-arm64|android-arm64] [--emit-hni FILE] [--emit-mir] [FILE | FOLDER [DEPENDENCY ...]]
 hidl fmt [--check] FILE | FOLDER
 hidl bench [--runs N] [FILE | FOLDER [DEPENDENCY ...]]
 hidl replay record [--ticks N] [--entry NAME] [--digest-every N] [--rate HZ] [--out FILE] FILE | FOLDER [DEPENDENCY ...]
@@ -39,7 +39,7 @@ hidl plugin list
 hidl diff [--structural] BEFORE.hor AFTER.hor | -
 hidl merge BASE.hor OURS.hor THEIRS.hor [-o OUT.hor]
 hidl migrate FILE
-hidl debug [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
+hidl debug [-D name=value] [--code machine|interpreted] [--sandbox] [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]
 hidl dap [FILE | FOLDER [DEPENDENCY ...]] [-- WORDS]   (without a file, launch.program names it)
 hidl lsp [--stdio | --tcp 127.0.0.1:PORT]
 hidl design tree|preview FILE
