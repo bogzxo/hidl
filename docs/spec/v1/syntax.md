@@ -72,8 +72,10 @@ a text or a comment.
 - **Code has semicolons.** Behind `let`, a call, `return`, a function with `=>`,
   the members of a class, the functions of a struct.
 - **What ends with a brace has nothing behind it**, neither a function nor a
-  class nor an `if`. Only in data a comma stands there too, behind the entity in
-  an entity and the entry in an entry.
+  class nor an `if` nor a `match` that is a statement of its own. At the end of a
+  block a `;` behind a `match` says that it isn't the value of the block. Only in
+  data a comma stands there too, behind the entity in an entity and the entry in
+  an entry.
 - The last expression of a block has no semicolon if it is the value of the
   block.
 

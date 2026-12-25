@@ -661,9 +661,18 @@ impl<'a> Parser<'a> {
                     _ => N::For,
                 }
             }
+            // What is wrong in front of it has been told of already.
+            ";" if self.errors.last().is_some_and(|d| d.span.end >= self.last) => {
+                self.bump();
+                N::Error
+            }
+            ";" => {
+                self.no_separator("This ';' ends nothing. Behind the '}' of an 'if' or a loop there is none");
+                N::Error
+            }
             _ => {
                 let pos = self.pos;
-                self.expr();
+                let is_ended = self.begin_statement();
                 if pos == self.pos {
                     self.eat(";");
                     self.end(m, N::Error);
@@ -690,6 +699,9 @@ impl<'a> Parser<'a> {
                 }
                 if tail && self.at("}") {
                     N::Tail
+                } else if is_ended {
+                    self.eat(";");
+                    N::Statement
                 } else {
                     self.semi();
                     N::Statement
