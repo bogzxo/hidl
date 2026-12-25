@@ -15,6 +15,8 @@ pub struct Field {
     pub default: Option<NodeId>,
     pub dependencies: Vec<(String, Site)>,
     pub(crate) node: NodeId,
+    /// Its type is a parameter of the struct, as `b: B` in `struct Pair<A, B>`, so `null` may fit.
+    pub(crate) is_open: bool,
 }
 /// Why a default value can't call a function of its struct.
 pub(crate) const NOT_MADE: &str = "The struct isn't there yet while its fields get their values, so none of its functions \
@@ -183,6 +185,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             .collect::<Vec<_>>()
     };
     let (names, functions) = (named(N::Field), named(N::Function));
+    let parameters = named(N::TypeParameter);
     for &child in &n.children {
         let field = &f.ast.nodes[child];
         match field.kind {
@@ -219,6 +222,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             default: None,
             dependencies: vec![],
             node: child,
+            is_open: false,
         };
         for &c in &field.children {
             let x = &f.ast.nodes[c];
@@ -261,6 +265,7 @@ fn declare(f: &File<'_>, file: usize, id: NodeId, errors: &mut Vec<Diagnostic>) 
             }
         }
         let of = info.ty.as_str();
+        info.is_open = parameters.contains(&of);
         if info.range.is_some() && !matches!(of, "int" | "frames" | "fr" | "float" | "f32" | "f64") {
             errors.push(site.error("T010", "Only a number or frames can have a range"));
         }
@@ -291,7 +296,7 @@ fn literal_check(f: &File<'_>, file: usize, field: &Field, id: NodeId) -> Option
     let raw = spelling(f, n.span);
     let ty = field.ty.trim_end_matches('?');
     let bad = if raw == "null" {
-        !field.ty.ends_with('?') && ty != "dynamic"
+        !field.ty.ends_with('?') && ty != "dynamic" && !field.is_open
     } else if n.kind == N::Literal {
         let k = f.ast.tokens_in(n.span)[0].kind;
         match ty {
