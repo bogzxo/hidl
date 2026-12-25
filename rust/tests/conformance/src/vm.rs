@@ -310,7 +310,7 @@ pub(crate) fn plan(
                                 "V002",
                                 Op::Guard | Op::GuardType(_) | Op::CastNum | Op::CallDyn | Op::Put
                             )
-                            | ("V003", Op::Index | Op::IndexFromEnd)
+                            | ("V003", Op::Index | Op::IndexFromEnd | Op::ListGet { .. })
                             | ("V004", Op::Member(_) | Op::In)
                             | ("V006", Op::Call)
                     )
