@@ -1163,8 +1163,12 @@ impl Vm {
             // `(1, 2)` beside a vector is a vector.
             let items = self.heap.list(*tuple)?;
             if items.len() == lanes.len() {
-                let items = items.iter().map(math::lane).collect::<Result<Vec<_>>>()?;
-                let items = math::vector(&items)?;
+                let mut lanes = [0.0; 4];
+                let lanes = lanes.get_mut(..items.len()).ok_or(Reason::Invalid)?;
+                for (lane, item) in lanes.iter_mut().zip(items) {
+                    *lane = math::lane(item)?;
+                }
+                let items = math::vector(lanes)?;
                 let left = matches!(a, Value::Tuple(_));
                 return self.binary(op, if left { &items } else { a }, if left { b } else { &items });
             }

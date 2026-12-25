@@ -149,6 +149,9 @@ struct Compiled {
 
 /// Most parameters a call may have to be handed over.
 pub const NATIVE_ARGS: usize = 8;
+/// The most registers the lists have room for that are kept from call to call,
+/// see [`NativeSlot::rooms`].
+const ROOM: usize = 1024;
 
 impl NativeSlot {
     #[inline]
@@ -229,6 +232,9 @@ pub(super) struct NativeSlot {
     exit: Vec<u64>,
     /// Memory for the registers of the next frame that is left, empty.
     spare: Vec<Value>,
+    /// Empty lists for the frames and the registers of the next calls out of
+    /// compiled code, so that a call does not ask for memory each time.
+    rooms: Vec<(Vec<Frame>, Vec<Value>)>,
     /// See [`Vm::next_epoch`].
     epoch: u64,
     /// How often it changed what compiled code runs.
@@ -738,18 +744,25 @@ impl Vm {
         closure: Option<Handle<Closure>>,
         below: usize,
     ) -> std::result::Result<Value, Broken> {
-        let frames = std::mem::take(&mut self.frames);
+        let (room, registers) = self.native.rooms.pop().unwrap_or_default();
+        let frames = std::mem::replace(&mut self.frames, room);
         let handlers = std::mem::take(&mut self.handlers);
-        let regs = std::mem::take(&mut self.regs);
+        let regs = std::mem::replace(&mut self.regs, registers);
         let before = self.fault.take();
         let below = std::mem::replace(&mut self.native.below, below);
         self.native.nested += 1;
         let result = self.enter(id, args, closure);
         self.native.nested -= 1;
         self.native.below = below;
-        self.frames = frames;
+        let mut room = std::mem::replace(&mut self.frames, frames);
         self.handlers = handlers;
-        self.regs = regs;
+        let mut registers = std::mem::replace(&mut self.regs, regs);
+        // What one deep call needed is not kept for ever.
+        if registers.capacity() <= ROOM {
+            room.clear();
+            registers.clear();
+            self.native.rooms.push((room, registers));
+        }
         let fault = std::mem::replace(&mut self.fault, before);
         match (fault, result) {
             // Without a frame it was refused at the entry.
