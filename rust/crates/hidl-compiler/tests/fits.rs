@@ -401,6 +401,9 @@ fn functions_and_tasks() {
         NOT_INT,
     );
     refuses("let t: text = await work();", "await work()", NOT_TEXT);
+    takes("let task: Task<int>? = work(); let n: int? = await task;");
+    takes_all("func start(): Task<int>? { return null; }", "let n: int? = await start();");
+    refuses("let task: Task<int>? = work(); let t: text? = await task;", "await task", "text?");
     refuses("let slow: func(): int = () => { await 1fr; return 1; }; let t: text = await slow();", "await slow()", NOT_TEXT);
     refuses(
         "let t: int = work();",

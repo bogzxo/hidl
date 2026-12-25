@@ -1034,6 +1034,12 @@ impl<'r, 's> Fits<'r, 's> {
                 match (self.text(node.operator), of) {
                     ("!", _) => BOOL,
                     ("await", Task(gives)) if c.len() == 1 => (*gives).clone(),
+                    // Without a task there is nothing to wait for, and nothing comes out.
+                    ("await", Maybe(some)) if c.len() == 1 && matches!(*some, Task(_)) => match &*some {
+                        Task(gives) if matches!(**gives, Maybe(_) | Any) => (**gives).clone(),
+                        Task(gives) => Maybe(gives.clone()),
+                        _ => Any,
+                    },
                     // Whoever calls a function that waits waits with it, and gets what it gives.
                     ("await", gives) if c.len() == 1 && self.node(c[0]).kind == N::Call => gives,
                     ("-" | "+", One(name)) if is_number(name) => One(name),
