@@ -645,3 +645,69 @@ func main(): int {
         ]);
     }
 }
+
+/// What a value works out when somebody reads it is among its parts, and reading it there changes nothing.
+#[test]
+fn what_a_value_works_out_is_shown() {
+    const SOURCE: &str = "var reads = 0;
+struct Item {
+  name: text,
+  price: int,
+  line: text => $\"{name} {price}\";
+  func twice(): int => price * 2;
+}
+open class Shape(side: int) {
+  var width = side;
+  open area: int => { reads += 1; return width * width; };
+  third: int => [1, 2][width];
+}
+class Box(side: int): Shape(side) {
+  override area: int => base.area * 6;
+  itself: Box => this;
+}
+func main(): int {
+  let item = Item { name: \"axe\", price: 5 };
+  let box = Box(3);
+  return box.width + item.price;
+}
+";
+    for compiled in [false, true] {
+        let mut s = Session::new(SOURCE, compiled);
+        s.request("initialize", json!({}));
+        s.request("launch", json!({}));
+        let lines = json!([{"line":20}]);
+        s.request("setBreakpoints", json!({"source":{"path":PATH},"breakpoints":lines}));
+        s.request("configurationDone", json!({}));
+        s.stopped().unwrap();
+        let scopes = s.scopes(&json!(1));
+        let parts = |s: &mut Session, reference: &Json| {
+            let list = s.request("variables", json!({"variablesReference":reference}));
+            list["body"]["variables"].as_array().unwrap().clone()
+        };
+        let shown = |list: &[Json]| -> Vec<String> {
+            let part = |v: &Json| format!("{} = {}", v["name"].as_str().unwrap(), v["value"].as_str().unwrap());
+            list.iter().map(part).collect()
+        };
+        let locals = parts(&mut s, &scopes[0]);
+        let of = |name: &str| locals.iter().find(|v| v["name"] == name).unwrap()["variablesReference"].clone();
+        let item = parts(&mut s, &of("item"));
+        assert_eq!(shown(&item), ["name = \"axe\"", "price = 5", "line = \"axe 5\""]);
+        assert_eq!(item[2]["presentationHint"]["attributes"], json!(["readOnly"]));
+        let whole = parts(&mut s, &of("box"));
+        let whole_shown = shown(&whole);
+        assert_eq!(whole_shown[..2], ["width = 3", "area = 54"], "{whole_shown:?}");
+        assert!(whole_shown[2].starts_with("itself = Box"), "{whole_shown:?}");
+        assert!(whole_shown[3].starts_with("third = fails, "), "{whole_shown:?}");
+        // The parts of what was worked out have theirs too.
+        let inner = parts(&mut s, &whole[2]["variablesReference"]);
+        assert_eq!(shown(&inner)[..2], ["width = 3", "area = 54"]);
+        let globals = parts(&mut s, &scopes[1]);
+        assert_eq!(shown(&globals), ["reads = 0"]);
+        for (command, more) in [("setVariable", json!("1")), ("dataBreakpointInfo", json!(null))] {
+            let ask = json!({"variablesReference":of("box"),"name":"area","value":more});
+            let answer = s.request(command, ask);
+            assert_eq!(answer["success"], false, "{answer}");
+            assert!(answer["message"].as_str().unwrap().contains("worked out each time"), "{answer}");
+        }
+    }
+}

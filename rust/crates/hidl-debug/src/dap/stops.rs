@@ -43,6 +43,7 @@ pub(super) struct Stops {
     pub(super) watches: Vec<Watch>,
     pub(super) literals: std::cell::RefCell<BTreeMap<String, V>>,
     pub(super) compiled: std::cell::RefCell<watch::Compiled>,
+    pub(super) worked_out: std::cell::RefCell<worked_out::Known>,
     pub(super) running: Option<Run>,
     /// The function the current entry called.
     pub(super) entry: Option<FnId>,
