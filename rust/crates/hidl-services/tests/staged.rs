@@ -176,6 +176,27 @@ fn two_projects_that_are_open_together_are_checked_as_each_one_says() {
     }
 }
 
+/// Two copies of an extension both use the library of Hex, and two projects without a name are two all the same.
+#[test]
+fn what_two_projects_have_in_common_does_not_join_them() {
+    for own in ["name: \"todo\", namespace: Todo, version: 1.0.0, extension: { about: \"All.\" }", ""] {
+        let mut analysis = Analysis::new();
+        analysis.set_package_roots(&["one", "two"]).unwrap();
+        for dir in ["one", "two"] {
+            analysis.set_file(&format!("{dir}/project.hor"), format!("project {{ {own} }}")).unwrap();
+            let script = "namespace Todo;\nfunc f() { let xs = [1, 2]; xs.push(0.5); }";
+            analysis.set_file(&format!("{dir}/a.hor"), script.to_owned()).unwrap();
+        }
+        analysis.check_types();
+        for path in ["one/a.hor", "two/a.hor"] {
+            let found: Vec<_> = analysis.type_mistakes(path).into_iter().map(|found| found.code).collect();
+            assert_eq!(found, ["T009"], "{own} {path}");
+            let names: Vec<_> = analysis.diagnostics(path).unwrap().iter().filter(|d| d.code.starts_with('R')).collect();
+            assert!(names.is_empty(), "{own} {path} {names:?}");
+        }
+    }
+}
+
 /// While a name is missing in one project, what was found in the others goes on being new.
 #[test]
 fn a_missing_name_holds_up_only_its_own_project() {

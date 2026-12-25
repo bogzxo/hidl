@@ -8,7 +8,7 @@ use super::{
 use hidl_compiler::{
     Module, Resolution, Site, TypingMode,
     build::{self, Recipe, Target},
-    packages::{Package, Purpose, resolve_packages_with_effects, typing_in},
+    packages::{extension::LIBRARY, Package, Purpose, resolve_packages_with_effects, typing_in},
     types::all_errors,
 };
 use hidl_syntax::Span;
@@ -19,14 +19,16 @@ pub(crate) struct Scripts {
     packages: Vec<Scripted>,
     names: &'static [&'static str],
 }
+#[derive(Clone)]
 struct Scripted {
     name: String,
-    /// What it has in common with those it has to do with.
-    group: usize,
+    /// What it has in common with those it has to do with. Nothing for the library of Hex, which goes with every extension.
+    group: Option<usize>,
     /// The path and the text of its `project.hor`.
     manifest: (String, String),
     scripts: Vec<Script>,
 }
+#[derive(Clone)]
 struct Script {
     /// In its package.
     path: String,
@@ -89,8 +91,13 @@ impl Scripts {
         for package in self.packages {
             groups.entry(package.group).or_default().push(package);
         }
-        let of = |packages: Vec<Scripted>| {
+        let library = groups.remove(&None).unwrap_or_default();
+        let of = |mut packages: Vec<Scripted>| {
             let projects = packages.iter().map(|package| package.manifest.0.clone()).collect();
+            let is_extension = |recipe: Recipe| recipe.manifest.dependencies.contains_key(LIBRARY.name);
+            if packages.iter().filter_map(Scripted::recipe).any(is_extension) {
+                packages.extend(library.iter().cloned());
+            }
             let (seen, files, found) = Self { packages, names: self.names }
                 .check_group()
                 .unwrap_or_else(|| (Seen::Nothing, BTreeMap::new(), vec![]));

@@ -219,6 +219,13 @@ struct Project {
     typing: BTreeMap<String, hidl_compiler::TypingMode>,
     errors: Vec<Diagnostic>,
 }
+impl Project {
+    /// Whether the project in `dir` is linked with this group. The library of Hex is with each one that has an extension.
+    fn is_in(&self, dir: &str, group: usize) -> bool {
+        let is_extension = |(dir, uses): (&String, &Vec<String>)| self.groups[dir] == group && uses.iter().any(|name| name == extension::LIBRARY.name);
+        self.groups.get(dir) == Some(&group) || dir == LIBRARY_FOLDER && self.dependencies.iter().any(is_extension)
+    }
+}
 #[salsa::tracked(returns(ref))]
 fn project(db: &dyn Db, workspace: Workspace) -> Project {
     let mut config = Project {
@@ -231,7 +238,6 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
     };
     let files = workspace.files(db);
     let mut read = vec![];
-    let mut has_unnamed = false;
     for dir in workspace.roots(db) {
         let path = if dir.is_empty() {
             "project.hor".to_owned()
@@ -245,10 +251,6 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                 source: file.text(db),
             };
             match packages::parse_manifest(module) {
-                // Linking takes one without a name.
-                Ok(m) if m.name.is_empty() && std::mem::replace(&mut has_unnamed, true) => {
-                    config.errors.extend(m.missing("name").map(|e| manifest_error(db, files, e)));
-                }
                 Ok(m) => {
                     config.dependencies.insert(dir.clone(), m.dependencies.keys().cloned().collect());
                     config.identities.insert(dir.clone(), (m.called().to_owned(), m.namespace.clone()));
@@ -290,7 +292,8 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
 fn groups(config: &Project) -> BTreeMap<String, usize> {
     let mut groups: BTreeMap<_, _> = config.manifests.keys().cloned().zip(0..).collect();
     for (dir, uses) in &config.dependencies {
-        for (used, _) in config.identities.iter().filter(|(_, (name, _))| uses.contains(name)) {
+        let is_used = |(dir, (name, _)): &(&String, &(String, String))| *dir != LIBRARY_FOLDER && uses.contains(name);
+        for (used, _) in config.identities.iter().filter(is_used) {
             let (one, other) = (groups[dir], groups[used]);
             groups.values_mut().filter(|group| **group == other).for_each(|group| *group = one);
         }
@@ -389,7 +392,7 @@ fn spaces(db: &dyn Db, ws: Workspace, group: usize) -> Spaces {
         let Some(dir) = directory(ws.roots(db), path) else {
             continue;
         };
-        if config.groups.get(dir) != Some(&group) {
+        if !config.is_in(dir, group) {
             continue;
         }
         let Some((_, root)) = config.identities.get(dir) else {
@@ -613,7 +616,7 @@ fn with_packages<R>(
     let mut packages = BTreeMap::new();
     for &f in scripts {
         let dir = directory(dirs, f.path(db)).unwrap();
-        if config.groups.get(dir) != Some(&group) {
+        if !config.is_in(dir, group) {
             continue;
         }
         let path = if dir.is_empty() {
@@ -630,7 +633,7 @@ fn with_packages<R>(
     let entries = config
         .manifests
         .iter()
-        .filter(|(dir, _)| config.groups.get(*dir) == Some(&group))
+        .filter(|(dir, _)| config.is_in(dir, group))
         .map(|(dir, &manifest)| Package {
             manifest: Module {
                 path: manifest.path(db),
@@ -644,9 +647,10 @@ fn with_packages<R>(
 }
 
 /// A package with its `project.hor` and its scripts by their paths in it.
-pub(super) struct Members<'a> {
+pub(super) struct PackageScripts<'a> {
     pub name: &'a str,
-    pub group: usize,
+    /// Nothing for the library of Hex, which goes with every extension.
+    pub group: Option<usize>,
     pub manifest: Source,
     pub scripts: Vec<(String, Source)>,
 }
@@ -656,7 +660,7 @@ pub(super) struct Members<'a> {
 pub(super) fn scripts<R>(
     db: &dyn Db,
     ws: Workspace,
-    then: impl FnOnce(&[Members<'_>], &'static [&'static str]) -> R,
+    then: impl FnOnce(&[PackageScripts<'_>], &'static [&'static str]) -> R,
 ) -> Option<R> {
     let config = project(db, ws);
     if config.manifests.is_empty() || !config.errors.is_empty() {
@@ -671,7 +675,7 @@ pub(super) fn scripts<R>(
     }
     let of = |(dir, &manifest): (&String, &Source)| {
         let scripts = packages.remove(dir.as_str()).unwrap_or_default();
-        Members { name: &config.identities[dir].0, group: config.groups[dir], manifest, scripts }
+        PackageScripts { name: &config.identities[dir].0, group: (dir != LIBRARY_FOLDER).then(|| config.groups[dir]), manifest, scripts }
     };
     let packages: Vec<_> = config.manifests.iter().map(of).collect();
     let names = hidl_compiler::gameplay::schema::host_names(world::is_3d(db, ws));
