@@ -288,6 +288,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("sunset_toggle", "[Tab, T]"),
     ("render_toggle", "[P]"),
     ("quit", "[Escape, Pad.Back]"),
+    ("pointer_x", ""),
+    ("pointer_y", ""),
 ];
 
 /// Those of a 3D project besides, which the default character controller asks for, and what is different there: W walks.
@@ -295,8 +297,6 @@ pub const ACTIONS_3D: &[(&str, &str)] = &[
     ("jump", "[Space, Pad.A]"),
     ("look_x", ""),
     ("look_y", ""),
-    ("pointer_x", ""),
-    ("pointer_y", ""),
     ("sprint", "[ShiftLeft, ShiftRight, Pad.LeftStick]"),
     ("crouch", "[ControlLeft, C, Pad.B]"),
     ("toggle_view", "[V, Pad.RightStick]"),
