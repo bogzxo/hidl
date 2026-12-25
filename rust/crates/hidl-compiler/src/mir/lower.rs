@@ -631,152 +631,147 @@ fn written_type(
     id: NodeId,
 ) -> Result<Option<Type>> {
     let ast = &file.ast;
-    {
-        let n = &ast.nodes[id];
-        {
-            if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
-                return Ok(Some(Type::Frozen));
-            }
-            if !shapes.shapes.is_empty()
-                && let Some(ty) = shapes.nominal(index, &crate::shapes::spelling(file, n.span))
-            {
-                return Ok(Some(ty));
-            }
-            let tokens = ast.tokens_in(n.span);
-            if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
-                && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
-            {
-                let mut fields = vec![];
-                for &part in &n.children {
-                    let known = Element::parse(&crate::shapes::spelling(file, ast.nodes[part].span)).map(Element::ty);
-                    fields.push(match known {
-                        Some(ty) => ty,
-                        // A vector, a list, another tuple. What has no type of its own here is looked at when it is used.
-                        None => written_type(module, shapes, items, index, file, part)?.unwrap_or(Type::Dynamic),
-                    });
-                }
-                if fields.len() < 2 {
-                    return Err("wrong tuple length");
-                }
-                let index = module
-                    .products
-                    .iter()
-                    .position(|t| *t == fields)
-                    .unwrap_or_else(|| {
-                        module.products.push(fields);
-                        module.products.len() - 1
-                    });
-                return Ok(Some(Type::Product(
-                    index.try_into().map_err(|_| "too many tuple signatures")?,
-                )));
-            }
-            if tokens.len() != 1 {
-                // A trailing '>' may share its scanner token with the initializer '='.
-                let token = |i: usize| {
-                    let mut span = tokens.get(i)?.span;
-                    span.end = span.end.min(n.span.end);
-                    span.text(file.source)
-                };
-                if token(0) == Some("frozen") {
-                    return Ok(Some(Type::Frozen));
-                }
-                if token(0) == Some("Task") {
-                    return Ok(Some(Type::Task));
-                }
-                if tokens.len() == 4
-                    && token(0) == Some("Buffer")
-                    && token(1) == Some("<")
-                    && token(3) == Some(">")
-                    && let Some(kind) = token(2)
-                        .and_then(Element::parse)
-                        .filter(|e| e.to_buffer_elem().is_some())
-                {
-                    return Ok(Some(Type::Buffer(kind)));
-                }
-                if token(0) == Some("Buffer") {
-                    return Ok(Some(Type::Dynamic));
-                }
-                if tokens.len() == 4
-                    && token(0) == Some("list")
-                    && token(1) == Some("<")
-                    && token(3) == Some(">")
-                    && let Some(kind) = token(2).and_then(|name| {
-                        Element::parse(name).or_else(|| items.parse(module, index, name))
-                    })
-                {
-                    return Ok(Some(Type::List(kind)));
-                }
-                if tokens.len() == 6
-                    && token(0) == Some("map")
-                    && token(1) == Some("<")
-                    && token(2) == Some("text")
-                    && token(3) == Some(",")
-                    && token(5) == Some(">")
-                    && let Some(kind) = token(4).and_then(Element::parse)
-                {
-                    return Ok(Some(Type::Map(kind)));
-                }
-                // Of whatever else, `{}` is a map there and no object.
-                let end = tokens.len().checked_sub(1).and_then(token);
-                if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
-                    && end.is_some_and(|end| end.ends_with('>'))
-                {
-                    return Ok(Some(Type::Map(Element::Any)));
-                }
-                // An instance or a case may be null anyway, so the type says
-                // as much with the mark as without.
-                let nullable = tokens.len() == 2 && token(1) == Some("?");
-                if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| {
-                    let classes = module.classes.iter().filter(|c| c.name == name);
-                    let enums = module.enums.iter().filter(|e| e.name == name);
-                    let class = classes.map(|c| Type::Class(c.id));
-                    single(class.chain(enums.map(|e| Type::Enum(e.id))))
-                }) {
-                    return Ok(Some(ty));
-                }
-                return Ok(Some(Type::Dynamic));
-            }
-            return Ok(Some(match tokens[0].span.text(file.source).unwrap() {
-                "int" => Type::Int,
-                "float" | "f64" | "number" => Type::F64,
-                "f32" => Type::F32,
-                "Vec2" | "vec2" => Type::Vec2,
-                "Vec3" | "vec3" => Type::Vec3,
-                "Vec4" | "vec4" => Type::Vec4,
-                "text" => Type::Str,
-                "bool" => Type::Bool,
-                "Task" => Type::Task,
-                "frozen" => Type::Frozen,
-                "dynamic" | "Buffer" => Type::Dynamic,
-                "motion" => Type::Motion,
-                name => {
-                    if let Some(u) = Unit::parse(name) {
-                        Type::Measure(u)
-                    } else if let Some(id) =
-                        single(module.classes.iter().filter(|c| c.name == name).map(|c| c.id))
-                    {
-                        Type::Class(id)
-                    } else if let Some(id) =
-                        single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id))
-                    {
-                        Type::Enum(id)
-                    } else if module.classes.iter().any(|c| c.name == name)
-                        || module.enums.iter().any(|e| e.name == name)
-                    {
-                        Type::Dynamic
-                    } else {
-                        // A script's own type of this name comes first.
-                        match name {
-                            "quat" => Type::Quat,
-                            "mat4" => Type::Mat4,
-                            _ => Type::Dynamic,
-                        }
-                    }
-                }
-            }));
-        }
+    let n = &ast.nodes[id];
+    if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
+        return Ok(Some(Type::Frozen));
     }
-    Ok(None)
+    if !shapes.shapes.is_empty()
+        && let Some(ty) = shapes.nominal(index, &crate::shapes::spelling(file, n.span))
+    {
+        return Ok(Some(ty));
+    }
+    let tokens = ast.tokens_in(n.span);
+    if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
+        && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
+    {
+        let mut fields = vec![];
+        for &part in &n.children {
+            let known = Element::parse(&crate::shapes::spelling(file, ast.nodes[part].span)).map(Element::ty);
+            fields.push(match known {
+                Some(ty) => ty,
+                // A vector, a list, another tuple. What has no type of its own here is looked at when it is used.
+                None => written_type(module, shapes, items, index, file, part)?.unwrap_or(Type::Dynamic),
+            });
+        }
+        if fields.len() < 2 {
+            return Err("wrong tuple length");
+        }
+        let index = module
+            .products
+            .iter()
+            .position(|t| *t == fields)
+            .unwrap_or_else(|| {
+                module.products.push(fields);
+                module.products.len() - 1
+            });
+        return Ok(Some(Type::Product(
+            index.try_into().map_err(|_| "too many tuple signatures")?,
+        )));
+    }
+    if tokens.len() != 1 {
+        // A trailing '>' may share its scanner token with the initializer '='.
+        let token = |i: usize| {
+            let mut span = tokens.get(i)?.span;
+            span.end = span.end.min(n.span.end);
+            span.text(file.source)
+        };
+        if token(0) == Some("frozen") {
+            return Ok(Some(Type::Frozen));
+        }
+        if token(0) == Some("Task") {
+            return Ok(Some(Type::Task));
+        }
+        if tokens.len() == 4
+            && token(0) == Some("Buffer")
+            && token(1) == Some("<")
+            && token(3) == Some(">")
+            && let Some(kind) = token(2)
+                .and_then(Element::parse)
+                .filter(|e| e.to_buffer_elem().is_some())
+        {
+            return Ok(Some(Type::Buffer(kind)));
+        }
+        if token(0) == Some("Buffer") {
+            return Ok(Some(Type::Dynamic));
+        }
+        if tokens.len() == 4
+            && token(0) == Some("list")
+            && token(1) == Some("<")
+            && token(3) == Some(">")
+            && let Some(kind) = token(2).and_then(|name| {
+                Element::parse(name).or_else(|| items.parse(module, index, name))
+            })
+        {
+            return Ok(Some(Type::List(kind)));
+        }
+        if tokens.len() == 6
+            && token(0) == Some("map")
+            && token(1) == Some("<")
+            && token(2) == Some("text")
+            && token(3) == Some(",")
+            && token(5) == Some(">")
+            && let Some(kind) = token(4).and_then(Element::parse)
+        {
+            return Ok(Some(Type::Map(kind)));
+        }
+        // Of whatever else, `{}` is a map there and no object.
+        let end = tokens.len().checked_sub(1).and_then(token);
+        if [token(0), token(1), token(2), token(3)] == [Some("map"), Some("<"), Some("text"), Some(",")]
+            && end.is_some_and(|end| end.ends_with('>'))
+        {
+            return Ok(Some(Type::Map(Element::Any)));
+        }
+        // An instance or a case may be null anyway, so the type says
+        // as much with the mark as without.
+        let nullable = tokens.len() == 2 && token(1) == Some("?");
+        if let Some(ty) = token(0).filter(|_| nullable).and_then(|name| {
+            let classes = module.classes.iter().filter(|c| c.name == name);
+            let enums = module.enums.iter().filter(|e| e.name == name);
+            let class = classes.map(|c| Type::Class(c.id));
+            single(class.chain(enums.map(|e| Type::Enum(e.id))))
+        }) {
+            return Ok(Some(ty));
+        }
+        return Ok(Some(Type::Dynamic));
+    }
+    Ok(Some(match tokens[0].span.text(file.source).unwrap() {
+        "int" => Type::Int,
+        "float" | "f64" | "number" => Type::F64,
+        "f32" => Type::F32,
+        "Vec2" | "vec2" => Type::Vec2,
+        "Vec3" | "vec3" => Type::Vec3,
+        "Vec4" | "vec4" => Type::Vec4,
+        "text" => Type::Str,
+        "bool" => Type::Bool,
+        "Task" => Type::Task,
+        "frozen" => Type::Frozen,
+        "dynamic" | "Buffer" => Type::Dynamic,
+        "motion" => Type::Motion,
+        name => {
+            if let Some(u) = Unit::parse(name) {
+                Type::Measure(u)
+            } else if let Some(id) =
+                single(module.classes.iter().filter(|c| c.name == name).map(|c| c.id))
+            {
+                Type::Class(id)
+            } else if let Some(id) =
+                single(module.enums.iter().filter(|e| e.name == name).map(|e| e.id))
+            {
+                Type::Enum(id)
+            } else if module.classes.iter().any(|c| c.name == name)
+                || module.enums.iter().any(|e| e.name == name)
+            {
+                Type::Dynamic
+            } else {
+                // A script's own type of this name comes first.
+                match name {
+                    "quat" => Type::Quat,
+                    "mat4" => Type::Mat4,
+                    _ => Type::Dynamic,
+                }
+            }
+        }
+    }))
 }
 impl Context<'_, '_> {
     fn build(&mut self) -> Result<()> {
