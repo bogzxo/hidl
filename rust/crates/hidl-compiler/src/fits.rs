@@ -126,7 +126,7 @@ struct Fits<'r, 's> {
     strict: Vec<bool>,
     /// Of each strict file that was looked into, where a name was asked whether it is `null`.
     sure: Vec<OnceCell<Sure>>,
-    /// Members, items and calls behind a `?.` that may be `null` themselves, also if there is something in front of it.
+    /// Members, items and calls that may be `null` themselves, also if a `?.` in front of them finds something.
     may_lack: BTreeSet<Place>,
     /// The values that names got and that certainly aren't `null`.
     there: BTreeSet<Place>,
@@ -1863,7 +1863,8 @@ impl<'r, 's> Fits<'r, 's> {
 
     /// The type of what is at `id`, `of` or `null` if a chain is left out.
     fn or_null(&mut self, id: NodeId, of: Ty, is_left_out: bool) -> Ty {
-        if is_left_out && matches!(of, Maybe(_)) {
+        // Also where what stands in front was asked for, because a `?.` can stand there all the same.
+        if matches!(of, Maybe(_)) {
             self.may_lack.insert((self.file, id));
         }
         match is_left_out {
@@ -1904,8 +1905,9 @@ impl<'r, 's> Fits<'r, 's> {
         if place.is_none() && self.node(callee).kind == N::Name {
             return self.call_library(id);
         }
-        let (ty, _) = self.before(callee);
-        self.call_value(&ty, given)
+        let (ty, is_left_out) = self.before(callee);
+        let gives = self.call_value(&ty, given);
+        self.or_null(id, gives, is_left_out)
     }
 
     /// Says so if a call gives too many values, or not all that are needed.

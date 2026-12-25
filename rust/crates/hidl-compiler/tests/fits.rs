@@ -113,7 +113,7 @@ fn the_type_parameters_of_a_class() {
 }
 
 const MAY_BE_NULL: &str = "
-struct Bag { items: list<int> = [], inner: Bag? = null, name: text? = null, marks: list<int>? = null }
+struct Bag { items: list<int> = [], inner: Bag? = null, name: text? = null, marks: list<int>? = null, works: list<func(int): int> = [] }
 class Hero { public: var bag: Bag? = null; func full(): bool { return this.bag != null && this.bag.items.length > 3; } }
 func find(): int? => null;
 func bag(): Bag? => null;
@@ -198,6 +198,7 @@ fn what_was_asked_for_can_be_used() {
         "let b = bag(); let x: int = b?.items.length ?? 0; let y: list<int> = b?.items[0..1] ?? [];",
         "let d: dynamic = null; let x: int = d; let y = d + 1;",
         "var n: int? = null; let d: dynamic = 1; n = d; let x = n + 1;",
+        "let b = bag(); let x: int = b?.works[0](1) ?? 0; if (b != null) { let y: int = b.works[0](1); }",
         "let b = bag(); print(b?.inner?.items); print(b?.marks?.length);",
         "let b = bag(); if (b?.inner != null) { print(b?.inner.items); }",
         "let n = find(); let k = 1; let x: int = match k { 1 when n != null => n + 1, _ => 0 };",
@@ -215,6 +216,8 @@ fn what_was_asked_for_can_be_used() {
         ("let n = find(); let x: int = match n { 1 => 0, _ => n + 1 };", "n"),
         ("let n = find(); let k = 1; let x: int = match k { 1 when n != null => 1, _ => n + 1 };", "n"),
         ("let b = bag(); print(b?.inner.items);", "b?.inner.items"),
+        ("let b = bag(); if (b != null) { print(b?.inner.items); }", "b?.inner.items"),
+        ("let b = bag(); let x: int = b?.works[0](1);", "b?.works[0](1)"),
         ("let b = bag(); print(b?.marks[0]);", "b?.marks"),
         ("let b = bag(); print(b?.marks[0..1]);", "b?.marks"),
     ] {
