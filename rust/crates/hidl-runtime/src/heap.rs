@@ -183,15 +183,9 @@ pub(crate) struct State {
     pub fixed_interval: bool,
     pub last_gc: u64,
     pub random_stream: (i64, i64),
-    // Generational GC state (WP-2.7) — strictly deterministic and never wall-clock driven (I13).
+    /// The slots of what was made since the tick began.
     pub nursery: Vec<u32>,
-    pub remembered: Vec<u32>,
-    pub remembered_bits: Vec<bool>,
-    pub gc_phase: crate::gc::GcPhase,
-    pub gc_step_budget: usize,
-    pub gc_worklist: Vec<(Kind, usize)>,
-    pub gc_marks: Vec<bool>,
-    pub gc_sweep_cursor: usize,
+    pub collecting: crate::gc::Collecting,
     pub compact_threshold: f32,
     /// By tag, the one object of each case without payload. They are kept for as
     /// long as the program runs, so compiled code may write one anywhere.
@@ -229,6 +223,7 @@ pub struct Heap {
     /// is only for a machine, which has a flag for it.
     soft: std::cell::Cell<usize>,
     flag: Option<std::sync::Arc<crate::StopFlag>>,
+    pub(crate) checks_collecting: bool,
     pub(crate) world: u32,
     pub(crate) branch: u32,
     cells_set: u64,
@@ -236,7 +231,6 @@ pub struct Heap {
     // Host-only heap inspector telemetry (excluded from snapshot bytes).
     pub(crate) alloc_site_line: u32,
     pub(crate) alloc_counts_by_line: std::collections::BTreeMap<u32, u64>,
-    pub(crate) minor_collections: u64,
     pub(crate) major_collections: u64,
     pub(crate) compactions: u64,
     pub(crate) compacted_rows: u64,
@@ -326,7 +320,7 @@ macro_rules! fields_api {
                     .push((key, value.clone()));
                 self.state.used = used;
             }
-            self.write_barrier(handle.key.slot, &value);
+            self.write_barrier(&value);
             let write = self.next_write();
             let before = std::mem::replace(&mut self.state.slabs.$slab[row].data.4, write);
             self.touch(before, handle.key);
@@ -441,6 +435,7 @@ impl Heap {
             managed: false,
             soft: std::cell::Cell::new(bytes),
             flag: None,
+            checks_collecting: *crate::gc::CHECKED,
             #[cfg(feature = "vm")]
             spare_lists: vec![],
             #[cfg(feature = "vm")]
@@ -461,19 +456,12 @@ impl Heap {
                 gc_interval: std::num::NonZeroU64::new((bytes / 1024).clamp(1, 8192) as u64)
                     .unwrap(),
                 nursery: Vec::new(),
-                remembered: Vec::new(),
-                remembered_bits: Vec::new(),
-                gc_phase: crate::gc::GcPhase::Idle,
-                gc_step_budget: crate::gc::DEFAULT_OLD_GC_BUDGET,
-                gc_worklist: Vec::new(),
+                collecting: Default::default(),
                 cases: Vec::new(),
-                gc_marks: Vec::new(),
-                gc_sweep_cursor: 0,
                 compact_threshold: 0.5,
             },
             alloc_site_line: 0,
             alloc_counts_by_line: std::collections::BTreeMap::new(),
-            minor_collections: 0,
             major_collections: 0,
             compactions: 0,
             compacted_rows: 0,
@@ -692,7 +680,7 @@ impl Heap {
         let Ok(used) = self.adjust(old.extra(), value.extra()) else {
             return Err(value);
         };
-        self.write_barrier(h.key.slot, &value);
+        self.write_barrier(&value);
         let write = self.next_write();
         let fields = &mut self.state.slabs.objects[row].data;
         fields.0[slot].1 = value;
@@ -1006,7 +994,7 @@ impl Heap {
         self.touch(before, obj.key);
         self.state.used = used;
         if is_ref {
-            self.write_barrier(obj.key.slot, &value);
+            self.write_barrier(&value);
         }
         Ok(())
     }
@@ -1246,10 +1234,8 @@ impl Heap {
             key,
             branch: branch.into(),
         };
-        // A collection that is on its way asked for the roots before.
-        if let Some(mark) = self.state.gc_marks.get_mut(case.key.slot as usize) {
-            *mark = true;
-        }
+        // Compiled code stores one without telling, and the interpreter tells. Both leave the same state this way.
+        self.write_barrier(&Value::Object(case));
     }
 
     /// Memory for a case that holds `count` values, with what another one held.
@@ -1460,7 +1446,7 @@ impl Heap {
         list.try_reserve(1)?;
         list.push(value.clone());
         self.state.used = used;
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
@@ -1497,7 +1483,7 @@ impl Heap {
             .ok_or(Trap::OutOfBounds)?;
         self.state.used = self.adjust(old.extra(), value.extra())?;
         self.list_at(row, handle)[index] = value.clone();
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
@@ -1529,7 +1515,7 @@ impl Heap {
         self.validate(&value)?;
         self.state.used = self.adjust(self.state.slabs.cells[row].data.extra(), value.extra())?;
         self.state.slabs.cells[row].data = value.clone();
-        self.write_barrier(handle.key.slot, &value);
+        self.write_barrier(&value);
         Ok(())
     }
 
@@ -1547,7 +1533,7 @@ impl Heap {
         let extra = |data: &ClosureData| size_of_val(data.captures.as_slice());
         self.state.used = self.adjust(extra(&self.state.slabs.closures[row].data), extra(&data))?;
         for &cell in &data.captures {
-            self.stored_in(handle.key.slot, cell.key.slot);
+            self.write_barrier(&Value::Cell(cell));
         }
         self.state.slabs.closures[row].data = data;
         self.cells_set += 1;
@@ -1698,13 +1684,8 @@ impl Heap {
         self.state.used = 0;
         self.state.last_gc = 0;
         self.state.nursery.clear();
-        self.state.remembered.clear();
-        self.state.remembered_bits.clear();
-        self.state.gc_phase = crate::gc::GcPhase::Idle;
-        self.state.gc_worklist.clear();
+        self.state.collecting = Default::default();
         self.state.cases.clear();
-        self.state.gc_marks.clear();
-        self.state.gc_sweep_cursor = 0;
         self.output.clear();
         self.output_dropped = 0;
         self.alloc_counts_by_line.clear();
@@ -1751,7 +1732,7 @@ impl Heap {
         let used = self.adjust(bytes, 0)?;
         let table = &mut self.state.table;
         let slabs = &mut self.state.slabs;
-        match kind {
+        let slot = match kind {
             Kind::Object => {
                 self.known.forget(slabs.objects[row].slot);
                 #[cfg(feature = "vm")]
@@ -1807,7 +1788,8 @@ impl Heap {
             Kind::Frozen => table.remove(&mut slabs.frozens, row),
             Kind::Buffer => table.remove(&mut slabs.buffers, row),
             Kind::Task => table.remove(&mut slabs.tasks, row),
-        }
+        };
+        self.state.collecting.forget(slot);
         self.state.used = used;
         Ok(())
     }

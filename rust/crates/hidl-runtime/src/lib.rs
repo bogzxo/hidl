@@ -5,7 +5,7 @@ pub mod bindings;
 #[doc = include_str!("../../../../docs/agent/runtime/collection.md")]
 pub mod gc;
 pub use gc::{
-    Collection, CompactionReport, DEFAULT_OLD_GC_BUDGET, GcPhase, HeapStats, RetainStep, Root,
+    Collection, CompactionReport, GcPhase, HeapStats, RetainStep, Root,
 };
 pub mod ic;
 pub use ic::{IcSlot, IcStats};

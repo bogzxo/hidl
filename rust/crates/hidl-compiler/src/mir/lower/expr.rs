@@ -821,6 +821,10 @@ impl Body<'_, '_, '_> {
         // A host function takes the numbers it can.
         let effect = matches!(self.builder.op(callee), Some(Op::Effect(_)));
         let late = op == Op::CallDyn && !effect;
+        let member = late && method.is_none() && self.names_some(c) && matches!(self.builder.op(callee), Some(Op::Member(_)));
+        let member = if member { self.member_called(c) } else { None };
+        let of_class = member.and_then(|member| self.taken_by(member));
+        let method = method.or(of_class.as_ref());
         let declared = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 let frame = &self.cx.res.frames[target.0 as usize];
@@ -833,6 +837,11 @@ impl Body<'_, '_, '_> {
             _ if !self.names_some(c) => None,
             (Type::Func(target), _) => Some(self.parameter_names(target)),
             (_, Some(method)) => Some(method.parameters.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
+            _ if let Some((file, function)) = member => {
+                let file = &self.cx.res.files[file];
+                let parameters = classes::parameters(file, function).into_iter();
+                Some(parameters.map(|parameter| classes::parameter_name(file, parameter)).collect())
+            }
             // The functions of the engine that need nobody in front of them.
             _ => match self.builder.op(callee) {
                 Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
@@ -846,6 +855,13 @@ impl Body<'_, '_, '_> {
             return Err("wrong argument count");
         }
         let places = self.places(c, names.as_deref())?;
+        // An interface has no values for what is left out.
+        if method.is_none()
+            && member.is_some()
+            && names.as_ref().is_some_and(|names| places.len() < names.len())
+        {
+            return Err("wrong argument count");
+        }
         // They are worked out in the order they are written, and handed on in that of the parameters.
         let mut values = vec![None; places.iter().map(|at| at + 1).max().unwrap_or(0)];
         for (&arg, &i) in c.iter().zip(&places) {
@@ -902,7 +918,13 @@ impl Body<'_, '_, '_> {
             let frame = &self.cx.res.frames[target.0 as usize];
             self.declared_present(given, frame.file, frame.owner);
         }
-        Ok(given)
+        // One that replaces the method gives back the same, but may leave out what that is.
+        let known = self.builder.ty(given)? != Type::Dynamic;
+        match method.and_then(|method| method.gives).filter(|_| !known) {
+            Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s),
+            Some(ty) => self.coerce(given, ty, s),
+            None => Ok(given),
+        }
     }
     pub(super) fn parameter_names(&self, target: FnId) -> Vec<String> {
         let frame = &self.cx.res.frames[target.0 as usize];

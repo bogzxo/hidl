@@ -29,6 +29,7 @@ pub mod packages;
 mod parsed;
 pub mod perf;
 pub mod phases;
+mod room;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
 pub mod types;

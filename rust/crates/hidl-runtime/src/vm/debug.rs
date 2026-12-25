@@ -126,9 +126,10 @@ impl Vm {
     pub fn share_attention(&mut self, attention: Arc<AtomicBool>) {
         self.debug.attention = attention;
     }
-    /// Take over the compiled code of a machine that runs the same program.
+    /// Take over the compiled code of a machine that runs the same program, and whether its collections are checked.
     pub fn take_native(&mut self, from: &mut Vm) {
         self.inherit_native(from);
+        self.heap.checks_collecting |= from.heap.checks_collecting;
     }
 
     /// Whether anything looks at the instructions of the innermost frame.

@@ -676,6 +676,8 @@ impl Vm {
         }
         self.native.left = all;
         match self.native.next.take()? {
+            // Where a loop is interpreted this was done before it went on, and both have to leave the same heap.
+            Next::Run if self.native.nested == 0 && self.cancel.is_full() => self.tidy().err().map(Err),
             Next::Run => None,
             Next::Raise(reason) => {
                 if !self.handlers.is_empty() && self.unwind(p, &reason) {

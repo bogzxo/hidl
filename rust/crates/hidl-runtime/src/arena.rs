@@ -185,22 +185,17 @@ impl<T: Clone> std::ops::IndexMut<usize> for Slab<T> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Location {
     Occupied(Kind, u32),
     Vacant(Option<u32>),
     Retired,
 }
 
-/// Generation tag for generational collection (WP-2.7).
-pub(crate) const YOUNG_GEN: u8 = 0;
-pub(crate) const OLD_GEN: u8 = 1;
-
 #[derive(Clone)]
 pub(crate) struct Slot {
     pub generation: u32,
     branch: u32,
-    pub gen_age: u8,
     pub location: Location,
 }
 
@@ -248,7 +243,6 @@ impl Table {
             };
             self.free = next;
             entry.branch = branch;
-            entry.gen_age = YOUNG_GEN;
             entry.location = location;
             (index, entry.generation)
         } else {
@@ -256,7 +250,6 @@ impl Table {
             self.slots.push(Slot {
                 generation: 1,
                 branch,
-                gen_age: YOUNG_GEN,
                 location,
             });
             (index, 1)
@@ -297,16 +290,17 @@ impl Table {
     }
 
     // The caller has resolved the handle before choosing the slab and row.
-    pub fn remove<D: Clone>(&mut self, slab: &mut Slab<D>, row: usize) {
+    // Gives back which slot is free now.
+    pub fn remove<D: Clone>(&mut self, slab: &mut Slab<D>, row: usize) -> u32 {
         let removed = slab.remove(row);
         let slot = &mut self.slots[removed as usize];
-        slot.gen_age = YOUNG_GEN;
         if let Some(generation) = slot.generation.checked_add(1) {
             slot.generation = generation;
             slot.location = Location::Vacant(self.free.replace(removed));
         } else {
             slot.location = Location::Retired;
         }
+        removed
     }
 }
 

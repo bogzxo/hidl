@@ -1,10 +1,14 @@
 //! A long loop makes more than there is room for, and what it no longer has goes while it runs.
 use super::exits::Development;
 use super::*;
-use hidl_runtime::vm::{Limits, Reason};
+use hidl_runtime::{
+    GcPhase,
+    vm::{Limits, Reason},
+};
 
 const LOOPS: &str = "
 struct Body { x: int, y: int }
+var held: list<Body> = [];
 func make(i: int): Body => Body { x: i, y: i + 1 };
 func alone(n: int): int {
     var kept: list<Body> = [];
@@ -33,6 +37,20 @@ func caught(n: int): int {
     let mine = [make(7)];
     let got: int = try inner(n) else 0;
     got + mine[0].x
+}
+func hold(n: int): int {
+    for (i in 0..n) { held.push(make(i)); }
+    held.len
+}
+func swap(n: int): int {
+    let last = held[0];
+    held[0] = make(n);
+    inner(n) + held[0].x + last.x
+}
+func sum(): int {
+    var sum = 0;
+    for (b in held) { sum += b.y; }
+    sum
 }
 func all(n: int): int {
     var kept: list<Body> = [];
@@ -131,5 +149,53 @@ fn a_script_that_tidies_can_be_stopped() {
             Some(Reason::Cancelled),
             "{what}"
         );
+    });
+}
+
+/// The other kind of tidying goes on over several ticks, and a loop may tidy while it is in the middle of its search or
+/// of giving back. Neither may take from the other.
+#[test]
+fn a_loop_tidies_in_the_middle_of_a_collection() {
+    everywhere(|what, vm| {
+        assert_eq!(number(vm, "hold", &[Value::Int(200)]), 200, "{what}");
+        vm.finish_tick().unwrap();
+        // It takes the smallest steps then, and looks whether it frees anything that is in use.
+        vm.heap_mut().check_collecting();
+        let mut first = 0;
+        let mut swap = |vm: &mut Vm, n: i64| {
+            assert_eq!(number(vm, "swap", &[Value::Int(n)]), 3 * n + first, "{what}");
+            first = n;
+        };
+        for phase in [GcPhase::Marking, GcPhase::Freeing] {
+            let mut ticks = 0;
+            while vm.heap().gc_phase() != phase {
+                swap(vm, 10 + ticks % 7);
+                vm.finish_tick().unwrap();
+                ticks += 1;
+                assert!(ticks < 5000, "{what} never got to {phase:?}");
+            }
+            swap(vm, 60_000);
+            assert_eq!(vm.heap().gc_phase(), phase, "{what}");
+            for _ in 0..100 {
+                vm.finish_tick().unwrap();
+                swap(vm, 5);
+            }
+        }
+        // All but the first one are as they were made.
+        assert_eq!(number(vm, "sum", &[]), (2..=200).sum::<i64>() + 6, "{what}");
+        let mut ticks = 0;
+        while vm.heap().gc_phase() != GcPhase::Freeing {
+            swap(vm, 10);
+            vm.finish_tick().unwrap();
+            ticks += 1;
+            assert!(ticks < 5000, "{what} never gave anything back");
+        }
+        // The host fills it up, and no loop has seen to it when the tick ends. All of it goes, not just what was dead
+        // when the search ended.
+        while vm.heap().used_bytes() < 3_700_000 {
+            vm.heap_mut().list_from(vec![Value::Int(1); 2000]).unwrap();
+        }
+        vm.finish_tick().unwrap();
+        assert!(vm.heap().used_bytes() < 1 << 20, "{what} has {}", vm.heap().used_bytes());
     });
 }

@@ -596,6 +596,7 @@ impl Vm {
         if self.heap.collection_due() {
             self.collect()?;
         } else {
+            self.heap.state.nursery.clear();
             self.last_collection = None;
         }
         // In every tick, or going back in time would end up with another one.
@@ -632,17 +633,14 @@ impl Vm {
         for timer in pruned {
             self.leave_timers(timer);
         }
-        self.last_collection = self.heap.collect_due(roots!(self))?;
+        // In the same steps, as a large game has as many contracts as it has lists.
+        let contracts = self.contracts.get_mut();
+        self.last_collection = self.heap.collect_due(|| roots!(self), |slot| drop(contracts.remove(&slot)))?;
         #[cfg(feature = "vm-stats")]
         if let Some(gc) = self.last_collection {
             self.stats.sweeps += 1;
             self.stats.survivors += gc.survivors as u64;
             self.stats.reclaimed += gc.reclaimed as u64;
-        }
-        if self.last_collection.is_some() {
-            self.contracts
-                .get_mut()
-                .retain(|_, (value, _)| self.heap.validate(value).is_ok());
         }
         Ok(())
     }

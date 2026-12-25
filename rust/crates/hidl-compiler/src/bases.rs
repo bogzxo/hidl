@@ -417,6 +417,26 @@ fn replaced(files: &[File<'_>], before: Member<'_>, after: Member<'_>) -> Option
     }
 }
 
+/// Where the type stands that a function of `class` gives back, if it replaces one and leaves that out. Only a number, a
+/// text and a `bool` are taken over, since instead of an object it can give back one of a class that builds on that.
+pub(crate) fn left_out(files: &[File<'_>], class: Place, function: NodeId) -> Option<Place> {
+    let ast = &files[class.0].ast;
+    let own = &ast.nodes[function];
+    let said = |ast: &Ast, node: &Node| node.children.iter().copied().find(|&c| ast.nodes[c].kind == N::Type);
+    if !has_word(ast, own, "override") || said(ast, own).is_some() {
+        return None;
+    }
+    let name = text(ast, own.name);
+    let mut line = chain(files, class).into_iter().flat_map(|class| members(files, class));
+    let (file, ty) = line.find_map(|member| {
+        let ast = &files[member.of.0].ast;
+        let ty = said(ast, &ast.nodes[member.node]).filter(|_| member.name == name)?;
+        Some((member.of.0, ty))
+    })?;
+    let plain = ["int", "f32", "float", "f64", "text", "bool"];
+    plain.contains(&&*shapes::spelling(&files[file], files[file].ast.nodes[ty].span)).then_some((file, ty))
+}
+
 /// The type a parameter or a function is written with.
 fn ty(f: &File<'_>, node: &Node) -> Option<String> {
     let mut children = node.children.iter().map(|&c| &f.ast.nodes[c]);

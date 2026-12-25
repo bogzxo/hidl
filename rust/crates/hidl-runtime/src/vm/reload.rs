@@ -225,6 +225,8 @@ impl Vm {
         self.heap.known.forget_all();
         vm.heap.known.forget_all();
         vm.heap.state = self.heap.state.clone();
+        // What follows writes to objects directly.
+        vm.heap.mark_again();
         vm.heap.branch = self.heap.branch;
         vm.use_flag(self.cancel.clone());
         vm.core = self.core.clone();

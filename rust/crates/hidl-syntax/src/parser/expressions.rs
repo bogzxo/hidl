@@ -276,12 +276,19 @@ impl Parser<'_> {
                 self.bump();
                 self.condition(false);
                 self.block(false, true);
-                if self.eat("else") {
-                    if self.at("if") {
-                        self.primary(self.mark(), ctx);
-                    } else {
+                let mut begun = vec![];
+                while self.eat("else") {
+                    if !self.at("if") {
                         self.block(false, true);
+                        break;
                     }
+                    begun.push(self.mark());
+                    self.bump();
+                    self.condition(false);
+                    self.block(false, true);
+                }
+                for m in begun.into_iter().rev() {
+                    self.end(m, N::If);
                 }
                 self.end(m, N::If);
             }

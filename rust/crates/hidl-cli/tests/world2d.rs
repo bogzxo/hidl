@@ -170,6 +170,41 @@ fn a_variable_in_place_of_a_known_name_has_to_be_a_text() {
     }
 }
 
+/// `kind` and `shape` are fields of the engine's components too, with names of their own.
+#[test]
+fn a_field_of_the_scripts_own_holds_what_the_script_says() {
+    let with = |body: &str| {
+        format!(
+            "{body} }} }} enum Mood {{ calm, angry }} const CHASING = 1;
+            struct Spot {{ shape: Mood, kind: int }}
+            class Enemy {{ public: var kind: int = 0; var shape: Mood = calm; }}
+            class Wave {{ public: var first: Enemy = Enemy(); var all: list<Enemy> = [];
+                func angry_ones(): int {{ var n = 0; for one in this.all {{ if one.shape == angry {{ n += 1; }} }} return n; }}
+                func begins(): bool {{ return this.first.kind == CHASING && this.first.shape != angry && this.all[0].kind == CHASING;"
+        )
+    };
+    for body in [
+        "let enemy = Enemy(); if enemy.kind == CHASING { enemy.kind = 2; }",
+        "let enemy = Enemy(); let calmer = 3; enemy.shape = angry; if enemy.kind != calmer { enemy.kind = calmer; }",
+        "let enemy: Enemy = Wave().first; if enemy.shape == angry { enemy.shape = calm; }",
+        "let at = Spot { shape: angry, kind: 1 }; if at.shape == calm || at.kind == CHASING { this.seen = at.kind; }",
+        "for one in Wave().all { if one.kind == CHASING { one.shape = angry; } }",
+        "me.look.blend_mode = additive; if Enemy().kind == CHASING { this.seen = 1; }",
+    ] {
+        let (code, text) = check("own_fields", &with(body));
+        assert_eq!(code, 0, "{body} {text}");
+    }
+    for (body, says) in [
+        ("let enemy = Enemy(); enemy.shape = angri;", "There is no 'angri' here. Did you mean 'angry'?"),
+        ("let enemy: Enemy = Enemy(); this.seen = enemy.kind == chasin;", "There is no 'chasin' here"),
+        ("let amount = 3; me.look.blend_mode = amount; let additive = 1; me.look.blend_mode = additive;", "'additive' is an int of this script"),
+    ] {
+        let (code, text) = check("own_fields_wrong", &with(body));
+        assert_eq!(code, 1, "{body} {text}");
+        assert!(text.contains(says), "{body} {text}");
+    }
+}
+
 #[test]
 fn a_2d_document_is_checked() {
     for (field, says) in [

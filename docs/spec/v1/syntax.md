@@ -116,6 +116,9 @@ The wrong one of the two is P002, and the right one stands in the message.
   for the other one.
 - **A name alone in a literal** is `name: true`, as `bold` in a style. If it
   should be the value of the `@primary` field, write it in brackets.
+- **How much can be in each other.** A row of 200 `else if`, of 200 values with
+  `+` or of 100 calls, `a.b().c()`, is fine, and so are 25 blocks in each other.
+  What is a good deal longer or deeper is P003 and says to give a part a name.
 - **`|` in a `table`** divides the cells. An `||` in a cell stands in brackets.
 
 ## Errors and going on after them

@@ -154,8 +154,8 @@ project {
 ```
 
 `typing` says how strict HIDL is. `loose` lets you leave types out, `checked`
-warns where one is missing, and `strict` wants every one. New projects are
-`checked`, and that is a good place to stay.
+warns where one is missing, and `strict` wants every one. Without a word it is
+`checked`, for a single file too, and that is a good place to stay.
 
 ```hor file=scripts/Goods.hor
 namespace Shop.Goods;
