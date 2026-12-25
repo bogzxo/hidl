@@ -39,6 +39,17 @@ pub(crate) fn is_something(ast: &Ast, value: NodeId) -> bool {
     }
 }
 
+/// What an `if` or a `while` is made of, without an `@if` that stands in front of it in an editor. The children of all else.
+pub(crate) fn parts(ast: &Ast, id: NodeId) -> &[NodeId] {
+    let node = &ast.nodes[id];
+    let is_note = |&&child: &&NodeId| ast.nodes[child].kind == N::Annotation;
+    let notes = match node.kind {
+        N::If | N::While => node.children.iter().take_while(is_note).count(),
+        _ => 0,
+    };
+    &node.children[notes..]
+}
+
 /// What is said about a value that may be `null` where it has to be something. `instead` is another way to write it.
 pub(crate) fn message(what: &str, instead: Option<String>) -> String {
     let or = instead.map_or_else(String::new, |instead| format!(", or write `{instead}`"));
@@ -176,7 +187,10 @@ impl Walk<'_> {
         match node.kind {
             N::Return | N::Break | N::Continue => true,
             N::Block => node.children.last().is_some_and(|&last| self.leaves(last)),
-            N::If => node.children.len() == 3 && node.children[1..].iter().all(|&b| self.leaves(b)),
+            N::If => {
+                let c = parts(self.ast, id);
+                c.len() == 3 && c[1..].iter().all(|&b| self.leaves(b))
+            }
             _ => false,
         }
     }
@@ -233,7 +247,7 @@ impl Walk<'_> {
     fn visit(&mut self, id: NodeId) {
         let ast = self.ast;
         let node = &ast.nodes[id];
-        let c = &node.children;
+        let c = parts(ast, id);
         match node.kind {
             N::Name | N::Member => {
                 if let Some(path) = self.path(id)
@@ -335,7 +349,17 @@ impl Walk<'_> {
                 walk.functions -= function;
                 walk.state = before;
             }),
-            N::Block | N::Arm => self.scope(id, |walk| walk.all(c)),
+            N::Arm => self.scope(id, |walk| {
+                let arm = ast.arm(id);
+                for &part in c {
+                    // Its result is only worked out if the guard holds.
+                    if let Some(guard) = arm.as_ref().filter(|arm| arm.result == part).and_then(|arm| arm.guard) {
+                        walk.narrow(walk.asked(guard, true));
+                    }
+                    walk.visit(part);
+                }
+            }),
+            N::Block => self.scope(id, |walk| walk.all(c)),
             _ => self.all(c),
         }
     }

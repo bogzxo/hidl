@@ -13,6 +13,7 @@ use crate::room::with_room;
 use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, TypingMode, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -121,8 +122,12 @@ struct Fits<'r, 's> {
     named_calls: BTreeMap<Place, Place>,
     /// What the functions around give back.
     results: Vec<Ty>,
-    /// Of each strict file, where a name was asked whether it is `null`.
-    sure: Vec<Option<Sure>>,
+    /// Whether a file is strict. Of none if nobody asked for that.
+    strict: Vec<bool>,
+    /// Of each strict file that was looked into, where a name was asked whether it is `null`.
+    sure: Vec<OnceCell<Sure>>,
+    /// Members, items and calls behind a `?.` that may be `null` themselves, also if there is something in front of it.
+    may_lack: BTreeSet<Place>,
     /// The values that names got and that certainly aren't `null`.
     there: BTreeSet<Place>,
     found: Vec<Diagnostic>,
@@ -134,8 +139,8 @@ pub(crate) fn check(res: &Resolution<'_>, mode: TypingMode) -> Vec<Diagnostic> {
     with_room(res, || {
         let mut fits = Fits::new(res);
         if mode == TypingMode::Strict {
-            let strict = |file: &File<'_>| !crate::types::has_loose_header(file.source);
-            fits.sure = res.files.iter().map(|file| strict(file).then(|| nulls::sure(&file.ast))).collect();
+            fits.strict = res.files.iter().map(|file| !crate::types::has_loose_header(file.source)).collect();
+            fits.sure = res.files.iter().map(|_| OnceCell::new()).collect();
         }
         fits.of_all().found
     })
@@ -236,7 +241,9 @@ impl<'r, 's> Fits<'r, 's> {
             members: BTreeMap::new(),
             named_calls: BTreeMap::new(),
             results: vec![],
+            strict: vec![],
             sure: vec![],
+            may_lack: BTreeSet::new(),
             there: BTreeSet::new(),
             found: vec![],
         }
@@ -861,7 +868,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.all(&node.children);
             }
             N::While => {
-                if let Some((&condition, body)) = node.children.split_first() {
+                if let Some((&condition, body)) = nulls::parts(self.ast(), id).split_first() {
                     self.some(condition);
                     self.all(body);
                 }
@@ -1009,7 +1016,7 @@ impl<'r, 's> Fits<'r, 's> {
     /// The same, where `null` may be a value or not. One of several ways to a value is looked at by itself.
     fn fitting(&mut self, id: NodeId, want: &Ty, null: bool) -> Ty {
         let node = self.node(id);
-        let c = &node.children;
+        let c = nulls::parts(self.ast(), id);
         match node.kind {
             N::Group | N::Tail if c.len() == 1 => return self.fitting(c[0], want, null),
             N::Block => {
@@ -1101,7 +1108,7 @@ impl<'r, 's> Fits<'r, 's> {
             return;
         }
         let node = self.node(id);
-        let c = &node.children;
+        let c = nulls::parts(self.ast(), id);
         let found = match node.kind {
             N::Group | N::Tail if c.len() == 1 => return self.gives_something(c[0], want),
             N::If | N::Conditional if c.len() == 3 => {
@@ -1180,12 +1187,12 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     fn is_strict(&self) -> bool {
-        self.sure.get(self.file).is_some_and(Option::is_some)
+        self.strict.get(self.file) == Some(&true)
     }
 
-    /// A name that gets the value at `id` isn't `null` behind that.
+    /// A name that gets the value at `id` isn't `null` behind that. A value of which nothing is known counts as one.
     fn remember(&mut self, id: NodeId, of: &Ty) {
-        if self.is_strict() && (!matches!(of, Maybe(_) | Null | Any) || nulls::is_something(self.ast(), id)) {
+        if self.is_strict() && (!matches!(of, Maybe(_) | Null) || nulls::is_something(self.ast(), id)) {
             self.there.insert((self.file, id));
         }
     }
@@ -1193,8 +1200,11 @@ impl<'r, 's> Fits<'r, 's> {
     /// The type of the name or path at `id`, which has the type `of` as long as nobody asked whether it is `null`.
     fn asked(&self, id: NodeId, of: Ty) -> Ty {
         let Maybe(some) = &of else { return of };
-        let sure = self.sure.get(self.file).and_then(Option::as_ref);
-        match sure.and_then(|sure| sure.get(&id)) {
+        if !self.is_strict() {
+            return of;
+        }
+        let sure = self.sure[self.file].get_or_init(|| nulls::sure(self.ast()));
+        match sure.get(&id) {
             Some(values) if values.iter().all(|&value| self.there.contains(&(self.file, value))) => (**some).clone(),
             _ => of,
         }
@@ -1285,7 +1295,7 @@ impl<'r, 's> Fits<'r, 's> {
     /// The type of the value at `id`, where a `want` is needed. Visits everything in it.
     fn expr(&mut self, id: NodeId, want: Option<&Ty>) -> Ty {
         let node = self.node(id);
-        let c = &node.children;
+        let c = nulls::parts(self.ast(), id);
         let wanted = match want {
             Some(Maybe(some)) => Some(&**some),
             want => want,
@@ -1453,7 +1463,7 @@ impl<'r, 's> Fits<'r, 's> {
                     self.some(end);
                 }
                 match of {
-                    List(_) | TEXT => Self::or_null(of, is_left_out),
+                    List(_) | TEXT => self.or_null(id, of, is_left_out),
                     _ => Any,
                 }
             }
@@ -1778,7 +1788,7 @@ impl<'r, 's> Fits<'r, 's> {
             let message = "A text can't be changed, only replaced as a whole.";
             self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
         }
-        Self::or_null(result, is_left_out)
+        self.or_null(id, result, is_left_out)
     }
 
     fn read_member(&mut self, id: NodeId) -> Ty {
@@ -1806,7 +1816,7 @@ impl<'r, 's> Fits<'r, 's> {
                 }
             },
         };
-        Self::or_null(ty, maybe)
+        self.or_null(id, ty, maybe)
     }
 
     /// The type of what stands in front of the point of a member, and whether nothing comes out if that is `null`.
@@ -1817,8 +1827,9 @@ impl<'r, 's> Fits<'r, 's> {
             Maybe(some) => (*some).clone(),
             of => return (of, false),
         };
-        let maybe = self.text(node.operator) == "?." || self.is_left_out(below);
-        if !maybe {
+        let is_asked = self.text(node.operator) == "?.";
+        let maybe = is_asked || self.is_left_out(below);
+        if !maybe || !is_asked && self.may_lack.contains(&(self.file, below)) {
             let what = self.spelled(below);
             let instead = format!("{what}?.{}", self.text(node.name));
             self.may_be_null(member, what, Some(instead).filter(|instead| instead.len() < 40));
@@ -1842,14 +1853,19 @@ impl<'r, 's> Fits<'r, 's> {
 
     /// The same for what isn't a member, `a?.b[0]`.
     fn before(&mut self, id: NodeId) -> (Ty, bool) {
+        let is_left_out = self.is_left_out(id);
         match self.expr(id, None) {
-            Maybe(some) if self.is_left_out(id) => ((*some).clone(), true),
-            of => (self.needs(id, of), false),
+            Maybe(some) if is_left_out && !self.may_lack.contains(&(self.file, id)) => ((*some).clone(), true),
+            of @ Maybe(_) => (self.needs(id, of), is_left_out),
+            of => (of, false),
         }
     }
 
-    /// `of`, or `null` if a chain is left out.
-    fn or_null(of: Ty, is_left_out: bool) -> Ty {
+    /// The type of what is at `id`, `of` or `null` if a chain is left out.
+    fn or_null(&mut self, id: NodeId, of: Ty, is_left_out: bool) -> Ty {
+        if is_left_out && matches!(of, Maybe(_)) {
+            self.may_lack.insert((self.file, id));
+        }
         match is_left_out {
             true => Self::with(&Maybe(of.into()), &Given::new()),
             false => of,
@@ -2187,7 +2203,7 @@ impl<'r, 's> Fits<'r, 's> {
                 }
             },
         };
-        Self::or_null(gives, maybe)
+        self.or_null(id, gives, maybe)
     }
 
     /// Whether the host adds this. Lowering knows what a call of it can leave out, and gives the rest itself, so what
