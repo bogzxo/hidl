@@ -1537,7 +1537,7 @@ impl<'r, 's> Fits<'r, 's> {
                 is_text = true;
                 (INT, TEXT)
             }
-            One(vector) if let Some(lanes) = lanes(vector) => {
+            One(vector) if let Some(lanes) = lanes(vector).or((vector == "quat").then_some(4)) => {
                 self.expr(at, None);
                 let names = &["x", "y", "z", "w"][..lanes];
                 let of = self.spelled(of);
@@ -1548,6 +1548,12 @@ impl<'r, 's> Fits<'r, 's> {
                     None => error(format!("The parts of a {vector} have names, {}.", names.join(", "))),
                 });
                 return One("f32");
+            }
+            One("mat4") => {
+                self.expr(at, None);
+                let message = "A mat4 has no parts, `transform_point` and `*` read its columns.";
+                self.found.push(Site { file: self.file, span: node.span }.error("T010", message));
+                return Any;
             }
             _ => {
                 self.expr(at, None);
@@ -2009,6 +2015,8 @@ impl<'r, 's> Fits<'r, 's> {
             "vec2" => return One("vec2"),
             "vec3" => return One("vec3"),
             "vec4" => return One("vec4"),
+            "quat" => return One("quat"),
+            "mat4" => return One("mat4"),
             _ if !path.contains('.') => return Any,
             _ => {}
         }

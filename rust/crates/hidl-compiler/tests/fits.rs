@@ -118,6 +118,9 @@ fn what_stands_in_square_brackets() {
     refuses("var t = \"abc\"; t[0] = \"x\";", "t[0]", "T010 A text can't be changed, only replaced as a whole.");
     refuses("var v = vec2(1, 2); v[1] = 3;", "v[1]", "T010 The parts of a vec2 have names, `v.y`.");
     refuses("let v = vec2(1, 2); let i = 1; let x = v[i];", "v[i]", "T010 The parts of a vec2 have names, x, y.");
+    refuses("let q = quat(0, 0, 0, 1); let x = q[3];", "q[3]", "T010 The parts of a quat have names, `q.w`.");
+    refuses("let q = mat4.identity; f2(q); } func f2(m: mat4) { let x = m[0];", "m[0]", "T010 A mat4 has no parts, `transform_point`");
+    takes("let q = quat(0, 0, 0, 1); let w = q * q; let p: vec3 = q * vec3(1, 0, 0); let x: float = q.x; let e = q.euler;");
     takes("var v = vec2(1, 2); v.x = 3; v.y += 1; let w = v + vec2(1, 1); let same = v == w; let xs = [v, w];");
     takes("var v = vec2(1, 2); v = v * 2; v = (3, 4);");
     takes("let xs = [1]; xs[0] = xs[0] + 1; let m: map<text, int> = {}; m[\"a\"] = 1; let x = m[\"a\"];");
