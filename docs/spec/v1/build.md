@@ -16,6 +16,8 @@ project {
         /// Everything costs nothing.
         cheats: false,
     },
+    run: { history: 60s },
+    build: { deny_warnings: true },
 }
 ```
 
@@ -55,21 +57,8 @@ sees what is `public` in those it names itself, not in those they need.
 test` or `hidl debug`. `build` counts for what is given away, by Publish in Hex
 and by `hidl build`. Both may be missing, and so may each of their fields.
 
-```hor project
-project {
-    name: "coin run",
-    namespace: CoinRun,
-    version: 0.3.0,
-    options: { cheats: false },
-    run: {
-        history: 60s,
-        options: { cheats: true },
-    },
-    build: {
-        deny_warnings: true,
-    },
-}
-```
+To play with `cheats` and never give them away, the project above gets a line in
+one of the blocks, `run: { history: 60s, options: { cheats: true } }`.
 
 | Field | In `run` | In `build` | |
 | --- | --- | --- | --- |
