@@ -30,7 +30,6 @@ mod unheard;
 pub use timers::TimerDelay;
 mod recovery;
 mod reason;
-#[cfg(feature = "debugger")]
 pub mod reload;
 pub use hidl_compiler::mir::Type as PatchType;
 pub use recovery::{ActionError, FrameView};
