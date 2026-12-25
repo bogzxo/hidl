@@ -66,7 +66,7 @@ pub enum Element {
     Mat4,
     /// Instances of a sealed class, or null.
     Class(u32),
-    /// Cases of an enum or union, or null.
+    /// Cases of an enum or union, or null. A `map<text, T>` has them too.
     Enum(u32),
     /// Only `map<text, T>` has it, for every `T` that is none of the others. What is in there is checked where it
     /// is used, as with a `dynamic`.

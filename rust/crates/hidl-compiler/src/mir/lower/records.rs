@@ -368,15 +368,15 @@ impl Context<'_, '_> {
         let element = |name: &str| {
             Element::parse(name).or_else(|| self.items.parse(file, name))
         };
-        let within = |start: &str| element(name.strip_prefix(start)?.strip_suffix('>')?);
+        let within = |start: &str| name.strip_prefix(start)?.strip_suffix('>');
         let nominal = self
             .shapes
             .nominal(file, name)
             .or_else(|| Element::parse(name).map(Element::ty));
         nominal
             .or_else(|| self.items.named(name).only())
-            .or_else(|| within("list<").map(Type::List))
-            .or_else(|| within("map<text,").map(Type::Map))
+            .or_else(|| within("list<").and_then(element).map(Type::List))
+            .or_else(|| within("map<text,").and_then(|name| self.items.entry(file, name)).map(Type::Map))
             .unwrap_or(match name {
                 "vec2" | "Vec2" => Type::Vec2,
                 "vec3" | "Vec3" => Type::Vec3,
