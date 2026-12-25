@@ -313,6 +313,30 @@ impl Body<'_, '_, '_> {
         Ok(self.cx.filled(target, &places, None))
     }
 
+    /// `callee`, or the function `short` that takes fewer values in its place.
+    pub(super) fn beside(&mut self, callee: Value, target: FnId, short: FnId, s: Span) -> Result<Value> {
+        if short == target {
+            return Ok(callee);
+        }
+        let ty = Type::Func(short);
+        match self.cx.module.functions[short].captures.is_empty() {
+            true => self.emit(Op::Function(short), &[], ty, s),
+            false => self.emit(Op::Beside(short), &[callee], ty, s),
+        }
+    }
+
+    /// What `map` and the like call for each item: `callee`, or the function that takes only its first value if the
+    /// others have default values.
+    pub(super) fn with_first(&mut self, callee: Value, target: FnId, s: Span) -> Result<(Value, FnId)> {
+        let is_written = self.cx.res.frames.get(target.0 as usize).is_some();
+        let count = self.cx.module.functions[target].params.len();
+        if !is_written || count < 2 || self.cx.defaults(target).is_none() || self.cx.lacking(target, &[0]).is_some() {
+            return Ok((callee, target));
+        }
+        let short = self.with_defaults(target, vec![0], s)?;
+        Ok((self.beside(callee, target, short, s)?, short))
+    }
+
     fn lacks_nothing(&mut self, target: FnId, places: &[usize], s: Span) -> Result<()> {
         let Some(name) = self.cx.lacking(target, places) else {
             return Ok(());

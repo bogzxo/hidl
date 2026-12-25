@@ -223,6 +223,8 @@ impl Body<'_, '_, '_> {
                 self.cx.compile(id)?;
                 self.at(s);
             }
+            // The others may have default values.
+            let (callee, id) = self.with_first(callee, id, span)?;
             let f = &self.cx.module.functions[id];
             let &[param] = f.params.as_slice() else {
                 return Err("list callback expects one parameter");

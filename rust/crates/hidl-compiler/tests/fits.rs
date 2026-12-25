@@ -775,3 +775,15 @@ fn a_loop_at_the_top_of_a_script_may_never_end() {
     let [(at, message)] = &found[..] else { panic!("{found:?}") };
     assert_eq!((at.as_str(), message.as_str()), ("let n = 1;", "T010 Nothing gets here, the loop before it never ends: let n = 1;"));
 }
+
+/// Nobody has to write `x => add(x)` because of a value that has a default.
+#[test]
+fn a_list_gives_a_function_only_the_value_it_needs() {
+    let given = "func add(n: int, more: int = 2): int { return n + more; } func both(a: int, b: int): int { return a + b; }";
+    for list in ["let xs: list<int> = [1, 2];", "let xs = [1, 2];", "let xs: list = [1, 2];"] {
+        let takes = format!("{given} func f() {{ {list} let ys: list<int> = xs.map(add); let least = xs.min_by(add); }}");
+        assert_eq!(errors(&takes), [], "{list}");
+        let refused = errors(&format!("{given} func f() {{ {list} let ys = xs.map(both); }}"));
+        assert!(refused.len() == 1 && refused[0].1.contains("take a function of one value"), "{list} {refused:?}");
+    }
+}
