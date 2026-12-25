@@ -617,9 +617,23 @@ fn annotation(
     id: NodeId,
 ) -> Result<Option<Type>> {
     let ast = &file.ast;
-    for &child in &ast.nodes[id].children {
-        let n = &ast.nodes[child];
-        if n.kind == N::Type {
+    let written = ast.nodes[id].children.iter().find(|&&child| ast.nodes[child].kind == N::Type);
+    written.map_or(Ok(None), |&ty| written_type(module, shapes, items, index, file, ty))
+}
+
+/// The type that a node of the kind `Type` says.
+fn written_type(
+    module: &mut Module,
+    shapes: &crate::shapes::Analysis,
+    items: &Items,
+    index: usize,
+    file: &File<'_>,
+    id: NodeId,
+) -> Result<Option<Type>> {
+    let ast = &file.ast;
+    {
+        let n = &ast.nodes[id];
+        {
             if n.operator.and_then(|s| s.text(file.source)) == Some("frozen") {
                 return Ok(Some(Type::Frozen));
             }
@@ -632,17 +646,15 @@ fn annotation(
             if tokens.first().and_then(|t| t.span.text(file.source)) == Some("(")
                 && tokens.last().and_then(|t| t.span.text(file.source)) == Some(")")
             {
-                let fields = n
-                    .children
-                    .iter()
-                    .map(|&id| {
-                        let name = crate::shapes::spelling(file, ast.nodes[id].span);
-                        Element::parse(&name)
-                            .map(Element::ty)
-                            .or_else(|| shapes.nominal(index, &name))
-                            .ok_or("unsupported tuple field")
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let mut fields = vec![];
+                for &part in &n.children {
+                    let known = Element::parse(&crate::shapes::spelling(file, ast.nodes[part].span)).map(Element::ty);
+                    fields.push(match known {
+                        Some(ty) => ty,
+                        // A vector, a list, another tuple. What has no type of its own here is looked at when it is used.
+                        None => written_type(module, shapes, items, index, file, part)?.unwrap_or(Type::Dynamic),
+                    });
+                }
                 if fields.len() < 2 {
                     return Err("wrong tuple length");
                 }

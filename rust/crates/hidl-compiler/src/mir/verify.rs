@@ -47,12 +47,11 @@ pub fn verify(m: &Module) -> std::result::Result<(), VerifyError> {
                 "invalid motion button",
             )?;
         }
-        for fields in &m.products {
+        for (at, fields) in m.products.iter().enumerate() {
+            // One inside of another stands before it, so none can hold itself.
+            let inside = |t: Type| !matches!(t, Type::Product(id) if id as usize >= at);
             check(
-                fields.len() >= 2
-                    && fields
-                        .iter()
-                        .all(|&t| t.public() && !matches!(t, Type::Product(_)) && valid(t, m)),
+                fields.len() >= 2 && fields.iter().all(|&t| t.public() && inside(t) && valid(t, m)),
                 "invalid tuple signature",
             )?;
         }

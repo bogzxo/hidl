@@ -147,7 +147,7 @@ which type it has. If it has another one, that is V002.
 | `f32` | The same with 32 bits, as the engine has them |
 | `bool`, `text` | |
 | `list<T>`, `map<text, T>` | They are shared, not copied, when you hand them on |
-| `(A, B)` | A tuple |
+| `(A, B)` | A tuple of two or more values, each of any type, `(vec2, list<int>)` |
 | `vec2`, `vec3`, `vec4`, `quat`, `mat4` | Of `f32` |
 | `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `motion` | See [below](#literals-that-depend-on-their-place) |
 | `func(A, B): R` | A function |

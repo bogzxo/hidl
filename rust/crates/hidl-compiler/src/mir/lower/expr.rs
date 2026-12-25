@@ -1733,7 +1733,12 @@ impl Body<'_, '_, '_> {
                     None
                 };
                 for (i, &item) in c.iter().enumerate() {
-                    values.push(self.expr(item, target.as_ref().map(|f| f[i]))?);
+                    let wanted = target.as_ref().map(|fields| fields[i]);
+                    let value = self.expr(item, wanted)?;
+                    values.push(match wanted {
+                        Some(ty) => self.coerce(value, ty, self.file.ast.nodes[item].span)?,
+                        None => value,
+                    });
                 }
                 let tuple = self.emit(
                     Op::Tuple,
