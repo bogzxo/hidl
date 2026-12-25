@@ -152,7 +152,7 @@ fn needs(ast: &Ast, component: NodeId, id: NodeId, enums: &BTreeMap<String, Vec<
         cases.filter_map(|case| Some(text(ast, case.name?).to_owned())).collect()
     });
     let is_value = |id: &&NodeId| !matches!(ast.nodes[**id].kind, N::Type | N::Annotation);
-    let usual = ast.nodes[field].children.iter().find(is_value).map(|&id| case(text(ast, ast.nodes[id].span)).replace('_', ""));
+    let usual = ast.nodes[field].children.iter().find(is_value).map(|&id| case(text(ast, ast.nodes[id].span)).to_owned());
     // Without a value it begins with the first case, `false` or 0.
     let needs = |values: Vec<String>, first: &str| Needs { field: name.into(), usual: usual.unwrap_or_else(|| first.into()), values };
     if let Some(cases) = cases.or_else(|| enums.get(ty).cloned()) {
@@ -235,13 +235,13 @@ mod tests {
 
     #[test]
     fn a_value_that_no_marker_has_is_told() {
-        let source = "enum Side { red, blue, green }\n\
-                      @marker(picture: person, color: 0x5AA9E6) @needs(each: side) component Start { side: Side = Side.blue }\n\
+        let source = "enum Side { red, deep_blue, green }\n\
+                      @marker(picture: person, color: 0x5AA9E6) @needs(each: side) component Start { side: Side = Side.deep_blue }\n\
                       @marker(picture: key, color: 0xE9D35B) component Lock { }";
         let kinds = kinds(&hidl_syntax::parse(source, Default::default()).ast, &BTreeMap::new());
         let lacking = |there: &[Option<&str>]| kinds[0].lacking(there.iter().copied());
-        assert_eq!(lacking(&[Some("red"), Some("red")]).as_deref(), Some("No Start here has side blue, or green"));
-        assert_eq!(lacking(&[Some("red"), None]).as_deref(), Some("No Start here has side green"), "one that says nothing is blue");
+        assert_eq!(lacking(&[Some("red"), Some("red")]).as_deref(), Some("No Start here has side deep_blue, or green"));
+        assert_eq!(lacking(&[Some("red"), None]).as_deref(), Some("No Start here has side green"), "one that says nothing is deep_blue");
         assert_eq!(lacking(&[Some("red"), None, Some("Side.green")]), None);
         assert_eq!(lacking(&[]), None, "a scene without any of them wants none");
         assert_eq!(kinds[1].lacking([None]), None);
