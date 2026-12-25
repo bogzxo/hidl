@@ -1083,7 +1083,7 @@ fn a_host_ends_a_task_of_its_own() {
     vm.set_current_owner(Some(5));
     let open = vm.program().lookup("main.hor", "open").unwrap();
     let wait = vm.program().lookup("main.hor", "wait_for").unwrap();
-    let mut make = |vm: &mut Vm| {
+    let make = |vm: &mut Vm| {
         let task = vm.call(open, &[]).unwrap();
         let Value::Task(handle) = task else { panic!("{task:?}") };
         (vm.heap().task(handle).unwrap().id, task)
