@@ -4,7 +4,7 @@ use crate::gameplay::{
     schema::{self, D2, D3, EngineSchema},
     type_of, unknown_name,
 };
-use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, spoken};
+use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind, files::file_of, spoken};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,14 +289,6 @@ const ASSET_KINDS: &[(&str, &[&str])] = &[
     ("prefab", &[".prefab.hor"]),
     ("material", &[".hor"]),
 ];
-
-/// The file that `asset` lies in. The engine takes one mesh of a model by its name behind a `#`, as in
-/// `room.gltf#Chair`. Any other `#` belongs to the name of a file or a folder.
-pub fn file_of(asset: &str) -> &str {
-    let is_model = |file: &str| [".glb", ".gltf", ".obj"].iter().any(|ending| file.to_ascii_lowercase().ends_with(ending));
-    let mut hashes = asset.match_indices('#').map(|(at, _)| at);
-    hashes.find(|at| is_model(&asset[..*at])).map_or(asset, |at| &asset[..at])
-}
 
 /// Whether something can have annotations that say more of its value.
 fn is_declared(kind: N) -> bool {
@@ -784,6 +776,10 @@ impl Checker<'_> {
             }
         }
         let Some(text) = text else { return };
+        if ty == "asset" && node.kind == N::Member {
+            let message = format!("'{name}' is a file, and its path stands in quotes, as in `\"assets/sprites/coin.png\"`.");
+            return self.error(span, "T010", message);
+        }
         // Without an ending it is a name of the engine's own, such as `cube`.
         if ty == "asset"
             && text.rsplit('/').next().is_some_and(|name| name.contains('.'))

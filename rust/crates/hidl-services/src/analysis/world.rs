@@ -190,6 +190,8 @@ struct Authored {
     project: Members,
     /// Whether this is a `project.hor`.
     manifest: bool,
+    /// Its patterns under `keep`.
+    keep: Vec<String>,
     /// The components and behaviours as a document sees them.
     fields: BTreeMap<String, Place>,
     enums: BTreeMap<String, Vec<String>>,
@@ -321,6 +323,13 @@ fn authored(db: &dyn Db, file: Source) -> Authored {
             result.manifest = true;
             for &body in &node.children {
                 for &entry in &ast.nodes[body].children {
+                    if name(ast, entry) == Some("keep")
+                        && let Some(&patterns) = ast.nodes[entry].children.last()
+                    {
+                        let written = ast.nodes[patterns].children.iter();
+                        let written = written.filter_map(|&one| ast.nodes[one].span.text(ast.source()));
+                        result.keep = written.map(|one| one.trim().trim_matches('"').to_owned()).collect();
+                    }
                     let Some(namespace @ ("layers" | "tags" | "actions")) = name(ast, entry) else {
                         continue;
                     };
@@ -1287,6 +1296,7 @@ fn declare(project: &mut Project, sources: &BTreeMap<String, &Authored>) {
         for (name, cases) in &source.enums {
             project.declared.enums.entry(name.clone()).or_default().extend(cases.iter().cloned());
         }
+        project.declared.keep.extend(source.keep.iter().cloned());
         for (name, params) in &source.functions {
             functions.entry(name.clone()).or_default().push(params);
         }
@@ -1579,6 +1589,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
     findings.extend(hidl_compiler::inspector::check(ast, &project.declared.enums));
     findings.extend(gameplay::drawings::check(ast, &shadowed));
     findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));
+    findings.extend(gameplay::assembled::check(ast, &shadowed, &project.declared.keep));
     if !in_3d {
         return findings;
     }
@@ -1638,9 +1649,12 @@ fn missing_values(
 /// What to say if the project with the file `path` has no `asset`. Nothing if an editor hasn't told which other files
 /// there are.
 fn missing_file(db: &dyn Db, workspace: Workspace, path: &str, asset: &str) -> Option<String> {
-    let asset = world::file_of(asset);
+    let asset = hidl_syntax::files::file_of(asset);
     let folder = queries::package_root(db, workspace, path);
-    let whole = if folder.is_empty() { asset.to_owned() } else { format!("{folder}/{asset}") };
+    // Whoever publishes the game asks the same function where it lies.
+    let place = hidl_syntax::files::places("project.hor", asset).pop();
+    let inside = place.as_deref().unwrap_or(asset);
+    let whole = if folder.is_empty() { inside.to_owned() } else { format!("{folder}/{inside}") };
     let (files, assets) = (workspace.files(db), workspace.assets(db));
     // Hex publishes from a copy that has no pictures, and an editor may have told of no layout yet.
     let untold = match asset.ends_with(".hor") {

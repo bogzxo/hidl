@@ -381,7 +381,7 @@ fn doing(body: &str) -> Analysis {
 
 fn said(body: &str) -> Vec<String> {
     let findings = doing(body).findings_3d(SCRIPT, false).unwrap();
-    findings.into_iter().map(|finding| finding.message).collect()
+    findings.into_iter().map(|finding| finding.message.clone()).collect()
 }
 
 #[test]
@@ -395,6 +395,60 @@ fn a_sound_is_looked_for_in_the_project() {
     assert!(picture[0].starts_with("'assets/sprites/coin.png' is no sound."), "{picture:?}");
     let bus = said("play_sound(\"assets/audio/coin.wav\", bus: loud);");
     assert!(bus[0].starts_with("There is no 'loud' here."), "{bus:?}");
+}
+
+#[test]
+fn a_document_names_a_file_by_its_path() {
+    let mut app = project();
+    let coin = |asset: &str| format!("prefab 2d\nentity Coin {{ Sprite2D sprite {{ asset: {asset} }} }}\n");
+    app.set_asset_file("assets/sprites/coin.png", true).unwrap();
+    let mut said = |asset: &str| {
+        app.set_file("prefabs/coin.prefab.hor", coin(asset)).unwrap();
+        let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(said("\"assets/sprites/coin.png\""), [""; 0]);
+    let named = said("assets.sprites.coin");
+    assert!(named.len() == 1 && named[0].starts_with("'asset' is a file, and its path stands in quotes"), "{named:?}");
+    // The game looks nowhere else, so the check doesn't either.
+    assert_eq!(said("\"sprites/coin.png\"").len(), 1);
+}
+
+#[test]
+fn a_path_that_is_put_together_is_not_published() {
+    let warns = |head: &str, body: &str, keep: &str| {
+        let mut app = doing("");
+        let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], keep: [{keep}] }}");
+        app.set_file("project.hor", project).unwrap();
+        let script = format!("namespace A; {head} behaviour PlayerController for prefabs.player {{ on ready {{ {body} }} }}");
+        app.set_file(SCRIPT, script).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let found = found.iter().filter(|d| d.code == "W005");
+        found.inspect(|d| assert_eq!(d.severity, hidl_services::analysis::Severity::Warning)).map(|d| d.message.clone()).collect::<Vec<_>>()
+    };
+    let step = "play_sound($\"assets/audio/step{2}.wav\");";
+    let said = warns("", step, "");
+    assert!(said.len() == 1 && said[0].contains("`keep: [\"assets/audio/**\"]`"), "{said:?}");
+    assert_eq!(warns("", step, "\"assets/audio/*.wav\"").len(), 0);
+    assert_eq!(warns("", step, "\"assets/sprites/**\"").len(), 1);
+    for (head, body) in [
+        ("", "let n = 2; let path = $\"assets/audio/{n}.wav\"; play_sound(path);"),
+        ("func path(n: int): text => $\"assets/audio/{n}.wav\";", "play_sound(path(1));"),
+        ("func path(n: int): text { if n > 1 { return $\"assets/audio/{n}.wav\"; } return \"assets/audio/coin.wav\"; }", "play_sound(path(1));"),
+        ("", "play_sound(core.text.replace(\"assets/audio/a.wav\", \"a\", \"b\"));"),
+        ("", "let n = 2; me.sprite.asset = $\"assets/sprites/{n}.png\";"),
+    ] {
+        assert_eq!(warns(head, body, "").len(), 1, "{head} {body}");
+    }
+    for (head, body) in [
+        ("", "play_sound(\"assets/audio/coin.wav\");"),
+        ("const COIN: text = \"assets/audio/coin.wav\";", "play_sound(COIN);"),
+        ("func path(n: int): text => match n { 1 => \"assets/audio/coin.wav\", _ => \"assets/audio/coin.wav\" };", "play_sound(path(1));"),
+        ("", "let sounds = { step1: \"assets/audio/coin.wav\" }; play_sound(sounds[$\"step{1}\"]);"),
+        ("", "let label = $\"{1} coins\";"),
+    ] {
+        assert_eq!(warns(head, body, "").len(), 0, "{head} {body}");
+    }
 }
 
 #[test]
@@ -421,7 +475,7 @@ fn a_hint_for_the_inspector_asks_for_the_other_values() {
         let mut app = project();
         app.set_file("Kind.hor", "enum Kind { near, ranged }").unwrap();
         app.set_file(SCRIPT, format!("behaviour PlayerController({parameters}) for prefabs.player {{}}")).unwrap();
-        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message).collect()
+        app.findings_3d(SCRIPT, false).unwrap().into_iter().map(|finding| finding.message.clone()).collect()
     };
     let right = "kind: Kind = near, @group(\"Jump\") jumps: bool = false, \
                  @when(kind == ranged && (!jumps || n != 2)) @range(0, 9) speed: f32 = 3, n: int = 1";

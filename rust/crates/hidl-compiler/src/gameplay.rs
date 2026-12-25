@@ -4,6 +4,7 @@ use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
 use schema::{D2, D3, Member, MemberKind};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod assembled;
 pub mod drawings;
 pub mod schema;
 pub mod words;
@@ -319,6 +320,8 @@ pub struct Declared {
     pub enums: BTreeMap<String, Vec<String>>,
     /// Name and type of the parameters of every top-level function whose name is used once.
     pub functions: BTreeMap<String, Vec<(String, String)>>,
+    /// The patterns under `keep`, for files that a published game has though nothing names them.
+    pub keep: Vec<String>,
 }
 
 /// Something wrong in one file.
@@ -333,7 +336,11 @@ pub struct Finding {
 impl Finding {
     /// Whether the game can't be started with it.
     pub fn severity(&self) -> Severity {
-        if self.code == "W004" { Severity::Hint } else { Severity::Error }
+        match self.code {
+            "W004" => Severity::Hint,
+            "W005" => Severity::Warning,
+            _ => Severity::Error,
+        }
     }
 
     /// As a diagnostic about the file with this number.
@@ -462,12 +469,7 @@ pub fn check_sounds(
         if text(ast, Some(callee)) != Some("play_sound") || shadowed(callee.start).is_some() {
             continue;
         }
-        let audio = given.iter().enumerate().find_map(|(at, &argument)| {
-            let node = &ast.nodes[argument];
-            let is_it = text(ast, node.name).map_or(at == 0, |name| name == "audio");
-            is_it.then(|| node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument))
-        });
-        let Some((value, file)) = audio.and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
+        let Some((value, file)) = audio_of(ast, given).and_then(|value| Some((value, literal_text(ast, value)?))) else { continue };
         let span = ast.nodes[value].span;
         if !crate::world::is_sound(&file) {
             let message = format!("'{file}' is no sound. Its files end with {}.", crate::world::SOUNDS.join(", "));
@@ -477,6 +479,15 @@ pub fn check_sounds(
         }
     }
     findings
+}
+
+/// The file among the arguments of `play_sound`.
+fn audio_of(ast: &Ast, given: &[NodeId]) -> Option<NodeId> {
+    given.iter().enumerate().find_map(|(at, &argument)| {
+        let node = &ast.nodes[argument];
+        let is_it = text(ast, node.name).map_or(at == 0, |name| name == "audio");
+        is_it.then(|| node.children.last().copied().filter(|_| node.kind == N::Argument).unwrap_or(argument))
+    })
 }
 
 /// The `scenes.cave` of a script that aren't among the `scenes` of the project. They are the same wherever they stand,
@@ -1237,8 +1248,9 @@ impl<'a> Checker<'a> {
         if name == "spawn"
             && self.local(name).is_none()
             && !self.declared.functions.contains_key(name)
-            && let Some(&(value, None, _)) = given.first()
+            && let Some(&(value, None, ref ty)) = given.first()
             && let Some(text) = literal_text(ast, value)
+                .or_else(|| ty.as_ref().is_some_and(|ty| ty.name() == "text").then(String::new))
         {
             let file = text.trim_end_matches(".hor").trim_end_matches(".prefab");
             let own = file.rsplit('/').next().unwrap_or(file);

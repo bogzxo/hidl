@@ -511,8 +511,21 @@ behaviour Coin() {
 - **`bus`** is `music`, `effects` or `interface`, whose volume the player sets.
   Without it it is `effects`.
 
-A file is named by its path in the project, as in a scene. One that isn't there is
-an error before the game runs (T019).
+A file is named by its path in the project, as in a scene. The folder of the script
+doesn't matter, and no other folder is tried. One that isn't there is an error
+before the game runs (T019).
+
+A published game has the files that are named somewhere. One whose path a script puts
+together, as in `$"assets/audio/step{n}.wav"`, would be missing, and the checker
+warns of it (W005). Write the paths out, or list the files under
+[`keep`](build.md#the-project-file):
+
+```hor
+func step(n: int): text => match n {
+    0 => "assets/audio/step_left.wav",
+    _ => "assets/audio/step_right.wav",
+};
+```
 
 ## What a game keeps
 
