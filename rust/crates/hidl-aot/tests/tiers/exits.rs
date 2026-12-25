@@ -354,3 +354,58 @@ fn endless_code_stops_at_the_same_step() {
         }
     }
 }
+
+/// A loop in which nothing can raise a flag looks at the budget now and then only, and it ends at the same instruction.
+#[test]
+fn a_budget_ends_between_two_looks_at_the_same_step() {
+    for t in &leaves()[..2] {
+        for (name, args) in [("nested", vec![int(90)]), ("lanes", vec![int(900), f32(0.25)])] {
+            for steps in (900..1200).step_by(7).chain(2040..2070).chain([5000, 5001, 9999]) {
+                let limits = Limits { steps, ..Limits::default() };
+                let mut vms = t.vms(limits);
+                assert!(t.same(&mut vms, name, &args, &format!("with {steps} steps")));
+            }
+        }
+    }
+}
+
+/// What a call raises is seen after the first turn of the next loop, also if that one looks now and then only.
+#[test]
+fn a_flag_raised_before_a_loop_stops_its_first_turn() {
+    let source = "
+        func count(n: int): int { var sum = 0; for (i in 0..n) { sum += i; } sum }
+        func go(n: int): int {
+            var sum = 0;
+            for (i in 0..n) {
+                destroy(i);
+                for (j in 0..200) { sum += j; }
+                for (j in 0..3) { sum += count(j); }
+            }
+            sum
+        }";
+    for profile in [Profile::Dev, Profile::Debug] {
+        let t = Development::new(lists::checked(source, profile));
+        for at in [0, 1, 7] {
+            let mut vms = t.vms(Limits::default());
+            for vm in &mut vms {
+                let flag = vm.cancellation();
+                vm.bindings_mut()
+                    .install_effect("destroy", &[("x", "dynamic")], "dynamic", move |_, args| {
+                        if args[0] == Value::Int(at) {
+                            flag.store(true, std::sync::atomic::Ordering::Release);
+                        }
+                        Ok(Value::Null)
+                    })
+                    .unwrap();
+            }
+            let seen = vms.each_mut().map(|vm| Seen::of(vm, "go", &[int(10)]));
+            for (tier, one) in ["interpreted", "T1", "T2-S", "T1 counting"].into_iter().zip(&seen) {
+                let fault = one.fault.as_ref().unwrap_or_else(|| panic!("{tier} went on after turn {at}"));
+                assert!(matches!(fault.reason, Reason::Cancelled), "{tier} {fault:?}");
+                // The interpreter looks after the call already, and compiled code at the end of the turn that follows.
+                let more = one.steps - seen[0].steps;
+                assert!(more < 8, "{tier} ran {more} steps more, cancelled in turn {at}");
+            }
+        }
+    }
+}
