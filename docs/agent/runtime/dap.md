@@ -106,6 +106,12 @@ else. A game calls many functions in a tick, and any of them can stop.
 - Requests for a history (`stepBack`, `reverseContinue`, the timeline) are
   refused with a reason. The game has a history of its own.
 
+`hidl debug FOLDER` of a game, or of a script in it that has no `main`, starts
+`horizon-player --project FOLDER --dap`. The player then speaks the protocol on
+its standard input and output and waits for `configurationDone` as with
+`--wait-for-debugger`. What scripts print comes as `output` events, and `exited`
+and `terminated` come last. The game ends when the client closes the input.
+
 Horizon's `GameplayHost` keeps what is left of a stopped tick and does it later
 (`gameplay/host/stops.rs`). Functions without a breakpoint stay compiled.
 

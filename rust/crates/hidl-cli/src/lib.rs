@@ -630,11 +630,6 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
             verify_jit = true;
             continue;
         }
-        // `--dap`/`--stdio` select the only transport; time travel is on
-        // by default. The VS Code extension passes these.
-        if mode == "debug" && matches!(arg.to_str(), Some("--dap" | "--stdio" | "--time-travel")) {
-            continue;
-        }
         if mode == "build" && arg == "--emit-clif" {
             emit_clif = true;
             continue;
@@ -767,6 +762,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     if mode == "debug" {
         // Without a path the client's launch `program` selects the file.
+        if let [path] = &paths[..]
+            && let Some((name, folder)) = debug::game(path)
+        {
+            return play(&name, &folder, &["--dap".into()]);
+        }
         let paths = paths
             .into_iter()
             .map(|p| PathBuf::from(hidl_debug::dap::program_path(&p.to_string_lossy(), None)))
@@ -815,14 +815,7 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
         }
         if let Some(name) = game.filter(|_| mode == "run") {
             let folder = folder_of(Path::new(root));
-            let Some(player) = terminal::player() else {
-                return Err(format!(
-                    "{name} is a game with scenes. Start it in Hex with F5, or put `horizon-player` beside `hidl`"
-                ));
-            };
-            let done = std::process::Command::new(&player).arg("--project").arg(folder).args(&inputs).status();
-            let done = done.map_err(|e| format!("{}: {e}", player.display()))?;
-            return Ok(done.code().map_or(1, |code| (code & 0xff) as u8));
+            return play(name, folder, &inputs);
         }
         if mode == "check" {
             let (typing_mode, allow_loose) = resolve_typing_config(res, root, &flags);
@@ -1260,6 +1253,17 @@ fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+/// Runs a game in the player, which has the input and output of this program. Gives what it ended with.
+fn play(name: &str, folder: &Path, args: &[String]) -> Result<u8, String> {
+    let Some(player) = terminal::player() else {
+        return Err(format!(
+            "{name} is a game with scenes. Start it in Hex with F5, or put `horizon-player` beside `hidl`"
+        ));
+    };
+    let done = std::process::Command::new(&player).arg("--project").arg(folder).args(args).status();
+    let done = done.map_err(|e| format!("{}: {e}", player.display()))?;
+    Ok(done.code().map_or(1, |code| (code & 0xff) as u8))
 }
 /// The name of a project that begins with a scene, and has no function to begin with.
 fn game<'a>(res: &'a Resolution<'_>, root: &str) -> Option<&'a str> {

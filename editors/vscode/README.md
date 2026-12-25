@@ -1,13 +1,27 @@
-# HIDL v1 for VS Code
+# HIDL for VS Code
 
-Provides language support, IntelliSense (via `hidl lsp`), and time-travel debugging (via `hidl debug --dap`) for HIDL v1 (`.hor`) files.
+Messages, completion, hints, renaming and layout for the scripts, scenes and prefabs of Horizon games (`.hor`), all
+from `hidl lsp`, and a debugger for scripts and running games.
 
-## Features
-- TextMate syntax highlighting for HIDL v1 (`struct`, `class`, `interface`, `union`, `enum`, `layout`, `style`, `expects`, `match`, `when`, `await`, `try`/`else`, annotations `@...`, `$`/`$.` localisation keys, `0x` colour literals, units, size literals, `$"..."` interpolated strings, `///` doc comments).
-- LSP integration for diagnostics, completions (IS1–IS26), hover, inlay hints, inline values, semantic tokens, formatting, rename, references, call hierarchy, and `hidl/*` custom extensions.
-- Command `HIDL: Expand Macro at Cursor` (`hidl.expandMacro`) backed by `hidl/expandMacro`.
-- DAP debugger (`type: "hidl"`) supporting launch/attach and reverse debugging (`stepBack`, `reverseContinue`).
+## Debugging
+
+F5 starts what the open file is about:
+
+- a script with a `main` runs by itself,
+- any other script starts the game its project makes, and breakpoints in it stop the game,
+- without an open script it is the project of the folder.
+
+A game needs `horizon-player` beside `hidl`. Scripts for themselves can be stepped backwards too. For a `launch.json`:
+
+```json
+{ "type": "hidl", "request": "launch", "name": "Game", "program": "${workspaceFolder}" }
+```
 
 ## Settings
-- `hidl.serverPath`: path to the `hidl` CLI executable (default `"hidl"`).
-- `hidl.trace`: LSP message tracing level (`off` | `messages` | `verbose`).
+
+- `hidl.serverPath`: the `hidl` program, if it isn't in the `PATH`.
+- `hidl.trace.server`: shows what VS Code and the language server say to each other.
+
+## Building
+
+`npm install`, `npm run compile`, then `npx @vscode/vsce package`.

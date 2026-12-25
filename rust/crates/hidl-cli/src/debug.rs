@@ -153,6 +153,10 @@ impl Launch for CliLauncher {
             self.flags.overrides.push((name.clone(), text.clone()));
             vec![dir.join(name)]
         } else if let Some(p) = &request.program {
+            if let Some((name, folder)) = game(Path::new(p)) {
+                let folder = folder.display();
+                return Err(format!("{name} is a game. Start its debugger with `hidl debug \"{folder}\"`"));
+            }
             vec![program(p)?]
         } else {
             vec![PathBuf::from(".")]
@@ -198,6 +202,27 @@ impl Launch for CliLauncher {
         }
         self.target(true)
     }
+}
+
+/// The name and the folder of the game that `path` belongs to, if it is a game that is to be debugged and no script
+/// for itself. That is its folder, or one of its files without a `main`.
+pub(crate) fn game(path: &Path) -> Option<(String, PathBuf)> {
+    let path = PathBuf::from(hidl_debug::dap::program_path(&path.to_string_lossy(), None));
+    let path = std::path::absolute(path).ok()?;
+    if path.is_file() {
+        let parsed = hidl_syntax::parse(&fs::read_to_string(&path).ok()?, Default::default()).ast;
+        let main = |id: hidl_syntax::NodeId| {
+            let node = &parsed.nodes[id];
+            node.kind == hidl_syntax::NodeKind::Function && node.name.and_then(|name| name.text(parsed.source())) == Some("main")
+        };
+        if parsed.top().any(main) {
+            return None;
+        }
+    }
+    let folder = path.ancestors().find(|folder| folder.join("project.hor").is_file())?;
+    let source = fs::read_to_string(folder.join("project.hor")).ok()?;
+    let manifest = hidl_compiler::build::Recipe::read(Module { path: "project.hor", source: &source }).ok()?.manifest;
+    (manifest.has_entry_scene && manifest.entry.is_none()).then(|| (manifest.name, folder.to_owned()))
 }
 
 /// Serve DAP on stdio until the client disconnects.
