@@ -350,7 +350,7 @@ pub(super) fn extract(
     if res.errors.is_empty()
         && checked.errors.is_empty()
         && res.project.is_none()
-        && let Ok(chosen) = res.files.iter().map(choose).collect::<Result<Vec<_>, _>>()
+        && let Ok(chosen) = res.files.iter().map(choose).collect::<std::result::Result<Vec<_>, _>>()
     {
         let views: Vec<hidl_compiler::Module<'_>> = res
             .files
