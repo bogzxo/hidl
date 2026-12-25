@@ -381,6 +381,7 @@ impl Body<'_, '_, '_> {
             self.emit(Op::Bool(true), &[], Type::Bool, pat.span)?
         } else if let Some(name) = path {
             if !payload.is_empty() {
+                self.at(head_node.span);
                 return Err("unknown variant in pattern");
             }
             let value = match name.as_str() {

@@ -82,6 +82,9 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         folder.refuses(&["check", "hello.hor"], why);
     }
     folder.put("wait.hor", "func go() { await 10ms; println(1); }\ngo();\n");
+    folder.refuses(&["run", "wait.hor"], "wait.hor:2:1: error[T010]: Nothing can wait outside of a function. Do this in one.");
+    // Which function this is shows only when it runs.
+    folder.put("wait.hor", "func go() { await 10ms; println(1); }\nlet later: dynamic = go;\nlater();\n");
     folder.refuses(&["run", "wait.hor"], "called from outside of a function, where nothing can wait");
     // What only shows when it runs.
     for (line, why) in [

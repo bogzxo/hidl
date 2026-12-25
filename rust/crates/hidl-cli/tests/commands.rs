@@ -89,8 +89,13 @@ fn a_game_is_debugged_in_the_player() {
     std::fs::write(folder.join("project.hor"), "project { name: \"Hop\", namespace: Hop, version: 1.0.0, entry_scene: \"Main\" }\n").unwrap();
     std::fs::write(folder.join("scripts/Hop.hor"), "behaviour Hop() {}\n").unwrap();
     std::fs::write(folder.join("scripts/Tool.hor"), "func main() { println(1); }\n").unwrap();
+    // Horizon's player may stand beside the program that is tested, so it is started from a folder of its own.
+    let alone = folder.join(format!("hidl{}", std::env::consts::EXE_SUFFIX));
+    if std::fs::hard_link(env!("CARGO_BIN_EXE_hidl"), &alone).is_err() {
+        std::fs::copy(env!("CARGO_BIN_EXE_hidl"), &alone).unwrap();
+    }
     let debug = |path: &str| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_hidl"));
+        let mut command = Command::new(&alone);
         command.arg("debug").arg(folder.join(path)).env("PATH", "").stdin(std::process::Stdio::null());
         String::from_utf8(command.output().unwrap().stderr).unwrap()
     };

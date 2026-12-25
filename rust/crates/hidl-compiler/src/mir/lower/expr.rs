@@ -285,6 +285,12 @@ impl Body<'_, '_, '_> {
         };
         self.expr(id, expected)
     }
+
+    /// Whether this is a list for certain. One without a type of its own is known where its brackets stand.
+    fn is_list(&self, value: Value) -> bool {
+        matches!(self.builder.ty(value), Ok(Type::List(_))) || matches!(self.builder.op(value), Some(Op::List | Op::ListNew))
+    }
+
     pub(super) fn binary(
         &mut self,
         op: &str,
@@ -344,7 +350,7 @@ impl Body<'_, '_, '_> {
                 return Err("incompatible comparison");
             }
             Type::Bool
-        } else if matches!(l, Type::List(_)) || matches!(r, Type::List(_)) {
+        } else if [a, b].into_iter().any(|side| self.is_list(side)) {
             // Whatever is on the other side, this would only fail once it runs.
             return Err("arithmetic with a list");
         } else if l == Type::Dynamic || r == Type::Dynamic {

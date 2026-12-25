@@ -55,12 +55,13 @@ fn a_type_is_offered_where_one_stands_and_nothing_else() {
             assert!(!found.iter().any(|name| name == other), "{other} at {line}");
         }
     }
-    assert_eq!(offers("func go(x: dynamic): bool { return x is |; }"), ["Bag"]);
+    // Ball stands in another file, and choosing it brings it in.
+    assert_eq!(offers("func go(x: dynamic): bool { return x is |; }"), ["Bag", "Ball"]);
     for line in ["class Sack : | { }", "class Sack(big: bool = false) : | { }", "class Sack : Bag, | { }"] {
         let mut found = offers(line);
         found.retain(|name| name != "Sack");
         found.sort();
-        assert_eq!(found, ["Bag", "Loud"], "{line}");
+        assert_eq!(found, ["Bag", "Ball", "Loud"], "{line}");
     }
 }
 

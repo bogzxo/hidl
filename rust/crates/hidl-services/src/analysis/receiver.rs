@@ -678,6 +678,12 @@ impl<'a> Reader<'a> {
                     false => Some(Ty::Function(result)),
                 };
             }
+            // A case is a value of its enum, and one that holds something is called for it.
+            N::Variant => {
+                let of = self.name(self.parents[id])?.to_owned();
+                let holds = self.children(id).any(|(_, kind)| kind != N::Annotation);
+                return Some(if holds { Ty::Function(Some(of)) } else { Ty::Value(of) });
+            }
             N::Pattern => {
                 let around = self.parents[id];
                 let tokens = self.ast.tokens_in(node.span).iter();
