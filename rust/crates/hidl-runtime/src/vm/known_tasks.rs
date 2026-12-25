@@ -4,7 +4,9 @@
 //! again. A task that was started otherwise this time is a new one.
 use super::*;
 use crate::portable::PortableValue;
-use crate::task::{TaskDescriptor, TaskId, TaskRecord, TaskStatus};
+#[cfg(feature = "bindings")]
+use crate::task::TaskDescriptor;
+use crate::task::{TaskId, TaskRecord, TaskStatus};
 use std::{cell::Cell, collections::BTreeMap};
 
 /// For how many ticks a finished task is remembered.
@@ -15,12 +17,14 @@ const REMEMBERED_BYTES: usize = 64 << 20;
 const FEW: usize = 64;
 
 /// The tasks a tick ended with, and who waits for them.
+#[cfg(feature = "bindings")]
 #[derive(Clone, Default)]
 pub(super) struct SavedTasks {
     tasks: BTreeMap<TaskId, Arc<TaskRecord>>,
     waiters: Vec<(Handle<Coroutine>, TaskId)>,
 }
 
+#[cfg(feature = "bindings")]
 impl SavedTasks {
     pub(super) fn in_flight(&self) -> Vec<TaskDescriptor> {
         let tasks = self.tasks.values().filter(|task| !task.delivered);
@@ -152,6 +156,7 @@ impl KnownTasks {
 }
 
 impl Vm {
+    #[cfg(feature = "bindings")]
     pub(super) fn save_tasks(&self) -> SavedTasks {
         self.concurrency.known.wanted.set(true);
         SavedTasks {
@@ -160,6 +165,7 @@ impl Vm {
         }
     }
 
+    #[cfg(feature = "bindings")]
     pub(super) fn load_tasks(&mut self, saved: &SavedTasks) {
         self.concurrency.tasks = saved.tasks.clone();
         self.concurrency.task_waiters = saved.waiters.clone();
@@ -172,6 +178,7 @@ impl Vm {
     }
 
     /// Takes over what `from` knows of the time after this machine's.
+    #[cfg(feature = "bindings")]
     pub(super) fn inherit_known_tasks(&mut self, from: &mut Vm) {
         let from = &mut from.concurrency;
         let known = std::mem::take(&mut from.known);
@@ -197,6 +204,7 @@ impl Vm {
 
     /// Does the work again of tasks that were under way, where nobody knows
     /// what came of it.
+    #[cfg(feature = "bindings")]
     pub(super) fn restart_tasks(&mut self) {
         let tasks = self.concurrency.tasks.values();
         let running: Vec<_> = tasks
