@@ -438,10 +438,7 @@ behaviour Gate(height: f32 = 96) {
 
     on ready {
         while world.query(pickup).length > 0 { await 10fr; }
-        for i in 0..60 {
-            me.at += vec2(0, this.height / 60);
-            await 1fr;
-        }
+        await tween(me.at, to: me.at + vec2(0, this.height), time: 1s, ease: out_quad);
         while scene.Hero.at.x < me.at.x { await 1fr; }
         this.won = true;
     }
@@ -450,6 +447,7 @@ behaviour Gate(height: f32 = 96) {
 
 A routine like this reads from top to bottom like a story: wait for the coins,
 rise, wait for the hero. `world.query(pickup)` gives every entity with that tag.
+`tween` moves a field to another value by itself, and `await` waits until it is there.
 
 What the player reads stands in a layout, over the picture of the scene:
 
@@ -636,10 +634,7 @@ behaviour Gate(height: f32 = 96) {
 
     on ready {
         while world.query(pickup).length > 0 { await 10fr; }
-        for i in 0..60 {
-            me.at += vec2(0, this.height / 60);
-            await 1fr;
-        }
+        await tween(me.at, to: me.at + vec2(0, this.height), time: 1s, ease: out_quad);
         while scene.Hero.at.x < me.at.x { await 1fr; }
         this.won = true;
         await 2s;

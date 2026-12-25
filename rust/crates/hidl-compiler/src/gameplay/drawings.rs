@@ -11,15 +11,29 @@ use std::{collections::BTreeSet, ops::Range};
 const NAME: &str = "debug";
 
 /// The functions of the engine that nobody stands in front of, and what a list has, as far as they change something.
-const CHANGING: [&str; 10] =
-    ["spawn", "destroy", "quit", "change_scene", "save", "play_sound", "tween", "push", "pop", "remove"];
+const CHANGING: [&str; 10] = [
+    "spawn",
+    "destroy",
+    "quit",
+    "change_scene",
+    "save",
+    "play_sound",
+    "tween",
+    "push",
+    "pop",
+    "remove",
+];
 
 /// Every call such as `debug.line(…)`.
 fn calls(ast: &Ast) -> impl Iterator<Item = (NodeId, Span)> {
     ast.nodes.iter().enumerate().filter_map(|(id, node)| {
         let callee = &ast.nodes[*node.children.first().filter(|_| node.kind == N::Call)?];
-        let root = &ast.nodes[*callee.children.first().filter(|_| callee.kind == N::Member)?];
-        (root.kind == N::Name && text(ast, Some(root.span)) == Some(NAME)).then_some((id, root.span))
+        let root = &ast.nodes[*callee
+            .children
+            .first()
+            .filter(|_| callee.kind == N::Member)?];
+        (root.kind == N::Name && text(ast, Some(root.span)) == Some(NAME))
+            .then_some((id, root.span))
     })
 }
 
@@ -28,9 +42,12 @@ fn statement(ast: &Ast, call: NodeId) -> Option<(NodeId, NodeId)> {
     // Whoever holds a node comes behind it.
     let holder = |id: NodeId| {
         let all = ast.nodes.iter().enumerate().skip(id);
-        all.filter(|(_, node)| node.children.contains(&id)).map(|(holder, _)| holder).next()
+        all.filter(|(_, node)| node.children.contains(&id))
+            .map(|(holder, _)| holder)
+            .next()
     };
-    let statement = holder(call).filter(|&id| matches!(ast.nodes[id].kind, N::Statement | N::Tail))?;
+    let statement =
+        holder(call).filter(|&id| matches!(ast.nodes[id].kind, N::Statement | N::Tail))?;
     Some((statement, holder(statement)?))
 }
 
@@ -40,7 +57,10 @@ fn is_taken(ast: &Ast) -> bool {
         N::Import => {
             let source = node.span.text(ast.source()).unwrap_or("");
             !source.contains("horizon.hor\"")
-                && ast.tokens_in(node.span).iter().any(|token| token.span.text(ast.source()) == Some(NAME))
+                && ast
+                    .tokens_in(node.span)
+                    .iter()
+                    .any(|token| token.span.text(ast.source()) == Some(NAME))
         }
         N::Let
         | N::Var
@@ -67,10 +87,18 @@ pub(crate) fn left_out(ast: &Ast) -> Vec<(Range<usize>, bool)> {
     let out = |(call, _)| {
         let (statement, holder) = statement(ast, call)?;
         let span = ast.nodes[statement].span;
-        let next = ast.tokens.partition_point(|token| token.span.start < span.end);
-        let semicolon = ast.tokens.get(next).filter(|token| token.span.text(ast.source()) == Some(";"));
+        let next = ast
+            .tokens
+            .partition_point(|token| token.span.start < span.end);
+        let semicolon = ast
+            .tokens
+            .get(next)
+            .filter(|token| token.span.text(ast.source()) == Some(";"));
         let end = semicolon.map_or(span.end, |token| token.span.end);
-        Some((span.start..end, !matches!(ast.nodes[holder].kind, N::Block | N::File)))
+        Some((
+            span.start..end,
+            !matches!(ast.nodes[holder].kind, N::Block | N::File),
+        ))
     };
     calls(ast).filter_map(out).collect()
 }
@@ -85,22 +113,41 @@ pub fn check(ast: &Ast, shadowed: &dyn Fn(usize) -> Option<Own>) -> Vec<Finding>
     for (call, root) in calls(ast).filter(|(_, root)| shadowed(root.start).is_none()) {
         let node = &ast.nodes[call];
         if statement(ast, call).is_none() {
-            let shown = ast.nodes[node.children[0]].span.text(ast.source()).unwrap_or(NAME);
+            let shown = ast.nodes[node.children[0]]
+                .span
+                .text(ast.source())
+                .unwrap_or(NAME);
             let message = format!(
                 "`{shown}(…)` gives nothing and has to be a statement of its own, such as `{{ {shown}(…); }}`, because a \
                  published game leaves it out."
             );
-            findings.push(Finding { span: root, code: "T010", message, suggestion: None });
+            findings.push(Finding {
+                span: root,
+                code: "T010",
+                message,
+                suggestion: None,
+            });
             continue;
         }
         let mut seen = BTreeSet::new();
-        if let Some(by) = node.children[1..].iter().find_map(|&given| changes(ast, given, &mut seen)) {
-            let shown = ast.nodes[ast.nodes[by].children[0]].span.text(ast.source()).unwrap_or("");
+        if let Some(by) = node.children[1..]
+            .iter()
+            .find_map(|&given| changes(ast, given, &mut seen))
+        {
+            let shown = ast.nodes[ast.nodes[by].children[0]]
+                .span
+                .text(ast.source())
+                .unwrap_or("");
             let message = format!(
                 "A published game leaves this line out, and `{shown}(…)` with it, which changes the game. Call it before, \
                  as in `let value = {shown}(…);`."
             );
-            findings.push(Finding { span: ast.nodes[by].span, code: "W004", message, suggestion: None });
+            findings.push(Finding {
+                span: ast.nodes[by].span,
+                code: "W004",
+                message,
+                suggestion: None,
+            });
         }
     }
     findings
@@ -112,12 +159,17 @@ fn changes(ast: &Ast, id: NodeId, seen: &mut BTreeSet<NodeId>) -> Option<NodeId>
     if node.kind == N::Call {
         let callee = &ast.nodes[node.children[0]];
         let name = text(ast, callee.name.or(Some(callee.span))).unwrap_or("");
-        let own = |&(_, node): &(NodeId, &hidl_syntax::Node)| node.kind == N::Function && text(ast, node.name) == Some(name);
+        let own = |&(_, node): &(NodeId, &hidl_syntax::Node)| {
+            node.kind == N::Function && text(ast, node.name) == Some(name)
+        };
         let changing = match ast.nodes.iter().enumerate().find(own) {
             Some((function, _)) => seen.insert(function) && writes(ast, function, seen),
             None => {
                 CHANGING.contains(&name)
-                    || callee.span.text(ast.source()).is_some_and(|callee| callee.starts_with("random."))
+                    || callee
+                        .span
+                        .text(ast.source())
+                        .is_some_and(|callee| callee.starts_with("random."))
                     || callee.kind == N::Member && is_of_engine(name)
             }
         };
@@ -125,7 +177,9 @@ fn changes(ast: &Ast, id: NodeId, seen: &mut BTreeSet<NodeId>) -> Option<NodeId>
             return Some(id);
         }
     }
-    node.children.iter().find_map(|&child| changes(ast, child, seen))
+    node.children
+        .iter()
+        .find_map(|&child| changes(ast, child, seen))
 }
 
 /// Whether a function of the script writes something that isn't its own, or calls what does.
@@ -148,15 +202,25 @@ fn writes(ast: &Ast, function: NodeId, seen: &mut BTreeSet<NodeId>) -> bool {
         todo.extend(&node.children);
     }
     written.iter().any(|name| !own.contains(name))
-        || ast.nodes[function].children.iter().any(|&child| changes(ast, child, seen).is_some())
+        || ast.nodes[function]
+            .children
+            .iter()
+            .any(|&child| changes(ast, child, seen).is_some())
 }
 
 /// Whether a function of the engine by this name is there for what it does and gives no answer.
 fn is_of_engine(name: &str) -> bool {
     let of = |schema: &'static super::schema::EngineSchema| {
-        let components = schema.components.iter().flat_map(|component| component.members);
+        let components = schema
+            .components
+            .iter()
+            .flat_map(|component| component.members);
         components.chain(schema.roots.iter().flat_map(|root| root.members))
     };
     let mut all = of(&D2).chain(of(&D3));
-    all.any(|member| member.name == name && member.kind == MemberKind::Method && (member.ty == "void" || name.starts_with("set_")))
+    all.any(|member| {
+        member.name == name
+            && member.kind == MemberKind::Method
+            && (member.ty == "void" || name.starts_with("set_"))
+    })
 }

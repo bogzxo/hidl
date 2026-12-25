@@ -384,6 +384,13 @@ nothing is wrong
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
 - `spawn` gives nothing back, and `destroy(me)` ends an entity. Both happen at the end of the tick.
+- `tween(me.at, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
+  until it is there. `play_sound("assets/audio/coin.wav", at: me.at)` plays a sound once. An `Animator2D` has
+  `play("run")`, a `ParticleEmitter2D` `burst(20)`, and a `Camera2D` has `shake(6, time: 200ms)` and
+  follows the entity whose name is in its `follow`.
+- `physics2d.raycast(me.at, vec2(1, 0), 80)` asks what lies ahead and gives a `Hit2D?`, `physics2d.overlap(me.at, 20)`
+  all entities near by. In 3D it is `physics3d`. `debug.line(me.at, goal)` and `debug.text(me.at, value)` draw over a 2D
+  game while you work on it, and a published one leaves them out.
 - The engine has actions with their keys and buttons of a gamepad: `move_x`, `move_y`, `jump`, `fire`, `interact`,
   `run`, `quit` and more. Your own stand in `project.hor`, `actions: { open_map: [M, Pad.Y] }`.
 - `func on_hit(hit)` is called when a `Hitbox2D` meets a `Hurtbox2D`, and in 3D `func on_contact(contact)` when a
@@ -402,6 +409,7 @@ nothing is wrong
   its unit too, `fov: 60deg`. For one angle in 3D set `me.transform.orientation =
   quat.axis_angle(vec3(0, 1, 0), 90deg)`. `PrototypeBlock3D` is a block to build with before there are models. A
   `CharacterBody3D` falls only as fast as the script says.
+- `@group("Jump")` in front of a parameter begins a group in Hex, and `@when(jumps)` shows one only while `jumps` is true.
 - **Publish…** in Hex makes the finished game.
 
 ## Fast

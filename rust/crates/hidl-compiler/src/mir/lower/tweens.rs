@@ -6,8 +6,14 @@ const EXAMPLE: &str = "tween(me.at, to: place, time: 300ms)";
 
 impl Body<'_, '_, '_> {
     pub(super) fn tween(&mut self, callee: Value, given: &[NodeId], s: Span) -> Result<Value> {
-        let Some((&field, given)) = given.split_first().filter(|(field, _)| self.said_name(**field).is_none()) else {
-            return self.refuse(s, format!("Say first which field moves, as in `{EXAMPLE}`."));
+        let Some((&field, given)) = given
+            .split_first()
+            .filter(|(field, _)| self.said_name(**field).is_none())
+        else {
+            return self.refuse(
+                s,
+                format!("Say first which field moves, as in `{EXAMPLE}`."),
+            );
         };
         let (object, name, ty) = self.moved(self.value_of(field)?)?;
         let (mut to, mut time, mut ease) = (None, None, None);
@@ -31,7 +37,9 @@ impl Body<'_, '_, '_> {
                 }
                 "ease" => ease = Some(self.expr(value, Some(Type::Dynamic))?),
                 other => {
-                    let message = format!("`tween` has no `{other}`. It takes `to`, `time` and `ease`, as in `{EXAMPLE}`.");
+                    let message = format!(
+                        "`tween` has no `{other}`. It takes `to`, `time` and `ease`, as in `{EXAMPLE}`."
+                    );
                     return self.refuse(span, message);
                 }
             }
@@ -52,7 +60,11 @@ impl Body<'_, '_, '_> {
     fn moved(&mut self, id: NodeId) -> Result<(Value, String, Type)> {
         let node = &self.file.ast.nodes[id];
         let (span, shown) = (node.span, self.written(id));
-        let (object, name) = if let Some((name, _)) = self.target(id).ok().and_then(|slot| self.cx.class_member(slot)) {
+        let (object, name) = if let Some((name, _)) = self
+            .target(id)
+            .ok()
+            .and_then(|slot| self.cx.class_member(slot))
+        {
             // A class can leave out `this`.
             let this = self.this_value(span)?;
             self.sets_computed(this, &name, span)?;
@@ -73,16 +85,24 @@ impl Body<'_, '_, '_> {
                 return self.refuse(span, message);
             }
             let of = node.children[0];
-            let name = node.name.and_then(|name| name.text(self.file.source)).ok_or("missing member name")?;
+            let name = node
+                .name
+                .and_then(|name| name.text(self.file.source))
+                .ok_or("missing member name")?;
             if node.operator.and_then(|dot| dot.text(self.file.source)) == Some("?.") {
                 let of = self.written(of);
-                let message = format!("`?.` only reads. Ask before the tween, as in `if ({of} != null) {{ … }}`.");
+                let message = format!(
+                    "`?.` only reads. Ask before the tween, as in `if ({of} != null) {{ … }}`."
+                );
                 return self.refuse(span, message);
             }
             let (object, known) = self.whole(of)?;
             let host = self.host_type(of).map(|ty| ty.trim_end_matches('?'));
             let is_value = known.is_vec()
-                || matches!(known, Type::Quat | Type::Mat4 | Type::Tuple | Type::Product(_) | Type::Measure(_))
+                || matches!(
+                    known,
+                    Type::Quat | Type::Mat4 | Type::Tuple | Type::Product(_) | Type::Measure(_)
+                )
                 || matches!(host, Some("color" | "Pose"));
             if is_value {
                 let of = self.written(of);
@@ -111,15 +131,26 @@ impl Body<'_, '_, '_> {
         let ty = match of {
             Type::Class(class) => {
                 if let Some((file, field)) = self.field_node(class, &name)
-                    && matches!(self.cx.res.files[file].ast.nodes[field].kind, N::Let | N::Const)
+                    && matches!(
+                        self.cx.res.files[file].ast.nodes[field].kind,
+                        N::Let | N::Const
+                    )
                 {
-                    return self.refuse(span, format!("'{name}' can only be read. A tween moves a `var`."));
+                    return self.refuse(
+                        span,
+                        format!("'{name}' can only be read. A tween moves a `var`."),
+                    );
                 }
-                self.cx.class_field_slot(class, &name).map_or(Type::Dynamic, |(_, ty)| ty)
+                self.cx
+                    .class_field_slot(class, &name)
+                    .map_or(Type::Dynamic, |(_, ty)| ty)
             }
             _ => Type::Dynamic,
         };
-        if !(ty.number() || ty.is_vec() || matches!(ty, Type::Quat | Type::Measure(_) | Type::Dynamic)) {
+        if !(ty.number()
+            || ty.is_vec()
+            || matches!(ty, Type::Quat | Type::Measure(_) | Type::Dynamic))
+        {
             let message = format!(
                 "`{shown}` holds nothing that has values in between. A tween moves a number, a vector, an angle, a \
                  rotation, a time or a color."
