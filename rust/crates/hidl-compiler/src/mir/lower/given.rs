@@ -208,6 +208,7 @@ impl Context<'_, '_> {
             loops: vec![],
             result: Some(result),
             present: BTreeMap::new(),
+            held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
         };

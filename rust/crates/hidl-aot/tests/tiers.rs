@@ -40,6 +40,8 @@ mod lists;
 mod making;
 #[path = "tiers/membership.rs"]
 mod membership;
+#[path = "tiers/parts.rs"]
+mod parts;
 #[path = "tiers/reading.rs"]
 mod reading;
 #[path = "tiers/routes.rs"]

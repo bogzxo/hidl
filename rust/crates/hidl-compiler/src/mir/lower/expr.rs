@@ -912,7 +912,7 @@ impl Body<'_, '_, '_> {
         let ast = &self.file.ast;
         let span = ast.nodes[id].span;
         let mut chain = vec![];
-        while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Call) {
+        while matches!(ast.nodes[id].kind, N::Member | N::Index | N::Call) && !self.held.contains_key(&id) {
             if (ast.nodes[id].kind == N::Call
                 && self.variant_member(ast.nodes[id].children[0]).is_some())
                 || self.variant_member(id).is_some()
@@ -940,7 +940,9 @@ impl Body<'_, '_, '_> {
         let mut join: Option<(Block, Value)> = None;
         let mut method = self.own_method(id);
         let mut chain = chain.into_iter().rev().peekable();
-        let mut v = if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
+        let mut v = if let Some(&held) = self.held.get(&id) {
+            held
+        } else if ast.nodes.get(*chain.peek().unwrap_or(&id)).is_some_and(|n| {
             n.kind == N::Call && n.operator.and_then(|s| s.text(self.file.source)) == Some("par")
         }) {
             let call = &ast.nodes[chain.next().unwrap()];
@@ -1448,7 +1450,7 @@ impl Body<'_, '_, '_> {
             }
             if n.kind == N::Index {
                 let bound = &ast.nodes[n.children[1]];
-                if bound.kind == N::FromEnd {
+                if bound.kind == N::FromEnd && !self.held.contains_key(&n.children[1]) {
                     let index = self.expr(bound.children[0], Some(Type::Int))?;
                     v = self.emit(Op::IndexFromEnd, &[v, index], Type::Dynamic, n.span)?;
                     continue;
@@ -1626,6 +1628,9 @@ impl Body<'_, '_, '_> {
     pub(super) fn contextual(&mut self, id: NodeId, expected: Option<Type>) -> Result<Value> {
         let ast = &self.file.ast;
         let n = &ast.nodes[id];
+        if let Some(&held) = self.held.get(&id) {
+            return Ok(held);
+        }
         let c = &n.children;
         let s = n.span;
         self.at(s);

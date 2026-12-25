@@ -75,7 +75,10 @@ impl Body<'_, '_, '_> {
     }
 
     /// The integer index an index expression means. `^n` counts from the end.
-    fn index_of(&mut self, list: Value, id: NodeId) -> Result<Value> {
+    pub(super) fn index_of(&mut self, list: Value, id: NodeId) -> Result<Value> {
+        if let Some(&held) = self.held.get(&id) {
+            return Ok(held);
+        }
         let node = &self.file.ast.nodes[id];
         if node.kind != N::FromEnd {
             return self.expr(id, Some(Type::Int));
@@ -85,20 +88,31 @@ impl Body<'_, '_, '_> {
         self.binary("-", length, back, node.span)
     }
 
+    /// The same for a list or a map that only the running program knows. A map
+    /// has a key there.
+    pub(super) fn key_of(&mut self, all: Value, id: NodeId) -> Result<Value> {
+        let node = &self.file.ast.nodes[id];
+        if node.kind != N::FromEnd || self.held.contains_key(&id) {
+            return self.expr(id, Some(Type::Dynamic));
+        }
+        let back = self.expr(node.children[0], Some(Type::Int))?;
+        let length = Op::Member("length".into());
+        let length = self.emit(length, &[all], Type::Dynamic, node.span)?;
+        let length = self.coerce(length, Type::Int, node.span)?;
+        let at = self.binary("-", length, back, node.span)?;
+        self.coerce(at, Type::Dynamic, node.span)
+    }
+
     /// `xs[i] = v` and `xs[i] += v`. The index is evaluated once.
     pub(super) fn set_element(
         &mut self,
         list: Value,
         el: Element,
         index: NodeId,
-        assignment: NodeId,
+        rhs: NodeId,
+        op: &str,
+        s: Span,
     ) -> Result<()> {
-        let node = &self.file.ast.nodes[assignment];
-        let (rhs, s) = (node.children[1], node.span);
-        let op = node
-            .operator
-            .and_then(|op| op.text(self.file.source))
-            .ok_or("missing assignment operator")?;
         let index = self.index_of(list, index)?;
         let value = if op == "=" {
             self.element(rhs, el)?

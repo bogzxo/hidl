@@ -195,6 +195,55 @@ fn format(heap: &mut Heap, a: &[V]) -> Result<V> {
     }
     string(out)
 }
+/// `a[0]` with the part `a[1]` changed to `a[2]`, if it is a vector or a tuple, and `null` for everything else. Only the
+/// compiler calls it, for `thing.at.x = 1` where it doesn't know what `at` is.
+fn with_part(h: &mut Heap, a: &[V]) -> Result<V> {
+    let name = text(a, 1)?;
+    let at = match name {
+        "x" | "r" => 0,
+        "y" | "g" => 1,
+        "z" | "b" => 2,
+        "w" | "a" => 3,
+        _ if a[0].lanes().is_some() || matches!(a[0], V::Tuple(_)) => {
+            return Err(Error::Failed(format!(
+                "Only one part is set at a time, and '{name}' is none"
+            )));
+        }
+        _ => return Ok(V::Null),
+    };
+    let missing = |what: &str, count: usize| {
+        let names = ["x", "y", "z", "w"][..count.min(4)].join(", ");
+        Error::Failed(format!("A {what} has {names} and no other parts"))
+    };
+    if let V::Tuple(tuple) = &a[0] {
+        let mut items = h.list(*tuple)?.to_vec();
+        let count = items.len();
+        *items.get_mut(at).ok_or_else(|| missing("tuple", count))? = a[2].clone();
+        return Ok(V::Tuple(h.list_from(items)?));
+    }
+    if let V::Quat(_) = &a[0] {
+        return Err(Error::Failed("A rotation is changed as a whole".into()));
+    }
+    let Some(lanes) = a[0].lanes() else {
+        return Ok(V::Null);
+    };
+    let value = match &a[2] {
+        V::Int(n) => *n as f32,
+        V::F32(n) => *n,
+        V::F64(n) => *n as f32,
+        _ => return Err(Error::Failed("A part of a vector is a number".into())),
+    };
+    let mut lanes = lanes.to_vec();
+    let count = lanes.len();
+    *lanes
+        .get_mut(at)
+        .ok_or_else(|| missing(&format!("vec{count}"), count))? = value;
+    Ok(match lanes[..] {
+        [x, y] => V::Vec2([x, y]),
+        [x, y, z] => V::Vec3([x, y, z]),
+        _ => V::Vec4([lanes[0], lanes[1], lanes[2], lanes[3]].into()),
+    })
+}
 /// The number with so many decimals, `2.50`. A half goes away from zero, as people round.
 fn fixed(_: &mut Heap, a: &[V]) -> Result<V> {
     let value = float(a, 0)?;
@@ -242,6 +291,7 @@ pub(super) const PADS: &[Export] = &[
     export_opt!("text.pad_start"(value: "text", width: "int", fill: "text?") -> "text" => |_, a| pad(a, true)),
 ];
 pub(super) const FUNCTIONS: &[Export] = exports! {
+    "value.$part"(value:"dynamic",part:"text",to:"dynamic")->"dynamic"=>with_part,
     "value.len"(value:"dynamic")->"int"=>|heap,a|{
         let n=match &a[0]{
             V::Text(s)=>s.as_str().chars().count(),

@@ -112,7 +112,13 @@ up
   in which things were put in.
 - **Vectors** are added, subtracted and multiplied number by number, `v * 2`
   takes each one times 2. `v.x`, `v.xy` and `v.zyx` read some of them, `r g b a`
-  do the same for colours.
+  do the same for colours. `v.x = 1` and `v.x += 1` make a vector with another
+  number there and put it where `v` stands, so nobody else who has the old one
+  sees a change. That goes through several parts, `me.at.x += 1`, reads what stands
+  in front once, and needs a place that can be set: a `let`, a parameter or the
+  result of a call is T010. With `=` the value on the right is worked out first,
+  so what `v.x = f()` changes in the other numbers of `v` stays. With `+=` and
+  its kind `v` is read first.
 
 ```hor run
 struct Item { name: text }

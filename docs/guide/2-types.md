@@ -324,12 +324,21 @@ func main() {
     println(place + step * 2.0);
     println(place.x);
     println(vec3(1.0, 2.0, 3.0).zy);
+
+    var at = place;
+    at.x += 1.0;
+    at.y = 0.0;
+    println($"{at}, and place is still {place}");
 }
 ```
 ```text
 vec2(5, 4)
 3
 vec2(3, 2)
+vec2(4, 0), and place is still vec2(3, 4)
 ```
+
+A vector is a value like a number: `at` has one of its own, and changing it leaves
+`place` alone. In a game `me.at.x += 1.0` moves the entity.
 
 Next: [time, tasks and many files](3-time-and-files.md).

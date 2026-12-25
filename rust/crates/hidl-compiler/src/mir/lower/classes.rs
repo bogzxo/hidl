@@ -772,6 +772,7 @@ impl Body<'_, '_, '_> {
             loops: vec![],
             result: Some(result),
             present: BTreeMap::new(),
+            held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
         };
@@ -847,6 +848,7 @@ impl Body<'_, '_, '_> {
             loops: vec![],
             result: Some(Type::Unit),
             present: BTreeMap::new(),
+            held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
         };
@@ -892,7 +894,7 @@ impl Body<'_, '_, '_> {
         &mut self,
         lhs: NodeId,
         rhs: NodeId,
-        op: Span,
+        op: &str,
         span: Span,
     ) -> Result<()> {
         let member = &self.file.ast.nodes[lhs];
@@ -900,7 +902,33 @@ impl Body<'_, '_, '_> {
             .name
             .and_then(|span| span.text(self.file.source))
             .ok_or("missing member name")?;
+        if member.operator.and_then(|dot| dot.text(self.file.source)) == Some("?.") {
+            let text = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source).unwrap_or("");
+            let of = text(member.children[0]);
+            let message = format!(
+                "`?.` only reads. Ask before you set it, as in `if ({of} != null) {{ {of}.{name} {op} {}; }}`.",
+                text(rhs)
+            );
+            return self.refuse(span, message);
+        }
+        if parts::may_be_part(name) {
+            return self.assign_part(lhs, name, rhs, op, span);
+        }
         let receiver = self.expr(member.children[0], None)?;
+        self.assign_member_of(receiver, lhs, name, rhs, op, span)
+    }
+
+    /// `receiver.name = rhs`, where `lhs` is what stands there.
+    pub(super) fn assign_member_of(
+        &mut self,
+        receiver: Value,
+        lhs: NodeId,
+        name: &str,
+        rhs: NodeId,
+        op: &str,
+        span: Span,
+    ) -> Result<()> {
+        let member = &self.file.ast.nodes[lhs];
         let ty = self.builder.ty(receiver)?;
         if self.host_type(member.children[0]).is_none() {
             self.sets_computed(receiver, name, span)?;
@@ -916,7 +944,7 @@ impl Body<'_, '_, '_> {
                 text(self.file.ast.nodes[member.children[0]].span),
                 text(self.file.ast.nodes[rhs].span),
             );
-            let value = match text(op) {
+            let value = match op {
                 "=" => value.to_owned(),
                 op => format!("{of}.{name} {} {value}", &op[..1]),
             };
@@ -924,20 +952,6 @@ impl Body<'_, '_, '_> {
             let message = format!(
                 "The fields of a struct can't be changed. Make a new one with `{new}`."
             );
-            self.cx.suggestion = Some(new);
-            return self.refuse(span, message);
-        }
-        if let Some(lanes) = ty.vec_lanes() {
-            let text = |id: NodeId| self.file.ast.nodes[id].span.text(self.file.source).unwrap_or("");
-            let (of, value) = (text(member.children[0]), text(rhs));
-            let sign = op.text(self.file.source).unwrap_or("=").trim_end_matches('=');
-            let each = ["x", "y", "z", "w"][..usize::from(lanes)].iter().map(|&lane| match sign {
-                _ if lane != name => format!("{of}.{lane}"),
-                "" => value.to_owned(),
-                _ => format!("{of}.{lane} {sign} {value}"),
-            });
-            let new = format!("{of} = vec{lanes}({})", each.collect::<Vec<_>>().join(", "));
-            let message = format!("A vector is changed as a whole, with `{new}`.");
             self.cx.suggestion = Some(new);
             return self.refuse(span, message);
         }
@@ -949,12 +963,9 @@ impl Body<'_, '_, '_> {
         receiver: Value,
         name: &str,
         rhs: NodeId,
-        op: Span,
+        op: &str,
         span: Span,
     ) -> Result<()> {
-        let op_str = op
-            .text(self.file.source)
-            .ok_or("missing assignment operator")?;
         if let Type::Class(cid) = self.builder.ty(receiver)?
             && !self.cx.class_has_event(cid, name)
             && let Some((slot_idx, field_ty)) = self.cx.class_field_slot(cid, name)
@@ -963,16 +974,16 @@ impl Body<'_, '_, '_> {
                 let ticks = if field_ty == Type::Int { self.host_ticks(rhs)? } else { None };
                 let mut value = if let Some(ticks) = ticks {
                     ticks
-                } else if op_str == "=" && field_ty == Type::Dynamic
+                } else if op == "=" && field_ty == Type::Dynamic
                     && let Some(node) = self.field_node(cid, name)
                 {
                     self.lent(rhs, Some(field_ty), node)?
-                } else if op_str == "=" {
+                } else if op == "=" {
                     self.contextual(rhs, Some(field_ty))?
                 } else {
                     self.operand(rhs, field_ty)?
                 };
-                if op_str != "=" {
+                if op != "=" {
                     if matches!(field_ty, Type::F32 | Type::F64)
                         && self.builder.ty(value)? == Type::Dynamic
                     {
@@ -987,11 +998,11 @@ impl Body<'_, '_, '_> {
                         field_ty,
                         span,
                     )?;
-                    value = self.binary(&op_str[..1], old, value, span)?;
+                    value = self.binary(&op[..1], old, value, span)?;
                 }
-                let of = if op_str == "=" { self.file.ast.nodes[rhs].span } else { span };
+                let of = if op == "=" { self.file.ast.nodes[rhs].span } else { span };
                 self.keep(value, field_ty, of)?
-            } else if op_str == "=" {
+            } else if op == "=" {
                 match self.field_node(cid, name) {
                     Some(node) => self.lent(rhs, Some(field_ty), node)?,
                     None => self.expr(rhs, Some(field_ty))?,
@@ -1010,7 +1021,7 @@ impl Body<'_, '_, '_> {
                 if self.builder.ty(rhs_val)? == Type::Dynamic && field_ty.number() {
                     rhs_val = self.coerce(rhs_val, field_ty, span)?;
                 }
-                let updated = self.binary(&op_str[..1], old, rhs_val, span)?;
+                let updated = self.binary(&op[..1], old, rhs_val, span)?;
                 self.coerce(updated, field_ty, span)?
             };
             self.emit(
@@ -1025,12 +1036,12 @@ impl Body<'_, '_, '_> {
             return Ok(());
         }
         let receiver = self.coerce(receiver, Type::Dynamic, span)?;
-        if op_str == "=" {
+        if op == "=" {
             let value = self.handed(rhs)?;
             return self.put_case_field(receiver, name.into(), value, span);
         }
         let value = self.expr(rhs, Some(Type::Dynamic))?;
-        let after = if matches!(op_str, "+=" | "-=") {
+        let after = if matches!(op, "+=" | "-=") {
             let key = format!("$hidl.event.{name}");
             let is_event = self.emit(Op::Has(key.clone()), &[receiver], Type::Bool, span)?;
             let subscribe = self.builder.block();
@@ -1039,7 +1050,7 @@ impl Body<'_, '_, '_> {
             self.branch(is_event, subscribe, update, span)?;
             self.enter(subscribe)?;
             let list = self.emit(Op::Member(key), &[receiver], Type::Dynamic, span)?;
-            if op_str == "+=" {
+            if op == "+=" {
                 self.emit(Op::Push, &[list, value], Type::Unit, span)?;
             } else {
                 self.unsubscribe(list, value, after, span)?;
@@ -1051,7 +1062,7 @@ impl Body<'_, '_, '_> {
             None
         };
         let old = self.emit(Op::Member(name.into()), &[receiver], Type::Dynamic, span)?;
-        let value = self.binary(&op_str[..1], old, value, span)?;
+        let value = self.binary(&op[..1], old, value, span)?;
         self.put_case_field(receiver, name.into(), value, span)?;
         if let Some(after) = after {
             self.jump(after, &[], span)?;

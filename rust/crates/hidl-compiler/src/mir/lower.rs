@@ -9,6 +9,7 @@ mod lists;
 mod locals;
 mod members;
 mod membership;
+mod parts;
 mod reading;
 mod records;
 mod saves;
@@ -1045,6 +1046,7 @@ impl Context<'_, '_> {
             loops: vec![],
             result,
             present: BTreeMap::new(),
+            held: BTreeMap::new(),
             tuples: BTreeMap::new(),
             failed: false,
         };
@@ -1172,6 +1174,8 @@ struct Body<'a, 'r, 's> {
     result: Option<Type>,
     /// The types of dynamic values that are null otherwise.
     present: BTreeMap<Value, Type>,
+    /// What was worked out already and stands for the expression there.
+    held: BTreeMap<NodeId, Value>,
     /// What is in the tuples this body writes, which are vectors where one is expected.
     tuples: BTreeMap<Value, Args>,
     /// Whether there was a mistake and the others are wanted too.
@@ -1739,11 +1743,13 @@ impl Body<'_, '_, '_> {
         Ok(())
     }
     fn assign(&mut self, id: NodeId) -> Result<()> {
+        let n = &self.file.ast.nodes[id];
+        let sign = n.operator.and_then(|op| op.text(self.file.source)).unwrap_or("=");
+        self.store(n.children[0], n.children[1], sign, n.span)
+    }
+    /// `lhs = rhs`, or `lhs += rhs` and its like.
+    fn store(&mut self, lhs: NodeId, rhs: NodeId, sign: &str, span: Span) -> Result<()> {
         let ast = &self.file.ast;
-        let n = &ast.nodes[id];
-        let lhs = n.children[0];
-        let rhs = n.children[1];
-        let sign = n.operator.unwrap().text(self.file.source).unwrap_or("=");
         // `xs[i] += 1` reads the item first.
         let step = Some(&sign[..1]).filter(|sign| *sign != "=");
         if ast.nodes[lhs].kind == N::Index {
@@ -1752,7 +1758,7 @@ impl Body<'_, '_, '_> {
             if self.typed()
                 && let Type::List(el) = self.builder.ty(target)?
             {
-                return self.set_element(target, el, receiver.children[1], id);
+                return self.set_element(target, el, receiver.children[1], rhs, sign, span);
             }
             if let Type::Buffer(el) = self.builder.ty(target)?
                 && let Some(elem) = el.to_buffer_elem()
@@ -1760,10 +1766,10 @@ impl Body<'_, '_, '_> {
                 let index = self.expr(receiver.children[1], Some(Type::Int))?;
                 let value = if let Some(step) = step {
                     let load = Op::BufLoad { elem, unchecked: false };
-                    let old = self.emit(load, &[target, index], elem.value_ty(), n.span)?;
+                    let old = self.emit(load, &[target, index], elem.value_ty(), span)?;
                     let by = self.operand(rhs, elem.value_ty())?;
-                    let value = self.binary(step, old, by, n.span)?;
-                    self.coerce(value, elem.value_ty(), n.span)?
+                    let value = self.binary(step, old, by, span)?;
+                    self.coerce(value, elem.value_ty(), span)?
                 } else {
                     self.expr(rhs, Some(elem.value_ty()))?
                 };
@@ -1774,7 +1780,7 @@ impl Body<'_, '_, '_> {
                     },
                     &[target, index, value],
                     Type::Unit,
-                    n.span,
+                    span,
                 )?;
                 return Ok(());
             }
@@ -1785,49 +1791,47 @@ impl Body<'_, '_, '_> {
             };
             let target =
                 self.coerce(target, Type::Dynamic, ast.nodes[receiver.children[0]].span)?;
-            let index = self.expr(receiver.children[1], Some(Type::Dynamic))?;
+            let index = self.key_of(target, receiver.children[1])?;
             let value = if let Some(step) = step {
-                let old = self.emit(Op::Index, &[target, index], Type::Dynamic, n.span)?;
-                let old = self.coerce(old, expected, n.span)?;
+                let old = self.emit(Op::Index, &[target, index], Type::Dynamic, span)?;
+                let old = self.coerce(old, expected, span)?;
                 let by = self.operand(rhs, expected)?;
-                let value = self.binary(step, old, by, n.span)?;
-                let value = self.coerce(value, expected, n.span)?;
-                self.coerce(value, Type::Dynamic, n.span)?
+                let value = self.binary(step, old, by, span)?;
+                let value = self.coerce(value, expected, span)?;
+                self.coerce(value, Type::Dynamic, span)?
             } else {
                 self.collection_item(rhs, expected)?
             };
-            self.emit(Op::Put, &[target, index, value], Type::Unit, n.span)?;
+            self.emit(Op::Put, &[target, index, value], Type::Unit, span)?;
             return Ok(());
         }
         let named = self.cx.refs.contains_key(&(self.index, lhs));
         if ast.nodes[lhs].kind == N::Member && !named {
-            return self.assign_member(lhs, rhs, n.operator.unwrap(), n.span);
+            return self.assign_member(lhs, rhs, sign, span);
         }
         if ast.nodes[lhs].kind != N::Name && !named {
             return Err("nonlocal assignment target");
         }
         let slot = self.target(lhs)?;
         if let Some((name, kind)) = self.cx.class_member(slot) {
-            let op = n.operator.unwrap();
             if self.cx.computed.contains_key(&name) {
-                let this = self.this_value(n.span)?;
-                self.sets_computed(this, &name, n.span)?;
+                let this = self.this_value(span)?;
+                self.sets_computed(this, &name, span)?;
             }
             if self.cx.of_struct(slot) {
-                return self.keeps(&name, n.span);
+                return self.keeps(&name, span);
             }
-            if kind != N::Var && !(kind == N::Event && op.text(self.file.source) == Some("+=")) {
+            if kind != N::Var && !(kind == N::Event && sign == "+=") {
                 return Err("immutable target");
             }
-            let receiver = self.this_value(n.span)?;
-            return self.assign_object_field(receiver, &name, rhs, op, n.span);
+            let receiver = self.this_value(span)?;
+            return self.assign_object_field(receiver, &name, rhs, sign, span);
         }
         let binding = self.cx.res.binding(slot);
         if self.cx.res.files[binding.site.file].ast.nodes[binding.node].kind != N::Var {
             return Err("immutable target");
         }
-        let op = n.operator.unwrap().text(self.file.source).unwrap();
-        let old = if op != "=" {
+        let old = if step.is_some() {
             Some(self.read(slot, ast.nodes[lhs].span)?)
         } else {
             None
@@ -1839,16 +1843,16 @@ impl Body<'_, '_, '_> {
         let v = if let Some(old) = old {
             let mut rhs = self.operand(rhs, ty)?;
             if self.builder.ty(rhs)? == Type::Dynamic && ty.number() {
-                rhs = self.coerce(rhs, ty, n.span)?;
+                rhs = self.coerce(rhs, ty, span)?;
             }
-            let result = self.binary(&op[..1], old, rhs, n.span)?;
-            self.coerce(result, ty, n.span)?
+            let result = self.binary(&sign[..1], old, rhs, span)?;
+            self.coerce(result, ty, span)?
         } else {
             let file = self.cx.res.frames[slot.frame].file;
             self.lent(rhs, Some(ty), (file, binding.node))?
         };
         if let Some(&g) = self.cx.globals.get(&slot) {
-            self.emit(Op::Store(g), &[v], Type::Unit, n.span)?;
+            self.emit(Op::Store(g), &[v], Type::Unit, span)?;
         } else {
             match self.locals[&slot] {
                 Place::Ssa(var) => {
@@ -1856,7 +1860,7 @@ impl Body<'_, '_, '_> {
                     self.record_local(slot, v)?;
                 }
                 Place::Cell(cell) => {
-                    self.emit(Op::WriteCell, &[cell, v], Type::Unit, n.span)?;
+                    self.emit(Op::WriteCell, &[cell, v], Type::Unit, span)?;
                 }
             }
         }

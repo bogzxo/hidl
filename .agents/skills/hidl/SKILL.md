@@ -120,6 +120,7 @@ Ann 30 Bob 25 false
 - An angle has its unit, `90deg`, and so has a time, `250ms`, `2s`, `30fr`. `atan2(y, x)` gives an angle. `n * 1deg`
   makes one of a number, and `angle / 1deg` a number of one.
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
+- A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.at.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
   list itself has `push`, `pop`, `length`, `xs[1..3]`, `xs[^1]`, and with a function `filter`, `map`, `find` (or `null`),
   `any`, `all` and `sort_by(item => item.price)`. A text has `length`.

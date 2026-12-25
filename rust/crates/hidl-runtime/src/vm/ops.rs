@@ -769,10 +769,11 @@ impl Vm {
                 _ => false,
             }),
             Op::Has(name) => {
-                let Object(h) = get(0) else {
-                    return Err(Reason::Invalid);
-                };
-                Bool(self.heap.object(*h)?.get(name).is_some())
+                // Only an object can have it.
+                match get(0) {
+                    Object(h) => Bool(self.heap.object(*h)?.get(name).is_some()),
+                    _ => Bool(false),
+                }
             }
             Op::RecordInput(id) => {
                 let wanted = &self.program.mir().records[*id as usize];
