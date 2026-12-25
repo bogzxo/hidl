@@ -764,8 +764,14 @@ impl<'a> Desk<'a> {
         let mut paths: Vec<_> = if ending.is_empty() {
             let known = analysis.workspace.assets(&analysis.db).iter();
             let known = known.chain(analysis.knowledge.assets.iter().map(|entry| &entry.path));
+            // A sheet names pictures and is used as one, but it is a text and lies with those.
+            let sheets = analysis.workspace.files(&analysis.db).keys();
+            let takes_sheets = !self.is_3d && kind == "sprites" && field == "asset";
+            let sheets = sheets
+                .filter(|path| takes_sheets && path.to_ascii_lowercase().ends_with(".sheet.hor"));
             known
                 .filter(|path| asset_kind(path).is_some_and(|(own, _)| own == kind))
+                .chain(sheets)
                 .collect()
         } else {
             let files = analysis.workspace.files(&analysis.db);

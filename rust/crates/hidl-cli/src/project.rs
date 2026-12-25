@@ -188,6 +188,13 @@ pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String
     Ok(lock)
 }
 
+/// Whether the file is a source: a script, a scene, a prefab or a layout. A sheet of pictures is text too, but it is
+/// used as a picture is.
+fn is_source(path: &Path) -> bool {
+    let name = path.to_string_lossy().to_ascii_lowercase();
+    name.ends_with(".hor") && !name.ends_with(".sheet.hor")
+}
+
 /// Every file of a project apart from the sources, by its path from `root`.
 fn files(root: &Path) -> Result<Vec<String>, String> {
     let mut todo = vec![root.to_owned()];
@@ -202,7 +209,7 @@ fn files(root: &Path) -> Result<Vec<String>, String> {
                     todo.push(path);
                 }
             } else if kind.is_file()
-                && path.extension().is_none_or(|e| e != "hor")
+                && !is_source(&path)
                 && let Some(path) = path.strip_prefix(root).ok().and_then(Path::to_str)
             {
                 found.push(path.replace('\\', "/"));
