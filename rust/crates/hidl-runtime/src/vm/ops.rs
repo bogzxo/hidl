@@ -65,7 +65,7 @@ impl Vm {
                     Some(value) => Ok(value.clone()),
                     // Something that stands at this key goes first.
                     None if name == "length" => Ok(Value::Int(entries.iter().len() as i64)),
-                    None => Err(Reason::Member(name.into())),
+                    None => Err(super::closed::without(v, name)),
                 }
             }
             Value::List(h) | Value::Tuple(h) if name == "length" => {
@@ -311,8 +311,9 @@ impl Vm {
         base: usize,
         args: &[Reg],
     ) -> Result<native::Entered> {
-        let Value::Closure(h) = self.regs[base + args[0] as usize] else {
-            return Err(Reason::Invalid);
+        let h = match &self.regs[base + args[0] as usize] {
+            Value::Closure(h) => *h,
+            value => return Err(Reason::uncalled(value)),
         };
         let closure = self.heap.closure(h)?;
         let id = match p.dispatch(closure.function) {
@@ -345,8 +346,10 @@ impl Vm {
         };
         let id = p.called_with(id, args.len() - 1);
         let f = p.entry(id).ok_or(Reason::Invalid)?;
-        if args.len() != 1 + f.params.len()
-            || f.inputs.len() != f.params.len() + closure.captures.len()
+        if args.len() != 1 + f.params.len() {
+            return Err(super::reason::miscounted(f.params.len(), args.len() - 1));
+        }
+        if f.inputs.len() != f.params.len() + closure.captures.len()
             || self.is_initializer(id)
         {
             return Err(Reason::Invalid);
@@ -410,15 +413,14 @@ impl Vm {
             return Ok(self.heap.object(*h)?.get(name.as_str()).cloned().unwrap_or(Value::Null));
         }
         let Value::Int(i) = *key else {
-            return Err(Reason::Invalid);
+            return Err(super::reason::unindexed(v, key));
         };
         let length = match v {
             Value::Buffer(h) => self.heap.buffer(*h)?.len(),
             Value::Frozen(h) => self.heap.frozen(*h)?.len().ok_or(Reason::Invalid)?,
             Value::List(h) | Value::Tuple(h) => self.heap.list(*h)?.len(),
             Value::Text(s) => s.as_str().chars().count(),
-            Value::Null => return Err(Reason::Member("[]".into())),
-            _ => return Err(Reason::Invalid),
+            _ => return Err(super::reason::unindexed(v, key)),
         };
         let idx = if reverse && i >= 0 {
             length as i64 - i
@@ -476,7 +478,7 @@ impl Vm {
                 Vec3([x, y, z]) => Vec3([-x, -y, -z]),
                 Vec4(v) => Vec4(v.map(|lane| -lane).into()),
                 v if v.unit().is_some() => measures::neg(v)?,
-                _ => return Err(Reason::Invalid),
+                v => return Err(super::reason::unsigned(v)),
             },
             Op::Widen => match get(0) {
                 Int(v) => F64(*v as f64),

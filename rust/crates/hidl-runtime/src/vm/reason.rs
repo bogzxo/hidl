@@ -1,6 +1,7 @@
 //! Faults as sentences for people.
 use super::{Reason, TrapKind, Type};
-use hidl_compiler::mir::{Element, Module};
+use crate::Value;
+use hidl_compiler::mir::{Binary, Element, Module, Unit};
 
 /// What to write where a number does not fit. Only one written out in the source
 /// changes its type by itself.
@@ -36,6 +37,111 @@ fn spelled(ty: Type) -> String {
         Type::Buffer(el) => format!("Buffer<{}>", of(el)),
         ty => Module::default().spelled(ty),
     }
+}
+
+/// What a value is, in the words of a sentence.
+pub(super) fn kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a bool",
+        Value::Int(_) => "an int",
+        Value::F32(_) | Value::F64(_) => "a float",
+        Value::Text(_) => "a text",
+        Value::List(_) | Value::Frozen(_) => "a list",
+        Value::Tuple(_) => "a tuple",
+        Value::Map(_) => "a map",
+        Value::Buffer(_) => "a Buffer",
+        Value::Object(_) => "an object",
+        Value::Closure(_) => "a function",
+        Value::Vec2(_) => "a vec2",
+        Value::Vec3(_) => "a vec3",
+        Value::Vec4(_) => "a vec4",
+        Value::Quat(_) => "a quat",
+        value => match value.unit() {
+            Some(Unit::Frames) => "a number of frames",
+            Some(Unit::Ms | Unit::Seconds) => "a duration",
+            Some(Unit::Deg) => "an angle",
+            Some(_) => "a length",
+            None => "a value of another kind",
+        },
+    }
+}
+
+/// Why `a op b` gives nothing.
+#[cold]
+pub(super) fn apart(op: Binary, a: &Value, b: &Value) -> Reason {
+    let sign = match op {
+        Binary::Add => "+",
+        Binary::Sub => "-",
+        Binary::Mul => "*",
+        Binary::Div => "/",
+        Binary::Rem => "%",
+        Binary::Eq => "==",
+        Binary::Ne => "!=",
+        Binary::Lt => "<",
+        Binary::Le => "<=",
+        Binary::Gt => ">",
+        Binary::Ge => ">=",
+    };
+    let mut text = format!("`{sign}` can't be used with {} and {}.", kind(a), kind(b));
+    match (a, b) {
+        (Value::Null, _) | (_, Value::Null) => {
+            text.push_str(" Something that should have a value has none.");
+        }
+        (Value::Text(_), _) | (_, Value::Text(_)) if op == Binary::Add => {
+            text.push_str(" Write `$\"{a}{b}\"` to put both into a text.");
+        }
+        (Value::List(_), Value::List(_)) if op == Binary::Add => {
+            text.push_str(" `core.list.concat(a, b)` puts them together.");
+        }
+        _ => {}
+    }
+    Reason::Unfit(text)
+}
+
+/// Why there is no `-value`.
+#[cold]
+pub(super) fn unsigned(value: &Value) -> Reason {
+    Reason::Unfit(format!("A `-` stands in front of a number, not of {}.", kind(value)))
+}
+
+/// Why a loop over `value` does nothing.
+#[cold]
+pub(super) fn unlooped(value: &Value) -> Reason {
+    Reason::Unfit(format!("A loop goes over a list, a map or a text, not over {}.", kind(value)))
+}
+
+impl Reason {
+    /// Why calling `value` does nothing. Compiled code asks as well.
+    #[cold]
+    #[doc(hidden)]
+    pub fn uncalled(value: &Value) -> Self {
+        Self::Unfit(format!("Only a function can be called, and this is {}.", kind(value)))
+    }
+}
+
+/// Why a function that takes `wanted` values does nothing with `given`.
+#[cold]
+pub(super) fn miscounted(wanted: usize, given: usize) -> Reason {
+    let values = if wanted == 1 { "value" } else { "values" };
+    Reason::Unfit(format!("This function takes {wanted} {values} and is given {given}."))
+}
+
+/// Why brackets behind `value` with `key` in them give nothing.
+#[cold]
+pub(super) fn unindexed(value: &Value, key: &Value) -> Reason {
+    let (of, key) = (kind(value), kind(key));
+    Reason::Unfit(match value {
+        Value::Null => {
+            let message = "`null` holds nothing to take with brackets. Something that should have a value has none.";
+            return Reason::Missing { name: "[]".into(), message: message.into() };
+        }
+        Value::Map(_) | Value::Object(_) => format!("The key of {of} is a text, not {key}."),
+        Value::List(_) | Value::Frozen(_) | Value::Tuple(_) | Value::Buffer(_) | Value::Text(_) => {
+            format!("The place in {of} is an int, not {key}.")
+        }
+        _ => format!("Brackets take something from a list, a map or a text, not from {of}."),
+    })
 }
 
 /// What a function of the host says about the values it was given.
@@ -90,6 +196,13 @@ impl std::fmt::Display for Reason {
                 text + &conversion(*expected, *actual)
             }
             Reason::Invalid => "Invalid operation for these values".into(),
+            Reason::Unfit(message) => message.clone(),
+            // `pop()` and `[^1]`.
+            Reason::Bounds { index: -1, length: 0 } => "There is no last item, it is empty".into(),
+            Reason::Bounds { index, length: 0 } => format!("There is nothing at {index}, it is empty"),
+            Reason::Bounds { index: -1, length } => {
+                format!("Index -1 is out of bounds for length {length}. The last item is `[^1]`")
+            }
             Reason::Bounds { index, length } => {
                 format!("Index {index} is out of bounds for length {length}")
             }

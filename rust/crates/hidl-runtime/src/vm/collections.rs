@@ -529,7 +529,7 @@ impl Vm {
                     .ok_or(Reason::Bounds { index, length })?;
                 self.heap.list_set(h, i, value)?;
             }
-            _ => return Err(Reason::Invalid),
+            (target, key) => return Err(super::reason::unindexed(&target, &key)),
         }
         Ok(())
     }
@@ -562,6 +562,8 @@ impl Vm {
             let letters = text.as_str().chars().enumerate();
             let entry = |(i, c): (usize, char)| [Value::Int(i as i64), Value::Text(c.to_string().into())];
             letters.flat_map(entry).collect()
+        } else if !matches!(source, Value::Map(_) | Value::Object(_)) {
+            return Err(super::reason::unlooped(&source));
         } else {
             self.fields(&source)?
                 .iter()

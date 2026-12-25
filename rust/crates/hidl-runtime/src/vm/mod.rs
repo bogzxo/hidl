@@ -125,6 +125,8 @@ pub enum Reason {
         actual: Type,
     },
     Invalid,
+    /// The same, with a sentence that names the values.
+    Unfit(String),
     Bounds {
         index: i64,
         length: usize,
@@ -160,6 +162,7 @@ impl Reason {
         match self {
             Self::Zero(..) | Self::Explicit(TrapKind::ZeroDivisor) => "V001",
             Self::Invalid
+            | Self::Unfit(_)
             | Self::Boundary { .. }
             | Self::Object { .. }
             | Self::Struct { .. }
@@ -1191,7 +1194,10 @@ impl Vm {
                 return self.binary(op, if left { &items } else { a }, if left { b } else { &items });
             }
         }
-        self.binary(op, a, b)
+        self.binary(op, a, b).map_err(|why| match why {
+            Reason::Invalid => reason::apart(op, a, b),
+            why => why,
+        })
     }
     // The emitter orders the copies (see `bytecode::Edge`), so no staging.
     #[inline]

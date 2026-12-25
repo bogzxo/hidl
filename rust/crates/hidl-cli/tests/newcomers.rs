@@ -78,6 +78,18 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
             "hello.hor:2:27: error[V004]: A list has no member 'add'. It is called 'push'.",
         ),
         (
+            "let m: map = {}; println(m[\"gold\"] + 1);",
+            "error[V002]: `+` can't be used with null and an int. Something that should have a value has none.",
+        ),
+        (
+            "let n: dynamic = 3; println(\"gold \" + n);",
+            "`+` can't be used with a text and an int. Write `$\"{a}{b}\"` to put both into a text.",
+        ),
+        ("let m: map = {}; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
+        ("let m: map = {}; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
+        ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
+        ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
+        (
             "var l = []; while true { l.push(\"a\" + \"b\"); }",
             "without an `await`?",
         ),
