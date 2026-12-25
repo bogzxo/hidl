@@ -13,7 +13,10 @@ pub(crate) fn parse(src: &str, scanned: Scanned, trivia: bool) -> ParseResult {
     // Keep the lossless token stream independent of contextual punctuation
     // splitting and trivia filtering in the grammar cursor.
     let Scanned { tokens, errors } = scanned;
-    let (nodes, errors) = if trivia {
+    let joined = crate::lexer::over_lines(src, &tokens, &errors);
+    let (nodes, errors) = if let Some(joined) = joined {
+        read(src, &joined.tokens, joined.errors)
+    } else if trivia {
         let compact: Vec<_> = tokens
             .iter()
             .copied()
@@ -698,13 +701,24 @@ impl<'a> Parser<'a> {
                 self.ident();
             }
             self.named(m, N::Pattern, name);
-            self.require("in");
+            if self.at("of") || self.at(":") {
+                self.old_word(Some("in"), "Write 'for x in list { }'");
+                self.bump();
+            } else {
+                self.require("in");
+            }
         }
         if brackets {
             self.expr();
+            if iteration {
+                self.stride_from_habit();
+            }
             self.close(")", open);
         } else {
             self.before_body();
+            if iteration {
+                self.stride_from_habit();
+            }
         }
         brackets
     }

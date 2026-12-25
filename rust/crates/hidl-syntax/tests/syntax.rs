@@ -559,6 +559,45 @@ fn habits_of_other_languages_get_one_clear_message() {
         fixed("func f() -> int { 1 }"),
         ("func f() : int { 1 }".into(), vec!["P007"])
     );
+    // Every one of these is one mistake.
+    for (old, new) in [
+        ("async func f() { g(); }", "Leave out 'async'"),
+        ("func f(x: M): int { match x { case a => 1, b => 2 } }", "no 'case'"),
+        ("func f(x: M): int { match x { a => 1, default: 2 } }", "'_ => …'"),
+        ("func f(x: M): int { match x { a | b => 1, _ => 2 } }", "separated with ','"),
+        ("func f(x: M): int { match x { a or b => 1, _ => 2 } }", "separated with ','"),
+        ("func f(x: M): int { match x { \"+\" | \"-\" => 1, _ => 2 } }", "separated with ','"),
+        ("func f(x: M): int { match x { a if x > 2 => 1, _ => 2 } }", "behind 'when'"),
+        ("func f(x: int): int { match x { 0..3 => 1, _ => 2 } }", "'_ when n in 0..10 => 1,'"),
+        ("func f(x: M): int { match x { a -> 1, b => 2 } }", "'=>' stands"),
+        ("func f() { for i in 0..=9 { g(i); } }", "'0..10' is 0 to 9"),
+        ("func f() { for i in 0..9 step 2 { g(i); } }", "one by one"),
+        ("func f() { for (i in 0..9 by 2) { g(i); } }", "one by one"),
+        ("func f() { for (x of xs) { g(x); } }", "'for x in list { }'"),
+        ("func f() { for x : xs { g(x); } }", "'for x in list { }'"),
+        ("func f() { let s = Stack<int>(); }", "'let all: Stack<int> = Stack();'"),
+        ("func f() { let s = pair.0 + pair.1.x; }", "'[0]'"),
+        ("func f() { let s = came[at]!; g(s); }", "'x ?? 0'"),
+        ("func f() { let s = a & b; }", "'&&'"),
+        ("func f() { let s = 1 << 3; }", "'n * 8'"),
+        ("func f() { let s = a >> 3; }", "'n / 8'"),
+        ("func f() { g($\"{total:F2} left\"); }", "core.text.fixed(total, 2)"),
+        ("func f() { g($\"{id,3} left\"); }", "core.text.pad_end(name, 8)"),
+        ("func f() { g(\"\"\"one\n  two of it\nthree\"\"\"); h(); }", "`\\n`"),
+        ("func f() { g(\"one\n  two of it\nthree\"); h(); }", "`\\n`"),
+    ] {
+        let errors = parse(old, FULL).errors;
+        let first = errors.first().map_or("", |e| e.message.as_str());
+        assert!(first.contains(new), "{old}: {errors:?}");
+        let most = if old.contains("pair.0") { 2 } else { 1 };
+        assert_eq!(errors.len(), most, "{old}: {errors:?}");
+    }
+    for (old, new) in [
+        ("func f(x: M): int { match x { case a => 1, b | c => 2 } }", "func f(x: M): int { match x {  a => 1, b , c => 2 } }"),
+        ("func f() { for (x of xs) { g(x); } }", "func f() { for (x in xs) { g(x); } }"),
+    ] {
+        assert_eq!(fixed(old).0, new);
+    }
     // What only looks like it.
     clean("func f(a: int): int { let b = a - -a; let c = a + (+b); c }");
     clean("let text = 1; let int = text; func fn(def: int): int => def;");

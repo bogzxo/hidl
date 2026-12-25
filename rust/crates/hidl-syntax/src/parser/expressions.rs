@@ -58,6 +58,7 @@ impl Parser<'_> {
                     N::Call
                 }
                 "[" => self.index(),
+                "." if self.place_from_habit() => N::Index,
                 "." | "?." => {
                     let op = self.bump();
                     let name = self.ident();
@@ -67,6 +68,13 @@ impl Parser<'_> {
                 "!" if self.look(1) == "(" => {
                     let sign = self.bump();
                     self.old(sign, Some(""), "A function is called without '!'");
+                    continue;
+                }
+                "!" if self.sure_from_habit() => continue,
+                "<" if self.latest().is_some_and(|n| n.kind == N::Name)
+                    && self.starts_type_args() =>
+                {
+                    self.parts_from_habit();
                     continue;
                 }
                 "as" => {
@@ -97,6 +105,11 @@ impl Parser<'_> {
             }
             if self.power_from_habit() {
                 self.expression(10, ctx);
+                self.finish(m, N::Binary, None, None);
+                continue;
+            }
+            if min <= 7 && self.bits_from_habit(ctx.stop_bar) {
+                self.expression(8, ctx);
                 self.finish(m, N::Binary, None, None);
                 continue;
             }
@@ -177,6 +190,7 @@ impl Parser<'_> {
                             .push(Diagnostic::new("P003", op, "Range is not associative"));
                     }
                     range = true;
+                    self.last_from_habit();
                     self.expression(8, ctx);
                     N::Range
                 }
@@ -438,11 +452,22 @@ impl Parser<'_> {
             .is_some_and(|i| self.look(i + 1 - self.pos) == "=>")
     }
     fn is_generic_call(&self) -> bool {
-        if self.look(1) != "<" {
+        self.generic_call(1)
+    }
+    /// Whether `<int>(` stands here, behind the name of a type.
+    fn starts_type_args(&self) -> bool {
+        let before = self.src[..self.last].bytes().rev();
+        let first = before
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .last();
+        first.is_some_and(|b| b.is_ascii_uppercase()) && self.generic_call(0)
+    }
+    fn generic_call(&self, from: usize) -> bool {
+        if self.look(from) != "<" {
             return false;
         }
         let mut depth = 0usize;
-        let mut i = 1usize;
+        let mut i = from;
         loop {
             match self.look(i) {
                 "<" => depth += 1,
@@ -572,6 +597,7 @@ impl Parser<'_> {
             self.bump();
             if token.kind == K::HoleStart {
                 self.expr();
+                self.format_from_habit();
                 if self.kind() == K::HoleEnd {
                     self.bump();
                 } else if !self.eof() {

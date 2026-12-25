@@ -725,6 +725,75 @@ impl From<Scanned> for Lexed {
     }
 }
 
+/// A text that goes on over several lines, as in Python or with `"""`, isn't one here. Each line would give messages of
+/// its own about words that are no code. For the grammar it is one text with one message, up to the line that ends it.
+pub(crate) fn over_lines(src: &str, tokens: &[Tok], errors: &[Diagnostic]) -> Option<Scanned> {
+    let open = |d: &&Diagnostic| {
+        d.code == "L003"
+            && matches!(
+                &*d.message,
+                "Unterminated string" | "Unterminated interpolation"
+            )
+    };
+    let mut left = errors.iter().filter(open);
+    let first = left.next()?.span.start;
+    let of_line = |at: usize| src[at..].find('\n').map_or(src.len(), |n| at + n + 1);
+    let mut all = Scanned {
+        tokens: Vec::with_capacity(tokens.len()),
+        errors: Vec::new(),
+    };
+    let mut done = 0;
+    let mut start = Some(first);
+    while let Some(from) = start {
+        // The quote that ends it opens a text of its own, which nothing ends.
+        let Some(last) = left.find(|d| d.span.start >= of_line(from)) else {
+            break;
+        };
+        let mut quote = last.span.start + src[last.span.start..].find('"')?;
+        let three = src[..from].ends_with("\"\"");
+        let from = if three { from - 2 } else { from };
+        if three && src[quote..].starts_with("\"\"\"") {
+            quote += 2;
+        }
+        let mut rest = Line::default();
+        scan_line(src, quote + 1, false, &mut rest);
+        let between = |at: usize| (done..from).contains(&at);
+        all.tokens.extend(
+            tokens
+                .iter()
+                .filter(|t| !t.kind.is_trivia() && between(t.start as usize)),
+        );
+        all.errors
+            .extend(errors.iter().filter(|d| between(d.span.start)).cloned());
+        all.tokens.push(Tok {
+            kind: K::String,
+            start: from as u32,
+            end: quote as u32 + 1,
+        });
+        let message = "A text ends on its line. Write `\\n` in it where a new line begins";
+        all.errors.push(Diagnostic::new(
+            "L003",
+            Span::new(from, of_line(from).min(quote)),
+            message,
+        ));
+        all.tokens.append(&mut rest.tokens);
+        all.errors.append(&mut rest.errors);
+        done = rest.end;
+        start = left.next().map(|d| d.span.start);
+    }
+    if done == 0 {
+        return None;
+    }
+    all.tokens.extend(
+        tokens
+            .iter()
+            .filter(|t| !t.kind.is_trivia() && t.start as usize >= done),
+    );
+    all.errors
+        .extend(errors.iter().filter(|d| d.span.start >= done).cloned());
+    Some(all)
+}
+
 /// Scan once without retaining a document, physical line cache or source copy.
 pub fn lex(src: &str, opts: ParseOptions) -> Lexed {
     scan(src, opts.retain_trivia).into()

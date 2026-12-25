@@ -51,6 +51,9 @@ impl Parser<'_> {
             } else if function {
                 p.error("P003", "Expected parameter types after func");
             } else if p.kind() == K::Word {
+                if p.at("void") {
+                    p.old_word(None, "A function that gives nothing back has no type behind it");
+                }
                 p.path();
                 if p.at("<") {
                     p.type_args(false);
@@ -216,6 +219,7 @@ impl Parser<'_> {
             self.binding(m);
             return true;
         }
+        self.async_from_habit();
         if self.from_habit(m, false) {
             return true;
         }
@@ -402,6 +406,7 @@ impl Parser<'_> {
             }
             let words = &self.tokens[first..self.pos];
             let is_static = words.iter().any(|word| word.span().text(self.src) == Some("static"));
+            self.async_from_habit();
             if behaviour && self.at("expects") && self.look(1) == "{" {
                 self.declaration(m, true);
             } else if behaviour && self.at("on") && self.look(1) != ":" {
