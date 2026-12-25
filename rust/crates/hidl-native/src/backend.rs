@@ -43,7 +43,10 @@ use hidl_compiler::mir::{
     SpatialOp, Term, Type as MirType, Unit, Value,
 };
 use hidl_compiler::{Program, Site};
-use hidl_runtime::{Known, RECORD_TAG, SharedCase, vm::CLASS_TAG};
+use hidl_runtime::{
+    Known, RECORD_TAG, SharedCase,
+    vm::{CLASS_TAG, Stop},
+};
 use hidl_syntax::Span;
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
@@ -267,23 +270,32 @@ pub fn compile<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
 ) -> Result<Compiled, NativeError> {
-    compile_as(module, program, false)
+    compile_as(module, program, false, &Stop::default())
 }
 /// [`compile`], or the same with code that counts how often it enters each
-/// block.
+/// block. Gives up with [`NativeError::Stopped`] soon after `stop` is set.
 pub fn compile_as<M: CraneliftModule>(
     module: &mut M,
     program: &Program,
     counting: bool,
+    stop: &Stop,
 ) -> Result<Compiled, NativeError> {
+    let go_on = || if stop.is_set() { Err(NativeError::Stopped) } else { Ok(()) };
     let emit = |what: &str, name: &str, e: &dyn std::fmt::Display| {
         NativeError::Emit(format!("{what} {name}: {e}"))
     };
+    const PLANNING: usize = 0;
+    const LOWERING: usize = 1;
+    const CRANELIFT: usize = 2;
+    let mut turns = hidl_compiler::phases::Turns::new(["planning", "lowering", "cranelift"]);
     let mut plan = ModulePlan::new(program);
+    go_on()?;
     plan.blocks = counting.then(|| hidl_runtime::vm::block_offsets(program));
     plan.steps |= counting;
     let order = call_order(&plan);
+    go_on()?;
     plan.find_bounds(program, &order);
+    go_on()?;
     let mir = program.mir();
     let mut ids = BTreeMap::new();
     for (&id, f) in &plan.functions {
@@ -308,7 +320,9 @@ pub fn compile_as<M: CraneliftModule>(
     // Bodies small enough to copy, by module function index.
     let mut bodies: BTreeMap<u32, ir::Function> = BTreeMap::new();
     let mut entries = BTreeMap::new();
+    turns.was(PLANNING);
     for id in order {
+        go_on()?;
         let f = plan.body(mir, id);
         let mut ctx = module.make_context();
         ctx.func.signature = signature(module, &plan.functions[&id], &plan);
@@ -335,6 +349,7 @@ pub fn compile_as<M: CraneliftModule>(
         if lanes {
             simd.insert(id);
         }
+        turns.was(LOWERING);
         let size = ctx.func.dfg.num_insts();
         ctx.inline(Inliner {
             bodies: &bodies,
@@ -350,6 +365,7 @@ pub fn compile_as<M: CraneliftModule>(
             .map_err(|e| emit("define", &f.name, &format!("{e:?}")))?;
         module.clear_context(&mut ctx);
         sites.insert(id, table);
+        turns.was(CRANELIFT);
 
         let sym = format!("{}$entry", mangle_symbol(id, &f.name));
         let mut ctx = module.make_context();
@@ -359,11 +375,13 @@ pub fn compile_as<M: CraneliftModule>(
             .declare_function(&sym, Linkage::Export, &ctx.func.signature)
             .map_err(|e| emit("declare", &sym, &e))?;
         lower_entry(module, &mut ctx.func, &mut fb, &plan, id, ids[&id]);
+        turns.was(LOWERING);
         module
             .define_function(entry, &mut ctx)
             .map_err(|e| emit("define", &sym, &e))?;
         module.clear_context(&mut ctx);
         entries.insert(id, entry);
+        turns.was(CRANELIFT);
     }
     // Counting code does not say who made something, so every way into a
     // function has to agree with the others on that.

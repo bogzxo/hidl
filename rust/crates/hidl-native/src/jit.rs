@@ -10,7 +10,7 @@ use crate::clif::{ClifModule, lower_module, print_clif};
 use crate::rt::{self, NativeCode, Tier, runtime_symbol_table};
 use cranelift_jit::{JITBuilder, JITModule};
 use hidl_compiler::{Program, mir::FnId};
-use hidl_runtime::vm::{NativeCompiler, NativeOutcome, NativeTier};
+use hidl_runtime::vm::{NativeCompiler, NativeOutcome, NativeTier, Stop};
 use hidl_runtime::{Fault, Trap, Value, Vm, aot::RuntimeAbi};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -45,12 +45,12 @@ impl Drop for Memory {
 /// Compiles for [`Vm::compile_with`].
 pub struct Compiler;
 impl NativeCompiler for Compiler {
-    fn compile(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
-        let made = emit(&program, &RuntimeAbi::default(), false).ok()?;
+    fn compile(&self, program: Arc<Program>, stop: &Stop) -> Option<Arc<dyn NativeTier>> {
+        let made = emit(&program, &RuntimeAbi::default(), false, stop).ok()?;
         Some(Arc::new(Tier::new(program, made.code)))
     }
-    fn compile_counting(&self, program: Arc<Program>) -> Option<Arc<dyn NativeTier>> {
-        let made = emit(&program, &RuntimeAbi::default(), true).ok()?;
+    fn compile_counting(&self, program: Arc<Program>, stop: &Stop) -> Option<Arc<dyn NativeTier>> {
+        let made = emit(&program, &RuntimeAbi::default(), true, stop).ok()?;
         Some(Arc::new(Tier::new(program, made.code)))
     }
 }
@@ -61,7 +61,7 @@ struct Emitted {
     eligibility: Eligibility,
 }
 /// Compile every function that can be into memory.
-fn emit(program: &Program, abi: &RuntimeAbi, counting: bool) -> Result<Emitted, NativeError> {
+fn emit(program: &Program, abi: &RuntimeAbi, counting: bool, stop: &Stop) -> Result<Emitted, NativeError> {
     let isa = cranelift_native::builder()
         .map_err(|e| NativeError::Emit(format!("host ISA unavailable: {e}")))?
         .finish(compiler_flags().map_err(NativeError::Emit)?)
@@ -85,8 +85,8 @@ fn emit(program: &Program, abi: &RuntimeAbi, counting: bool) -> Result<Emitted, 
     // From here on an error frees what was mapped.
     let mut memory = Memory(Some(JITModule::new(jit_builder)));
     let jit = memory.0.as_mut().expect("just made");
-    let compiled = crate::backend::compile_as(jit, program, counting)?;
-    jit.finalize_definitions()
+    let compiled = crate::backend::compile_as(jit, program, counting, stop)?;
+    hidl_compiler::phases::timed("putting it into memory", || jit.finalize_definitions())
         .map_err(|e| NativeError::Emit(format!("finalize JIT: {e}")))?;
     let entries: BTreeMap<FnId, *const u8> = compiled
         .entries
@@ -131,7 +131,7 @@ impl JitModule {
         let clif = lower_module(program.mir())?;
         let abi = RuntimeAbi::default();
 
-        let made = emit(&program, &abi, counting)?;
+        let made = emit(&program, &abi, counting, &Stop::default())?;
         Ok(Self {
             program,
             clif,
