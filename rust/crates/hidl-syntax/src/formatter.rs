@@ -522,7 +522,9 @@ fn needs_space(l: &Layout, prev: Token, p: &str, word: &str, start: usize) -> bo
         return false;
     }
     if word == "(" {
-        return !matches!(prev.kind, K::Word) && !matches!(p, ")" | "]" | "}" | ">")
+        // Behind the types of a call, and not in a comparison.
+        let types = p == ">" && l.tight_left.contains(&prev.span.start);
+        return !matches!(prev.kind, K::Word) && !matches!(p, ")" | "]" | "}") && !types
             || matches!(
                 p,
                 "if" | "for"
