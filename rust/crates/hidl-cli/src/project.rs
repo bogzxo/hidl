@@ -22,7 +22,7 @@ pub struct Flags {
     pub overrides: Vec<(String, String)>,
     pub defines: Vec<String>,
     pub profile: Profile,
-    /// Explicit `--typing` override; `None` falls back to `project.hor` `typing:` or `Loose`.
+    /// Explicit `--typing` override; `None` falls back to `project.hor` `typing:` or to the usual one.
     pub typing: Option<hidl_compiler::TypingMode>,
     pub strict: bool,
     pub deny_warnings: bool,

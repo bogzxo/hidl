@@ -12,8 +12,18 @@ impl Body<'_, '_, '_> {
     }
     pub(super) fn destructure(&mut self, id: NodeId) -> Result<()> {
         let ast = &self.file.ast;
-        let [pattern, rhs] = ast.nodes[id].children[..] else {
-            return Err("unsupported destructuring pattern");
+        let children = &ast.nodes[id].children;
+        let (pattern, rhs, is_typed) = match children[..] {
+            [pattern, rhs] => (pattern, rhs, false),
+            [pattern, ty, rhs] if ast.nodes[ty].kind == N::Type => (pattern, rhs, true),
+            _ => return Err("unsupported destructuring pattern"),
+        };
+        let wanted = match is_typed {
+            true => {
+                let (shapes, items) = (self.cx.shapes, &self.cx.items);
+                super::annotation(&mut self.cx.module, shapes, items, self.index, self.file, id)?
+            }
+            false => None,
         };
         let slots = self.bindings(id);
         let target = &ast.nodes[pattern];
@@ -29,7 +39,7 @@ impl Body<'_, '_, '_> {
         let mut values = vec![];
         let tuple = &ast.nodes[rhs];
         if !target.span.text(self.file.source).unwrap().starts_with('{') {
-            if tuple.kind == N::Tuple {
+            if tuple.kind == N::Tuple && !is_typed {
                 if tuple.children.len() != slots.len() {
                     return Err("tuple arity");
                 }
@@ -38,17 +48,29 @@ impl Body<'_, '_, '_> {
                 }
             } else {
                 // What a function gives or a list holds, by its place there.
-                let value = self.expr(rhs, None)?;
+                let mut value = self.expr(rhs, wanted)?;
+                if let Some(wanted) = wanted {
+                    value = self.coerce(value, wanted, tuple.span)?;
+                }
+                let parts = match wanted {
+                    Some(Type::Product(id)) => self.cx.module.products[id as usize].clone(),
+                    _ => vec![],
+                };
                 let value = self.coerce(value, Type::Dynamic, tuple.span)?;
                 for (place, &slot) in slots.iter().enumerate() {
                     let at = self.cx.res.binding(slot).site.span;
-                    let place = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
-                    let place = self.coerce(place, Type::Dynamic, at)?;
-                    values.push(self.emit(Op::Index, &[value, place], Type::Dynamic, at)?);
+                    let index = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
+                    let index = self.coerce(index, Type::Dynamic, at)?;
+                    let part = self.emit(Op::Index, &[value, index], Type::Dynamic, at)?;
+                    values.push(self.coerce(part, parts.get(place).copied().unwrap_or(Type::Dynamic), at)?);
                 }
             }
         } else {
-            let value = self.expr(rhs, Some(Type::Dynamic))?;
+            let mut value = self.expr(rhs, wanted.or(Some(Type::Dynamic)))?;
+            if let Some(wanted) = wanted {
+                value = self.coerce(value, wanted, tuple.span)?;
+            }
+            let value = self.coerce(value, Type::Dynamic, tuple.span)?;
             for &slot in &slots {
                 let b = self.cx.res.binding(slot);
                 values.push(self.emit(
@@ -107,6 +129,12 @@ impl Body<'_, '_, '_> {
     /// `target[a..b]`, where `c` has the target and what stands in the brackets.
     pub(super) fn slice(&mut self, target: Value, c: &[NodeId], s: Span) -> Result<Value> {
         let ast = &self.file.ast;
+        // A part of a list holds what the list holds.
+        let gives = match self.builder.ty(target)? {
+            Type::List(el) if self.typed() => Type::List(el),
+            _ => Type::Dynamic,
+        };
+        let target = self.coerce(target, Type::Dynamic, ast.nodes[c[0]].span)?;
         let mut from_end = [false; 2];
         let mut args = Args::new();
         args.push(target);
@@ -137,7 +165,7 @@ impl Body<'_, '_, '_> {
             };
             args.push(arg);
         }
-        self.emit(
+        let part = self.emit(
             Op::Slice {
                 lower_end: from_end[0],
                 upper_end: from_end[1],
@@ -145,7 +173,24 @@ impl Body<'_, '_, '_> {
             &args,
             Type::Dynamic,
             s,
-        )
+        )?;
+        self.coerce(part, gives, s)
+    }
+
+    /// Whether this is a function by its name, or something that is declared as one, `step: func(int): int`.
+    pub(super) fn names_function(&self, expr: NodeId) -> bool {
+        if self.file.ast.nodes[expr].kind != N::Name {
+            return false;
+        }
+        let Ok(slot) = self.target(expr) else { return false };
+        if matches!(self.slot_type(slot), Some(Type::Func(_))) {
+            return true;
+        }
+        let binding = self.cx.res.binding(slot);
+        let file = &self.cx.res.files[binding.site.file];
+        let nodes = &file.ast.nodes;
+        let written = nodes[binding.node].children.iter().find(|&&child| nodes[child].kind == N::Type);
+        written.is_some_and(|&ty| file.ast.tokens_in(nodes[ty].span).first().is_some_and(|t| t.span.text(file.source) == Some("func")))
     }
 
     /// Whether the test or the change that `filter` or `map` got is written with

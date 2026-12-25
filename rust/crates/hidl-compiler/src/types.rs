@@ -6,11 +6,11 @@ use crate::{
 };
 use hidl_syntax::NodeKind as N;
 
-/// Project or file typing strictness (WP-6.6).
+/// How much a script has to say about its types. A script on its own and a project that says nothing are `checked`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TypingMode {
-    #[default]
     Loose,
+    #[default]
     Checked,
     Strict,
 }
@@ -542,6 +542,9 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "The values of a case stand in their order, without names",
             true,
         ),
+        "list operation expects one positional argument" => {
+            ("What a list gets stands in the brackets without a name, as in `names.push(\"Ann\")`", true)
+        }
         "list callback expects one parameter" => {
             ("`map` and `filter` take a function of one value", true)
         }

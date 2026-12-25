@@ -7,7 +7,7 @@ use super::{
 };
 use hidl_compiler::{
     Module, Site,
-    build::{self, Target},
+    build::{self, Recipe, Target},
     packages::{Package, resolve_packages_with_effects},
     types::all_errors,
 };
@@ -46,17 +46,33 @@ struct Text {
     text: String,
 }
 
+impl Scripted {
+    /// This computer, with the options as the project has them.
+    fn target(&self) -> Target {
+        let (path, source) = &self.manifest;
+        let recipe = Recipe::read(Module { path, source });
+        // What is wrong with the project is reported there.
+        let target = recipe.and_then(|recipe| recipe.target(&[], Target::default()));
+        target.unwrap_or_default()
+    }
+}
+
 impl Scripts {
     /// Nothing if the parser can't read all of them. That is reported anyway.
     pub(crate) fn check(self) -> Option<Mistakes> {
         // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
-        let target = Target::default();
-        let chosen = |script: &Script| build::choose(&script.text, &target).unwrap_or(None);
-        let chosen: Vec<Vec<_>> = self
-            .packages
-            .iter()
-            .map(|package| package.scripts.iter().map(chosen).collect())
-            .collect();
+        let mut unknown = BTreeMap::new();
+        let mut chosen: Vec<Vec<_>> = vec![];
+        for package in &self.packages {
+            let target = package.target();
+            let mut choose = |script: &Script| {
+                build::choose(&script.text, &target).unwrap_or_else(|wrong| {
+                    unknown.insert(format!("{}/{}", package.name, script.path), wrong);
+                    None
+                })
+            };
+            chosen.push(package.scripts.iter().map(&mut choose).collect());
+        }
         let modules: Vec<Vec<_>> = (self.packages.iter().zip(&chosen))
             .map(|(package, chosen)| {
                 let module = |(script, chosen)| {
@@ -84,7 +100,14 @@ impl Scripts {
         if early.any(|d| d.code.starts_with(['L', 'P'])) {
             return None;
         }
-        let found = all_errors(&res, None);
+        // A script with a condition that nobody can answer still has what stands behind it. That it has both of two
+        // constants and the like is no mistake of its own, so only the condition is told of.
+        let mut found = all_errors(&res, None);
+        found.retain(|d| !unknown.contains_key(&res.files[d.site.file].path));
+        for (file, of) in res.files.iter().enumerate() {
+            let wrong = unknown.get(&of.path).into_iter().flatten();
+            found.extend(wrong.map(|wrong| Site { file, span: wrong.span }.error("C005", &wrong.message)));
+        }
         let mut files = BTreeMap::new();
         for Site { file, .. } in found.iter().flat_map(sites) {
             let of = |package: &'_ Scripted| {

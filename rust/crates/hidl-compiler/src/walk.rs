@@ -277,7 +277,10 @@ pub(crate) fn resolve_file(
     let top = std::mem::take(&mut walk.top);
     out.file_scopes[i] = top;
     crate::absent::check(&out.files, i, &mut out.errors);
-    let mistakes = crate::library::mistakes(&out.files[i].ast, i, &out.references);
+    let file = &out.files[i];
+    // Only the engine runs a behaviour.
+    let game = crate::gameplay::words::is_game(&file.ast);
+    let mistakes = crate::library::mistakes(&file.ast, i, &out.references, game);
     out.errors.extend(mistakes);
 }
 

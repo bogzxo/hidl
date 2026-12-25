@@ -42,11 +42,13 @@ pub(crate) struct Nodes {
     pub list: Vec<Small>,
     /// The children of all nodes, those of one node next to each other.
     pub links: Vec<u32>,
+    /// How many are in each other at the deepest place.
+    pub deepest: u16,
 }
 
 impl Nodes {
     pub fn with_room(count: usize) -> Self {
-        Self { list: Vec::with_capacity(count), links: Vec::with_capacity(count) }
+        Self { list: Vec::with_capacity(count), links: Vec::with_capacity(count), deepest: 0 }
     }
     pub fn root(&self) -> NodeId {
         self.list.len() - 1

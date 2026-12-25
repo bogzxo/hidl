@@ -114,7 +114,7 @@ impl Snapshot {
             }
         }
         out.len(state.names.len());
-        for name in &state.names {
+        for name in state.names.iter() {
             out.text(name);
         }
         let slabs = &state.slabs;

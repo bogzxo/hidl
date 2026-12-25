@@ -34,6 +34,7 @@ struct Options {
     timeout: Option<Duration>,
 }
 
+// Another name here has to go into `library::OPTIONS` of the compiler, or the check refuses it. So it is with http.
 fn options(h: &Heap, value: &V) -> Result<Options> {
     let mut out = Options::default();
     for (key, value) in pairs(h, value)? {

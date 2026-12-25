@@ -19,8 +19,22 @@ impl Body<'_, '_, '_> {
                 && name.chars().all(|c| letters.contains(&c.to_string().as_str()));
             (swizzle, owned(letters))
         };
+        let module = match receiver {
+            Type::Str => "text",
+            Type::List(_) => "list",
+            Type::Map(..) => "map",
+            _ => "",
+        };
+        if !module.is_empty() {
+            let of = n.children.first().and_then(|&of| self.file.ast.nodes[of].span.text(source));
+            let of = of.filter(|of| of.len() <= 30 && !of.contains(' ')).unwrap_or(module);
+            if let Some(how) = crate::names::asked(module, of, name) {
+                let message = format!("{} has no member '{name}'. {how}", self.spelled(receiver));
+                return self.refuse(at, message);
+            }
+        }
         let members: Vec<String> = match receiver {
-            Type::List(_) => owned(&["length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"]),
+            Type::List(_) => owned(crate::names::LIST),
             Type::Str | Type::Buffer(_) => owned(&["length"]),
             Type::Task => owned(&["done", "cancel", "detach", "deliver_after"]),
             Type::Vec2 | Type::Vec3 | Type::Vec4 => {
@@ -73,35 +87,18 @@ impl Body<'_, '_, '_> {
             return Ok(());
         }
 
-        let candidates = || members.iter().map(String::as_str);
-        let suggestion = crate::names::habit(name)
-            .filter(|own| candidates().any(|member| member == *own))
-            .map(str::to_owned)
-            .or_else(|| crate::names::typo(name, candidates()))
-            .or_else(|| crate::names::longer(name, candidates()));
-        let mut message = format!("{} has no member '{name}'.", self.spelled(receiver));
-        let module = match receiver {
-            Type::Str => "text",
-            Type::List(_) => "list",
-            _ => "",
-        };
+        let what = self.spelled(receiver);
+        let (mut message, suggestion) = crate::names::no_member(&what, name, &members);
         if let Some(class) = self.has_static(receiver, name) {
             message = format!("'{name}' is a static member. Write `{class}.{name}`.");
         } else if matches!(receiver, Type::Enum(_)) {
-            message.push_str(" 'match' reads what a case holds.");
+            message = format!("{what} has no member '{name}'. 'match' reads what a case holds.");
         } else if suggestion.is_none()
             && let Some(own) = crate::library::beside(module, name)
         {
-            message.push_str(&format!(" Write `{own}(…)`, with the {module} as its first value."));
-        } else if let Some(member) = &suggestion {
-            message.push_str(&format!(" Did you mean '{member}'?"));
-        } else if let Some((last, rest)) = members.split_last()
-            && members.len() <= 8
-        {
-            message.push_str(&match rest {
-                [] => format!(" It has {last}."),
-                _ => format!(" It has {} and {last}.", rest.join(", ")),
-            });
+            message = format!("{what} has no member '{name}'. Write `{own}(…)`, with the {module} as its first value.");
+        } else if let (Type::Class(_), None, Some(&object)) = (receiver, &suggestion, n.children.first()) {
+            message.push_str(&crate::narrow::advice(&self.file.ast, object).unwrap_or_default());
         }
         self.cx.suggestion = suggestion;
         self.refuse(at, message)

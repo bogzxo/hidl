@@ -1083,7 +1083,7 @@ fn a_host_ends_a_task_of_its_own() {
     vm.set_current_owner(Some(5));
     let open = vm.program().lookup("main.hor", "open").unwrap();
     let wait = vm.program().lookup("main.hor", "wait_for").unwrap();
-    let mut make = |vm: &mut Vm| {
+    let make = |vm: &mut Vm| {
         let task = vm.call(open, &[]).unwrap();
         let Value::Task(handle) = task else { panic!("{task:?}") };
         (vm.heap().task(handle).unwrap().id, task)
@@ -1094,9 +1094,13 @@ fn a_host_ends_a_task_of_its_own() {
     assert!(!vm.hold_task(kept), "it is held already");
     let Err(Trap::Suspended(_)) = vm.call(wait, &[task]) else { panic!("it doesn't wait") };
     vm.cancel_owner(5);
+    vm.finish_tick().unwrap();
     let saved = vm.checkpoint().unwrap();
     for _ in 0..2 {
-        assert_eq!(vm.drain_completed_tasks(4).unwrap(), [plain]);
+        // The `all(…)` in `wait_for` is a task of the owner as well, and ends with it.
+        let done = vm.drain_completed_tasks(4).unwrap();
+        assert_eq!((done.len(), done[0]), (2, plain));
+        assert!(!done.contains(&kept));
         assert!(!vm.task_is_done(kept));
         vm.end_task(kept, PortableValue::Bool(true));
         assert!(vm.drain_completed_tasks(5).unwrap().contains(&kept));

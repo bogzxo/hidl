@@ -99,7 +99,7 @@ impl Recipe {
         let text = |s: Span| s.text(f.source).unwrap();
         let typing = props
             .get("typing")
-            .map_or("loose", |&i| text(nodes[i].span));
+            .map_or("checked", |&i| text(nodes[i].span));
         if !matches!(typing, "loose" | "checked" | "strict") {
             return Err(invalid(
                 input.path,

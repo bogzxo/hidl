@@ -6,7 +6,10 @@
 //! It reports what is certain. Whatever it can't work out is [`Ty::Any`], and
 //! that fits everywhere, as a `dynamic` does. In strict files a value that may
 //! be `null` is told too, wherever it has to be something.
+use crate::mir::{gives, leaves};
+use crate::narrow::Narrowing;
 use crate::nulls::{self, Sure};
+use crate::room::with_room;
 use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, TypingMode, bases, library};
 use hidl_syntax::{Ast, Node, NodeId, NodeKind as N, Span, TokenKind as K};
@@ -109,7 +112,13 @@ struct Fits<'r, 's> {
     handed: BTreeMap<Place, Ty>,
     /// The classes of the functions that may replace one of another class.
     replacing: BTreeMap<Place, Place>,
+    /// The names of what an `extend` gives to a class or a struct, whichever that is.
+    added: BTreeSet<&'r str>,
+    /// What an `is` says about the names behind it, by the file and what the name means.
+    narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
+    /// See [`named_calls`].
+    named_calls: BTreeMap<Place, Place>,
     /// What the functions around give back.
     results: Vec<Ty>,
     /// Of each strict file, where a name was asked whether it is `null`.
@@ -122,17 +131,20 @@ type Members<'r> = BTreeMap<&'r str, (Place, Given)>;
 
 /// What has another type than the one that stands there.
 pub(crate) fn check(res: &Resolution<'_>, mode: TypingMode) -> Vec<Diagnostic> {
-    let mut fits = Fits::new(res);
-    if mode == TypingMode::Strict {
-        let strict = |file: &File<'_>| !crate::types::has_loose_header(file.source);
-        fits.sure = res.files.iter().map(|file| strict(file).then(|| nulls::sure(&file.ast))).collect();
-    }
-    for file in 0..res.files.len() {
-        if res.part.as_ref().is_none_or(|part| part.file == file) {
-            fits.file(file);
+    with_room(res, || {
+        let mut fits = Fits::new(res);
+        if mode == TypingMode::Strict {
+            let strict = |file: &File<'_>| !crate::types::has_loose_header(file.source);
+            fits.sure = res.files.iter().map(|file| strict(file).then(|| nulls::sure(&file.ast))).collect();
         }
-    }
-    fits.found
+        fits.of_all().found
+    })
+}
+
+/// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members,
+/// whose object can be of a type that lowering doesn't keep.
+pub(crate) fn named_calls(res: &Resolution<'_>) -> BTreeMap<Place, Place> {
+    with_room(res, || Fits::new(res).of_all().named_calls)
 }
 
 fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {
@@ -144,6 +156,16 @@ fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_
 }
 
 impl<'r, 's> Fits<'r, 's> {
+    /// Goes through all files, or through the one that is asked for.
+    fn of_all(mut self) -> Self {
+        for file in 0..self.res.files.len() {
+            if self.res.part.as_ref().is_none_or(|part| part.file == file) {
+                self.file(file);
+            }
+        }
+        self
+    }
+
     fn new(res: &'r Resolution<'s>) -> Self {
         let mut refs = BTreeMap::new();
         for reference in &res.references {
@@ -156,7 +178,14 @@ impl<'r, 's> Fits<'r, 's> {
         let mut generics = vec![];
         let mut changed = BTreeSet::new();
         let mut replacing = BTreeMap::new();
+        let mut added = BTreeSet::new();
+        let mut narrowings: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (file, f) in res.files.iter().enumerate() {
+            for one in crate::narrow::narrowings(&f.ast) {
+                if let Some(&slot) = refs.get(&(file, one.name)) {
+                    narrowings.entry((file, slot)).or_default().push(one);
+                }
+            }
             let mut own = vec![];
             for (id, node) in f.ast.nodes.iter().enumerate() {
                 if node.kind == N::Class {
@@ -168,6 +197,9 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                 }
                 match node.kind {
+                    N::Extend => {
+                        added.extend(node.children.iter().map(|&own| bases::text(&f.ast, f.ast.nodes[own].name)));
+                    }
                     N::Function | N::Class | N::Shape | N::Union | N::Interface => {
                         for param in children(&f.ast, id, N::TypeParameter) {
                             own.push((
@@ -199,7 +231,10 @@ impl<'r, 's> Fits<'r, 's> {
             known: BTreeMap::new(),
             handed: BTreeMap::new(),
             replacing,
+            added,
+            narrowings,
             members: BTreeMap::new(),
+            named_calls: BTreeMap::new(),
             results: vec![],
             sure: vec![],
             there: BTreeSet::new(),
@@ -405,7 +440,12 @@ impl<'r, 's> Fits<'r, 's> {
 
     fn written(&self, (file, id): Place) -> Option<Ty> {
         let ast = &self.of(file).ast;
-        Some(self.read(file, children(ast, id, N::Type).next()?))
+        if let Some(ty) = children(ast, id, N::Type).next() {
+            return Some(self.read(file, ty));
+        }
+        let class = *self.replacing.get(&(file, id))?;
+        let (file, ty) = bases::left_out(&self.res.files, class, id)?;
+        Some(self.read(file, ty))
     }
 
     /// The value a declaration has from the start.
@@ -602,6 +642,100 @@ impl<'r, 's> Fits<'r, 's> {
         Some((member, given))
     }
 
+    /// Says that nothing of the type `of` has the member that `id` asks it for, where it is sure what it has. The host
+    /// and an `extend` can add to some of them.
+    fn known_member(&mut self, id: NodeId, of: &Ty) {
+        let files: &'r [File<'s>] = &self.res.files;
+        let node = self.node(id);
+        let name = self.text(node.name);
+        if name.is_empty() || self.added.contains(name) {
+            return;
+        }
+        let Made(place, _) = of else {
+            // Lowering looks at all others, and has no type for a function.
+            let (message, suggestion) = match of {
+                List(_) if !crate::names::LIST.contains(&name) => {
+                    crate::names::no_member(&self.name(of), name, crate::names::LIST)
+                }
+                Func(..) => (format!("{} has no members, it can only be called.", self.name(of)), None),
+                _ => return,
+            };
+            return self.no_member(id, message, suggestion);
+        };
+        if !matches!(self.kind(*place), N::Shape | N::Class | N::Interface) {
+            return;
+        }
+        let mut names = vec![];
+        let mut line = vec![*place];
+        let mut at = 0;
+        while let Some(&place) = line.get(at) {
+            at += 1;
+            let ast = &files[place.0].ast;
+            let node = &ast.nodes[place.1];
+            // `component` and `behaviour` have a word there, and what the engine declares is a part of what it has.
+            let mut statics = ast.statics(place.1).flat_map(|id| crate::names::bindings(&files[place.0], id));
+            let more = !bases::text(ast, node.operator).is_empty()
+                || self.is_of_engine(place)
+                || bases::has_word(ast, node, "partial")
+                || children(ast, place.1, N::Spread).next().is_some()
+                || statics.any(|span| bases::text(ast, Some(span)) == name);
+            if more {
+                return;
+            }
+            names.extend(bases::members(files, place).into_iter().map(|member| member.name));
+            for base in bases::bases(files, place) {
+                let Some(below) = base.place else { return };
+                if !line.contains(&below) {
+                    line.push(below);
+                }
+            }
+        }
+        if names.contains(&name) {
+            return;
+        }
+        let mut seen = BTreeSet::new();
+        names.retain(|name| seen.insert(*name));
+        let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
+        if let (None, Some(&object)) = (&suggestion, node.children.first()) {
+            message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
+        }
+        self.no_member(id, message, suggestion);
+    }
+
+    fn no_member(&mut self, id: NodeId, message: String, suggestion: Option<String>) {
+        let node = self.node(id);
+        let span = node.name.unwrap_or(node.span);
+        let mut found = Site { file: self.file, span }.error("T010", message);
+        found.suggestion = suggestion;
+        self.found.push(found);
+    }
+
+    /// The type of the name `id`, which is an `own`, with what an `is` around it says.
+    fn narrowed(&mut self, id: NodeId, own: Ty) -> Ty {
+        let span = self.node(id).span;
+        let all = self.refs.get(&(self.file, id)).and_then(|&slot| self.narrowings.get(&(self.file, slot)));
+        let mut around = all.into_iter().flatten().rev();
+        let Some(one) = around.find(|one| one.within.start <= span.start && span.end <= one.within.end) else {
+            return own;
+        };
+        let asked = children(self.ast(), one.question, N::Type).next();
+        let asked = asked.map(|ty| self.read(self.file, ty));
+        // Something else can be in a variable by now, then nobody knows.
+        if self.target(id).is_some_and(|place| self.kind(place) == N::Var) {
+            return Any;
+        }
+        match (&asked, &own) {
+            // It is one of these already, and more is known about it.
+            (Some(Made(wide, _)), Made(known, _))
+                if known == wide || bases::chain(&self.res.files, *known).contains(wide) =>
+            {
+                own
+            }
+            (Some(Made(..)), _) => asked.unwrap_or(Any),
+            _ => own,
+        }
+    }
+
     // ---- statements ---------------------------------------------------------------
 
     fn file(&mut self, file: usize) {
@@ -680,12 +814,16 @@ impl<'r, 's> Fits<'r, 's> {
             }
             N::Return => {
                 let result = self.results.last().cloned().unwrap_or(Any);
-                if let Some(&value) = node.children.first() {
+                let is_value = |&&c: &&NodeId| self.node(c).kind != N::Annotation;
+                if let Some(&value) = node.children.iter().find(is_value) {
                     self.fits(value, &result);
                 }
             }
-            N::Assignment if node.children.len() == 2 => {
-                let (to, value) = (node.children[0], node.children[1]);
+            // In an editor an `@if` may stand in front of these two.
+            N::Assignment => {
+                let [.., to, value] = node.children[..] else {
+                    return self.all(&node.children);
+                };
                 let want = match self.node(to).kind {
                     N::Index if self.node(to).children.len() == 2 => self.item(to, true),
                     _ => self.expr(to, None),
@@ -698,16 +836,19 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                 }
             }
-            N::For if node.children.len() == 3 => {
-                let of = match self.node(node.children[1]).kind {
+            N::For => {
+                let [.., names, items, body] = node.children[..] else {
+                    return self.all(&node.children);
+                };
+                let of = match self.node(items).kind {
                     N::Range => {
-                        self.expr(node.children[1], None);
+                        self.expr(items, None);
                         List(INT.into())
                     }
-                    _ => self.some(node.children[1]),
+                    _ => self.some(items),
                 };
-                self.each(node.children[0], &of);
-                self.visit(node.children[2]);
+                self.each(names, &of);
+                self.visit(body);
             }
             N::Class
             | N::Shape
@@ -725,6 +866,7 @@ impl<'r, 's> Fits<'r, 's> {
                     self.all(body);
                 }
             }
+            // `expr` gives what stands above back to this function, so each of these has to end here.
             _ => {
                 self.expr(id, None);
             }
@@ -875,7 +1017,7 @@ impl<'r, 's> Fits<'r, 's> {
                     return Any;
                 };
                 self.all(before);
-                if self.node(last).kind == N::Tail {
+                if self.node(last).kind == N::Tail || gives(self.ast(), last) {
                     return self.fitting(last, want, null);
                 }
                 self.visit(last);
@@ -890,8 +1032,10 @@ impl<'r, 's> Fits<'r, 's> {
             N::Switch if c.len() > 1 => {
                 let of = self.expr(c[0], None);
                 let mut all = None;
+                self.others(id, want, &of);
                 for &arm in &c[1..] {
                     if let Some(result) = self.arm(arm, &of) {
+                        self.gives_something(result, want);
                         let ty = self.fitting(result, want, null);
                         all = Some(self.also(all, ty));
                     }
@@ -913,6 +1057,75 @@ impl<'r, 's> Fits<'r, 's> {
             true => got,
             false => self.needs(id, got),
         }
+    }
+
+    /// Says so if a `match` that has to give a `want` has nothing for a value that no arm names. What it leaves out of an
+    /// enum is said by `absent`. The value it looks at is an `of`.
+    fn others(&mut self, id: NodeId, want: &Ty, of: &Ty) {
+        if matches!(want, Any | Null | Param(_) | Maybe(_)) {
+            return;
+        }
+        let node = self.node(id);
+        // A name is a case of an enum or a union, but only a text beside a text.
+        let has_cases = !matches!(of, One(_)) && !matches!(of, Maybe(some) if matches!(**some, One(_)));
+        let mut names_cases = false;
+        let mut covered = BTreeSet::new();
+        for arm in node.children[1..].iter().filter_map(|&arm| self.ast().arm(arm)) {
+            for &pattern in arm.patterns {
+                let said = self.spelled(pattern).trim();
+                let is_name = said.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                names_cases |= has_cases && is_name && !matches!(said, "_" | "true" | "false" | "null");
+                if arm.guard.is_none() {
+                    covered.insert(said);
+                }
+            }
+        }
+        if covered.contains("_") {
+            return;
+        }
+        let covers_all = names_cases || covered.contains("true") && covered.contains("false");
+        let lacks_null = self.is_strict() && matches!(of, Maybe(_)) && !covered.contains("null");
+        let (left_out, pattern) = match covers_all {
+            true if lacks_null => ("`null`, which has", "null"),
+            true => return,
+            false => ("other values, which have", "_"),
+        };
+        let word = Span { end: node.span.start + "match".len(), ..node.span };
+        let message = format!("There is no arm for {left_out} to give {} too. Write `{pattern} => …`.", self.name(want));
+        self.found.push(Site { file: self.file, span: word }.error("T006", message));
+    }
+
+    /// Says so if a way through what stands behind an arrow ends without a value or with `null`, and a `want` is needed.
+    fn gives_something(&mut self, id: NodeId, want: &Ty) {
+        if matches!(want, Any | Null | Param(_) | Maybe(_)) {
+            return;
+        }
+        let node = self.node(id);
+        let c = &node.children;
+        let found = match node.kind {
+            N::Group | N::Tail if c.len() == 1 => return self.gives_something(c[0], want),
+            N::If | N::Conditional if c.len() == 3 => {
+                self.gives_something(c[1], want);
+                return self.gives_something(c[2], want);
+            }
+            N::Block => match c.last() {
+                Some(_) if leaves(self.ast(), id) => return,
+                Some(&last) if matches!(self.node(last).kind, N::Tail | N::If) => {
+                    return self.gives_something(last, want);
+                }
+                last => return self.lacks(last.copied().unwrap_or(id), want, "nothing"),
+            },
+            N::If => "nothing",
+            N::Literal if self.literal(id) == Null => "null",
+            _ => return,
+        };
+        self.lacks(id, want, found);
+    }
+
+    fn lacks(&mut self, id: NodeId, want: &Ty, found: &str) {
+        let site = Site { file: self.file, span: self.node(id).span };
+        let message = format!("Expected {}, found {found}.", self.name(want));
+        self.found.push(site.error("T010", message));
     }
 
     fn ways(&mut self, ways: &[NodeId], want: &Ty, null: bool) -> Ty {
@@ -1294,6 +1507,12 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     fn named(&mut self, id: NodeId) -> Ty {
+        let ty = self.named_first(id);
+        self.narrowed(id, ty)
+    }
+
+    /// The same without the questions around it.
+    fn named_first(&mut self, id: NodeId) -> Ty {
         let binding = self
             .refs
             .get(&(self.file, id))
@@ -1336,6 +1555,9 @@ impl<'r, 's> Fits<'r, 's> {
             takes.push(ty);
         }
         if result != Any {
+            if self.node(body).kind == N::Block {
+                self.gives_something(body, &result);
+            }
             self.body(body, result.clone());
         } else {
             self.results.push(Any);
@@ -1571,7 +1793,10 @@ impl<'r, 's> Fits<'r, 's> {
             (One(vector), "x" | "y" | "z" | "w") if lanes(vector).is_some() => One("f32"),
             _ => match self.member(&of, name) {
                 Some((member, given)) => Self::with(&self.member_type(member), &given),
-                None => Any,
+                None => {
+                    self.known_member(id, &of);
+                    Any
+                }
             },
         };
         Self::or_null(ty, maybe)
@@ -1912,7 +2137,11 @@ impl<'r, 's> Fits<'r, 's> {
                     _ => BOOL,
                 }
             }
-            (List(_), "push" | "map" | "filter" | "sort_by" | "find" | "any" | "all", _) => {
+            (List(item), "remove", &[at]) => {
+                self.fits(at, &INT);
+                (**item).clone()
+            }
+            (List(_), "push" | "remove" | "map" | "filter" | "sort_by" | "find" | "any" | "all", _) => {
                 self.count_given(id, name, 1, 1);
                 self.arguments(given);
                 Any
@@ -1933,6 +2162,9 @@ impl<'r, 's> Fits<'r, 's> {
                             given: stand,
                             ..callable
                         };
+                        if given.iter().any(|&argument| self.node(argument).name.is_some()) {
+                            self.named_calls.insert((self.file, given[0]), member);
+                        }
                         self.count(id, &callable);
                         self.call_known(&callable, given, None)
                     }
@@ -1942,6 +2174,7 @@ impl<'r, 's> Fits<'r, 's> {
                     }
                 },
                 None => {
+                    self.known_member(callee, &of);
                     self.arguments(given);
                     Any
                 }

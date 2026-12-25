@@ -414,6 +414,33 @@ fn a_document_names_a_file_by_its_path() {
     assert_eq!(said("\"sprites/coin.png\"").len(), 1);
 }
 
+/// Hex publishes from a copy of the project that has its scripts, scenes, prefabs and layouts, and nothing else.
+#[test]
+fn a_copy_without_assets_misses_none_of_them() {
+    let sprite = |asset: &str| format!("prefab 2d\nentity Coin {{ Sprite2D sprite {{ asset: \"{asset}\" }} }}\n");
+    let map = |asset: &str| format!("prefab 2d\nentity Cave {{ Tilemap2D map {{ asset: \"{asset}\" }} }}\n");
+    let documents = [
+        ("assets/coin.png", sprite("assets/coin.png")),
+        ("assets/coin.sheet.hor", sprite("assets/coin.sheet.hor")),
+        ("assets/cave.tmx", map("assets/cave.tmx")),
+        ("assets/cave.tiles.hor", map("assets/cave.tiles.hor")),
+    ];
+    for (asset, document) in documents {
+        let said = |others: &[&str]| {
+            let mut app = project();
+            for other in others {
+                app.set_asset_file(other, true).unwrap();
+            }
+            app.set_file("prefabs/coin.prefab.hor", document.as_str()).unwrap();
+            let found = app.diagnostics("prefabs/coin.prefab.hor").unwrap();
+            found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(said(&[]), [""; 0], "{asset}");
+        assert_eq!(said(&["assets/other.png", asset]), [""; 0], "{asset}");
+        assert_eq!(said(&["assets/other.png"]).len(), 1, "{asset}");
+    }
+}
+
 #[test]
 fn a_field_with_a_question_mark_takes_null() {
     let mut app = project();
@@ -474,6 +501,7 @@ fn a_script_takes_a_prefab_as_a_parameter() {
         let mut app = doing("");
         let project = format!("project {{ name: \"a\", namespace: A, version: 0.1.0, typing: checked, layers: [], keep: [{keep}] }}");
         app.set_file("project.hor", project).unwrap();
+        app.set_package_roots(&[""]).unwrap();
         app.set_file("Loot.hor", "namespace A; component Loot { @asset(\"prefab\") drop: text = \"\", label: text = \"\" }").unwrap();
         let script = format!("namespace A; {head} behaviour PlayerController({takes}) for prefabs.player {{ on ready {{ {body} }} }}");
         app.set_file(SCRIPT, script).unwrap();
@@ -483,7 +511,7 @@ fn a_script_takes_a_prefab_as_a_parameter() {
     for (takes, body) in [
         ("@asset(\"prefab\") what: text = \"\"", "spawn(this.what, at: me.at);"),
         ("@asset(\"prefab\") what: text = \"\"", "let next = this.what; spawn(next, at: me.at);"),
-        ("loot: Loot = Loot()", "spawn(this.loot.drop, at: me.at);"),
+        ("loot: Loot = Loot {}", "spawn(this.loot.drop, at: me.at);"),
     ] {
         assert_eq!(says("", takes, body, ""), [], "{takes} {body}");
     }
@@ -515,6 +543,11 @@ fn a_player_changes_the_keys() {
     let right = "let button = await input.next_button(); input.rebind(jump, button, way: minus); input.rebind(jump, null); \
                  let all = input.buttons_of(jump); input.reset(jump);";
     assert_eq!(said(right), [""; 0]);
+    for call in ["await input.next_button() within 5s", "await race(input.next_button(), tween(me.at, to: me.at, time: 5s))"] {
+        let limit = said(&format!("let button = {call};"));
+        assert!(limit.len() == 1 && limit[0].contains("`input.next_button()` gives none"), "{call} {limit:?}");
+    }
+    assert_eq!(said("let done = await tween(me.at, to: me.at, time: 5s) within 2s;"), [""; 0]);
     let way = said("input.rebind(jump, \"K\", way: left);");
     assert!(way[0].starts_with("There is no 'left' here."), "{way:?}");
 }

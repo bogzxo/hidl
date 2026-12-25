@@ -207,3 +207,103 @@ func main(): int {
 "#;
     assert_eq!(run(source), Ok(Value::Int(29 + 8 + 100 + 10000 + 2)));
 }
+
+/// A list whose type isn't written down takes a function by its name, as it takes `x => up(x)`.
+#[test]
+fn every_list_takes_a_function_by_its_name() {
+    for list in ["xs", "[1, 2, 3]", "xs[..]", "xs.filter(all)", "xs.map(same)", "core.list.reverse(xs)", "holder().items"] {
+        let source = format!(
+            "struct Holder {{ items: list<int> }}
+func holder(): Holder => Holder {{ items: [1, 2, 3] }};
+func up(x: int): int => x + 1;
+func same(x: int): int => x;
+func all(x: int): bool => x > 0;
+func with(step: func(int): int): int {{
+    let xs = [1, 2, 3];
+    let ys = {list}.map(step);
+    ys[0] + ys[1] + ys[2]
+}}
+func main(): int {{
+    let xs = [1, 2, 3];
+    let ys = {list}.map(up);
+    let zs = {list}.sort_by(up);
+    var sum = ys[0] + ys[1] + ys[2] + zs[0] * 100 + with(up) * 1000;
+    if {list}.all(all) && {list}.any(all) && {list}.find(all) != null {{ sum += 100000; }}
+    sum
+}}
+"
+        );
+        assert_eq!(run(&source), Ok(Value::Int(109_109)), "{list}");
+    }
+}
+
+/// `xs[1..]` holds what `xs` holds, so the items of it are known as well.
+#[test]
+fn a_part_of_a_list_holds_what_the_list_holds() {
+    let source = "struct Spot { line: int, column: int }
+func main(): int {
+    let spots = [Spot { line: 1, column: 1 }, Spot { line: 1, column: 5 }, Spot { line: 2, column: 7 }];
+    let all: list<Spot> = spots;
+    let moved = all[1..].map(spot => spot.line == 1 ? spot with { column: spot.column + 10 } : spot);
+    moved[0].column * 10 + moved[1].column
+}
+";
+    assert_eq!(run_mode(source, TypingMode::Checked), Ok(Value::Int(157)));
+}
+
+/// A function without a result needs no type behind its brackets to call itself.
+#[test]
+fn a_function_that_gives_nothing_can_call_itself() {
+    let source = "func down(n: int, out: list<int>) { if n > 0 { out.push(n); down(n - 1, out); } }
+func leave(n: int, out: list<int>) { if n == 0 { return; } out.push(n); leave(n - 1, out); }
+func even(n: int, out: list<int>) { match n { 0 => {}, _ => { out.push(n); odd(n - 1, out); }, } }
+func odd(n: int, out: list<int>) { if n > 0 { even(n - 1, out); } }
+func main(): int {
+    let out: list<int> = [];
+    down(3, out);
+    leave(2, out);
+    even(5, out);
+    out.length
+}
+";
+    assert_eq!(run(source), Ok(Value::Int(8)));
+}
+
+/// The arms of a `match` that stands for what it does may call something that gives nothing.
+#[test]
+fn an_arm_may_do_something_that_gives_nothing() {
+    let source = "func add(out: list<int>) { out.push(5); }
+func tail(n: int, out: list<int>) { match n { 0 => out.push(1), 1 => add(out), _ => out.push(2), } }
+func mixed(n: int, out: list<int>) {
+    match n { 0 => out.push(1), 1 => add(out), 2 => { match n { 2 => add(out), _ => {}, } }, _ => {}, };
+    for i in 0..2 { match i { 0 => add(out), _ => {}, } }
+}
+func main(): int {
+    let out: list<int> = [];
+    for n in 0..3 { tail(n, out); }
+    for n in 0..4 { mixed(n, out); }
+    var sum = 0;
+    for one in out { sum = sum * 10 + one; }
+    sum
+}
+";
+    assert_eq!(run(source), Ok(Value::Int(1_521_555_555)));
+    for wrong in [
+        "func main() { let out: list<int> = []; let x = match 1 { 0 => 1, _ => out.push(2), }; println(x); }",
+        "func one(n: int): int => match n { 0 => 1, _ => nothing(), }; func nothing() {} func main() { println(one(1)); }",
+    ] {
+        assert!(run_mode(wrong, TypingMode::Checked).unwrap_err().contains("found nothing"), "{wrong}");
+    }
+}
+
+/// Behind `while true` without a `break` nobody arrives, so no value is missing there.
+#[test]
+fn nothing_is_missing_behind_an_endless_loop() {
+    let source = "func first(from: int): int { var n = from; while true { n += 1; if n % 7 == 0 { return n; } } }
+func left(from: int): int { var n = from; while true { n += 1; while true { break; } if n > 9 { break; } } n }
+func main(): int { first(1) * 100 + left(3) }
+";
+    assert_eq!(run(source), Ok(Value::Int(710)));
+    let wrong = "func f(): int { while true { break; } } func main() { println(f()); }";
+    assert!(run_mode(wrong, TypingMode::Checked).is_err());
+}

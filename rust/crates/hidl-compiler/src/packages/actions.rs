@@ -131,7 +131,8 @@ pub(super) fn read(f: &File<'_>, value: NodeId) -> (Vec<Action>, Option<(Span, S
         let of_the_engine = ACTIONS.iter().chain(ACTIONS_3D).find(|(known, _)| *known == name);
         let two_ways = of_the_engine.is_some_and(|(_, keys)| keys.starts_with('{'));
         if of_the_engine.is_some_and(|(_, keys)| keys.is_empty()) {
-            wrong(node.span, format!("`{name}` is how far the mouse went, so it has no keys"));
+            let what = if name.starts_with("pointer") { "where the pointer is" } else { "how far the mouse went" };
+            wrong(node.span, format!("`{name}` is {what}, so it has no keys"));
             continue;
         }
         let mut list = |id: NodeId| {

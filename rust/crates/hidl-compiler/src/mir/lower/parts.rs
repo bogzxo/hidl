@@ -57,7 +57,11 @@ impl<'r> Body<'_, 'r, '_> {
         if kept {
             self.hold(of)?;
         }
-        let (whole, known) = self.whole(of)?;
+        let (whole, mut known) = self.whole(of)?;
+        let in_struct = self.field_of_struct(of)?;
+        if known == Type::Dynamic {
+            known = in_struct.unwrap_or(known);
+        }
         let member = &self.file.ast.nodes[lhs];
         if known.is_vec() || matches!(known, Type::Tuple | Type::Product(_)) {
             self.known_member(known, member)?;
@@ -66,7 +70,7 @@ impl<'r> Body<'_, 'r, '_> {
                 let message = format!("One part is set at a time, as in `{of}.x = …;`.");
                 return self.refuse(span, message);
             };
-            self.can_store(of, known, name, rhs, op, span)?;
+            self.can_store((of, in_struct.is_some()), known, name, rhs, op, span)?;
             let made = match known.is_vec() {
                 true => self.vector_with((of, whole), known, at, rhs, op, span)?,
                 false => self.tuple_with((of, whole), known, at, rhs, op, span)?,
@@ -89,7 +93,8 @@ impl<'r> Body<'_, 'r, '_> {
             .class_events
             .values()
             .any(|events| events.contains(name));
-        if known != Type::Dynamic || !kept || event {
+        // An object in a struct changes as any other, and a value there never does.
+        if known != Type::Dynamic || !kept || event || in_struct.is_some() {
             return self.assign_member_of(whole, lhs, name, rhs, op, span);
         }
         self.set_part_of_any(whole, lhs, name, rhs, op, span)
@@ -152,7 +157,7 @@ impl<'r> Body<'_, 'r, '_> {
                     self.hold(of)?;
                     let object = self.expr(of, None)?;
                     let ty = self.builder.ty(object)?;
-                    let is_value = ty.is_vec() || matches!(ty, Type::Tuple | Type::Product(_));
+                    let is_value = ty.is_vec() || matches!(ty, Type::Tuple | Type::Product(_)) || self.is_item_with_tuple(of);
                     // `pair.x.y = 1`: a place with a value in it is looked at again when that is written.
                     if !(is_value && (self.target(of).is_ok() || self.keeps_value(of))) {
                         self.held.insert(of, object);
@@ -176,6 +181,23 @@ impl<'r> Body<'_, 'r, '_> {
         Ok(())
     }
 
+    /// Whether `id` is an item of a list or a map whose declaration says that it holds tuples. The item itself has no
+    /// type here.
+    fn is_item_with_tuple(&self, id: NodeId) -> bool {
+        let node = &self.file.ast.nodes[id];
+        if node.kind != N::Index {
+            return false;
+        }
+        let Ok(slot) = self.target(node.children[0]) else { return false };
+        let binding = self.cx.res.binding(slot);
+        let file = &self.cx.res.files[binding.site.file];
+        let mut children = file.ast.nodes[binding.node].children.iter();
+        let Some(&written) = children.find(|&&child| file.ast.nodes[child].kind == N::Type) else { return false };
+        let written = crate::shapes::spelling(file, file.ast.nodes[written].span);
+        let written: String = written.split_whitespace().collect();
+        written.starts_with("list<(") || written.starts_with("map<text,(")
+    }
+
     /// Whether `id` is a place that can get another value: a `var`, a field or an item.
     fn keeps_value(&self, id: NodeId) -> bool {
         let node = &self.file.ast.nodes[id];
@@ -193,10 +215,37 @@ impl<'r> Body<'_, 'r, '_> {
         }
     }
 
+    /// What the field of a struct at `of` is declared to hold, and nothing for any other place.
+    fn field_of_struct(&mut self, of: NodeId) -> Result<Option<Type>> {
+        let node = &self.file.ast.nodes[of];
+        if node.kind != N::Member {
+            return Ok(None);
+        }
+        let (file, field) = if let Ok(slot) = self.target(of) {
+            if !self.cx.of_struct(slot) {
+                return Ok(None);
+            }
+            let binding = self.cx.res.binding(slot);
+            (binding.site.file, binding.node)
+        } else {
+            let Some(&object) = self.held.get(&node.children[0]) else { return Ok(None) };
+            let Type::Record(id) = self.builder.ty(object)? else { return Ok(None) };
+            let shape = &self.cx.shapes.shapes[id as usize];
+            let name = node.name.and_then(|name| name.text(self.file.source)).unwrap_or("");
+            let Some(field) = shape.field(name) else { return Ok(None) };
+            (shape.site.file, field.node)
+        };
+        let (shapes, items, res) = (self.cx.shapes, &self.cx.items, self.cx.res);
+        let ty = super::annotation(&mut self.cx.module, shapes, items, file, &res.files[file], field)?;
+        // `at: vec2?` is a vector as well when it is there.
+        let ty = ty.filter(|ty| *ty != Type::Dynamic).or_else(|| super::present(&res.files[file], field));
+        Ok(Some(ty.unwrap_or(Type::Dynamic)))
+    }
+
     /// Says what to write instead where the vector `of` can't get another value.
     fn can_store(
         &mut self,
-        of: NodeId,
+        (of, is_field): (NodeId, bool),
         ty: Type,
         name: &str,
         rhs: NodeId,
@@ -204,10 +253,10 @@ impl<'r> Body<'_, 'r, '_> {
         span: Span,
     ) -> Result<()> {
         let node = &self.file.ast.nodes[of];
-        if node.kind == N::Member
-            && let Some(&object) = self.held.get(&node.children[0])
-            && let Type::Record(_) = self.builder.ty(object)?
-        {
+        if is_field {
+            if self.written(node.children[0]) == "this" {
+                return self.keeps(node.name.and_then(|name| name.text(self.file.source)).unwrap_or(""), span);
+            }
             let (whole, value) = (self.written(of), self.written(rhs));
             let count = match ty {
                 Type::Product(id) => self.cx.module.products[id as usize].len(),
@@ -263,7 +312,11 @@ impl<'r> Body<'_, 'r, '_> {
         }
         let mut by = self.operand(rhs, ty)?;
         if self.builder.ty(by)? == Type::Dynamic && ty.number() {
-            by = self.coerce(by, ty, span)?;
+            // A part of a vector takes any number, as with `=`.
+            by = match ty {
+                Type::F32 => self.emit(Op::CastNum, &[by], ty, span)?,
+                _ => self.coerce(by, ty, span)?,
+            };
         }
         self.binary(&op[..1], old, by, span)
     }

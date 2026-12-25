@@ -30,7 +30,9 @@ Sprite2D
   enabled  [Field]  bool
 
 Animator2D
+  clip  [Field]  text
   speed  [Field]  float
+  loop  [Field]  bool
   playing  [Field]  bool
   enabled  [Field]  bool
 
@@ -110,6 +112,7 @@ Hurtbox2D
 Camera2D
   active  [Field]  bool
   at  [Field]  vec2
+  follow  [Field]  text
   offset  [Field]  vec2
   zoom  [Field]  float
   rotation  [Field]  angle
@@ -161,6 +164,7 @@ Light2D
 ParticleEmitter2D
   emitting  [Field]  bool
   rate  [Field]  float
+  burst_at_start  [Field]  int
   lifetime  [Field]  float
   speed  [Field]  float
   spread  [Field]  angle
@@ -191,6 +195,7 @@ AudioSource2D
   volume  [Field]  float
   pitch  [Field]  float
   loop  [Field]  bool
+  autoplay  [Field]  bool
   spatialize  [Field]  bool
   min_distance  [Field]  float
   max_distance  [Field]  float
@@ -452,7 +457,7 @@ GrassField3D
 ParticleEmitter3D
   emitting  [Field]  bool
   rate  [Field]  float
-  thrown  [Field]  int
+  burst_at_start  [Field]  int
   duration  [Field]  float
   lifetime  [Field]  float
   lifetime_spread  [Field]  float

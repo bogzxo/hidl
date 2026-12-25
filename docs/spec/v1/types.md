@@ -72,12 +72,14 @@ How much has to be written down is up to the project, or to the command with
 | --- | --- | --- | --- |
 | Something that can't be right | error | error | error |
 | A parameter, a result or a variable whose type nobody knows | allowed | warning T014 | error T014 |
+| A member that the class, the struct or the interface of a value doesn't have | error | error | error |
 | `dynamic`, written down | allowed | allowed | allowed |
 | A value that may be `null` where it has to be something | checked when it runs | checked when it runs | error T016 |
 | `new { a: 1 }` where a struct could stand | allowed | allowed | error T015 |
 
-A new project is `checked`, a script on its own `loose`. In a project one file
-can say `loose;` if `allow_loose` in `project.hor` has its namespace.
+`checked` is the usual one, for a script on its own and for a project that says
+nothing. A file that begins with `loose;` is `loose`. In a project `allow_loose`
+in `project.hor` has to have its namespace for that.
 
 The type of a variable comes from its value, that of a function with `=>` or
 with a last expression from that, and that of a lambda's parameters from the
@@ -150,7 +152,7 @@ which type it has. If it has another one, that is V002.
 | `f32` | The same with 32 bits, as the engine has them |
 | `bool`, `text` | |
 | `list<T>`, `map<text, T>` | They are shared, not copied, when you hand them on |
-| `(A, B)` | A tuple |
+| `(A, B)` | A tuple of two or more values, each of any type, `(vec2, list<int>)` |
 | `vec2`, `vec3`, `vec4`, `quat`, `mat4` | Of `f32` |
 | `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `motion` | See [below](#literals-that-depend-on-their-place) |
 | `func(A, B): R` | A function |
@@ -278,7 +280,7 @@ now 10
 - `interface` has functions without a body, and with `name: text;` something to
   read, which can be a field or worked out. A class that names it behind `:` has
   to have them all. An `interface` is also a type, for every class that names
-  it.
+  it. A call through it takes `amount: 3` by the names that the interface uses.
 - `extend Counter { func … }` adds functions and members that are worked out to a
   class of the project. In them the members need `this.` in front.
 - `this` is the object itself. `count` and `this.count` are the same.
@@ -315,8 +317,9 @@ wanted.
 - Only a class with `open` or `abstract` in front can be built on, and only a
   function with `open`, `abstract` or `override` in front can be replaced. The
   one that takes its place says `override` and has the same parameters and the
-  same result. It has the default values of the function it replaces and writes
-  none of its own. Every other name that is there twice is T010.
+  same result. Where it leaves out the type of a number, a text or a `bool`, that
+  is the one below. It has the default values of the function it replaces and
+  writes none of its own. Every other name that is there twice is T010.
 - `base.name()` calls what the function did before, and `base.area` works out what
   `area` was before. Fields don't stand behind `base.`.
 - `abstract class` can have functions without a body, `abstract func name():

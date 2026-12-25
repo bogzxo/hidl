@@ -72,6 +72,7 @@ fn whole_and_short_numbers_become_floats() {
         let given = |number: &str| {
             let of = |ty: &&str| match *ty {
                 "float" => number.to_owned(),
+                "int" => "2".into(),
                 "angle" => "40deg".into(),
                 "vec4" => "vec4(0.2, 0.4, 0.6, 1.0)".into(),
                 other => panic!("{name} takes {other}"),

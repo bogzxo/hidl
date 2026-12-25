@@ -60,6 +60,7 @@ color.darker | core.color.darker(core.color.from_hex(0xff8800), 0.1)
 color.gradient | core.color.gradient(core.color.from_hex(0xff8800), core.color.from_hex(0x0088ff), 3)
 hidl.parse | hidl.parse("[1, 2]")
 hidl.stringify | hidl.stringify([1, "a"])
+read_line | read_line() == null
 print | print("a"); 1
 println | println("b"); 1
 log.info | log.info("c"); 1

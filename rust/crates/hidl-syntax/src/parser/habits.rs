@@ -73,8 +73,35 @@ impl Parser<'_> {
             self.bump();
         }
     }
+    /// `(x: int): int => …`. In `a ? (x) : y => …` no name in the brackets has a type.
+    pub(super) fn is_lambda_from_habit(&self) -> bool {
+        let Some(end) = self.closing(self.pos).map(|end| end - self.pos) else {
+            return false;
+        };
+        let typed = self.token(1).kind == K::Word && self.look(2) == ":";
+        self.look(end + 1) == ":" && (end == 1 || typed) && self.arrow_after(end + 2).is_some()
+    }
+    /// How far away the `=>` behind the type is that begins `at` tokens from here.
+    fn arrow_after(&self, at: usize) -> Option<usize> {
+        let of_type = |i: &usize| {
+            self.token(*i).kind == K::Word || matches!(self.look(*i), "<" | ">" | "," | "." | "?" | "(" | ")" | ":")
+        };
+        let end = (at..at + 24).find(|i| !of_type(i))?;
+        (end > at && self.look(end) == "=>").then_some(end)
+    }
+    pub(super) fn result_type_from_habit(&mut self) {
+        let Some(end) = self.arrow_after(1).filter(|_| self.at(":")) else {
+            return;
+        };
+        let span = Span { start: self.span().start, end: self.token(end - 1).span().end };
+        self.old(span, Some(""), "What a function without a name gives is known by itself. Write '(x: int) => …'");
+        for _ in 0..end {
+            self.bump();
+        }
+    }
     /// `case calm:` and `default:` in front of an arm.
-    pub(super) fn case_from_habit(&mut self) {
+    /// Whether the arrow behind it has been told of as well.
+    pub(super) fn case_from_habit(&mut self) -> bool {
         if self.at("case") && !matches!(self.look(1), "=>" | "," | "(" | "." | "when") {
             self.old_word(
                 Some(""),
@@ -82,8 +109,11 @@ impl Parser<'_> {
             );
             self.bump();
         } else if self.at("default") && self.look(1) == ":" {
-            self.old_word(Some("_"), "What takes all others is written '_ => …'");
+            let span = Span { start: self.span().start, end: self.token(1).span().end };
+            self.old(span, Some("_ =>"), "What takes all others is written '_ => …'");
+            return true;
         }
+        false
     }
     /// `"+" | "-" =>` and `calm or angry =>`.
     pub(super) fn or_from_habit(&mut self) -> bool {
@@ -424,6 +454,15 @@ impl Parser<'_> {
         }
         self.end(m, N::Error);
         true
+    }
+    /// `x ??= y`, where the `??` stands.
+    pub(super) fn fallback_from_habit(&mut self) -> bool {
+        let is_one = self.word() == "??" && self.look(1) == "=" && self.span().end == self.token(1).span().start;
+        if is_one {
+            let span = Span::new(self.span().start, self.token(1).span().end);
+            self.old(span, None, "Write 'x = x ?? y' in place of 'x ??= y'");
+        }
+        is_one
     }
     /// `x++` and `x--`, behind the `x`.
     pub(super) fn step_from_habit(&mut self) -> bool {

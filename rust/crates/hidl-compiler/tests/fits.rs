@@ -189,6 +189,7 @@ fn what_was_asked_for_can_be_used() {
         "var n = find(); while (n != null) { print(n + 1); n = find(); }",
         "let n = find(); print(n); let x = $\"{n}\"; let y = n == 3; let z: int? = n; let l = [n];",
         "let n = find(); let x = match n { null => 0, _ => n + 1 };",
+        "let n = find(); let x: int = match n { 1, 2 => n + 1, _ => 0 };",
         "let xs: list<int?> = [1, null]; for (x in xs) { if (x == null) continue; print(x + 1); }",
         "let b = bag(); if (b?.inner != null) { print(b.inner.items); }",
         "let h = Hero(); if (h.bag != null) { print(h.bag.items[0]); }",
@@ -206,8 +207,33 @@ fn what_was_asked_for_can_be_used() {
         ("var n: int? = 3; for (i in 0..2) { print(n + 1); n = find(); }", "n"),
         ("let n = find(); if (n != null) { let n = find(); print(n + 1); }", "n"),
         ("let b = bag(); print((b?.items).length);", "(b?.items).length"),
+        ("let n = find(); let x: int = match n { 1 => 0, null, 2 => n + 1, _ => 0 };", "n"),
+        ("let n = find(); let x: int = match n { 1 => 0, _ => n + 1 };", "n"),
     ] {
         assert_eq!(missing(gone), [at], "{gone}");
+    }
+}
+
+#[test]
+fn a_match_has_an_arm_for_null() {
+    let strict = |body: &str| errors_in(&format!("{MAY_BE_NULL}func f() {{ {body} }}"), TypingMode::Strict);
+    let left_out = "T006 There is no arm for `null`, which has to give int too. Write `null => …`.";
+    for lacks in [
+        "let w: Color? = null; let x: int = match w { red => 1, green => 2 };",
+        "let b: bool? = null; let x: int = match b { true => 1, false => 2 };",
+    ] {
+        assert_eq!(strict(lacks), [("match".to_owned(), left_out.to_owned())], "{lacks}");
+        takes(lacks);
+    }
+    for fine in [
+        "let w: Color? = null; let x: int = match w { red => 1, green => 2, null => 3 };",
+        "let w: Color? = null; let x: int = match w { red => 1, _ => 2 };",
+        "let w: Color? = null; if (w == null) return; let x: int = match w { red => 1, green => 2 };",
+        "let w: Color? = null; let x: int? = match w { red => 1, green => 2 };",
+        "let w: Color = Color.red; let x: int = match w { red => 1, green => 2 };",
+        "let w: Color? = null; match w { red => print(1), green => print(2) };",
+    ] {
+        assert_eq!(strict(fine), [], "{fine}");
     }
 }
 
@@ -440,6 +466,21 @@ fn how_many_values_a_call_gives() {
             "1",
             "`pop` takes no value, and here it gets 1.",
         ),
+        (
+            "let s: list<int> = []; s.push();",
+            "s.push()",
+            "`push` takes one value, and here it gets 0.",
+        ),
+        (
+            "let s: list<int> = []; s.remove();",
+            "s.remove()",
+            "`remove` takes one value, and here it gets 0.",
+        ),
+        (
+            "let s: list<int> = []; s.remove(\"a\");",
+            "\"a\"",
+            "Expected int, found text.",
+        ),
     ] {
         refuses(body, place, says);
     }
@@ -491,7 +532,7 @@ fn functions_and_tasks() {
     refuses(
         "twice((a, b) => 1);",
         "(a, b) => 1",
-        "T010 Expected func(int): int, found func(dynamic, dynamic): int.",
+        "T010 Expected func(int): int, found func(int, dynamic): int.",
     );
     refuses(
         "var f: func(int): int = x => x; f = \"a\";",
@@ -541,7 +582,7 @@ fn functions_and_tasks() {
 #[test]
 fn what_the_library_gives_keeps_the_type_of_the_items() {
     refuses(
-        "let xs = [3, 1]; let first: text = core.list.sort(xs)[0];",
+        "let xs: list<int> = [3, 1]; let first: text = core.list.sort(xs)[0];",
         "core.list.sort(xs)[0]",
         "found int",
     );
@@ -556,17 +597,17 @@ fn what_the_library_gives_keeps_the_type_of_the_items() {
         "found int",
     );
     refuses(
-        "let xs = [1.5]; let t: text = random.pick(xs);",
+        "let xs: list<float> = [1.5]; let t: text = random.pick(xs);",
         "random.pick(xs)",
         "found float",
     );
     refuses(
-        "let line: text = read_line();",
+        "let line: int = read_line();",
         "read_line()",
         "found text?",
     );
     let sound = errors(
-        "func f() { let xs = [3, 1]; let n: int = core.list.reverse(xs)[0]; let t = read_line() ?? \"\"; let u: text = t; }",
+        "func f() { let xs: list<int> = [3, 1]; let n: int = core.list.reverse(xs)[0]; let t = read_line() ?? \"\"; let u: text = t; }",
     );
     assert!(sound.is_empty(), "{sound:?}");
 }
@@ -589,7 +630,10 @@ fn the_names_in_brackets_have_the_types_of_the_parts() {
         "let sale: Sale = { item: \"a\", price: 1.5 }; let {item, price} = sale; let t: text = item; let n: float = price;",
     );
     takes("let (a, b) = (1, \"x\"); let n: int = a; let t: text = b;");
-    takes("var (a, b) = (1, 2); a = 2.5; let n: float = a;");
+    let deep = "let deep: ((int, text), float) = ((1, \"a\"), 2.5); let (one, two) = deep; let (n, word) = one;";
+    takes(&format!("{deep} let a: int = n; let b: text = word; let c: float = two;"));
+    refuses(&format!("{deep} let a: int = word;"), "word", "Expected int, found text");
+    refuses("var (a, b) = (1, 2); a = 2.5;", "2.5", "T009 An int has no fraction");
     let wrong = [
         ("let (a, b) = pair(); let n: int = b;", "b", NOT_INT),
         (
@@ -686,15 +730,12 @@ func contains<T>(item: T, all: list<T>): bool { return item in all; }";
 
 #[test]
 fn calls_in_calls_are_looked_at_once() {
-    let mut deep = "null".to_owned();
-    for n in 0..40 {
-        deep = format!("Link({n}, {deep})");
-    }
+    let class = "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }";
+    let nested = |depth: usize| (0..depth).fold("null".to_owned(), |deep, n| format!("Link({n}, {deep})"));
+    takes_all(class, &format!("let all = {};", nested(20)));
+    // Nobody waits for the end of this if each call is looked at twice.
     let begun = std::time::Instant::now();
-    takes_all(
-        "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }",
-        &format!("let all = {deep};"),
-    );
+    takes_all(class, &format!("let all = {};", nested(40)));
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
 }
 
@@ -717,4 +758,85 @@ fn a_mistake_where_half_a_type_is_wanted_is_said_once() {
     refuses("let xs: list<list> = [1];", "1", "Expected list");
     refuses("let xs: map<text, list> = { a: 1 };", "1", "Expected list");
     refuses("let xs: (list, int) = (1, 2);", "1", "Expected list");
+}
+
+/// Without a word about types in the script, and wherever the value comes from.
+#[test]
+fn a_member_that_nothing_there_has() {
+    let animals = "
+interface Heard { func call(): text; }
+interface Seen: Heard { func look(): text; }
+class Owl: Seen { public: var age: int = 1; func call(): text { return \"hu\"; } func look(): text { return \"o\"; } }
+class Made { public: static func one(): int { return 1; } }
+extend Cat { func purr() { } }
+func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: list<Cat>, two: (Dog, int), animal: Dog) {";
+    let check = |body: &str| errors(&format!("{animals} {body} }}"));
+    for (body, place, says) in [
+        ("all[0].nme = \"b\";", "nme", "T010 Dog has no member 'nme'. Did you mean 'name'?"),
+        ("all[0].bark();", "bark", "T010 Dog has no member 'bark'. It has name."),
+        ("println(by[\"a\"].hp);", "hp", "Dog has no member 'hp'"),
+        ("println(all.find(d => d.name == \"b\").hp);", "hp", "has no member 'hp'"),
+        ("println(two.x.hp);", "hp", "Dog has no member 'hp'"),
+        ("println(sales[0].prize);", "prize", "Did you mean 'price'?"),
+        ("seen.fly();", "fly", "Seen has no member 'fly'. It has look and call."),
+        ("println(seen.age);", "age", "Seen has no member 'age'"),
+        ("if (all[0] is Pug) println(all[0].hp);", "hp", "Write `let one = all[0];` before, and then ask `one is Pug`."),
+        ("if (animal is Pug || animal.name == \"b\") println(animal.hp);", "hp", "Ask for each in an `if` of its own."),
+    ] {
+        let found = check(body);
+        let [(at, message)] = &found[..] else { panic!("{body}\n{found:?}") };
+        assert_eq!(at, place, "{body} {message}");
+        assert!(message.contains(says), "{body} {message}");
+    }
+    // What it isn't says nothing about what it is.
+    let found = check("if (!(animal is Pug)) println(animal.hp);");
+    assert!(matches!(&found[..], [(at, message)] if at == "hp" && !message.contains("Ask for each")), "{found:?}");
+    for body in [
+        "all[0].name = \"b\"; println(by[\"a\"].name); println(two.x.name); println(sales[0].price);",
+        "println(seen.call()); println(seen.look());",
+        "cats[0].purr();",
+        "if (seen is Owl) println(seen.age);",
+        "if (!(seen is Owl)) return; println(seen.age);",
+        "let one = seen; if (one is Owl && one.age > 1) println(one.age);",
+        "var one = seen; if (one is Owl) println(one.age);",
+        "for (one in all) { if (one is Pug) println(one.name); }",
+    ] {
+        assert_eq!(check(body), [], "{body}");
+    }
+}
+
+/// Lowering has no type for a function, so nothing it does with one is checked there.
+#[test]
+fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
+    let given = "let all: list<func(): int> = []; let one: func(): int = () => 2; let deep: list<list<func(): int>> = [];";
+    for (body, place, says) in [
+        ("all.clear();", "clear", "T010 list<func(): int> has no member 'clear'. It has length, push,"),
+        ("println(all.lenght);", "lenght", "Did you mean 'length'?"),
+        ("deep[0].add(one);", "add", "Did you mean 'push'?"),
+        ("println(one.name);", "name", "T010 func(): int has no members, it can only be called."),
+        ("all[0].call();", "call", "it can only be called"),
+    ] {
+        refuses(&format!("{given} {body}"), place, says);
+    }
+    takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all);"));
+}
+
+#[test]
+fn a_match_gives_a_value_on_every_way() {
+    refuses("let n = 3; let x: int = match n { 1 => 5, 2 => 6 };", "match", "T006 There is no arm for other values, which have to give int too.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ when n > 4 => 6 };", "match", "T006 There is no arm for other values");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => null };", "null", "T010 Expected int, found null.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { print(n); } };", "print(n);", "T010 Expected int, found nothing.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { } };", "{ }", "T010 Expected int, found nothing.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { print(n); } } };", "print(n);", "T010 Expected int, found nothing.");
+    refuses("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { 6 } else { \"a\" } } };", "\"a\"", NOT_INT);
+    refuses("let s = \"red\"; let x: int = match s { red => 1, blue => 2 };", "match", "T006 There is no arm for other values");
+    refuses("let x = twice(a => { print(a); });", "print(a);", "T010 Expected int, found nothing.");
+    takes("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { return; } 6 } };");
+    takes("let n = 3; let x: int = match n > 2 { true => 5, false => 6 };");
+    takes("let n = 3; let x: int? = match n { 1 => 5, 2 => null }; let y: dynamic = match n { 1 => 5 }; let z = match n { 1 => 5 };");
+    takes("let n = 3; match n { 1 => { print(n); }, 2 => { } } let x = twice(a => { while true { return a; } });");
+    takes("let c = Color.red; let x: int = match c { red => 1, green => 2 };");
+    takes("let c: dynamic = Color.red; let x: int = match c { red => 1, green => 2 };");
+    takes("let s = \"red\"; let x: int = match s { red => 1, _ => 2 };");
 }

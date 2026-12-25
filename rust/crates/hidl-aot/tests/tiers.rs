@@ -133,7 +133,7 @@ fn show(vm: &Vm, v: &Value) -> String {
             let items: Vec<_> = (0..b.len()).map(|i| show(vm, &b.get(i).unwrap())).collect();
             format!("{items:?}")
         }
-        Value::List(h) => {
+        Value::List(h) | Value::Tuple(h) => {
             let items = vm.heap().list(*h).unwrap().iter();
             format!("{:?}", items.map(|v| show(vm, v)).collect::<Vec<_>>())
         }

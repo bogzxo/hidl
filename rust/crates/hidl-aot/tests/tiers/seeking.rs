@@ -91,7 +91,7 @@ func all_true(list: list<bool>): bool => list.all(it);
 
 #[test]
 fn a_vector_goes_to_another() {
-    let t = Tiers::in_profiles(|profile| lists::checked(BETWEEN, profile));
+    let t = Tiers::in_profiles(|profile| lists::checked(BETWEEN, profile)).with_math();
     let (said, _) = &t.check(&[("between", vec![])])[0];
     assert!(matches!(said, Ok(said) if said == "Bool(true)"), "{said:?}");
 }

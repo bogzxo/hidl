@@ -41,6 +41,8 @@ pub(super) struct Takes {
     pub class: u32,
     pub target: FnId,
     pub parameters: Vec<Taken>,
+    /// What it gives back, if that is written down and a number, a text or a `bool`.
+    pub gives: Option<Type>,
 }
 
 /// A parameter of the function a call goes to.
@@ -238,7 +240,7 @@ impl Body<'_, '_, '_> {
             .map(|(_, ty)| ty)
     }
 
-    /// The parameters of a method, and which of them are floats.
+    /// What a method takes, and what it gives back.
     pub(super) fn method_takes(&mut self, class: u32, name: &str) -> Option<Takes> {
         let target = match self.cx.declared(class, name) {
             Some((index, method)) if self.cx.res.files[index].ast.nodes[method].kind == N::Function => {
@@ -261,7 +263,29 @@ impl Body<'_, '_, '_> {
             Taken { name: parameter_name(file, parameter), float }
         });
         let parameters = taken.collect();
-        Some(Takes { class, target, parameters })
+        // A thread function gives a task.
+        let gives = match self.cx.thread_functions.contains(&target) {
+            true => None,
+            false => self.cx.gives_back((index, method), frame.parent).ok().flatten(),
+        };
+        let plain = |ty: &Type| ty.number() || matches!(ty, Type::Str | Type::Bool);
+        Some(Takes { class, target, parameters, gives: gives.filter(plain) })
+    }
+
+    /// The function of a class or an interface that a call with these arguments means, where only the type that is
+    /// written down says which one it is.
+    pub(super) fn member_called(&self, given: &[NodeId]) -> Option<(usize, NodeId)> {
+        let first = (self.index, *given.first()?);
+        self.cx.named_calls.get_or_init(|| crate::fits::named_calls(self.cx.res)).get(&first).copied()
+    }
+
+    /// What that function takes, if a class has it.
+    pub(super) fn taken_by(&mut self, (file, function): (usize, NodeId)) -> Option<Takes> {
+        let source = &self.cx.res.files[file];
+        let name = source.ast.nodes[function].name?.text(source.source)?;
+        let target = *self.cx.owners.get(&(file, function))?;
+        let class = *self.cx.class_fn_to_id.get(&self.cx.module.functions[target].parent?)?;
+        self.method_takes(class, name).filter(|takes| !self.cx.is_computed(takes.target))
     }
 
     /// The same of a method of this class, if that is what `id` names.

@@ -220,8 +220,9 @@ impl Walk<'_> {
                 if node.kind == N::Assignment
                     && span.start <= node.span.start
                     && node.span.end <= span.end
-                    && let Some(path) = self.path(node.children[0])
-                    && !is_something(self.ast, node.children[1])
+                    && let [.., to, value] = node.children[..]
+                    && let Some(path) = self.path(to)
+                    && !is_something(self.ast, value)
                 {
                     self.forget(&path);
                 }
@@ -256,12 +257,13 @@ impl Walk<'_> {
                     self.becomes(name.clone(), value);
                 }
             }
-            N::Assignment if c.len() == 2 && self.operator(id) == "=" => {
+            // In an editor an `@if` may stand in front of these two.
+            N::Assignment if let [.., to, value] = c[..] && self.operator(id) == "=" => {
                 // What gets a value isn't read, only what it is a part of.
-                self.all(&ast.nodes[c[0]].children);
-                self.visit(c[1]);
-                if let Some(path) = self.path(c[0]) {
-                    self.becomes(path, c[1]);
+                self.all(&ast.nodes[to].children);
+                self.visit(value);
+                if let Some(path) = self.path(to) {
+                    self.becomes(path, value);
                 }
             }
             N::If | N::Conditional if c.len() >= 2 => {
@@ -280,9 +282,14 @@ impl Walk<'_> {
                 for &arm in &c[1..] {
                     // After an arm that ran none of the others does.
                     let known = self.state.clone();
+                    let takes = ast.arm(arm);
+                    let is_value = |&one: &NodeId| !matches!(self.text(one), "null" | "_");
+                    if takes.as_ref().is_some_and(|arm| arm.patterns.iter().all(is_value)) {
+                        self.narrow(self.there(c[0]));
+                    }
                     self.visit(arm);
                     self.state = known;
-                    let takes = ast.arm(arm).filter(|arm| arm.guard.is_none());
+                    let takes = takes.filter(|arm| arm.guard.is_none());
                     if takes.is_some_and(|arm| arm.patterns.iter().any(|&one| self.text(one) == "null")) {
                         self.narrow(self.there(c[0]));
                     }

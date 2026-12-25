@@ -201,7 +201,7 @@ impl Body<'_, '_, '_> {
         let n = &self.file.ast.nodes[id];
         match n.kind {
             N::Name => self.is_pi(id),
-            N::Literal => self.file.ast.tokens_in(n.span)[0].kind == K::Real,
+            N::Literal => matches!(self.file.ast.tokens_in(n.span)[0].kind, K::Real | K::Decimal),
             N::Group | N::Unary => self.real(n.children[0]),
             _ => false,
         }
@@ -811,8 +811,8 @@ impl Body<'_, '_, '_> {
                 (Op::Call, f.result, f.params.clone())
             }
             Type::Dynamic => {
-                if let Some((_, of)) = self.library_function(callee) {
-                    return self.call_library(callee, c, &of, s);
+                if let Some((path, of)) = self.library_function(callee) {
+                    return self.call_library(callee, &path, c, &of, s);
                 }
                 (Op::CallDyn, Type::Dynamic, vec![Type::Dynamic; c.len()])
             }
@@ -821,6 +821,10 @@ impl Body<'_, '_, '_> {
         // A host function takes the numbers it can.
         let effect = matches!(self.builder.op(callee), Some(Op::Effect(_)));
         let late = op == Op::CallDyn && !effect;
+        let member = late && method.is_none() && self.names_some(c) && matches!(self.builder.op(callee), Some(Op::Member(_)));
+        let member = if member { self.member_called(c) } else { None };
+        let of_class = member.and_then(|member| self.taken_by(member));
+        let method = method.or(of_class.as_ref());
         let declared = match self.builder.ty(callee)? {
             Type::Func(target) => {
                 let frame = &self.cx.res.frames[target.0 as usize];
@@ -833,6 +837,11 @@ impl Body<'_, '_, '_> {
             _ if !self.names_some(c) => None,
             (Type::Func(target), _) => Some(self.parameter_names(target)),
             (_, Some(method)) => Some(method.parameters.iter().map(|taken| taken.name.clone()).collect::<Vec<_>>()),
+            _ if let Some((file, function)) = member => {
+                let file = &self.cx.res.files[file];
+                let parameters = classes::parameters(file, function).into_iter();
+                Some(parameters.map(|parameter| classes::parameter_name(file, parameter)).collect())
+            }
             // The functions of the engine that need nobody in front of them.
             _ => match self.builder.op(callee) {
                 Some(Op::Effect(name)) if name == "destroy" => Some(vec!["target".into()]),
@@ -846,6 +855,13 @@ impl Body<'_, '_, '_> {
             return Err("wrong argument count");
         }
         let places = self.places(c, names.as_deref())?;
+        // An interface has no values for what is left out.
+        if method.is_none()
+            && member.is_some()
+            && names.as_ref().is_some_and(|names| places.len() < names.len())
+        {
+            return Err("wrong argument count");
+        }
         // They are worked out in the order they are written, and handed on in that of the parameters.
         let mut values = vec![None; places.iter().map(|at| at + 1).max().unwrap_or(0)];
         for (&arg, &i) in c.iter().zip(&places) {
@@ -902,7 +918,13 @@ impl Body<'_, '_, '_> {
             let frame = &self.cx.res.frames[target.0 as usize];
             self.declared_present(given, frame.file, frame.owner);
         }
-        Ok(given)
+        // One that replaces the method gives back the same, but may leave out what that is.
+        let known = self.builder.ty(given)? != Type::Dynamic;
+        match method.and_then(|method| method.gives).filter(|_| !known) {
+            Some(ty @ (Type::F32 | Type::F64)) => self.emit(Op::CastNum, &[given], ty, s),
+            Some(ty) => self.coerce(given, ty, s),
+            None => Ok(given),
+        }
     }
     pub(super) fn parameter_names(&self, target: FnId) -> Vec<String> {
         let frame = &self.cx.res.frames[target.0 as usize];
@@ -1186,8 +1208,7 @@ impl Body<'_, '_, '_> {
         while let Some(step) = chain.next() {
             let n = &ast.nodes[step];
             if n.kind == N::Slice {
-                let of = self.coerce(v, Type::Dynamic, n.span)?;
-                v = self.slice(of, &n.children, n.span)?;
+                v = self.slice(v, &n.children, n.span)?;
                 continue;
             }
             self.at(n.span);
@@ -1227,7 +1248,8 @@ impl Body<'_, '_, '_> {
             {
                 let call = &ast.nodes[next];
                 if call.children.len() != 2 {
-                    return Err("list operation expects one argument");
+                    self.at(call.span);
+                    return Err("wrong argument count");
                 }
                 let arg = &ast.nodes[call.children[1]];
                 if arg.name.is_some() || arg.children.len() != 1 {
@@ -1271,7 +1293,7 @@ impl Body<'_, '_, '_> {
                 && ast.nodes[next].kind == N::Call
                 && ast.nodes[argument].name.is_none()
                 && let &[given] = ast.nodes[argument].children.as_slice()
-                && (ast.nodes[given].kind == N::Lambda || self.names_item(given))
+                && (ast.nodes[given].kind == N::Lambda || self.names_item(given) || self.names_function(given))
                 && !self.cx.named_function(method)
             {
                 v = self.transform(v, None, given, method, ast.nodes[next].span)?;
@@ -1556,15 +1578,6 @@ impl Body<'_, '_, '_> {
         self.is_task(value, id, word)?;
         self.coerce(value, Type::Dynamic, self.file.ast.nodes[id].span)
     }
-    fn is_task(&mut self, value: Value, id: NodeId, word: &str) -> Result<()> {
-        let span = self.file.ast.nodes[id].span;
-        if matches!(self.builder.ty(value)?, Type::Dynamic | Type::Task) {
-            return Ok(());
-        }
-        let text = span.text(self.file.source).unwrap_or("");
-        let message = format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not.");
-        self.refuse(span, message)
-    }
     /// The operand of `await`. A frame count or duration is waited for, as if
     /// it was written `wait(…)`. What a call or a host value gives back is that
     /// expression's result, which `await` passes on, also when it is a duration.
@@ -1738,7 +1751,12 @@ impl Body<'_, '_, '_> {
                     None
                 };
                 for (i, &item) in c.iter().enumerate() {
-                    values.push(self.expr(item, target.as_ref().map(|f| f[i]))?);
+                    let wanted = target.as_ref().map(|fields| fields[i]);
+                    let value = self.expr(item, wanted)?;
+                    values.push(match wanted {
+                        Some(ty) => self.coerce(value, ty, self.file.ast.nodes[item].span)?,
+                        None => value,
+                    });
                 }
                 let tuple = self.emit(
                     Op::Tuple,
@@ -1967,7 +1985,7 @@ impl Body<'_, '_, '_> {
                 let cond = self.expr(c[0], Some(Type::Bool))?;
                 let then_b = self.builder.block();
                 let else_b = self.builder.block();
-                if self.leaves(id) {
+                if super::leaves(&self.file.ast, id) {
                     self.branch(cond, then_b, else_b, s)?;
                     self.enter(then_b)?;
                     self.statement(c[1])?;
@@ -2152,7 +2170,7 @@ impl Body<'_, '_, '_> {
                 self.enter(done)?;
                 value
             }
-            N::Switch if !c.is_empty() => self.lower_switch(c, self.leaves(id), variants::arrives_as(expected), s)?,
+            N::Switch if !c.is_empty() => self.lower_switch(c, super::leaves(&self.file.ast, id), variants::arrives_as(expected), s)?,
             N::Try if c.len() == 2 => {
                 // `try expr else fallback`: the fallback runs only when a
                 // recoverable fault in `expr` unwinds to this handler.

@@ -45,6 +45,10 @@ same mistake at the same place.
   is the one, and the others are not worked out. An arm with several cases,
   `0, 1 => "few"`, fits if one of them does. Those of a union can't name what
   they hold then, only `circle(_), box(_, _) => …` (P004).
+  Where a type is wanted that can't be `null`, every arm has to give a value of
+  it (T010), and there has to be an arm for each value that can come (T006). A
+  strict script needs one for `null` too if the value may be that. Elsewhere a
+  `null` that is left out is first noticed while the script runs.
 
 ```hor run
 func less(a: int, b: int): int => a - b;
@@ -241,6 +245,9 @@ nothing waits.
 - `await task` gives its result, as often as you ask. `await all(a, b)` gives all
   results as a tuple, and `await race(a, b)` the first one.
 - `await task within 2s` fails if it takes longer.
+- **Only a task can be ended.** Whoever calls a plain function that waits waits
+  with it, so it can't stand behind `within`, `race` or `all`, and the check
+  refuses it there. A function may hand on a task that it was given or made.
 - **`par map(list, f)`** works on several cores and gives the list of all results
   in their order. `f` uses only what it is given (C002).
 - A browser has no other cores for a game. There a task runs when the step of

@@ -4,7 +4,6 @@
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
-  pi  [Field]  float
   let  [Keyword]
   var  [Keyword]
   nodes  [Module]
@@ -22,20 +21,23 @@
   continue  [Keyword]
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
-  println  [Function]  func println(value)
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   scenes  [Module]
   await  [Keyword]
-  print  [Function]  func print(value)
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   match  [Keyword]
+  println  [Function]  func println(value)
+  print  [Function]  func print(value)
+  try  [Keyword]
+  read_line  [Function]  func read_line(): text?
+  par  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  try  [Keyword]
+  world  [Module]
   race  [Function]  func race(tasks): Task
   freeze  [Function]  func freeze(value)
-  par  [Keyword]
-  world  [Module]
-  assets  [Module]
   layers  [Module]
+  tags  [Module]
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -50,7 +52,6 @@
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -58,6 +59,7 @@
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -70,12 +72,13 @@
   vec2  [Function]  func vec2(x: float, y: float): vec2
   vec3  [Function]  func vec3(x: float, y: float, z: float): vec3
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
-  tags  [Module]
   actions  [Module]
   pipeline  [Module]
-  physics3d ?  [Module]
+  debug ?  [Module]
+  physics2d ?  [Module]
   Stats ?  [Struct]  component Stats
   Runner ?  [Class]  behaviour Runner(speed: f32 = 290) for prefabs.player
+  physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
   Walker  [Class]  behaviour Walker for prefabs.player
@@ -90,7 +93,6 @@ me.|
   body  [Struct]  CharacterBody2D
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
-  layer  [Field]  layer: layer
   name  [Field]  name: text
   pose  [Field]  pose: Pose
   rotation  [Field]  rotation: angle
@@ -148,7 +150,6 @@ nodes.Hat.|
   at  [Field]  at: vec2
   enabled  [Field]  enabled: bool
   id  [Field]  id: int
-  layer  [Field]  layer: layer
   name  [Field]  name: text
   pose  [Field]  pose: Pose
   rotation  [Field]  rotation: angle
@@ -206,13 +207,12 @@ spawn(|)
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
-  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   scenes  [Module]
   world  [Module]
-  assets  [Module]
   layers  [Module]
+  tags  [Module]
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -227,7 +227,6 @@ spawn(|)
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -235,6 +234,7 @@ spawn(|)
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -250,7 +250,7 @@ spawn(|)
   thread  [Keyword]
   if  [Keyword]
   spawn  [Function]  func spawn(prefab, at)
-  tags  [Module]
+  actions  [Module]
   destroy  [Function]  func destroy(target)
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
@@ -259,21 +259,25 @@ spawn(|)
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   true  [Keyword]
-  actions  [Module]
   false  [Keyword]
-  println  [Function]  func println(value)
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   null  [Keyword]
-  print  [Function]  func print(value)
+  pipeline  [Module]
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   await  [Keyword]
+  println  [Function]  func println(value)
+  match  [Keyword]
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  try  [Keyword]
+  new  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  match  [Keyword]
-  race  [Function]  func race(tasks): Task
-  try  [Keyword]
-  freeze  [Function]  func freeze(value)
-  new  [Keyword]
   par  [Keyword]
-  pipeline  [Module]
+  debug ?  [Module]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -285,14 +289,13 @@ destroy(|)
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
-  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
   scenes  [Module]
   world  [Module]
-  assets  [Module]
   layers  [Module]
+  tags  [Module]
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -307,7 +310,6 @@ destroy(|)
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -315,6 +317,7 @@ destroy(|)
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -329,9 +332,9 @@ destroy(|)
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   thread  [Keyword]
   if  [Keyword]
+  actions  [Module]
   destroy  [Function]  func destroy(target)
   spawn  [Function]  func spawn(prefab, at)
-  tags  [Module]
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
   change_scene  [Function]  func change_scene(scene, fade)
@@ -339,21 +342,25 @@ destroy(|)
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   true  [Keyword]
-  actions  [Module]
   false  [Keyword]
-  println  [Function]  func println(value)
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   null  [Keyword]
-  print  [Function]  func print(value)
+  pipeline  [Module]
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   await  [Keyword]
+  println  [Function]  func println(value)
+  match  [Keyword]
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  try  [Keyword]
+  new  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  match  [Keyword]
-  race  [Function]  func race(tasks): Task
-  try  [Keyword]
-  freeze  [Function]  func freeze(value)
-  new  [Keyword]
   par  [Keyword]
-  pipeline  [Module]
+  debug ?  [Module]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -369,13 +376,12 @@ change_scene(|)
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
-  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
   world  [Module]
-  assets  [Module]
   layers  [Module]
+  tags  [Module]
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -390,7 +396,6 @@ change_scene(|)
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -398,6 +403,7 @@ change_scene(|)
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -412,8 +418,8 @@ change_scene(|)
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   thread  [Keyword]
   if  [Keyword]
+  actions  [Module]
   spawn  [Function]  func spawn(prefab, at)
-  tags  [Module]
   destroy  [Function]  func destroy(target)
   change_scene  [Function]  func change_scene(scene, fade)
   quit  [Function]  func quit()
@@ -422,21 +428,25 @@ change_scene(|)
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   true  [Keyword]
-  actions  [Module]
   false  [Keyword]
-  println  [Function]  func println(value)
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   null  [Keyword]
-  print  [Function]  func print(value)
+  pipeline  [Module]
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   await  [Keyword]
+  println  [Function]  func println(value)
+  match  [Keyword]
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
+  try  [Keyword]
+  new  [Keyword]
   wait  [Function]  func wait(time): Task
   all  [Function]  func all(tasks): Task
-  match  [Keyword]
-  race  [Function]  func race(tasks): Task
-  try  [Keyword]
-  freeze  [Function]  func freeze(value)
-  new  [Keyword]
   par  [Keyword]
-  pipeline  [Module]
+  debug ?  [Module]
+  race  [Function]  func race(tasks): Task
+  freeze  [Function]  func freeze(value)
+  physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -451,14 +461,13 @@ await |
   speed ?  [Variable]  speed: f32 = 290
   dt ?  [Variable]
   facing  [Variable]  var facing: f32 = 1.0;
-  pi  [Field]  float
   nodes  [Module]
   input  [Module]
   prefabs  [Module]
   scenes  [Module]
   world  [Module]
-  assets  [Module]
   layers  [Module]
+  tags  [Module]
   abs  [Function]  func abs(x: number): number
   acos  [Function]  func acos(x: number): angle
   asin  [Function]  func asin(x: number): angle
@@ -473,7 +482,6 @@ await |
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -481,6 +489,7 @@ await |
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -495,8 +504,8 @@ await |
   vec4  [Function]  func vec4(x: float, y: float, z: float, w: float): vec4
   thread  [Keyword]
   if  [Keyword]
+  actions  [Module]
   spawn  [Function]  func spawn(prefab, at)
-  tags  [Module]
   destroy  [Function]  func destroy(target)
   quit  [Function]  func quit()
   Stats ?  [Struct]  component Stats
@@ -505,18 +514,22 @@ await |
   save  [Function]  func save(name: text, value)
   load  [Function]  func load(name: text): dynamic
   true  [Keyword]
-  actions  [Module]
   false  [Keyword]
-  println  [Function]  func println(value)
+  play_sound  [Function]  func play_sound(audio: asset, at?: vec3, volume?: float, pitch?: float, bus?: choice)
   null  [Keyword]
-  print  [Function]  func print(value)
+  pipeline  [Module]
+  tween  [Function]  func tween(field: field, to: dynamic, time: duration, ease?: choice): Task<bool>
   await  [Keyword]
+  println  [Function]  func println(value)
   match  [Keyword]
+  print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
   try  [Keyword]
-  freeze  [Function]  func freeze(value)
   new  [Keyword]
   par  [Keyword]
-  pipeline  [Module]
+  debug ?  [Module]
+  freeze  [Function]  func freeze(value)
+  physics2d ?  [Module]
   physics3d ?  [Module]
   pipeline3d ?  [Module]
   Mood  [Enum]  enum Mood
@@ -551,7 +564,6 @@ change_scene(scenes.first, |)
   door: ?  [Variable]  text = "a"
   fade:  [Variable]  time
   level: ?  [Variable]  int = 1
-  pi  [Field]  float
   change_scene  [Function]  func change_scene(scene, fade)
   load  [Function]  func load(name: text): dynamic
   save  [Function]  func save(name: text, value)
@@ -571,7 +583,6 @@ change_scene(scenes.first, |)
   floor  [Function]  func floor(x: number): number
   inverse  [Function]  func inverse(of): dynamic
   ivec2  [Function]  func ivec2(x: int, y: int): ivec2
-  len  [Function]  func len(value): int
   length  [Function]  func length(v): f32
   lerp  [Function]  func lerp(a: number, b: number, t: number): number
   max  [Function]  func max(a: number, b: number): number
@@ -579,6 +590,7 @@ change_scene(scenes.first, |)
   move_toward  [Function]  func move_toward(current: number, target: number, delta: number): number
   nlerp  [Function]  func nlerp(from: quat, to: quat, t: float): quat
   normalize  [Function]  func normalize(v): dynamic
+  pi  [Field]  float
   rotate_vec3  [Function]  func rotate_vec3(rotation: quat, v: vec3): vec3
   round  [Function]  func round(x: number): number
   sin  [Function]  func sin(x: number): number
@@ -595,13 +607,14 @@ change_scene(scenes.first, |)
   if  [Keyword]
   println  [Function]  func println(value)
   print  [Function]  func print(value)
+  read_line  [Function]  func read_line(): text?
   wait  [Function]  func wait(time): Task
-  all  [Function]  func all(tasks): Task
   First ?  [Class]  behaviour First(/** Where from. */ door: text = "a", level: int = 1) for scenes.first
+  all  [Function]  func all(tasks): Task
   race  [Function]  func race(tasks): Task
-  freeze  [Function]  func freeze(value)
   true  [Keyword]
   false  [Keyword]
+  freeze  [Function]  func freeze(value)
   null  [Keyword]
   await  [Keyword]
   match  [Keyword]

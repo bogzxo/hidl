@@ -98,6 +98,10 @@ fn canonical_comments_types_interpolation_and_control_flow() {
         "let xs: list<int> = [1, 2];\nlet n = xs[1..^1];\n"
     );
     assert_eq!(check("condition", "let x=a?b:c;"), "let x = a ? b : c;\n");
+    assert_eq!(
+        check("greater than a bracket", "func f<T>(a:T):T=>a;let b=Buffer<f32>(4);let x=a>(c?1:2)&&d<(4);"),
+        "func f<T>(a: T): T => a;\nlet b = Buffer<f32>(4);\nlet x = a > (c ? 1 : 2) && d < (4);\n"
+    );
     assert_eq!(check("empty", "   "), "");
 }
 
@@ -289,3 +293,16 @@ fn comments_and_empty_lines_of_a_scene_stay() {
     assert_eq!(once, check("comments twice", &once));
 }
 
+#[test]
+fn a_statement_has_its_line_and_stays_in_one() {
+    let pairs = "func f(xs: list<int>) {\n    for i, x in xs { print(i); }\n    for i, x in xs {\n        print(x);\n    }\n}\n";
+    assert_eq!(check("pairs", pairs), pairs);
+    assert_eq!(check("pairs over two lines", &pairs.replace("i, x", "i,\n x")), pairs);
+
+    // `from`, `(` and `[` may also go on behind a brace, but not at the start of a statement.
+    let words = "func f(a: bool) {\n    var from = 0;\n    var to = 1;\n    if a { from = 2; }\n    from = 3;\n    if a { to = 2; }\n    (from, to) = (to, from);\n    if a { to = 3; }\n    [from].clear();\n}\n";
+    assert_eq!(check("words", words), words);
+
+    let choice = "let p = a\n    ? P { x: 1 }\n    : P { x: 2 };\n";
+    assert_eq!(check("choice", choice), choice);
+}
