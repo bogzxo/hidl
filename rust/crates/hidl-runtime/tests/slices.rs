@@ -221,9 +221,9 @@ fn a_collection_ends_although_everything_is_made_anew() {
         };
         longest = longest.max(since);
     }
-    assert!(longest < 20, "a collection took {longest} ticks");
+    assert!(longest < 24, "a collection took {longest} ticks");
     // The interval is 8192 objects, which is 32 of them, and there is room for more than 100.
-    assert!(most < one_grid * 60, "{most} bytes, and one grid is {one_grid}");
+    assert!(most < one_grid * 80, "{most} bytes, and one grid is {one_grid}");
     let grid = grid.unwrap();
     let Value::List(row) = heap.list(grid.handle()).unwrap()[255] else { panic!("a row") };
     assert_eq!(heap.list(row).unwrap(), [const { Value::Int(399) }; 256]);

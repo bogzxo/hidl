@@ -72,7 +72,7 @@ pub(crate) struct Collecting {
     pending: Vec<u32>,
     /// How many parts of `marks` have nothing more that goes.
     freed: usize,
-    /// How many ticks worked on it, and after how many each one does twice as much as the one before.
+    /// How many ticks worked on it, and after how many each one does a slice more than the one before.
     ticks: u32,
     patience: u32,
     /// What there was to say about it so far.
@@ -575,8 +575,7 @@ impl Heap {
             usize::MAX
         } else {
             let made = if self.checks_collecting { 0 } else { made.saturating_mul(PER_ALLOCATION) };
-            let times = 1usize.checked_shl(late).unwrap_or(usize::MAX);
-            slice.saturating_add(made).saturating_mul(times)
+            slice.saturating_add(made).saturating_mul(late as usize + 1)
         };
         if self.gc_phase() == GcPhase::Marking {
             if !self.mark(&roots, &mut budget) {
