@@ -384,6 +384,8 @@ nothing is wrong
 - A routine reads like a story: `await 2s` in the middle of a function holds nothing else up, and `while true` with
   an `await` in it is fine.
 - `spawn` gives nothing back, and `destroy(me)` ends an entity. Both happen at the end of the tick.
+- `spawn` takes `prefabs.star`, not a path. A scene chooses the prefab through a parameter such as
+  `@asset("prefab") loot: text = "prefabs/coin.prefab.hor"`, which goes in as `spawn(this.loot, at: me.at)`.
 - `tween(me.at, to: place, time: 300ms, ease: out_back)` moves a field to a value by itself, `await` in front waits
   until it is there. `play_sound("assets/audio/coin.wav", at: me.at)` plays a sound once. An `Animator2D` has
   `play("run")`, a `ParticleEmitter2D` `burst(20)`, and a `Camera2D` has `shake(6, time: 200ms)` and
