@@ -307,12 +307,19 @@ pub enum CheckError {
     Diagnostics(Vec<Diagnostic>),
     Lower(mir::LowerError),
 }
-/// Everything about types that is wrong in scripts whose names are all known, where compiling them says the first
-/// of it. `mode` is the one of their project if nothing is given.
+/// Everything about types that is wrong in scripts, where compiling them says the first of it. `mode` is the one of
+/// their project if nothing is given. If some names aren't known, it is what can be said without them.
 pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnostic> {
-    let is_error = |d: &Diagnostic| d.severity.is_error();
-    if res.errors.iter().any(is_error) {
-        return vec![];
+    let is_error = |d: &&Diagnostic| d.severity.is_error();
+    let mut early = res.errors.iter().filter(is_error).peekable();
+    if early.peek().is_some() {
+        // What the parser made of something it couldn't read would give mistakes that aren't there.
+        if early.clone().any(|d| d.code.starts_with(['L', 'P'])) {
+            return vec![];
+        }
+        let mut found = crate::fits::check(res);
+        found.retain(|d| !early.clone().any(|known| overlap(d, known)));
+        return found;
     }
     let mode = crate::bytecode::effective_typing_mode(res, mode);
     let mut result: Vec<_> = check_with_mode(res, mode, &[])
@@ -320,16 +327,37 @@ pub fn all_errors(res: &Resolution<'_>, mode: Option<TypingMode>) -> Vec<Diagnos
         .map(|report| report.diagnostic)
         .collect();
     let shapes = crate::shapes::analyze(res);
-    if !shapes.errors.iter().any(is_error) {
+    if !shapes.errors.iter().any(|d| d.severity.is_error()) {
         for error in mir::all_errors(res, &shapes, mode) {
             if let CheckError::Diagnostics(errors) = classify(res, error, &[]) {
                 result.extend(errors);
             }
         }
+        result = with_unfit(res, result);
     }
     let mut seen = std::collections::BTreeSet::new();
     result.retain(|d| seen.insert((d.site.file, d.site.span.start, d.site.span.end, d.code)));
     result
+}
+
+fn overlap(a: &Diagnostic, b: &Diagnostic) -> bool {
+    let (a, b) = (a.site, b.site);
+    a.file == b.file && a.span.start < b.span.end && b.span.start < a.span.end
+}
+
+/// What lowering found, and what [`crate::fits`] knows besides. Where both say something, lowering has more to say
+/// about it, except about how many values a call gives.
+pub(crate) fn with_unfit(res: &Resolution<'_>, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut unfit = crate::fits::check(res);
+    let counts = |known: &Diagnostic| known.message.contains(" another number of values");
+    found.retain(|known| !counts(known) || !unfit.iter().any(|d| overlap(d, known)));
+    unfit.retain(|d| {
+        !found
+            .iter()
+            .any(|known| known.severity.is_error() && overlap(d, known))
+    });
+    found.extend(unfit);
+    found
 }
 
 pub(crate) fn classify(res: &Resolution<'_>, err: mir::LowerError, buttons: &[&str]) -> CheckError {

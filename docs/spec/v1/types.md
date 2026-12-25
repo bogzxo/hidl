@@ -519,8 +519,8 @@ run
 
 **Generics.** Functions, structs, classes and unions can have type parameters.
 `T: Named` asks for an interface. They are worked out from the values, so no call
-writes them. Inside, a `T` is like `dynamic`: what it stands for is checked when
-the program runs.
+writes them. A `Box<int>` takes no `text`, a `Task<int>` is no `int` before an
+`await`, and a `func(int): int` gets one `int`. Inside, a `T` is like `dynamic`.
 
 ```hor run
 struct Pair<A, B> { first: A, second: B }

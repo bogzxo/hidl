@@ -787,7 +787,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
     }
     with_sources(&paths, only_resolve, &flags, |res, root, lock, trees| {
         if !res.errors.is_empty() {
-            if emit_diagnostics(res, &res.errors, &flags, mode == "check")? {
+            let mut all = res.errors.clone();
+            if mode == "check" {
+                all.extend(hidl_compiler::types::all_errors(res, None));
+            }
+            if emit_diagnostics(res, &all, &flags, mode == "check")? {
                 return Ok(1);
             }
         }
@@ -833,6 +837,16 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let out =
                     hidl_compiler::compile_report(&views, hidl_compiler::Profile::Dev, typing_mode);
                 let mut said = out.diagnostics;
+                if out.program.is_none() {
+                    // Compiling stops at the first mistake. Whoever checks wants all of them.
+                    for one in hidl_compiler::types::all_errors(res, Some(typing_mode)) {
+                        let known = |known: &hidl_compiler::Diagnostic| (known.code, known.site) == (one.code, one.site);
+                        if one.severity.is_error() && !said.iter().any(known) {
+                            said.push(one);
+                        }
+                    }
+                    said.sort_by_key(|d| (d.site.file, d.site.span.start));
+                }
                 for (number, file) in res.files.iter().enumerate() {
                     let outside = hidl_compiler::world::check_ranges(&file.ast);
                     for finding in outside.into_iter().map(|finding| finding.diagnostic(number)) {

@@ -126,8 +126,8 @@ fn a_call_says_which_value_it_needs() {
     );
     refuses(
         &format!("{f} func g(): int => f(1, 2, 3, 4);"),
-        "f(1, 2, 3, 4)",
-        "The function takes another number of values",
+        "4",
+        "`f(a: int, b: int, c: int = …)` takes 3 values, and here it gets 4.",
     );
     let class = "class A { public: func f(a: int, b: int = 1, c: int = 2): int => a; }";
     takes(&format!("{class} func g(a: A): int => a.f(1, c: 4);"));
@@ -143,8 +143,8 @@ fn a_call_says_which_value_it_needs() {
     );
     refuses(
         &format!("{class} func g(a: A): int => a.f(1, 2, 3, 4);"),
-        "a.f(1, 2, 3, 4)",
-        "The function takes another number of values",
+        "4",
+        "`f(a: int, b: int = …, c: int = …)` takes 3 values, and here it gets 4.",
     );
     let inside =
         "func g(): int { let n = 1; func f(a: int = n, b: int = 2): int => a + b; f(b: 1) }";

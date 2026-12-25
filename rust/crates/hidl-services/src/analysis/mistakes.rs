@@ -38,6 +38,8 @@ pub(crate) struct Mistakes {
     /// The scripts that something is wrong with, or that something wrong elsewhere has to do with.
     files: BTreeMap<usize, Text>,
     found: Vec<hidl_compiler::Diagnostic>,
+    /// Some names aren't known, so there may be more.
+    partial: bool,
 }
 struct Text {
     path: String,
@@ -45,7 +47,7 @@ struct Text {
 }
 
 impl Scripts {
-    /// Nothing if they can't be compiled because of something else. That is reported anyway.
+    /// Nothing if the parser can't read all of them. That is reported anyway.
     pub(crate) fn check(self) -> Option<Mistakes> {
         // What stands behind an `@if(…)` that isn't so here is no part of the game. No place moves.
         let target = Target::default();
@@ -77,7 +79,9 @@ impl Scripts {
             })
             .collect();
         let res = resolve_packages_with_effects(&packages, self.names).ok()?;
-        if res.errors.iter().any(|d| d.severity.is_error()) {
+        let mut early = res.errors.iter().filter(|d| d.severity.is_error());
+        let partial = early.clone().next().is_some();
+        if early.any(|d| d.code.starts_with(['L', 'P'])) {
             return None;
         }
         let found = all_errors(&res, None);
@@ -100,7 +104,11 @@ impl Scripts {
                 files.insert(file, text);
             }
         }
-        Some(Mistakes { files, found })
+        Some(Mistakes {
+            files,
+            found,
+            partial,
+        })
     }
 }
 
@@ -180,7 +188,13 @@ impl Analysis {
     }
 
     pub(crate) fn set_mistakes(&mut self, mistakes: Mistakes) {
-        self.mistakes = mistakes;
+        // What was found before a name got lost stays beside it.
+        if mistakes.partial {
+            self.first_mistakes = mistakes;
+        } else {
+            self.first_mistakes = Mistakes::default();
+            self.mistakes = mistakes;
+        }
     }
 
     /// Compiles the scripts of all packages now. An editor that is typed into does that on another thread.
@@ -192,7 +206,20 @@ impl Analysis {
 
     /// The mistakes about types in a script that were found last and are still there.
     pub fn type_mistakes(&self, path: &str) -> Vec<Diagnostic> {
-        let Mistakes { files, found } = &self.mistakes;
+        let mut all = self.those_of(&self.mistakes, path);
+        for one in self.those_of(&self.first_mistakes, path) {
+            if !all
+                .iter()
+                .any(|known| known.location.range == one.location.range)
+            {
+                all.push(one);
+            }
+        }
+        all
+    }
+
+    fn those_of(&self, mistakes: &Mistakes, path: &str) -> Vec<Diagnostic> {
+        let Mistakes { files, found, .. } = mistakes;
         let place = |site: &Site| -> Option<Location> {
             let Text { path, text } = files.get(&site.file)?;
             let file = self.source(path).ok()?;

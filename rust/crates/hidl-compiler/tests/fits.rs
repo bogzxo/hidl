@@ -1,0 +1,591 @@
+//! What stands behind a type with parts, `Stack<int>`, `list<list<int>>`, `func(int): int` or `int?`, is checked before
+//! the program runs.
+use hidl_compiler::{Module, Profile, TypingMode, compile_report};
+
+const TYPES: &str = "
+struct Pair<A, B> { a: A, b: B }
+struct Sale { item: text, price: float }
+struct Holds { one: int? = null, all: list<list<int>> = [], work: func(int): int = x => x }
+open class Stack<T> { public: var items: list<T> = []; func push(item: T) { items.push(item); } func pop(): T { return items.pop(); } }
+class Counted<T>: Stack<T> { public: var count: int = 0; }
+class Box<T>(start: T) { public: var value: T = start; }
+enum Color { red, green }
+union Opt<T> { some(value: T), none }
+open class Dog { public: var name: text = \"x\"; }
+class Pug: Dog { }
+class Cat { public: var name: text = \"x\"; }
+func first<T>(xs: list<T>): T { return xs[0]; }
+func each<T, U>(xs: list<T>, f: func(T): U): list<U> { let out: list<U> = []; for (x in xs) { out.push(f(x)); } return out; }
+func larger<T>(a: T, b: T): T { return a; }
+func twice(f: func(int): int): int { return f(f(1)); }
+thread func work(): int { return 1; }
+";
+
+fn errors(rest: &str) -> Vec<(String, String)> {
+    let source = format!("{TYPES}{rest}");
+    let output = compile_report(
+        &[Module {
+            path: "t.hor",
+            source: &source,
+        }],
+        Profile::Debug,
+        TypingMode::Loose,
+    );
+    let errors = output
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.severity.is_error());
+    let all = errors.map(|d| {
+        (
+            d.site.span.text(&source).unwrap().to_owned(),
+            format!("{} {}", d.code, d.message),
+        )
+    });
+    all.collect()
+}
+
+/// The only mistake in a function is at `place` and says `says`.
+fn refuses(body: &str, place: &str, says: &str) {
+    let found = errors(&format!("func f() {{ {body} }}"));
+    let [(at, message)] = &found[..] else {
+        panic!("{body}\n{found:?}")
+    };
+    assert_eq!(at, place, "{body} {message}");
+    assert!(message.contains(says), "{body} {message}");
+}
+
+fn takes(body: &str) {
+    assert_eq!(errors(&format!("func f() {{ {body} }}")), [], "{body}");
+}
+
+const NOT_INT: &str = "T010 Expected int, found text.";
+const NOT_TEXT: &str = "T010 Expected text, found int.";
+
+#[test]
+fn the_type_parameters_of_a_class() {
+    refuses(
+        "let s: Stack<int> = Stack(); s.push(\"three\");",
+        "\"three\"",
+        NOT_INT,
+    );
+    refuses(
+        "let s: Stack<int> = Stack(); let t: text = s.pop();",
+        "s.pop()",
+        NOT_TEXT,
+    );
+    refuses(
+        "let s: Counted<int> = Counted(); s.push(\"three\");",
+        "\"three\"",
+        NOT_INT,
+    );
+    refuses(
+        "let s: Stack<int> = Stack(); s.items = [\"a\"];",
+        "\"a\"",
+        NOT_INT,
+    );
+    refuses(
+        "let s: Stack<int> = Stack(); for (x in s.items) { let t: text = x; }",
+        "x",
+        NOT_TEXT,
+    );
+    refuses(
+        "let q: Stack<int> = Stack(); let s: Stack<text> = q;",
+        "q",
+        "T010 Expected Stack<text>, found Stack<int>.",
+    );
+    refuses("let b: Box<int> = Box(\"a\");", "\"a\"", NOT_INT);
+    refuses(
+        "let b = Box(1); let t: text = b.value;",
+        "b.value",
+        NOT_TEXT,
+    );
+    refuses(
+        "let b: Box<int> = Box(1); b.value = \"a\";",
+        "\"a\"",
+        NOT_INT,
+    );
+    takes("let s = Stack(); s.push(1); s.push(\"a\"); let t: Stack<int> = s;");
+    takes("let s: Stack<dynamic> = Stack(); s.push(1); s.push(\"a\"); let b: Box<float> = Box(1);");
+}
+
+#[test]
+fn the_type_parameters_of_structs_unions_and_functions() {
+    refuses(
+        "let p: Pair<int, text> = { a: \"x\", b: \"y\" };",
+        "\"x\"",
+        NOT_INT,
+    );
+    refuses(
+        "let p: Pair<int, text> = Pair { a: 1, b: 2 };",
+        "2",
+        NOT_TEXT,
+    );
+    refuses(
+        "let p: Pair<int, text> = { a: 1, b: \"y\" }; let q = p with { a: \"n\" };",
+        "\"n\"",
+        NOT_INT,
+    );
+    refuses(
+        "let p: Pair<int, text> = { a: 1, b: \"y\" }; let t: text = p.a;",
+        "p.a",
+        NOT_TEXT,
+    );
+    refuses("let o: Opt<int> = Opt.some(\"a\");", "\"a\"", NOT_INT);
+    refuses("let t: text = first([1, 2]);", "first([1, 2])", NOT_TEXT);
+    refuses(
+        "let t: int = first(3);",
+        "3",
+        "T010 Expected list<dynamic>, found int.",
+    );
+    refuses(
+        "let t: list<text> = each([1], x => x + 1);",
+        "each([1], x => x + 1)",
+        "T010 Expected list<text>, found list<int>.",
+    );
+    takes(
+        "let t: list<text> = each([1], x => $\"{x}\"); let a: float = larger(1, 2.5); let b = larger(1, \"a\");",
+    );
+    takes(
+        "let p = Pair { a: 1, b: null }; let q: Pair<int, text?> = p; let o: Opt<int> = Opt.none;",
+    );
+}
+
+#[test]
+fn lists_and_maps_in_one_another() {
+    refuses("let xs: list<list<int>> = [[\"a\"]];", "\"a\"", NOT_INT);
+    refuses(
+        "let xs: list<list<int>> = []; xs.push([\"a\"]);",
+        "\"a\"",
+        NOT_INT,
+    );
+    refuses(
+        "let xs: list<list<int>> = []; xs.push(\"a\");",
+        "\"a\"",
+        "T010 Expected list<int>, found text.",
+    );
+    refuses(
+        "let xs: list<list<int>> = [[1]]; let t: text = xs[0][0];",
+        "xs[0][0]",
+        NOT_TEXT,
+    );
+    refuses(
+        "let xs: list<list<int>> = [[1]]; xs[0][0] = \"a\";",
+        "\"a\"",
+        NOT_INT,
+    );
+    refuses(
+        "let m: map<text, list<int>> = {}; m[\"a\"] = \"b\";",
+        "\"b\"",
+        "T010 Expected list<int>, found text.",
+    );
+    refuses(
+        "let m: map<text, int> = { \"a\": 1 }; for (k, v in m) { let t: text = v; }",
+        "v",
+        NOT_TEXT,
+    );
+    refuses(
+        "let m: list<(int, text)> = []; m.push((1, 2));",
+        "2",
+        NOT_TEXT,
+    );
+    refuses(
+        "let m: list<Dog> = []; m.push(Cat());",
+        "Cat()",
+        "T010 Expected Dog, found Cat.",
+    );
+    refuses(
+        "let m: list<Color> = []; m.push(3);",
+        "3",
+        "T010 Expected Color, found int.",
+    );
+    refuses(
+        "let m: list<vec2> = []; m.push(3);",
+        "3",
+        "T010 Expected vec2, found int.",
+    );
+    takes(
+        "let m: list<Dog> = []; m.push(Pug()); let v: list<vec2> = []; v.push((1, 2)); let xs = []; xs.push(1); xs.push(\"a\");",
+    );
+}
+
+#[test]
+fn the_names_of_a_loop() {
+    refuses("for i in 0..3 { let t: text = i; }", "i", NOT_TEXT);
+    refuses(
+        "let xs = [\"a\"]; for i, x in xs { let t: text = i; }",
+        "i",
+        NOT_TEXT,
+    );
+    refuses(
+        "let xs: list<(text, int)> = []; for (a, b) in xs { let t: text = b; }",
+        "b",
+        NOT_TEXT,
+    );
+    refuses(
+        "let xs: list<(text, int)> = []; for i, (a, b) in xs { let n: int = a; }",
+        "a",
+        NOT_INT,
+    );
+    refuses(
+        "let xs: list<(text, int)> = []; for (a, b, c) in xs { }",
+        "(a, b, c)",
+        "T010 There are 3 names in brackets, and each item has 2 parts.",
+    );
+    refuses(
+        "let xs: list<int> = []; for i, (a, b) in xs { }",
+        "i, (a, b)",
+        "T010 There are 2 names in brackets, and each item is one int.",
+    );
+    takes("let xs: list<(text, int)> = []; for (a, b) in xs { let t: text = a; let n: int = b; }");
+    takes(
+        "let xs: list<vec2> = []; for (x, y) in xs { } let all: dynamic = []; for (x, y) in all { }",
+    );
+}
+
+#[test]
+fn what_a_list_finds_and_sorts() {
+    refuses(
+        "let xs = [1, 2]; let t: text = xs.any(x => x > 1);",
+        "xs.any(x => x > 1)",
+        "T010 Expected text, found bool.",
+    );
+    refuses(
+        "let xs: list<Sale> = []; let n: int = xs.sort_by(x => x.price)[0].item;",
+        "xs.sort_by(x => x.price)[0].item",
+        NOT_INT,
+    );
+    refuses(
+        "let xs: list<int> = []; let t: text = xs.find(x => x > 1) ?? \"\";",
+        "xs.find(x => x > 1)",
+        "T010 Expected text, found int?.",
+    );
+    takes(
+        "let xs: list<Sale> = []; let one: Sale? = xs.find(x => x.price > 1); let all: list<Sale> = xs.sort_by(x => x.item);",
+    );
+}
+
+#[test]
+fn how_many_values_a_call_gives() {
+    for (body, place, says) in [
+        (
+            "println(1, 2);",
+            "2",
+            "`println` takes one value, and here it gets 2. Write `$\"{a} {b}\"` for several in one line.",
+        ),
+        (
+            "println();",
+            "println()",
+            "`println` takes one value, and here it gets 0.",
+        ),
+        (
+            "let s = core.text.split(\"a\");",
+            "core.text.split(\"a\")",
+            "`core.text.split` takes 2 values, and here it gets 1.",
+        ),
+        (
+            "let s = core.text.pad_end(\"a\");",
+            "core.text.pad_end(\"a\")",
+            "takes 2 to 3 values, and here it gets 1.",
+        ),
+        (
+            "let s = Opt.some();",
+            "Opt.some()",
+            "'some' needs a value for 'value'. It is `some(value: T)`.",
+        ),
+        (
+            "let b = Box();",
+            "Box()",
+            "'Box' needs a value for 'start'. It is `Box(start: T)`.",
+        ),
+        (
+            "let b: Box<int> = Box(1, 2);",
+            "2",
+            "`Box(start: T)` takes one value, and here it gets 2.",
+        ),
+        (
+            "let s: Stack<int> = Stack(); s.push();",
+            "s.push()",
+            "'push' needs a value for 'item'. It is `push(item: T)`.",
+        ),
+        (
+            "let s: Stack<int> = Stack(); s.pop(1);",
+            "1",
+            "`pop()` takes no value, and here it gets 1.",
+        ),
+        (
+            "let s: list<int> = []; s.push(1, 2);",
+            "2",
+            "`push` takes one value, and here it gets 2.",
+        ),
+        (
+            "let s: list<int> = []; s.pop(1);",
+            "1",
+            "`pop` takes no value, and here it gets 1.",
+        ),
+    ] {
+        refuses(body, place, says);
+    }
+    // Every one of them is said at once.
+    let found = errors("func f() { twice(); println(1, 2); let n: int = larger(1); }");
+    assert_eq!(found.len(), 3, "{found:?}");
+}
+
+#[test]
+fn what_a_case_holds() {
+    refuses(
+        "let o: Opt<int> = Opt.none; match o { some(v) => { let t: text = v; }, none => { } }",
+        "v",
+        NOT_TEXT,
+    );
+    takes("let o: Opt<int> = Opt.none; let n: int = match o { some(v) => v, none => 0 };");
+    refuses(
+        "let c = Color.red; let n: int = match c { red, green => \"a\" };",
+        "\"a\"",
+        NOT_INT,
+    );
+}
+
+#[test]
+fn what_may_be_null() {
+    refuses(
+        "var x: int? = null; x = \"a\";",
+        "\"a\"",
+        "T010 Expected int?, found text.",
+    );
+    refuses("let x: text? = 3;", "3", "T010 Expected text?, found int.");
+    refuses("let x: vec2? = 3;", "3", "T010 Expected vec2?, found int.");
+    refuses("let x: Sale? = 3;", "3", "T010 Expected Sale?, found int.");
+    refuses("let x: list<int>? = [\"a\"];", "\"a\"", NOT_INT);
+    refuses(
+        "let x: int? = true ? \"a\" : null;",
+        "\"a\"",
+        "T010 Expected int?, found text.",
+    );
+    takes(
+        "var x: int? = null; x = 4; let y: int = x ?? 3; let z: float? = x; let v: vec2? = (1, 2);",
+    );
+}
+
+#[test]
+fn functions_and_tasks() {
+    refuses("twice(x => \"a\");", "\"a\"", NOT_INT);
+    refuses("twice(3);", "3", "T010 Expected func(int): int, found int.");
+    refuses(
+        "twice((a, b) => 1);",
+        "(a, b) => 1",
+        "T010 Expected func(int): int, found func(dynamic, dynamic): int.",
+    );
+    refuses(
+        "var f: func(int): int = x => x; f = \"a\";",
+        "\"a\"",
+        "T010 Expected func(int): int, found text.",
+    );
+    refuses(
+        "let f: func(int): int = x => x; f(\"a\");",
+        "\"a\"",
+        NOT_INT,
+    );
+    refuses(
+        "let f: func(int): int = x => x; f(1, 2);",
+        "1",
+        "T010 A func(int): int takes one value, and here it gets 2.",
+    );
+    refuses(
+        "let f: func(int): int = x => x; let t: text = f(1);",
+        "f(1)",
+        NOT_TEXT,
+    );
+    refuses(
+        "let f: func(int): int = (x) => { if x > 1 { return \"a\"; } return x; };",
+        "\"a\"",
+        NOT_INT,
+    );
+    refuses("let t: text = await work();", "await work()", NOT_TEXT);
+    refuses(
+        "let t: int = work();",
+        "work()",
+        "T010 Expected int, found Task<int>. Write `await` in front of it.",
+    );
+    refuses(
+        "let h = Holds { work: 3 };",
+        "3",
+        "T010 Expected func(int): int, found int.",
+    );
+    takes(
+        "let f: func(int): float = x => x; let g: func() = () => 3; let h: func(int): dynamic = x => \"a\"; twice(x => x + 1);",
+    );
+}
+
+#[test]
+fn what_the_library_gives_keeps_the_type_of_the_items() {
+    refuses(
+        "let xs = [3, 1]; let first: text = core.list.sort(xs)[0];",
+        "core.list.sort(xs)[0]",
+        "found int",
+    );
+    refuses(
+        "let words = core.text.split(\"a b\", \" \"); let n: int = words[0];",
+        "words[0]",
+        "found text",
+    );
+    refuses(
+        "let ages: map<text, int> = { \"Ann\": 3 }; for age in core.map.values(ages) { let t: text = age; }",
+        "age",
+        "found int",
+    );
+    refuses(
+        "let xs = [1.5]; let t: text = random.pick(xs);",
+        "random.pick(xs)",
+        "found float",
+    );
+    refuses(
+        "let line: text = read_line();",
+        "read_line()",
+        "found text?",
+    );
+    let sound = errors(
+        "func f() { let xs = [3, 1]; let n: int = core.list.reverse(xs)[0]; let t = read_line() ?? \"\"; let u: text = t; }",
+    );
+    assert!(sound.is_empty(), "{sound:?}");
+}
+
+/// Like `takes`, with declarations beside the function.
+fn takes_all(declared: &str, body: &str) {
+    let source = format!("{declared} func f() {{ {body} }}");
+    assert_eq!(errors(&source), [], "{source}");
+}
+
+#[test]
+fn the_names_in_brackets_have_the_types_of_the_parts() {
+    let pair = "func pair(): (int, text) { return (1, \"a\"); }";
+    takes_all(
+        pair,
+        "let (a, b) = pair(); let n: int = a; let t: text = b;",
+    );
+    takes("let [a, b] = [1, 2]; let n: int = a + b;");
+    takes(
+        "let sale: Sale = { item: \"a\", price: 1.5 }; let {item, price} = sale; let t: text = item; let n: float = price;",
+    );
+    takes("let (a, b) = (1, \"x\"); let n: int = a; let t: text = b;");
+    takes("var (a, b) = (1, 2); a = 2.5; let n: float = a;");
+    let wrong = [
+        ("let (a, b) = pair(); let n: int = b;", "b", NOT_INT),
+        (
+            "let (a, b): (int, text) = pair(); let n: int = b;",
+            "b",
+            NOT_INT,
+        ),
+        (
+            "let (a, b, c) = pair();",
+            "(a, b, c)",
+            "T010 There are 3 names in brackets, and the value has 2 parts.",
+        ),
+        ("let [a, b] = [1, 2]; let t: text = b;", "b", NOT_TEXT),
+        (
+            "let sale: Sale = { item: \"a\", price: 1.5 }; let {item} = sale; let n: int = item;",
+            "item",
+            NOT_INT,
+        ),
+    ];
+    for (body, place, says) in wrong {
+        let found = errors(&format!("{pair} func f() {{ {body} }}"));
+        assert!(
+            matches!(&found[..], [(at, message)] if at == place && message.contains(says)),
+            "{body}\n{found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_function_that_replaces_another_one_can_leave_out_the_same_values() {
+    let classes = "open class A { public: open func f(a: int = 1, b: int = 2): int => a; }
+open class B: A { public: override func f(a: int, b: int): int => b; }
+class C: B { public: override func f(a: int, b: int): int => 3; }";
+    takes_all(
+        classes,
+        "let b = B(); b.f(); b.f(4); let c = C(); c.f(); let n = [1].map(c.f);",
+    );
+    let found = errors(&format!("{classes} func f() {{ C().f(1, 2, 3); }}"));
+    assert!(
+        matches!(&found[..], [(at, message)] if at == "3" && message.contains("takes 2 values")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_field_that_says_no_type_can_get_any_value() {
+    let classes = "class Enemy { public: var hp = 10; let name = \"x\"; }";
+    takes_all(
+        classes,
+        "let enemy = Enemy(); enemy.hp = 2.5; let left: float = enemy.hp;",
+    );
+    let found = errors(&format!(
+        "{classes} func f() {{ let n: int = Enemy().name; }}"
+    ));
+    assert!(
+        matches!(&found[..], [(_, message)] if message.contains(NOT_INT)),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_function_may_take_more_than_it_is_handed() {
+    let shows =
+        "func show(x: float): text => $\"{x}\"; func all(xs: list<int>, f: func(int): text) { }";
+    takes_all(shows, "all([1], show);");
+    let whole = "func whole(x: int): int => x; func half(f: func(float): int): int => f(0.5);";
+    let found = errors(&format!("{whole} func f() {{ half(whole); }}"));
+    let says = "T010 Expected func(float): int, found func(int): int.";
+    assert_eq!(found, [("whole".to_owned(), says.to_owned())]);
+}
+
+#[test]
+fn the_first_value_does_not_say_what_the_others_have_to_be() {
+    let functions = "func reduce<T, R>(start: R, all: list<T>, f: func(R, T): R): R { var one = start; for x in all { one = f(one, x); } return one; }
+func contains<T>(item: T, all: list<T>): bool { return item in all; }";
+    takes_all(
+        functions,
+        "let best: float = reduce(0, [0.5, 1.5], (best, x) => if x > best { x } else { best });",
+    );
+    takes_all(functions, "let is_in = contains(1, [0.5, 1.0]);");
+    takes_all(
+        functions,
+        "let all = reduce([0], [0.5], (all, x) => { all.push(x); all });",
+    );
+    // What a function is handed is still known.
+    let found = errors(&format!(
+        "{functions} func f() {{ reduce(0, [1], (n, x) => {{ let t: text = x; n }}); }}"
+    ));
+    assert!(
+        matches!(&found[..], [(at, message)] if at == "x" && message.contains(NOT_TEXT)),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn calls_in_calls_are_looked_at_once() {
+    let mut deep = "null".to_owned();
+    for n in 0..40 {
+        deep = format!("Link({n}, {deep})");
+    }
+    let begun = std::time::Instant::now();
+    takes_all(
+        "class Link<T>(value: T, next: Link<T>?) { public: let item: T = value; let more: Link<T>? = next; }",
+        &format!("let all = {deep};"),
+    );
+    assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+}
+
+#[test]
+fn items_that_may_be_null_can_be_taken_apart() {
+    takes(
+        "let xs: list<(int, text)?> = [(1, \"a\")]; for (n, t) in xs { let m: int = n; let u: text = t; }",
+    );
+}
+
+#[test]
+fn what_nobody_needs_has_no_name() {
+    takes(
+        "let xs: list<(int, int, int)> = []; for (_, _, c) in xs { let n: int = c; } let (_, _, last) = (1, 2, 3); let n: int = last;",
+    );
+}
