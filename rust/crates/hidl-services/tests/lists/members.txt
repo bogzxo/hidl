@@ -13,15 +13,20 @@ hero.place.|
 hero.friends.|
   all  [Function]  func all(test): bool
   any  [Function]  func any(test): bool
+  clear  [Function]  func clear()
   filter  [Function]  func filter(test): list<Hero>
   find  [Function]  func find(test): T?
+  insert  [Function]  func insert(index: int, item: Hero)
   length  [Field]  length: int
   map  [Function]  func map(value): list
+  max_by  [Function]  func max_by(key): T?
+  min_by  [Function]  func min_by(key): T?
   pop  [Function]  func pop(): Hero
   push  [Function]  func push(item: Hero)
   remove  [Function]  func remove(index: int): Hero
   sort_by  [Function]  func sort_by(key): list<Hero>
   concat  [Function]  func concat(right: list): list
+  equal  [Function]  func equal(right: list): bool
   index_of  [Function]  func index_of(item: dynamic): int
   join  [Function]  func join(separator: text): text
   reverse  [Function]  func reverse(): list
@@ -55,6 +60,7 @@ items[0].|
   lower  [Function]  func lower(): text
   pad_end  [Function]  func pad_end(width: int, fill: text?): text
   pad_start  [Function]  func pad_start(width: int, fill: text?): text
+  repeat  [Function]  func repeat(times: int): text
   replace  [Function]  func replace(old: text, new: text): text
   slice  [Function]  func slice(start: int, end: int): text
   split  [Function]  func split(separator: text): list<text>

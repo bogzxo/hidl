@@ -68,7 +68,7 @@ hidl run .
 A file can hold data and no code. It has one word that says what it is, and one
 block:
 
-```hor
+```hor file=keys.hor
 // The keys of the terminal.
 keys {
     new_tab: "Ctrl+Shift+T",

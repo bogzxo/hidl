@@ -127,39 +127,36 @@ folder in it is a mistake too.
 | --- | --- |
 | `struct Position { line: int, column: int }` | A place in the file on screen. The first line is 1, and so is the first column. |
 | `struct Selection { text: text, from: Position, to: Position, caret: Position }` | What is selected, and where. `caret` is one of its two ends. |
-| `struct Problem { message: text, line: int, column: int = 1, warning: bool = false }` | Something that `problems` shows. As a warning it is yellow and not red. |
-| `enum Side { left, right }` | The two sides of the window beside the text. |
+| `enum Severity { error, warning, info }` | How bad something in Problems is. |
+| `struct Problem { message: text, line: int, column: int = 1, severity: Severity = Severity.error }` | Something that `problems` shows. |
 | `version(): text` | The version of Hex, `"1.4.0"`. |
-| `folder(): text` | The folder the extension is in. |
+| `folder(): text` | The folder the extension is in, for what it reads there. Its files are as they were when the extension started, and it can't write there, see `kept_folder`. |
+| `kept_folder(): text` | The folder for files that the extension keeps for the user, such as `$"{hex.kept_folder()}/mine.hor"`. It is there already, and an update leaves it alone. |
 | `title_note(message: text)` | Writes something small into the title bar, in place of what the extension wrote there before. |
 | `say(message: text)` | Says something in the bar at the bottom, behind the name of the extension. |
 | `warn(message: text)` | Says in the bar at the bottom what went wrong. |
-| `command(name: text, run: func(), shortcut: text? = null)` | Puts a command into the palette, and on some keys if `shortcut` names them, as in `"Ctrl+Alt+E"`. A second one of the same name takes the place of the first. |
-| `setting(name: text): dynamic` | What the user chose for one of the `settings` in `project.hor`, or its `default`. |
-| `set_setting(name: text, value: dynamic)` | Changes one of the extension's settings, as if the user had done it. |
-| `show_side(side: Side, shown: bool = true)` | Shows or hides one side of the window. |
-| `side_shown(side: Side): bool` |  |
+| `set_setting(name: text, value: dynamic)` | Changes one of the extension's settings, as if the user had done it. One of `kind: path` it can only put back to its default, because the extension may read and write what such a path names. So only the user picks one. |
 | `file(): text?` | The path of the file on screen, `null` if there is none or it was never saved. |
 | `lines(first: int = 1, last: int? = null): list<text>?` | The lines of the file on screen as they are typed, from `first` to `last` with both, or all of them. `null` if there is no file. |
-| `caret(): Position?` | Where the caret is, `null` if there is no file. |
 | `selection(): Selection?` | What is selected. `text` is empty and both ends are the caret if nothing is, and it is `null` if there is no file. |
 | `select(from: Position, to: Position? = null)` | Selects from one place to another, or puts the caret at `from`. |
 | `replace(from: Position, to: Position, written: text, caret: int? = null)` | Puts `written` in place of what is between two places, as one step to undo. The caret then stands behind it, or behind so many letters of it as `caret` says. |
+| `indent(): text` | One step of indentation in the file on screen as Hex uses it there, a tab or some blanks. Without a file it is that of the settings. |
 | `problems(file: text, found: list<Problem>)` | Shows these in Problems for a file, in place of what the extension had shown for it. |
 | `open(path: text)` | Opens a file, as if the user had picked it. |
-| `exists(path: text): bool` |  |
+| `exists(path: text): bool` | Whether there is a file or a folder. |
 | `read(path: text): text?` | What is in a file, `null` if it isn't there or can't be read. |
-| `write(path: text, content: text)` | Writes a file, with the folders it needs. The file on screen changes there and can be undone. |
-| `find_up(from: text, name: text): text?` | The nearest file or folder of this name in the folders around `from`. |
-| `copy(content: text)` |  |
-| `copied(): text` | What was copied last, in Hex or anywhere else. |
-| `menu(choices: list<text>): int?` | Shows a menu and waits until one of these is picked. Gives its place, 0 for the first, or `null` if none was. |
+| `data(path: text): dynamic` | What is in a file with data, such as `snippets { "for": { … } }`, as an object with its entries. `null` if it isn't there. If something is wrong in it, Hex shows that with its line in Problems, and it is `null` as well. |
+| `write(path: text, content: text)` | Writes a file, with the folders it needs. The file on screen changes there and can be undone. What the extension keeps goes into `kept_folder()`. Its own folder, that of another extension, the files of Hex, and `.git`, `.hex` and `*.hex-workspace` wherever they are can't be written. |
+| `find_up(from: text, name: text): text?` | The nearest file or folder of this name in the folders around `from`. The name has no folder in it. |
+| `copy(content: text)` | Puts a text where Paste takes it from. |
+| `menu(choices: list<text>, about: list<text>? = null): int?` | Shows a menu and waits until one of these is picked. Gives its place, 0 for the first, or `null` if none was. `about` has something more for each of them, which stands behind it, small and grey. |
 | `prompt(title: text, message: text = "", value: text = "", button: text = "OK"): text?` | Asks for one line of text and waits for it. `null` if the user changed their mind. |
 | `every(time: duration, run: func())` | Runs something over and over, with `time` between, a tenth of a second at least. |
 | `after(time: duration, run: func())` | Runs something once, after `time`. |
 | `on_open(run: func(text))` | Runs `run` with the path of a file when it was opened and is on screen. |
 | `on_save(run: func(text))` | Runs `run` with the path of a file when it was saved. |
 | `on_change(run: func(text))` | Runs `run` with the path of the file on screen when it was typed into. |
-| `on_tab(run: func(): bool)` | Runs `run` when Tab is pressed. It says whether it did something, and if not Tab is an indent as always. |
+| `on_tab(run: func(): bool)` | Runs `run` when Tab is pressed. It says whether it did something, and if not Tab is an indent as always. It has 50 ms for that, as somebody waits for the key. If it waits for something itself, as for a menu, the key is taken. |
 | `on_setting(run: func(text))` | Runs `run` with the name of a setting when the user changed it. |
 | `watch(path: text, run: func(text))` | Runs `run` with the path of this file when another program changed it. |

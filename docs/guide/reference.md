@@ -1062,7 +1062,7 @@ Ferns, flowers, bushes or stones that grow in the `PlantField3D` beside it. An e
 | `reach` | float | `60` | Metres from the camera after which none are left. Some end before that, so there is no line. |
 | `wind` | none, grass, bush, tree | `none` | How they move in the wind of `wind_strength`, as on a `NaniteMesh3D`. |
 | `cast_shadows` | bool | `true` | Whether it casts shadows. |
-| `thins_out` | bool | `true` | Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality and distance then. |
+| `thins_out` | bool | `true` | Whether a lower quality leaves some of them out. Turn it off for bushes that hide a player: they stand at every quality, distance and `foliage_amount` then. |
 | `painted` | text | `""` | Where it was painted in Hex. Paint it there instead of writing it. |
 
 ### `ParticleEmitter3D`

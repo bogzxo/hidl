@@ -156,6 +156,7 @@ between declarations
   asset  [Annotation]
   budget  [Annotation]
   color  [Annotation]
+  command  [Annotation]
   example  [Annotation]
   group  [Annotation]
   if  [Annotation]
