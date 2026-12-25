@@ -4,7 +4,6 @@ use hidl_compiler::{Module, Profile, bytecode::Program, try_compile};
 use hidl_runtime::{Value as V, Vm, vm::Limits};
 use hidl_std::{Capabilities, install, run_event_loop};
 use std::sync::{Arc, LazyLock};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
