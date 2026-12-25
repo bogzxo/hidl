@@ -36,7 +36,7 @@ const SOURCE: &str = r#"
     func chosen(): int { let long = weigh(2) > 0; await (long ? 30fr : 1fr); 27 }
 
     func until(frames: int): int { await wait(frames); 27 }
-    func long(time: s): int { await time; 27 }
+    func long(time: duration): int { await time; 27 }
 
     func result(): bool => is_null(await 30fr);
     func is_null(x: dynamic): bool => x == null;
@@ -47,7 +47,7 @@ const SOURCE: &str = r#"
     func backwards(): int { let back = 1fr - 2fr; await back; 27 }
 
     // What a call gives back is its result, not a time to wait
-    func cooldown(): ms => 500ms;
+    func cooldown(): duration => 500ms;
     func untyped(): dynamic => 30fr;
     func values(): bool { let a = await cooldown(); let b = await untyped(); a == 500ms && b == 30fr }
     func rest() { await 30fr; }

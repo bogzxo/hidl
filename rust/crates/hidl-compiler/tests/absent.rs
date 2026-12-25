@@ -244,3 +244,19 @@ fn a_condition_for_the_inspector_is_right_or_wrong() {
         assert_eq!(is_wrong, answer == "wrong", "{condition}: {:?} {found:?}", parsed.errors);
     }
 }
+
+#[test]
+fn a_unit_or_a_number_of_another_language_is_no_type() {
+    for (other, own) in [("ms", "duration"), ("s", "duration"), ("fr", "frames"), ("deg", "angle"), ("px", "length"), ("i64", "int"), ("number", "float")] {
+        let source = format!("func f(a: {other}) {{ }}");
+        let output = compile_report(&[Module { path: "t.hor", source: &source }], Profile::Debug, TypingMode::Checked);
+        let found: Vec<_> = output.diagnostics.iter().map(|d| (d.code, d.suggestion.as_deref())).collect();
+        assert_eq!(found, [("R001", Some(own))], "{source}");
+    }
+    for none in ["stack", "label", "path", "Node2D"] {
+        says(&format!("func f(a: {none}) {{ }}"), none, "Unknown name");
+    }
+    for engine in ["Entity", "CharacterBody2D", "Hit2D"] {
+        assert_eq!(errors(&format!("func f(a: {engine}) {{ }}"), TypingMode::Checked), []);
+    }
+}
