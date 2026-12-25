@@ -1,5 +1,5 @@
 use super::*;
-use hidl_syntax::{ParseOptions, parse};
+use hidl_syntax::{Node, ParseOptions, parse};
 use super::extension::LIBRARY;
 use hidl_syntax::TokenKind as K;
 
@@ -220,6 +220,67 @@ const FIELDS: [&str; 27] = [
     "window",
 ];
 
+/// The code of a field that isn't known, in the project itself or in `run` and `build`.
+pub const UNKNOWN_FIELD: &str = "C006";
+
+/// A field of a `project.hor` that isn't known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownField {
+    /// Its name behind that of its block, as `hidl_syntax::data::without_project_entry` takes them.
+    pub path: Vec<String>,
+    /// The field it was most likely meant to be.
+    pub near: Option<&'static str>,
+    /// The message of the check. Its place is the name.
+    pub error: ManifestError,
+}
+
+/// All fields that aren't known, where [`parse_manifest`] stops at the first mistake. None if the syntax is wrong.
+pub fn unknown_fields(input: Module<'_>) -> Vec<UnknownField> {
+    let parsed = parse(input.source, ParseOptions::default());
+    if !parsed.errors.is_empty() {
+        return vec![];
+    }
+    let f = File { source: input.source, path: input.path.into(), ast: parsed.ast };
+    let Some(body) = project(&f) else { return vec![] };
+    let mut found = unknown_in(&f, body, None, &FIELDS);
+    for (block, own) in [("run", &settings::RUN[..]), ("build", &settings::BUILD[..])] {
+        let inner = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]).find(|field| name_of(&f, field) == block);
+        let inner = inner.and_then(|field| f.ast.nodes.get(*field.children.last()?)).filter(|value| value.kind == N::Object);
+        if let Some(&inner) = inner.and_then(|value| value.children.last()) {
+            let mut fields = unknown_in(&f, inner, Some(block), own);
+            // `debug` in `run` is known, and there is more to say about it.
+            fields.retain(|one| !settings::BUILD.iter().any(|known| one.path.last().is_some_and(|name| name == known)));
+            found.extend(fields);
+        }
+    }
+    found.sort_by_key(|one| one.error.start);
+    found
+}
+
+/// The name of a field, without the quotes that it may have.
+fn name_of(f: &File<'_>, field: &Node) -> String {
+    let raw = field.name.and_then(|name| name.text(f.source)).unwrap_or_default();
+    graph::decode(raw).unwrap_or_else(|| raw.to_owned())
+}
+
+/// The fields in `body` that aren't `known`. `block` is its name, if it isn't the project itself.
+pub(super) fn unknown_in(f: &File<'_>, body: NodeId, block: Option<&str>, known: &[&'static str]) -> Vec<UnknownField> {
+    let fields = f.ast.nodes[body].children.iter().map(|&id| &f.ast.nodes[id]);
+    let unknown = fields.filter_map(|field| {
+        let (span, name) = (field.name?, name_of(f, field));
+        if known.contains(&name.as_str()) {
+            return None;
+        }
+        let what = block.map_or("A project".to_owned(), |block| format!("`{block}`"));
+        let hint = hidl_syntax::layouts::hint(&name, known.iter().copied());
+        let near = hidl_syntax::layouts::nearest(&name, known.iter().copied());
+        let error = error(&f.path, span, UNKNOWN_FIELD, format!("{what} has no field '{name}'{hint}"));
+        let path = block.map(str::to_owned).into_iter().chain([name]).collect();
+        Some(UnknownField { path, near, error })
+    });
+    unknown.collect()
+}
+
 impl Manifest {
     /// What the block for this purpose says.
     pub fn settings(&self, purpose: Purpose) -> &Settings {
@@ -254,9 +315,15 @@ pub fn parse_manifest(input: Module<'_>) -> Result<Manifest, ManifestError> {
         return Err(error(input.path, n.span, "R003", "Duplicate project block"));
     }
     let props = fields(&f, *block.children.last().unwrap())?;
-    if let Some((key, &id)) = props.iter().find(|(key, _)| !FIELDS.contains(&key.as_str())) {
-        let hint = hidl_syntax::layouts::hint(key, FIELDS.iter().copied());
-        return Err(error(input.path, nodes[id].span, "C005", format!("A project has no field '{key}'{hint}")));
+    let mut unknown = unknown_in(&f, *block.children.last().unwrap(), None, &FIELDS);
+    if unknown.len() > 1 {
+        // All of them are told at once, or somebody takes one out and hears of the next.
+        let names: Vec<_> = unknown.iter().map(|one| format!("'{}'", one.path[0])).collect();
+        let (last, rest) = names.split_last().unwrap();
+        unknown[0].error.message = format!("A project has no fields {} and {last}", rest.join(", "));
+    }
+    if let Some(first) = unknown.into_iter().next() {
+        return Err(first.error);
     }
     let get = |key: &str| {
         props.get(key).copied().ok_or_else(|| {

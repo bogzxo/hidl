@@ -11,7 +11,7 @@ mod settings;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
-pub use manifest::{LintLevel, Manifest, ManifestError, parse_manifest};
+pub use manifest::{LintLevel, Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, unknown_fields};
 pub use settings::{Block, Code, Purpose, Settings, blocks};
 pub(crate) use visibility::access;
 pub use visibility::{Member, Visibility};

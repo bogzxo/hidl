@@ -81,8 +81,8 @@ impl Settings {
 }
 
 /// The fields of each block, for messages. The editor has its own list with what they do.
-const RUN: [&str; 5] = ["code", "history", "history_memory", "states", "options"];
-const BUILD: [&str; 7] = ["code", "history", "history_memory", "states", "debug", "deny_warnings", "options"];
+pub(super) const RUN: [&str; 5] = ["code", "history", "history_memory", "states", "options"];
+pub(super) const BUILD: [&str; 7] = ["code", "history", "history_memory", "states", "debug", "deny_warnings", "options"];
 
 /// Reads both blocks. `props` are the fields of the project.
 pub(super) fn read(f: &File<'_>, props: &BTreeMap<String, NodeId>) -> Result<[Settings; 2], ManifestError> {
@@ -139,14 +139,26 @@ impl Block {
         };
         let Some(&id) = props.get(name) else { return block };
         let fields = of_object(f, id, || format!("`{name}` has fields in braces, such as `{example}`"));
-        let fields = fields.map_err(|wrong| block.wrong.push((String::new(), wrong))).unwrap_or_default();
+        let fields = match fields {
+            Ok(fields) => fields,
+            Err(wrong) => {
+                block.wrong.push((String::new(), wrong));
+                return block;
+            }
+        };
+        let own = if purpose == Purpose::Run { &RUN[..] } else { &BUILD[..] };
+        let unknown = manifest::unknown_in(f, *f.ast.nodes[id].children.last().unwrap(), Some(name), own);
         for (field, value) in fields {
             if field == "options" {
                 block.options(f, value, props);
                 continue;
             }
             block.written.insert(field.clone(), f.ast.nodes[value].span);
-            if let Err(message) = block.settings.set(name, &field, text(f, value)) {
+            // What `build` has and `run` doesn't is known, and `set` says more about it.
+            let unknown = unknown.iter().find(|one| one.path[1] == field && !BUILD.contains(&field.as_str()));
+            if let Some(unknown) = unknown {
+                block.wrong.push((field, unknown.error.clone()));
+            } else if let Err(message) = block.settings.set(name, &field, text(f, value)) {
                 block.wrong.push((field, wrong(f, value, message)));
             }
         }
@@ -228,11 +240,8 @@ impl Settings {
             ("run", "deny_warnings") => {
                 return Err("`deny_warnings` belongs in `build`. Warnings keep nobody from running it".into());
             }
-            _ => {
-                let own = if block == "run" { &RUN[..] } else { &BUILD[..] };
-                let hint = hidl_syntax::layouts::hint(field, own.iter().copied());
-                return Err(format!("`{block}` has no field '{field}'{hint}"));
-            }
+            // Those that aren't known are told by whoever goes through them.
+            _ => {}
         }
         Ok(())
     }

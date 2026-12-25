@@ -285,7 +285,8 @@ pub fn without_entry(source: &str, name: &str, path: &[&str]) -> Result<String, 
 
 /// [`without_entry`] for `project.hor`. A block that is empty after that goes too, if no comment stands in it.
 pub fn without_project_entry(source: &str, path: &[&str]) -> Result<String, Vec<Diagnostic>> {
-    let form = Form::Project(path.first().copied().unwrap_or_default());
+    // One that goes as a whole doesn't have to be data.
+    let form = Form::Project(if path.len() > 1 { path[0] } else { "" });
     let (mut text, mut path) = (entry_gone(source, form, path)?, path);
     if text == source {
         return Ok(text);

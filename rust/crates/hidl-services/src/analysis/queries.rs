@@ -248,6 +248,10 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
                         .unwrap_or_default();
                     config.typing.insert(dir.clone(), mode);
                 }
+                Err(e) if e.code == packages::UNKNOWN_FIELD => {
+                    let unknown = packages::unknown_fields(module).into_iter();
+                    config.errors.extend(unknown.map(|one| unknown_field(db, files, module.source, one)));
+                }
                 Err(e) => config.errors.push(manifest_error(db, files, e)),
             }
         } else {
@@ -270,6 +274,33 @@ fn project(db: &dyn Db, workspace: Workspace) -> Project {
         }
     }
     config
+}
+
+/// The mistake with what puts it right, another name or none at all.
+fn unknown_field(db: &dyn Db, files: &BTreeMap<String, Source>, source: &str, one: packages::UnknownField) -> Diagnostic {
+    let file = files[&one.error.path];
+    let mut found = manifest_error(db, files, one.error);
+    if let Some(near) = one.near {
+        found.fixes.push(DiagnosticFix {
+            title: format!("Change to `{near}`"),
+            edits: vec![(found.location.clone(), near.into())],
+            applicability: Applicability::MachineApplicable,
+        });
+    }
+    let path: Vec<_> = one.path.iter().map(String::as_str).collect();
+    if let Ok(without) = hidl_syntax::data::without_project_entry(source, &path) {
+        // Only what is in the middle of the two texts is another.
+        let same = |a: &mut dyn Iterator<Item = (char, char)>| a.take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum::<usize>();
+        let start = same(&mut source.chars().zip(without.chars()));
+        let end = same(&mut source[start..].chars().rev().zip(without[start..].chars().rev()));
+        let span = Span { start, end: source.len() - end };
+        found.fixes.push(DiagnosticFix {
+            title: "Remove this field".into(),
+            edits: vec![(location(db, file, span), without[start..without.len() - end].into())],
+            applicability: Applicability::MaybeIncorrect,
+        });
+    }
+    found
 }
 
 fn manifest_error(
