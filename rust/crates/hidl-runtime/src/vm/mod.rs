@@ -7,7 +7,7 @@ mod known_tasks;
 mod counters;
 #[cfg(feature = "debugger")]
 pub mod debug;
-pub use counters::{LineCount, block_offsets};
+pub use counters::{HeldCounts, LineCount, block_offsets};
 #[cfg(feature = "bindings")]
 pub mod checkpoint;
 #[cfg(feature = "bindings")]

@@ -254,7 +254,31 @@ pub struct LineCount {
     pub allocations: u64,
 }
 
+/// The counts of a machine that doesn't count for a while.
+pub struct HeldCounts(Option<Box<Counters>>);
+
 impl Vm {
+    /// Stop counting for now, for what is run once more and has been counted
+    /// already. [`Self::go_on_counting`] takes the counts back.
+    pub fn hold_counters(&mut self) -> HeldCounts {
+        let held = HeldCounts(self.counters.take());
+        if held.0.is_some() {
+            self.choose_native();
+        }
+        held
+    }
+    /// Go on from `held`, or stop counting if nothing was counted then. Counts
+    /// of a program that is no longer the one that runs begin anew.
+    pub fn go_on_counting(&mut self, held: HeldCounts) {
+        let counted = held.0.is_some();
+        if counted || self.counters.is_some() {
+            self.counters = held.0;
+            self.choose_native();
+        }
+        if counted {
+            self.enable_counters();
+        }
+    }
     /// Start counting executions and allocations per instruction for the
     /// current program. Counting again resets nothing; see [`Self::reset_counters`].
     pub fn enable_counters(&mut self) {

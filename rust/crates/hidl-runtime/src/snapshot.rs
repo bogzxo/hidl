@@ -71,6 +71,10 @@ impl Snapshot {
             + self.state.names.len() * size_of::<Text>()
             + size_of::<State>()
     }
+    /// What the heap counts for all that is alive in it, see [`Heap::used_bytes`].
+    pub fn used(&self) -> usize {
+        self.state.used
+    }
     /// Slab rows ever allocated (live and free), for timeline summaries.
     pub fn rows(&self) -> usize {
         let s = &self.state.slabs;
