@@ -66,7 +66,11 @@ impl Body<'_, '_, '_> {
                 }
             }
         } else {
-            let value = self.expr(rhs, Some(Type::Dynamic))?;
+            let mut value = self.expr(rhs, wanted.or(Some(Type::Dynamic)))?;
+            if let Some(wanted) = wanted {
+                value = self.coerce(value, wanted, tuple.span)?;
+            }
+            let value = self.coerce(value, Type::Dynamic, tuple.span)?;
             for &slot in &slots {
                 let b = self.cx.res.binding(slot);
                 values.push(self.emit(

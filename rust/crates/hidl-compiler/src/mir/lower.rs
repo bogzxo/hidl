@@ -1584,6 +1584,7 @@ impl Body<'_, '_, '_> {
         // What it declares has at least a type if one is written there.
         let node = &self.file.ast.nodes[id];
         if matches!(node.kind, N::Let | N::Var | N::Const)
+            && node.name.is_some()
             && let Some(&slot) = self.cx.slots.get(&(self.index, id))
         {
             let (shapes, items) = (self.cx.shapes, &self.cx.items);
