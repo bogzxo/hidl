@@ -240,6 +240,81 @@ fn world_rename_updates_all_three_files_and_rejects_collisions() {
     );
 }
 
+/// A tag of the project is one name, wherever it stands. A variable of a script by the same name is another.
+#[test]
+fn a_tag_is_renamed_in_the_project_in_documents_and_in_scripts() {
+    const PROJECT: &str = "project {
+    name: \"Arena\",
+    namespace: Arena,
+    version: 0.1.0,
+    layers: [game],
+    tags: [player, night],
+}
+";
+    const LIT: &str = "scene 2d
+entity Hero: prefabs.player { tags: [player, night] }
+entity Lamp { tags: [night] }";
+    const DARK: &str = "behaviour Dark {
+    on ready {
+        let all = world.query(night);
+        let lit = night in me.tags;
+    }
+    func twice(night: int): int { return night + night; }
+}";
+    let mut app = project();
+    for (path, text) in [("project.hor", PROJECT), (SCENE, LIT), ("scripts/Dark.hor", DARK)] {
+        app.set_file(path, text).unwrap();
+    }
+    for (path, fragment, offset) in [
+        ("project.hor", "player, night", 9),
+        (SCENE, "player, night", 9),
+        ("scripts/Dark.hor", "query(night", 7),
+        ("scripts/Dark.hor", "= night in", 3),
+    ] {
+        let position = pos(&app, path, fragment, offset);
+        assert_eq!(app.prepare_rename(path, position).unwrap().unwrap().1, "night", "{path}");
+        let edit = app.rename(path, position, "dark").unwrap().unwrap();
+        let counts: Vec<_> = edit.changes.iter().map(|(path, edits)| (path.as_str(), edits.len())).collect();
+        assert_eq!(counts, [("project.hor", 1), (SCENE, 2), ("scripts/Dark.hor", 2)], "{path} {fragment}");
+        assert!(app.rename(path, position, "player").unwrap().is_none(), "that tag is there already");
+    }
+    let own = pos(&app, "scripts/Dark.hor", "return night", 8);
+    let edit = app.rename("scripts/Dark.hor", own, "dark").unwrap().unwrap();
+    assert_eq!(edit.changes.len(), 1);
+    assert_eq!(edit.changes["scripts/Dark.hor"].len(), 3, "the parameter and its two uses");
+}
+
+/// `tags` is a list of names of the project, and what isn't one is said where it stands.
+#[test]
+fn what_is_wrong_with_tags_is_said() {
+    const PROJECT: &str = "project {
+    name: \"Arena\",
+    namespace: Arena,
+    version: 0.1.0,
+    layers: [game],
+    tags: [player, night],
+}
+";
+    for (line, says) in [
+        ("tags: [player, night]", None),
+        ("tags: []", None),
+        ("tags: [player, nigth]", Some("night")),
+        ("tags: player", Some("[")),
+        ("tags: [\"player\"]", Some("player")),
+        ("tag: player", Some("tags")),
+    ] {
+        let mut app = project();
+        app.set_file("project.hor", PROJECT).unwrap();
+        app.set_file(SCENE, &format!("scene 2d\nentity Lamp {{ {line} }}")).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        let messages: Vec<_> = found.iter().map(|found| found.message.as_str()).collect();
+        match says {
+            None => assert!(messages.is_empty(), "{line}: {messages:?}"),
+            Some(says) => assert!(messages.len() == 1 && messages[0].contains(says), "{line}: {messages:?}"),
+        }
+    }
+}
+
 #[test]
 fn cached_completion_p95_is_under_fifty_milliseconds() {
     let mut app = project();

@@ -221,7 +221,7 @@ fn the_fields_of_an_entity_have_the_names_of_the_project() {
     );
     assert_eq!(
         scene("scene 2d\nentity Hero {\n  tags: [|]\n}"),
-        ["enemy", "player", "untagged"]
+        ["enemy", "player"]
     );
     assert_eq!(
         scene("scene 2d\nentity Hero {\n  enabled: |\n}"),
