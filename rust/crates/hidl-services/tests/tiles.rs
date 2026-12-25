@@ -91,6 +91,9 @@ fn layers_that_lie_far_apart_are_too_much_together() {
     }
     let far = map("\"\", \"..\"").replace("(4095, 4095)", "(900000, 900000)");
     assert_eq!(wrong(&far), []);
+    // What is empty in front of a tile counts as little as what is empty behind it.
+    let wide = format!("\"{}#\"", ".".repeat(900_000));
+    assert_eq!(wrong(&map(&wide).replace("(4095, 4095)", "(-900000, 4095)")), []);
 }
 
 /// The list where `|` stands in the map.

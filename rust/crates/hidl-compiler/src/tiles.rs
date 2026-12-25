@@ -120,7 +120,8 @@ fn pair(item: &Item) -> Option<[f64; 2]> {
     }
 }
 
-/// How many cells the rectangle around everything that is painted has. What is empty at the end of a row doesn't count.
+/// How many cells the rectangle around everything that is painted has. A row counts from its first
+/// tile to its last.
 fn cells(layers: &Item) -> f64 {
     let (mut from, mut to) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     let Value::Block(layers) = &layers.value else { return 0.0 };
@@ -130,9 +131,10 @@ fn cells(layers: &Item) -> f64 {
         let [x, y] = get(fields, "at").and_then(pair).unwrap_or_default();
         for (below, row) in rows.iter().enumerate() {
             let Value::Text(text) = &row.value else { continue };
-            let width = text.trim_end_matches(|sign: char| sign == EMPTY || sign.is_whitespace()).chars().count();
+            let tiles = text.trim_start_matches(EMPTY);
+            let (x, y) = (x + (text.len() - tiles.len()) as f64, y - below as f64);
+            let width = tiles.trim_end_matches(|sign: char| sign == EMPTY || sign.is_whitespace()).chars().count();
             if width > 0 {
-                let y = y - below as f64;
                 from = [from[0].min(x), from[1].min(y)];
                 to = [to[0].max(x + width as f64), to[1].max(y + 1.0)];
             }
@@ -202,7 +204,7 @@ impl Check<'_> {
                 self.layer(layer);
             }
             if cells(layers) > MOST_CELLS {
-                let message = "The tiles of this map lie too far apart, it has more than 16777216 cells. All layers count together, from the first cell to the last.";
+                let message = "The tiles of this map lie too far apart, it has more than 16777216 cells. All layers count together, from the first tile to the last.";
                 self.wrong(name, "T010", message);
             }
         }
