@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const PATH: &str = "game.hor";
 const GAME: &str = r#"var log: int = 0;
-class Unit(at: int) {
+class Unit(at: int) { public:
     var x: int = at;
     var turns: int = 0;
     func move(by: int): int {

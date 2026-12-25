@@ -136,15 +136,14 @@ fn this_has_the_fields_before_it_in_a_default() {
 
 #[test]
 fn values_have_the_members_of_their_type() {
-    let hero = ["age", "cheer", "friends", "health", "hurt", "name", "place"];
     for (typed, expected) in [
         ("this.place.|", &LANES[..]),
         ("this.friends.|", &LIST),
-        ("this.friends[0].|", &hero),
-        ("this.friends.pop().|", &hero),
-        ("for (friend in this.friends) { friend.| }", &hero),
-        ("this.friends.filter(it.|);", &hero),
-        ("let other = Hero(); other.|", &hero),
+        ("this.friends[0].|", &HAS),
+        ("this.friends.pop().|", &HAS),
+        ("for (friend in this.friends) { friend.| }", &HAS),
+        ("this.friends.filter(it.|);", &HAS),
+        ("let other = Hero(); other.|", &HAS),
         ("let v = vec2(1, 2); v.|", &LANES[..2]),
         ("(this.place * 2.0).|", &LANES),
         ("this.name.|", &TEXT),
@@ -166,12 +165,14 @@ fn values_have_the_members_of_their_type() {
     ] {
         assert_eq!(labels(HERO, typed), expected, "{typed}");
     }
-    let parameter = "class Hero { var health: int = 1; }\nfunc heal(who: Hero) { who.| }§";
+    let parameter = "class Hero { var health: int = 1; public: var armor: int = 2; }\nfunc heal(who: Hero) { who.| }§";
     assert_eq!(
         labels(parameter, ""),
-        ["health"],
-        "a class that hides nothing shows all of it"
+        ["armor"],
+        "what stands above `public:` is for the class itself"
     );
+    let own = "class Hero(name: text) { var health: int = 1; func hits(who: Hero): bool => who.| }§";
+    assert_eq!(labels(own, ""), ["health", "hits"], "also of another object of it");
 }
 
 #[test]
@@ -717,12 +718,14 @@ fn the_fields_of_a_struct_are_renamed_where_its_functions_use_them() {
 }
 
 const SHAPES: &str = "open class Shape {
+public:
     var side: float = 1.0;
     /// How much room there is.
     open area: float => side * side;
     title: text => { return \"a\"; };
 }
 class Round: Shape {
+public:
     override area: float => base.area * 3.0;
 }
 struct Size {
@@ -811,7 +814,7 @@ public:
 private:
     static var made: int = 0;
 }
-class Boss: Hero { static let size: int = 2; }
+class Boss: Hero { public: static let size: int = 2; }
 func at(hero: Hero) { § }
 let all = Hero.most;
 ";

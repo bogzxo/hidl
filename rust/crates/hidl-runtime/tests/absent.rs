@@ -4,7 +4,7 @@ use hidl_compiler::{Module, Profile, compile_report, types::TypingMode};
 use hidl_runtime::{Value, Vm};
 
 const SOURCE: &str = r#"
-class Foe(h: int) {
+class Foe(h: int) { public:
     var hp: int = h;
     var speed: f32 = 1.5;
     var slow: f32? = null;

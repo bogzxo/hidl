@@ -38,7 +38,7 @@ func number(which: int, y: f64, x: f32): f64 {
 func facing(q: quat, most: angle): quat => quat.rotate_toward(q, quat.axis_angle(vec3(0, 1, 0), most * 3), most);
 
 union Way { none, turned(by: angle), both(from: angle, x: f32, to: angle) }
-class Turner(speed: angle) {
+class Turner(speed: angle) { public:
   var at: angle = 10deg;
   var way: Way = Way.none;
   func step(dt: f32): angle {

@@ -2,7 +2,7 @@
 use super::*;
 
 const HEROES: &str = r#"
-open class Hero(name: text) {
+open class Hero(name: text) { public:
     static let most: int = 3;
     static var made: int = 0;
     static let speeds: list<float> = [1.5, 2.5];

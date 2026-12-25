@@ -1,4 +1,4 @@
-class Unit {
+class Unit { public:
   var hp: int = 10;
   var name: text = "u";
   var x: float = 0.5;

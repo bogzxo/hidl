@@ -893,7 +893,7 @@ impl Walk<'_, '_> {
             if scope.contains_key(name) {
                 continue;
             }
-            if self.package.is_some() && member.visibility == packages::Visibility::Private {
+            if member.visibility == packages::Visibility::Private {
                 let class = bases::name(files, member.of);
                 let message = format!("'{name}' is private in {class}. Write `public:` or `internal:` above it.");
                 self.unseen.insert(name.to_owned(), ("R002", site, message));

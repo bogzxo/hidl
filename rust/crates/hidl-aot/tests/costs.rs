@@ -38,7 +38,7 @@ unsafe impl GlobalAlloc for Counting {
 static COUNTING: Counting = Counting;
 
 const SOURCE: &str = r#"
-    class Guard(id: int) {
+    class Guard(id: int) { public:
         var at: vec2 = vec2(id as f32, 0.0);
         var seen: int = 0;
         func step(): bool {
@@ -53,7 +53,7 @@ const SOURCE: &str = r#"
         guard.seen
     }
     union Effect { none, burn(turns: int, damage: int), stun(turns: int) }
-    class Fighter(id: int) { var effect: Effect = Effect.none; var hurt: int = id; }
+    class Fighter(id: int) { public: var effect: Effect = Effect.none; var hurt: int = id; }
     var kept: list<Fighter> = [Fighter(1)];
     func burn(times: int): int {
         let fighter = kept[0];

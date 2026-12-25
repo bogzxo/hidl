@@ -606,11 +606,11 @@ fn a_request_interrupts_an_endless_loop() {
 /// The line of a class that another one builds on stops for an object of either, and so do its functions.
 #[test]
 fn a_breakpoint_in_a_class_counts_for_the_ones_above_it() {
-    const SOURCE: &str = "open class Animal(name: text) {
+    const SOURCE: &str = "open class Animal(name: text) { public:
   var legs = name.length + 1;
   open func walk(): int => legs;
 }
-class Dog(name: text): Animal(name) {
+class Dog(name: text): Animal(name) { public:
   var bones = legs + 1;
   override func walk(): int => base.walk() + bones;
 }
@@ -656,7 +656,7 @@ struct Item {
   line: text => $\"{name} {price}\";
   func twice(): int => price * 2;
 }
-open class Shape(side: int) {
+open class Shape(side: int) { public:
   var width = side;
   open area: int => { reads += 1; return width * width; };
   third: int => [1, 2][width];

@@ -37,7 +37,7 @@ fn run(vm: &mut Vm, name: &str) -> Result<Value, Trap> {
 fn class_instances_bind_defaults_and_dispatch_events() {
     let mut vm = load(
         r#"
-        class Fighter(start: int = 100) {
+        class Fighter(start: int = 100) { public:
             var hp: int = start;
             event hit(value: int);
             func land(n: int): int {

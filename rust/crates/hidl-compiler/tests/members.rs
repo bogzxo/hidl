@@ -4,15 +4,16 @@ use hidl_compiler::{Diagnostic, Module, Profile, compile_report, types::TypingMo
 
 const DECLARATIONS: &str = r#"
 class Door(width: f32) {
+public:
     var angle: f32 = 0.0;
     event opened(by: int);
     func open(): f32 { angle = 90.0; angle }
 }
 extend Door { func close(): f32 => 0.0; }
 abstract class Machine { }
-class Lift : Machine { var floor: int = 0; }
-open class Vehicle { var speed: f32 = 0.0; func stop() { } }
-class Van : Vehicle { var load: f32 = 0.0; }
+class Lift : Machine { public: var floor: int = 0; }
+open class Vehicle { public: var speed: f32 = 0.0; func stop() { } }
+class Van : Vehicle { public: var load: f32 = 0.0; }
 behaviour Walker(speed: f32 = 1.0) { var steps: int = 0; event stepped(by: int); func walk() { this.steps += 1; } on fixed_tick(dt) { this.walk(); } }
 enum Gear { idle, drive(speed: f32) }
 struct Hit { at: vec3, force: f32 = 1.0 }

@@ -457,7 +457,9 @@ fn fields_of(
         }
         return Some(members);
     }
-    let mut public = f.ast.nodes[b.node].kind != N::Class;
+    let class = &f.ast.nodes[b.node];
+    let is_behaviour = class.operator.and_then(|word| word.text(f.source)) == Some("behaviour");
+    let mut public = class.kind != N::Class || is_behaviour;
     for &c in &f.ast.nodes[b.node].children {
         let n = &f.ast.nodes[c];
         if n.kind == N::Access {

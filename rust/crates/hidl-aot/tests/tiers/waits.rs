@@ -9,7 +9,7 @@ use std::time::Duration;
 
 const WAITS: &str = r#"
 var log: int = 0;
-class Foe(at: f32) {
+class Foe(at: f32) { public:
     var x: f32 = at;
     var angry: bool = false;
     var turns: int = 0;

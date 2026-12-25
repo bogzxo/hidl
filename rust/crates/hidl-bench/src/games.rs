@@ -56,7 +56,7 @@ pub(super) fn next(seed: i64) -> i64 {
 /// removes the old ones.
 pub fn bench_particles(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        class Particle(x: f32, y: f32, ticks: int) {
+        class Particle(x: f32, y: f32, ticks: int) { public:
             var at: vec2 = vec2(0.0, 0.0);
             var velocity: vec2 = vec2(x, y);
             var life: int = ticks;
@@ -225,7 +225,7 @@ pub fn bench_bodies(cfg: &BenchConfig) -> PairedComparison {
 /// several classes in one list, walked by number, and a plain list of numbers.
 pub fn bench_party(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        open class Unit(health: int) {
+        open class Unit(health: int) { public:
             var hp: int = health;
             var hits: int = 0;
         }
@@ -393,7 +393,7 @@ pub fn bench_paths(cfg: &BenchConfig) -> PairedComparison {
 pub fn bench_enemies(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
         enum Mood { Idle, Chase, Attack, Flee }
-        class Enemy(place: vec2, pace: f32) {
+        class Enemy(place: vec2, pace: f32) { public:
             var at: vec2 = place;
             var speed: f32 = pace;
             var mood: Mood = Mood.Idle;
@@ -543,7 +543,7 @@ pub fn bench_enemies(cfg: &BenchConfig) -> PairedComparison {
 /// Suite (e): `game_tiles`, 64 bodies that run and jump over a map of tiles.
 pub fn bench_tiles(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
-        class Level(columns: int, cells: list<int>) {
+        class Level(columns: int, cells: list<int>) { public:
             func solid(x: f32, y: f32): bool {
                 let cx = x as int / 16;
                 let cy = y as int / 16;
@@ -553,7 +553,7 @@ pub fn bench_tiles(cfg: &BenchConfig) -> PairedComparison {
             func hits(x: f32, y: f32): bool =>
                 solid(x - 6.0, y - 7.0) || solid(x + 6.0, y - 7.0) || solid(x - 6.0, y + 7.0) || solid(x + 6.0, y + 7.0);
         }
-        class Runner(start: f32, pace: f32) {
+        class Runner(start: f32, pace: f32) { public:
             var x: f32 = start;
             var y: f32 = 40.0;
             var vx: f32 = pace;
@@ -676,7 +676,7 @@ pub fn bench_battle(cfg: &BenchConfig) -> PairedComparison {
     const SRC: &str = r#"
         struct Stats { attack: int, armor: int, luck: int }
         union Effect { none, burn(turns: int, damage: int), stun(turns: int) }
-        class Fighter(strength: Stats) {
+        class Fighter(strength: Stats) { public:
             var stats: Stats = strength;
             var health: int = 200;
             var effect: Effect = Effect.none;
@@ -836,7 +836,7 @@ pub fn bench_battle(cfg: &BenchConfig) -> PairedComparison {
 /// Guards that walk between the corners of a square and look around on the way.
 /// `watch` waits when a guard gets to a corner, `patrol` after every step.
 const GUARDS: &str = r#"
-    class Guard(id: int) {
+    class Guard(id: int) { public:
         var at: vec2 = vec2((id % 40) as f32, (id / 40) as f32);
         var goal: int = id % 4;
         var seen: int = 0;

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 const HOOKS: &str = r#"
 var log: int = 0;
-class Body() { var x: f32 = 0.0; var hits: int = 0; func push(by: f32): f32 { this.x += by; this.x } }
-class Shot(at: f32) { var x: f32 = at; var next: Shot = null; }
+class Body() { public: var x: f32 = 0.0; var hits: int = 0; func push(by: f32): f32 { this.x += by; this.x } }
+class Shot(at: f32) { public: var x: f32 = at; var next: Shot = null; }
 func make_body() => Body();
 
 behaviour Mover(speed: f32 = 120.0, turn: vec2 = vec2(1.0, 0.5), loud: bool = false) {

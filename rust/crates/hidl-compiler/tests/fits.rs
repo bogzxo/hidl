@@ -1173,3 +1173,38 @@ fn what_the_library_gives_has_a_type() {
     let misspelled = errors("func f(r: HttpRespons) { }");
     assert!(misspelled[0].1.contains("HttpRespons"), "{misspelled:?}");
 }
+
+/// A class keeps what stands above `public:` for itself, also in a script without a namespace and in a list.
+#[test]
+fn what_is_private_stays_in_its_class() {
+    let classes = "class Purse { var coins: int = 3; func secret(): int => coins; static let most = 9; \
+         public: var seen: int = 1; static func make(): Purse => Purse(); static func full(): int => Purse.most; \
+         func both(other: Purse): int { let all = [this, other]; return all[0].coins + all.map(p => p.secret()).length; } }\n\
+         open class Below { var own: int = 1; public: func get(): int => own; }\n";
+    let refused = |body: &str| {
+        let source = format!("{classes}{body}");
+        errors(&source).into_iter().map(|(at, message)| format!("{at} {message}")).collect::<Vec<_>>()
+    };
+    let says = |name: &str, class: &str| {
+        format!("{name} R002 '{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+    };
+    for (body, name) in [
+        ("func f() { let p = Purse(); p.coins = 99; }", "coins"),
+        ("func f(p: Purse) { println(p.secret()); }", "secret"),
+        ("func f() { println(Purse.make().coins); }", "coins"),
+        ("func f(all: list<Purse>) { println(all[0].coins); }", "coins"),
+        ("func f(all: list<Purse>) { for one in all { println(one.secret()); } }", "secret"),
+        ("func f() { println(Purse.most); }", "most"),
+    ] {
+        assert_eq!(refused(body), [says(name, "Purse")], "{body}");
+    }
+    assert_eq!(refused("class Above: Below { public: func more(): int => this.own; }"), [says("own", "Below")]);
+    let above = refused("class Above: Below { public: func more(): int => own; }");
+    assert!(above.len() == 1 && above[0].contains("'own' is private in Below"), "{above:?}");
+    for body in [
+        "func f(p: Purse) { p.seen = 2; println(p.both(Purse.make()) + Purse.full()); }",
+        "behaviour Mover { var speed: int = 3; } func f(m: Mover) { println(m.speed); }",
+    ] {
+        assert!(refused(body).is_empty(), "{body} {:?}", refused(body));
+    }
+}

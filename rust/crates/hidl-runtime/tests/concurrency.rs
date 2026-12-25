@@ -946,7 +946,7 @@ fn every_task_finds_what_the_file_sets() {
         r#"
         let step: f32 = 0.25;
         let sizes: list<int> = [4, 5, 6];
-        class Crate(n: int) { var own: int = n; func wide(): int { this.own + sizes[0] } }
+        class Crate(n: int) { public: var own: int = n; func wide(): int { this.own + sizes[0] } }
         func wide(n: int): int { let b = Crate(n); b.wide() }
         thread func size(n: int): int { sizes[n] }
         thread func scaled(n: int): f32 { step * n as f32 }

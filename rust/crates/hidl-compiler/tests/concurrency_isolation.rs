@@ -113,7 +113,7 @@ fn rejects_var_capturing_thread_lambda() {
 fn rejects_live_class_instance_sent_to_thread_func() {
     let msgs = compile_err_messages(
         r#"
-        class Actor {
+        class Actor { public:
             var hp: int = 100;
         }
         thread func inspect(a: dynamic): int {

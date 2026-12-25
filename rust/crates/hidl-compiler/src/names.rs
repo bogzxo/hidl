@@ -165,6 +165,11 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     (message, suggestion)
 }
 
+/// What is said to somebody who isn't in `class` about something it keeps for itself.
+pub(crate) fn private(name: &str, class: &str) -> String {
+    format!("'{name}' is private in {class}, so only {class} itself can use it. What stands below `public:` is for everybody.")
+}
+
 /// The one candidate that has `name` as one of its words, as `order_in_layer` has `order`.
 pub(crate) fn longer<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut found = candidates.filter(|candidate| candidate.split('_').any(|word| word == name));

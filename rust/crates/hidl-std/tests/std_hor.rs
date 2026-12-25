@@ -7,7 +7,7 @@ const SOURCE: &str = r#"
 struct Move { name: text, damage: int, reach: float }
 enum Mode { held, once }
 union Figure { circle(radius: float), blank }
-class Fighter {
+class Fighter { public:
     var name: text = "Ryu";
     var health: int = 100;
     func hurt(n: int): int { health -= n; health }

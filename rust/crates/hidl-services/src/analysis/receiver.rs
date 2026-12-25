@@ -36,6 +36,8 @@ enum Ty {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum From {
     Inside,
+    /// In the class, of another object of it.
+    Beside,
     Outside,
     /// In a class that builds on it.
     Above,
@@ -1245,9 +1247,8 @@ impl<'a> Reader<'a> {
                 let mut there = Reader::new(self.app, file, self.steps);
                 let parts: Vec<_> = there.children(id).collect();
                 let of = there.ast.nodes[id].span;
-                let inside =
-                    file == self.file && (of.start <= byte && byte <= of.end || byte == usize::MAX);
-                let mut public = inside || parts.iter().all(|&(_, kind)| kind != N::Access);
+                let inside = file == self.file && of.start <= byte && byte <= of.end || byte == usize::MAX;
+                let mut public = inside || !there.is_closed(id);
                 for (id, kind) in parts {
                     match kind {
                         N::Access => public = inside || !there.spelled(id).starts_with("private"),
@@ -1261,12 +1262,12 @@ impl<'a> Reader<'a> {
                 }
             }
             Ty::Space(path) => self.of_space(path, None, &mut out),
-            Ty::Value(ty) => return self.of_type(ty),
+            Ty::Value(ty) => return self.of_type(ty, byte),
         }
         Some(out)
     }
 
-    fn of_type(&mut self, ty: &str) -> Option<Vec<Entry>> {
+    fn of_type(&mut self, ty: &str, byte: usize) -> Option<Vec<Entry>> {
         let name = plain(ty);
         let builtin = |table: &[Builtin]| {
             let element = item(name).unwrap_or("dynamic");
@@ -1297,11 +1298,14 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         if let Some((file, id)) = self.type_declaration(name) {
-            if queries::parse(&self.app.db, file).ast.nodes[id].kind == N::Enum {
+            let node = &queries::parse(&self.app.db, file).ast.nodes[id];
+            if node.kind == N::Enum {
                 return Some(vec![]);
             }
+            let inside = file == self.file && node.span.start <= byte && byte <= node.span.end;
+            let from = if inside || byte == usize::MAX { From::Beside } else { From::Outside };
             let mut out = Vec::new();
-            Reader::new(self.app, file, self.steps).fields(id, From::Outside, &mut out);
+            Reader::new(self.app, file, self.steps).fields(id, from, &mut out);
             return Some(out);
         }
         if let Some(made) = library::made(name) {
@@ -1327,6 +1331,11 @@ impl<'a> Reader<'a> {
         Some(out)
     }
 
+    /// Whether a declaration keeps for itself what stands there without a word like `public:` above it.
+    fn is_closed(&self, id: NodeId) -> bool {
+        self.ast.nodes[id].kind == N::Class && !matches!(self.operator(id), "behaviour" | "component")
+    }
+
     /// The members a declaration has, its bases and what `extend` adds to it. The nearest one of a name counts.
     fn fields(&mut self, id: NodeId, from: From, out: &mut Vec<Entry>) {
         let Some(left) = self.steps.checked_sub(1) else {
@@ -1334,10 +1343,8 @@ impl<'a> Reader<'a> {
         };
         self.steps = left;
         let parts: Vec<_> = self.children(id).collect();
-        // The compiler lets everything of a class be reached that says nothing about it.
-        let mut public = self.ast.nodes[id].kind != N::Class
-            || matches!(self.operator(id), "behaviour" | "component")
-            || parts.iter().all(|&(_, kind)| kind != N::Access);
+        let closed = self.is_closed(id);
+        let mut public = !closed;
         let mut bases = Vec::new();
         for (part, kind) in parts {
             match kind {
@@ -1346,7 +1353,7 @@ impl<'a> Reader<'a> {
                     public = word.starts_with("public")
                         || from == From::Above && word.starts_with("internal");
                 }
-                N::Parameter if from == From::Above => {}
+                N::Parameter if from == From::Above || from == From::Beside && closed => {}
                 N::Type => bases.push(self.spelled(part)),
                 N::Function if self.operator(part) == "on" => {}
                 N::Field
@@ -1357,7 +1364,7 @@ impl<'a> Reader<'a> {
                 | N::Function
                 | N::Event
                 | N::Parameter
-                    if public || from == From::Inside =>
+                    if public || matches!(from, From::Inside | From::Beside) =>
                 {
                     let known = self.name(part);
                     if out.iter().all(|entry| Some(entry.label.as_str()) != known) {

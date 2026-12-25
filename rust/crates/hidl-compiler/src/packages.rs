@@ -13,7 +13,7 @@ mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
 pub use manifest::{LintLevel, Manifest, ManifestError, UNKNOWN_FIELD, UnknownField, parse_manifest, typing_in, typing_of, unknown_fields};
 pub use settings::{Block, Code, Purpose, Settings, blocks};
-pub(crate) use visibility::access;
+pub(crate) use visibility::{access, of_static};
 pub use visibility::{Member, Visibility};
 
 /// Source file view accepted by `compile_report` (alias of [`crate::Module`]).

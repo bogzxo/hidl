@@ -43,7 +43,7 @@ func mixed(x: f64, y: f64, z: f64): list<f64> =>
 func loose(x: dynamic): dynamic => max(x, 2) + abs(x);
 func handed(x: f32): dynamic { let f: dynamic = sqrt; f(x) }
 
-class Level(columns: int, cells: list<int>, offset: vec2) {
+class Level(columns: int, cells: list<int>, offset: vec2) { public:
   var asked: int = 0;
   func at(x: int, y: int): int {
     asked += 1;
@@ -97,7 +97,7 @@ func replaced(x: int): int {
 enum Mood { Idle, Chase, Flee }
 union Effect { none, burn(turns: int, damage: f32), slow(by: f32), gone }
 struct Stats { attack: int, armor: f32 }
-class Unit(start: Mood) {
+class Unit(start: Mood) { public:
   var mood: Mood = start;
   var effect: Effect = Effect.none;
   var stats: Stats = Stats { attack: 3, armor: 0.5 };
@@ -161,7 +161,7 @@ func missing(n: int): int {
   sum
 }
 
-class Body {
+class Body { public:
   var speed: f32 = 1.0;
   func tick(dt: f32, by: f64): f32 { speed = speed + dt * 2.0; speed + by as f32 }
 }
@@ -210,7 +210,7 @@ func arms(n: int): list<int> {
   all
 }
 
-class Gauge {
+class Gauge { public:
   var level: f32 = 0.0;
   func take(short: f32, long: f64, whole: int): text { level += short; $"{short} {long} {whole} {level}" }
 }
@@ -248,7 +248,7 @@ func computed(n: int): text {
 func too_large(n: int): text { let gauge: dynamic = Gauge(); gauge.take(1e300, 1.0, n) }
 func fraction(n: int): text { let gauge: dynamic = Gauge(); gauge.take(1.0, 1.0, 2.0) }
 
-class Tank {
+class Tank { public:
   var fuel: f32 = 1.0;
   var range: f64 = 2.0;
   var shots: int = 3;

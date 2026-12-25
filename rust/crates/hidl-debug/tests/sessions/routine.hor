@@ -1,5 +1,5 @@
 var beats = 0;
-class Foe(start: f32) {
+class Foe(start: f32) { public:
   var x: f32 = start;
   func move(by: f32): f32 {
     this.x += by;

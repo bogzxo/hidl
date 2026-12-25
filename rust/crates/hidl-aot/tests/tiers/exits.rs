@@ -193,7 +193,7 @@ pub(super) fn deep(vm: &Vm, v: &Value, depth: usize) -> String {
 /// above and below it.
 pub(super) const LEAVES: &str = r#"
 var log: int = 0;
-class Shot(at: f32) {
+class Shot(at: f32) { public:
     var x: f32 = at;
     var hits: int = 0;
     var next: Shot = null;

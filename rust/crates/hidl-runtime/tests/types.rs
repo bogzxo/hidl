@@ -353,7 +353,7 @@ fn dynamic_numbers_cast_and_frozen_annotations_freeze() {
         &[Module {
             path: "t.hor",
             source: r#"
-            class Road(bands = 24) {
+            class Road(bands = 24) { public:
                 func depth(): f32 { (bands - 1) as f32 }
                 func text(): int { let t: dynamic = "7"; t as int }
             }
@@ -384,7 +384,7 @@ fn a_tuple_is_a_vector_where_one_is_expected() {
     for p in PROFILES {
         let mut vm = make(
             "struct A { p: vec2, q: vec3 = (1, 2, 3) }
-            class Foe(at: vec2, hp: int = 5) { var goal: vec2 = at; var h: int = hp; }
+            class Foe(at: vec2, hp: int = 5) { public: var goal: vec2 = at; var h: int = hp; }
             func half(v: vec2): vec2 { return v * 0.5; }
             func field(): f32 { let a = A { p: (3, 4) }; return a.p.x + a.p.y + a.q.z; }
             func call(): f32 { return half((2, 4)).y; }

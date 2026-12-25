@@ -321,8 +321,9 @@ now 10
 ```
 
 - `public:`, `internal:` and `private:` hold for the members below them. Without
-  one a member is private. What is behind a private name can still be read from
-  outside today, so don't build on that it can't.
+  one a member is private, and only the class itself can use it, also of another
+  object of the same class (R002). A class that builds on it can't use it either.
+  The members of a behaviour are public without a word.
 - The fields get their values from top to bottom. One can start with what a
   function of the class says. If that needs a field further down, which has no
   value yet, it is V002.

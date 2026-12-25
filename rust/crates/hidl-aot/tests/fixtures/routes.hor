@@ -1,6 +1,6 @@
 // What a script asks the objects of its host, by ways that are short when all is
 // as usual, and what is not as usual.
-class Input() {
+class Input() { public:
     var axes: map<text, f32> = { left: 0.25, right: 0.75 };
     var keys: map<text, bool> = { jump: true, crouch: false };
     var any = { left: 1.5, word: "text" };
@@ -14,13 +14,13 @@ class Input() {
     func more(action: text): f32 { this.count += 1; (this.axes[action] ?? (0.0 as f32)) + (this.count as f32) }
     func fails(action: text): f32 { this.count += 1; (1 / (this.count - this.count)) as f32 }
 }
-class Body() {
+class Body() { public:
     var velocity: vec3 = vec3(1.0, 2.0, 3.0);
     var speed: f32 = 1.0;
     var label = null;
     func fast(): f32 => this.speed;
 }
-class Me() { var body = Body(); var next = null; var number = 4; var extra = null; }
+class Me() { public: var body = Body(); var next = null; var number = 4; var extra = null; }
 
 func make_me() => Me();
 func make_input() => Input();

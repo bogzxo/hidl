@@ -160,7 +160,7 @@ fn a_place_tells_where_the_variables_are() {
 #[test]
 fn compiled_code_leaves_every_variable() {
     let steps = "
-        class Box(of: int) { var size: int = of; func grow(): int { this.size += 1; this.size } }
+        class Box(of: int) { public: var size: int = of; func grow(): int { this.size += 1; this.size } }
         func loops(n: int): int {
             var a: int = 1;
             var half: f32 = 0.5;
@@ -310,7 +310,7 @@ fn observed() -> Development {
         func leaf(n: int): int { let twice = n * 2; if (twice > 6) { return twice - 6 / (n - 4); } twice }
         func middle(n: int): int { var sum = 0; for (i in 0..n) { sum += leaf(i); } sum }
         func chain(n: int): int { let first = middle(n); let second = middle(n + 1); first + second }
-        class Item(by: int) {
+        class Item(by: int) { public:
             var total: int = by;
             func add(n: int): int { this.total += leaf(n); this.total }
             func twice(n: int): int { this.add(n) + this.add(n + 1) }

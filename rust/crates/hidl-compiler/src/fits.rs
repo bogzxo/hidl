@@ -9,6 +9,7 @@
 use crate::mir::{gives, leaves};
 use crate::narrow::Narrowing;
 use crate::nulls::{self, Sure};
+use crate::packages::{Visibility, of_static};
 use crate::room::with_room;
 use crate::shapes::spelling;
 use crate::{Access, Diagnostic, File, Resolution, STD_MODULES, Site, Slot, bases, library};
@@ -132,6 +133,8 @@ struct Fits<'r, 's> {
     /// What an `is` says about the names behind it, by the file and what the name means.
     narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
+    /// Those of `members` that their class keeps for itself, with that class.
+    private: BTreeMap<Place, Place>,
     /// What a function without a written result gives. `None` while it is worked out.
     worked_out: BTreeMap<Place, Option<Ty>>,
     answers: Answers,
@@ -268,6 +271,7 @@ impl<'r, 's> Fits<'r, 's> {
             added,
             narrowings,
             members: BTreeMap::new(),
+            private: BTreeMap::new(),
             worked_out: BTreeMap::new(),
             answers: Answers::default(),
             results: vec![],
@@ -694,6 +698,9 @@ impl<'r, 's> Fits<'r, 's> {
         loop {
             seen.push(at);
             for member in bases::members(files, at) {
+                if member.visibility == Visibility::Private {
+                    self.private.insert((at.0, member.node), at);
+                }
                 found
                     .entry(member.name)
                     .or_insert(((at.0, member.node), given.clone()));
@@ -805,6 +812,57 @@ impl<'r, 's> Fits<'r, 's> {
             message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
         }
         self.no_member(id, message, suggestion);
+    }
+
+    /// The member that `id` asks something of the type `of` for.
+    fn asked_member(&mut self, id: NodeId, of: &Ty, name: &str) -> Option<(Place, Given)> {
+        let found = self.member(of, name)?;
+        self.may_use(id, found.0);
+        Some(found)
+    }
+
+    /// Says so if `id` asks something for a member that only its own class can use.
+    fn may_use(&mut self, id: NodeId, member: Place) {
+        let Some(&class) = self.private.get(&member).filter(|_| !self.is_of_engine(member)) else { return };
+        let files: &'r [File<'s>] = &self.res.files;
+        let (ast, node) = (self.ast(), self.node(id));
+        let is_partial = |place: Place| bases::has_word(&files[place.0].ast, &files[place.0].ast.nodes[place.1], "partial");
+        // A class can stand in several files.
+        let is_class = |own: Place| {
+            own == class || bases::name(files, own) == bases::name(files, class) && is_partial(own) && is_partial(class)
+        };
+        let mut around = ast.nodes[ast.root].children.iter().filter(|&&one| {
+            let one = &ast.nodes[one];
+            one.kind == N::Class && one.span.start <= node.span.start && node.span.end <= one.span.end
+        });
+        if around.any(|&one| is_class((self.file, one))) {
+            return;
+        }
+        let span = node.name.unwrap_or(node.span);
+        let message = crate::names::private(self.text(Some(span)), bases::name(files, class));
+        let mut found = Site { file: self.file, span }.error("R002", message);
+        let declared = &files[member.0].ast.nodes[member.1];
+        found.related.push(Site { file: member.0, span: declared.name.unwrap_or(declared.span) });
+        self.found.push(found);
+    }
+
+    /// The same for `Hero.most`, which belongs to the class itself.
+    fn may_use_static(&mut self, id: NodeId, member: Place) {
+        if self.node(id).kind != N::Member || self.private.contains_key(&member) {
+            return self.may_use(id, member);
+        }
+        if !matches!(self.kind(member), N::Function | N::Let | N::Var | N::Const) {
+            return;
+        }
+        let of = self.of(member.0);
+        if of_static(of, member.1) == Some(Visibility::Private) {
+            let nodes = &of.ast.nodes;
+            let mut classes = nodes[of.ast.root].children.iter();
+            if let Some(&class) = classes.find(|&&class| of.ast.statics(class).any(|one| one == member.1)) {
+                self.private.insert(member, (member.0, class));
+                self.may_use(id, member);
+            }
+        }
     }
 
     /// What a type of the library has under the name that `id` asks it for.
@@ -1999,7 +2057,8 @@ impl<'r, 's> Fits<'r, 's> {
     }
 
     fn read_member(&mut self, id: NodeId) -> Ty {
-        if self.target(id).is_some() {
+        if let Some(member) = self.target(id) {
+            self.may_use_static(id, member);
             return self.named(id);
         }
         let node = self.node(id);
@@ -2024,7 +2083,7 @@ impl<'r, 's> Fits<'r, 's> {
             (Tuple(items), "x" | "y" | "z" | "w") => {
                 "xyzw".find(name).and_then(|at| items.get(at)).cloned().unwrap_or(Any)
             }
-            _ => match self.member(&of, name) {
+            _ => match self.asked_member(id, &of, name) {
                 Some((member, given)) => Self::with(&self.member_type(member), &given),
                 None => {
                     self.known_member(id, &of);
@@ -2098,6 +2157,9 @@ impl<'r, 's> Fits<'r, 's> {
             return self.call_member(id, want);
         }
         let place = self.target(callee);
+        if let Some(place) = place {
+            self.may_use_static(callee, place);
+        }
         if let Some(place) = place
             && let Some(callable) = self.callable(place)
         {
@@ -2436,7 +2498,7 @@ impl<'r, 's> Fits<'r, 's> {
                 self.arguments(given);
                 (**item).clone()
             }
-            _ => match self.member(&of, name) {
+            _ => match self.asked_member(callee, &of, name) {
                 Some((member, stand)) => match self.callable(member) {
                     Some(_) if self.is_of_engine(member) => {
                         self.arguments(given);

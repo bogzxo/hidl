@@ -1,11 +1,11 @@
 // Classes that compiled code makes at once, and some it leaves to the interpreter.
 enum Mood { Calm, Angry(much: int) }
-class Point(x: f32, y: f32) {
+class Point(x: f32, y: f32) { public:
     var at: vec2 = vec2(x, y);
     var far: f32 = x * x + y;
     func sum(): f32 => at.x + at.y + far;
 }
-class Named(turned: f32, first: Point) {
+class Named(turned: f32, first: Point) { public:
     var name: text = "a name";
     var next: Named = null;
     var point: Point = first;
@@ -21,14 +21,14 @@ class Whole(n: int) {
     var tenth: int = 1000 / n;
     var square: int = n * n;
 }
-class Loose(any: dynamic, word: text) {
+class Loose(any: dynamic, word: text) { public:
     var kept: dynamic = any;
     var said: text = word;
     func say(): text => said;
 }
-class Moody(mood: Mood) { var now: Mood = mood; }
-class Sleeper(at: vec2) { var place: vec2 = at; var now: Mood = Mood.Calm; var turns: int = 0; func calm(): bool => now == Mood.Calm; }
-class Bare { func one(): int => 1; }
+class Moody(mood: Mood) { public: var now: Mood = mood; }
+class Sleeper(at: vec2) { public: var place: vec2 = at; var now: Mood = Mood.Calm; var turns: int = 0; func calm(): bool => now == Mood.Calm; }
+class Bare { public: func one(): int => 1; }
 class Empty {}
 // Left to the interpreter.
 class Holder(n: int) { var items: list<int> = [n]; var twice: int = n * 2; }

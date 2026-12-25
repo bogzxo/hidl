@@ -16,7 +16,7 @@ func labels(): text { let one = label(); $"{one}|{label("a", all: [3])}|{label(o
 func deep(n: int, step: int = 1): int => if n <= 0 { 0 } else { step + deep(n - step) };
 func many(rounds: int): int { var sum = 0; for i in 0..rounds { sum = (sum + hurt(i) + deep(i % 4)) % 100003; } sum }
 
-open class Fighter(power: int) {
+open class Fighter(power: int) { public:
     var armor: int = 3;
     let strength: int = power;
     open func hit(by: int = strength, extra: int = armor + 1): int { armor += 1; by * 10 + extra }
@@ -26,12 +26,12 @@ open class Fighter(power: int) {
     func apart(): int => hit(extra: 0);
 }
 abstract class Beast { public: abstract func bite(by: int = 5, deep: int = by + size()): int; func size(): int => 2; }
-class Wolf: Beast { override func bite(by: int, deep: int): int => by * 100 + deep; }
-open class Guard: Fighter(2) {
+class Wolf: Beast { public: override func bite(by: int, deep: int): int => by * 100 + deep; }
+open class Guard: Fighter(2) { public:
     var worn: int = 40;
     override func hit(by: int, extra: int): int => base.hit(by + worn, extra);
 }
-class Boss: Guard { override func hit(by: int, extra: int): int => base.hit(by) + extra; }
+class Boss: Guard { public: override func hit(by: int, extra: int): int => base.hit(by) + extra; }
 extend Fighter { func rest(hours: int = 8, more: int = hours * this.armor): int => hours + more; }
 
 func fighter(): int { let one = Fighter(6); one.hit(1) * 10000 + one.hit(2, 3) * 100 + one.twice() }
@@ -99,7 +99,7 @@ fn values_that_a_call_leaves_out_are_worked_out_everywhere() {
 fn a_call_that_leaves_values_out_costs_no_object() {
     let source = "class Foe { public: var health: int = 0; func hurt(by: int = 3, armor: int = 1): int { health += by - armor; health % 7 } }
 open class Near { public: var size: int = 2; open func far(by: int = 3, more: int = 1): int => by + size * more; }
-class Far: Near { override func far(by: int, more: int): int => by - size * more; }
+class Far: Near { public: override func far(by: int, more: int): int => by - size * more; }
 func main(rounds: int): int {
     let foe = Foe(); let near: Near = Far(); var sum = 0;
     for i in 0..rounds { sum += foe.hurt() + foe.hurt(i) + foe.hurt(armor: 2) + near.far(more: 4) + near.far(i); }
