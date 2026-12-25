@@ -180,6 +180,7 @@ fn explicit_stack_caps_and_partial_fault_state() {
     );
     assert_eq!(vm.initialize(), Err(Trap::Fault));
     assert_eq!(vm.fault().unwrap().reason, Reason::Heap);
+    assert!(vm.fault().unwrap().reason.to_string().contains("without an `await`?"));
     assert_eq!(vm.heap().allocations(), 0);
 }
 

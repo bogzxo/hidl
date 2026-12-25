@@ -100,10 +100,6 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
         ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
-        (
-            "var l = []; while true { l.push(\"a\" + \"b\"); }",
-            "without an `await`?",
-        ),
     ] {
         folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
         folder.refuses(&["run", "hello.hor"], why);
