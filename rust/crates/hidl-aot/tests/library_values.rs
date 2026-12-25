@@ -218,7 +218,7 @@ fn a_value_whose_type_shows_late_is_held_to_the_same_rule() {
         func text_3() => late(math.exp, "a");
         func text_4() { var l: list<float> = []; put(l, "a"); }
         func text_5() => sqrt(any("a"));
-        func inside() { let given = [1, 2]; let kept: list<float> = given; }
+        func inside() { let kept: list<float> = any([1, 2]); }
         func count() => late(math.pow, 2);
     "#;
     let expected = [
