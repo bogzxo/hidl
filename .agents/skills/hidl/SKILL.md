@@ -261,7 +261,8 @@ The best is Dune.
 - `main` gets the words of the command line and gives the number the program ends with.
 - `hidl build shelf -o shelf` makes one file of it that runs without HIDL.
 - `fs`, `json`, `csv`, `toml`, `http`, `process`, `regex`, `time` and more are in the library. What it lacks can be
-  a [plugin in Rust](references/plugins.md).
+  a [plugin in Rust](references/plugins.md). A game has no `fs`, `http`, `process`, `env` and `time`, because the same
+  input has to give the same game.
 
 ## A game
 

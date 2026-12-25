@@ -41,6 +41,10 @@ ungranted function faults at the call site, and `try ... else ...` recovers.
 
 `log` is accepted in `uses` and ignored, because printing is always available.
 
+A game has none of them, whatever its `uses` says, because the same input has to give the same
+game. In a file with a behaviour the check refuses such a call with `R001`. In another file of the
+game it still faults when it runs.
+
 ### With the `hidl` command
 
 `hidl run`, `test`, `build` and `debug` grant everything, with large data limits, unless:
