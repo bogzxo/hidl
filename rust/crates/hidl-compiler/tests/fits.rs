@@ -672,3 +672,19 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
         assert_eq!(check(body), [], "{body}");
     }
 }
+
+/// Lowering has no type for a function, so nothing it does with one is checked there.
+#[test]
+fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
+    let given = "let all: list<func(): int> = []; let one: func(): int = () => 2; let deep: list<list<func(): int>> = [];";
+    for (body, place, says) in [
+        ("all.clear();", "clear", "T010 list<func(): int> has no member 'clear'. It has length, push,"),
+        ("println(all.lenght);", "lenght", "Did you mean 'length'?"),
+        ("deep[0].add(one);", "add", "Did you mean 'push'?"),
+        ("println(one.name);", "name", "T010 func(): int has no members, it can only be called."),
+        ("all[0].call();", "call", "it can only be called"),
+    ] {
+        refuses(&format!("{given} {body}"), place, says);
+    }
+    takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all);"));
+}

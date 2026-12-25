@@ -629,14 +629,24 @@ impl<'r, 's> Fits<'r, 's> {
     /// Says that nothing of the type `of` has the member that `id` asks it for, where it is sure what it has. The host
     /// and an `extend` can add to some of them.
     fn known_member(&mut self, id: NodeId, of: &Ty) {
-        let Made(place, _) = of else { return };
         let files: &'r [File<'s>] = &self.res.files;
         let node = self.node(id);
         let name = self.text(node.name);
-        if name.is_empty()
-            || self.added.contains(name)
-            || !matches!(self.kind(*place), N::Shape | N::Class | N::Interface)
-        {
+        if name.is_empty() || self.added.contains(name) {
+            return;
+        }
+        let Made(place, _) = of else {
+            // Lowering looks at all others, and has no type for a function.
+            let (message, suggestion) = match of {
+                List(_) if !crate::names::LIST.contains(&name) => {
+                    crate::names::no_member(&self.name(of), name, crate::names::LIST)
+                }
+                Func(..) => (format!("{} has no members, it can only be called.", self.name(of)), None),
+                _ => return,
+            };
+            return self.no_member(id, message, suggestion);
+        };
+        if !matches!(self.kind(*place), N::Shape | N::Class | N::Interface) {
             return;
         }
         let mut names = vec![];
@@ -673,6 +683,11 @@ impl<'r, 's> Fits<'r, 's> {
         if let (None, Some(&object)) = (&suggestion, node.children.first()) {
             message.push_str(&crate::narrow::advice(self.ast(), object).unwrap_or_default());
         }
+        self.no_member(id, message, suggestion);
+    }
+
+    fn no_member(&mut self, id: NodeId, message: String, suggestion: Option<String>) {
+        let node = self.node(id);
         let span = node.name.unwrap_or(node.span);
         let mut found = Site { file: self.file, span }.error("T010", message);
         found.suggestion = suggestion;

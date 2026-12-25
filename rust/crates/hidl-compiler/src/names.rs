@@ -214,6 +214,10 @@ pub fn habit(name: &str) -> Option<&'static str> {
     })
 }
 
+/// What a list has.
+pub(crate) const LIST: &[&str] =
+    &["length", "push", "pop", "remove", "map", "filter", "find", "any", "all", "sort_by"];
+
 /// What people ask a list, a text or a map from habit, `of` being how that is written, and how HIDL asks it.
 pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
     let sample = if module == "list" { "2" } else { "\"a\"" };
