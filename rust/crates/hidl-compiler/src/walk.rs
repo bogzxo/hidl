@@ -2,7 +2,7 @@ use super::*;
 use crate::gameplay::schema::{self, D3};
 use crate::scopes::Found;
 use hidl_syntax::NodeKind as N;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 // Reserved language and standard prelude types.
 const TYPES: &[&str] = &[
@@ -18,8 +18,7 @@ const TYPES: &[&str] = &[
 ];
 
 /// The types a script can name: those in [`TYPES`], and in a 3D project those of the 3D engine.
-fn type_name(name: &str, effects: &[&'static str]) -> Option<&'static str> {
-    let is_3d = schema::NAMES_3D.iter().any(|root| effects.contains(root));
+fn type_name(name: &str, is_3d: bool) -> Option<&'static str> {
     TYPES.iter().copied().find(|&t| t == name).or_else(|| D3.type_name(name).filter(|_| is_3d))
 }
 
@@ -166,6 +165,99 @@ const LAYOUT_BUILTINS: &[&str] = &[
 const OF_BEHAVIOURS: [&str; 9] =
     ["me", "nodes", "scene", "world", "prefabs", "layers", "tags", "actions", "input"];
 
+/// The names of the host, and those with a `.` once more by what stands behind the last one.
+pub(crate) struct Effects<'a> {
+    names: &'a [&'static str],
+    ends: HashMap<&'static str, Vec<&'static str>>,
+    is_3d: bool,
+}
+
+impl<'a> Effects<'a> {
+    pub fn new(names: &'a [&'static str]) -> Self {
+        let mut ends: HashMap<_, Vec<_>> = HashMap::new();
+        for name in names {
+            if let Some((_, end)) = name.rsplit_once('.') {
+                ends.entry(end).or_default().push(*name);
+            }
+        }
+        Self { names, ends, is_3d: schema::NAMES_3D.iter().any(|root| names.contains(root)) }
+    }
+}
+
+/// The frames of a file whose names are looked up. Those of the other files are only there with what they declare.
+/// The frames inside of the file have the numbers behind all files, as if no other file had any.
+struct Frames<'a> {
+    tops: &'a [Frame],
+    file: usize,
+    /// That of the file and then those inside of it.
+    own: Vec<Frame>,
+}
+
+impl<'a> Frames<'a> {
+    fn new(tops: &'a [Frame], file: usize) -> Self {
+        Self { tops, file, own: vec![tops[file].clone()] }
+    }
+
+    /// Adds a frame and says its number.
+    fn push(&mut self, frame: Frame) -> usize {
+        self.own.push(frame);
+        self.tops.len() + self.own.len() - 2
+    }
+}
+
+impl std::ops::Index<usize> for Frames<'_> {
+    type Output = Frame;
+
+    fn index(&self, frame: usize) -> &Frame {
+        match frame.checked_sub(self.tops.len()) {
+            Some(inside) => &self.own[inside + 1],
+            None if frame == self.file => &self.own[0],
+            None => &self.tops[frame],
+        }
+    }
+}
+
+impl std::ops::IndexMut<usize> for Frames<'_> {
+    fn index_mut(&mut self, frame: usize) -> &mut Frame {
+        match frame.checked_sub(self.tops.len()) {
+            Some(inside) => &mut self.own[inside + 1],
+            None if frame == self.file => &mut self.own[0],
+            None => unreachable!("a file changes no other"),
+        }
+    }
+}
+
+/// What the names in a file mean. The frames have the numbers of [`Frames`].
+pub(crate) struct Walked {
+    frames: Vec<Frame>,
+    references: Vec<Reference>,
+    errors: Vec<Diagnostic>,
+    deferred: Vec<Site>,
+    scope: FileScope,
+}
+
+impl Walked {
+    /// Adds it to what is known of the files before.
+    pub fn join(self, out: &mut Resolution<'_>, file: usize) {
+        let (files, all) = (out.files.len(), out.frames.len());
+        let number = |frame: usize| if frame < files { frame } else { frame - files + all };
+        let mut frames = self.frames.into_iter().map(|mut frame| {
+            frame.parent = frame.parent.map(number);
+            for capture in &mut frame.captures {
+                capture.origin.frame = number(capture.origin.frame);
+            }
+            frame
+        });
+        out.frames[file] = frames.next().expect("the frame of the file");
+        out.frames.extend(frames);
+        let references = self.references.into_iter().map(|r| Reference { frame: number(r.frame), ..r });
+        out.references.extend(references);
+        out.errors.extend(self.errors);
+        out.deferred.extend(self.deferred);
+        out.file_scopes[file] = self.scope;
+    }
+}
+
 pub(crate) fn resolve_files(
     out: &mut Resolution<'_>,
     mut scopes: Vec<graph::LinkedScope>,
@@ -180,20 +272,24 @@ pub(crate) fn resolve_files(
             }
         }
     }
+    let effects = Effects::new(effects);
     for i in out.groups.iter().flatten().copied().collect::<Vec<_>>() {
-        resolve_file(out, i, std::mem::take(&mut scopes[i]), &globals, &mut pending, effects);
+        let walked = resolve_file(out, i, std::mem::take(&mut scopes[i]), &globals, &mut pending, &effects);
+        walked.join(out, i);
+        // Those inside of a file are of no use to the next.
+        pending.split_off(&Slot { frame: out.files.len(), index: 0 });
     }
 }
 
 /// `globals` says how many slots of each file belong to its top, `pending` has the variables without a value yet.
 pub(crate) fn resolve_file(
-    out: &mut Resolution<'_>,
+    out: &Resolution<'_>,
     i: usize,
     scope: graph::LinkedScope,
     globals: &[usize],
     pending: &mut BTreeSet<Slot>,
-    effects: &[&'static str],
-) {
+    effects: &Effects<'_>,
+) -> Walked {
     let file = &out.files[i];
     let mut implicit = BTreeSet::new();
     for n in &file.ast.nodes {
@@ -255,10 +351,10 @@ pub(crate) fn resolve_file(
         current: i,
         globals,
         pending,
-        frames: &mut out.frames,
-        references: &mut out.references,
-        errors: &mut out.errors,
-        deferred: &mut out.deferred,
+        frames: Frames::new(&out.frames[..out.files.len()], i),
+        references: vec![],
+        errors: vec![],
+        deferred: vec![],
         imports: &out.imports,
         top: scope.names,
         scopes: vec![],
@@ -274,11 +370,10 @@ pub(crate) fn resolve_file(
         layout: is_layout(file),
     };
     walk.run();
-    let top = std::mem::take(&mut walk.top);
-    out.file_scopes[i] = top;
-    crate::absent::check(&out.files, i, &mut out.errors);
-    let mistakes = crate::library::mistakes(&out.files[i].ast, i, &out.references);
-    out.errors.extend(mistakes);
+    let Walk { frames, references, mut errors, deferred, top, .. } = walk;
+    crate::absent::check(&out.files, i, &mut errors);
+    errors.extend(crate::library::mistakes(&file.ast, i, &references));
+    Walked { frames: frames.own, references, errors, deferred, scope: top }
 }
 
 enum Job {
@@ -296,7 +391,7 @@ enum Job {
 }
 
 struct Walk<'a, 's> {
-    effects: &'a [&'static str],
+    effects: &'a Effects<'a>,
     files: &'a [File<'s>],
     file: &'a File<'s>,
     index: usize,
@@ -306,10 +401,10 @@ struct Walk<'a, 's> {
     builds_on: bool,
     current: usize,
     globals: &'a [usize],
-    frames: &'a mut Vec<Frame>,
-    references: &'a mut Vec<Reference>,
-    errors: &'a mut Vec<Diagnostic>,
-    deferred: &'a mut Vec<Site>,
+    frames: Frames<'a>,
+    references: Vec<Reference>,
+    errors: Vec<Diagnostic>,
+    deferred: Vec<Site>,
     imports: &'a [Import],
     /// What the file sees at its top, below all `scopes`.
     top: FileScope,
@@ -478,7 +573,7 @@ impl Walk<'_, '_> {
     fn lookup(&mut self, node: NodeId, span: Span) {
         let site = self.site(span);
         let name = span.text(self.file.source).unwrap();
-        let wants_type = self.file.ast.nodes[node].kind == N::Path && type_name(name, self.effects).is_some();
+        let wants_type = self.file.ast.nodes[node].kind == N::Path && type_name(name, self.effects.is_3d).is_some();
         let fits = |slot: &Slot| !wants_type || self.frames[slot.frame].slots[slot.index].is_type;
         let inner = self.scopes.iter().rev().find_map(|s| s.get(name).copied().filter(fits));
         let top = || self.top.find(name).filter(|found| !matches!(found, Found::One(slot) if !fits(slot)));
@@ -540,11 +635,11 @@ impl Walk<'_, '_> {
         {
             Access::Builtin(t)
         } else if self.file.ast.nodes[node].kind == N::Name
-            && let Some(t) = self.effects.iter().find(|&&t| t == name)
+            && let Some(t) = self.effects.names.iter().find(|&&t| t == name)
         {
             Access::Builtin(t)
         } else if self.file.ast.nodes[node].kind == N::Path
-            && let Some(t) = type_name(name, self.effects)
+            && let Some(t) = type_name(name, self.effects.is_3d)
         {
             Access::Builtin(t)
         } else if OF_BEHAVIOURS.contains(&name) && self.scoped_behaviour() {
@@ -616,9 +711,7 @@ impl Walk<'_, '_> {
         self.jobs.push(Job::EndScope);
     }
     fn function(&mut self, id: NodeId) {
-        self.frames
-            .push(Frame::new(self.index, id, Some(self.current)));
-        self.current = self.frames.len() - 1;
+        self.current = self.frames.push(Frame::new(self.index, id, Some(self.current)));
         self.jobs.push(Job::EndFunction(
             std::mem::take(&mut self.loops),
             std::mem::take(&mut self.arguments),
@@ -1058,11 +1151,8 @@ impl Walk<'_, '_> {
                 self.children(children);
             }
             N::Member => {
-                if let Some(name) = self
-                    .effects
-                    .iter()
-                    .find(|name| self.qualified_effect(id, name))
-                {
+                let ends = n.name.and_then(|name| self.effects.ends.get(name.text(self.file.source)?));
+                if let Some(name) = ends.and_then(|of| of.iter().find(|name| self.qualified_effect(id, name))) {
                     self.references.push(Reference {
                         site: self.site(n.span),
                         node: id,

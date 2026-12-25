@@ -173,7 +173,7 @@ pub struct Reference {
     pub access: Access,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub name: String,
     pub site: Site,
@@ -188,14 +188,14 @@ pub struct Binding {
     pub inherited: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Capture {
     pub origin: Slot,
     /// Location in the immediate parent, forwarded through intervening closures.
     pub source: Access,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub file: usize,
     pub owner: NodeId,

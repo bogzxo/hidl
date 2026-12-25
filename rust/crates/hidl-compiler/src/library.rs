@@ -139,12 +139,11 @@ impl Reached {
     }
 }
 
-/// Calls into the library that nothing in it answers.
+/// Calls into the library that nothing in it answers. `references` are those of this file.
 pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<Diagnostic> {
     // What a name or a path stands for, "" for `core` itself.
     let mut paths = BTreeMap::new();
-    // Those of the file that was read last stand at the end.
-    for reference in references.iter().rev().take_while(|r| r.site.file == file) {
+    for reference in references.iter().rev() {
         if let Access::Builtin(name) = reference.access {
             match name {
                 "core" | "std" => paths.insert(reference.node, String::new()),
@@ -155,8 +154,7 @@ pub(crate) fn mistakes(ast: &Ast, file: usize, references: &[Reference]) -> Vec<
     }
     let mut found = vec![];
     // A type is no function either.
-    let builtins = references.iter().rev().take_while(|r| r.site.file == file);
-    let types = builtins.filter_map(|r| match r.access {
+    let types = references.iter().rev().filter_map(|r| match r.access {
         Access::Builtin(name @ ("int" | "f32" | "f64" | "float" | "text" | "bool")) => Some((r.node, name)),
         _ => None,
     });
