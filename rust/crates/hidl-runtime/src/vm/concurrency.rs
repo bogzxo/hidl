@@ -253,9 +253,9 @@ impl Vm {
 
     /// Let every task end in the tick in which it ended in another run, given by its id, and not at all if that run
     /// had not seen its end. The workers do the work again, and a tick waits for one that is late. `false` beside a
-    /// tick is for a task that was stopped in it, so its result comes too late.
-    pub fn set_task_ends(&mut self, ends: Option<TaskEnds>) {
-        self.concurrency.ends = ends;
+    /// tick is for a task that was stopped in it, so its result comes too late. Gives what was set before.
+    pub fn set_task_ends(&mut self, ends: Option<TaskEnds>) -> Option<TaskEnds> {
+        std::mem::replace(&mut self.concurrency.ends, ends)
     }
 
     /// Waits for the results that another run had by now.
@@ -268,6 +268,8 @@ impl Vm {
                 matches!(record.status, TaskStatus::Running)
                     && record.descriptor.is_some()
                     && ends.get(&record.id).is_some_and(|&(end, computed)| computed && end <= tick)
+                    // One that is known already never gets to a worker.
+                    && !state.known.has_result(&record.id)
                     && !state.pending.iter().any(|done| done.task_id == record.id)
             };
             if !state.tasks.values().any(|record| is_late(record)) {

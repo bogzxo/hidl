@@ -288,6 +288,28 @@ impl Checkpoint {
             + self.logs.iter().map(String::len).sum::<usize>()
     }
 
+    /// About how much memory this checkpoint takes that `before` doesn't take already. What the rows of a page refer to
+    /// is only known for the whole heap, so each page gets its share of it.
+    pub fn own_bytes(&self, before: Option<&Self>) -> usize {
+        let mut known = std::collections::HashSet::new();
+        if let Some(before) = before {
+            before.visit_pages(&mut |page, _| {
+                known.insert(page);
+            });
+        }
+        let (mut all, mut own) = (0, 0);
+        self.visit_pages(&mut |page, bytes| {
+            all += bytes;
+            own += if known.contains(&page) { 0 } else { bytes };
+        });
+        let referred = self.heap.used() as u128 * own as u128 / all.max(1) as u128;
+        let functions = match before {
+            Some(before) if Rc::ptr_eq(&before.functions, &self.functions) => size_of_val(self.functions.as_slice()),
+            _ => 0,
+        };
+        own + referred as usize + self.private_bytes().saturating_sub(functions)
+    }
+
     fn encode(&self, full: bool) -> Vec<u8> {
         let mut out = Encoder(if full {
             b"HIDL-VM\x01".to_vec()
