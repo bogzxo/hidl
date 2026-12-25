@@ -176,8 +176,8 @@ struct Context<'r, 's> {
     present: BTreeMap<(usize, NodeId), Option<Type>>,
     /// What the `is` of each file say about names.
     narrowings: BTreeMap<usize, Vec<crate::narrow::Narrowing>>,
-    /// See [`crate::fits::named_calls`], once somebody asked.
-    named_calls: std::cell::OnceCell<BTreeMap<(usize, NodeId), (usize, NodeId)>>,
+    /// What only the types that are written down say, once somebody asked.
+    answers: std::cell::OnceCell<crate::fits::Answers>,
     /// The classes that are behaviours.
     behaviours: BTreeSet<u32>,
     enum_ids: BTreeMap<(usize, NodeId), u32>,
@@ -261,7 +261,7 @@ impl<'r, 's> Context<'r, 's> {
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
             narrowings: BTreeMap::new(),
-            named_calls: Default::default(),
+            answers: Default::default(),
             behaviours: BTreeSet::new(),
             enum_ids: BTreeMap::new(),
             computed: BTreeMap::new(),

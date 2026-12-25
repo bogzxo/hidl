@@ -272,11 +272,15 @@ impl Body<'_, '_, '_> {
         Some(Takes { class, target, parameters, gives: gives.filter(plain) })
     }
 
+    pub(super) fn answers(&self) -> &crate::fits::Answers {
+        self.cx.answers.get_or_init(|| crate::fits::answers(self.cx.res))
+    }
+
     /// The function of a class or an interface that a call with these arguments means, where only the type that is
     /// written down says which one it is.
     pub(super) fn member_called(&self, given: &[NodeId]) -> Option<(usize, NodeId)> {
         let first = (self.index, *given.first()?);
-        self.cx.named_calls.get_or_init(|| crate::fits::named_calls(self.cx.res)).get(&first).copied()
+        self.answers().named_calls.get(&first).copied()
     }
 
     /// What that function takes, if a class has it.

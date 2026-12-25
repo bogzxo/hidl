@@ -130,8 +130,9 @@ struct Fits<'r, 's> {
     /// What an `is` says about the names behind it, by the file and what the name means.
     narrowings: BTreeMap<(usize, Slot), Vec<Narrowing>>,
     members: BTreeMap<Place, Rc<Members<'r>>>,
-    /// See [`named_calls`].
-    named_calls: BTreeMap<Place, Place>,
+    /// What a function without a written result gives. `None` while it is worked out.
+    worked_out: BTreeMap<Place, Option<Ty>>,
+    answers: Answers,
     /// What the functions around give back.
     results: Vec<Ty>,
     /// Whether anybody wants to know about `null`.
@@ -156,10 +157,17 @@ pub(crate) fn check(res: &Resolution<'_>) -> Vec<Diagnostic> {
     })
 }
 
-/// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members,
-/// whose object can be of a type that lowering doesn't keep.
-pub(crate) fn named_calls(res: &Resolution<'_>) -> BTreeMap<Place, Place> {
-    with_room(res, || Fits::new(res).of_all().named_calls)
+/// What lowering asks, because it doesn't keep types such as `Row?` or that of the items in a map.
+#[derive(Default)]
+pub(crate) struct Answers {
+    /// The function that a call with `name: value` in it means, by the first argument of the call. Only those of members.
+    pub named_calls: BTreeMap<Place, Place>,
+    /// The struct in front of a `with`.
+    pub structs: BTreeMap<Place, Place>,
+}
+
+pub(crate) fn answers(res: &Resolution<'_>) -> Answers {
+    with_room(res, || Fits::new(res).of_all().answers)
 }
 
 fn children(ast: &Ast, id: NodeId, kind: N) -> impl Iterator<Item = NodeId> + '_ {
@@ -256,7 +264,8 @@ impl<'r, 's> Fits<'r, 's> {
             added,
             narrowings,
             members: BTreeMap::new(),
-            named_calls: BTreeMap::new(),
+            worked_out: BTreeMap::new(),
+            answers: Answers::default(),
             results: vec![],
             asks_null: false,
             sure: vec![],
@@ -602,7 +611,7 @@ impl<'r, 's> Fits<'r, 's> {
             N::Class => Made(place, own.iter().map(|&param| Param(param)).collect()),
             N::Function if node.is_computed(self.of(place.0).source) => return None,
             N::Function => {
-                let gives = self.written(place).unwrap_or(Any);
+                let gives = self.written(place).unwrap_or_else(|| self.works_out(place));
                 match bases::text(&self.of(place.0).ast, node.operator) {
                     "thread" => Task(gives.into()),
                     "on" => return None,
@@ -618,6 +627,30 @@ impl<'r, 's> Fits<'r, 's> {
             own,
             given: Given::new(),
         })
+    }
+
+    /// The type of the value behind the arrow of a function or a member that says none. Not of one that another class can
+    /// replace, because that one may give something else.
+    fn works_out(&mut self, place: Place) -> Ty {
+        if let Some(known) = self.worked_out.get(&place) {
+            return known.clone().unwrap_or(Any);
+        }
+        let ast = &self.of(place.0).ast;
+        let node = &ast.nodes[place.1];
+        let is_value = |&&c: &&NodeId| {
+            !matches!(ast.nodes[c].kind, N::Parameter | N::Type | N::TypeParameter | N::Annotation | N::Block)
+        };
+        let Some(&value) = node.children.last().filter(is_value) else { return Any };
+        if ["open", "abstract", "override"].iter().any(|word| bases::has_word(ast, node, word)) {
+            return Any;
+        }
+        self.worked_out.insert(place, None);
+        let ty = self.quietly(place.0, |fits| {
+            let ty = fits.expr(value, None);
+            Some(fits.kept(value, ty))
+        });
+        self.worked_out.insert(place, Some(ty.clone()));
+        ty
     }
 
     /// What a class, a struct or an interface has, with what the type parameters of the classes below stand for.
@@ -1546,6 +1579,7 @@ impl<'r, 's> Fits<'r, 's> {
                 let of = self.needs(c[0], of);
                 match &of {
                     Made(place, args) if self.kind(*place) == N::Shape => {
+                        self.answers.structs.insert((self.file, c[0]), *place);
                         let given = self.given(*place, args);
                         self.entries(c[1], *place, &given);
                     }
@@ -1975,7 +2009,7 @@ impl<'r, 's> Fits<'r, 's> {
     fn member_type(&mut self, member: Place) -> Ty {
         let f = self.of(member.0);
         match f.ast.nodes[member.1].is_computed(f.source) {
-            true => self.written(member).unwrap_or(Any),
+            true => self.written(member).unwrap_or_else(|| self.works_out(member)),
             false => self.declared(member),
         }
     }
@@ -2334,7 +2368,7 @@ impl<'r, 's> Fits<'r, 's> {
                             ..callable
                         };
                         if given.iter().any(|&argument| self.node(argument).name.is_some()) {
-                            self.named_calls.insert((self.file, given[0]), member);
+                            self.answers.named_calls.insert((self.file, given[0]), member);
                         }
                         self.count(id, &callable);
                         self.call_known(&callable, given, None)

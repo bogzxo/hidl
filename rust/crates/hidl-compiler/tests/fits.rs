@@ -192,6 +192,47 @@ fn null_has_to_be_asked_for_wherever_a_value_has_to_be_there() {
 }
 
 #[test]
+fn a_value_behind_an_arrow_has_its_type_without_a_word_for_it() {
+    let types = "struct Field { width: int = 2, area => 3, name => \"field\" }
+        class Shop { public: var items: list<int> = []; count => items.length; }
+        func half(n: int) => n / 2;
+        func found(n: int) => n > 3 ? n : null;
+        open class Shape { public: open sides => 3; }
+        class Round: Shape { public: override sides => \"none\"; } ";
+    let said = |body: &str| errors(&format!("{types} func f() {{ {body} }}"));
+    for (wrong, at, message) in [
+        ("let t: text = Field { }.area;", "Field { }.area", NOT_TEXT),
+        ("let n: int = Field { }.name;", "Field { }.name", NOT_INT),
+        ("let t: text = Shop().count;", "Shop().count", NOT_TEXT),
+        ("let t: text = half(3);", "half(3)", NOT_TEXT),
+        ("let n = found(1) + 1;", "found(1)", "T016 This may be null here."),
+    ] {
+        let found = said(wrong);
+        assert!(matches!(&found[..], [(place, text)] if place == at && text.contains(message)), "{wrong} {found:?}");
+    }
+    for fine in ["let n: float = half(3);", "let n: int = found(1) ?? 0;", "let s: Shape = Round(); let t: text = s.sides;"] {
+        assert_eq!(said(fine), [], "{fine}");
+    }
+}
+
+#[test]
+fn the_struct_in_front_of_with_is_known_where_it_may_be_missing() {
+    let types = "struct Row { n: int = 0 } func first(rows: list<Row>): Row? => rows.find(row => row.n > 0);";
+    let said = |body: &str| errors(&format!("{types} func f() {{ {body} }}"));
+    for fine in [
+        "let rows: map<text, Row> = {}; let old = rows[\"x\"] ?? Row { n: 1 }; let x: Row = old with { n: 2 };",
+        "let rows: map<text, Row> = {}; let x = (rows[\"x\"] ?? Row { n: 1 }) with { n: 2 };",
+        "let x = (first([]) ?? Row { }) with { n: 2 };",
+        "let x = [Row { }].pop() with { n: 2 };",
+    ] {
+        assert_eq!(said(fine), [], "{fine}");
+    }
+    let unknown = said("let old: dynamic = Row { }; let x = old with { n: 2 };");
+    let message = "T010 Before `with` it has to be known which struct this is. Say it with `(old as Row) with { … }`.";
+    assert_eq!(unknown, [("old".to_owned(), message.to_owned())]);
+}
+
+#[test]
 fn what_was_asked_for_can_be_used() {
     for fine in [
         "let n = find(); if (n != null) { let x: int = n + 1; }",

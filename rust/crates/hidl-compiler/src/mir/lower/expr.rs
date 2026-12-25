@@ -1678,7 +1678,8 @@ impl Body<'_, '_, '_> {
                     Type::Record(shape) => shape,
                     Type::Dynamic => {
                         let text = ast.nodes[c[0]].span.text(self.file.source).unwrap_or_default();
-                        let message = format!("Before `with` it has to be known which struct this is, as in `({text} as Item) with {{ … }}`.");
+                        let name = self.struct_with(c[1]).unwrap_or("…");
+                        let message = format!("Before `with` it has to be known which struct this is. Say it with `({text} as {name}) with {{ … }}`.");
                         return self.refuse(ast.nodes[c[0]].span, message);
                     }
                     _ => return Err("with requires a record"),
