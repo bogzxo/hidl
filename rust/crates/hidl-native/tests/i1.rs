@@ -30,14 +30,18 @@ func mix(x: f64, n: int): f64 { var acc = x; for (i in 0..n) { acc = acc * 0.5 +
 func flag(a: int, b: int): bool => a < b && b < 10;
 func divide(a: int, b: int): int => a / b;
 func fault(): int => divide(10, 0);
-func listy(n: int): int { let xs: list<int> = [n]; xs[0] }
 ";
+/// Without `loose` a list whose type is known runs compiled.
+const LISTY: &str = "loose; func listy(n: int): int { let xs: list<int> = [n]; xs[0] }";
 
 fn tiers(profile: Profile) -> (Vm, JitModule) {
+    tiers_of(COMPUTE, profile)
+}
+fn tiers_of(source: &str, profile: Profile) -> (Vm, JitModule) {
     let program = Rc::new(compile(
         &[Module {
             path: "i1.hor",
-            source: COMPUTE,
+            source,
         }],
         profile,
     ));
@@ -111,7 +115,7 @@ fn runaway_recursion_faults_instead_of_overflowing_the_stack() {
 
 #[test]
 fn functions_outside_the_native_subset_are_reported() {
-    let (mut vm, jit) = tiers(Profile::Release);
+    let (mut vm, jit) = tiers_of(LISTY, Profile::Release);
     let id = vm.program().lookup("i1.hor", "listy").unwrap();
     assert!(jit.unsupported(id).is_some());
     assert_eq!(
@@ -143,7 +147,7 @@ fn dev_session_falls_back_for_unsupported_functions() {
     let program = Rc::new(compile(
         &[Module {
             path: "gameplay.hor",
-            source: "func test(): int { let l: list<int> = [3, 4]; l[1] }",
+            source: "loose; func test(): int { let l: list<int> = [3, 4]; l[1] }",
         }],
         Profile::Dev,
     ));
