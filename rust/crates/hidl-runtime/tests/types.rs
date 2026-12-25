@@ -73,7 +73,7 @@ fn typed_boundaries_cannot_be_bypassed_in_any_profile() {
     func pass(x:dynamic): frames => x;
     func cast(x:dynamic): frames => x as frames;
     func captured(x:dynamic):frames {var n:frames=3;let f=()=>n;n=x;f()}
-    func use_pair(x:(px,frames)): frames => x[1];
+    func use_pair(x:(length,frames)): frames => x[1];
     func accept(x:motion):motion => x;
     "#;
     for p in PROFILES {
@@ -121,7 +121,7 @@ fn static_diagnostics_carry_the_whole_operation_or_literal() {
         ("let x:motion=\"236P+P\";", "T005", "\"236P+P\""),
         ("let x:motion=\"5Q\";", "T005", "\"5Q\""),
         ("let x:bool=2;", "T010", "2"),
-        ("let x:(frames,px)=(1,2,3);", "T010", "(1,2,3)"),
+        ("let x:(frames,length)=(1,2,3);", "T010", "(1,2,3)"),
     ] {
         let m = [Module {
             path: "x",
@@ -146,12 +146,12 @@ fn static_diagnostics_carry_the_whole_operation_or_literal() {
 #[test]
 fn unit_arithmetic_keeps_dimensions_uses_explicit_context_and_preserves_tuple_order() {
     let src = r#"
-    func distances():(px,frames,deg,ms) => (3, 4, -12deg, 0.5s);
+    func distances():(length,frames,angle,duration) => (3, 4, -12deg, 0.5s);
     func time():bool => 0.5s == 500ms;
-    func add():ms => 50ms+1s;
+    func add():duration => 50ms+1s;
     func mul():frames=> 3*4fr;
     func div():frames=> 10fr/3;
-    func sum():px => 10px+1em+50%+9pt;
+    func sum():length => 10px+1em+50%+9pt;
     func min():frames=> -9223372036854775808fr;
     func raw():int=>4;
     "#;
@@ -209,7 +209,7 @@ fn unit_arithmetic_keeps_dimensions_uses_explicit_context_and_preserves_tuple_or
 #[test]
 fn shapes_derive_defaults_recheck_ranges_and_keep_motion_separate_from_text() {
     let src = r#"
-    struct Action { @range(0, 60) start: frames, active:frames=this.start, input:motion, size:(px,px) }
+    struct Action { @range(0, 60) start: frames, active:frames=this.start, input:motion, size:(length,length) }
     const command="236P+K";
     let a=Action { start:3, input:command, size:(6,8) };
     let b=a with {start:7fr};
@@ -337,10 +337,10 @@ fn aliased_containers_reject_bad_writes_before_mutation() {
 }
 
 #[test]
-fn unit_annotations_do_not_introduce_implicit_values() {
+fn a_unit_is_no_name_of_a_value() {
     let files = [Module {
         path: "x",
-        source: "let size:px=3; let value=s;",
+        source: "let size:length=3; let value=s;",
     }];
     let r = resolve(&files);
     assert_eq!(r.errors.len(), 1);

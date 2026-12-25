@@ -90,35 +90,54 @@ impl Provider for Symbols {
         out.extend_from_slice(r.available);
     }
 }
-/// The types of the language.
+/// The types of the language, the likely ones first.
 const TYPES: &[(&str, &str)] = &[
     ("int", "A whole number."),
     ("float", "A number with a part behind the point."),
-    (
-        "f32",
-        "A number with a part behind the point in 32 bits, as the engine has them.",
-    ),
     ("bool", "`true` or `false`."),
     ("text", "Letters, as in `\"hello\"`."),
-    (
-        "list",
-        "Many values of one type in a row, as in `list<int>`.",
-    ),
-    (
-        "map",
-        "Values that are found by a key, as in `map<text, int>`.",
-    ),
-    (
-        "dynamic",
-        "Any value. What it can do is only known when the program runs.",
-    ),
-    (
-        "frozen",
-        "A value that nobody can change, as in `frozen list<int>`.",
-    ),
+    ("vec2", "Two numbers, such as a place in 2D."),
+    ("vec3", "Three numbers, such as a place in 3D."),
+    ("list", "Many values of one type in a row, as in `list<int>`."),
+    ("map", "Values that are found by a key, as in `map<text, int>`."),
+    ("color", "A colour, as in `0xff8800`."),
+    ("duration", "A time, as in `0.5s` or `200ms`."),
+    ("angle", "How far something is turned, as in `90deg`."),
+    ("f32", "A number with a part behind the point in 32 bits, as the engine has them."),
+    ("dynamic", "Any value. What it can do is only known when the program runs."),
     ("Task", "Work that goes on in the background, for `await`."),
+    ("frames", "A time in steps of the game, as in `4fr`."),
+    ("vec4", "Four numbers."),
+    ("quat", "How something is turned in 3D."),
+    ("mat4", "A place, a rotation and a scale in 3D, as four rows of four numbers."),
     ("Buffer", "Bytes, for many numbers in little room."),
+    ("frozen", "A value that nobody can change, as in `frozen list<int>`."),
+    ("length", "A width or a height in a layout, as in `8px` or `50%`."),
+    ("percent", "A part of something, as in `50%`."),
+    ("size", "A width and a height."),
+    ("motion", "What a player does with the stick, as in `236P`."),
 ];
+
+/// Whether the caret is in the list of what a class or an interface builds on, behind its `:`.
+fn is_base(ast: &Ast, start: usize) -> bool {
+    let text = ast.source();
+    let before = ast.tokens[..ast.tokens.partition_point(|token| token.span.end <= start)].iter().rev();
+    let words = before.filter(|token| !token.kind.is_trivia()).map(|token| token.span.text(text).unwrap_or(""));
+    let mut line: Vec<_> = words.take_while(|word| !matches!(*word, ";" | "{" | "}")).collect();
+    line.reverse();
+    let Some(at) = line.iter().position(|word| matches!(*word, "class" | "interface")) else { return false };
+    let mut depth = 0;
+    let colon = line[at..].iter().any(|word| {
+        match *word {
+            "(" | "<" | "[" => depth += 1,
+            ")" | ">" | "]" => depth -= 1,
+            _ => {}
+        }
+        *word == ":" && depth == 0
+    });
+    colon && depth == 0 && matches!(line.last(), Some(&(":" | ",")))
+}
+
 struct Language;
 impl Provider for Language {
     fn supports(&self, c: Context) -> bool {
@@ -134,6 +153,8 @@ impl Provider for Language {
         }));
     }
 }
+/// The place of [`Language`] in what follows.
+const LANGUAGE: usize = 1;
 pub(super) fn defaults() -> Vec<Box<dyn Provider>> {
     vec![Box::new(Symbols), Box::new(Language)]
 }
@@ -406,6 +427,10 @@ impl Analysis {
     pub fn completions(&self, path: &str, position: Position) -> Result<Vec<Completion>> {
         let byte = self.offset(path, position)?;
         let file = self.source(path)?;
+        // What stands in a sheet or in a list of clips is known to those who write it, and no name of a script fits.
+        if hidl_syntax::files::is_data(path) && !hidl_compiler::tiles::is_tiles(path) {
+            return Ok(vec![]);
+        }
         let db = &self.db;
         let ast = &queries::parse(db, file).ast;
         let text = ast.source();
@@ -599,6 +624,7 @@ impl Analysis {
         let mut context = Context::Expression;
         // `json.`, `std.json.` and `core.json.` all complete the same members.
         let mut library_receiver = None;
+        let base = matches!(word, Some(":" | ",")) && is_base(ast, start);
         if matches!(word, Some("." | "?.")) {
             context = Context::Member;
             let chain = std_library::path_before(text, start);
@@ -622,6 +648,15 @@ impl Analysis {
             if let Some(fields) = owner.and_then(|ty| members.get(ty.trim_end_matches('?'))) {
                 symbols.extend(fields.iter().map(|(name, s)| (name.as_str(), s)));
             }
+        } else if matches!(word, Some("as" | "is")) || base {
+            context = Context::Type;
+            symbols.retain(|_, s| match word {
+                Some("as") => {
+                    matches!(s.kind, N::Class | N::Interface | N::Shape | N::Union | N::Enum | N::TypeParameter)
+                }
+                Some("is") => s.kind == N::Class,
+                _ => matches!(s.kind, N::Class | N::Interface),
+            });
         } else {
             let body = index
                 .bodies
@@ -702,9 +737,10 @@ impl Analysis {
             expected,
             model,
         );
-        if context == Context::Member && matches!(cat, catalogue::CatalogueContext::CallArg { .. })
+        if matches!(context, Context::Member | Context::Type)
+            && matches!(cat, catalogue::CatalogueContext::CallArg { .. })
         {
-            // The name of an argument can't stand after a dot.
+            // The name of an argument can't stand after a dot, and isn't a type.
             cat = catalogue::CatalogueContext::Standard;
         }
         let in_string = ast
@@ -854,7 +890,7 @@ impl Analysis {
             if context == Context::Type
                 && let Some(at) = TYPES.iter().position(|ty| ty.0 == label)
             {
-                score += 20 - at as i64;
+                score += 10 - at as i64;
             }
             score += more + order.as_ref().map_or(0, |order| order.weight(&candidate));
             score += i64::from(
@@ -888,7 +924,7 @@ impl Analysis {
             context,
             &cat,
             library_receiver.as_deref().or(receiver),
-            expected,
+            expected.or(wanted.as_deref()),
             field_owner,
             field_key,
             byte,
@@ -913,7 +949,8 @@ impl Analysis {
                 .providers
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.supports(context))
+                // Nothing that the language has is a class.
+                .filter(|&(at, p)| p.supports(context) && !(at == LANGUAGE && (base || word == Some("is"))))
             {
                 let mut candidates = vec![];
                 provider.complete(&request, &mut candidates);
@@ -931,6 +968,11 @@ impl Analysis {
             }
             for c in cat_candidates {
                 push_candidate(c, usize::MAX, 0);
+            }
+            if context == Context::Type && word != Some("is") && !base {
+                for c in self.engine_types() {
+                    push_candidate(c, usize::MAX, -30);
+                }
             }
             if let Some(order) = &order {
                 for (c, more) in self

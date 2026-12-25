@@ -65,6 +65,7 @@ impl Vm {
             || !self.regs.is_empty()
             || !self.scratch.is_empty()
             || self.current.is_some()
+            || !self.late.is_empty()
             || self.migrating
             || self.fault.is_some()
             || self.deferred_entry.is_some()

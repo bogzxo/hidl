@@ -406,7 +406,7 @@ fn units_are_offered_only_where_the_type_has_some() {
         assert_eq!(labels(plain), [""; 0], "{plain}");
     }
     assert_eq!(labels("behaviour Door(open: angle = 90|) {}"), ["deg"]);
-    assert!(labels("let a: px = 4|;").contains(&"px".to_owned()));
+    assert!(labels("let a: length = 4|;").contains(&"px".to_owned()));
 }
 
 #[test]

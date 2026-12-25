@@ -177,10 +177,18 @@ which type it has. If it has another one, that is V002.
 | `color`, `size`, `length`, `angle`, `duration`, `frames`, `percent`, `motion` | See [below](#literals-that-depend-on-their-place) |
 | `func(A, B): R` | A function |
 | `Task<T>` | Work that goes on, see [waiting](evaluation.md#waiting-and-faults) |
-| `Buffer<T>` | Numbers in a row that can be moved to another thread |
+| `Buffer<T>` | Numbers in a row that can be moved to another thread, of `int`, `f32`, `float` or `u8`, which is a byte |
 | `frozen T` | A list or an object that nobody can change any more |
 | `T?` | `T` or `null` |
 | `dynamic` | Any value |
+| `Entity`, `CharacterBody2D`, `Hit3D` | In a [game](games.md), what the engine has |
+
+The units of a number are no types. A time is a `duration`, in `ms` or in `s`.
+
+A map finds what it holds by a text and by nothing else, so another type in the
+place of `text` is T010. `prices[$"{number}"]` makes a text of a number. A type
+with more or fewer types in its brackets than it has is T010 as well. Without
+brackets, `list` and `map` hold any value.
 
 ## Declarations
 
@@ -563,8 +571,8 @@ func main() {
 Pair { first: "one", second: 1 }
 ```
 
-**Annotations** stand in front of a parameter, a field or a function. The editor shows them,
-and all but `@primary` are checked.
+**Annotations** stand in front of a parameter, a field or a function. The editor shows them.
+One that doesn't exist is R001, and one that can do nothing where it stands is P004.
 
 | | |
 | --- | --- |
@@ -703,7 +711,8 @@ error[V007]: json.parse: [1].name should be a text and is 4
   one divided by another gives the number of times it goes into it: `3s / 500ms`
   is `6.0`. `%` gives what is left after that: `750deg % 360deg` is `30deg`. `max`, `abs`,
   `clamp`, `round` and the others that give back one of their values, or one
-  between them, keep the unit of the first.
+  between them, keep the unit of the first. A `duration` and a `dynamic` hold a
+  time in milliseconds, so `1s` prints as `1000ms` there.
 - **Angles** always have their unit. A plain number where an angle is wanted is
   T010, and `n * 1deg` makes one of a number of degrees. `turn / 1deg` is that
   number again. Only `sin`, `cos` and `tan` take a plain number too, in radians.

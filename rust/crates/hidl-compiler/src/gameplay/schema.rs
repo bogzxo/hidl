@@ -15,8 +15,6 @@ pub struct EngineSchema {
     pub components: &'static [Component],
     pub roots: &'static [Root],
     pub shapes: &'static [Shape],
-    /// Types with a name but no members of their own here.
-    pub types: &'static [&'static str],
     /// The functions of a behaviour the engine calls when something happens, if it has them.
     pub calls: &'static [Member],
     /// The functions that need nobody in front of them, such as `play_sound`. Those whose arguments depend on the
@@ -429,7 +427,7 @@ impl EngineSchema {
     /// `name` if a script can write it as a type.
     pub fn type_name(&self, name: &str) -> Option<&'static str> {
         let components = self.components.iter().map(|c| c.name);
-        components.chain(self.shapes.iter().map(|s| s.name)).chain(self.types.iter().copied()).find(|&t| t == name)
+        components.chain(self.shapes.iter().map(|s| s.name)).find(|&t| t == name)
     }
 }
 
@@ -441,7 +439,7 @@ pub fn engine_types() -> &'static [&'static str] {
             let components = schema.components.iter().map(|c| c.name);
             components.chain(schema.shapes.iter().map(|s| s.name)).chain(schema.roots.iter().map(|r| r.name))
         };
-        let mut types = vec!["Entity"];
+        let mut types = vec![];
         for ty in of(&D3).chain(of(&D2)) {
             if !types.contains(&ty) {
                 types.push(ty);

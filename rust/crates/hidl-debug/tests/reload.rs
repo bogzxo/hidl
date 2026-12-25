@@ -24,6 +24,14 @@ fn tick(vm: &mut Vm) -> Value {
     vm.finish_tick().unwrap();
     value
 }
+/// What `tick` gives, as text. A list that nobody else has is only there until the tick is over.
+fn shown(vm: &mut Vm) -> String {
+    let id = vm.program().lookup("match.hor", "tick").unwrap();
+    let value = vm.call(id, &[]).unwrap();
+    let shown = vm.heap().show(&value);
+    vm.finish_tick().unwrap();
+    shown
+}
 fn get(vm: &Vm, name: &str) -> Value {
     let (&id, _) = vm
         .program()
@@ -121,6 +129,140 @@ fn suspended_callers_keep_the_whole_old_dispatch_table_across_two_saves() {
         assert_eq!(vm.resume(two, Value::Int(5)), Err(Trap::StaleHandle));
         assert_eq!(tick(&mut vm), Value::Int(207));
     }
+}
+
+const WAITS: &str = "class Node(number: int) { var id: int = number; var size: int = 7; }
+struct Spot { x: int }
+enum Goal { Rest, Reach(far: int), Never }
+let made: list<Node> = [];
+var goal: Goal = Goal.Rest;
+func hold(answer: dynamic): int { let n: int = await answer; let node = Node(n); made.push(node); goal = Goal.Reach(n); node.id }
+func look(): int { var all = 0; for node in made { all += node.id * 100 + node.size; } all }
+";
+/// What `hold` gives with the 5 it waited for while `text` became the script, and what `look` finds of it then.
+fn waits_over(text: &str, profile: Profile, compiled: bool) -> (Option<Reason>, Value) {
+    let mut vm = image(WAITS, profile);
+    let find = |vm: &Vm, name| vm.program().lookup("match.hor", name).unwrap();
+    if compiled {
+        vm.compile_with(std::sync::Arc::new(hidl_native::Compiler));
+    }
+    let answer = vm.pending().unwrap();
+    let hold = find(&vm, "hold");
+    let Err(Trap::Suspended(one)) = vm.call(hold, &[answer]) else { panic!("it waits") };
+    vm.finish_tick().unwrap();
+    vm.apply_reload(prepare(&vm, "match.hor", text).unwrap()).unwrap();
+    assert!(!compiled || vm.await_native(std::time::Duration::from_secs(60)));
+    let given = vm.resume(one, Value::Int(5));
+    let why = vm.fault().map(|fault| fault.reason.clone());
+    assert_eq!(given == Ok(Value::Int(5)), why.is_none(), "{given:?}");
+    vm.abandon();
+    vm.finish_tick().unwrap();
+    let look = find(&vm, "look");
+    let seen = vm.call(look, &[]).unwrap();
+    assert!(vm.fault().is_none(), "{:?}", vm.fault());
+    (why, seen)
+}
+
+/// Compiled code finds a field by the number of the class and its place, so an object with an old number would be taken
+/// for one of another class, and one with the old order would have its fields mixed up.
+#[test]
+fn a_function_that_waited_makes_nothing_that_is_taken_for_something_else() {
+    for (profile, compiled) in [(Profile::Debug, false), (Profile::Dev, false), (Profile::Dev, true)] {
+        for (old, new) in [
+            ("class Node", "class Extra(number: int) { var size: int = 7; var id: int = number; }\nclass Node"),
+            ("struct Spot", "struct Front { y: int }\nstruct Spot"),
+            ("enum Goal", "enum Mood { Calm }\nenum Goal"),
+            ("{ Rest, ", "{ Sleep, Rest, "),
+            ("var id: int = number; var size: int = 7;", "var size: int = 7; var id: int = number;"),
+            ("var id: int", "var more: int = 1; var id: int"),
+            ("Never }", "Never, Last }"),
+        ] {
+            let found = waits_over(&WAITS.replace(old, new), profile, compiled);
+            assert_eq!(found, (None, Value::Int(507)), "{profile:?} {compiled} {new}");
+        }
+        // What it makes is no longer there, or holds something else.
+        for (old, new) in [
+            ("struct Spot { x: int }", ""),
+            (", Never }", " }"),
+            ("Reach(far: int)", "Reach(far: int, fast: bool)"),
+        ] {
+            let call = if new.contains("fast") { "Reach(n, true)" } else { "Reach(n)" };
+            let found = waits_over(&WAITS.replace(old, new).replace("Reach(n)", call), profile, compiled);
+            assert_eq!(found, (Some(Reason::Overtaken), Value::Int(0)), "{profile:?} {compiled} {new}");
+        }
+    }
+}
+
+/// The numbers stay over many reloads, also those of what is gone meanwhile and comes back.
+#[test]
+fn what_is_gone_leaves_its_number_empty() {
+    let text = "class A { public: var x: int = 1; } class B { public: var x: int = 2; } struct S { a: int } struct T { b: int }
+enum E { One, Two } enum F { Three } func tick(): int => B().x * 10 + (T { b: 3 }).b;";
+    let mut vm = image(text, Profile::Dev);
+    let numbers = |vm: &Vm| {
+        let program = vm.program();
+        let classes = program.classes().iter().map(|class| class.name.clone());
+        let cases = program.enums().iter().flat_map(|one| &one.variants).map(|case| (case.name.clone(), case.tag));
+        (classes.collect::<Vec<_>>(), program.mir().records.clone(), cases.collect::<Vec<_>>())
+    };
+    let (first, had) = (numbers(&vm), vm.shared_program().clone());
+    let less = text.replace("class A { public: var x: int = 1; } ", "class C { } ").replace("struct S { a: int } ", "").replace("One, ", "Zero, ");
+    vm.apply_reload(prepare(&vm, "match.hor", &less).unwrap()).unwrap();
+    assert_eq!(tick(&mut vm), Value::Int(23));
+    let (classes, structs, cases) = numbers(&vm);
+    assert_eq!(classes, ["$gone:A", "B", "C"]);
+    assert_eq!(structs, ["$gone:match.hor::S", "match.hor::T"]);
+    assert_eq!(cases, [("Zero".to_owned(), 3), ("Two".to_owned(), 1), ("Three".to_owned(), 2)]);
+    let lacks = vm.shared_program().clone();
+    assert!(!had.is_numbered_as(&lacks));
+    vm.apply_reload(prepare(&vm, "match.hor", text).unwrap()).unwrap();
+    assert_eq!(tick(&mut vm), Value::Int(23));
+    let (classes, structs, cases) = numbers(&vm);
+    assert_eq!((&classes[..2], classes[2].as_str(), structs, cases), (&first.0[..], "$gone:C", first.1, first.2));
+    // What it knew is there again, and what was gone already when it began can't end it by coming back.
+    assert!(had.is_numbered_as(vm.program()));
+    let without = text.replace("class A { public: var x: int = 1; } ", "").replace("struct S { a: int } ", "");
+    vm.apply_reload(prepare(&vm, "match.hor", &without).unwrap()).unwrap();
+    let lacks = vm.shared_program().clone();
+    vm.apply_reload(prepare(&vm, "match.hor", text).unwrap()).unwrap();
+    assert!(lacks.is_numbered_as(vm.program()));
+}
+
+/// Two files may each have a class of the same name.
+/// Somebody makes a new file, or clears one, and saves it before writing the first word.
+#[test]
+fn a_file_with_nothing_in_it_is_one_that_does_nothing() {
+    let modules = [Module { path: "match.hor", source: "var score=0; func tick(){ score+=1; return score; }" }, Module { path: "new.hor", source: "" }];
+    for (profile, compiled) in [(Profile::Debug, false), (Profile::Dev, false), (Profile::Dev, true), (Profile::Release, true)] {
+        let mut vm = Vm::load(try_compile(&modules, profile).unwrap()).unwrap();
+        if compiled {
+            vm.compile_with(std::sync::Arc::new(hidl_native::Compiler));
+            assert!(vm.await_native(std::time::Duration::from_secs(60)));
+        }
+        vm.initialize().unwrap();
+        vm.finish_tick().unwrap();
+        assert_eq!(tick(&mut vm), Value::Int(1));
+        if profile == Profile::Release {
+            continue;
+        }
+        for text in ["var most=5;", "", "// Nothing yet\n"] {
+            vm.apply_reload(prepare(&vm, "new.hor", text).unwrap()).unwrap();
+            vm.finish_tick().unwrap();
+        }
+        let with = vm.prepare_symbols(&hidl_compiler::resolve(&[modules[0], Module { path: "new.hor", source: "// Nothing yet\n" }]), true).unwrap();
+        vm.apply_reload(with).unwrap();
+        assert_eq!(tick(&mut vm), Value::Int(2));
+    }
+}
+
+#[test]
+fn a_class_is_known_by_its_file_too() {
+    let modules = |front| [Module { path: "a.hor", source: front }, Module { path: "b.hor", source: "class Node { public: var x: int = 1; }" }];
+    let before = try_compile(&modules(""), Profile::Dev).unwrap();
+    let after = before.replacement(&hidl_compiler::resolve(&modules("class Node { public: var y: int = 2; }"))).unwrap();
+    let fields: Vec<_> = after.classes().iter().map(|class| class.fields[0].0.as_str()).collect();
+    assert_eq!(fields, ["x", "y"]);
+    assert!(before.is_numbered_as(&after));
 }
 
 #[test]
@@ -481,10 +623,6 @@ fn a_field_becomes_a_computed_member_and_back() {
             func tick(): list<int> => [one.area, two.area];"
         )
     };
-    let shown = |vm: &mut Vm| {
-        let value = tick(vm);
-        vm.heap().show(&value)
-    };
     let field = of("var area: int = 1;", "area: int = 2");
     let mut vm = image(&field, Profile::Debug);
     assert_eq!(shown(&mut vm), "[1, 2]");
@@ -506,10 +644,6 @@ fn a_class_keeps_its_static_members() {
             class Boss {{ public: static var made: int = 100; static func make(): int => made; }}
             func tick(): list<int> => [Hero.make(), Hero.most, make(), Boss.make()];"
         )
-    };
-    let shown = |vm: &mut Vm| {
-        let value = tick(vm);
-        vm.heap().show(&value)
     };
     let mut vm = image(&of("", "1"), Profile::Debug);
     assert_eq!(shown(&mut vm), "[2, 7, 5, 100]");

@@ -67,16 +67,39 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("await 2 s;", "Write '2s'"),
         ("await 2.0 * 30fr;", "Put the time in brackets"),
         ("let l: list<int> = [1]; l.add(3);", "Did you mean 'push'?"),
+        ("let l: int[] = [1];", "2:12: error[P007]: A list is written 'list<int>'"),
+        ("let n: int;", "2:15: error[P003]: What is declared starts with a value"),
+        ("let n = 5 if true else 6;", "Write 'condition ? a : b'"),
+        ("if true { println(1); };", "This ';' ends nothing"),
+        ("return;\n}\nfunc f(n: int): int {\n    if n > 1 { return 2; }", "6:1: error[T010]: The function can get here without a result."),
+        ("return;\n}\nfunc f(n: int): int {\n    return;", "`return` needs a value"),
+        ("return;\n}\nclass A {\n    func new(n: int) { }", "as in 'class Counter(step: int) { }'"),
+        ("return;\n}\nclass A(n: int) {\n    var n: int = n;", "'n' is there twice"),
     ] {
         folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
         folder.refuses(&["check", "hello.hor"], why);
     }
+    folder.put("wait.hor", "func go() { await 10ms; println(1); }\ngo();\n");
+    folder.refuses(&["run", "wait.hor"], "called from outside of a function, where nothing can wait");
     // What only shows when it runs.
     for (line, why) in [
         (
             "let l: dynamic = [1]; l.add(3);",
             "hello.hor:2:27: error[V004]: A list has no member 'add'. It is called 'push'.",
         ),
+        (
+            "let m: map = {}; println(m[\"gold\"] + 1);",
+            "error[V002]: `+` can't be used with null and an int. Something that should have a value has none.",
+        ),
+        (
+            "let n: dynamic = 3; println(\"gold \" + n);",
+            "`+` can't be used with a text and an int. Write `$\"{a}{b}\"` to put both into a text.",
+        ),
+        ("let m: map = {}; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
+        ("let m: map = {}; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
+        ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
+        ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
+        ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
         (
             "var l = []; while true { l.push(\"a\" + \"b\"); }",
             "without an `await`?",
@@ -203,8 +226,12 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
         "coin.sheet.hor",
         "let sheet = { images: { coin: { file: \"coin.png\", cell: (8, 8) } } };\n",
     );
-    let (well, said) = hidl(&game.0, &["check"]);
-    assert!(well, "{said}");
+    // So is the list of the clips that a model takes from other files.
+    game.put("models/figure.clips.hor", "let clips = { clips: [{ name: \"up\", file: \"models/burpee.glb\", part: [3.29, 2.21] }] };\n");
+    for typing in ["loose", "checked", "strict"] {
+        let (well, said) = hidl(&game.0, &["check", "--typing", typing]);
+        assert!(well, "{typing} {said}");
+    }
     prefab("coin.png");
 
     let room = |asset: &str| {

@@ -1087,7 +1087,6 @@ pub static D3: EngineSchema = EngineSchema {
         Shape { name: "WaterAt", members: WATER_AT, doc: "What `at` of `water3d` gives." },
         Shape { name: "WaterTouch3D", members: WATER_TOUCH, doc: "What `on_water` is told." },
     ],
-    types: &[],
     calls: &[
         method(
             "on_contact",

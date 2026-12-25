@@ -101,6 +101,53 @@ pub struct Analysis {
     pub constructions: BTreeMap<(usize, NodeId), Construction>,
 }
 
+impl Analysis {
+    /// Gives the structs the numbers they have in `known`, which lists them by [`Shape::identity`], and the new ones
+    /// those behind. One that is gone leaves an empty place, so that nothing else gets its number.
+    pub(crate) fn keep_numbers(&mut self, known: &[String]) {
+        let mut found: Vec<_> = std::mem::take(&mut self.shapes).into_iter().map(Some).collect();
+        let mut next_of = vec![0; found.len()];
+        let mut places = std::collections::HashMap::new();
+        for (at, shape) in found.iter().flatten().enumerate() {
+            places.entry(shape.identity()).or_insert(at);
+        }
+        for identity in known {
+            let was = identity.strip_prefix(GONE).unwrap_or(identity);
+            let shape = places.get(was).and_then(|&at| {
+                next_of[at] = self.shapes.len();
+                found[at].take()
+            });
+            self.shapes.push(shape.unwrap_or_else(|| {
+                let (module, name) = was.rsplit_once("::").unwrap_or(("", was));
+                Shape {
+                    name: name.to_owned(),
+                    module: format!("{GONE}{module}"),
+                    site: Site { file: 0, span: Span::default() },
+                    documentation: None,
+                    open: false,
+                    fields: vec![],
+                    complex: true,
+                }
+            }));
+        }
+        for (at, shape) in found.into_iter().enumerate() {
+            if let Some(shape) = shape {
+                next_of[at] = self.shapes.len();
+                self.shapes.push(shape);
+            }
+        }
+        for id in self.names.values_mut() {
+            *id = next_of[*id];
+        }
+        for plan in self.constructions.values_mut() {
+            plan.shape = next_of[plan.shape];
+        }
+    }
+}
+
+/// What stands in front of the name of a struct, class or enum that only its number is left of. No script can write it.
+pub(crate) const GONE: &str = "$gone:";
+
 pub(crate) fn spelling(f: &File<'_>, span: Span) -> String {
     f.ast
         .tokens_in(span)

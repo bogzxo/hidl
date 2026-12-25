@@ -348,6 +348,8 @@ fn a_reload_moves_the_fields() {
         let mut vm = Vm::from_shared(program, Default::default()).unwrap();
         let mut out = Vec::new();
         let all = run(&mut vm, "fleet", &[Value::Int(5)]);
+        // It is used in many ticks.
+        let _held = vm.heap_mut().root(list(&all)).unwrap();
         for round in 0..2 {
             let program = Rc::new((**vm.shared_program()).clone());
             let jit = JitModule::compile(program.clone()).unwrap();

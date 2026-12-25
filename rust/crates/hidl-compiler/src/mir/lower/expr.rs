@@ -46,6 +46,11 @@ impl Body<'_, '_, '_> {
             // `frozen` asks for a frozen value, so a mutable one is frozen here.
             (t, Type::Frozen) if t.public() => Op::Freeze,
             (Type::Dynamic, t) if t.public() => Op::Guard,
+            // A `duration` holds milliseconds, and nobody who gets the value later can tell what it was written in.
+            (Type::Measure(Unit::Seconds), Type::Dynamic) => {
+                let v = self.emit(Op::ConvertUnit, &[v], Type::Measure(Unit::Ms), s)?;
+                return self.emit(Op::Box, &[v], ty, s);
+            }
             (t, Type::Dynamic) if t.public() => Op::Box,
             (Type::Class(id), Type::Class(base)) if self.cx.module.is_a(id, base) => {
                 let boxed = self.emit(Op::Box, &[v], Type::Dynamic, s)?;
@@ -330,6 +335,9 @@ impl Body<'_, '_, '_> {
                 return Err("incompatible comparison");
             }
             Type::Bool
+        } else if matches!(l, Type::List(_)) || matches!(r, Type::List(_)) {
+            // Whatever is on the other side, this would only fail once it runs.
+            return Err("arithmetic with a list");
         } else if l == Type::Dynamic || r == Type::Dynamic {
             a = self.coerce(a, Type::Dynamic, s)?;
             b = self.coerce(b, Type::Dynamic, s)?;
@@ -894,13 +902,7 @@ impl Body<'_, '_, '_> {
         let (callee, op) = match (written, method) {
             (Type::Func(target), _) => {
                 let short = self.with_defaults(target, places, s)?;
-                match short == target {
-                    true => (callee, op),
-                    false if self.cx.module.functions[short].captures.is_empty() => {
-                        (self.emit(Op::Function(short), &[], Type::Func(short), s)?, op)
-                    }
-                    false => (self.emit(Op::Beside(short), &[callee], Type::Func(short), s)?, op),
-                }
+                (self.beside(callee, target, short, s)?, op)
             }
             (_, Some(method)) => match self.asked(callee, method, places, &mut values, s)? {
                 Some(short) => (short, Op::Call),
@@ -2304,6 +2306,10 @@ impl Body<'_, '_, '_> {
             N::CompareChain => self.comparisons(id)?,
             N::Conditional => self.choose(c, s, expected)?,
             N::Call => {
+                if self.cx.module.initializers.contains(&self.id) && self.surely_waits(id) {
+                    self.at(s);
+                    return Err("suspending initializer");
+                }
                 let value = self.chain(id)?;
                 self.read_into(id, value, expected)?
             }

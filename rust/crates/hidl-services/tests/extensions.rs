@@ -46,18 +46,59 @@ fn a_project_becomes_an_extension_while_it_is_open() {
 }
 
 #[test]
+fn the_settings_are_still_offered_while_a_line_of_the_project_is_not_finished() {
+    let (mut analysis, place) = open("namespace Todo;\nfunc main() { println(settings.|); }\n");
+    analysis.set_file("todo/project.hor", PROJECT.replace("most: {", "least: { default: }, most: {")).unwrap();
+    let offered = analysis.completions("todo/main.hor", place).unwrap();
+    let labels: Vec<_> = offered.iter().map(|item| item.candidate.label.as_str()).collect();
+    assert!(labels.contains(&"most") && labels.contains(&"tag"), "{labels:?}");
+    // The mistake is told all the same, and gone with it.
+    let mistakes = |analysis: &Analysis| ["todo/project.hor", "todo/main.hor"].map(|path| {
+        let found = analysis.diagnostics(path).unwrap();
+        found.iter().filter(|one| one.location.path == "todo/project.hor").count()
+    });
+    assert_eq!(mistakes(&analysis), [1, 1]);
+    analysis.set_file("todo/project.hor", PROJECT).unwrap();
+    assert_eq!(mistakes(&analysis), [0, 0]);
+    // One that could never be read has nothing to go on with.
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&["todo"]).unwrap();
+    analysis.set_file("todo/project.hor", PROJECT.replace("most: {", "least: { default: }, most: {")).unwrap();
+    analysis.set_file("todo/main.hor", "namespace Todo;\nfunc main() { println(settings.most); }\n").unwrap();
+    assert_eq!(mistakes(&analysis), [1, 1]);
+}
+
+#[test]
+fn a_project_somebody_writes_in_takes_nothing_from_another_one() {
+    let mut analysis = Analysis::new();
+    analysis.set_package_roots(&["one", "two"]).unwrap();
+    for name in ["one", "two"] {
+        analysis.set_file(&format!("{name}/project.hor"), format!("project {{ name: \"{name}\", namespace: Main, version: 1.0.0 }}")).unwrap();
+        analysis.set_file(&format!("{name}/main.hor"), "namespace Main;\nclass Ship { var fuel: int = 1; }\nlet ship = Ship();\nfunc tick() { println(ship.); }\n").unwrap();
+    }
+    analysis.set_file("one/project.hor", "project { name: \"one\", namespace: Main, version: }").unwrap();
+    for name in ["one", "two"] {
+        let offered = analysis.completions(&format!("{name}/main.hor"), Position::new(3, 27)).unwrap();
+        assert!(offered.iter().any(|item| item.candidate.label == "fuel"), "{name}");
+    }
+}
+
+#[test]
 fn the_settings_are_members_with_their_types() {
     let (mut analysis, place) = open("namespace Todo;\nfunc main() { println(settings.|); }\n");
     let labels = |analysis: &Analysis| -> Vec<_> {
         analysis.completions("todo/main.hor", place).unwrap().into_iter().map(|item| item.candidate.label).collect()
     };
-    assert_eq!(labels(&analysis), ["tag", "most"]);
-    // A new one is there as soon as it is written, and nothing is lost while a line isn't finished.
+    // In the order of the alphabet, as the members of everything else.
+    assert_eq!(labels(&analysis), ["most", "tag"]);
+    // A new one is there as soon as it is written, and all of them are there again after a line that wasn't finished. What
+    // is offered meanwhile is asked for below.
     let more = PROJECT.replace("most: {", "least: { default: 1 }, most: {");
     analysis.set_file("todo/project.hor", more.clone()).unwrap();
-    assert_eq!(labels(&analysis), ["tag", "least", "most"]);
+    assert_eq!(labels(&analysis), ["least", "most", "tag"]);
     analysis.set_file("todo/project.hor", more.replace("default: 1 }", "default: }")).unwrap();
-    assert_eq!(labels(&analysis), ["tag", "least", "most"]);
+    analysis.set_file("todo/project.hor", more).unwrap();
+    assert_eq!(labels(&analysis), ["least", "most", "tag"]);
 
     let (analysis, place) = open("namespace Todo;\nfunc main() { println(settings.ta|g); }\n");
     assert_eq!(analysis.diagnostics("todo/main.hor").unwrap(), []);

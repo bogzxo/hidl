@@ -131,13 +131,8 @@ pub(crate) fn static_name(class: &str, member: &str) -> String {
 }
 
 pub(crate) fn duplicate(site: Site, prev: &Binding) -> Diagnostic {
-    let mut e = site.error(
-        "R003",
-        format!(
-            "Duplicate binding '{}'",
-            prev.name.rsplit('.').next().unwrap_or_default()
-        ),
-    );
+    let name = prev.name.rsplit('.').next().unwrap_or_default();
+    let mut e = site.error("R003", format!("'{name}' is there twice"));
     e.related.push(prev.site);
     e
 }
@@ -159,7 +154,7 @@ pub(crate) fn no_member(what: &str, name: &str, members: &[impl AsRef<str>]) -> 
     if let Some(member) = &suggestion {
         message.push_str(&format!(" Did you mean '{member}'?"));
     } else if let Some((last, rest)) = members.split_last()
-        && members.len() <= 10
+        && members.len() <= 16
     {
         let rest: Vec<_> = rest.iter().map(AsRef::as_ref).collect();
         message.push_str(&match rest[..] {
@@ -236,6 +231,7 @@ pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
         "add" | "Add" | "set" | "put" | "insert" if module == "map" => format!("Write `{of}[\"a\"] = value;`."),
         "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Write `{of}.length == 0`."),
         "first" | "First" if module == "list" => format!("The first item is `{of}[0]`, and `{of}.find(x => …)` looks for one."),
+        "join" | "Join" if module == "list" => format!("Write `core.text.join({of}, \", \")`."),
         "last" | "Last" if module == "list" => format!("The last item is `{of}[^1]`."),
         _ => return None,
     })
@@ -284,6 +280,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("nullptr", "null"),
     ("undefined", "null"),
     ("self", "this"),
+    ("super", "base"),
     ("console", "`println(value);` prints a line"),
     ("Console", "`println(value);` prints a line"),
     ("Debug", "`println(value);` prints a line"),

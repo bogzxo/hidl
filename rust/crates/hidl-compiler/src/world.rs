@@ -325,8 +325,7 @@ pub fn check_ranges(ast: &Ast) -> Vec<Finding> {
     ast.nodes.iter().enumerate().filter_map(outside).collect()
 }
 
-/// Checks `@color` and `@asset(kind)` on parameters and fields: the type, the kind, and that the default names a file
-/// `exists` knows.
+/// Checks `@asset(kind)` on parameters and fields: the type, the kind, and that the default names a file `exists` knows.
 pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     let mut findings = Vec::new();
     let finding = |span, code, message| Finding { span, code, message, suggestion: None };
@@ -336,12 +335,6 @@ pub fn check_annotations(ast: &Ast, exists: &dyn Fn(&str) -> bool) -> Vec<Findin
         }
         let name = node.name.and_then(|s| s.text(ast.source())).unwrap_or("");
         let ty = type_of(ast, id).unwrap_or("dynamic");
-        if let Some(color) = annotation(ast, id, "color")
-            && !matches!(ty, "vec3" | "vec4")
-        {
-            let message = format!("@color is for a vec3 or a vec4, and '{name}' is {ty}.");
-            findings.push(finding(ast.nodes[color].span, "T010", message));
-        }
         let Some(asset) = annotation(ast, id, "asset") else {
             continue;
         };

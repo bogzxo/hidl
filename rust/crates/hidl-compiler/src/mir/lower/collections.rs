@@ -200,6 +200,19 @@ impl Body<'_, '_, '_> {
         let mut tokens = self.file.ast.tokens_in(span).iter();
         tokens.any(|token| token.span.text(self.file.source) == Some("it"))
     }
+    /// The function that `filter` or `map` calls for each item. All but the first of its values may have a default. It is
+    /// made once in front of the loop, as it can be a new closure.
+    fn for_items(&mut self, callee: Value, s: Span) -> Result<Value> {
+        let Type::Func(id) = self.builder.ty(callee)? else { return Ok(callee) };
+        if self.cx.class_cells.contains_key(&id) || self.cx.thread_functions.contains(&id) {
+            return Ok(callee);
+        }
+        if !self.cx.known.contains(&id) {
+            self.cx.compile(id)?;
+            self.at(s);
+        }
+        Ok(self.with_first(callee, id, s)?.0)
+    }
     /// What `filter` or `map` was given, for one item.
     pub(super) fn applied(
         &mut self,
@@ -266,7 +279,8 @@ impl Body<'_, '_, '_> {
             None
         } else {
             // The name of a function, or whatever else gives one.
-            Some(self.expr(expr, None)?)
+            let callee = self.expr(expr, None)?;
+            Some(self.for_items(callee, node.span)?)
         };
         if let Some(el) = el
             && filter

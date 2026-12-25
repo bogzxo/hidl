@@ -140,7 +140,9 @@ pub(crate) fn link_program(
                     return Err(at(f, b.site.span, message));
                 }
                 let takes = signature.params.is_empty() || signature.params == [Type::List(Element::Text)];
-                if !takes || !matches!(signature.result, Type::Int | Type::Unit) {
+                // What a function gives that doesn't say so, as `func main() => play();`, is of no use to anybody.
+                let says = node.children.iter().any(|&child| f.ast.nodes[child].kind == NodeKind::Type);
+                if !takes || says && !matches!(signature.result, Type::Int | Type::Unit) {
                     let message = format!(
                         "error[T007]: The program starts with this function. Write `func {0}()`, or `func {0}(args: \
                          list<text>): int` for the words behind its name and the number it ends with.",
@@ -516,7 +518,7 @@ pub(crate) fn dispatch_with_jit(
             Value::Int(code) => code
                 .try_into()
                 .map_err(|_| format!("exit code {code} outside 0..255")),
-            _ => Err("Invalid entry result".into()),
+            _ => Ok(0),
         };
     }
     let jit_result = jit_mod.call(&mut jit_vm, entry_id, &jit_args);
@@ -608,7 +610,7 @@ pub(crate) fn dispatch(
             Value::Int(code) => code
                 .try_into()
                 .map_err(|_| format!("exit code {code} outside 0..255")),
-            _ => Err("Invalid entry result".into()),
+            _ => Ok(0),
         },
     }
 }

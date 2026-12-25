@@ -1015,7 +1015,7 @@ fn effective_component_kinds(knowledge: &Knowledge) -> Vec<super::knowledge::Com
     }
 }
 
-fn node_to_completion_kind(kind: N) -> CompletionKind {
+pub(super) fn node_to_completion_kind(kind: N) -> CompletionKind {
     match kind {
         N::Function => CompletionKind::Function,
         N::Shape => CompletionKind::Struct,
@@ -1161,9 +1161,9 @@ fn declared_type(text: &str, end: usize) -> Option<String> {
 
 fn infer_unit_family(ty: Option<&str>, field_name: Option<&str>) -> Option<&'static str> {
     match ty.map(|t| t.trim_end_matches('?')) {
-        Some("px" | "length" | "size") => return Some("length"),
-        Some("frames" | "fr" | "duration" | "ms" | "s") => return Some("time"),
-        Some("angle" | "deg") => return Some("angle"),
+        Some("length" | "size") => return Some("length"),
+        Some("frames" | "duration") => return Some("time"),
+        Some("angle") => return Some("angle"),
         _ => {}
     }
     match field_name {

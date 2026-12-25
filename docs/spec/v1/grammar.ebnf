@@ -53,7 +53,7 @@ type = [ 'frozen' ] ( path [ '<' type { ',' type } '>' ] | '(' type ',' type { '
 
 (* Statements *)
 block = '{' { statement } [ expression ] '}' ;
-statement = { annotation } ( binding | function | choice | loop | block | simple ';' ) ;
+statement = { annotation } ( binding | function | choice | loop | block | match [ ';' ] | simple ';' ) ;
 simple = 'return' [ expression ] | 'break' | 'continue' | expression [ assign expression ] ;
 assign = '=' | '+=' | '-=' | '*=' | '/=' | '%=' ;
 choice = 'if' condition statement [ 'else' statement ] ;

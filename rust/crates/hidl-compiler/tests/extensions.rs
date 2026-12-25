@@ -31,7 +31,23 @@ fn errors(script: &str) -> Vec<String> {
     if resolution.errors.is_empty() {
         return compile_resolved(&resolution, Profile::Dev).err().map(|error| error.lines(&resolution)).unwrap_or_default();
     }
-    resolution.errors.iter().map(|error| error.message.clone()).collect()
+    let with_hint = |error: &hidl_compiler::Diagnostic| match &error.suggestion {
+        Some(name) => format!("{} Did you mean '{name}'?", error.message),
+        None => error.message.clone(),
+    };
+    resolution.errors.iter().map(with_hint).collect()
+}
+
+#[test]
+fn the_word_extension_may_stand_in_quotes() {
+    let quoted = manifest("{ about: \"Finds them.\" }").replace("extension:", "\"extension\":");
+    assert!(extension::is_one(&quoted) && !extension::is_one("project { name: \"extension\" }"));
+    let modules = [Module { path: "main.hor", source: "namespace Todo;\nfunc main() { hex.say(\"Here.\"); }\n" }];
+    let packages = [Package { manifest: Module { path: "project.hor", source: &quoted }, modules: &modules }];
+    let resolution = resolve_packages(&packages).unwrap();
+    assert!(resolution.errors.is_empty(), "{:?}", resolution.errors);
+    let program = compile_resolved(&resolution, Profile::Dev).unwrap();
+    assert!(program.error().is_none(), "{:?}", program.error());
 }
 
 #[test]
@@ -72,7 +88,7 @@ fn what_is_wrong_with_a_call_of_hex_is_told() {
         assert_eq!(found.len(), 1, "{line} {found:?}");
         found[0].clone()
     };
-    assert!(of("hex.sya(\"a\");").contains("say"));
+    assert!(of("hex.sya(\"a\");").ends_with("Did you mean 'say'?"));
     assert!(of("hex.say(5);").contains("text"));
     assert!(of("hex.set_setting(\"tasg\", 5);").contains("no setting 'tasg'"));
     assert!(of("hex.set_setting(\"tasg\", 5);").contains("'tags'"));

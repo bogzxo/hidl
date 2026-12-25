@@ -206,7 +206,7 @@ pub(crate) fn holder(ast: &Ast, of: NodeId, around: &Around<'_>) -> Holder {
     }
     let Some(ty) = type_of_value(ast, of, around) else { return Holder::Unknown };
     let ty = ty.trim_end_matches('?');
-    let of_engine = [&D2, &D3].iter().any(|schema| schema.shape(ty).is_some() || schema.root(ty).is_some() || schema.types.contains(&ty));
+    let of_engine = [&D2, &D3].iter().any(|schema| schema.shape(ty).is_some() || schema.root(ty).is_some());
     match ty.starts_with(char::is_uppercase) {
         _ if of_engine => Holder::Engine,
         true => Holder::Script,

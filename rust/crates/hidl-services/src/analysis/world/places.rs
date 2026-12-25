@@ -659,6 +659,14 @@ fn written(&(name, params, doc): &(&'static str, &'static str, &'static str)) ->
     (name, params.to_owned(), doc)
 }
 
+/// How a file in `folder` writes the path of another one.
+fn relative(folder: &str, other: &str) -> String {
+    let (from, to): (Vec<_>, Vec<_>) = (folder.split('/').filter(|part| !part.is_empty()).collect(), other.split('/').collect());
+    let common = from.iter().zip(&to).take_while(|(one, other)| one == other).count();
+    let up = "../".repeat(from.len() - common);
+    up + &to[common..].join("/")
+}
+
 impl Analysis {
     /// Where the caret is in a script.
     pub(in crate::analysis) fn order_at(&self, path: &str, start: usize) -> Option<Order> {
@@ -794,6 +802,65 @@ impl Analysis {
         Some(offers)
     }
 
+    /// The types of the engine that a script of this game can name.
+    pub(in crate::analysis) fn engine_types(&self) -> Vec<Candidate> {
+        let schema = if self.is_3d() { &D3 } else { &D2 };
+        let is_game = || self.file_paths().into_iter().any(|path| queries::is_document(&path));
+        let components = schema.components.iter().map(|part| (part.name, part.doc));
+        let types = schema.shapes.iter().map(|shape| (shape.name, shape.doc)).chain(components).filter(|_| is_game());
+        let rows = types.map(|(name, doc)| {
+            let mut candidate = Candidate::new(name);
+            candidate.kind = CompletionKind::Struct;
+            candidate.documentation = Some(doc.to_owned()).filter(|doc| !doc.is_empty());
+            candidate
+        });
+        rows.collect()
+    }
+
+    /// What can be taken from the file that an `import` names, or the files it can name.
+    fn import_offers(&self, path: &str, ast: &Ast, byte: usize) -> Option<Offers> {
+        let text = ast.source();
+        let line = ast.nodes.iter().find(|node| {
+            node.kind == N::Import && node.span.start < byte && byte <= node.span.end
+        })?;
+        let tokens = ast.tokens_in(line.span);
+        let string = tokens.iter().find(|token| token.kind == TokenKind::String);
+        if let Some(string) = string.filter(|string| string.span.start < byte && byte <= string.span.end) {
+            let written = string.span.text(text)?;
+            let closed = written.len() > 1 && written.ends_with('"');
+            let end = string.span.end - usize::from(closed);
+            let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+            let scripts = self.file_paths().into_iter().filter(|other| *other != path && other.ends_with(".hor"));
+            let scripts = scripts.filter(|other| !queries::is_document(other) && !hidl_syntax::files::is_data(other));
+            let scripts = scripts.filter(|other| !other.ends_with("project.hor") && !queries::is_layout(other));
+            let offers = scripts.map(|other| row(relative(folder, &other), CompletionKind::File, "", ""));
+            return Some(Offers { start: string.span.start + 1, end: end.max(byte), offers: offers.collect() });
+        }
+        let inside = |open: &str, close: &str| {
+            let at = |sign: &str| tokens.iter().find(|token| token.span.text(text) == Some(sign));
+            at(open).is_some_and(|open| open.span.end <= byte) && at(close).is_none_or(|close| byte <= close.span.start)
+        };
+        if !inside("{", "}") {
+            return None;
+        }
+        let start = text[..byte].rfind(|ch: char| !ch.is_alphanumeric() && ch != '_').map_or(0, |at| at + 1);
+        let from = hidl_compiler::import_path(path, string?.span.text(text)?)?;
+        let there = self.source(&from).ok()?;
+        let tree = &queries::parse(&self.db, there).ast;
+        let taken: BTreeSet<_> = tokens.iter().filter(|token| token.span.start != start).filter_map(|t| t.span.text(text)).collect();
+        let own = queries::resolve(&self.db, there).globals.values().filter(|symbol| symbol.file == there);
+        let is_private = |symbol: &&semantic::Symbol| {
+            let mut words = tree.tokens_in(tree.nodes[symbol.node].span).iter().take_while(|token| token.span.start < symbol.span.start);
+            words.any(|token| token.span.text(tree.source()) == Some("private"))
+        };
+        let offers = own.filter(|symbol| !is_private(symbol) && !taken.contains(symbol.name.as_str())).map(|symbol| {
+            let kind = catalogue::node_to_completion_kind(symbol.kind);
+            let doc = semantic::declared(&self.db, there, symbol.span).0.unwrap_or_default();
+            row(symbol.name.as_str(), kind, symbol.ty.as_deref().unwrap_or(""), &doc)
+        });
+        Some(Offers { start, end: byte, offers: offers.collect() })
+    }
+
     pub(in crate::analysis) fn code_offers(
         &self,
         path: &str,
@@ -804,6 +871,9 @@ impl Analysis {
             return None;
         }
         let ast = &queries::parse(&self.db, self.source(path).ok()?).ast;
+        if let Some(offers) = self.import_offers(path, ast, byte) {
+            return Some(offers);
+        }
         let spot = Spot::read(ast, start);
         let whole = |offers| {
             Some(Offers {

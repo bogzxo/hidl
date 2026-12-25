@@ -65,7 +65,10 @@ fn nested_suspension_keeps_cells_frames_and_pc_then_consumes_once() {
     assert!(data.stack.iter().any(|v| matches!(v, Value::Cell(_))));
     let checkpoint = vm.heap().snapshot().to_bytes();
     vm.finish_tick().unwrap();
-    assert_eq!(vm.heap().snapshot().to_bytes(), checkpoint);
+    // With HIDL_GC_CHECK every tick collects, and the state says so.
+    if std::env::var_os("HIDL_GC_CHECK").is_none() {
+        assert_eq!(vm.heap().snapshot().to_bytes(), checkpoint);
+    }
     assert_eq!(vm.call(outer, &[Value::Int(1)]), Ok(Value::Int(6)));
     assert_eq!(vm.resume(h, Value::Int(37)), Ok(Value::Int(42)));
     assert_eq!(vm.resume(h, Value::Int(99)), Err(Trap::StaleHandle));
@@ -210,7 +213,8 @@ fn field_positions_follow_keys_and_never_retain_values_or_handles() {
     vm.heap_mut().set_field(a, "wrong", Value::Int(5)).unwrap();
     assert_eq!(vm.call(read, &[a.into()]), Err(Trap::Fault));
     let fault = vm.fault().unwrap();
-    assert_eq!(fault.reason, Reason::Member("n".into()));
+    assert_eq!(fault.reason.code(), "V004");
+    assert_eq!(fault.reason.to_string(), "This object has no member 'n'. It has wrong.");
     assert_eq!(fault.site.span.text(src), Some("x.n"));
     vm.abandon();
     let child = Value::List(vm.heap_mut().alloc_list().unwrap());
@@ -414,8 +418,11 @@ fn generated_dynamic_inputs_never_panic_or_escape_limits() {
     );
     let index = function(&vm, "apply");
     let call = function(&vm, "dispatch");
-    let object = Value::Object(vm.heap_mut().alloc_object().unwrap());
-    let list = Value::List(vm.heap_mut().list_from(vec![Value::Int(5)]).unwrap());
+    let object = vm.heap_mut().alloc_object().unwrap();
+    let list = vm.heap_mut().list_from(vec![Value::Int(5)]).unwrap();
+    // They are used in many ticks.
+    let _held = (vm.heap_mut().root(object).unwrap(), vm.heap_mut().root(list).unwrap());
+    let (object, list) = (Value::Object(object), Value::List(list));
     let values = [
         Value::Null,
         Value::Int(i64::MIN),

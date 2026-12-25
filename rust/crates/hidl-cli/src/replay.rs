@@ -8,7 +8,7 @@ use hidl_debug::{
     replay::{self, Options, Summary},
 };
 use hidl_runtime::vm::Checkpoint;
-use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, rc::Rc};
+use std::{collections::BTreeMap, ffi::OsString, io::Read, path::PathBuf, rc::Rc};
 
 pub(crate) const USAGE: &str = "hidl replay record [--ticks N] [--entry NAME] [--digest-every N] [--rate HZ] [--out FILE] INPUT [DEPENDENCY_ROOT ...]
 hidl replay verify [--entry NAME] [--digest-every N] [--rate HZ] RECORDING INPUT [DEPENDENCY_ROOT ...]";
@@ -96,8 +96,30 @@ fn find_entry(
     }
 }
 
+/// The version, and behind a plus what tells this program from others of the same version.
 fn build_id() -> String {
-    format!("{HOST} {}", env!("CARGO_PKG_VERSION"))
+    format!("{HOST} {}+{}", env!("CARGO_PKG_VERSION"), mark().unwrap_or_default())
+}
+
+/// Each linked program has a number of its own in its first bytes, so not all of it has to be read.
+fn mark() -> Option<String> {
+    const HEAD: u64 = 64 << 10;
+    let program = std::fs::File::open(std::env::current_exe().ok()?).ok()?;
+    let mut bytes = program.metadata().ok()?.len().to_le_bytes().to_vec();
+    program.take(HEAD).read_to_end(&mut bytes).ok()?;
+    Some(sha256(&bytes)[..4].iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn version(build_id: &str) -> &str {
+    build_id.split('+').next().unwrap_or(build_id)
+}
+
+/// What to say behind a replay that went another way. The state of a program may look different in each build.
+fn reason(recorded: &str, now: &str) -> &'static str {
+    if recorded == now {
+        return "";
+    }
+    ". Another build of hidl made this recording, with the same version, and its states can differ. Record it again to be sure"
 }
 
 fn data_hashes(program: &hidl_compiler::Program) -> BTreeMap<String, [u8; 32]> {
@@ -152,7 +174,7 @@ pub(crate) fn run(request: &Request, res: &Resolution<'_>, root: &str) -> Result
         let recording =
             Recording::load_from_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let header = recording.header();
-        if header.host != HOST || header.build_id != build_id() {
+        if header.host != HOST || version(&header.build_id) != version(&build_id()) {
             return Err(format!(
                 "{}: recorded by {} ({}), not this build ({})",
                 path.display(),
@@ -166,12 +188,13 @@ pub(crate) fn run(request: &Request, res: &Resolution<'_>, root: &str) -> Result
             .map_err(|e| format!("{}: sources changed since recording: {e}", path.display()))?;
         let end = replay::recorded_end(&recording)
             .ok_or("the recording has no state digests; record with --digest-every 1")?;
+        let why = reason(&header.build_id, &build_id());
         let recording = Rc::new(recording);
         let recorder = Recorder::replaying_from(recording.clone(), ReplayPolicy::Strict, 0, 0)
             .map_err(|e| e.to_string())?;
         let mut host = fresh()?;
         let summary = replay::run(&mut host, &recorder, &mut ring, 0..end, request.options)
-            .map_err(|e| format!("replay failed: {e}"))?;
+            .map_err(|e| format!("replay failed: {e}{why}"))?;
         print_output(&mut host);
         let consumed = recorder.replay_cursor().unwrap_or(0);
         if consumed != recording.len() {
@@ -219,5 +242,23 @@ pub(crate) fn run(request: &Request, res: &Resolution<'_>, root: &str) -> Result
 fn print_output(host: &mut ScriptHost) {
     for (tick, line) in host.take_output() {
         println!("[{tick}] {line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_of_another_build_is_told_when_it_goes_another_way() {
+        let now = build_id();
+        assert_eq!(build_id(), now);
+        assert!(now.starts_with("hidl-cli ") && now.rsplit('+').next().is_some_and(|mark| mark.len() == 8), "{now}");
+        assert_eq!(reason(&now, &now), "");
+        // One from before the mark counts as another build of the same version.
+        for other in [format!("{}+00000000", version(&now)), version(&now).to_owned()] {
+            assert_eq!(version(&other), version(&now));
+            assert!(reason(&other, &now).contains("Another build of hidl"));
+        }
     }
 }

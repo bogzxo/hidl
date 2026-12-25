@@ -155,7 +155,7 @@ fn gameplay_reflection_and_host_dispatch_cover_world_contracts() {
             @range(1, 999) max: int = 100,
             current: int = this.max
         }
-        behaviour Player(@range(1, 500) speed: f32 = 240, jump: px = 72px) for prefabs.player {
+        behaviour Player(@range(1, 500) speed: f32 = 240, jump: length = 72px) for prefabs.player {
             expects { body: CharacterBody2D, sprite: Sprite2D }
             var score: int = 0;
             on ready { await wait(12fr); this.score = me.points; }

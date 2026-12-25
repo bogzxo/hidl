@@ -56,6 +56,7 @@ another mistake is left out.
 | W003 | A prefab that doesn't exist, or that is made from itself |
 | W004 | A line that a published game leaves out changes the game |
 | W005 | A script puts the path of a file together, or takes a prefab from a plain `text`, so a published game may lack that file |
+| W006 | A printed text holds the name of a value in braces and has no `$` in front of it |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |
@@ -64,7 +65,7 @@ another mistake is left out.
 | V006 | Too many steps, too deep, too much memory, or stopped from outside |
 | V007 | The computer said no, for example to a file, or a call of the engine failed |
 | V008 | Something is read before it has a value |
-| V009 | A function that a new version of the script doesn't have |
+| V009 | A function that a new version of the script doesn't have, or one that waited and can't go on beside it |
 
 ## Speed
 

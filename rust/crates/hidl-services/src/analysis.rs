@@ -147,7 +147,7 @@ pub struct Analysis {
 impl Default for Analysis {
     fn default() -> Self {
         let db = Database::default();
-        let workspace = Workspace::new(&db, BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
+        let workspace = Workspace::new(&db, BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), BTreeMap::new());
         Self {
             db,
             workspace,
@@ -258,6 +258,9 @@ impl Analysis {
                 return Ok(self.versions[path]);
             }
             self.bump()?;
+            if queries::is_manifest(path) {
+                self.keep(path, file, &text);
+            }
             file.set_text(&mut self.db).to(text);
         } else {
             self.bump()?;
@@ -268,6 +271,19 @@ impl Analysis {
         }
         self.versions.insert(path.to_owned(), self.rev);
         Ok(self.rev)
+    }
+    /// A `project.hor` that somebody writes in can't be read for a while. The scripts go on with what it said before.
+    fn keep(&mut self, path: &str, file: Source, new: &str) {
+        let is_read = |source: &str| hidl_compiler::packages::parse_manifest(hidl_compiler::Module { path, source }).is_ok();
+        let kept = self.workspace.kept(&self.db);
+        let had = kept.contains_key(path);
+        let mut next = kept.clone();
+        match is_read(new) {
+            true if had => drop(next.remove(path)),
+            false if !had && is_read(file.text(&self.db)) => drop(next.insert(path.to_owned(), file.text(&self.db).to_owned())),
+            _ => return,
+        }
+        self.workspace.set_kept(&mut self.db).to(next);
     }
     /// [`Self::set_file`] for many. Returns the paths of those that can have such a path.
     pub fn add_files(&mut self, new: Vec<(String, String)>) -> Vec<String> {
@@ -331,6 +347,11 @@ impl Analysis {
         let mut files = self.workspace.files(&self.db).clone();
         files.remove(path);
         self.workspace.set_files(&mut self.db).to(files);
+        if self.workspace.kept(&self.db).contains_key(path) {
+            let mut kept = self.workspace.kept(&self.db).clone();
+            kept.remove(path);
+            self.workspace.set_kept(&mut self.db).to(kept);
+        }
         self.versions.remove(path);
         Ok(())
     }

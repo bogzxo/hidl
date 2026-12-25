@@ -373,11 +373,6 @@ fn how_many_values_a_call_gives() {
             "Expected text, found int.",
         ),
         (
-            "let s: map<text, int> = {}; let n: int = s.remove(\"a\");",
-            "s.remove(\"a\")",
-            "Expected int, found int?.",
-        ),
-        (
             "let s: list<int> = []; let same = s == [1, 2];",
             "[1, 2]",
             "A list is only equal to itself, and this one is new, so `==` is always false. Write `core.list.equal(s, [1, 2])`.",
@@ -731,7 +726,7 @@ func f(all: list<Dog>, by: map<text, Dog>, seen: Seen, sales: list<Sale>, cats: 
 fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
     let given = "let all: list<func(): int> = []; let one: func(): int = () => 2; let deep: list<list<func(): int>> = [];";
     for (body, place, says) in [
-        ("all.clear();", "clear", "T010 list<func(): int> has no member 'clear'. It has length, push,"),
+        ("all.wipe();", "wipe", "T010 list<func(): int> has no member 'wipe'. It has length, push,"),
         ("println(all.lenght);", "lenght", "Did you mean 'length'?"),
         ("deep[0].add(one);", "add", "Did you mean 'push'?"),
         ("println(one.name);", "name", "T010 func(): int has no members, it can only be called."),
@@ -739,7 +734,7 @@ fn a_function_has_no_members_and_a_list_of_them_has_those_of_a_list() {
     ] {
         refuses(&format!("{given} {body}"), place, says);
     }
-    takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all);"));
+    takes(&format!("{given} all.push(one); println(all.length + all[0]() + one()); all.remove(0); deep.push(all); deep[0].clear();"));
 }
 
 #[test]
@@ -756,8 +751,112 @@ fn a_match_gives_a_value_on_every_way() {
     takes("let n = 3; let x: int = match n { 1 => 5, _ => { if n > 4 { return; } 6 } };");
     takes("let n = 3; let x: int = match n > 2 { true => 5, false => 6 };");
     takes("let n = 3; let x: int? = match n { 1 => 5, 2 => null }; let y: dynamic = match n { 1 => 5 }; let z = match n { 1 => 5 };");
-    takes("let n = 3; match n { 1 => { print(n); }, 2 => { } } let x = twice(a => { while true { return a; } });");
+    takes("let n = 3; match n { 1 => { print(n); }, 2 => { } }; let x = twice(a => { while true { return a; } });");
     takes("let c = Color.red; let x: int = match c { red => 1, green => 2 };");
     takes("let c: dynamic = Color.red; let x: int = match c { red => 1, green => 2 };");
     takes("let s = \"red\"; let x: int = match s { red => 1, _ => 2 };");
+}
+
+/// A script may do its work in a loop that only ends with the program.
+#[test]
+fn a_loop_at_the_top_of_a_script_may_never_end() {
+    for script in [
+        "while (true) { }",
+        "var n = 0; while (true) { n += 1; }",
+        "let n = 3; if (n > 2) { while (true) { } } else { while (true) { print(n); } }",
+        "let n = 3; match n { 1 => { while (true) { } }, _ => { while (true) { print(n); } } };",
+        "while (true) { print(behind()); } func behind(): int { return 5; }",
+        "while (true) { } print(1);",
+        "while (true) { break; } let n = 1; print(n);",
+    ] {
+        assert_eq!(errors(script), [], "{script}");
+    }
+    let found = errors("while (true) { } let n = 1; func behind(): int { return n; }");
+    let [(at, message)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((at.as_str(), message.as_str()), ("let n = 1;", "T010 Nothing gets here, the loop before it never ends: let n = 1;"));
+}
+
+/// Nobody has to write `x => add(x)` because of a value that has a default.
+#[test]
+fn a_list_gives_a_function_only_the_value_it_needs() {
+    let given = "func add(n: int, more: int = 2): int { return n + more; } func both(a: int, b: int): int { return a + b; }";
+    for list in ["let xs: list<int> = [1, 2];", "let xs = [1, 2];", "let xs: list = [1, 2];"] {
+        let takes = format!("{given} func f() {{ {list} let ys: list<int> = xs.map(add); let least = xs.min_by(add); }}");
+        assert_eq!(errors(&takes), [], "{list}");
+        let refused = errors(&format!("{given} func f() {{ {list} let ys = xs.map(both); }}"));
+        assert!(refused.len() == 1 && refused[0].1.contains("take a function of one value"), "{list} {refused:?}");
+    }
+}
+
+/// A function that also has a variable from around it is a closure, and the one that fills in its defaults is another.
+#[test]
+fn a_list_makes_the_function_with_the_defaults_once_and_not_for_each_item() {
+    use hidl_compiler::mir::{self, Op};
+    let source = "func f(k: int, xs: list<int>) { func add(n: int, more: int = 2): int { return n + more + k; } func above(n: int, most: int = 2): bool { return n > most + k; } let ys = xs.map(add); let few = xs.any(above); }";
+    let module = mir::lower(&hidl_compiler::resolve(&[Module { path: "f.hor", source }])).unwrap();
+    let f = module.functions.values().find(|f| f.name == "f").unwrap();
+    let with = |wanted: fn(&Op) -> bool| -> Vec<usize> {
+        let blocks = f.blocks.values().enumerate();
+        blocks.flat_map(|(at, block)| block.insts.iter().filter(|&&inst| wanted(&f.insts[inst].op)).map(move |_| at)).collect()
+    };
+    let (made, called) = (with(|op| matches!(op, Op::Beside(_))), with(|op| matches!(op, Op::Call)));
+    assert_eq!((made.len(), called.len()), (2, 2), "{made:?} {called:?}");
+    assert!(made.iter().zip(&called).all(|(made, called)| made < called), "{made:?} {called:?}");
+}
+
+#[test]
+fn a_case_that_is_not_there() {
+    refuses("let a = Color.gren;", "gren", "T010 Color has no case 'gren'. Did you mean 'green'?");
+    refuses("let a: Color = Color.blue;", "blue", "T010 Color has no case 'blue'. It has red and green.");
+    refuses("let a = Opt.many(3);", "many", "Opt has no case 'many'. It has some and none.");
+    refuses("let a = Opt.nope;", "nope", "Opt has no case 'nope'.");
+    refuses("let c = Color.red; let n = match c { red => 1, blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
+    refuses("let c = Color.red; let n = match c { Color.red => 1, Color.blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
+    refuses("let c: Color? = null; let n = match c { red => 1, blue => 2, _ => 3 };", "blue", "Color has no case 'blue'.");
+    refuses("let o: Opt<int> = Opt.none; let n = match o { some(x) => x, any(x) => 2, _ => 3 };", "any", "Opt has no case 'any'.");
+    takes("let c: Color? = Color.green; let n = match c { red, green => 1, null => 2 };");
+    takes("let o: Opt<int> = Opt.some(1); let n = match o { Opt.some(x) when x > 2 => x, some(_) => 2, none => 3 };");
+}
+
+#[test]
+fn an_arm_that_never_fits() {
+    let name = "A name in an arm is a case or a text, and this is always int. Write `_ when … == most => …`.";
+    refuses("let most = 3; let n = 2; let t = match n { most => 1, _ => 2 };", "most", name);
+    refuses("let n = 2; let t = match n { \"2\" => 1, _ => 2 };", "\"2\"", NOT_INT);
+    refuses("let c = Color.red; let t = match c { 0 => 1, _ => 2 };", "0", "Expected Color, found int.");
+    takes("let n = 2; let t = match n { -1 => 1, 0, 1 => 2, _ => 3 }; let f = 1.5; let u = match f { 1 => 1, 1.5 => 2, _ => 3 };");
+    takes("let t = \"a\"; let n = match t { a => 1, \"b\" => 2, _ => 3 }; let b = true; let m = match b { true => 1, false => 2 };");
+    takes("let any: dynamic = 1; let n = match any { a => 1, 2 => 2, null => 3, _ => 4 };");
+}
+
+#[test]
+fn a_loop_over_a_map_names_its_key_without_brackets() {
+    refuses(
+        "let m: map<text, int> = { \"a\": 1 }; for (key, item) in m { }",
+        "(key, item)",
+        "each item is one int. Without brackets, `for a, b in …`, the first one is the key.",
+    );
+    refuses("let xs = [1, 2]; for (i, x) in xs { }", "(i, x)", "the first one is the place.");
+}
+
+/// `println("Hi {name}")` prints the braces, and nobody told of it.
+#[test]
+fn a_printed_text_without_its_sign_is_warned_of() {
+    let warned = |source: &str| -> Vec<String> {
+        let modules = [Module { path: "t.hor", source }];
+        let output = compile_report(&modules, Profile::Debug, TypingMode::Loose);
+        assert!(output.program.is_some(), "{source} {:?}", output.diagnostics);
+        let warnings = output.diagnostics.into_iter().filter(|d| d.code == "W006");
+        warnings.map(|d| d.fixes[0].edits[0].1.clone()).collect()
+    };
+    assert_eq!(warned("func f(name: text) { println(\"Hi {name}\"); }"), ["$\"Hi {name}\""]);
+    assert_eq!(warned("let at = vec2(1, 2); println(\"{at.x}\");"), ["$\"{at.x}\""]);
+    assert_eq!(warned("func f(name: text): text => \"Hi {name}\" + \".\";"), ["$\"Hi {name}\""]);
+    for fine in [
+        "func f(name: text) { println($\"Hi {name}\"); }",
+        "println(\"{name}\");",
+        "func f(name: text): text => core.text.replace(\"Hi {name}\", \"{name}\", name);",
+    ] {
+        assert_eq!(warned(fine), Vec::<String>::new(), "{fine}");
+    }
 }

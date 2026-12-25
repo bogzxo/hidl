@@ -96,6 +96,28 @@ fn what_people_try_first_gets_a_sentence() {
     ] {
         says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, "waits with it");
     }
+    // Nothing can wait before the program runs, and whoever calls something that waits does.
+    let few = "func few(): int { await 1s; return 1; } func more(): int => few(); func asks(): dynamic => () => few();";
+    for (call, at) in [("let a = few();", "few()"), ("var b = 1 + more();", "more()"), ("more();", "more()"), ("await 1s;", "await 1s")] {
+        says(&format!("{few} {call}"), at, "Nothing can wait outside of a function");
+    }
+    assert_eq!(errors(&format!("{few} let a = asks(); func f() {{ let b = more(); }}"), TypingMode::Checked), []);
+    // The brackets of a type.
+    let pair = "struct Pair<A, B> { a: A, b: B } struct Spot { x: int }";
+    for (ty, says_it) in [
+        ("map<int, text>", "so write `map<text, text>`"),
+        ("map<int>", "so write `map<text, int>`"),
+        ("list<int, int>", "list has one type in its brackets"),
+        ("int<text>", "int has no types in brackets"),
+        ("Spot<int>", "Spot has no types in brackets"),
+        ("Pair<int>", "Pair has 2 types in its brackets, and here is one"),
+        ("Pair<int, int, int>", "and here are 3"),
+    ] {
+        says(&format!("{pair} func f(given: {ty}) {{ }}"), ty, says_it);
+        says(&format!("{pair} func f(given: list<{ty}?>) {{ }}"), &format!("{ty}?"), says_it);
+    }
+    let fine = "func f(a: list, b: map, c: map<text, list<Pair<int, Spot>>>, d: Pair, e: Task<int>, g: func(map<text, int>): list<int>) { }";
+    assert_eq!(errors(&format!("{pair} {fine}"), TypingMode::Checked), []);
     let hands_on = "thread func one(): int => 1; func both(): dynamic { return race(one(), one()); } func later(): dynamic => () => { await 1s; };
         func f(given: dynamic) { let a: dynamic = await both() within 2s; let b: dynamic = await given within 2s; let c: dynamic = await race(one(), both()); let d: dynamic = later(); }";
     assert_eq!(errors(hands_on, TypingMode::Checked), []);
@@ -104,6 +126,8 @@ fn what_people_try_first_gets_a_sentence() {
     says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
     says("let a = math.clamp(4.0, 0.0, 1.0);", "math.clamp", "without `math.`");
     says("let a = 1 not in [2];", "not", "Write '!(x in list)' in place of 'x not in list'");
+    says("let a = [\"a\", \"b\"].join(\", \");", "join", "Write `core.text.join(");
+    says("let a = [1, 2]; let b = a + [3];", "a + [3]", "`core.list.concat(a, b)` puts two lists together");
     says("let a = core.list.contains([1], 1);", "core.list.contains", "`in` asks that, as in `2 in numbers`");
     says("let k = \"a\"; let a = new { [k]: 1 };", "[", "`entries[name] = value;`");
     says("func f(n: ref int) { }", "ref", "`ref` is not needed");
@@ -218,5 +242,56 @@ fn a_condition_for_the_inspector_is_right_or_wrong() {
         let found = hidl_compiler::inspector::check(&parsed.ast, &Default::default());
         let is_wrong = !parsed.errors.is_empty() || !found.is_empty();
         assert_eq!(is_wrong, answer == "wrong", "{condition}: {:?} {found:?}", parsed.errors);
+    }
+}
+
+#[test]
+fn an_annotation_that_can_do_nothing_is_told() {
+    let found = |source: &str| {
+        let parsed = hidl_syntax::parse(source, hidl_syntax::ParseOptions::default());
+        assert!(parsed.errors.is_empty(), "{source} {:?}", parsed.errors);
+        let found = hidl_compiler::inspector::check(&parsed.ast, &Default::default());
+        found.into_iter().map(|finding| (finding.code, finding.message)).collect::<Vec<_>>()
+    };
+    for (source, code, says) in [
+        ("@nonsense struct A { title: text }", "R001", "There is no `@nonsense`"),
+        ("component A { @rang(0, 5) n: int = 1 }", "R001", "There is no `@rang`. Did you mean 'range'?"),
+        ("@budget(0.2ms) func a() { }", "R001", "There is no `@budget`"),
+        ("@range(1, 5) func a() { }", "P004", "`@range` stands in front of a value"),
+        ("@command(\"A\") class A { }", "P004", "`@command` stands in front of a function"),
+        ("class A { public: @primary var x: int = 9; }", "P004", "`@primary` stands in front of a field of a struct"),
+        ("@preview { a: 1 } class A { }", "P004", "`@preview` belongs in a layout"),
+        ("func a(@range(1) x: int) { }", "T010", "`@range` takes the smallest and the largest number"),
+        ("func a(@range(5, 1) x: int) { }", "T010", "`@range` takes the smallest and the largest number"),
+        ("func a(@range(1, 5) x: text) { }", "T010", "`@range` is for a number, and 'x' is text."),
+        ("component A { @color tint: text = \"red\" }", "T010", "@color is for a vec3 or a vec4, and 'tint' is text."),
+    ] {
+        let found = found(source);
+        assert!(matches!(&found[..], [(is, message)] if *is == code && message.starts_with(says)), "{source}\n{found:?}");
+    }
+    for fine in [
+        "component A { @range(0.5, 1_000) speed: f32 = 2, @group(\"Look\") @color tint: vec3 = (1, 1, 1) }",
+        "struct A { @primary title: text, @range(0, 5) n: int = 1 }",
+        "@command(\"Sort\") func sort() { }",
+        "@if(debug) func a() { }",
+        "layout\n@design { size: (1920, 1080) }\nstack hud { }",
+    ] {
+        assert_eq!(found(fine), [], "{fine}");
+    }
+}
+
+#[test]
+fn a_unit_or_a_number_of_another_language_is_no_type() {
+    for (other, own) in [("ms", "duration"), ("s", "duration"), ("fr", "frames"), ("deg", "angle"), ("px", "length"), ("i64", "int"), ("number", "float")] {
+        let source = format!("func f(a: {other}) {{ }}");
+        let output = compile_report(&[Module { path: "t.hor", source: &source }], Profile::Debug, TypingMode::Checked);
+        let found: Vec<_> = output.diagnostics.iter().map(|d| (d.code, d.suggestion.as_deref())).collect();
+        assert_eq!(found, [("R001", Some(own))], "{source}");
+    }
+    for none in ["stack", "label", "path", "Node2D"] {
+        says(&format!("func f(a: {none}) {{ }}"), none, "Unknown name");
+    }
+    for engine in ["Entity", "CharacterBody2D", "Hit2D"] {
+        assert_eq!(errors(&format!("func f(a: {engine}) {{ }}"), TypingMode::Checked), []);
     }
 }

@@ -125,6 +125,8 @@ pub enum Reason {
         actual: Type,
     },
     Invalid,
+    /// The same, with a sentence that names the values.
+    Unfit(String),
     Bounds {
         index: i64,
         length: usize,
@@ -143,6 +145,8 @@ pub enum Reason {
     Cancelled,
     Uninitialized,
     FunctionRemoved,
+    /// A class, struct, enum or case went in a reload while the function waited, or a case holds something else.
+    Overtaken,
     /// What the task did, if that is known.
     FailedAwait(String),
     #[cfg(feature = "bindings")]
@@ -158,6 +162,7 @@ impl Reason {
         match self {
             Self::Zero(..) | Self::Explicit(TrapKind::ZeroDivisor) => "V001",
             Self::Invalid
+            | Self::Unfit(_)
             | Self::Boundary { .. }
             | Self::Object { .. }
             | Self::Struct { .. }
@@ -173,7 +178,7 @@ impl Reason {
             #[cfg(feature = "bindings")]
             Self::Host { .. } => "V007",
             Self::Uninitialized => "V008",
-            Self::FunctionRemoved => "V009",
+            Self::FunctionRemoved | Self::Overtaken => "V009",
         }
     }
 }
@@ -260,6 +265,8 @@ pub struct Vm {
     last_collection: Option<crate::Collection>,
     program: Arc<Program>,
     current: Option<Arc<Program>>,
+    /// A program from before a reload, and whether what has a number in it has the same one in `program`.
+    numbered: Option<(Arc<Program>, bool)>,
     migrating: bool,
     limits: Limits,
     pub unit_context: UnitContext,
@@ -302,6 +309,11 @@ pub struct Vm {
     fault: Option<Fault>,
     /// Fields that couldn't be given to the objects that were there.
     forgotten: hidl_compiler::bytecode::Forgotten,
+    /// Objects made by functions from before a reload, until they get what their classes have gained since.
+    late: Vec<reload::Late>,
+    /// What those didn't get, for [`Self::take_missed`], and what was told since the last reload.
+    missed: Vec<reload::Missed>,
+    told: std::collections::BTreeSet<(String, Option<String>)>,
     patch: Option<(Reg, Type)>,
     deferred_entry: Option<(FnId, Vec<Value>)>,
     #[cfg(feature = "bindings")]
@@ -336,6 +348,7 @@ macro_rules! roots {
                     .iter()
                     .flat_map(|s| [Value::Coroutine(s.handle), Value::Coroutine(s.waiting)]),
             )
+            .chain($vm.late.iter().map(reload::Late::root))
     };
 }
 impl Vm {
@@ -384,6 +397,7 @@ impl Vm {
             variant_names: Vec::new(),
             native: Default::default(),
             current: None,
+            numbered: None,
             migrating: false,
             field_positions: vec![0; program.member_sites()].into_boxed_slice(),
             field_ic: vec![crate::IcSlot::new(); program.member_sites()].into_boxed_slice(),
@@ -409,6 +423,9 @@ impl Vm {
             made_before: 0,
             fault: None,
             forgotten: Default::default(),
+            late: vec![],
+            missed: vec![],
+            told: Default::default(),
             patch: None,
             deferred_entry: None,
             #[cfg(feature = "bindings")]
@@ -592,6 +609,9 @@ impl Vm {
     }
     #[inline]
     pub fn finish_tick(&mut self) -> Host<()> {
+        if !self.late.is_empty() && self.status == Status::Ready {
+            self.renew_late()?;
+        }
         if self.heap.collection_due() {
             self.collect()?;
         } else {
@@ -671,6 +691,9 @@ impl Vm {
             return Err(Trap::Busy);
         }
         self.fault = None;
+        if !self.late.is_empty() {
+            self.renew_late()?;
+        }
         self.made_before = self.heap.state.nursery.len();
         Ok(())
     }
@@ -891,7 +914,7 @@ impl Vm {
             self.program.entry(here.function).unwrap().debug_info[here.pc as usize]
         });
         if self.program.profile() != Profile::Release
-            && !matches!(err, Reason::Steps(_) | Reason::Cancelled)
+            && !matches!(err, Reason::Steps(_) | Reason::Cancelled | Reason::Overtaken)
         {
             self.patch = self.expression_result(here);
         }
@@ -989,7 +1012,8 @@ impl Vm {
             .first()
             .is_some_and(|f| self.is_initializer(f.function))
         {
-            return self.fail(Reason::Invalid);
+            let why = "This waits, and it was called from outside of a function, where nothing can wait. Call it in `func main() { … }`.";
+            return self.fail(Reason::Unfit(why.into()));
         }
         let (function, version, pc) = (top.function.0, top.version, top.pc);
         match self
@@ -1063,8 +1087,18 @@ impl Vm {
         self.frames = suspension.frames;
         self.handlers = suspension.handlers;
         if !Arc::ptr_eq(&self.program, &program) {
+            let known = self.numbered.take().filter(|(of, _)| Arc::ptr_eq(of, &program));
+            let (_, stays) = self.numbered.insert(known.unwrap_or_else(|| {
+                let stays = program.is_numbered_as(&self.program);
+                (program.clone(), stays)
+            }));
+            let stays = *stays;
             self.current = Some(self.program.clone());
             self.switch(program.clone());
+            // What it makes and asks for has the old numbers, and everything else goes by the new ones.
+            if !stays {
+                return self.fail(Reason::Overtaken);
+            }
         }
         let value = match (op, value) {
             (Op::TryYield, result) => {
@@ -1161,7 +1195,10 @@ impl Vm {
                 return self.binary(op, if left { &items } else { a }, if left { b } else { &items });
             }
         }
-        self.binary(op, a, b)
+        self.binary(op, a, b).map_err(|why| match why {
+            Reason::Invalid => reason::apart(op, a, b),
+            why => why,
+        })
     }
     // The emitter orders the copies (see `bytecode::Edge`), so no staging.
     #[inline]

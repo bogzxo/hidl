@@ -3,7 +3,7 @@
 use super::*;
 use hidl_compiler::{gameplay::Lifecycle, mir::FnId};
 use hidl_runtime::vm::Limits;
-use hidl_runtime::{Handle, Object};
+use hidl_runtime::{Handle, Object, Root};
 
 const SOURCE: &str = include_str!("../fixtures/behaviours.hor");
 
@@ -20,6 +20,8 @@ pub(super) struct Scene {
     pub(super) vm: Vm,
     pub(super) walker: Handle<Object>,
     seen: Vec<Handle<Object>>,
+    /// Like a host that keeps them from tick to tick.
+    _held: Vec<Root<Object>>,
 }
 
 impl Scene {
@@ -87,7 +89,8 @@ impl Scene {
         let Ok(Value::Object(walker)) = vm.call(constructor, &args) else {
             panic!("{:?}", vm.fault());
         };
-        Self { vm, walker, seen }
+        let held = seen.iter().chain([&walker]).map(|&h| vm.heap_mut().root(h).unwrap()).collect();
+        Self { vm, walker, seen, _held: held }
     }
     pub(super) fn call(&mut self, name: &str, args: &[Value]) -> String {
         match name {
@@ -291,7 +294,7 @@ fn faults_name_the_same_place() {
     let seen = check(&tiers(), &calls);
     for (seen, reason) in seen[1..]
         .iter()
-        .zip(["no member 'nowhere'", "", "Boundary", "Invalid"])
+        .zip(["no member 'nowhere'", "", "Boundary", "Only a function can be called"])
     {
         assert!(seen.contains(reason) && seen.contains("line"), "{seen}");
     }

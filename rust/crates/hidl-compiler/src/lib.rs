@@ -1,5 +1,6 @@
 #![doc = include_str!("../../../../docs/agent/language/resolution.md")]
 mod absent;
+mod arguments;
 pub(crate) mod bases;
 #[doc = include_str!("../../../../docs/agent/language/build.md")]
 pub mod build;
@@ -18,7 +19,7 @@ pub mod library;
 mod many;
 pub mod mir;
 mod names;
-pub use names::habit;
+pub use names::{asked, habit};
 pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;

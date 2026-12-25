@@ -477,6 +477,10 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "A text is only added to a text. $\"{value}\" makes one of any value",
             true,
         ),
+        "arithmetic with a list" => (
+            "A sign does nothing with a list. `core.list.concat(a, b)` puts two lists together and `push(item)` adds an item",
+            true,
+        ),
         "unsupported arithmetic types" => ("These two types don't go together", true),
         "incompatible types" => ("This has another type than the one that belongs here", true),
         "incompatible comparison" => ("These two can't be compared", true),
@@ -486,7 +490,11 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             ("The two sides have a different number of values", true)
         }
         "immutable target" => ("Only a `var` can be changed", true),
-        "missing result" => ("Not every way through this gives a result", true),
+        "missing result" => (
+            "The function can get here without a result. Its last value without a `;` is one, or a `return` with a value",
+            false,
+        ),
+        "return without a value" => ("The function has a type behind it, so `return` needs a value", false),
         "non-callable value" => ("This is no function", true),
         "nested pattern" => (
             "One pattern in another isn't there yet. Take the outer value apart first, then the inner one",
@@ -521,7 +529,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             false,
         ),
         "suspending initializer" => (
-            "A variable outside of a function can't wait for its value. Wait in a function",
+            "Nothing can wait outside of a function. Do this in one",
             false,
         ),
         "only single-binding integer range iteration is supported" => (
@@ -555,6 +563,7 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             ("This case has another number of values", true)
         }
         "missing variant payload" => ("This case needs its values in brackets", true),
+        "nothing gets here, the loop before it never ends" => ("Nothing gets here, the loop before it never ends", true),
         "unknown variant in pattern" => ("There is no such case", true),
         "variant payload arguments must be positional" => (
             "The values of a case stand in their order, without names",
