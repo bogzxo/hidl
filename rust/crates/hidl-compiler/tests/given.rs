@@ -188,8 +188,13 @@ fn a_function_that_is_given_away_needs_no_types() {
     let wrong = format!("{each}\nfunc f() {{ each((at, name) => {{ let more: text = at; }}); }}");
     let found = errors(&wrong, TypingMode::Strict);
     assert!(matches!(&found[..], [(place, said)] if place == "at" && said.starts_with("T0")), "{found:?}");
-    // Nobody says what this one gets.
-    let kept = "func f() { let run = (at) => { let more = at; }; }";
-    let found = errors(kept, TypingMode::Strict);
-    assert!(found.iter().any(|(place, said)| place == "at" && said.starts_with("T014")), "{found:?}");
+    // Nobody says what these get.
+    for kept in [
+        "func f() { let run = (at) => { let more = at; }; }",
+        "func f(run: dynamic) { run((at) => { let more = at; }); }",
+        "func f(list: dynamic) { list.each((at) => { let more = at; }); }",
+    ] {
+        let found = errors(kept, TypingMode::Strict);
+        assert!(found.iter().any(|(place, said)| place == "at" && said.starts_with("T014")), "{kept} {found:?}");
+    }
 }

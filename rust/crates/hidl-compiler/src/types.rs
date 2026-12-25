@@ -54,9 +54,24 @@ pub fn has_loose_header(source: &str) -> bool {
         .is_some_and(|line| line.starts_with("loose;"))
 }
 
+/// Where names stand whose declaration says `dynamic`, by the file and the byte.
+fn dynamic(res: &Resolution<'_>) -> std::collections::HashSet<(usize, usize)> {
+    let is_dynamic = |reference: &&crate::Reference| {
+        let Some(slot) = res.target(reference) else { return false };
+        let binding = res.binding(slot);
+        let Some(file) = res.files.get(binding.site.file) else { return false };
+        let nodes = &file.ast.nodes;
+        let Some(node) = nodes.get(binding.node) else { return false };
+        let ty = node.children.iter().map(|&child| &nodes[child]).find(|child| child.kind == N::Type);
+        let ty = ty.and_then(|ty| ty.span.text(file.source)).map(|ty| ty.trim().trim_end_matches('?'));
+        ty == Some("dynamic") && node.kind != N::Function
+    };
+    res.references.iter().filter(is_dynamic).map(|reference| (reference.site.file, reference.site.span.start)).collect()
+}
+
 /// The parameters that need no type, because whoever calls the function says what it hands over: the engine, or what a function is
-/// given to, as in `list.map((at, item) => …)`.
-fn handed(f: &crate::File<'_>) -> std::collections::HashSet<hidl_syntax::NodeId> {
+/// given to, as in `list.map((at, item) => …)`. Nobody says that for something `dynamic`.
+fn handed(f: &crate::File<'_>, is_dynamic: impl Fn(usize) -> bool) -> std::collections::HashSet<hidl_syntax::NodeId> {
     let nodes = &f.ast.nodes;
     let word = |span: Option<hidl_syntax::Span>| span.and_then(|span| span.text(f.source));
     let calls = |name: &str| schema::D2.calls.iter().chain(schema::D3.calls).any(|call| call.name == name);
@@ -65,6 +80,15 @@ fn handed(f: &crate::File<'_>) -> std::collections::HashSet<hidl_syntax::NodeId>
         match n.kind {
             N::Function if word(n.operator) == Some("on") || word(n.name).is_some_and(calls) => found.extend(&n.children),
             N::Call => {
+                let mut root = n.children.first();
+                while let Some(&id) = root
+                    && matches!(nodes[id].kind, N::Member | N::Index | N::Call)
+                {
+                    root = nodes[id].children.first();
+                }
+                if root.is_some_and(|&id| nodes[id].kind == N::Name && is_dynamic(nodes[id].span.start)) {
+                    continue;
+                }
                 let given = n.children.iter().skip(1).map(|&given| match nodes[given].kind {
                     N::Argument => nodes[given].children.last().copied().unwrap_or(given),
                     _ => given,
@@ -99,6 +123,7 @@ pub fn check_with_mode(
         TypingMode::Loose => return Vec::new(),
     };
     let mut reports = Vec::new();
+    let dynamic = dynamic(res);
     for (file_idx, f) in res.files.iter().enumerate() {
         if has_loose_header(f.source) {
             continue;
@@ -110,7 +135,7 @@ pub fn check_with_mode(
             continue;
         }
         let nodes = &f.ast.nodes;
-        let handed = handed(f);
+        let handed = handed(f, |byte| dynamic.contains(&(file_idx, byte)));
         if mode == TypingMode::Strict {
             for (id, name) in crate::nulls::unchecked(&f.ast) {
                 let span = nodes[id].span;
