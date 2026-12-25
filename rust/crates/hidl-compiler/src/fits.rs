@@ -107,6 +107,8 @@ struct Fits<'r, 's> {
     generics: Vec<Vec<(Span, &'r str, Place)>>,
     /// The variables without a type that get another value.
     changed: BTreeSet<Place>,
+    /// The values that they get, each with its file.
+    given: BTreeMap<Place, Vec<Place>>,
     /// The type of what declarations name. `None` while it is worked out.
     known: BTreeMap<Place, Option<Ty>>,
     /// The same for the names of a `for` and of a `let (a, b) = …`, which have one node together, by where each begins.
@@ -182,6 +184,7 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let mut generics = vec![];
         let mut changed = BTreeSet::new();
+        let mut given: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut replacing = BTreeMap::new();
         let mut added = BTreeSet::new();
         let mut narrowings: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -219,7 +222,12 @@ impl<'r, 's> Fits<'r, 's> {
                             node.children.first().and_then(|&to| refs.get(&(file, to)))
                         {
                             let binding = res.binding(*slot);
-                            changed.insert((binding.site.file, binding.node));
+                            let place = (binding.site.file, binding.node);
+                            changed.insert(place);
+                            // A sum is never `null`.
+                            if bases::text(&f.ast, node.operator) == "=" {
+                                given.entry(place).or_default().extend(node.children.last().map(|&value| (file, value)));
+                            }
                         }
                     }
                     _ => {}
@@ -233,6 +241,7 @@ impl<'r, 's> Fits<'r, 's> {
             refs,
             generics,
             changed,
+            given,
             known: BTreeMap::new(),
             handed: BTreeMap::new(),
             replacing,
@@ -479,7 +488,8 @@ impl<'r, 's> Fits<'r, 's> {
             }
             N::Let | N::Var | N::Const | N::Field | N::Parameter => match self.written(place) {
                 Some(ty) => ty,
-                None if self.kind(place) == N::Parameter || self.changed.contains(&place) => Any,
+                None if self.kind(place) == N::Parameter => Any,
+                None if self.changed.contains(&place) => self.may_get_null(place),
                 None => self.quietly(place.0, |fits| {
                     let initial = fits.initial(place)?;
                     let ty = fits.expr(initial, None);
@@ -503,6 +513,22 @@ impl<'r, 's> Fits<'r, 's> {
         };
         self.known.insert(place, Some(ty.clone()));
         ty
+    }
+
+    /// A variable without a type that gets another value can hold anything. A strict script is asked whether it is `null` if
+    /// one of its values may be.
+    fn may_get_null(&mut self, place: Place) -> Ty {
+        let Some(given) = self.given.get(&place).cloned().filter(|_| self.strict.get(place.0) == Some(&true)) else {
+            return Any;
+        };
+        let values = self.initial(place).map(|value| (place.0, value)).into_iter().chain(given);
+        let mut types = values.map(|(file, value)| {
+            self.quietly(file, |fits| {
+                let ty = fits.expr(value, None);
+                Some(fits.asked(value, ty))
+            })
+        });
+        if types.any(|ty| matches!(ty, Maybe(_) | Null)) { Maybe(Any.into()) } else { Any }
     }
 
     /// Works something out in another file and keeps what is wrong there for the visit to that place.
