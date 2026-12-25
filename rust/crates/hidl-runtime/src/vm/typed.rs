@@ -3,7 +3,7 @@
 //! same rules, so a change here needs its counterpart in `hidl-native`.
 use super::*;
 use crate::{Buffer, Object, SharedCase, buffer::BufferData};
-use hidl_compiler::mir::BufferElem;
+use hidl_compiler::mir::{BufferElem, Unit};
 
 pub use crate::show::CLASS_TAG;
 
@@ -42,6 +42,8 @@ pub(super) fn widened(v: &Value, ty: Type) -> Option<Value> {
     match (v, ty) {
         (Value::Int(n), Type::F64) => Some(Value::F64(*n as f64)),
         (Value::F32(n), Type::F64) => Some(Value::F64(crate::value::widen(*n))),
+        // A `duration` holds milliseconds, whatever a host counts in.
+        (Value::Seconds(n), Type::Measure(Unit::Ms)) => Some(Value::Milliseconds(crate::canonical_f64(*n * 1000.0))),
         _ => None,
     }
 }
