@@ -101,7 +101,10 @@ impl Member {
             .iter()
             .map(|p| format!("{}{}: {}", p.name, if p.optional { "?" } else { "" }, p.ty))
             .collect();
-        format!("({}) -> {}", params.join(", "), self.ty)
+        match self.ty {
+            "" | "void" => format!("({})", params.join(", ")),
+            ty => format!("({}): {ty}", params.join(", ")),
+        }
     }
 }
 

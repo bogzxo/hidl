@@ -38,7 +38,28 @@ const HAS: [&str; 8] = [
     "age", "cheer", "friends", "health", "hurt", "name", "place", "secret",
 ];
 const LANES: [&str; 3] = ["x", "y", "z"];
-const LIST: [&str; 7] = ["filter", "len", "length", "map", "pop", "push", "remove"];
+/// What a list has itself, and what the library does with one.
+const LIST: [&str; 17] = [
+    "all", "any", "concat", "filter", "find", "index_of", "len", "length", "map", "pop", "push",
+    "remove", "reverse", "slice", "sort", "sort_by", "sum",
+];
+const TEXT: [&str; 15] = [
+    "ends_with",
+    "float",
+    "index_of",
+    "int",
+    "len",
+    "length",
+    "lower",
+    "pad_end",
+    "pad_start",
+    "replace",
+    "slice",
+    "split",
+    "starts_with",
+    "trim",
+    "upper",
+];
 
 /// The list at `|` in `typed`, which stands at the mark of the file.
 fn list(source: &str, typed: &str) -> (Analysis, Vec<Completion>) {
@@ -122,8 +143,9 @@ fn values_have_the_members_of_their_type() {
         ("let other = Hero(); other.|", &hero),
         ("let v = vec2(1, 2); v.|", &LANES[..2]),
         ("(this.place * 2.0).|", &LANES),
-        ("this.name.|", &["len", "length"]),
-        ("\"abc\".|", &["len", "length"]),
+        ("this.name.|", &TEXT),
+        ("\"abc\".|", &TEXT),
+        ("this.health.|", &["fixed"]),
         ("[1, 2].|", &LIST),
         ("let n: Named = { title: \"\" }; n.|", &["title"]),
         (
@@ -180,7 +202,7 @@ fn rows_say_what_the_member_is() {
     assert_eq!(row("health").candidate.detail.as_deref(), Some("int"));
     assert_eq!(
         row("hurt").candidate.detail.as_deref(),
-        Some("(by: int) -> bool")
+        Some("(by: int): bool")
     );
     assert_eq!(row("hurt").candidate.kind, CompletionKind::Function);
     let text = |name| {
@@ -846,4 +868,234 @@ fn a_class_has_its_static_members_and_an_object_has_the_others() {
     for name in ["most", "make", "made", "size"] {
         assert!(symbols.contains(&format!("name: \"{name}\"")), "{symbols}");
     }
+}
+
+/// Items to buy, with the mark in a function of the file.
+const SHOP: &str = "enum Mood { calm, angry }
+struct Item { name: text, price: int, sold: bool = false, mood: Mood }
+class Shop {
+public:
+    var items: list<Item> = [];
+    var takings: float = 0.0;
+    func best(): Item? { null }
+    func sell(what: Item, count: int, polite: bool = true) { }
+}
+func amount(of: Item): int => of.price;
+func show(line: text, times: int = 1) { }
+func main() {
+    let shop = Shop();
+    let word = \"abc\";
+    let most = 3;
+    let item = shop.items[0];
+    §
+    let below = 1;
+}
+";
+
+/// The first `count` rows of the list in the order they have.
+fn rows(typed: &str, count: usize) -> Vec<String> {
+    let items = list(SHOP, typed).1.into_iter().take(count);
+    items.map(|item| item.candidate.label).collect()
+}
+
+#[test]
+fn the_parameter_of_a_short_function_has_the_members_of_an_item() {
+    let fields = ["mood", "name", "price", "sold"];
+    for typed in [
+        "shop.items.filter(i => i.|);",
+        "shop.items.filter(i => i.|)",
+        "shop.items.map(i => i.|);",
+        "shop.items.find(i => !i.|);",
+        "shop.items.sort_by(i => -i.|);",
+        "shop.items.filter(i => i.price > 2 && i.|);",
+        "shop.items.filter((i) => i.|);",
+        "shop.items.filter(i => i.sold).map(other => other.|);",
+        "for (one, kept) in [(1, shop.items[0])] { kept.| }",
+    ] {
+        assert_eq!(labels(SHOP, typed), fields, "{typed}");
+    }
+    assert_eq!(
+        rows("let free = shop.items.filter(i => i.|);", 1),
+        ["sold"],
+        "a test is wanted"
+    );
+}
+
+#[test]
+fn a_name_is_offered_where_it_is_there() {
+    let has = |typed: &str, label: &str| labels(SHOP, typed).iter().any(|own| own == label);
+    assert!(!has("let a = |;", "below"), "it is declared further down");
+    assert!(!has("let a = |;", "a"), "it is being declared");
+    assert!(has("let a = 1; let b = |;", "a"));
+    assert!(has("let (a, b) = (1, 2); let c = |;", "b"));
+    assert!(!has("let c = |; let (a, b) = (1, 2);", "b"));
+    assert!(
+        !has("let a = shop.items.map(i => i.price); let b = |;", "i"),
+        "of another function"
+    );
+    assert!(has("let a = shop.items.map(i => |);", "i"));
+    assert!(has("if (most > 2) { let b = |; }", "most"));
+}
+
+#[test]
+fn what_is_wanted_comes_first() {
+    for (typed, first) in [
+        ("let count: int = |;", "most"),
+        ("let line: text = |;", "word"),
+        ("let one: Item = |;", "item"),
+        ("let a = most + |;", "most"),
+        ("let a = shop.items[|];", "most"),
+        ("for i in 0..| { }", "most"),
+        ("show(|);", "word"),
+        ("shop.sell(item, |);", "most"),
+        ("let one = Item { price: | };", "most"),
+        ("let all: list<int> = [|];", "most"),
+        ("let a: text = if most > 1 { | } else { word };", "word"),
+    ] {
+        let rows = rows(typed, 4);
+        // The name of an argument may stand in between, and nothing else.
+        assert_eq!(rows[0], first, "{typed} {rows:?}");
+    }
+    let place = |typed: &str, label: &str| {
+        let items = list(SHOP, typed).1;
+        items
+            .iter()
+            .position(|item| item.candidate.label == label)
+            .unwrap()
+    };
+    let typed = "let count: int = |;";
+    assert!(
+        place(typed, "amount") < place(typed, "shop"),
+        "it gives an int"
+    );
+    assert!(place(typed, "most") < place(typed, "word"));
+}
+
+#[test]
+fn an_argument_can_be_given_by_its_name() {
+    let names = |typed: &str| -> Vec<String> {
+        let items = list(SHOP, typed).1.into_iter();
+        let names = items.map(|item| item.candidate.label);
+        names.filter(|name| name.ends_with(':')).collect()
+    };
+    assert_eq!(names("show(|);"), ["line:", "times:"]);
+    assert_eq!(names("show(word, |);"), ["times:"], "the first is given");
+    assert_eq!(names("show(times: 2, |);"), ["line:"]);
+    assert_eq!(
+        names("shop.sell(shop.items.filter((a, b)), |);"),
+        ["count:", "polite:"]
+    );
+    assert!(
+        names("math.pow(|);").is_empty(),
+        "the library takes them by their order alone"
+    );
+}
+
+#[test]
+fn a_struct_is_filled_in() {
+    let items = list(SHOP, "let one = Item { | };").1;
+    let labels: Vec<_> = items
+        .iter()
+        .map(|item| item.candidate.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Fill 3 fields", "name", "price", "mood", "sold"]);
+    let written = |at: usize| items[at].candidate.insert_text.as_deref();
+    assert_eq!(
+        written(0),
+        Some("name: ${1:\"\"}, price: ${2:0}, mood: ${3:}")
+    );
+    assert_eq!(written(1), Some("name: "));
+    let there = list(SHOP, "let one = Item { na|: word };").1;
+    assert_eq!(there[0].candidate.insert_text, None, "its colon is there");
+    let rest = list(SHOP, "let one = Item { name: word, | };").1;
+    assert_eq!(rest[0].candidate.label, "Fill 2 fields");
+}
+
+#[test]
+fn the_library_puts_a_value_into_its_brackets() {
+    let (app, items) = list(SHOP, "let loud = word.upp|;");
+    let row = &items[0].candidate;
+    assert_eq!(
+        (row.label.as_str(), row.detail.as_deref()),
+        ("upper", Some("(): text"))
+    );
+    let mut text = app.text("m.hor").unwrap().to_owned();
+    let mut edits = row.additional_edits.clone();
+    edits.push((
+        items[0].replacement,
+        row.insert_text.clone().unwrap().replace("$0", ""),
+    ));
+    edits.sort_by_key(|(range, _)| (range.start.line, range.start.character));
+    for (range, new) in edits.into_iter().rev() {
+        let at = |place| app.offset("m.hor", place).unwrap();
+        text.replace_range(at(range.start)..at(range.end), &new);
+    }
+    assert!(text.contains("let loud = core.text.upper(word);"), "{text}");
+    let first = list(SHOP, "shop.items.|;").1;
+    let place = |label: &str| {
+        first
+            .iter()
+            .position(|item| item.candidate.label == label)
+            .unwrap()
+    };
+    assert!(place("sort_by") < place("concat"), "its own come first");
+}
+
+#[test]
+fn an_engine_event_is_no_member_from_outside() {
+    let mut app = Analysis::new();
+    let files = [
+        ("project.hor", "project { name: \"T\", namespace: T }\n"),
+        ("scenes/a.scene.hor", "scene 3d\n"),
+        (
+            "prefabs/orb.prefab.hor",
+            "prefab 3d\nentity Orb {\n  Walker walker { },\n}\n",
+        ),
+        (
+            "scripts/w.hor",
+            "namespace T;\nbehaviour Walker for prefabs.orb {\n    func stop(how: text): bool { true }\n    on \
+             ready { }\n    on fixed_tick(dt) { me.walker. }\n}\nbehaviour Lone {\n    on ready { me.at. }\n}\n",
+        ),
+    ];
+    for (path, text) in files {
+        app.set_file(path, text).unwrap();
+    }
+    let after = |typed: &str| {
+        let at = files[3].1.find(typed).unwrap() + typed.len();
+        let at = app.position("scripts/w.hor", at).unwrap();
+        app.completions("scripts/w.hor", at).unwrap()
+    };
+    let walker = after("me.walker.");
+    let labels: Vec<_> = walker
+        .iter()
+        .map(|item| item.candidate.label.as_str())
+        .collect();
+    assert_eq!(labels, ["stop"]);
+    assert_eq!(
+        walker[0].candidate.detail.as_deref(),
+        Some("(how: text): bool")
+    );
+    assert_eq!(
+        after("me.at.").len(),
+        3,
+        "nothing has it yet, and the project is in 3D"
+    );
+}
+
+#[test]
+fn what_the_library_gives_has_members() {
+    let fields = ["mood", "name", "price", "sold"];
+    for typed in [
+        "core.list.reverse(shop.items)[0].|;",
+        "for one in core.list.slice(shop.items, 0, 2) { one.| }",
+        "random.pick(shop.items).|;",
+        "let by_name: map<text, Item> = {}; core.map.values(by_name)[0].|;",
+    ] {
+        assert_eq!(labels(SHOP, typed), fields, "{typed}");
+    }
+    assert_eq!(labels(SHOP, "core.text.split(word, \" \")[0].|;"), TEXT);
+    assert_eq!(
+        rows("let half = lerp(vec2(0, 0), vec2(2, 2), 0.5); half.|;", 2),
+        ["x", "y"]
+    );
 }

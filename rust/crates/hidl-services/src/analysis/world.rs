@@ -75,6 +75,8 @@ pub struct Member {
     /// What the engine's table says about it.
     engine: Option<&'static EngineMember>,
     doc: &'static str,
+    /// The parameters of a function of the project, in their brackets.
+    takes: Option<String>,
     origin: Option<Anchor>,
     children: Members,
     /// Why this name alone can't be used, if it can't.
@@ -91,6 +93,7 @@ impl Member {
             partial: false,
             engine: None,
             doc: "",
+            takes: None,
             origin,
             children: Members::new(),
             refused: None,
@@ -123,7 +126,14 @@ impl Member {
 
     /// Its type, and the parameters of a function.
     pub fn signature(&self) -> String {
-        self.engine.map_or_else(|| self.ty.clone(), EngineMember::signature)
+        let own = || match &self.takes {
+            Some(takes) => {
+                let result = self.ty.trim_start_matches("func → ");
+                receiver::signature(takes, if result == "dynamic" { "" } else { result })
+            }
+            None => self.ty.clone(),
+        };
+        self.engine.map_or_else(own, EngineMember::signature)
     }
 
     /// What the engine says about it.
@@ -203,16 +213,24 @@ fn field(ast: &Ast, path: &str, id: NodeId) -> Option<(String, Member)> {
     let node = &ast.nodes[id];
     let name = name(ast, id)?;
     let ty = annotation(ast, id).unwrap_or("dynamic");
+    if node.operator.and_then(|word| word.text(ast.source())) == Some("on") {
+        // The engine calls it, and nobody else can.
+        return None;
+    }
     let (kind, ty) = match node.kind {
         N::Function if !node.is_computed(ast.source()) => (WorldKind::Method, format!("func → {ty}")),
         N::Event => (WorldKind::Event, "event".into()),
         N::Field | N::Parameter | N::Let | N::Var | N::Const | N::Function => (WorldKind::Field, ty.into()),
         _ => return None,
     };
-    Some((
-        name.into(),
-        Member::new(ty, kind, Some(Anchor::new(path, node.name?))),
-    ))
+    let mut member = Member::new(ty, kind, Some(Anchor::new(path, node.name?)));
+    if kind == WorldKind::Method {
+        let parameters = node.children.iter().map(|&child| &ast.nodes[child]);
+        let parameters = parameters.filter(|child| child.kind == N::Parameter);
+        let parameters: Vec<_> = parameters.filter_map(|child| child.span.text(ast.source())).collect();
+        member.takes = Some(format!("({})", parameters.join(", ")));
+    }
+    Some((name.into(), member))
 }
 
 #[salsa::tracked(returns(ref))]
@@ -1001,10 +1019,18 @@ impl Resolver<'_> {
                 if active.is_empty() {
                     active.extend(target.as_ref());
                 }
-                let is_3d = !active.is_empty() && active.iter().all(|site| site.entity.is_3d);
+                let is_3d = if active.is_empty() {
+                    // Nothing has it yet. What it expects says which kind of game it is for, and else the project.
+                    let mut expects = behaviour.expects.values().map(|contract| contract.ty.as_str());
+                    let mut trees = self.sources.values().filter_map(|raw| raw.tree.as_ref());
+                    expects.any(|ty| D3.component(ty).is_some() && D2.component(ty).is_none())
+                        || self.project.is_3d && trees.all(|tree| tree.is_3d)
+                } else {
+                    active.iter().all(|site| site.entity.is_3d)
+                };
                 let open = active.iter().any(|site| site.entity.entity.partial);
                 let mut me = if active.is_empty() {
-                    entity_fields(false)
+                    entity_fields(is_3d)
                 } else {
                     intersect(
                         &active

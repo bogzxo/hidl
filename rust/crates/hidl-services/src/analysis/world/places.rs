@@ -213,17 +213,17 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "wait",
-        "(time) -> Task",
+        "(time): Task",
         "Waits for frames or for a time when it is awaited, as in `await 10fr`.",
     ),
     (
         "all",
-        "(tasks) -> Task",
+        "(tasks): Task",
         "Done when all of the tasks are, as in `await all(a, b)`.",
     ),
     (
         "race",
-        "(tasks) -> Task",
+        "(tasks): Task",
         "Done when the first of the tasks is. The others are stopped.",
     ),
     (
@@ -265,7 +265,7 @@ pub(in crate::analysis) const IN_GAME: &[(&str, &str, &str)] = &[
     ),
     (
         "load",
-        "(name: text) -> dynamic",
+        "(name: text): dynamic",
         "What `save` kept under this name, or `null`, as in `let best: int = load(\"best\") ?? 0;`.",
     ),
 ];

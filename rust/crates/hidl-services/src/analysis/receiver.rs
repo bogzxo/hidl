@@ -458,6 +458,22 @@ fn item(ty: &str) -> Option<&str> {
     }
 }
 
+/// The type at a place of `(int, text)`.
+fn part(ty: &str, place: usize) -> Option<&str> {
+    let inner = plain(ty).strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0i32;
+    let mut parts = inner.split(|c: char| {
+        depth += match c {
+            '(' | '<' | '[' | '{' => 1,
+            ')' | '>' | ']' | '}' => -1,
+            _ => 0,
+        };
+        c == ',' && depth == 0
+    });
+    let part = parts.nth(place)?.trim();
+    (!part.is_empty()).then_some(part)
+}
+
 fn is_type(kind: N) -> bool {
     matches!(
         kind,
@@ -467,7 +483,11 @@ fn is_type(kind: N) -> bool {
 
 impl<'a> Reader<'a> {
     fn new(app: &'a Analysis, file: Source, steps: u8) -> Self {
-        let ast = &queries::parse(&app.db, file).ast;
+        Self::over(app, file, &queries::parse(&app.db, file).ast, steps)
+    }
+
+    /// Reads a tree that has a little more in it than the file does.
+    fn over(app: &'a Analysis, file: Source, ast: &'a Ast, steps: u8) -> Self {
         let mut parents = vec![ast.root; ast.nodes.len()];
         for (id, node) in ast.nodes.iter().enumerate() {
             for &child in &node.children {
@@ -526,7 +546,7 @@ impl<'a> Reader<'a> {
         let mut best: Option<(usize, usize, NodeId)> = None;
         for (id, node) in nodes.iter().enumerate() {
             let matches = match node.kind {
-                N::Let | N::Var | N::Const | N::Parameter | N::Function => {
+                N::Let | N::Var | N::Const | N::Parameter | N::Function | N::Lambda => {
                     self.text(node.name) == Some(name)
                 }
                 N::Pattern => {
@@ -540,7 +560,9 @@ impl<'a> Reader<'a> {
             if !matches {
                 continue;
             }
-            let scope = self.outside(id).find(|&at| {
+            // `item => …` has its parameter itself, and it is there in what it gives.
+            let own = (node.kind == N::Lambda).then_some(id);
+            let scope = own.into_iter().chain(self.outside(id)).find(|&at| {
                 matches!(
                     nodes[at].kind,
                     N::File
@@ -612,6 +634,7 @@ impl<'a> Reader<'a> {
         let node = &self.ast.nodes[id];
         match node.kind {
             kind if is_type(kind) => return Some(Ty::Name(self.name(id)?.to_owned())),
+            N::Lambda => return self.implicit(id),
             N::Function => {
                 let written = self.written_type(id).map(str::to_owned);
                 let result = written.or_else(|| {
@@ -628,19 +651,32 @@ impl<'a> Reader<'a> {
             }
             N::Pattern => {
                 let around = self.parents[id];
-                if self.ast.nodes[around].kind != N::For {
-                    return None;
-                }
-                let (list, _) = self.children(around).nth(1)?;
-                let Some(Ty::Value(ty)) = self.expr(list) else {
-                    return None;
-                };
                 let tokens = self.ast.tokens_in(node.span).iter();
                 let words: Vec<_> = tokens
                     .filter(|t| t.kind == K::Word)
                     .map(|t| self.text(Some(t.span)))
                     .collect();
-                let first = words.len() == 2 && words[0] == Some(name);
+                let place = words.iter().position(|word| *word == Some(name))?;
+                if self.ast.nodes[around].kind != N::For {
+                    let written = self.written_type(around).map(str::to_owned);
+                    let (value, _) = self.children(around).next_back()?;
+                    let ty = written.or_else(|| self.spell(self.clone_expr(value)?))?;
+                    return Some(Ty::Value(match self.text(Some(node.span))?.as_bytes().first()? {
+                        b'(' => part(&ty, place)?.to_owned(),
+                        b'[' => item(&ty)?.to_owned(),
+                        _ => return None,
+                    }));
+                }
+                let (list, _) = self.children(around).nth(1)?;
+                let Some(Ty::Value(ty)) = self.expr(list) else {
+                    return None;
+                };
+                let apart = self.ast.taken_apart(id);
+                let whole = words.len() - apart;
+                if place >= whole {
+                    return Some(Ty::Value(part(item(&ty)?, place - whole)?.to_owned()));
+                }
+                let first = place == 0 && whole + usize::from(apart > 0) == 2;
                 return Some(Ty::Value(match plain(&ty) {
                     _ if first && !ty.starts_with("map") => "int".into(),
                     _ if first => "text".into(),
@@ -871,11 +907,43 @@ impl<'a> Reader<'a> {
                 match name {
                     "vec2" | "vec3" | "vec4" | "ivec2" | "quat" | "mat4" | "text" | "int"
                     | "f32" | "Buffer" => value(name),
-                    _ if let Some(global) = global(name) => value(&global.ty?),
+                    _ if let Some(global) = global(name) => {
+                        let ty = global.ty?;
+                        if !matches!(ty.as_str(), "number" | "dynamic") {
+                            return Some(Ty::Value(ty));
+                        }
+                        // It gives what it is given, a number with a part behind the point if that isn't known.
+                        let first = *ast.nodes[*node.children.get(1)?].children.last()?;
+                        let first = self.expr(first).and_then(|ty| self.spell(ty));
+                        let kept = matches!(
+                            name,
+                            "abs" | "min" | "max" | "clamp" | "normalize" | "inverse" | "lerp" | "move_toward"
+                        );
+                        match first {
+                            Some(first) if kept || first != "int" => Some(Ty::Value(first)),
+                            _ => value("float"),
+                        }
+                    }
                     _ => {
                         let name = std_library::canonical(name)?;
                         let function = std_library::bindings().iter().find(|b| b.name == name)?;
-                        value(&function.result)
+                        // A part of a list or its items in another order are what they were.
+                        let kept = matches!(
+                            name.as_str(),
+                            "core.list.slice" | "core.list.concat" | "core.list.reverse" | "core.list.sort"
+                                | "core.list.sum" | "core.map.values" | "core.map.with" | "core.map.without"
+                                | "core.random.pick"
+                        );
+                        if !kept {
+                            return value(&function.result);
+                        }
+                        let first = *ast.nodes[*node.children.get(1)?].children.last()?;
+                        let of = self.expr(first).and_then(|ty| self.spell(ty))?;
+                        match name.as_str() {
+                            "core.list.sum" | "core.random.pick" => value(item(&of)?),
+                            "core.map.values" => Some(Ty::Value(format!("list<{}>", item(&of)?))),
+                            _ => value(plain(&of)),
+                        }
                     }
                 }
             }
@@ -908,10 +976,54 @@ impl<'a> Reader<'a> {
         match node.kind {
             N::Group => self.wanted(parent),
             N::If | N::While | N::Conditional if at == 0 => Some("bool".into()),
+            N::If | N::Conditional => self.wanted(parent),
+            N::Arm if at + 1 == node.children.len() => self.wanted(self.parents[parent]),
             N::Unary if self.operator(parent) == "!" => Some("bool".into()),
+            N::Unary => self.wanted(parent),
+            N::Range => Some("int".into()),
             N::Binary if matches!(self.operator(parent), "&&" | "||") => Some("bool".into()),
-            N::Binary | N::Assignment if at > 0 => {
-                self.expr(node.children[0]).and_then(|ty| self.spell(ty))
+            N::Binary if matches!(self.operator(parent), "in" | "is" | "as") => None,
+            N::Binary | N::Assignment | N::CompareChain if at > 0 => {
+                let left = self.expr(node.children[0]).and_then(|ty| self.spell(ty))?;
+                let scales = matches!(self.operator(parent), "*" | "/" | "*=" | "/=");
+                // A vector is made longer by a number.
+                Some(match plain(&left) {
+                    "vec2" | "vec3" | "vec4" | "ivec2" | "angle" if scales => "float".into(),
+                    _ => left,
+                })
+            }
+            N::Index if at > 0 => {
+                let of = self.expr(node.children[0]).and_then(|ty| self.spell(ty))?;
+                Some(match plain(&of).strip_prefix("map<") {
+                    Some(inner) => inner.split_once(',')?.0.trim().to_owned(),
+                    None => "int".into(),
+                })
+            }
+            N::List => Some(item(&self.wanted(parent)?)?.to_owned()),
+            N::Lambda if at + 1 == node.children.len() => {
+                let around = self.parents[parent];
+                let call = if ast.nodes[around].kind == N::Argument {
+                    self.parents[around]
+                } else {
+                    around
+                };
+                let callee = *ast.nodes[call].children.first()?;
+                let tests = matches!(self.name(callee), Some("filter" | "find" | "any" | "all"));
+                (tests && ast.nodes[callee].kind == N::Member).then(|| "bool".into())
+            }
+            N::Function if ast.nodes[id].kind != N::Parameter => {
+                self.written_type(parent).map(str::to_owned)
+            }
+            N::Property => {
+                let made = self.parents[self.parents[parent]];
+                let (ty, _) = self.children(made).next()?;
+                if ast.nodes[made].kind != N::Construction {
+                    return None;
+                }
+                let (file, of) = self.type_declaration(self.spelled(ty))?;
+                let there = Reader::new(self.app, file, self.steps);
+                let field = there.children(of).find(|&(field, _)| there.name(field) == self.name(parent));
+                there.written_type(field?.0).map(str::to_owned)
             }
             N::Let | N::Var | N::Const | N::Field => self.written_type(parent).map(str::to_owned),
             N::Return => {
@@ -1104,6 +1216,7 @@ impl<'a> Reader<'a> {
                 return Some(vec![]);
             }
             "text" => return builtin(TEXT),
+            _ if name == "map" || name.starts_with("map<") => return Some(vec![]),
             "vec2" => return builtin(&LANES[..2]),
             "vec3" => return builtin(&LANES[..3]),
             "vec4" => return builtin(LANES),
@@ -1253,7 +1366,7 @@ impl<'a> Reader<'a> {
         };
         let detail = match is {
             N::Function => Some(match &ty {
-                Some(ty) => format!("({}) -> {ty}", parameters()),
+                Some(ty) => signature(&format!("({})", parameters()), ty),
                 None => format!("({})", parameters()),
             }),
             N::Event => Some(format!("event({})", parameters())),
@@ -1302,6 +1415,14 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Parameters in their brackets and what comes back, the way a function is declared.
+pub(super) fn signature(parameters: &str, result: &str) -> String {
+    match result {
+        "" | "void" => parameters.to_owned(),
+        result => format!("{parameters}: {result}"),
+    }
+}
+
 pub(super) fn world_kind(kind: WorldKind) -> CompletionKind {
     match kind {
         WorldKind::Entity => CompletionKind::Reference,
@@ -1332,7 +1453,7 @@ fn builtin_entry(member: &Builtin, element: &str) -> Entry {
         detail: Some(
             member
                 .params
-                .map_or_else(|| ty.clone(), |params| format!("{} -> {ty}", with(params))),
+                .map_or_else(|| ty.clone(), |params| signature(&with(params), &ty)),
         ),
         documentation: Some(member.doc.to_owned()),
         symbol: None,
@@ -1491,22 +1612,56 @@ impl Analysis {
     }
 
     /// The type of the value that has to stand where the word at `start` is, when anything says so.
-    pub(super) fn wanted_at(&self, file: Source, start: usize) -> Option<String> {
+    pub(super) fn wanted_at(&self, file: Source, start: usize, end: usize) -> Option<String> {
+        let ast = &queries::parse(&self.db, file).ast;
+        let word = |ast: &Ast| {
+            let mut nodes = ast.nodes.iter();
+            nodes.position(|n| n.kind == N::Name && n.span.start == start)
+        };
+        let wanted = match word(ast) {
+            Some(id) => Reader::new(self, file, MOST_STEPS).wanted(id),
+            None => {
+                // Nothing is written there yet, so the question is asked for a name that stands there.
+                let text = ast.source();
+                let text = format!("{}wanted{}", text.get(..start)?, text.get(end..)?);
+                let ast = hidl_syntax::parse(&text, Default::default()).ast;
+                Reader::over(self, file, &ast, MOST_STEPS).wanted(word(&ast)?)
+            }
+        };
+        wanted.filter(|ty| !matches!(plain(ty), "" | "dynamic"))
+    }
+
+    /// The types of these names that only their values say, as far as a look at the file tells.
+    pub(super) fn types_of<'s>(
+        &self,
+        file: Source,
+        symbols: impl Iterator<Item = &'s Symbol>,
+    ) -> BTreeMap<&'s str, String> {
+        let reader = Reader::new(self, file, MOST_STEPS);
+        let open = symbols.filter(|symbol| symbol.ty.is_none() && symbol.file == file);
+        open.filter_map(|symbol| {
+            let mut one = Reader {
+                parents: reader.parents.clone(),
+                ..reader
+            };
+            let ty = match one.declared(symbol.node, &symbol.name)? {
+                Ty::Function(result) => result?,
+                ty @ (Ty::Value(_) | Ty::World(_)) => one.spell(ty)?,
+                _ => return None,
+            };
+            Some((symbol.name.as_str(), ty))
+        })
+        .collect()
+    }
+
+    /// What the function that is called around `byte` takes, when its arguments can be given by their names.
+    pub(super) fn named_parameters(&self, file: Source, byte: usize) -> Option<String> {
         let mut reader = Reader::new(self, file, MOST_STEPS);
-        let ast = reader.ast;
-        let word = ast
-            .nodes
-            .iter()
-            .position(|n| n.kind == N::Name && n.span.start == start);
-        if let Some(id) = word {
-            return reader.wanted(id);
-        }
-        // Nothing is written yet between the brackets of a call or behind one of its commas.
-        let call = reader.call_around(start)?;
-        let before = ast.nodes[call].children[1..]
-            .iter()
-            .filter(|&&child| ast.nodes[child].span.end <= start);
-        reader.parameter(call, before.count(), None)
+        let call = reader.call_around(byte)?;
+        let callee = *reader.ast.nodes[call].children.first()?;
+        let entry = reader.callee(callee)?;
+        let detail = entry.symbol.is_some().then_some(entry.detail?)?;
+        Some(completion::split_signature(&detail)?.0.to_owned())
     }
 
     /// The type of the value that ends at `end`.
@@ -1563,7 +1718,68 @@ impl Analysis {
         let entries = reader.members(&of, byte)?;
         reader.steps = MOST_STEPS;
         let wanted = reader.wanted(id);
-        Some((entries.into_iter().map(candidate).collect(), wanted))
+        let mut out: Vec<_> = entries.into_iter().map(candidate).collect();
+        if let Some(ty) = reader.spell(of) {
+            let value = reader.ast.nodes[*member.children.first()?].span;
+            let ends = member.name.map_or(byte, |name| name.start).min(byte);
+            for (own, edits) in self.library_of(file, plain(&ty), value, dot, ends) {
+                if out.iter().all(|(known, ..)| known.label != own.label) {
+                    let mut own = own;
+                    own.additional_edits = edits;
+                    out.push((own, None, None));
+                }
+            }
+        }
+        Some((out, wanted))
+    }
+
+    /// What the library does with a value of this type. It is written `core.text.upper(name)`, so choosing it behind
+    /// `name.` puts the value into the brackets.
+    fn library_of(
+        &self,
+        file: Source,
+        ty: &str,
+        value: Span,
+        dot: usize,
+        word: usize,
+    ) -> Vec<(Candidate, Vec<(Range, String)>)> {
+        let head = ty.split('<').next().unwrap_or(ty);
+        let path = file.path(&self.db);
+        let place = |byte: usize| self.position(path, byte).ok();
+        let (Some(start), Some(from), Some(to)) = (place(value.start), place(dot), place(word)) else {
+            return Vec::new();
+        };
+        let modules = ["core.text.", "core.list.", "core.map."];
+        let found = std_library::bindings().iter().filter_map(|binding| {
+            let module = modules.iter().find(|module| binding.name.starts_with(**module))?;
+            let (_, first) = binding.params.first()?;
+            let takes = first == head || first == "float" && matches!(head, "int" | "f32");
+            let label = binding.name.strip_prefix(module)?;
+            if !takes || label.contains('$') {
+                return None;
+            }
+            let more = &binding.params[1..];
+            let written = more.iter().map(|(name, ty)| format!("{name}: {ty}"));
+            let mut own = Candidate::new(label);
+            own.kind = CompletionKind::Function;
+            own.ty = Some(binding.result.clone());
+            own.detail = Some(signature(
+                &format!("({})", written.collect::<Vec<_>>().join(", ")),
+                &binding.result,
+            ));
+            let doc = binding.doc.as_deref().unwrap_or_default();
+            own.documentation = Some(format!("{doc}\n\nIt is written `{}(…)`.", binding.name));
+            let needed = more.iter().filter(|(_, ty)| !ty.ends_with('?')).enumerate();
+            let given = needed.map(|(at, (name, _))| format!(", ${{{}:{name}}}", at + 1));
+            own.insert_text = Some(format!("{})$0", given.collect::<String>()));
+            own.snippet = true;
+            let edits = vec![
+                (Range { start, end: start }, format!("{}(", binding.name)),
+                (Range { start: from, end: to }, String::new()),
+            ];
+            Some((own, edits))
+        });
+        found.collect()
     }
 
     /// A name the engine puts into a script, with everything below it.
