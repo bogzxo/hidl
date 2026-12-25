@@ -94,8 +94,12 @@ const WEATHER: &[Member] = &[
     value("snow", "float", "How much it snows now, from 0 to 1."),
     value("clouds", "float", "How much of the sky clouds cover now, from 0 to 1."),
     value("temperature", "float", "Degrees Celsius."),
+    value("fog", "float", "How thick the mist over the whole land is now, from 0 for none to 1."),
+    value("thunder", "float", "How much lightning comes by itself now, from 0 for none to 1."),
     value("dry_time", "float", "Seconds after which soaked ground is dry again."),
     read_only("wetness", "float", "How wet the ground under the open sky is, from 0 for dry to 1 for soaked."),
+    read_only("puddles", "float", "How full the puddles are, from 0 to 1. They fill and dry more slowly than the ground gets wet and dry."),
+    read_only("snow_depth", "float", "Metres of snow that lie on the ground."),
     method(
         "change",
         &[
@@ -106,12 +110,21 @@ const WEATHER: &[Member] = &[
             optional("snow", "float"),
             optional("clouds", "float"),
             optional("temperature", "float"),
+            optional("fog", "float"),
+            optional("thunder", "float"),
             optional("time", "duration"),
         ],
         "Task<bool>",
         "Goes over into another weather, as in `weather.change(rain: 0.8, clouds: 1, time: 20s)`. What isn't named stays as it \
          is. It begins at once, and without `time` it is there at once. `await` waits for it and gives `true` when the \
          weather got there, or `false` when something else changed one of its values.",
+    ),
+    method(
+        "lightning",
+        &[optional("at", "vec3")],
+        "void",
+        "Lightning strikes at this place, or somewhere around the camera without one. Its thunder comes later, by a second for each \
+         343 metres. A player who wants soft flashes sees it swell and fade instead, see `pipeline3d.soft_flashes`.",
     ),
     method(
         "wind_at",
@@ -210,6 +223,7 @@ const SWITCH: &[&str] = &["auto", "on", "off"];
 const PIPELINE: &[Member] = &[
     Member { default: "", ..choice("gi", GI, "", "How light that bounced is worked out.") },
     value("exposure_bias", "float", "In stops."),
+    value("soft_flashes", "bool", "Whether lightning swells and fades softly instead of flashing. Quick flashes can harm people with epilepsy, so let the player choose it."),
     Member {
         default: "",
         ..choice(
@@ -665,9 +679,12 @@ pub static D3: EngineSchema = EngineSchema {
                 field("gusts", "float", "1", "How much the wind comes and goes, from 0 for a steady one to 1."),
                 field("rain", "float", "0", "How much it rains, from 0 for not at all to 1 for a cloudburst. What lies under the open sky gets wet."),
                 field("snow", "float", "0", "How much it snows, from 0 for not at all to 1."),
-                field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them everything dries more slowly."),
+                field("clouds", "float", "0", "How much of the sky clouds cover, from 0 to 1. Under them it is darker, and everything dries more slowly. Rain doesn't bring any by itself."),
                 field("temperature", "float", "15", "Degrees Celsius. Warm air dries faster, and snow melts above 0."),
+                field("fog", "float", "0", "Mist over the whole land, from 0 for none to 1. It is added to the fog of a `WorldEnvironment3D`."),
+                field("thunder", "float", "0", "How much lightning comes by itself, from 0 for none to 1, where it strikes about every 5 seconds somewhere around the camera."),
                 field("dry_time", "float", "180", "Seconds after which soaked ground is dry again, at 20 degrees in the sun and without wind."),
+                field("volume", "float", "1", "How loud wind, rain and thunder are heard, from 0 for not at all to 1."),
             ],
         },
         Component {

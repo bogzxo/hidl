@@ -822,10 +822,10 @@ entity Sky {
 }
 ```
 
-`wind`, `rain`, `snow` and `clouds` go from 0 to 1, where a wind of 1 is a gale. `gusts: 0` makes it steady. A plant takes
-part when its `NaniteMesh3D` says how it is built, as in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel
-it by themselves, the lighter the more. `wind: 0` on a `RigidBody3D` keeps one where it is, such as a crate that somebody
-has to push to a certain place.
+`wind`, `rain`, `snow`, `clouds` and `fog` go from 0 to 1, where a wind of 1 is a gale. Rain brings no clouds by itself,
+so a shower needs both. `gusts: 0` makes it steady. A plant takes part when its `NaniteMesh3D` says how it is built, as
+in `wind: tree`, and smoke by the `wind` of its emitter. Bodies feel it by themselves, the lighter the more. `wind: 0`
+on a `RigidBody3D` keeps one where it is, such as a crate that somebody has to push to a certain place.
 
 A script asks `weather` how it is now and lets it change. This one lets it rain now and then, and waits until the shower
 is there:
@@ -846,8 +846,9 @@ behaviour Showers(every: duration = 60s, lasts: duration = 20s) {
 }
 ```
 
-`weather.wetness` says how wet the ground is, `weather.reaches(place)` whether rain gets there or a roof is above, and
-`weather.wind_at(place)` which way the air goes and how fast. A windmill turns by that:
+`weather.wetness` says how wet the ground is and `weather.puddles` how full its puddles are, `weather.reaches(place)`
+whether rain gets there or a roof is above, and `weather.wind_at(place)` which way the air goes and how fast. A windmill
+turns by that:
 
 ```hor part=scripts/Windmill.hor
 namespace Lamps;
@@ -861,6 +862,10 @@ behaviour Windmill(speed: float = 40) {
     }
 }
 ```
+
+`thunder: 1` in the scene brings lightning about every 5 seconds, and `weather.lightning(at: place)` calls it down where
+you want it. Its thunder is heard a second later for each 343 metres. Put `pipeline3d.soft_flashes = true` on a switch in
+your settings: lightning then swells and fades softly, because quick flashes can harm people with epilepsy.
 
 A lake is a box or a disc, and its entity stands in the middle of the surface:
 
