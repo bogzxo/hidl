@@ -179,8 +179,11 @@ impl<'a> Reader<'a> {
                 continue;
             };
             let written = self.tree.source_of(key_span);
-            if !written.starts_with('"') && !is_word(written) {
-                self.wrong(key_span, "A name with a dot stands in quotes here");
+            // The parser calls `a.b` by its first name.
+            let behind = self.tree.source_of(Span::new(key_span.end, self.tree.span(value).start));
+            if behind.trim_start().starts_with('.') {
+                let rest = behind.split_once(':').map_or(behind, |(rest, _)| rest).trim_end();
+                self.wrong(Span::new(key_span.start, key_span.end + rest.len()), "A name with a dot stands in quotes here");
             }
             let key = spoken(written);
             if !keys.insert(key.clone()) {
