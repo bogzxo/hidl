@@ -239,8 +239,9 @@ pub static D2: EngineSchema = EngineSchema {
             doc: "Sparks, smoke, rain: many small things that are born here and fade.",
             members: &[
                 field("enabled", "bool", "true", "Whether it takes part in the game."),
-                field("emitting", "bool", "true", "Whether it makes particles by its rate. A burst from a script does not depend on it."),
-                field("rate", "float", "0", "How many are born in a second. With `0` it only makes the bursts a script asks for."),
+                field("emitting", "bool", "true", "Whether it makes particles by its rate. `burst` does not depend on it."),
+                field("rate", "float", "0", "How many are born in a second. With `0` it only makes what `burst` asks for."),
+                field("burst_at_start", "int", "0", "How many it makes at once when its entity appears."),
                 field("lifetime", "float", "2.5", "How many seconds each lives."),
                 field("speed", "float", "32", "In units a second."),
                 field("spread", "angle", "360deg", "How wide they spread around `direction`. `360deg` is all around."),
@@ -263,6 +264,7 @@ pub static D2: EngineSchema = EngineSchema {
                 field("order_in_layer", "int", "0", "Which is drawn first within a layer, the lowest."),
                 choice("blend_mode", &["alpha", "additive", "multiply", "premultiplied", "replace"], "alpha", "How they are put over what is behind them. `additive` is good for fire and sparks."),
                 field("seed", "text", "\"24301\"", "The same number gives the same particles."),
+                BURST,
             ],
         },
         Component {

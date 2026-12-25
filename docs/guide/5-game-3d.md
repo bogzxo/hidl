@@ -738,7 +738,8 @@ becomes tongues that point where they fly, and that is what flames are. They hid
 before a bright ground, where `blend_mode: additive` would make them pale. `softness` keeps
 an edge from showing where a cloud touches the ground.
 
-A script throws some at once with `thrown`, and turns the rest on and off with `emitting`:
+A script makes some at once with `burst`, and turns the rest on and off with `emitting`. With `burst_at_start: 40` the
+entity brings them along when it appears:
 
 ```hor part=scripts/Campfire.hor
 namespace Lamps;
@@ -753,7 +754,7 @@ behaviour Campfire(pause: f32 = 4) {
         this.left -= dt;
         if this.left > 0 { return; }
         this.left = this.pause;
-        me.sparks.thrown += 40;
+        me.sparks.burst(40);
     }
 }
 ```

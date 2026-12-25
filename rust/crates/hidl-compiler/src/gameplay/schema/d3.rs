@@ -600,9 +600,9 @@ pub static D3: EngineSchema = EngineSchema {
             doc: "Smoke, sparks, dust, rain: many small things that are born here and fade.",
             members: &[
                 ENABLED,
-                field("emitting", "bool", "true", "Whether it makes particles by its rate. What `thrown` throws does not depend on it."),
+                field("emitting", "bool", "true", "Whether it makes particles by its rate. `burst` does not depend on it."),
                 field("rate", "float", "20", "How many are born in a second."),
-                field("thrown", "int", "0", "How many were thrown at once so far. `thrown += 30` in a script throws thirty, and a scene that has a number here throws that many as the entity appears."),
+                field("burst_at_start", "int", "0", "How many it makes at once when its entity appears."),
                 field("duration", "float", "0", "Seconds for which it makes particles by its rate. With `0` it goes on for ever."),
                 field("lifetime", "float", "2", "How many seconds each lives."),
                 field("lifetime_spread", "float", "0.2", "How much shorter or longer some of them live, from 0 to 1."),
@@ -641,6 +641,7 @@ pub static D3: EngineSchema = EngineSchema {
                 field("follows_camera", "bool", "false", "Takes the shape along with the camera, for rain and dust that are everywhere. The place of the entity is counted from the camera then."),
                 field("maximum", "int", "1024", "How many there can be at once."),
                 field("seed", "int", "1", "The same number gives the same particles."),
+                BURST,
             ],
         },
         Component {

@@ -206,6 +206,12 @@ const RUMBLE: Member = method(
     "void",
     "Shakes the gamepad of the player, as in `input.rumble(0.5, time: 200ms)`. `strength` goes from 0 to 1.",
 );
+const BURST: Member = method(
+    "burst",
+    &[param("count", "int")],
+    "void",
+    "Makes so many particles at once, whatever the `rate` is and also while `emitting` is off.",
+);
 const QUERY: Member = method("query", &[param("tag", "tag")], "list<Entity>", "Every entity with this tag.");
 
 /// The input actions every project has, with what does them as a `project.hor` would write it, which can give them
