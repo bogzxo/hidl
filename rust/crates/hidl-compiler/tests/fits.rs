@@ -589,3 +589,10 @@ fn what_nobody_needs_has_no_name() {
         "let xs: list<(int, int, int)> = []; for (_, _, c) in xs { let n: int = c; } let (_, _, last) = (1, 2, 3); let n: int = last;",
     );
 }
+
+#[test]
+fn a_mistake_where_half_a_type_is_wanted_is_said_once() {
+    refuses("let xs: list<list> = [1];", "1", "Expected list");
+    refuses("let xs: map<text, list> = { a: 1 };", "1", "Expected list");
+    refuses("let xs: (list, int) = (1, 2);", "1", "Expected list");
+}

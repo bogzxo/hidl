@@ -951,8 +951,8 @@ impl<'r, 's> Fits<'r, 's> {
         Some(self.takes(union.0, case))
     }
 
-    /// What is known of a value that has to be a `want` and is a `got`.
-    fn surer(want: &Ty, got: Ty) -> Ty {
+    /// What is known of a value that has to be a `want` and is a `got`. If it is something else, that has been said.
+    fn surer(&self, want: &Ty, got: Ty) -> Ty {
         fn is_open(ty: &Ty) -> bool {
             match ty {
                 Any => true,
@@ -962,7 +962,10 @@ impl<'r, 's> Fits<'r, 's> {
                 _ => false,
             }
         }
-        if is_open(want) { got } else { want.clone() }
+        match is_open(want) && !self.clash(want, &got) {
+            true => got,
+            false => want.clone(),
+        }
     }
 
     /// The type of several ways to one value.
@@ -1070,14 +1073,17 @@ impl<'r, 's> Fits<'r, 's> {
                         None => ty,
                     });
                 }
-                List(Self::surer(&item, all.unwrap_or(Any)).into())
+                List(self.surer(&item, all.unwrap_or(Any)).into())
             }
             N::Tuple => {
                 if let Some(Tuple(items)) = wanted
                     && items.len() == c.len()
                 {
                     let items = c.iter().zip(items);
-                    let items = items.map(|(&id, item)| Self::surer(item, self.fitted(id, item)));
+                    let items = items.map(|(&id, item)| {
+                        let got = self.fitted(id, item);
+                        self.surer(item, got)
+                    });
                     return Tuple(items.collect());
                 }
                 Tuple(c.iter().map(|&id| self.expr(id, None)).collect())
@@ -1240,7 +1246,7 @@ impl<'r, 's> Fits<'r, 's> {
                             None => ty,
                         });
                     }
-                    return Map(Self::surer(item, all.unwrap_or(Any)).into());
+                    return Map(self.surer(item, all.unwrap_or(Any)).into());
                 }
                 _ => {}
             }
