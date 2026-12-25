@@ -274,7 +274,8 @@ pub struct Vm {
     /// Some of `contracts`, by slot modulo the size. A collection that lives
     /// never gets another type, so only a change of all of them clears it.
     signed: [std::cell::Cell<Option<(crate::arena::Key, Type)>>; 32],
-    functions: Vec<Option<Handle<Closure>>>,
+    /// Shared with the checkpoints until there is another one.
+    functions: Rc<Vec<Option<Handle<Closure>>>>,
     initializer_bits: Box<[bool]>,
     variant_keys: [Text; 16],
     /// Interned identity of each enum case, by its tag.
@@ -353,7 +354,7 @@ impl Vm {
             contracts: Default::default(),
             signed: Default::default(),
             globals: vec![None; program.global_count()],
-            functions: vec![None; program.function_count()],
+            functions: Rc::new(vec![None; program.function_count()]),
             initializer_bits,
             variant_keys,
             variant_names: Vec::new(),
@@ -1140,7 +1141,7 @@ impl Vm {
             return Ok(Value::Closure(h));
         }
         let h = self.heap.name_function(slot)?;
-        self.functions[slot as usize] = Some(h);
+        Rc::make_mut(&mut self.functions)[slot as usize] = Some(h);
         Ok(Value::Closure(h))
     }
     /// Every operand pair the integer fast paths do not cover.

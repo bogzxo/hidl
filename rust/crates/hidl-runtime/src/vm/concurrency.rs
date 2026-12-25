@@ -409,7 +409,7 @@ impl Vm {
         self.steps = 0;
         self.initialized = 0;
         self.globals.fill(None);
-        self.functions.fill(None);
+        Rc::make_mut(&mut self.functions).fill(None);
         self.contracts.get_mut().clear();
         self.signed = Default::default();
         self.core = None;

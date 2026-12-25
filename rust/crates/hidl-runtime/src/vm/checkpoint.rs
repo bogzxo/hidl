@@ -27,7 +27,7 @@ pub struct Checkpoint {
     limits: Limits,
     units: UnitContext,
     globals: Vec<Option<Value>>,
-    functions: Vec<Option<Handle<Closure>>>,
+    functions: Rc<Vec<Option<Handle<Closure>>>>,
     contracts: BTreeMap<u32, (Value, Type)>,
     suspended: Vec<Suspension>,
     timer_frames: u64,
@@ -325,7 +325,7 @@ impl Checkpoint {
             }
         }
         out.len(self.functions.len());
-        for h in &self.functions {
+        for h in self.functions.iter() {
             out.tag(u8::from(h.is_some()));
             if let Some(h) = h {
                 out.key(h.key);
