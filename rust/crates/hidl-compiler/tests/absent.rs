@@ -119,6 +119,25 @@ fn a_condition_that_no_project_could_answer_is_said() {
     }
 }
 
+#[test]
+fn a_published_game_leaves_out_what_is_drawn_for_its_author() {
+    let published = Target { debug: false, ..Target::default() };
+    let left = |source: &str| {
+        let chosen = choose(source, &published).unwrap().unwrap_or_else(|| source.to_owned());
+        assert_eq!(chosen.len(), source.len());
+        chosen.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(left("func f() { g(); debug.line(a, b(1)); g(); }"), "func f() { g(); g(); }");
+    assert_eq!(left("func f() { if (a) debug.line(a, b); else g(); }"), "func f() { if (a) {} else g(); }");
+    assert_eq!(left("func f() { @if(profile.debug) debug.text(a, 1); g(); }"), "func f() { g(); }");
+    assert_eq!(left("func f() { if a { debug.text(a, 1) } }"), "func f() { if a { } }");
+    // One of its own is none of the engine's.
+    for own in ["let debug = Log(); func f() { debug.line(1, 2); }", "func f(debug: Log) { debug.line(1, 2); }"] {
+        assert_eq!(left(own), own);
+    }
+    assert_eq!(choose("func f() { debug.line(a, b); }", &Target::default()).unwrap(), None);
+}
+
 /// A thread is handed its values and sees nothing of the function that starts it.
 #[test]
 fn what_a_thread_would_need_from_around_it() {

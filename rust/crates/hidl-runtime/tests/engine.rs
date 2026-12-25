@@ -8,6 +8,10 @@ const PRELUDE: &str = r#"loose; var last: dynamic = null;
 func play_sound(sound: dynamic, at: dynamic, volume: dynamic, pitch: dynamic, bus: dynamic) {
     last = $"{sound} {at} {volume} {pitch} {bus}";
 }
+class DebugView { public:
+    func circle(at: dynamic, radius: dynamic, color: dynamic, time: dynamic) { last = $"{at} {radius} {color} {time}"; }
+}
+let debug = DebugView();
 "#;
 
 fn modules(script: &str) -> [Module<'_>; 2] {
@@ -45,4 +49,19 @@ fn a_sound_takes_what_it_is_given_by_name() {
 fn a_sound_needs_its_file() {
     let said = refused("import { play_sound } from \"horizon.hor\";\nfunc test() { play_sound(volume: 0.5); }");
     assert!(said.contains("needs `audio`"), "{said}");
+}
+
+#[test]
+fn what_is_drawn_can_leave_out_its_color() {
+    let modules = [
+        Module { path: "horizon.hor", source: PRELUDE },
+        Module {
+            path: "game.hor",
+            source: "import { debug, last } from \"horizon.hor\";\nfunc test(): text { debug.circle(1, 4, time: 2s); last }",
+        },
+    ];
+    let mut vm = Vm::load(compile(&modules, Profile::Debug)).unwrap();
+    let test = vm.program().lookup("game.hor", "test").unwrap();
+    let Value::Text(text) = vm.call(test, &[]).unwrap() else { panic!("no text") };
+    assert_eq!(text.as_str(), "1 4 null 2s");
 }

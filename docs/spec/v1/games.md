@@ -126,6 +126,7 @@ object of it.
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
 | `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `debug` | [Draws over a 2D game](#drawing-for-yourself) while you work on it |
 
 Functions of a file and of classes have only what they are given. `me` and
 `nodes` exist in behaviours alone. `spawn`, `destroy`, `change_scene`, `quit`,
@@ -384,6 +385,32 @@ behaviour Guard(reach: f32 = 80) {
 
 `Strike2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
 `Hurtbox2D`.
+
+## Drawing for yourself
+
+`debug` shows what a script has in mind, in the world of a 2D game and over
+everything else in it:
+
+```hor part=scripts/Sight.hor
+namespace Rules;
+
+behaviour Sight(reach: f32 = 80) {
+    on fixed_tick(dt) {
+        let ahead = me.at + vec2(this.reach, 0);
+        debug.line(me.at, ahead, color: 0x40ff40);
+        debug.circle(ahead, 4);
+        if input.pressed(interact) { debug.text(me.at, this.reach, time: 2s); }
+    }
+}
+```
+
+- **There is** `line(from, to)`, `arrow(from, to)`, `circle(at, radius)`,
+  `box(at, size)` and `text(at, value)`.
+- **`color`** is white when nothing is said, and **`time`** says how long it stays.
+  Without it that is one tick, so what is drawn in each tick moves along.
+- **A published game has none of it.** The whole line is left out with all it works
+  out, so it costs nothing there. That is why it has to be a statement of its own,
+  and why the checker says so when something in it changes the game (W004).
 
 ## Sounds
 

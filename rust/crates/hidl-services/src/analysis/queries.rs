@@ -590,7 +590,7 @@ pub(super) fn diagnostics(db: &dyn Db, file: Source) -> Vec<Diagnostic> {
         == Some(&hidl_compiler::TypingMode::Strict);
     result.extend(world::findings(db, file, strict).iter().map(|finding| Diagnostic {
         code: finding.code,
-        severity: Severity::Error,
+        severity: finding.severity(),
         location: location(db, file, finding.span),
         message: finding.message.clone(),
         related: vec![],

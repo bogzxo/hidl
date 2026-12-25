@@ -398,6 +398,32 @@ fn a_sound_is_looked_for_in_the_project() {
 }
 
 #[test]
+fn what_is_drawn_for_the_author_is_a_line_of_its_own() {
+    assert_eq!(said("debug.line(me.at, me.at + vec2(8, 0), color: 0x40ff40, time: 1s); debug.text(me.at, 12);"), [""; 0]);
+    let used = said("let a = debug.circle(me.at, 4);");
+    assert!(used[0].starts_with("`debug.circle(…)` gives nothing and has to be a statement of its own"), "{used:?}");
+    let short = said("debug.circle(me.at);");
+    assert!(short[0].contains("radius"), "{short:?}");
+    let time = said("debug.circle(me.at, 4, time: 2);");
+    assert!(time[0].contains("Write `2s`"), "{time:?}");
+}
+
+#[test]
+fn a_line_that_is_left_out_changes_no_game() {
+    let hints = |script: &str| -> Vec<String> {
+        let mut app = project();
+        app.set_file(SCRIPT, format!("{script} behaviour PlayerController for prefabs.player {{ var n: int = 0; on ready {{ debug.text(me.at, next()); }} }}")).unwrap();
+        let found = app.diagnostics(SCRIPT).unwrap();
+        let found = found.iter().filter(|d| d.code == "W004");
+        found.map(|d| { assert_eq!(d.severity, hidl_services::analysis::Severity::Hint); d.message.clone() }).collect()
+    };
+    assert_eq!(hints("func next(): int => 4;"), [""; 0]);
+    assert_eq!(hints("func next(): int { var a = 1; a += 1; return a; }"), [""; 0]);
+    let changing = hints("var n = 0; func more() { n += 1; } func next(): int { more(); return n; }");
+    assert!(changing[0].contains("`next(…)` with it, which changes the game"), "{changing:?}");
+}
+
+#[test]
 fn a_text_that_names_a_file_offers_those_of_its_kind() {
     let files = |body: &str, fragment: &str| -> Vec<String> { completes(&doing(body), SCRIPT, fragment).into_keys().collect() };
     assert_eq!(files("play_sound(\"\");", "play_sound(\""), ["assets/audio/coin.wav"]);

@@ -50,6 +50,7 @@ const ENGINE_PREFIXES: &[&str] = &[
     "core.spawn",
     "core.destroy",
     "me.",
+    "debug.",
     "physics2d.",
     "physics3d.",
     "pipeline3d.",

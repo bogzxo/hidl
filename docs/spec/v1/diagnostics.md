@@ -53,6 +53,7 @@ another mistake is left out.
 | W001 | A behaviour says `for` a prefab or a scene, and isn't there |
 | W002 | An entity lacks what a behaviour on it expects |
 | W003 | A prefab that doesn't exist, or that is made from itself |
+| W004 | A line that a published game leaves out changes the game |
 | V001 | A whole number divided by 0 |
 | V002 | A value of the wrong type |
 | V003 | An index outside the list, the text or the range |

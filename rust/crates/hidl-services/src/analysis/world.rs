@@ -1184,7 +1184,7 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
     };
     let project = &mut resolver.project;
     project.types = builtin_components(&D2).collect();
-    project.engine_2d = named(&D2, &["input", "physics2d"]);
+    project.engine_2d = named(&D2, &["debug", "input", "physics2d"]);
     if is_3d(db, workspace) {
         project.is_3d = true;
         project.types.extend(builtin_components(&D3));
@@ -1357,7 +1357,9 @@ impl Project {
         world.remove("scenes");
         if !scope.is_3d {
             world.insert("pipeline".into(), gameplay::root_place("RenderPipeline2D"));
-            world.insert("physics2d".into(), gameplay::root_place("physics2d"));
+            for name in schema::NAMES_2D {
+                world.insert((*name).into(), gameplay::root_place(name));
+            }
         }
         let mut add = |name: &str, children, open| {
             if let Some(root) = world.get_mut(name) {
@@ -1574,6 +1576,7 @@ pub(super) fn findings(db: &dyn Db, file: Source, strict: bool) -> Vec<Finding> 
         }
     }
     findings.extend(world::check_ranges(ast));
+    findings.extend(gameplay::drawings::check(ast, &shadowed));
     findings.extend(gameplay::check_sounds(ast, &shadowed, &|sound| missing_file(db, workspace, path, sound)));
     if !in_3d {
         return findings;

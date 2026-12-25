@@ -409,7 +409,7 @@ pub fn members(ty: &str) -> &'static [Member] {
 }
 
 /// The names only a 2D project has. A script's own names win over them.
-pub const NAMES_2D: &[&str] = &["physics2d"];
+pub const NAMES_2D: &[&str] = &["debug", "physics2d"];
 
 /// The names only a 3D project has. A script's own names win over them.
 pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d"];
@@ -458,7 +458,7 @@ mod tests {
         assert!(is_3d(["namespace A;", "// a prefab\nprefab 3d\nentity A {}"]));
         assert!(!is_3d([]));
         assert!(!is_3d(["scene 2d", "prefab 2d Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
-        assert_eq!(host_names(false), ["physics2d"]);
+        assert_eq!(host_names(false), ["debug", "physics2d"]);
     }
 
     #[test]

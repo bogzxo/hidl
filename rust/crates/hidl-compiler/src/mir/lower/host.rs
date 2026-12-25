@@ -22,6 +22,7 @@ impl Body<'_, '_, '_> {
                 let name = text(Some(node.span))?;
                 Some(self.engine().root(name)?.name)
             }
+            N::Name if self.is_of_host(id) => Some(self.engine().root(text(Some(node.span))?)?.name),
             N::Name => self.host_type(self.constant(id)?),
             N::Member if text(node.operator) == Some(".") => {
                 let (of, name) = (self.host_type(node.children[0])?, text(node.name)?);
@@ -75,6 +76,12 @@ impl Body<'_, '_, '_> {
             .flat_map(|&c| &ast.nodes[c].children)
             .find(|&&f| ast.nodes[f].name.and_then(|s| s.text(self.file.source)) == Some(name))?;
         Some(self.engine().component(crate::gameplay::type_of(ast, *field)?)?.name)
+    }
+
+    /// Whether the name stands for something in the file of the engine's own functions, such as `debug`.
+    fn is_of_host(&self, id: NodeId) -> bool {
+        let Ok(slot) = self.target(id) else { return false };
+        self.cx.res.files[self.cx.res.binding(slot).site.file].path == saves::ENGINE
     }
 
     /// What a `let` of one name was made from, as in `let hit = physics3d.raycast(..)`.

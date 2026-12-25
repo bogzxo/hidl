@@ -1,9 +1,10 @@
 //! Gameplay declaration metadata for hosts and authoring tools.
 use crate::{Diagnostic, File, Resolution, Site, mir::FnId};
-use hidl_syntax::{Ast, NodeId, NodeKind as N, Span, TokenKind};
+use hidl_syntax::{Ast, NodeId, NodeKind as N, Severity, Span, TokenKind};
 use schema::{D2, D3, Member, MemberKind};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod drawings;
 pub mod schema;
 pub mod words;
 
@@ -330,9 +331,15 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// Whether the game can't be started with it.
+    pub fn severity(&self) -> Severity {
+        if self.code == "W004" { Severity::Hint } else { Severity::Error }
+    }
+
     /// As a diagnostic about the file with this number.
     pub fn diagnostic(self, file: usize) -> Diagnostic {
-        let mut diagnostic = Site { file, span: self.span }.error(self.code, self.message);
+        let (severity, site) = (self.severity(), Site { file, span: self.span });
+        let mut diagnostic = site.diagnostic(severity, self.code, self.message);
         diagnostic.suggestion = self.suggestion;
         diagnostic
     }

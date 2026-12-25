@@ -3,7 +3,7 @@
 use super::*;
 
 /// The file of the engine's own functions, as the gameplay host names it.
-const ENGINE: &str = "horizon.hor";
+pub(super) const ENGINE: &str = "horizon.hor";
 
 impl Body<'_, '_, '_> {
     /// The function of the engine that is called, if its arguments need more than those of any other. A plain check of

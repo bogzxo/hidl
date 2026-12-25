@@ -301,7 +301,7 @@ impl Site {
         self.diagnostic(Severity::Hint, code, message)
     }
 
-    fn diagnostic(
+    pub(crate) fn diagnostic(
         self,
         severity: Severity,
         code: &'static str,

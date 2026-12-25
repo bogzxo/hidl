@@ -12,6 +12,13 @@ const PRESETS: &[&str] = &["unlit", "direct", "pbr", "pathtraced", "cinematic"];
 const LIGHTING: &[&str] = &["unlit", "direct", "pbr", "pathtraced"];
 const TONEMAPS: &[&str] = &["none", "reinhard", "aces", "agx"];
 
+const COLOR: Param = optional("color", "color");
+const TIME: Param = optional("time", "duration");
+/// One of the functions of `debug`.
+const fn drawing(name: &'static str, params: &'static [Param], doc: &'static str) -> Member {
+    method(name, params, "void", doc)
+}
+
 pub static D2: EngineSchema = EngineSchema {
     components: &[
         Component {
@@ -395,6 +402,17 @@ pub static D2: EngineSchema = EngineSchema {
                 method("pointer", &[], "vec2", "Where the pointer is in the picture: `(0, 0)` is the middle, 1 up is the upper edge, and to the right counts in the same unit. `place` of a `Camera2D` says where that is in the world."),
             ],
             doc: "What the player presses." },
+        Root {
+            name: "debug",
+            members: &[
+                drawing("line", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws a line between two places of the world."),
+                drawing("arrow", &[param("from", "vec2"), param("to", "vec2"), COLOR, TIME], "Draws an arrow, such as `debug.arrow(me.at, me.at + me.body.velocity)`."),
+                drawing("circle", &[param("at", "vec2"), param("radius", "float"), COLOR, TIME], "Draws the edge of a circle."),
+                drawing("box", &[param("at", "vec2"), param("size", "vec2"), COLOR, TIME], "Draws the edge of a box. `at` is its middle."),
+                drawing("text", &[param("at", "vec2"), param("text", "dynamic"), COLOR, TIME], "Writes a value beside something, such as `debug.text(me.at, this.speed)`."),
+            ],
+            doc: "Draws over the game while you work on it, for one tick or as long as `time` says. A published game leaves these lines out.",
+        },
         Root {
             name: "physics2d",
             members: &[
