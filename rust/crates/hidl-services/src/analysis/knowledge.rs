@@ -169,6 +169,11 @@ pub const BUILTIN_ANNOTATIONS: &[(&str, &str, &str)] = &[
         "Let a text name a file of the project. Its default has to exist",
     ),
     (
+        "command",
+        "command(\"${1:Sort lines}\")",
+        "Put a function of an extension into the palette of Hex. `shortcut: \"Ctrl+Alt+S\"` behind the name gives it keys",
+    ),
+    (
         "group",
         "group(\"${1:Jump}\")",
         "Begin a group in the inspector of Hex. It goes on until the next one",

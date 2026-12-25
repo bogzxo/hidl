@@ -9,7 +9,7 @@ use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
-    packages::{Linked, Package, resolve_packages_with_effects},
+    packages::{Linked, Package, extension, resolve_packages_with_effects},
     phases::timed,
     resolve,
 };
@@ -107,6 +107,8 @@ fn load(root: PathBuf) -> Result<SourceTree, String> {
             }
         }
     }
+    let settings = extension::settings_script(&manifest.source);
+    modules.extend(settings.map(|source| Input { path: extension::SETTINGS_FILE.to_owned(), source }));
     Ok(SourceTree { manifest, modules, documents })
 }
 fn document(path: &Path, relative: String) -> Document {

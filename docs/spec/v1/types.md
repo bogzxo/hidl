@@ -560,7 +560,7 @@ func main() {
 Pair { first: "one", second: 1 }
 ```
 
-**Annotations** stand in front of a parameter or a field. The editor shows them,
+**Annotations** stand in front of a parameter, a field or a function. The editor shows them,
 and all but `@primary` are checked.
 
 | | |
@@ -570,6 +570,7 @@ and all but `@primary` are checked.
 | `@asset("model")` | A `text` with the file of a `"model"`, `"texture"`, `"sound"`, `"prefab"` or `"material"` of the project |
 | `@group("Jump")` | In Hex a group begins here. It goes on until the next one |
 | `@when(jumps)` | Hex shows it only while this is so, see [behaviours](games.md#behaviours-and-components) |
+| `@command("Sort lines")` | A function of an [extension](extensions.md) is in the palette of Hex by this name |
 | `@primary` | The value that can stand in a literal without a name |
 
 ## Making values

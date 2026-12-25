@@ -1,4 +1,5 @@
 //! Engine-independent editor queries. Paths are canonical UTF-8 virtual paths.
+use hidl_compiler::packages::extension;
 use hidl_syntax::{NodeKind as N, Span};
 use salsa::Setter;
 use std::{
@@ -166,6 +167,14 @@ fn valid(path: &str) -> bool {
     !path.contains(['\\', ':', '\0']) && path.split('/').all(|p| !matches!(p, "" | "." | ".."))
 }
 
+/// Where the functions of Hex are for the editor. No folder of a project is called that.
+const LIBRARY_FOLDER: &str = "<hex>";
+
+/// Whether a file is one that no one has written, the library or the settings of an extension.
+fn is_of_library(path: &str) -> bool {
+    path.strip_prefix(LIBRARY_FOLDER).is_some_and(|rest| rest.starts_with('/')) || path.ends_with(extension::SETTINGS_FILE)
+}
+
 fn valid_root(path: &str) -> bool {
     path.is_empty() || valid(path)
 }
@@ -210,7 +219,7 @@ impl Analysis {
         self.knowledge = knowledge;
     }
     pub fn file_paths(&self) -> Vec<String> {
-        self.workspace.files(&self.db).keys().cloned().collect()
+        self.workspace.files(&self.db).keys().filter(|path| !is_of_library(path)).cloned().collect()
     }
     fn source(&self, path: &str) -> Result<Source> {
         self.workspace
@@ -234,10 +243,16 @@ impl Analysis {
         Ok(self.rev)
     }
     pub fn set_file(&mut self, path: &str, source: impl Into<String>) -> Result<u64> {
-        if !valid(path) {
+        if !valid(path) || is_of_library(path) {
             return Err(Error::InvalidPath);
         }
-        let text = source.into();
+        let version = self.put_file(path, source.into())?;
+        if queries::is_manifest(path) {
+            self.library()?;
+        }
+        Ok(version)
+    }
+    fn put_file(&mut self, path: &str, text: String) -> Result<u64> {
         if let Ok(file) = self.source(path) {
             if file.text(&self.db) == text {
                 return Ok(self.versions[path]);
@@ -273,7 +288,42 @@ impl Analysis {
         if files.len() != self.workspace.files(&self.db).len() {
             self.workspace.set_files(&mut self.db).to(files);
         }
+        if added.iter().any(|path| queries::is_manifest(path)) {
+            let _ = self.library();
+        }
         added
+    }
+    /// The functions of Hex are there as soon as one of the projects is an extension, as files of a package like any other.
+    /// Nobody sees where they are.
+    fn library(&mut self) -> Result<()> {
+        let files = self.workspace.files(&self.db);
+        let mut roots = self.workspace.roots(&self.db).clone();
+        let inside = |root: &str, name: &str| if root.is_empty() { name.to_owned() } else { format!("{root}/{name}") };
+        let manifest = |root: &String| Some((root.clone(), files.get(&inside(root, "project.hor"))?.text(&self.db).to_owned()));
+        let projects = roots.iter().filter(|root| *root != LIBRARY_FOLDER).filter_map(manifest);
+        let extensions: Vec<_> = projects.filter(|(_, text)| extension::is_one(text)).collect();
+        for (root, manifest) in &extensions {
+            let path = inside(root, extension::SETTINGS_FILE);
+            match extension::settings_script(manifest) {
+                Some(script) => {
+                    self.put_file(&path, script)?;
+                }
+                // While somebody writes in the project, what was there last goes on.
+                None if extension::has_settings(manifest) => {}
+                None if self.source(&path).is_ok() => self.remove_file(&path)?,
+                None => {}
+            }
+        }
+        if roots.contains(LIBRARY_FOLDER) || extensions.is_empty() {
+            return Ok(());
+        }
+        for (name, text) in [("project.hor", extension::LIBRARY.manifest.source), (extension::LIBRARY.script.path, extension::LIBRARY.script.source)] {
+            self.put_file(&format!("{LIBRARY_FOLDER}/{name}"), text.to_owned())?;
+        }
+        roots.insert(LIBRARY_FOLDER.to_owned());
+        self.bump()?;
+        self.workspace.set_roots(&mut self.db).to(roots);
+        Ok(())
     }
     pub fn remove_file(&mut self, path: &str) -> Result<()> {
         self.source(path)?;
@@ -290,12 +340,14 @@ impl Analysis {
         if !roots.iter().all(|s| valid_root(s)) {
             return Err(Error::InvalidPath);
         }
-        let dirs = roots.iter().map(|s| s.to_string()).collect();
-        if self.workspace.roots(&self.db) != &dirs {
+        let dirs: BTreeSet<_> = roots.iter().map(|s| s.to_string()).collect();
+        let mut known = self.workspace.roots(&self.db).clone();
+        known.remove(LIBRARY_FOLDER);
+        if known != dirs {
             self.bump()?;
             self.workspace.set_roots(&mut self.db).to(dirs);
         }
-        Ok(())
+        self.library()
     }
     pub fn counts(&self, path: &str) -> QueryCounts {
         self.db.counts(path)
@@ -330,7 +382,8 @@ impl Analysis {
             return Ok(Some(definition));
         }
         if let Some(sym) = self.symbol(path, position)? {
-            return Ok(Some(sym.location(&self.db)));
+            // There is no file to go to for a function of Hex.
+            return Ok(Some(sym.location(&self.db)).filter(|to| !is_of_library(&to.path)));
         }
         Ok(None)
     }

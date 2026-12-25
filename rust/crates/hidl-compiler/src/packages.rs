@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 pub use hidl_syntax::files;
 mod actions;
+pub mod extension;
 pub(crate) mod manifest;
 mod visibility;
 pub use actions::{Action, Button, action, actions, engine_actions};
@@ -166,6 +167,9 @@ impl<'a> Linked<'a> {
         let valid_paths = input.iter().all(|(path, _, _)| path.is_some());
         let (mut out, globals, _) = prepare(input, lookup);
         out.effects = effects.to_vec();
+        if manifests.contains_key(extension::LIBRARY.name) {
+            out.effects.extend(extension::HOST_NAMES);
+        }
         let mut linked = Self {
             project: Project {
                 manifests,
@@ -442,6 +446,19 @@ impl<'a> Linked<'a> {
             &effects,
         );
         self.out.effects = effects;
+        let manifest = self.project.packages.get(file).and_then(|package| self.project.manifests.get(package));
+        if let Some(manifest) = manifest {
+            let own = &self.out.files[file];
+            let missing = manifest.extension.as_ref().map(|settings| extension::missing_settings(own, settings));
+            let missing = missing.into_iter().flatten().map(|wrong| ("R001", wrong));
+            let packages = &self.project.packages;
+            let before = (0..file).filter(|&other| packages.get(other) == packages.get(file)).map(|other| &self.out.files[other]);
+            let commands = extension::wrong_commands(own, before, manifest.extension.is_some());
+            let commands = commands.into_iter().map(|wrong| ("T010", wrong));
+            let errors = missing.chain(commands).map(|(code, (span, message))| Site { file, span }.error(code, message));
+            let errors: Vec<_> = errors.collect();
+            self.out.errors.extend(errors);
+        }
     }
 
     fn namespaces(&mut self) {
