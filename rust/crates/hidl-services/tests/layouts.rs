@@ -257,3 +257,35 @@ fn what_a_layout_reads_has_to_be_there() {
         2
     );
 }
+
+#[test]
+fn the_screen_a_layout_is_made_for() {
+    let found = |notes: &str| -> Vec<String> {
+        let analysis = game(&format!("layout\n{notes}\ngroup page {{ fill: both }}"));
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        found.iter().map(|finding| finding.message.clone()).collect()
+    };
+    let size = "Write how big the screen is, as in '@design { size: (1920, 1080) }'";
+    let fixed = "The screen a layout is made for is written out, the game can't change it";
+    let twice = "A layout is made for one screen, there is a '@design' already";
+    let other = "A layout has no '@desing', only '@preview' and '@design'";
+    for (notes, wanted) in [
+        ("@design { size: (1600, 900), fit: stretch }", &[][..]),
+        ("@design { size: (1600, 900) }\n@preview { scene.Hero.stats.coins: 5 }", &[]),
+        ("@design { fit: contain }", &[size]),
+        ("@design", &[size]),
+        ("@design { size: 5 }", &["'size' is two numbers, as in (0, 0)"]),
+        ("@design { size: scene.Hero.at }", &[fixed]),
+        ("@design { size: (1600, 900) }\n@design { size: (800, 450) }", &[twice]),
+        ("@desing", &[other]),
+    ] {
+        assert_eq!(found(notes), wanted, "{notes}");
+    }
+    assert_eq!(found("@design { size: (1600, 900), fit: wide }").len(), 1);
+    assert_eq!(found("@design { size: (1600, 900), anchor: top }").len(), 1);
+
+    assert_eq!(labels("layout\n@design { | }\ngroup page { }"), ["size", "fit"]);
+    assert_eq!(labels("layout\n@design { fit: | }\ngroup page { }"), ["contain", "stretch"]);
+    assert!(has(&labels("layout\n|"), "@design"));
+    assert!(!has(&labels("layout\n@design { size: (1600, 900) }\n|"), "@design"), "one is enough");
+}

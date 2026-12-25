@@ -111,9 +111,10 @@ world_path = world_name { '.' world_name } ;
 world_name = name | string ;
 
 (* Layouts *)
-layout = { style | preview } element ;
+layout = { style | preview | design } element ;
 style = 'style' name '{' [ setting { ',' setting } [ ',' ] ] '}' ;
 preview = '@' 'preview' '{' [ path ':' expression { ',' path ':' expression } [ ',' ] ] '}' ;
+design = '@' 'design' '{' setting { ',' setting } [ ',' ] '}' ;
 element = name [ name ] '{' [ inside { ',' inside } [ ',' ] ] '}' ;
 inside = setting | element | 'when' expression '{' [ setting { ',' setting } [ ',' ] ] '}' | '...' name | 'if' condition governed [ 'else' governed ] | 'for' iteration governed ;
 setting = name [ ':' expression ] ;

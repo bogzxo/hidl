@@ -653,6 +653,12 @@ stack hud {
 - **`@preview { … }`** are values for Hex, which shows a layout without a game. The
   game doesn't look at them.
 
+- **`@design { size: (1600, 900), fit: stretch }`** is the screen a layout is made for. On
+  another one it is scaled as a whole, so its numbers always mean the same. With
+  `fit: contain`, which is also what counts without a `fit`, the room beside it stays free on
+  a screen of another shape. With `stretch` the layout gets that room. Without `@design` a
+  layout has as much room as the screen has points.
+
 What no game could show, and what isn't in the scenes that show the layout, is
 T011.
 
