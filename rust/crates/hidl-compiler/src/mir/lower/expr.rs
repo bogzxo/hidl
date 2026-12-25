@@ -1795,7 +1795,8 @@ impl Body<'_, '_, '_> {
                     self.read(slot, s)?
                 }
             }
-            N::Name if self.cx.words.contains(&(self.index, id)) => {
+            // Beside a field of the script's own, `enemy.kind == angry`, it is a case of its enum.
+            N::Name if self.cx.words.contains(&(self.index, id)) && !matches!(expected, Some(Type::Enum(_))) => {
                 let word = s.text(self.file.source).ok_or("missing name")?;
                 self.emit(Op::Str(word.into()), &[], Type::Str, s)?
             }
