@@ -60,7 +60,14 @@ fn everything_else_in_2d_is_left_alone() {
 fn an_animation_and_a_sound_beside_each_other_both_play() {
     let scene = "scene 2d
 entity Sign { at: (0, 0), Sprite2D look { tint: 0xffffff }, Animator2D anim {}, AudioSource2D horn {}, Sign sign {} }";
-    for line in ["me.horn.play();", "me.horn.stop();", "me.anim.play(\"run\");", "me.anim.play(clip: \"run\"); me.anim.stop();"] {
+    for line in [
+        "me.horn.play();",
+        "me.horn.stop();",
+        "scene.Sign.horn.play();",
+        "let horn = me.horn; horn.play();",
+        "me.anim.play(\"run\");",
+        "me.anim.play(clip: \"run\"); me.anim.stop();",
+    ] {
         let (code, text) = check_scene("both_play", line, scene);
         assert_eq!(code, 0, "{line} {text}");
     }

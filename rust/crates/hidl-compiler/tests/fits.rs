@@ -486,6 +486,9 @@ fn the_names_in_brackets_have_the_types_of_the_parts() {
         "let sale: Sale = { item: \"a\", price: 1.5 }; let {item, price} = sale; let t: text = item; let n: float = price;",
     );
     takes("let (a, b) = (1, \"x\"); let n: int = a; let t: text = b;");
+    let deep = "let deep: ((int, text), float) = ((1, \"a\"), 2.5); let (one, two) = deep; let (n, word) = one;";
+    takes(&format!("{deep} let a: int = n; let b: text = word; let c: float = two;"));
+    refuses(&format!("{deep} let a: int = word;"), "word", "Expected int, found text");
     refuses("var (a, b) = (1, 2); a = 2.5;", "2.5", "T009 An int has no fraction");
     let wrong = [
         ("let (a, b) = pair(); let n: int = b;", "b", NOT_INT),
