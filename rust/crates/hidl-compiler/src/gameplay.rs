@@ -822,7 +822,7 @@ pub fn known_names(ast: &Ast, offset: usize) -> Option<(&'static str, &'static [
 
 /// The tags, layers, actions and components that a script or a layout names where the name stands for itself. One of them
 /// may be a variable of the script.
-pub fn names_in_script(ast: &Ast) -> Vec<world::ProjectName> {
+pub fn names_in_script(ast: &Ast) -> Vec<crate::world::ProjectName> {
     let named = words::everywhere(ast).into_iter().filter_map(|(id, kind)| {
         let of = match kind.ty.trim_end_matches('?') {
             "tag" | "tags" => "tag",
@@ -832,7 +832,7 @@ pub fn names_in_script(ast: &Ast) -> Vec<world::ProjectName> {
             _ => return None,
         };
         let span = ast.nodes[id].span;
-        Some(world::ProjectName { span, of, name: span.text(ast.source())?.to_owned() })
+        Some(crate::world::ProjectName { span, of, name: span.text(ast.source())?.to_owned() })
     });
     named.collect()
 }
