@@ -291,6 +291,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("tags", "The tags of `project.hor`."),
     ("actions", "The actions of `project.hor`."),
     ("pipeline", "How the scene is rendered."),
+    ("physics2d", ""),
     ("physics3d", ""),
     ("pipeline3d", ""),
 ];

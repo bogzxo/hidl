@@ -265,7 +265,7 @@ fn what_the_engine_would_never_call_is_reported() {
         ("func fixed_tick(dt) { }", "Write 'on' in place of 'func'"),
         (
             "func on_hit(hit) { println(hit.amount); }",
-            "'hit' (Hit2D) has no member 'amount'",
+            "'hit' (Strike2D) has no member 'amount'",
         ),
         ("func go() { destroy(); }", "`destroy(me)`"),
         (

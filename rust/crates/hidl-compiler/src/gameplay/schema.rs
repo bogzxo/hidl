@@ -396,6 +396,9 @@ pub fn members(ty: &str) -> &'static [Member] {
     found.or_else(|| root(&D3)).or_else(|| root(&D2)).unwrap_or(&[])
 }
 
+/// The names only a 2D project has. A script's own names win over them.
+pub const NAMES_2D: &[&str] = &["physics2d"];
+
 /// The names only a 3D project has. A script's own names win over them.
 pub const NAMES_3D: &[&str] = &["physics3d", "pipeline3d"];
 
@@ -407,7 +410,12 @@ pub const ENGINE_PREFABS: &[&str] = &["character_controller_3d"];
 /// [`resolve_packages_with_effects`](crate::packages::resolve_packages_with_effects). Everything that
 /// checks, builds or runs a project asks here, so that all of them know the same names.
 pub fn host_names(is_3d: bool) -> &'static [&'static str] {
-    if is_3d { NAMES_3D } else { &[] }
+    if is_3d { NAMES_3D } else { NAMES_2D }
+}
+
+/// Whether the host of one of the two worlds gives scripts this name, see [`host_names`].
+pub fn is_host_name(name: &str) -> bool {
+    NAMES_2D.contains(&name) || NAMES_3D.contains(&name)
 }
 
 /// Whether a project is 3D: one of its scenes or prefabs is. Takes the text of every `.hor` file, or of its
@@ -438,7 +446,7 @@ mod tests {
         assert!(is_3d(["namespace A;", "// a prefab\nprefab 3d\nentity A {}"]));
         assert!(!is_3d([]));
         assert!(!is_3d(["scene 2d", "prefab 2d Player {}", "namespace A; // scene 3d", "let scene = \"3d\";"]));
-        assert_eq!(host_names(false), [""; 0]);
+        assert_eq!(host_names(false), ["physics2d"]);
     }
 
     #[test]

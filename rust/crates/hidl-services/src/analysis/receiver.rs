@@ -1794,23 +1794,15 @@ impl Analysis {
             .filter(|member| !member.children().is_empty())
             .or_else(|| {
                 // The host of a 2D project has fewer of them, and the table leaves out what they can do.
-                if self.is_3d() || schema::NAMES_3D.contains(&name) {
+                if self.is_3d() || schema::is_host_name(name) {
                     return None;
                 }
-                let (table, only): (_, &[&str]) = match name {
-                    "input" => (
-                        D3.root("input")?.members,
-                        &["axis", "down", "held", "pressed"],
-                    ),
-                    "world" => (D3.root("world")?.members, &["query"]),
-                    "pipeline" => (D2.component("RenderPipeline2D")?.members, &[]),
+                let members = match name {
+                    "input" | "world" => D2.root(name)?.members,
+                    "pipeline" => D2.component("RenderPipeline2D")?.members,
                     _ => return None,
                 };
-                Some(world::Member::of_engine(
-                    table
-                        .iter()
-                        .filter(|m| only.is_empty() || only.contains(&m.name)),
-                ))
+                Some(world::Member::of_engine(members.iter()))
             })
     }
 }

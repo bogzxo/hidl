@@ -253,7 +253,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("Random", "random"),
     (
         "physics",
-        "`physics3d.raycast(from, direction, distance)` asks in a 3D game what lies ahead",
+        "`physics2d.raycast(from, direction, distance)` asks what lies ahead, and `physics3d.raycast` in a 3D game",
     ),
     ("range", "`for i in 0..10` counts from 0 to 9"),
     (
@@ -385,7 +385,7 @@ const PARTS: &[(&str, &str)] = &[
     ),
     (
         "RayCast",
-        "A script asks with `physics3d.raycast(from, direction, distance)`",
+        "A script asks with `physics2d.raycast(from, direction, distance)`, and with `physics3d.raycast` in a 3D game",
     ),
     ("Node", "An entity in an entity is written `entity Arm { }`"),
 ];

@@ -1126,7 +1126,7 @@ impl<'a> Checker<'a> {
         }
         let spoken = if what.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) { what } else { "value" };
         // Who is at the other side of a contact or behind a hit.
-        let other = matches!(ty.trim_end_matches('?'), "Contact3D" | "Hit3D" | "Hit2D" | "Ray3D");
+        let other = matches!(ty.trim_end_matches('?'), "Contact3D" | "Hit3D" | "Hit2D" | "Strike2D" | "Ray3D");
         let who = ["entity", "source"].into_iter().find(|who| members.is_some_and(|all| all.iter().any(|m| m.name == *who)));
         let instead = match name {
             "other" | "collider" | "body" | "gameObject" if other => who.map(|who| format!("{spoken}.{who}")),

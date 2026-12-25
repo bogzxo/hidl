@@ -125,7 +125,7 @@ object of it.
 | `world.query(guest)` | All entities with a tag, also those that are switched off |
 | `input` | What the player presses, for the actions of the project |
 | `prefabs`, `scenes`, `layers`, `tags`, `actions` | What the project has, by name |
-| `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
+| `physics2d`, `physics3d`, `pipeline`, `pipeline3d` | Questions to the physics, and how the picture is made |
 
 Functions of a file and of classes have only what they are given. `me` and
 `nodes` exist in behaviours alone. `spawn`, `destroy`, `change_scene`, `quit`,
@@ -355,6 +355,35 @@ cave 1, by the west door
 home with 5 gold
 good night
 ```
+
+## What lies ahead
+
+`physics2d` and `physics3d` answer questions about the world as the last step of the
+physics left it.
+
+```hor part=scripts/Guard.hor
+namespace Rules;
+
+behaviour Guard(reach: f32 = 80) {
+    var saw: bool = false;
+
+    on fixed_tick(dt) {
+        let hit = physics2d.raycast(me.at, vec2(1, 0), this.reach);
+        this.saw = hit != null && hit.entity.tag == guest;
+        for near in physics2d.overlap(me.at, 20) { near.enabled = false; }
+    }
+}
+```
+
+- **A ray** gives the first thing it meets as a `Hit2D` or `Hit3D` with `point`,
+  `normal`, `distance` and `entity`, or `null`.
+- **`overlap`** gives every entity that a circle or a ball touches.
+- **The entity that asks** is never in the answer, and neither is a sensor in 2D.
+- **`layer: walls`** behind the others looks only at what is on this layer, or on one
+  of `[walls, doors]`.
+
+`Strike2D` is something else: what `on_hit` is told when a `Hitbox2D` meets a
+`Hurtbox2D`.
 
 ## Sounds
 

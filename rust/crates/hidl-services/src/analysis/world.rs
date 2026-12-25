@@ -522,6 +522,8 @@ struct Project {
     types: Members,
     /// The engine's roots that no document adds to, in a 3D project.
     engine: Members,
+    /// Those of a behaviour in 2D.
+    engine_2d: Members,
     fields: BTreeMap<String, Place>,
     declared: Declared,
     namespaces: Members,
@@ -1172,19 +1174,21 @@ fn project_world(db: &dyn Db, workspace: Workspace) -> Project {
         busy: BTreeSet::new(),
         project: Project::default(),
     };
-    resolver.project.types = builtin_components(&D2).collect();
+    let named = |schema: &'static EngineSchema, names: &[&str]| -> Members {
+        let roots = names.iter().filter_map(|name| schema.root(name));
+        let members = roots.map(|root| {
+            let children = engine_members(schema, root.members);
+            (root.name.to_owned(), Member { children, doc: root.doc, ..Member::namespace() })
+        });
+        members.collect()
+    };
+    let project = &mut resolver.project;
+    project.types = builtin_components(&D2).collect();
+    project.engine_2d = named(&D2, &["input", "physics2d"]);
     if is_3d(db, workspace) {
-        let project = &mut resolver.project;
         project.is_3d = true;
         project.types.extend(builtin_components(&D3));
-        for root in ["world", "input", "physics3d", "pipeline3d"] {
-            let mut member = Member::namespace();
-            if let Some(root) = D3.root(root) {
-                member.children = engine_members(&D3, root.members);
-                member.doc = root.doc;
-            }
-            project.engine.insert(root.into(), member);
-        }
+        project.engine = named(&D3, &["world", "input", "physics3d", "pipeline3d"]);
     }
     let is_3d = resolver.project.is_3d;
     let namespaces = &mut resolver.project.namespaces;
@@ -1353,6 +1357,7 @@ impl Project {
         world.remove("scenes");
         if !scope.is_3d {
             world.insert("pipeline".into(), gameplay::root_place("RenderPipeline2D"));
+            world.insert("physics2d".into(), gameplay::root_place("physics2d"));
         }
         let mut add = |name: &str, children, open| {
             if let Some(root) = world.get_mut(name) {
@@ -1708,11 +1713,12 @@ fn roots<'a>(
     scope: Option<&'a BindingScope>,
     root: &str,
 ) -> Option<&'a Members> {
-    if let Some(engine) = project.engine.get(root) {
-        let is_3d = scope.is_none_or(|scope| scope.is_3d);
-        if is_3d || schema::NAMES_3D.contains(&root) {
-            return Some(&engine.children);
-        }
+    let is_3d = scope.is_none_or(|scope| scope.is_3d);
+    let engine = if is_3d { &project.engine } else { &project.engine_2d };
+    // Those that the host itself gives are there in every function.
+    let everywhere = [&project.engine_2d, &project.engine].into_iter().filter(|_| schema::is_host_name(root));
+    if let Some(engine) = std::iter::once(engine).chain(everywhere).find_map(|engine| engine.get(root)) {
+        return Some(&engine.children);
     }
     match root {
         "me" => scope.map(|scope| &scope.me),
@@ -1915,7 +1921,7 @@ fn find_occurrences(
         }
         if chain.len() == 1 {
             if matches!(root.name.as_str(), "me" | "nodes" | "scene" | "world")
-                || schema::NAMES_3D.contains(&root.name.as_str()) {
+                || schema::is_host_name(&root.name) {
                 push(&mut result, root, &Member::namespace(), false);
             }
         } else {
@@ -2378,7 +2384,7 @@ impl Analysis {
                     WorldKind::Event => ("event", 0),
                     WorldKind::Namespace
                         if matches!(hit.label.as_str(), "me" | "nodes" | "scene" | "world")
-                            || schema::NAMES_3D.contains(&hit.label.as_str()) =>
+                            || schema::is_host_name(&hit.label) =>
                     {
                         ("variable", 1 << 6)
                     }

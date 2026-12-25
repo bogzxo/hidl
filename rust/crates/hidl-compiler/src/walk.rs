@@ -14,7 +14,7 @@ const TYPES: &[&str] = &[
     // Horizon 2D engine node/component prelude types.
     "Sprite2D", "CharacterBody2D", "Collider2D", "Hurtbox2D", "Hitbox2D", "Light2D",
     "ParticleEmitter2D", "Camera2D", "CanvasLayer", "Node2D", "Area2D", "RigidBody2D",
-    "AudioPlayer2D", "TileMap2D", "Hit2D",
+    "AudioPlayer2D", "TileMap2D", "Hit2D", "Strike2D",
 ];
 
 /// The types a script can name: those in [`TYPES`], and in a 3D project those of the 3D engine.

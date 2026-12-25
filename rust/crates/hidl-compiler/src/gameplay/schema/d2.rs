@@ -386,6 +386,24 @@ pub static D2: EngineSchema = EngineSchema {
                 BUTTONS[2],
             ],
             doc: "What the player presses." },
+        Root {
+            name: "physics2d",
+            members: &[
+                method(
+                    "raycast",
+                    &[param("from", "vec2"), param("direction", "vec2"), param("distance", "float"), optional("layer", "layer")],
+                    "Hit2D?",
+                    "The first thing a ray hits. The answer is the world as the last physics step left it.",
+                ),
+                method(
+                    "overlap",
+                    &[param("at", "vec2"), param("radius", "float"), optional("layer", "layer")],
+                    "list<Entity>",
+                    "Everything that a circle touches.",
+                ),
+            ],
+            doc: "Questions to the physics world.",
+        },
         Root { name: "pipeline", members: &[], doc: "How the scene is lit and drawn, its `RenderPipeline2D`." },
     ],
     shapes: &[
@@ -401,6 +419,16 @@ pub static D2: EngineSchema = EngineSchema {
         Shape {
             name: "Hit2D",
             members: &[
+                read_only("point", "vec2", "Where it was hit, in the world."),
+                read_only("normal", "vec2", "Away from the surface, of length 1."),
+                read_only("distance", "float", "Units from the start."),
+                read_only("entity", "Entity", "What was hit."),
+            ],
+            doc: "What a ray hit.",
+        },
+        Shape {
+            name: "Strike2D",
+            members: &[
                 read_only("damage", "int", "What the `Hitbox2D` has as its `damage`."),
                 read_only("knockback", "vec2", "Which way and how hard it pushes."),
                 read_only("source", "Entity?", "Who hits. `null` if it has left the game."),
@@ -412,7 +440,7 @@ pub static D2: EngineSchema = EngineSchema {
     calls: &[
         method(
             "on_hit",
-            &[param("hit", "Hit2D")],
+            &[param("hit", "Strike2D")],
             "void",
             "Called with each hit the entity takes. The hit has `damage`, `knockback` and `source`.",
         ),

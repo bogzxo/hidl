@@ -404,3 +404,17 @@ fn a_text_that_names_a_file_offers_those_of_its_kind() {
     assert_eq!(files("play_sound(\"assets/audio/co", "audio/co"), ["assets/audio/coin.wav"]);
     assert_eq!(files("me.sprite.asset = \"\";", "asset = \""), ["assets/sprites/coin.png"]);
 }
+
+#[test]
+fn a_script_in_2d_asks_the_physics() {
+    let ray = "let hit = physics2d.raycast(me.at, vec2(1, 0), 50); if hit != null { let there = hit.point; }";
+    assert_eq!(said(ray), [""; 0]);
+    let app = doing(ray);
+    assert_eq!(completes(&app, SCRIPT, "hit.")["entity"], "Entity");
+    assert_eq!(
+        completes(&app, SCRIPT, "physics2d.")["overlap"],
+        "(at: vec2, radius: float, layer?: layer): list<Entity>"
+    );
+    let wrong = said("let hit = physics2d.raycast(me.at, vec2(1, 0), 50); let who = hit.other;");
+    assert_eq!(wrong, ["'hit' (Hit2D?) has no member 'other'. Write `hit.entity`."]);
+}
