@@ -1091,7 +1091,14 @@ impl<'a> Checker<'a> {
             }
         }
         let spoken = if what.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) { what } else { "value" };
+        // Who is at the other side of a contact or behind a hit.
+        let other = matches!(ty.trim_end_matches('?'), "Contact3D" | "Hit3D" | "Hit2D" | "Ray3D");
+        let who = ["entity", "source"].into_iter().find(|who| members.is_some_and(|all| all.iter().any(|m| m.name == *who)));
         let instead = match name {
+            "other" | "collider" | "body" | "gameObject" if other => who.map(|who| format!("{spoken}.{who}")),
+            "look_at" | "LookAt" if matches!(ty, "Entity" | "me" | "Transform3D") => {
+                Some("me.transform.orientation = quat.look_at(me.world_position, place, vec3(0, 1, 0))".into())
+            }
             "length" | "magnitude" | "len" if !lanes.is_empty() => Some(format!("length({spoken})")),
             "normalized" | "normalize" if !lanes.is_empty() => Some(format!("normalize({spoken})")),
             "distance" | "distance_to" if !lanes.is_empty() => Some(format!("distance({spoken}, other)")),

@@ -16,6 +16,7 @@ pub mod library;
 pub mod mir;
 mod names;
 pub use names::habit;
+pub use names::part_elsewhere;
 pub mod narrow;
 mod nulls;
 mod scopes;

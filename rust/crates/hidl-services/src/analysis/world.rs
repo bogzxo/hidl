@@ -952,7 +952,12 @@ impl Resolver<'_> {
                     let hint = hidl_syntax::layouts::hint(&contract.ty, known);
                     // One for each kind of game.
                     let both = ["2D", "3D"].map(|kind| format!("{}{kind}", contract.ty));
+                    let elsewhere = hidl_compiler::part_elsewhere(&contract.ty, contract.ty.ends_with("3D"));
                     let hint = match hint.is_empty() {
+                        true if elsewhere.is_some() => match elsewhere.unwrap_or(Err("")) {
+                            Ok(own) => format!(". Did you mean '{own}'?"),
+                            Err(more) => format!(". {more}."),
+                        },
                         true if both.iter().all(|ty| D3.component(ty).or_else(|| D2.component(ty)).is_some()) => format!(". There are {} and {}.", both[0], both[1]),
                         true => ".".into(),
                         false => hint,

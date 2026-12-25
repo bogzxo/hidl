@@ -588,7 +588,18 @@ impl Checker<'_> {
                 if self.respelled(component.ty.span, name, known.clone()) {
                     return;
                 }
-                let message = format!("There is no component '{name}'.");
+                let mut message = format!("There is no component '{name}'.");
+                if let Some(own) = crate::names::part_elsewhere(name, self.is_3d) {
+                    let suggestion = match own {
+                        Ok(own) => Some(own),
+                        Err(more) => {
+                            message.push_str(&format!(" {more}."));
+                            None
+                        }
+                    };
+                    self.findings.push(Finding { span: component.ty.span, code: "R001", message, suggestion });
+                    return;
+                }
                 self.findings.push(Finding::unknown(component.ty.span, "R001", message, name, known));
             }
             return;

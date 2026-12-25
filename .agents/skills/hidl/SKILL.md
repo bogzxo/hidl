@@ -378,7 +378,9 @@ nothing is wrong
 - The engine has actions with their keys and buttons of a gamepad: `move_x`, `move_y`, `jump`, `fire`, `interact`,
   `run`, `quit` and more. Your own stand in `project.hor`, `actions: { open_map: [M, Pad.Y] }`.
 - `func on_hit(hit)` is called when a `Hitbox2D` meets a `Hurtbox2D`, and in 3D `func on_contact(contact)` when a
-  `Collider3D` touches something. `sensor: true` lets things through and still tells.
+  `Collider3D` touches something. `sensor: true` lets things through and still tells. A contact has `entity`, the other
+  one, `began`, which is false when it lets go, `point` and `normal`:
+  `if contact.began && contact.entity.tag == player { … }`. A hit has `damage`, `knockback` and `source`.
 - `change_scene(scenes.Cave, door: "west")` gives a value to `behaviour Cave(door: text = "start") for scenes.Cave`.
   A variable of a file outlives the scene, one of a behaviour doesn't.
 - `save("best", best)` keeps a value for the next time and `load` gives it back or `null`. `on quit { … }` runs

@@ -373,7 +373,10 @@ impl Analysis {
                     Source::Explicit(n) => self.errors.extend(literal_check(f, file, field, n)),
                     Source::Flag if field.ty != "bool" && field.ty != "dynamic" => self
                         .errors
-                        .push(item.site.error("T010", "Flag requires bool")),
+                        .push(item.site.error("T010", {
+                            let name = &item.name;
+                            format!("A name alone means `{name}: true`, and '{name}' is no bool. Write `{name}: {name}`")
+                        })),
                     _ => {}
                 }
             } else if !shape.open {

@@ -187,3 +187,19 @@ fn a_loop_of_another_language_is_told_once() {
     let codes: Vec<_> = resolve(&modules).errors.iter().map(|e| e.code).collect();
     assert_eq!(codes, ["P007"]);
 }
+
+#[test]
+fn a_name_of_another_language_is_shown_what_it_is_here() {
+    for (source, says) in [
+        ("func f() { start_coroutine(f); }", "`await 2s;` waits"),
+        ("let seen: set<int> = null;", "`seen[name] = true`"),
+        ("let n = parseInt(\"3\");", "`core.text.int(word)`"),
+        ("let n = sorted([3, 1]);", "`core.list.sort(numbers)`"),
+        ("let n = exp(3.0);", "math.exp"),
+        ("func f() { GetComponent(1); }", "`me.body` is that one"),
+    ] {
+        let res = resolve(&[Module { path: "t.hor", source }]);
+        let said = res.errors.iter().map(|d| d.told().to_string()).collect::<Vec<_>>();
+        assert!(said.len() == 1 && said[0].contains(says), "{source}: {said:?}");
+    }
+}
