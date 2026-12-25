@@ -805,6 +805,20 @@ impl<'r, 's> Fits<'r, 's> {
         if names.contains(&name) {
             return;
         }
+        let ast = &files[place.0].ast;
+        let is_it = |&id: &NodeId| ast.nodes[id].kind == N::Parameter && bases::text(ast, ast.nodes[id].name) == name;
+        if self.kind(*place) == N::Class && ast.nodes[place.1].children.iter().any(is_it) {
+            let class = bases::name(files, *place);
+            let is_own = node.children.first().is_some_and(|&object| self.text(Some(self.node(object).span)) == "this");
+            let message = match is_own {
+                true => format!("{class} is made with '{name}', which isn't a member of it. Write `{name}` without `this.`."),
+                false => format!(
+                    "{class} is made with '{name}' and keeps it for itself. A member with another name can show it, as in \
+                     `public: let its_{name} = {name};`."
+                ),
+            };
+            return self.no_member(id, message, None);
+        }
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(*name));
         let (mut message, suggestion) = crate::names::no_member(&self.name(of), name, &names);
