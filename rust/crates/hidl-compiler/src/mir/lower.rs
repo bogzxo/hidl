@@ -18,6 +18,7 @@ mod spatial;
 mod structs;
 mod tweens;
 mod variants;
+mod waiting;
 
 use super::*;
 use crate::{File, Resolution, Site, Slot};

@@ -1552,15 +1552,6 @@ impl Body<'_, '_, '_> {
         self.is_task(value, id, word)?;
         self.coerce(value, Type::Dynamic, self.file.ast.nodes[id].span)
     }
-    fn is_task(&mut self, value: Value, id: NodeId, word: &str) -> Result<()> {
-        let span = self.file.ast.nodes[id].span;
-        if matches!(self.builder.ty(value)?, Type::Dynamic | Type::Task) {
-            return Ok(());
-        }
-        let text = span.text(self.file.source).unwrap_or("");
-        let message = format!("`{word}` is for tasks. A call of a `thread func` gives one, {text} does not.");
-        self.refuse(span, message)
-    }
     /// The operand of `await`. A frame count or duration is waited for, as if
     /// it was written `wait(…)`. What a call or a host value gives back is that
     /// expression's result, which `await` passes on, also when it is a duration.

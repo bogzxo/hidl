@@ -947,6 +947,10 @@ impl<'a> Checker<'a> {
             N::Call => self.call(id),
             N::Unary => {
                 let ty = self.expr(c[0]);
+                if self.operator(id) == "await" && c.len() == 2 {
+                    self.needs_task(c[0], ty.as_ref(), "within");
+                    self.expr(c[1]);
+                }
                 if self.operator(id) == "!" { Some(Ty::Value("bool".into())) } else { ty }
             }
             N::Binary | N::CompareChain => self.binary(id),
@@ -1201,6 +1205,21 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// Refuses a function of the engine that waits itself, where `word` has to end it. `tween` gives a task and is right.
+    fn needs_task(&mut self, value: NodeId, ty: Option<&Ty<'a>>, word: &str) {
+        let node = &self.ast.nodes[value];
+        let is_method = node.kind == N::Call
+            && node.children.first().is_some_and(|&callee| self.ast.nodes[callee].kind == N::Member);
+        if is_method && ty.is_some_and(|ty| !ty.name().starts_with("Task") && ty.name() != "dynamic") {
+            let text = self.spelled(value);
+            let message = format!(
+                "`{word}` is for tasks, and `{text}` gives none. If it waits, it does so to its end, and nothing can give it a \
+                 limit yet."
+            );
+            self.mistake(node.span, "T010", message);
+        }
+    }
+
     /// Whether somebody waits for what `spawn` doesn't give.
     fn takes_from_spawn(&mut self, value: Option<NodeId>) {
         let Some(value) = value.filter(|&value| self.ast.nodes[value].kind == N::Call) else { return };
@@ -1236,6 +1255,11 @@ impl<'a> Checker<'a> {
                 (value, named, self.expr(value))
             })
             .collect();
+        if matches!(name, "race" | "all") && self.local(name).is_none() && !self.declared.functions.contains_key(name) {
+            for (value, _, ty) in &given {
+                self.needs_task(*value, ty.as_ref(), name);
+            }
+        }
         if let Some(found) = found {
             let Some(method) = found.method else {
                 if found.value && found.ty.as_ref().is_some_and(|ty| family(ty.name()).is_some()) {

@@ -84,6 +84,21 @@ fn what_people_try_first_gets_a_sentence() {
     says("let r = 1..4;", "1..4", "A range stands behind `in`");
     says("func slow(): int => 1; func f() { let a = await slow() within 1s; }", "slow()", "is for tasks");
     says("func slow(): int => 1; func f() { let a = await race(slow(), slow()); }", "slow()", "is for tasks");
+    // What waits itself is no task, whatever it gives and through whomever it waits.
+    let few = "func few(): dynamic { await 1s; return 1; } func more(): dynamic => few(); class A { public: func wait_a_bit(): dynamic { await 1s; return 1; } } func a(): A => A();";
+    for (call, at) in [
+        ("await few() within 2s", "few()"),
+        ("await (few()) within 2s", "(few())"),
+        ("await more() within 2s", "more()"),
+        ("await race(few(), more())", "few()"),
+        ("await all(more(), few())", "more()"),
+        ("await a().wait_a_bit() within 2s", "a().wait_a_bit()"),
+    ] {
+        says(&format!("{few} func f() {{ let n: dynamic = {call}; }}"), at, "waits with it");
+    }
+    let hands_on = "thread func one(): int => 1; func both(): dynamic { return race(one(), one()); } func later(): dynamic => () => { await 1s; };
+        func f(given: dynamic) { let a: dynamic = await both() within 2s; let b: dynamic = await given within 2s; let c: dynamic = await race(one(), both()); let d: dynamic = later(); }";
+    assert_eq!(errors(hands_on, TypingMode::Checked), []);
     says("let c = \"a\" + 1;", "\"a\" + 1", "A text is only added to a text.");
     says("let a = math.sqr(4.0);", "sqr", "`math` has no function 'sqr'");
     says("let a = core.maths.sqrt(4.0);", "maths", "The library has no 'maths'");
