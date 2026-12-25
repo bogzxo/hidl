@@ -39,7 +39,9 @@ same mistake at the same place.
   the right, and then sets it. `x += 1` reads `x` before the right side.
 - **`match`** looks at its value once and at the arms from top to bottom. What
   stands behind `when` is asked only if the case fits. The first arm that fits
-  is the one, and the others are not worked out.
+  is the one, and the others are not worked out. An arm with several cases,
+  `0, 1 => "few"`, fits if one of them does. Those of a union can't name what
+  they hold then, only `circle(_), box(_, _) => …` (P004).
 
 ```hor run
 func less(a: int, b: int): int => a - b;
@@ -104,7 +106,9 @@ up
   value of its own. The other way round, as `4..1`, it is empty.
 - **`for x in list`** goes over what is in the list when it begins. What you put
   in or take out meanwhile doesn't change that. `for i, x in list` has the place
-  too, `for k, v in map` the key and the value. Maps and objects keep the order
+  too, `for k, v in map` the key and the value. Names in brackets take each item
+  apart, a tuple, a list or a vector, `for (a, b) in pairs` and `for i, (a, b) in
+  pairs`. More names than parts are T010 or V003. Maps and objects keep the order
   in which things were put in.
 - **Vectors** are added, subtracted and multiplied number by number, `v * 2`
   takes each one times 2. `v.x`, `v.xy` and `v.zyx` read some of them, `r g b a`

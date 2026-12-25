@@ -689,16 +689,32 @@ impl<'a> Parser<'a> {
         if iteration && self.count_from_habit() {
             return true;
         }
-        let brackets = self.at("(") && (iteration || self.condition_in_brackets());
+        let apart = iteration
+            && self
+                .closing(self.pos)
+                .is_some_and(|end| self.look(end + 1 - self.pos) == "in");
+        let brackets = self.at("(") && !apart && (iteration || self.condition_in_brackets());
         let open = self.span();
         if brackets {
             self.bump();
         }
         if iteration {
             let m = self.mark();
-            let name = self.ident();
-            if self.eat(",") {
-                self.ident();
+            // `for (x, y) in pairs` and `for ((x, y) in pairs)`.
+            let apart = self.at("(");
+            let name = match apart {
+                true => None,
+                false => self.ident(),
+            };
+            if apart || self.eat(",") {
+                match self.at("(") {
+                    true => self.sequence(")", |p| {
+                        p.ident();
+                    }),
+                    false => {
+                        self.ident();
+                    }
+                }
             }
             self.named(m, N::Pattern, name);
             if self.at("of") || self.at(":") {

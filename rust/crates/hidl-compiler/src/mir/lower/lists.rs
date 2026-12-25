@@ -205,16 +205,16 @@ impl Body<'_, '_, '_> {
         &mut self,
         list: Value,
         el: Element,
-        slots: &[Slot],
+        (slots, apart): (&[Slot], usize),
         body: NodeId,
         s: Span,
     ) -> Result<()> {
         let items = self.emit(Op::ListCopy, &[list], Type::List(el), s)?;
         self.counted(items, el, s, |this, i, item, _| {
-            for (&slot, value) in slots.iter().rev().zip([item, i]) {
-                let span = this.cx.res.binding(slot).site.span;
-                this.bind(slot, value, span)?;
+            if slots.len() > apart.max(1) {
+                this.bind(slots[0], i, this.cx.res.binding(slots[0]).site.span)?;
             }
+            this.hand_out(slots, apart, item)?;
             this.statement(body)
         })
     }

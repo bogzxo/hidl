@@ -117,7 +117,7 @@ true
 ```
 
 Where the type is known, the name alone is enough. `match` must name every case
-or have `_` for the rest. If you add a case to `Mood` later, HIDL shows you each
+or have `_` for the rest. Several cases can share an arm, `calm, wary => 1,`. If you add a case to `Mood` later, HIDL shows you each
 `match` that doesn't know it yet.
 
 A union is an enum whose cases carry something:
@@ -150,13 +150,13 @@ Shape.box(3, 1.5) has 4.5
 
 ```hor run
 func grade(points: int): text => match points {
-    100 => "perfect",
+    98, 99, 100 => "perfect",
     _ when points >= 50 => "passed",
     _ => "failed",
 };
 
 func main() {
-    println($"{grade(100)}, {grade(60)}, {grade(10)}");
+    println($"{grade(99)}, {grade(60)}, {grade(10)}");
 }
 ```
 ```text

@@ -110,6 +110,8 @@ Ann 30 Bob 25 false
   name of a class doesn't change either: `var at: vec2 = from;` keeps it in a field that does.
 - The case of an enum stands alone where its type is known, `shop.mood = angry`, `if mood == angry`. Elsewhere, as in
   `println(Mood.angry)`, the enum stands in front.
+- An arm takes several cases, `calm, wary => 1,`, and a condition, `_ when n > 9 => 2,`. A loop has the place in front,
+  `for i, item in items`, and takes pairs apart, `for (name, count) in pairs`.
 - `null` is only allowed where the type has a `?`. After `if x != null` it can be used. `?.` and `??` deal with it.
 - `7 / 2` is 3. An `int` or an `f32` goes wherever a `float` is wanted, also into the library. Every other way needs
   an `as`, `x as int`, `math.pow(x, 2) as f32`. A condition is a `bool`, `if count > 0`.

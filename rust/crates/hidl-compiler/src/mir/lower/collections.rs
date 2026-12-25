@@ -296,13 +296,14 @@ impl Body<'_, '_, '_> {
     // each visit is two indexed loads and does not allocate a pair object.
     pub(super) fn iterate(&mut self, c: &[NodeId], s: Span) -> Result<()> {
         let slots = self.bindings(c[0]);
-        if !(1..=2).contains(&slots.len()) {
+        let apart = self.file.ast.taken_apart(c[0]);
+        if !(1..=2).contains(&(slots.len() - apart + usize::from(apart > 0))) {
             return Err("iteration arity");
         }
         let value = if self.typed() && self.file.ast.nodes[c[1]].kind != N::Conditional {
             let value = self.expr(c[1], None)?;
             if let Type::List(el) = self.builder.ty(value)? {
-                return self.iterate_list(value, el, &slots, c[2], s);
+                return self.iterate_list(value, el, (&slots, apart), c[2], s);
             }
             self.coerce(value, Type::Dynamic, self.file.ast.nodes[c[1]].span)?
         } else {
@@ -327,12 +328,16 @@ impl Body<'_, '_, '_> {
         let index = self.binary("+", i, one, s)?;
         let next = self.binary("+", index, one, s)?;
         self.builder.write(body, cursor, next)?;
-        for (&slot, &position) in slots.iter().rev().zip(&[index, i]) {
-            let span = self.cx.res.binding(slot).site.span;
-            let key = self.coerce(position, Type::Dynamic, span)?;
-            let v = self.emit(Op::Index, &[entries, key], Type::Dynamic, span)?;
-            self.bind(slot, v, span)?;
+        let read = |this: &mut Self, position: Value| {
+            let key = this.coerce(position, Type::Dynamic, s)?;
+            this.emit(Op::Index, &[entries, key], Type::Dynamic, s)
+        };
+        let item = read(self, index)?;
+        if slots.len() - apart + usize::from(apart > 0) == 2 {
+            let first = read(self, i)?;
+            self.bind(slots[0], first, self.cx.res.binding(slots[0]).site.span)?;
         }
+        self.hand_out(&slots, apart, item)?;
         self.loops.push((head, exit));
         self.statement(c[2])?;
         self.loops.pop();
@@ -341,5 +346,22 @@ impl Body<'_, '_, '_> {
         }
         self.builder.seal(head)?;
         self.enter(exit)
+    }
+
+    /// Gives the last name of a `for` its item, or the last `apart` of them a part of it each.
+    pub(super) fn hand_out(&mut self, slots: &[Slot], apart: usize, item: Value) -> Result<()> {
+        let names = &slots[slots.len() - apart.max(1)..];
+        if apart == 0 {
+            return self.bind(names[0], item, self.cx.res.binding(names[0]).site.span);
+        }
+        for (place, &slot) in names.iter().enumerate() {
+            let at = self.cx.res.binding(slot).site.span;
+            let item = self.coerce(item, Type::Dynamic, at)?;
+            let place = self.emit(Op::Int(place as i64), &[], Type::Int, at)?;
+            let place = self.coerce(place, Type::Dynamic, at)?;
+            let part = self.emit(Op::Index, &[item, place], Type::Dynamic, at)?;
+            self.bind(slot, part, at)?;
+        }
+        Ok(())
     }
 }

@@ -273,68 +273,33 @@ impl Body<'_, '_, '_> {
             Some((join, self.builder.param(join, Type::Dynamic)?))
         };
         for &arm in &nodes[1..] {
+            let parts = ast.arm(arm).ok_or("malformed switch arm")?;
             let arm = &ast.nodes[arm];
-            let [pattern, rest @ .., body] = arm.children.as_slice() else {
-                return Err("malformed switch arm");
-            };
-            let pat = &ast.nodes[*pattern];
-            let [head, payload @ ..] = pat.children.as_slice() else {
-                return Err("missing switch pattern");
-            };
-            let head_node = &ast.nodes[*head];
-            let path = (head_node.kind == N::Path)
-                .then(|| crate::shapes::spelling(self.file, head_node.span));
-            if path.as_deref() == Some("_") && rest.is_empty() {
-                self.lower_arm(*body, wanted, join, arm.span)?;
+            let all = |&pattern: &NodeId| ast.nodes[pattern].span.text(self.file.source) == Some("_");
+            if parts.guard.is_none() && parts.patterns.iter().any(all) {
+                self.lower_arm(parts.result, wanted, join, arm.span)?;
                 let (join, result) = join.ok_or(LEFT)?;
                 self.enter(join)?;
                 return Ok(result);
             }
             let matched = self.builder.block();
-            let next = self.builder.block();
-            let case = path
-                .as_deref()
-                .and_then(|path| self.pattern_variant(path, nominal));
-            let condition = if let Some(case) = &case {
-                if case.arity != payload.len() {
-                    return Err("wrong variant pattern arity");
+            let mut next = self.builder.block();
+            let mut found = None;
+            for (at, &pattern) in parts.patterns.iter().enumerate() {
+                if at > 0 {
+                    self.enter(next)?;
+                    next = self.builder.block();
                 }
-                if case.enum_id.is_some() {
-                    self.emit(
-                        Op::VariantTagEq { tag: case.tag },
-                        &[scrutinee_for_tag],
-                        Type::Bool,
-                        pat.span,
-                    )?
-                } else {
-                    let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, pat.span)?;
-                    self.emit(
-                        Op::VariantIs(case.identity.clone()),
-                        &[s_dyn],
-                        Type::Bool,
-                        pat.span,
-                    )?
-                }
-            } else if path.as_deref() == Some("_") {
-                self.emit(Op::Bool(true), &[], Type::Bool, pat.span)?
-            } else if let Some(name) = path {
-                if !payload.is_empty() {
-                    return Err("unknown variant in pattern");
-                }
-                let value = match name.as_str() {
-                    "true" | "false" | "null" => self.literal(head_node.span, None, false)?,
-                    _ if name.contains('.') => return Err("unknown variant in pattern"),
-                    _ => self.emit(Op::Str(name), &[], Type::Str, head_node.span)?,
-                };
-                let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, pat.span)?;
-                self.binary("==", s_dyn, value, pat.span)?
-            } else {
-                let value = self.expr(*head, Some(Type::Dynamic))?;
-                let s_dyn = self.coerce(scrutinee_for_tag, Type::Dynamic, pat.span)?;
-                self.binary("==", s_dyn, value, pat.span)?
-            };
-            self.branch(condition, matched, next, pat.span)?;
+                let (condition, case) = self.pattern_test(pattern, nominal, scrutinee_for_tag)?;
+                self.branch(condition, matched, next, ast.nodes[pattern].span)?;
+                found = case;
+            }
             self.enter(matched)?;
+            // Several cases name nothing of what they hold.
+            let (case, payload) = match parts.patterns {
+                &[only] => (found, ast.nodes[only].children.get(1..).unwrap_or_default()),
+                _ => (None, &[][..]),
+            };
             for (index, &arg) in payload.iter().enumerate() {
                 let n = &ast.nodes[arg];
                 if n.name.and_then(|span| span.text(self.file.source)) == Some("_") {
@@ -372,13 +337,13 @@ impl Body<'_, '_, '_> {
                 };
                 self.bind(slot, value, n.span)?;
             }
-            if let [guard] = rest {
-                let condition = self.expr(*guard, Some(Type::Bool))?;
+            if let Some(guard) = parts.guard {
+                let condition = self.expr(guard, Some(Type::Bool))?;
                 let run = self.builder.block();
                 self.branch(condition, run, next, arm.span)?;
                 self.enter(run)?;
             }
-            self.lower_arm(*body, wanted, join, arm.span)?;
+            self.lower_arm(parts.result, wanted, join, arm.span)?;
             self.enter(next)?;
         }
         let (join, result) = join.ok_or("malformed switch arm")?;
@@ -387,6 +352,50 @@ impl Body<'_, '_, '_> {
         self.jump(join, &[fallback], span)?;
         self.enter(join)?;
         Ok(result)
+    }
+    /// Whether a value is what stands in front of the arrow of an arm, and which case that is.
+    fn pattern_test(
+        &mut self,
+        pattern: NodeId,
+        nominal: Option<(usize, &str)>,
+        of: Value,
+    ) -> Result<(Value, Option<Variant>)> {
+        let pat = &self.file.ast.nodes[pattern];
+        let [head, payload @ ..] = pat.children.as_slice() else {
+            return Err("missing switch pattern");
+        };
+        let head_node = &self.file.ast.nodes[*head];
+        let path = (head_node.kind == N::Path).then(|| crate::shapes::spelling(self.file, head_node.span));
+        let case = path.as_deref().and_then(|path| self.pattern_variant(path, nominal));
+        let condition = if let Some(case) = &case {
+            if case.arity != payload.len() {
+                return Err("wrong variant pattern arity");
+            }
+            if case.enum_id.is_some() {
+                self.emit(Op::VariantTagEq { tag: case.tag }, &[of], Type::Bool, pat.span)?
+            } else {
+                let of = self.coerce(of, Type::Dynamic, pat.span)?;
+                self.emit(Op::VariantIs(case.identity.clone()), &[of], Type::Bool, pat.span)?
+            }
+        } else if path.as_deref() == Some("_") {
+            self.emit(Op::Bool(true), &[], Type::Bool, pat.span)?
+        } else if let Some(name) = path {
+            if !payload.is_empty() {
+                return Err("unknown variant in pattern");
+            }
+            let value = match name.as_str() {
+                "true" | "false" | "null" => self.literal(head_node.span, None, false)?,
+                _ if name.contains('.') => return Err("unknown variant in pattern"),
+                _ => self.emit(Op::Str(name), &[], Type::Str, head_node.span)?,
+            };
+            let of = self.coerce(of, Type::Dynamic, pat.span)?;
+            self.binary("==", of, value, pat.span)?
+        } else {
+            let value = self.expr(*head, Some(Type::Dynamic))?;
+            let of = self.coerce(of, Type::Dynamic, pat.span)?;
+            self.binary("==", of, value, pat.span)?
+        };
+        Ok((condition, case))
     }
     /// Hand the value of an arm to the end of its switch, if it gets there.
     fn lower_arm(&mut self, body: NodeId, wanted: Type, join: Option<(Block, Value)>, span: Span) -> Result<()> {

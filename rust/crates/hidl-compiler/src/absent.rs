@@ -178,18 +178,20 @@ fn named<'a>(files: &'a [File<'_>], name: &'a str, of: fn(N) -> bool) -> impl It
 fn uncovered(files: &[File<'_>], ast: &Ast, node: &hidl_syntax::Node) -> Option<(Span, String)> {
     let mut covered = BTreeSet::new();
     let mut named = BTreeSet::new();
-    let arms: Vec<_> = node.children.iter().map(|&c| &ast.nodes[c]).filter(|n| n.kind == N::Arm).collect();
+    let arms: Vec<_> = node.children.iter().copied().filter(|&c| ast.nodes[c].kind == N::Arm).collect();
     for (at, arm) in arms.iter().enumerate() {
-        let pattern = text(ast, Some(ast.nodes[arm.children[0]].span));
-        let guarded = arm.children.len() > 2;
-        if pattern == "_" && !guarded {
-            let next = arms.get(at + 1)?;
-            return Some((next.span, "The arm above takes everything, so this one is never reached.".into()));
-        }
-        let case = pattern.split('(').next()?.rsplit('.').next()?.trim();
-        named.insert(case);
-        if !guarded {
-            covered.insert(case);
+        let arm = ast.arm(*arm)?;
+        for &pattern in arm.patterns {
+            let pattern = text(ast, Some(ast.nodes[pattern].span));
+            if pattern == "_" && arm.guard.is_none() {
+                let next = arms.get(at + 1)?;
+                return Some((ast.nodes[*next].span, "The arm above takes everything, so this one is never reached.".into()));
+            }
+            let case = pattern.split('(').next()?.rsplit('.').next()?.trim();
+            named.insert(case);
+            if arm.guard.is_none() {
+                covered.insert(case);
+            }
         }
     }
     let mut least: Option<BTreeSet<&str>> = None;

@@ -186,6 +186,7 @@ func main() {
     for name in names { print(name + " "); }
     println("");
     for i, name in names { println($"{i}: {name}"); }
+    for (name, age) in [("Ann", 30), ("Bob", 25)] { println($"{name} is {age}"); }
 
     let numbers: list<int> = [4, 8, 15, 16];
     println(numbers.filter(n => n > 5).map(n => n * 10));
@@ -199,6 +200,8 @@ Ann Bob Cleo
 0: Ann
 1: Bob
 2: Cleo
+Ann is 30
+Bob is 25
 [80, 150, 160]
 [8, 15]
 ```

@@ -88,7 +88,8 @@ pub(crate) fn globals(
         for span in bindings(f, id) {
             let name = static_name(class, span.text(f.source).unwrap());
             let site = Site { file: i, span };
-            if let Some(prev) = scope.get(&name) {
+            // `_` is for what nobody needs, so there may be several.
+            if let Some(prev) = scope.get(&name).filter(|_| name != "_") {
                 // In an editor both sides of an `@if` are there. A compiler gets the one that counts.
                 if [id, frame.slots[prev.index].node]
                     .iter()

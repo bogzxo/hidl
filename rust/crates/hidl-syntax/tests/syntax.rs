@@ -599,6 +599,11 @@ fn habits_of_other_languages_get_one_clear_message() {
         assert_eq!(fixed(old).0, new);
     }
     // What only looks like it.
+    clean("func f(x: M): int { match x { a, b => 1, c, d when x > 2 => 2, e(_), g(_) => 3, \"+\", 1 => 4, _ => 5 } }");
+    clean("func f() { for (a, b) in xs { } for i, (a, b) in xs { } for (i, x in xs) { } for ((a, b) in xs) { } }");
+    clean("func f() { let step = 1; let of = 2; let by = a < b; let c = N < 3 && 4 > (2); let d = !x; g(await x); }");
+    clean("func f() { let t = $\"{a ? 1 : 2} {b}\"; let u = \"\"; let v = \"a\" + \"\"; }");
+    assert_eq!(parse("func f(x: M): int { match x { a(n), b(_) => n, _ => 2 } }", FULL).errors.len(), 1);
     clean("func f(a: int): int { let b = a - -a; let c = a + (+b); c }");
     clean("let text = 1; let int = text; func fn(def: int): int => def;");
 }

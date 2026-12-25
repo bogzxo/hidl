@@ -285,10 +285,16 @@ module.exports = grammar({
       seq(
         "for",
         choice(
-          seq("(", $.identifier, "in", $.expression, ")"),
-          seq($.identifier, "in", $.expression)
+          seq("(", $.for_names, "in", $.expression, ")"),
+          seq($.for_names, "in", $.expression)
         ),
         choice($.block, $.statement)
+      ),
+    for_names: ($) =>
+      choice(
+        $.identifier,
+        seq($.identifier, ",", $.identifier),
+        seq(optional(seq($.identifier, ",")), "(", commaSep($.identifier), ")")
       ),
     while_statement: ($) => seq("while", $.expression, $.block),
     if_statement: ($) =>
@@ -324,6 +330,7 @@ module.exports = grammar({
     match_arm: ($) =>
       seq(
         $.expression,
+        repeat(seq(",", $.expression)),
         optional(seq("when", $.expression)),
         "=>",
         $.expression

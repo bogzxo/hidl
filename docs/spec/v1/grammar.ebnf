@@ -60,7 +60,8 @@ loop = 'while' condition statement | 'for' iteration statement ;
 (* Without brackets around the condition, the statement is a block. *)
 condition = '(' expression ')' | expression ;
 iteration = '(' each ')' | each ;
-each = name [ ',' name ] 'in' expression ;
+each = ( name | [ name ',' ] apart ) 'in' expression ;
+apart = name | '(' name { ',' name } ')' ;
 
 (* Expressions, from the loosest to the tightest *)
 expression = lambda | 'try' expression 'else' expression | conditional ;
@@ -92,7 +93,8 @@ key = name | string ;
 table = 'table' '{' row row { row } '}' ;
 row = '|' expression { '|' expression } '|' ;
 match = 'match' expression '{' arm { ',' arm } [ ',' ] '}' ;
-arm = ( '_' | literal | '-' numeric | path [ '(' [ name { ',' name } ] ')' ] ) [ 'when' expression ] '=>' result ;
+arm = case { ',' case } [ 'when' expression ] '=>' result ;
+case = '_' | literal | '-' numeric | path [ '(' [ name { ',' name } ] ')' ] ;
 both_ways = 'if' condition block 'else' ( both_ways | block ) ;
 buffer = 'Buffer' '<' type '>' arguments ;
 literal = 'null' | 'true' | 'false' | numeric | version | size | measure | string | interpolation ;

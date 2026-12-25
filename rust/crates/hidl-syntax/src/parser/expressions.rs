@@ -554,27 +554,19 @@ impl Parser<'_> {
         }
         self.sequence("}", |p| {
             let arm = p.mark();
-            let pattern = p.mark();
-            if p.kind() == K::Word {
-                p.path();
-                if p.at("(") {
-                    p.sequence(")", |p| {
-                        let m = p.mark();
-                        let n = p.ident();
-                        p.named(m, N::Name, n);
-                    });
+            p.case_from_habit();
+            let mut patterns = 0;
+            loop {
+                p.arm_pattern();
+                patterns += 1;
+                if !(p.eat(",") || p.or_from_habit()) {
+                    break;
                 }
-            } else {
-                p.expression(
-                    10,
-                    Context {
-                        guard: true,
-                        ..Context::default()
-                    },
-                );
             }
-            p.end(pattern, N::Pattern);
-            if p.eat("when") {
+            if patterns > 1 {
+                p.nameless(arm.children);
+            }
+            if p.eat("when") || p.guard_from_habit() {
                 p.expression(
                     0,
                     Context {
@@ -583,10 +575,59 @@ impl Parser<'_> {
                     },
                 );
             }
-            p.require("=>");
+            if !p.arrow_of_arm_from_habit() {
+                p.require("=>");
+            }
             p.result();
             p.end(arm, N::Arm);
         });
+    }
+    /// What the value of a `match` is compared with.
+    fn arm_pattern(&mut self) {
+        let pattern = self.mark();
+        if self.kind() == K::Word {
+            self.path();
+            if self.at("(") {
+                self.sequence(")", |p| {
+                    let m = p.mark();
+                    let n = p.ident();
+                    p.named(m, N::Name, n);
+                });
+            }
+        } else {
+            self.expression(
+                10,
+                Context {
+                    guard: true,
+                    ..Context::default()
+                },
+            );
+        }
+        self.end(pattern, N::Pattern);
+    }
+    /// Which of several cases it was isn't known behind the arrow, so none can name what it holds.
+    fn nameless(&mut self, first: usize) {
+        let nodes = &self.nodes;
+        let of = |id: u32| {
+            let node = &nodes.list[id as usize];
+            nodes.links[node.first as usize..][..node.count as usize]
+                .iter()
+                .copied()
+        };
+        let names = self.pending[first..]
+            .iter()
+            .flat_map(|&pattern| of(pattern).skip(1));
+        let spans = names.filter_map(|id| nodes.list[id as usize].name.span());
+        let named = spans
+            .into_iter()
+            .find(|span| span.text(self.src) != Some("_"));
+        if let Some(span) = named {
+            self.errors.push(Diagnostic::new(
+                "P004",
+                span,
+                "Several cases in one arm can't name what they hold. Write `_` there, or an arm for each case",
+            ));
+        }
     }
     fn interpolation(&mut self) {
         let m = self.mark();
