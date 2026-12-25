@@ -125,7 +125,6 @@ impl Snapshot {
         for name in state.names.iter() {
             out.text(name);
         }
-        state.collecting.encode(&mut out);
         let slabs = &state.slabs;
         out.rows(&slabs.objects, Encoder::fields);
         out.rows(&slabs.maps, Encoder::fields);
@@ -168,6 +167,11 @@ impl Snapshot {
             out.tag(b'R');
             out.u64(state.random_stream.0 as u64);
             out.u64(state.random_stream.1 as u64);
+        }
+        // Only while one is on its way, so that a small game has the state it had before there were steps.
+        if state.collecting.phase != crate::GcPhase::Idle {
+            out.tag(b'C');
+            state.collecting.encode(&mut out);
         }
         out.0
     }
