@@ -46,7 +46,8 @@ fn the_word_extension_may_stand_in_quotes() {
     let packages = [Package { manifest: Module { path: "project.hor", source: &quoted }, modules: &modules }];
     let resolution = resolve_packages(&packages).unwrap();
     assert!(resolution.errors.is_empty(), "{:?}", resolution.errors);
-    compile_resolved(&resolution, Profile::Dev).unwrap();
+    let program = compile_resolved(&resolution, Profile::Dev).unwrap();
+    assert!(program.error().is_none(), "{:?}", program.error());
 }
 
 #[test]
