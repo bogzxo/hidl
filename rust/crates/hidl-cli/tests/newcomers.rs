@@ -207,6 +207,16 @@ fn files_that_are_missing_are_found_before_the_game_runs() {
     assert!(well, "{said}");
     prefab("coin.png");
 
+    let room = |asset: &str| {
+        let map = format!("Tilemap2D map {{ asset: \"{asset}\" }}");
+        game.put("prefabs/room.prefab.hor", &format!("prefab 2d\nentity Room {{\n    {map},\n}}\n"));
+    };
+    room("tiles/cave.tiles.hor");
+    game.refuses(&["check"], "The project has no file 'tiles/cave.tiles.hor'");
+    game.put("tiles/cave.tiles.hor", "tiles {\n    size: (8, 8),\n}\n");
+    let (well, said) = hidl(&game.0, &["check"]);
+    assert!(well, "{said}");
+
     game.put(
         "hud.layout.hor",
         "layout\nstack hud {\n    image coin { file: \"cion.png\" },\n}\n",
