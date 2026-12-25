@@ -938,10 +938,14 @@ impl<'r, 's> Fits<'r, 's> {
                 && !matches!(item, Any | Param(_) | List(_))
                 && !matches!(item, One(name) if lanes(name).is_some())
             {
-                let message = format!(
+                let mut message = format!(
                     "There are {apart} names in brackets, and each item is one {}.",
                     self.name(item)
                 );
+                if apart == 2 && places.len() == 2 {
+                    let first = if matches!(of, Map(_)) { "key" } else { "place" };
+                    message.push_str(&format!(" Without brackets, `for a, b in …`, the first one is the {first}."));
+                }
                 let site = Site {
                     file: self.file,
                     span: self.node(pattern).span,
@@ -1129,6 +1133,7 @@ impl<'r, 's> Fits<'r, 's> {
     /// Visits the condition of a case and gives what stands behind its arrow.
     fn arm(&mut self, arm: NodeId, of: &Ty) -> Option<NodeId> {
         let arm = self.ast().arm(arm)?;
+        self.patterns(arm.patterns, of);
         // Several cases name nothing.
         let pattern = arm.patterns[0];
         let names = &self.node(pattern).children;
@@ -1149,6 +1154,56 @@ impl<'r, 's> Fits<'r, 's> {
         }
         self.all(arm.guard.as_slice());
         Some(arm.result)
+    }
+
+    /// Says so if an `of` can never be what stands in front of an arrow.
+    fn patterns(&mut self, patterns: &'r [NodeId], of: &Ty) {
+        let of = match of {
+            Maybe(some) => &**some,
+            of => of,
+        };
+        for &pattern in patterns {
+            let Some(&head) = self.node(pattern).children.first() else { continue };
+            if self.node(head).kind != N::Path {
+                let got = self.expr(head, Some(of));
+                self.compare(head, of, &got);
+                continue;
+            }
+            let said = self.spelled(head).trim();
+            let name = said.rsplit('.').next().unwrap_or(said).trim();
+            if matches!(name, "" | "_" | "true" | "false" | "null") {
+                continue;
+            }
+            let start = self.node(head).span.start + said.len() - name.len();
+            let span = Span { start, end: start + name.len() };
+            match of {
+                Made(place, _) => self.known_case(span, *place, name),
+                One(ty) if *ty == "bool" || is_number(ty) => {
+                    let message = format!(
+                        "A name in an arm is a case or a text, and this is always {ty}. Write `_ when … == {said} => …`."
+                    );
+                    self.found.push(Site { file: self.file, span }.error("T010", message));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Says so if an enum or a union has no case called `name`.
+    fn known_case(&mut self, span: Span, of: Place, name: &str) {
+        let what = match self.kind(of) {
+            N::Enum | N::Union => self.name(&Made(of, vec![])),
+            _ => return,
+        };
+        let ast = &self.of(of.0).ast;
+        let cases: Vec<_> = children(ast, of.1, N::Variant).map(|case| bases::text(ast, ast.nodes[case].name)).collect();
+        if name.is_empty() || cases.contains(&name) || self.added.contains(name) {
+            return;
+        }
+        let (message, suggestion) = crate::names::no_member(&what, name, &cases);
+        let mut found = Site { file: self.file, span }.error("T010", message.replacen(" member ", " case ", 1));
+        found.suggestion = suggestion;
+        self.found.push(found);
     }
 
     /// What stands in the brackets of a case of a union.
@@ -1659,8 +1714,11 @@ impl<'r, 's> Fits<'r, 's> {
         }
         let node = self.node(id);
         // `Color.red` is a `Color`.
-        if let Some(of) = self.target(node.children[0]).filter(|&of| self.kind(of) == N::Enum) {
-            return Made(of, vec![]);
+        if let Some(of) = self.target(node.children[0]) {
+            self.known_case(node.name.unwrap_or(node.span), of, self.text(node.name));
+            if self.kind(of) == N::Enum {
+                return Made(of, vec![]);
+            }
         }
         let of = self.expr(node.children[0], None);
         let (of, maybe) = match of {
@@ -1947,6 +2005,9 @@ impl<'r, 's> Fits<'r, 's> {
         }
         if self.is_library(callee) {
             return self.call_library(id);
+        }
+        if let Some(of) = self.target(below) {
+            self.known_case(node.name.unwrap_or(node.span), of, name);
         }
         let of = self.expr(below, None);
         let maybe = matches!(of, Maybe(_)) && self.text(node.operator) == "?.";
