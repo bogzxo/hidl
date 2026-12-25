@@ -72,9 +72,11 @@ fn check(vm: hidl_runtime::Vm, tick: hidl_compiler::mir::FnId) -> Result<(), Str
   records N ticks (default 600) of the tick function (default `tick`), runs
   replay-check mode over the ring and optionally saves the recording.
 - `hidl replay verify RECORDING INPUT` rejects a recording from another
-  build, CPU family or source text. It then replays it from tick 0 under
+  version, CPU family or source text. It then replays it from tick 0 under
   the strict policy, checks every digest and every effect, and runs
-  replay-check mode on the replayed ring.
+  replay-check mode on the replayed ring. If a recording of another build
+  with the same version goes another way, the message says so, as its
+  states can differ.
 
 Both print the snapshot ring footprint and the time spent capturing.
 
