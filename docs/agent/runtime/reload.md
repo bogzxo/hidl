@@ -72,11 +72,14 @@ ends that routine with a message and the game goes on.
 Objects, cases and lists of them only hold the number of their class, struct
 or enum. A reload keeps these numbers. What is new gets one behind them, and
 the number of what is gone stays empty until it comes back. So a routine that
-waited goes on. What it makes has a place for each field of today, but one
-that is newer than the function has no value yet, so reading it fails with a
-message until the script gives it one. Only if the reload takes a class,
-struct, enum or case away or changes what a case holds, such a routine ends
-with V009 when it would go on.
+waited goes on. It knows nothing of the fields that came since, so what it
+makes gets them at the end of the tick, with the same rules as the objects
+that were there at the reload. Until then reading such a field fails with a
+message. A field it has set itself keeps its value. What can't be given is in
+`Vm::take_missed`, which the host reads after `finish_tick` and prints with
+`hidl_debug::describe_missed`. A checkpoint or a reload in between gives Busy.
+Only if the reload takes a class, struct, enum or case away or changes what a
+case holds, such a routine ends with V009 when it would go on.
 
 Finish the current entry and call `finish_tick` before `Vm::apply_reload`
 or `dap::Pump::reload`. Busy rejects publication mid-entry. A competing
