@@ -477,6 +477,10 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "A text is only added to a text. $\"{value}\" makes one of any value",
             true,
         ),
+        "arithmetic with a list" => (
+            "A sign does nothing with a list. `core.list.concat(a, b)` puts two lists together and `push(item)` adds an item",
+            true,
+        ),
         "unsupported arithmetic types" => ("These two types don't go together", true),
         "incompatible types" => ("This has another type than the one that belongs here", true),
         "incompatible comparison" => ("These two can't be compared", true),

@@ -236,6 +236,7 @@ pub fn asked(module: &str, of: &str, name: &str) -> Option<String> {
         "add" | "Add" | "set" | "put" | "insert" if module == "map" => format!("Write `{of}[\"a\"] = value;`."),
         "is_empty" | "isEmpty" | "IsEmpty" | "empty" => format!("Write `{of}.length == 0`."),
         "first" | "First" if module == "list" => format!("The first item is `{of}[0]`, and `{of}.find(x => …)` looks for one."),
+        "join" | "Join" if module == "list" => format!("Write `core.text.join({of}, \", \")`."),
         "last" | "Last" if module == "list" => format!("The last item is `{of}[^1]`."),
         _ => return None,
     })
