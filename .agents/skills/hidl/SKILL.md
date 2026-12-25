@@ -156,8 +156,10 @@ Box!
 - `x in list`, `"key" in map`, `"an" in "Anna"` and `n in 0..4` ask whether it is in there. No value has a `contains`.
 - A vector is a value. `at.x += 1` changes the one in `at` alone, and `me.at.x += 1` moves the entity.
 - The library has functions, not methods: `core.list.sort(xs)`, `core.text.split(line, ",")`, `random.int(1, 6)`. A
-  list itself has `push`, `pop`, `length`, `xs[1..3]`, `xs[^1]`, and with a function `filter`, `map`, `find` (or `null`),
-  `any`, `all` and `sort_by(item => item.price)`. A text has `length`.
+  list itself has `push`, `pop`, `insert(at, item)`, `remove(at)`, `clear`, `length`, `xs[1..3]`, `xs[^1]`, and with a
+  function `filter`, `map`, `any`, `all`, `sort_by(item => item.price)`, and `find`, `min_by`, `max_by` (or `null`). A map
+  has `length`, `remove(key)` and `clear`. A text has `length`. Lists and maps are only equal to themselves, so
+  `xs == [1, 2]` is an error, and `core.list.equal(xs, [1, 2])` compares the items.
 - `core.text.fixed(2.5, 2)` is `"2.50"`, and `core.text.pad_end(name, 12)` and `pad_start` make columns.
 - Members of a class are private above `public:`. `static func make(): Hero` belongs to the class, `Hero.make()`.
 - `read_line()` waits for a line somebody types into the terminal and gives it as a `text?`, `null` at the end. Print the

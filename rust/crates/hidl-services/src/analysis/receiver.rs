@@ -88,11 +88,25 @@ const LIST: &[Builtin] = &[
         "Takes the last item out of the list and returns it. It is an error if the list is empty.",
     ),
     method(
+        "insert",
+        "(index: int, item: T)",
+        "void",
+        "Puts an item in front of the one at an index. Those from there on move back. At `length` it is put at the end.\n\n\
+         ```hidl\nscores.insert(0, 3);\n```",
+    ),
+    method(
         "remove",
         "(index: int)",
         "T",
         "Takes the item at an index out of the list and returns it. Those after it move up. It is an error if \
          there is no item at the index.",
+    ),
+    method(
+        "clear",
+        "()",
+        "void",
+        "Takes everything out of the list. A loop that is going over it still visits what it had at the beginning.\n\n\
+         ```hidl\nhits.clear();\n```",
     ),
     method(
         "map",
@@ -132,6 +146,37 @@ const LIST: &[Builtin] = &[
         "list<T>",
         "A new list in the order of what the function gives for each item, the smallest first. `-item.price` turns it \
          round for a number.\n\n```hidl\nlet cheap_first = items.sort_by(item => item.price);\n```",
+    ),
+    method(
+        "min_by",
+        "(key)",
+        "T?",
+        "The item for which the function gives the smallest number or text, or `null` if the list is empty.\n\n\
+         ```hidl\nlet nearest = enemies.min_by(enemy => distance(enemy.at, me.at));\n```",
+    ),
+    method(
+        "max_by",
+        "(key)",
+        "T?",
+        "The item for which the function gives the largest number or text, or `null` if the list is empty.\n\n\
+         ```hidl\nlet best = players.max_by(player => player.score);\n```",
+    ),
+];
+const MAP: &[Builtin] = &[
+    field("length", "int", "How many keys the map has."),
+    method(
+        "remove",
+        "(key: text)",
+        "T?",
+        "Takes a key out of the map and returns what stood there, or `null` if there was no such key.\n\n\
+         ```hidl\nlet price = prices.remove(\"rope\");\n```",
+    ),
+    method(
+        "clear",
+        "()",
+        "void",
+        "Takes everything out of the map. A loop that is going over it still visits what it had at the beginning.\n\n\
+         ```hidl\nprices.clear();\n```",
     ),
 ];
 const TEXT: &[Builtin] = &[
@@ -739,7 +784,7 @@ impl<'a> Reader<'a> {
                 && let Some(&callee) = children.first()
                 && callee != inside
                 && self.ast.nodes[callee].kind == N::Member
-                && matches!(self.name(callee), Some("map" | "filter" | "find" | "any" | "all" | "sort_by"))
+                && matches!(self.name(callee), Some("map" | "filter" | "find" | "any" | "all" | "sort_by" | "min_by" | "max_by"))
             {
                 let list = *self.ast.nodes[callee].children.first()?;
                 let ty = self.expr(list).and_then(|ty| self.spell(ty))?;
@@ -1236,7 +1281,7 @@ impl<'a> Reader<'a> {
                 return Some(vec![]);
             }
             "text" => return builtin(TEXT),
-            _ if name == "map" || name.starts_with("map<") => return Some(vec![]),
+            _ if name == "map" || name.starts_with("map<") => return builtin(MAP),
             "vec2" => return builtin(&LANES[..2]),
             "vec3" => return builtin(&LANES[..3]),
             "vec4" => return builtin(LANES),
