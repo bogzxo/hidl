@@ -497,6 +497,11 @@ impl<'a> Linked<'a> {
                         {
                             out.errors
                                 .push(site.error("R002", format!("Namespace outside '{root}'")));
+                        } else if root.is_none()
+                            && scripts.is_none()
+                            && let Some(other) = whose(&project.manifests, &project.packages, tree, package, &path)
+                        {
+                            out.errors.push(site.error("R003", format!("Namespace overlaps package '{other}'")));
                         } else {
                             ns = Some(path);
                         }
@@ -603,6 +608,20 @@ impl Shared {
         by.insert(package.to_owned(), names.clone());
         names
     }
+}
+
+/// Another project than `package` that `path` belongs to. One that says no namespace of its own may take any that is free.
+fn whose<'m>(
+    manifests: &'m BTreeMap<String, Manifest>,
+    packages: &'m [String],
+    tree: &Tree,
+    package: &str,
+    path: &str,
+) -> Option<&'m str> {
+    let overlaps = |own: &str| ancestors(path).any(|one| one == own) || ancestors(own).any(|one| one == path);
+    let mut others = manifests.values().filter(|m| m.name != package && !m.namespace.is_empty());
+    let first = || Some(packages[*tree.get(path)?.files.first()?].as_str());
+    others.find(|m| overlaps(&m.namespace)).map(|m| m.name.as_str()).or_else(first).filter(|&name| name != package)
 }
 
 fn link(

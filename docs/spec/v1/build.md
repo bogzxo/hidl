@@ -45,8 +45,8 @@ project {
 
 A project that others use needs `name`, `namespace` and `version`, and a program or
 a game that is given away needs a `name`. One that is only checked and started
-needs none of them. Without a `namespace` each script says its own, and one that
-doesn't is on its own. The file is only read, so
+needs none of them. Without a `namespace` each script says its own, which can't be
+one of another project (R003), and one that doesn't is on its own. The file is only read, so
 nothing in it can be worked out, and a function in it is an error. A few more
 fields are for the windows of Hex, and any other is an error.
 

@@ -201,6 +201,31 @@ fn package_graph() {
     );
 }
 
+/// Without a namespace of its own a project may take any, but none that belongs to another one.
+#[test]
+fn a_project_without_a_namespace_stays_out_of_those_of_others() {
+    let app = r#"project { name: "app", version: 1.0.0, dependencies: { lib: 1.2.3 } }"#;
+    let lib = [file("lib.hor", "namespace Core;\npublic let most = 3;"), file("more.hor", "namespace Core.More;\nusing Core;\nlet x = most;")];
+    let linked = |space: &str| {
+        let text = format!("namespace {space};\npublic let own = 1;").leak();
+        let app_scripts = [file("main.hor", text)];
+        let packages = [package("a/project.hor", app, &app_scripts), package("b/project.hor", LIB, &lib)];
+        let r = resolve_packages(&packages).unwrap();
+        r.errors.iter().map(|e| (e.code, r.files[e.site.file].path.clone(), e.message.clone())).collect::<Vec<_>>()
+    };
+    for space in ["Core", "Core.More", "Core.Mine"] {
+        assert_eq!(linked(space), [("R003", "app/main.hor".into(), "Namespace overlaps package 'lib'".into())], "{space}");
+    }
+    assert_eq!(linked("Corelike"), []);
+    // Of two that say nothing the first one has it.
+    let other = r#"project { name: "other", version: 1.0.0 }"#;
+    let scripts = [file("main.hor", "namespace Tools;\nlet a = 1;")];
+    let packages = [package("a/project.hor", r#"project { name: "app" }"#, &scripts), package("b/project.hor", other, &scripts)];
+    let r = resolve_packages(&packages).unwrap();
+    assert_eq!(codes(&r), ["R003"], "{:?}", r.errors);
+    assert_eq!(r.files[r.errors[0].site.file].path, "other/main.hor");
+}
+
 #[test]
 fn direct_dependency_only() {
     let lib = LIB.replace("1.2.3", "1.2.3, dependencies: { fighter: 1.0.0 }");
