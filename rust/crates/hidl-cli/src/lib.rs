@@ -9,7 +9,8 @@ use hidl_syntax::files::{is_document, is_left_out};
 use hidl_compiler::{
     Module, Resolution, Site,
     gameplay::schema,
-    packages::{Package, resolve_packages_with_effects},
+    packages::{Linked, Package, resolve_packages_with_effects},
+    phases::timed,
     resolve,
 };
 use std::{
@@ -865,11 +866,11 @@ fn command_from_iter(raw_args: impl Iterator<Item = std::ffi::OsString>) -> Resu
                 let launch = execute::link_program(res, root, mode, std::sync::Arc::new(program))?;
                 (launch, said)
             } else {
-                let extra = collect_project_diagnostics(res, typing_mode, &allow_loose);
+                let extra = timed("diagnostics", || collect_project_diagnostics(res, typing_mode, &allow_loose));
                 if emit_diagnostics(res, &extra, &flags, true)? {
                     return Ok(1);
                 }
-                if project::check_world(trees, typing_mode, &flags)? {
+                if timed("world", || project::check_world(trees, typing_mode, &flags))? {
                     return Ok(1);
                 }
                 let launch = match execute::link(res, root, mode, hidl_compiler::Profile::Dev) {
@@ -1244,7 +1245,7 @@ fn with_sources<T>(
     let lock = if only_resolve {
         None
     } else {
-        Some(project::prepare(&mut trees, flags)?)
+        Some(timed("prepare", || project::prepare(&mut trees, flags))?)
     };
     let res = resolve_trees(&trees)?;
     execute::set_grant(execute::Grant {
@@ -1329,6 +1330,10 @@ fn granted_names(res: &Resolution<'_>, manifest_path: &str) -> Option<Vec<String
     Some(names)
 }
 fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
+    timed("resolve", || link_trees(trees).map(Linked::whole))
+}
+/// The files of a project with what each declares.
+fn link_trees(trees: &[SourceTree]) -> Result<Linked<'_>, String> {
     let sources: Vec<Vec<_>> = trees
         .iter()
         .map(|t| t.modules.iter().map(Input::view).collect())
@@ -1342,7 +1347,7 @@ fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
         })
         .collect();
     let names = schema::host_names(is_3d(trees));
-    let res = resolve_packages_with_effects(&packages, names).map_err(|errors| {
+    Linked::for_program(&packages, names).map_err(|errors| {
         let source = |path: &str| {
             trees
                 .iter()
@@ -1366,8 +1371,7 @@ fn resolve_trees(trees: &[SourceTree]) -> Result<Resolution<'_>, String> {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    })?;
-    Ok(res)
+    })
 }
 /// `path:line:col` (1-based, columns in characters) for a byte offset.
 pub(crate) fn line_col(source: &str, offset: usize) -> (usize, usize) {

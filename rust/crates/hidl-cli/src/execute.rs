@@ -15,11 +15,10 @@ pub(crate) fn compile(
     debug: bool,
     profile: Profile,
 ) -> Result<Program, String> {
-    let program = if debug {
-        hidl_compiler::bytecode::compile_debug(res)
-    } else {
-        compile_resolved(res, profile)
-    };
+    let program = super::timed("compile", || match debug {
+        true => hidl_compiler::bytecode::compile_debug(res),
+        false => compile_resolved(res, profile),
+    });
     program.map_err(|err| match err {
         CompileError::Shape(d) | CompileError::Type(d) => super::diagnostics(res, &d)
             .err()

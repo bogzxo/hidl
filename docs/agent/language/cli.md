@@ -64,5 +64,8 @@ Paths in messages begin at the current folder, so a terminal can open them.
 `src/terminal.rs` has the help, one line for each command, and the options of
 each behind `hidl COMMAND --help`.
 
+With `HIDL_PHASES=1` in the environment every command says how long each step
+of compiling took, on standard error.
+
 Run `cargo test -p hidl-cli`.
 The tests compare the fragments above with the executed fixtures.

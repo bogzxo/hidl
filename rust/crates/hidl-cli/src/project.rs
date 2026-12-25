@@ -164,13 +164,12 @@ pub fn choose_in(file: &mut Input, target: &Target) -> Result<(), String> {
     }
 }
 pub fn prepare(trees: &mut [SourceTree], flags: &Flags) -> Result<String, String> {
-    let index = resolve_trees(trees)?;
-    let p = index.project.as_ref().ok_or("missing project")?;
-    if p.namespaces.len() != index.files.len() {
+    let linked = link_trees(trees)?;
+    let Some(spaces) = linked.spaces() else {
+        let index = linked.whole();
         diagnostics(&index, &index.errors)?;
         return Err("incomplete namespace index".into());
-    }
-    let spaces: Vec<_> = index.files.iter().map(|f| f.path.clone()).zip(p.namespaces.iter().cloned()).collect();
+    };
     let recipes = trees
         .iter()
         .map(|t| Recipe::read(t.manifest.view()))

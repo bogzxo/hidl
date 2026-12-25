@@ -117,6 +117,10 @@ struct Context<'r, 's> {
     thread_functions: BTreeSet<FnId>,
     par_loop_id: u32,
     class_ids: BTreeMap<(usize, NodeId), u32>,
+    /// The other way round, by the number of the class.
+    class_places: Vec<(usize, NodeId)>,
+    /// The names of all functions that classes and structs have, once somebody asked.
+    methods: std::cell::OnceCell<BTreeSet<&'s str>>,
     class_fn_to_id: BTreeMap<FnId, u32>,
     class_events: BTreeMap<u32, BTreeSet<String>>,
     /// What a declaration with a `?` holds when it is not null.
@@ -194,6 +198,8 @@ impl<'r, 's> Context<'r, 's> {
             thread_functions: BTreeSet::new(),
             par_loop_id: 0,
             class_ids: BTreeMap::new(),
+            class_places: vec![],
+            methods: Default::default(),
             class_fn_to_id: BTreeMap::new(),
             class_events: BTreeMap::new(),
             present: BTreeMap::new(),
@@ -215,7 +221,7 @@ impl<'r, 's> Context<'r, 's> {
     }
 }
 
-impl Context<'_, '_> {
+impl<'r, 's> Context<'r, 's> {
     /// What went wrong, for the one who asked for the scripts to be lowered.
     fn error(&mut self, reason: &'static str) -> LowerError {
         match self.mismatch.take() {
@@ -241,7 +247,7 @@ impl Context<'_, '_> {
 
     /// Where a class is declared.
     pub(super) fn class_place(&self, class: u32) -> Option<(usize, NodeId)> {
-        self.class_ids.iter().find(|(_, id)| **id == class).map(|(&place, _)| place)
+        self.class_places.get(class as usize).copied()
     }
 
     /// The member of this name that a class declares, or the nearest one below it.
@@ -267,15 +273,16 @@ impl Context<'_, '_> {
 
     /// Whether a class of the program has a function of this name.
     pub(super) fn named_function(&self, name: &str) -> bool {
-        self.res.files.iter().any(|file| {
-            let nodes = &file.ast.nodes;
-            let classes = nodes.iter().filter(|node| matches!(node.kind, N::Class | N::Shape));
-            let mut functions = classes.flat_map(|class| &class.children);
-            functions.any(|&id| {
-                nodes[id].kind == N::Function
-                    && nodes[id].name.and_then(|s| s.text(file.source)) == Some(name)
-            })
-        })
+        let all = self.methods.get_or_init(|| {
+            let of = |file: &'r File<'s>| {
+                let nodes = &file.ast.nodes;
+                let classes = nodes.iter().filter(|node| matches!(node.kind, N::Class | N::Shape));
+                let functions = classes.flat_map(|class| &class.children).map(|&id| &nodes[id]);
+                functions.filter(|n| n.kind == N::Function).filter_map(|n| n.name?.text(file.source))
+            };
+            self.res.files.iter().flat_map(of).collect()
+        });
+        all.contains(name)
     }
 
     pub(super) fn class_has_event(&self, class_id: u32, name: &str) -> bool {
@@ -299,6 +306,7 @@ impl Context<'_, '_> {
                         let can_be_built_on = ["open", "abstract"];
                         let sealed = !can_be_built_on.iter().any(|w| crate::bases::has_word(&file.ast, n, w));
                         self.class_ids.insert((file_idx, id), cid);
+                        self.class_places.push((file_idx, id));
                         if classes::is_behaviour(file, id) {
                             self.behaviours.insert(cid);
                         } else {

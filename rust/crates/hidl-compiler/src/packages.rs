@@ -148,6 +148,14 @@ impl<'a> Linked<'a> {
         Self::new(inputs, lookup, true, effects)
     }
 
+    /// For programs, with names the host provides.
+    pub fn for_program(
+        inputs: &[Package<'_, 'a>],
+        effects: &[&'static str],
+    ) -> Result<Self, Vec<ManifestError>> {
+        Self::new(inputs, |_| None, false, effects)
+    }
+
     fn new<'p>(
         inputs: &[Package<'_, 'a>],
         lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
@@ -226,6 +234,23 @@ impl<'a> Linked<'a> {
         self.errors = std::mem::take(&mut self.out.errors);
     }
 
+    /// The path of each file and the namespace it is in. `None` if some of the files can't be read.
+    pub fn spaces(&self) -> Option<Vec<(String, String)>> {
+        let names = &self
+            .out
+            .project
+            .as_ref()
+            .unwrap_or(&self.project)
+            .namespaces;
+        let paths = self.out.files.iter().map(|f| f.path.clone());
+        (names.len() == self.out.files.len()).then(|| paths.zip(names.iter().cloned()).collect())
+    }
+
+    /// Every file resolved, as [`resolve_packages_with_effects`] does it.
+    pub fn whole(self) -> Resolution<'a> {
+        self.into_all()
+    }
+
     /// All files, in the order of their paths. The place in this list is what [`file`](Self::file) wants.
     pub fn files(&self) -> &[File<'a>] {
         &self.out.files
@@ -265,9 +290,9 @@ impl<'a> Linked<'a> {
             self.out.imports = std::mem::take(imports);
         }
         let files = 0..self.out.files.len();
-        for file in files.clone() {
-            self.resolve(file);
-        }
+        crate::phases::timed("names", || {
+            files.clone().for_each(|file| self.resolve(file))
+        });
         self.out.groups = files.clone().map(|i| vec![i]).collect();
         initialization(&mut self.out);
         let read = files.clone().collect();

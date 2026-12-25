@@ -113,7 +113,7 @@ pub fn optimize_with_shapes(
     let mut ctx = ModuleCtx::new(profile, shapes, &module.host_functions);
     let mut reports = Vec::new();
     for &pass in pipeline(profile) {
-        let changed = match pass {
+        let changed = crate::phases::timed(&format!("{pass:?}"), || match pass {
             Pass::LiteralFold => run_per_fn(module, &ctx, literal_fold),
             Pass::TypeAndConstInference => type_and_const_inference(module, &mut ctx),
             Pass::Joins => run_per_fn(module, &ctx, |f, _| joins::simplify_joins(f)),
@@ -135,19 +135,16 @@ pub fn optimize_with_shapes(
             Pass::DirectHostCalls => direct_host_calls(module, &mut ctx),
             Pass::ConstantHoisting => {
                 let facts = lists::Facts::new(module);
-                let mut changed = false;
-                for (id, f) in module.functions.iter_mut() {
-                    changed |= hoist_constants(f, |el| {
-                        facts.as_ref().is_some_and(|facts| facts.keeps_lengths(id, el))
-                    });
-                }
-                changed
+                let hoist = |id, f: &mut Function| {
+                    hoist_constants(f, |el| facts.as_ref().is_some_and(|facts| facts.keeps_lengths(id, el)))
+                };
+                each_function(module, hoist).contains(&true)
             }
             Pass::DeadCode => {
                 let full = profile != Profile::Debug;
                 run_per_fn(module, &ctx, |f, _| dead_code(f, full))
             }
-        };
+        });
         reports.push(PassReport { pass, changed });
     }
     reports
@@ -156,13 +153,15 @@ pub fn optimize_with_shapes(
 fn run_per_fn(
     module: &mut Module,
     ctx: &ModuleCtx<'_>,
-    mut pass: impl FnMut(&mut Function, &ModuleCtx<'_>) -> bool,
+    pass: impl Fn(&mut Function, &ModuleCtx<'_>) -> bool + Sync,
 ) -> bool {
-    let mut changed = false;
-    for f in module.functions.values_mut() {
-        changed |= pass(f, ctx);
-    }
-    changed
+    each_function(module, |_, f| pass(f, ctx)).contains(&true)
+}
+
+/// Runs `work` on every function and gives what it made, in the order of the functions.
+fn each_function<R: Send>(module: &mut Module, work: impl Fn(FnId, &mut Function) -> R + Sync) -> Vec<R> {
+    let functions = module.functions.values_mut().into_slice();
+    crate::many::in_each(functions, |at, f| work(FnId(at as u32), f))
 }
 
 /// Constant lattice element used by literal folding and sparse conditional propagation.
@@ -366,97 +365,100 @@ fn literal_fold(f: &mut Function, _ctx: &ModuleCtx<'_>) -> bool {
 /// into `ctx.fn_summaries`.
 fn type_and_const_inference(module: &mut Module, ctx: &mut ModuleCtx<'_>) -> bool {
     let mut changed = false;
-    let fn_ids: Vec<FnId> = module.functions.keys().collect();
-    for fid in fn_ids {
-        let f = &module.functions[fid];
-        let mut lattice = vec![ConstVal::Top; f.values.len()];
-        for &p in &f.blocks[Block(0)].params {
-            lattice[p.0 as usize] = ConstVal::Bottom;
-        }
-        let mut reachable = vec![false; f.blocks.len()];
-        reachable[0] = true;
-        // Sweep every reachable block until nothing changes. A value may be
-        // read in any block it dominates, not only in a direct successor, so a
-        // successor worklist can leave a stale constant behind (a loop header
-        // value lowered to Bottom on a later visit while a block two edges
-        // away keeps the first-iteration constant). The lattice only moves
-        // down (Top, constant, Bottom) and reachability only grows, so each
-        // round lowers a value or reaches a block: the round count is bounded.
-        let rounds = f
-            .values
-            .len()
-            .saturating_mul(2)
-            .saturating_add(f.blocks.len())
-            .saturating_add(2);
-        let mut converged = false;
-        for _ in 0..rounds {
-            let mut changed_any = false;
-            for (b, data) in f.blocks.iter() {
-                if !reachable[b.0 as usize] {
-                    continue;
-                }
-                if sccp_block(f, data, &mut lattice, &mut reachable) {
-                    changed_any = true;
-                }
-            }
-            if !changed_any {
-                converged = true;
-                break;
-            }
-        }
-        if !converged {
-            // Never materialize from a lattice that has not reached its fixpoint.
-            ctx.fn_summaries.insert(fid, ConstVal::Bottom);
-            continue;
-        }
-        let f = &mut module.functions[fid];
+    for (at, (moved, summary)) in (0..).zip(each_function(module, |_, f| infer(f))) {
+        changed |= moved;
+        ctx.fn_summaries.insert(FnId(at), summary);
+    }
+    changed
+}
 
-        // Materialize constant instructions and fold constant branches.
-        let mut ret_summary = ConstVal::Top;
-        for b in f.blocks.keys().collect::<Vec<_>>() {
+/// Writes down what is constant in a function. Says whether something changed, and what it gives back.
+fn infer(f: &mut Function) -> (bool, ConstVal) {
+    let mut changed = false;
+    let mut lattice = vec![ConstVal::Top; f.values.len()];
+    for &p in &f.blocks[Block(0)].params {
+        lattice[p.0 as usize] = ConstVal::Bottom;
+    }
+    let mut reachable = vec![false; f.blocks.len()];
+    reachable[0] = true;
+    // Sweep every reachable block until nothing changes. A value may be
+    // read in any block it dominates, not only in a direct successor, so a
+    // successor worklist can leave a stale constant behind (a loop header
+    // value lowered to Bottom on a later visit while a block two edges
+    // away keeps the first-iteration constant). The lattice only moves
+    // down (Top, constant, Bottom) and reachability only grows, so each
+    // round lowers a value or reaches a block: the round count is bounded.
+    let rounds = f
+        .values
+        .len()
+        .saturating_mul(2)
+        .saturating_add(f.blocks.len())
+        .saturating_add(2);
+    let mut converged = false;
+    for _ in 0..rounds {
+        let mut changed_any = false;
+        for (b, data) in f.blocks.iter() {
             if !reachable[b.0 as usize] {
                 continue;
             }
-            for id in f.blocks[b].insts.clone() {
-                let inst = &f.insts[id];
-                let res = inst.result;
-                if ConstVal::from_op(&inst.op).is_none()
-                    && !inst.effects.contains(Effects::WRITE)
-                    && !inst.effects.contains(Effects::CALL)
-                    && let Some((op, ty)) = lattice[res.0 as usize].to_op()
-                    && ty == f.values[res].ty
-                {
-                    replace_inst(f, id, op, Args::new());
-                    changed = true;
-                }
+            if sccp_block(f, data, &mut lattice, &mut reachable) {
+                changed_any = true;
             }
-            let fold_edge = if let Some(end) = &f.blocks[b].end {
-                match &end.term {
-                    Term::Branch(cond, pair) => match lattice[cond.0 as usize] {
-                        ConstVal::Bool(true) => Some(pair[0].clone()),
-                        ConstVal::Bool(false) => Some(pair[1].clone()),
-                        _ => None,
-                    },
-                    Term::Return(Some(v)) => {
-                        ret_summary = ret_summary.meet(&lattice[v.0 as usize]);
-                        None
-                    }
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            if let Some(edge) = fold_edge
-                && let Some(end) = &mut f.blocks[b].end
+        }
+        if !changed_any {
+            converged = true;
+            break;
+        }
+    }
+    if !converged {
+        // Never materialize from a lattice that has not reached its fixpoint.
+        return (false, ConstVal::Bottom);
+    }
+
+    // Materialize constant instructions and fold constant branches.
+    let mut ret_summary = ConstVal::Top;
+    for b in f.blocks.keys().collect::<Vec<_>>() {
+        if !reachable[b.0 as usize] {
+            continue;
+        }
+        for id in f.blocks[b].insts.clone() {
+            let inst = &f.insts[id];
+            let res = inst.result;
+            if ConstVal::from_op(&inst.op).is_none()
+                && !inst.effects.contains(Effects::WRITE)
+                && !inst.effects.contains(Effects::CALL)
+                && let Some((op, ty)) = lattice[res.0 as usize].to_op()
+                && ty == f.values[res].ty
             {
-                end.term = Term::Jump(edge);
-                end.effects = end.term.effects();
+                replace_inst(f, id, op, Args::new());
                 changed = true;
             }
         }
-        ctx.fn_summaries.insert(fid, ret_summary);
+        let fold_edge = if let Some(end) = &f.blocks[b].end {
+            match &end.term {
+                Term::Branch(cond, pair) => match lattice[cond.0 as usize] {
+                    ConstVal::Bool(true) => Some(pair[0].clone()),
+                    ConstVal::Bool(false) => Some(pair[1].clone()),
+                    _ => None,
+                },
+                Term::Return(Some(v)) => {
+                    ret_summary = ret_summary.meet(&lattice[v.0 as usize]);
+                    None
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(edge) = fold_edge
+            && let Some(end) = &mut f.blocks[b].end
+        {
+            end.term = Term::Jump(edge);
+            end.effects = end.term.effects();
+            changed = true;
+        }
     }
-    changed
+    (changed, ret_summary)
 }
 
 /// One SCCP visit of a reachable block. Returns whether any lattice cell or

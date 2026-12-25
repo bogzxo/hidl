@@ -14,6 +14,7 @@ pub mod gameplay;
 mod graph;
 pub mod isolation;
 pub mod library;
+mod many;
 pub mod mir;
 mod names;
 pub use names::habit;
@@ -24,7 +25,9 @@ mod scopes;
 pub use scopes::FileScope;
 #[doc = include_str!("../../../../docs/agent/language/packages.md")]
 pub mod packages;
+mod parsed;
 pub mod perf;
+pub mod phases;
 #[doc = include_str!("../../../../docs/agent/language/shapes.md")]
 pub mod shapes;
 pub mod types;
@@ -33,7 +36,7 @@ pub use types::{TypeReport, TypeSeverity, TypingMode};
 mod walk;
 pub mod world;
 
-use hidl_syntax::{Ast, NodeId, ParseOptions, Span, parse};
+use hidl_syntax::{Ast, NodeId, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Copy, Clone)]
@@ -377,6 +380,21 @@ fn prepare<'a, 'p>(
     lookup: impl Fn(&str) -> Option<&'p hidl_syntax::ParseResult>,
 ) -> (Resolution<'a>, Vec<Scope>, BTreeMap<String, usize>) {
     modules.sort_unstable();
+    let given = modules.iter().map(|(path, raw, source)| {
+        let known = lookup(path.as_deref().unwrap_or(raw))?;
+        let same =
+            known.ast.source() == *source && !known.ast.tokens.iter().any(|t| t.kind.is_trivia());
+        same.then(|| known.clone())
+    });
+    let given: Vec<Option<hidl_syntax::ParseResult>> = given.collect();
+    let missing: Vec<_> = modules
+        .iter()
+        .zip(&given)
+        .filter(|(_, given)| given.is_none())
+        .map(|(module, _)| module.2)
+        .collect();
+    let mut read = phases::timed("parse", || parsed::all(&missing)).into_iter();
+    let mut parses = given.into_iter();
     let mut files = vec![];
     let mut errors = vec![];
     let mut ids = BTreeMap::new();
@@ -399,12 +417,9 @@ fn prepare<'a, 'p>(
             errors.push(site.error("R001", "Expected a file path inside the script root"));
             raw.to_string()
         };
-        let parsed = lookup(&path)
-            .filter(|p| {
-                p.ast.source() == source && !p.ast.tokens.iter().any(|t| t.kind.is_trivia())
-            })
-            .cloned()
-            .unwrap_or_else(|| parse(source, ParseOptions::default()));
+        let Some(parsed) = parses.next().flatten().or_else(|| read.next()) else {
+            unreachable!("every file was read")
+        };
         errors.extend(parsed.errors.into_iter().map(|d| {
             Diagnostic {
                 code: d.code,

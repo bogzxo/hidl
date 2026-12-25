@@ -7,7 +7,7 @@ use super::{
     *,
 };
 use crate::gameplay::schema::{self, ACTIONS, ACTIONS_3D, KEYS, MOUSE, PAD};
-use hidl_syntax::layouts::hint;
+use hidl_syntax::{ParseOptions, layouts::hint, parse};
 
 /// Something a player holds down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

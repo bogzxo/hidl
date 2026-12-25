@@ -1,4 +1,5 @@
 use super::*;
+use hidl_syntax::{ParseOptions, parse};
 use hidl_syntax::TokenKind as K;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
