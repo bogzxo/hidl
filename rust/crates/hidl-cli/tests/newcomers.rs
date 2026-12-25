@@ -67,10 +67,20 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("await 2 s;", "Write '2s'"),
         ("await 2.0 * 30fr;", "Put the time in brackets"),
         ("let l: list<int> = [1]; l.add(3);", "Did you mean 'push'?"),
+        ("let l: int[] = [1];", "2:12: error[P007]: A list is written 'list<int>'"),
+        ("let n: int;", "2:15: error[P003]: What is declared starts with a value"),
+        ("let n = 5 if true else 6;", "Write 'condition ? a : b'"),
+        ("if true { println(1); };", "This ';' ends nothing"),
+        ("return;\n}\nfunc f(n: int): int {\n    if n > 1 { return 2; }", "6:1: error[T010]: The function can get here without a result."),
+        ("return;\n}\nfunc f(n: int): int {\n    return;", "`return` needs a value"),
+        ("return;\n}\nclass A {\n    func new(n: int) { }", "as in 'class Counter(step: int) { }'"),
+        ("return;\n}\nclass A(n: int) {\n    var n: int = n;", "'n' is there twice"),
     ] {
         folder.put("hello.hor", &format!("func main() {{\n    {line}\n}}\n"));
         folder.refuses(&["check", "hello.hor"], why);
     }
+    folder.put("wait.hor", "func go() { await 10ms; println(1); }\ngo();\n");
+    folder.refuses(&["run", "wait.hor"], "called from outside of a function, where nothing can wait");
     // What only shows when it runs.
     for (line, why) in [
         (
@@ -87,6 +97,7 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ),
         ("let m: map = {}; for k in m.keys { println(k); }", "error[V004]: This map has no member 'keys'. Write `core.map.keys("),
         ("let m: map = {}; println(m.gold);", "`map[\"gold\"]` gives null for a key that isn't there."),
+        ("let p = { x: 1 }; println(p.y);", "error[V004]: This object has no member 'y'. It has x."),
         ("let l: dynamic = []; l.pop();", "error[V003]: There is no last item, it is empty"),
         ("let l: dynamic = [1, 2]; println(l[-1]);", "The last item is `[^1]`"),
         (

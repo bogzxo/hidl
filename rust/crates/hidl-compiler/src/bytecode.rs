@@ -610,9 +610,10 @@ fn compile_inner(
             }
         })?;
     let unfit = timed("fits", || crate::fits::check(res, mode));
-    if !unfit.is_empty() {
+    if unfit.iter().any(|d| d.severity.is_error()) {
         return Err(CompileError::Type(unfit));
     }
+    diagnostics.extend(unfit);
     if let Some(names) = &mut symbols {
         for (id, f) in module.functions.iter() {
             let mut pc = 0;

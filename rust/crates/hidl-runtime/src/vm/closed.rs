@@ -114,7 +114,7 @@ impl Vm {
             (Some(kind), _) => kind,
             (None, Some(class)) => &class.name,
             (None, None) if fields.closed().is_some() => "It",
-            (None, None) => return plain(),
+            (None, None) => "This object",
         };
         let own = match fields.get("name") {
             Some(Value::Text(own)) if matches!(ty, "Entity" | "me") => format!("'{own}'"),

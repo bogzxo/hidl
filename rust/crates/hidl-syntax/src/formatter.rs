@@ -42,6 +42,7 @@ pub fn format(ast: &Ast) -> String {
         if t.span.start < skip
             || matches!(t.kind, K::Whitespace | K::Eof)
             || layout.commas.contains(&t.span.start)
+            || layout.needless.contains(&t.span.start)
         {
             continue;
         }
@@ -125,6 +126,8 @@ struct Layout {
     ends: BTreeSet<usize>,
     /// The commas that are there, wherever they stand.
     commas: BTreeSet<usize>,
+    /// The semicolons behind the brace of a `match` that is a statement of its own.
+    needless: BTreeSet<usize>,
     /// The commas between the types in `map<text, int>`, which never end a line.
     between_types: BTreeSet<usize>,
     /// The opening brackets that have their closing one on a line of its own.
@@ -143,6 +146,7 @@ impl Layout {
         let mut generic = 0;
         let mut opens = BTreeSet::new();
         l.entries(ast);
+        l.statements(ast);
         for n in &ast.nodes {
             let Span { start, end } = n.span;
             match n.kind {
@@ -305,6 +309,26 @@ impl Layout {
                 open.push((*t, None, false));
             }
             last = t.span.end;
+        }
+    }
+
+    /// A `match` that is a statement ends with its brace. At the end of a block a `;` says that it isn't the value.
+    fn statements(&mut self, ast: &Ast) {
+        for n in ast.nodes.iter().filter(|n| matches!(n.kind, N::Block | N::File)) {
+            let ends = n.children.len() - usize::from(n.kind == N::Block && !n.children.is_empty());
+            for &id in &n.children[..ends] {
+                let statement = &ast.nodes[id];
+                let Some(&value) = statement.children.last() else {
+                    continue;
+                };
+                let (end, close) = (statement.span.end, ast.nodes[value].span.end);
+                if statement.kind == N::Statement && ast.nodes[value].kind == N::Switch {
+                    self.breaks.insert(close);
+                    if end > close {
+                        self.needless.insert(end - 1);
+                    }
+                }
+            }
         }
     }
 

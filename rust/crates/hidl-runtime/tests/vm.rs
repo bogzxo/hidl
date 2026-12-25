@@ -213,7 +213,8 @@ fn field_positions_follow_keys_and_never_retain_values_or_handles() {
     vm.heap_mut().set_field(a, "wrong", Value::Int(5)).unwrap();
     assert_eq!(vm.call(read, &[a.into()]), Err(Trap::Fault));
     let fault = vm.fault().unwrap();
-    assert_eq!(fault.reason, Reason::Member("n".into()));
+    assert_eq!(fault.reason.code(), "V004");
+    assert_eq!(fault.reason.to_string(), "This object has no member 'n'. It has wrong.");
     assert_eq!(fault.site.span.text(src), Some("x.n"));
     vm.abandon();
     let child = Value::List(vm.heap_mut().alloc_list().unwrap());

@@ -7,11 +7,19 @@ pub(super) struct Context {
     stop_range: bool,
     stop_colon: bool,
     stop_bar: bool,
+    /// A statement begins here. A `match` ends one with its brace, as an `if` does.
+    begins: bool,
 }
 
 impl Parser<'_> {
     pub(super) fn expr(&mut self) {
         self.expression(0, Context::default());
+    }
+    /// The expression a statement begins with. Says whether it ends with the brace of a `match`.
+    pub(super) fn begin_statement(&mut self) -> bool {
+        let begins = self.at("match");
+        self.expression(0, Context { begins, ..Context::default() });
+        begins && self.latest().is_some_and(|n| n.kind == N::Switch)
     }
     pub(super) fn table_cell(&mut self) {
         self.expression(
@@ -42,6 +50,10 @@ impl Parser<'_> {
         let before = self.pos;
         self.primary(m, ctx);
         if self.pos == before {
+            return;
+        }
+        // What could begin the next statement does so.
+        if ctx.begins && matches!(self.word(), "(" | "[" | "-" | "+") {
             return;
         }
         loop {

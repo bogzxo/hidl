@@ -54,10 +54,12 @@ impl Parser<'_> {
                 if p.at("void") {
                     p.old_word(None, "A function that gives nothing back has no type behind it");
                 }
+                let start = p.span().start;
                 p.path();
                 if p.at("<") {
                     p.type_args(false);
                 }
+                p.list_from_habit(start);
             } else {
                 p.error("P003", "Expected a type");
             }
@@ -209,8 +211,12 @@ impl Parser<'_> {
         if self.eat(":") {
             self.ty();
         }
-        self.require("=");
-        self.expr();
+        if self.at(";") {
+            self.error("P003", "What is declared starts with a value, as in 'var count: int = 0;'");
+        } else {
+            self.require("=");
+            self.expr();
+        }
         self.semi();
         self.named(m, kind, name);
     }
