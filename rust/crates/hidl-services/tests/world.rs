@@ -415,6 +415,21 @@ fn a_document_names_a_file_by_its_path() {
 }
 
 #[test]
+fn a_field_with_a_question_mark_takes_null() {
+    let mut app = project();
+    app.set_file(SCRIPT, "behaviour PlayerController(limit: float? = 3, reach: float = 3) for prefabs.player {}").unwrap();
+    let mut said = |field: &str| {
+        app.set_file(SCENE, format!("scene 2d\nentity Hero: prefabs.player {{ controller.{field} }}\n")).unwrap();
+        let found = app.diagnostics(SCENE).unwrap();
+        found.into_iter().map(|finding| finding.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(said("limit: null"), [""; 0]);
+    assert_eq!(said("limit: 5"), [""; 0]);
+    assert_eq!(said("limit: true"), ["'limit' is a number, and this is a boolean."]);
+    assert_eq!(said("reach: null"), ["'reach' is a number, and this is null."]);
+}
+
+#[test]
 fn a_path_that_is_put_together_is_not_published() {
     let warns = |head: &str, body: &str, keep: &str| {
         let mut app = doing("");
