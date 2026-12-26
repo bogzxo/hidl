@@ -18,7 +18,7 @@ pub(super) fn field(vm: &Vm, object: &V, key: &str) -> Option<V> {
             .get(key.parse::<usize>().ok()?)
             .cloned(),
         V::Text(t) if key == "length" => Some(V::Int(t.as_str().chars().count() as i64)),
-        V::Vec2(_) | V::Vec3(_) | V::Vec4(_) | V::Quat(_) => vm.debug_member(object, key).ok(),
+        V::Vec2(_) | V::Vec3(_) | V::Vec4(_) | V::Quat(_) | V::Task(_) => vm.debug_member(object, key).ok(),
         _ => None,
     }
 }
