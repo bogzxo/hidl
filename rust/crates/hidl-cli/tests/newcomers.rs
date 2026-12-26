@@ -59,6 +59,8 @@ fn words_of_other_languages_are_answered_with_those_of_hidl() {
         ("try { println(1); } catch { println(2); }", "as in 'catch (error)'"),
         ("let f = func(x: int) { return x; };", "A function without a name is written"),
         ("println(3 ** 2);", "math.pow"),
+        ("let step = 0.5; println((1, 2) * step);", "Write `vec2(1, 2)` for a vector"),
+        ("let step = 0.5; println(max(1, 2) * [step]);", "A sign does nothing with a list"),
         ("# hi", "A comment starts with '//'"),
         ("for i in range(3) { }", "`for i in 0..10` counts"),
         ("println(math.PI);", "Write `pi`, without `math.`"),

@@ -477,6 +477,14 @@ fn ended_by_a_sign(res: &Resolution<'_>, site: crate::Site) -> Option<Diagnostic
             .instead(without.to_owned()),
     })
 }
+/// Whether `text` has a `(1, 2)` that isn't what a function takes.
+fn has_pair(text: &str) -> bool {
+    text.match_indices('(').any(|(at, _)| {
+        let is_call = text[..at].ends_with(|before: char| before.is_alphanumeric() || before == '_' || before == '>');
+        let inside = text[at + 1..].split([')', '(']).next().unwrap_or("");
+        !is_call && inside.contains(',')
+    })
+}
 /// A sentence for a reason, and whether the code it is about follows it.
 fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
     Some(match reason {
@@ -500,6 +508,9 @@ fn said(reason: &str, text: &str) -> Option<(&'static str, bool)> {
             "A sign does nothing with a list. `core.list.concat(a, b)` puts two lists together and `push(item)` adds an item",
             true,
         ),
+        "unsupported arithmetic types" if has_pair(text) => {
+            ("Numbers in brackets alone are a pair, and no sign goes with that. Write `vec2(1, 2)` for a vector", true)
+        }
         "unsupported arithmetic types" => ("These two types don't go together", true),
         "incompatible types" => ("This has another type than the one that belongs here", true),
         "incompatible comparison" => ("These two can't be compared", true),
