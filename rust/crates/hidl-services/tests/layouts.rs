@@ -1,7 +1,7 @@
 //! Suggestions in a layout: the parts, their properties and what those can be.
 use hidl_services::{
     Analysis,
-    analysis::{Completion, Position},
+    analysis::{Completion, Position, Severity},
 };
 
 fn at(text: &str) -> Vec<Completion> {
@@ -203,6 +203,29 @@ fn a_layout_goes_on_with_the_scene_that_shows_it() {
         offered("$\"COINS {scene.Hero.stats.|}\""),
         ["coins", "lives"]
     );
+}
+
+/// The name of a button is a text in the layout and another in the script, and one that nobody asks for is told.
+#[test]
+fn a_button_that_nobody_listens_to_is_told() {
+    let found = |script: &str, part: &str| -> Vec<String> {
+        let mut analysis = game(&format!("layout\n{part}"));
+        analysis.set_file("src/menu.hor", format!("behaviour Menu {{ {script} }}").as_str()).unwrap();
+        let found = analysis.diagnostics("layouts/a.layout.hor").unwrap();
+        assert!(found.iter().all(|one| one.severity == Severity::Warning), "{found:?}");
+        found.iter().map(|one| format!("{} {}", one.code, one.message)).collect()
+    };
+    let play = "button play { label: \"Play\", on_pressed: \"play\" }";
+    let asks = "func on_pressed(name) { if name == \"play\" { quit(); } }";
+    assert_eq!(found(asks, play), [""; 0]);
+    assert_eq!(found("func on_pressed(what) { match what { \"play\" => quit(), _ => {} } }", play), [""; 0]);
+    assert_eq!(found("func on_pressed(name) { this.go(name); } func go(name: text) { }", play), [""; 0], "nobody knows where it goes");
+    let wrong = play.replace("\"play\"", "\"paly\"");
+    assert_eq!(found(asks, &wrong), ["W012 No `on_pressed` asks for \"paly\". Did you mean 'play'?"]);
+    let slider = "slider loud { on_changed: \"loud\" }";
+    let nobody = "W012 Nothing happens here, because no behaviour has a `func on_changed(…)`, which gets \"loud\".";
+    assert_eq!(found(asks, slider), [nobody]);
+    assert_eq!(found("func on_changed(name, value) { if name in [\"loud\", \"dark\"] { quit(); } }", slider), [""; 0]);
 }
 
 #[test]

@@ -80,7 +80,8 @@ a text or a comment.
   block.
 
 The wrong one of the two is P002, and the right one stands in the message.
-`hidl fmt` lays a file out the way it is done here.
+`hidl fmt` lays a file out the way it is done here. It keeps the line breaks that are there, and breaks a line of more
+than 120 letters at its loosest place, such as the commas of the outermost brackets. A long text or comment stays.
 
 ## Where rules overlap
 

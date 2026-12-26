@@ -1,5 +1,7 @@
 use crate::{Ast, NodeKind as N, ParseOptions, Span, Token, TokenKind as K, lex, parse};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod long;
 
 const FULL: ParseOptions = ParseOptions {
     retain_trivia: true,
@@ -13,9 +15,32 @@ pub fn format_bytes(bytes: &[u8]) -> Result<String, std::str::Utf8Error> {
 
 /// Format one complete file. A recovered tree preserves its input verbatim.
 pub fn format(ast: &Ast) -> String {
+    let Some(mut text) = laid_out(ast) else {
+        return ast.source().to_owned();
+    };
+    // Every step breaks each line that is too long at its loosest place, so it is over with the innermost brackets.
+    while long::is_long(&text) {
+        let tree = parse(&text, FULL).ast;
+        let Some(broken) = long::broken(&tree) else {
+            break;
+        };
+        let after = parse(&broken, FULL);
+        if !after.errors.is_empty() || !equivalent(&tree, &after.ast) {
+            break;
+        }
+        match laid_out(&after.ast) {
+            Some(next) if next.lines().count() > text.lines().count() => text = next,
+            _ => break,
+        }
+    }
+    text
+}
+
+/// The file with every token in its place, and with the line breaks it has. `None` if that would change what it says.
+fn laid_out(ast: &Ast) -> Option<String> {
     let src = ast.source();
     if !ast.clean {
-        return src.to_owned();
+        return None;
     }
     // The compact stream lacks whitespace and comments. Rescan only when
     // there are byte gaps, including before the first token or EOF.
@@ -46,9 +71,7 @@ pub fn format(ast: &Ast) -> String {
         {
             continue;
         }
-        let Some(text) = t.span.text(src) else {
-            return src.to_owned();
-        };
+        let text = t.span.text(src)?;
         let mut token = t;
         if t.kind == K::InterpolationStart {
             // Holes may nest and contain their own comments and literals.
@@ -60,9 +83,7 @@ pub fn format(ast: &Ast) -> String {
             }
         } else if t.kind == K::BlockComment && !text.ends_with("*/") {
             // The incremental scanner emits a fragment per physical line.
-            let Some(end) = src[t.span.end..].find("*/") else {
-                return src.to_owned();
-            };
+            let end = src[t.span.end..].find("*/")?;
             token.span.end = t.span.end + end + 2;
             skip = token.span.end;
         }
@@ -80,7 +101,7 @@ pub fn format(ast: &Ast) -> String {
         writer.out.push('\n');
     }
     if src == writer.out {
-        return writer.out;
+        return Some(writer.out);
     }
     // Never turn two separate punctuation tokens into an operator or
     // silently change a doc comment into a trailing comment.
@@ -89,9 +110,9 @@ pub fn format(ast: &Ast) -> String {
         || !equivalent(ast, &after.ast)
         || !comments(tokens, src).eq(comments(&after.ast.tokens, &writer.out))
     {
-        return src.to_owned();
+        return None;
     }
-    writer.out
+    Some(writer.out)
 }
 
 fn comments<'a>(tokens: &'a [Token], src: &'a str) -> impl Iterator<Item = (K, &'a str)> {
@@ -134,7 +155,12 @@ struct Layout {
     wide: BTreeSet<usize>,
     /// The opening braces of blocks. A comma in one is part of a statement, as in `for i, x in xs`.
     blocks: BTreeSet<usize>,
-    interpolations: std::collections::BTreeMap<usize, usize>,
+    /// Where the statement or the function of a block begins, by the brace of the block.
+    bodies: BTreeMap<usize, usize>,
+    begins: BTreeSet<usize>,
+    /// What stands between the `if`, `while` or `for` and its block.
+    heads: BTreeSet<usize>,
+    interpolations: BTreeMap<usize, usize>,
     /// The ends of annotations, which may have a line of their own.
     annotations: BTreeSet<usize>,
 }
@@ -149,6 +175,13 @@ impl Layout {
         l.statements(ast);
         for n in &ast.nodes {
             let Span { start, end } = n.span;
+            if n.kind != N::Lambda {
+                let blocks = n.children.iter().map(|&id| &ast.nodes[id]).filter(|child| child.kind == N::Block);
+                for block in blocks {
+                    l.bodies.insert(block.span.start, start);
+                    l.begins.insert(start);
+                }
+            }
             match n.kind {
                 N::Header | N::HeaderRow | N::Row | N::Access => {
                     l.breaks.insert(end);
@@ -170,6 +203,18 @@ impl Layout {
                 }
                 N::Annotation => {
                     l.annotations.insert(end);
+                }
+                N::If | N::While | N::For => {
+                    let block = n.children.iter().map(|&id| &ast.nodes[id]).find(|child| child.kind == N::Block);
+                    let mut depth = 0;
+                    for t in block.map_or(&[][..], |block| ast.tokens_in(Span::new(start, block.span.start))) {
+                        let word = t.span.text(src).filter(|_| t.kind == K::Punctuation);
+                        depth -= usize::from(word == Some("}")).min(depth);
+                        if depth == 0 && !t.kind.is_trivia() {
+                            l.heads.insert(t.span.start);
+                        }
+                        depth += usize::from(word == Some("{"));
+                    }
                 }
                 N::Unary
                     if matches!(n.operator.and_then(|s| s.text(src)), Some("-" | "+" | "!")) =>
@@ -405,6 +450,8 @@ struct Writer {
     indent: usize,
     /// The indentation of the line that is written.
     line: usize,
+    /// The indentation of the lines in which statements and functions with a block begin.
+    begins: BTreeMap<usize, usize>,
     open: Vec<Bracket>,
 }
 
@@ -475,7 +522,8 @@ impl Writer {
             // What opens behind it belongs to the line this began in.
             self.line = bracket.line;
         } else if within || listed {
-            indent += 1;
+            // What a condition goes on with stands apart from the block below it.
+            indent += 1 + usize::from(within && l.heads.contains(&start));
         }
         let newline = if t.kind.is_trivia() {
             line_comment || breaks > 0 || t.kind == K::DocComment
@@ -528,21 +576,27 @@ impl Writer {
                 self.out.push(' ');
             }
         }
+        if l.begins.contains(&start) {
+            self.begins.insert(start, self.line);
+        }
         self.out.push_str(word);
         if l.ends.contains(&t.span.end) && !t.kind.is_trivia() {
             self.out.push(',');
         }
         if matches!(word, "{" | "(" | "[") && t.kind == K::Punctuation {
             let wide = l.wide.contains(&start);
+            // A block belongs to where its statement began, and not to the last line of a long condition.
+            let begin = l.bodies.get(&start).and_then(|begin| self.begins.get(begin));
+            let line = begin.map_or(self.line, |&line| line);
             self.open.push(Bracket {
                 brace: word == "{",
                 block: l.blocks.contains(&start),
                 wide,
                 outside: self.indent,
-                line: self.line,
+                line,
             });
             if wide {
-                self.indent = self.line + 1;
+                self.indent = line + 1;
             }
         }
     }
