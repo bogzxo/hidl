@@ -786,6 +786,44 @@ fn a_tween_moves_a_field_to_a_value_of_its_type() {
     assert!(curves.contains_key("in_out_back"), "{curves:?}");
 }
 
+const HOUND: &str = "prefab 3d\nentity Hound {\n    CharacterBody3D body {},\n    NavMeshAgent3D agent { speed: 4.5, avoidance: false },\n    Hound hound {},\n}\n";
+
+#[test]
+fn a_script_sends_a_figure_somewhere_and_asks_for_a_path() {
+    let mut app = Analysis::new();
+    app.set_file("prefabs/hound.prefab.hor", HOUND).unwrap();
+    let ground = "entity Ground { NavMesh3D nav_mesh { size: (80, 12, 80), slope_limit: 40deg, wade_depth: 0, layer: all } }";
+    app.set_file("scenes/Main.scene.hor", format!("scene 3d\n{ground}\nentity Rex: prefabs.hound {{}}\n")).unwrap();
+    let mut said = |inside: &str| {
+        app.set_file("scripts/Hound.hor", format!("behaviour Hound for prefabs.hound {{\n    {inside}\n}}\n")).unwrap();
+        let found = app.findings_3d("scripts/Hound.hor").unwrap();
+        let mut found: Vec<_> = found.into_iter().map(|finding| finding.message.clone()).collect();
+        app.check_types();
+        found.extend(app.type_mistakes("scripts/Hound.hor").iter().map(|d| d.message.clone()));
+        found
+    };
+    for fine in [
+        "on ready { let there: bool = await me.agent.move_to(vec3(4, 0, 4), within: 1.5); if !there && me.agent.state == stuck { destroy(me); } }",
+        "on fixed_tick(dt) { me.agent.move_to(vec3(4, 0, 4)); me.agent.turn_speed = 90deg; }",
+        "on ready { me.agent.stop(); if me.agent.goal == null { destroy(me); } }",
+        "on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); if path != null { me.at = path[^1]; } }",
+        "on ready { me.at = scene.Ground.nav_mesh.nearest(me.world_position, within: 2) ?? me.at; }",
+        "func on_navigation(state) { if state == stuck { destroy(me); } }",
+    ] {
+        assert_eq!(said(fine), [""; 0], "{fine}");
+    }
+    for (wrong, what) in [
+        ("on ready { me.agent.state = moving; }", "state"),
+        ("on ready { if me.agent.state == walking { destroy(me); } }", "walking"),
+        ("func on_navigation(state) { if state == lost { destroy(me); } }", "lost"),
+        ("on ready { let near = scene.Ground.nav_mesh.nearest(me.world_position); print(near); }", "within"),
+        ("on ready { let path = await scene.Ground.nav_mesh.path(me.world_position, to: vec3(4, 0, 4)); me.at = path[0]; }", "null"),
+    ] {
+        let found = said(wrong);
+        assert!(found.iter().any(|found| found.contains(what)), "{wrong} {found:?}");
+    }
+}
+
 /// What `lints` says counts in the editor as it does for `hidl check`, for what the world is asked and for what the
 /// compiler finds.
 #[test]

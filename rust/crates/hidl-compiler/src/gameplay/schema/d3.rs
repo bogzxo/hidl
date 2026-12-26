@@ -232,6 +232,7 @@ const PHYSICS: &[Member] = &[
 const GI: &[&str] = &["auto", "off", "sky", "probes"];
 const QUALITIES: &[&str] = &["auto", "performance", "balanced", "quality", "cinematic"];
 const FALLS: &[&str] = &["up", "falling", "lying", "rising"];
+const MOVES: &[&str] = &["standing", "moving", "stuck"];
 const SWITCH: &[&str] = &["auto", "on", "off"];
 
 const PIPELINE: &[Member] = &[
@@ -973,6 +974,52 @@ pub static D3: EngineSchema = EngineSchema {
             ],
         },
         Component {
+            name: "NavMesh3D",
+            doc: "The ground on which each `NavMeshAgent3D` in this box finds its path. The entity is the middle of the box, which doesn't turn with it. The ground is every collider that stands still, and a body at rest is an obstacle. When a wall breaks, a door opens or water rises, the paths change with it. Somebody larger than `radius` and `height` needs a `NavMesh3D` of their own.",
+            members: &[
+                ENABLED,
+                field("size", "vec3", "(60, 12, 60)", "Metres from one side to the other. It has to be high enough for every floor in it."),
+                positive("radius", "float", "0.4", "Metres from the middle of an agent to its side. They keep that far from walls."),
+                positive("height", "float", "1.8", "Metres an agent needs above the ground."),
+                field("step_height", "float", "0.35", "Metres. The highest step they take. It should be the one of their `CharacterBody3D`."),
+                field("slope_limit", "angle", "46deg", "The steepest ground they walk on. It should be the one of their `CharacterBody3D`."),
+                field("wade_depth", "float", "0.6", "Metres of water in which they still walk. They go around what is deeper. With 0 they go around all water."),
+                field("layer", "layers", "all", "The layers of the colliders that are ground or obstacles."),
+                method(
+                    "path",
+                    &[param("from", "vec3"), param("to", "vec3")],
+                    "Task<list<vec3>?>",
+                    "Finds the shortest path between two places in the world, as in `await scene.Ground.nav_mesh.path(me.world_position, to: goal)`. The list ends with the goal, and the place it begins at isn't in it. `null` if no path leads there. Right after a scene begins it waits until the ground is ready.",
+                ),
+                method(
+                    "nearest",
+                    &[param("position", "vec3"), param("within", "float")],
+                    "vec3?",
+                    "The place on the ground that is nearest to this one, at most `within` metres away. `null` if there is none, and also right after a scene begins, as long as the ground isn't ready.",
+                ),
+            ],
+        },
+        Component {
+            name: "NavMeshAgent3D",
+            doc: "Lets a figure move by itself to where a script sends it, by a path of the `NavMesh3D` it is in. It belongs beside the `CharacterBody3D`, sets its `velocity` while it moves and lets it fall. Without a body it is moved over the ground, which costs less, runs into nothing and never falls.",
+            members: &[
+                ENABLED,
+                field("speed", "float", "3.5", "Metres a second."),
+                field("acceleration", "float", "12", "How quickly it gets faster and slower, in metres a second for each second."),
+                field("turn_speed", "angle", "540deg", "How far it turns in a second towards where it goes. With 0 it doesn't turn by itself, for a figure that looks at its enemy while it goes around."),
+                field("avoidance", "bool", "true", "Whether it goes around other `NavMeshAgent3D` that move or stand in its way."),
+                read_only_choice("state", MOVES, "What it does. `standing` has no goal, or is there. `stuck` means that no path leads to its goal, or that it no longer comes nearer. It stays that until the next `move_to` or `stop`."),
+                read_only("goal", "vec3?", "Where it is going. `null` when it isn't moving."),
+                method(
+                    "move_to",
+                    &[param("position", "vec3"), optional("within", "float")],
+                    "Task<bool>",
+                    "Goes to a place in the world, as in `await me.agent.move_to(scene.Player.world_position, within: 1.5)`. `await` waits for it and gives `true` once it is at most `within` metres away, or `false` if it can't get there, `stop` was called or it was sent somewhere else. Without `within` it goes as near as it can stand. It can be called in every tick with a goal that moves.",
+                ),
+                method("stop", &[], "void", "Stops where it is. Who waits for its `move_to` gets `false`."),
+            ],
+        },
+        Component {
             name: "Collider3D",
             doc: "Static, unless a `RigidBody3D` or `CharacterBody3D` stands beside it.",
             members: &[
@@ -1144,6 +1191,12 @@ pub static D3: EngineSchema = EngineSchema {
             &[one_of("state", FALLS)],
             "void",
             "Called when the figure does something else, with the new `state` of its `Ragdoll3D`: `falling`, `lying`, `rising` or `up`. That is on this entity or on one below it. Without a clip for getting up it is told `up` at once.",
+        ),
+        method(
+            "on_navigation",
+            &[one_of("state", MOVES)],
+            "void",
+            "Called when a `NavMeshAgent3D` does something else, with its new `state`: `standing`, `moving` or `stuck`. That is on this entity or on one below it.",
         ),
         ON_PRESSED,
         ON_CHANGED,
